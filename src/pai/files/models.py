@@ -80,3 +80,15 @@ class PathResolution(BaseModel):
     parameters: dict[str, object]
     resolved: list[ResolvedPath] = Field(default_factory=list)
     problem: PathProblem | None = None
+
+
+class DeviceFolders(BaseModel):
+    """What the planner and the resolver know about one device's folders (roots from the owner/manifest, reports)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    device_id: str
+    name: str
+    plugin_id: str
+    allowed_roots: list[str] = Field(default_factory=list)
+    known: KnownFolders | None = None

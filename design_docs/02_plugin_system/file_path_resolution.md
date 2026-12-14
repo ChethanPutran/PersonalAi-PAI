@@ -11,7 +11,7 @@
 | Owner | Chethan |
 | Created | 2026-12-14 |
 | Last Updated | 2026-12-14 |
-| Version | 1.4 |
+| Version | 1.5 |
 | Related Documents | [PAI-PLG-009](files_plugins.md), [PAI-PLG-007](device_plugin_state.md), [PAI-SEC permissions and scopes](../08_security/permissions_and_scopes.md), [goal decomposition](../01_orchestration/dag_planner/task_graph_design.md), [resource ordering](../01_orchestration/dag_planner/resource_locking.md) |
 | Related ADRs | none |
 | Implementation References | Planned: `src/pai/files/resolver.py`, `src/pai/security/scopes/filesystem.py`, `src/pai/security/manager.py`, `src/pai/planning/goal_decomposer.py`, `prompts/planning/goal_decomposition/`, `device/src/pai_device/` (known folders report), the Android `files` plugin. Today: `FilesystemScope.evaluate`, `infer_device_home`, `SecurityManager._device_path_policy` |
@@ -277,7 +277,7 @@ Tests to add: a name no source resolves triggers one search step and not a model
 | 3 | Store `known_folders` per device (report route, repository, migration), `GET` for the owner | Not started |
 | 4 | `pai-device` (Linux / server) reports known folders | Not started |
 | 5 | Android: report known folders and volumes (Kotlin; needs the Android SDK and a phone) | Not started |
-| 6 | Decomposer normalisation + plan feedback on `PathProblem`; planner folder block; new prompt version and `tests/prompts/` | Not started |
+| 6 | Decomposer normalisation + plan feedback on `PathProblem`; planner folder block; new prompt version and `tests/prompts/` | Done (2026-12-14): prompt `goal_decomposition` v1.3.10 (FOLDERS section), `pai.files.prompt.folders_block`, `GoalDecomposer.folder_facts` / `_folder_map` / `_place_paths`, `SecurityManager.device_folders`; a name is resolved while planning when the step's device is known, an unresolvable one is plan feedback. Until step 3 the facts are the owner's allowed folders plus marked platform defaults. `tests/planning/test_folder_paths.py`, `tests/prompts/test_goal_decomposition_folders.py` |
 | 7 | User-facing messages and hints for each `PathProblem` code (`user_errors.py`); app shows "add this folder" | Not started |
 | 8 | Use the resolver in `transfer`, `watch`, channels, `document.index` | Not started |
 | 9 | Plugin-off handling (5.8): unavailable-families hint from the router, planner reply, schedule preflight | Not started |
@@ -288,7 +288,7 @@ Tests to add: a name no source resolves triggers one search step and not a model
 
 ## 8. Implementation Status
 
-Steps 1 and 2 are built: the resolver (`pai.files`), the scope fix (a folder name is placed on the device, never under the backend's working directory) and the parameter rewrite before authorization. A model also writes folder words with a leading slash ("/Downloads"); the resolver reads such a word as the alias unless the path lies inside an allowed root. Live check against Qwen3-32B with a fake Android phone and a fake Linux laptop (`tests/planning/live/test_path_resolution_live.py`): downloads and documents resolve on both devices. Two live cases are expected failures until their steps exist: "the root folder" (the model writes "/"; needs the planner folder block, 5.5) and a device named in the goal (the model does not pin it; needs the ladder, 5.9). The rest is not started; steps 4 and 5 need a device.
+Steps 1 and 2 are built: the resolver (`pai.files`), the scope fix (a folder name is placed on the device, never under the backend's working directory) and the parameter rewrite before authorization. A model also writes folder words with a leading slash ("/Downloads"); the resolver reads such a word as the alias unless the path lies inside an allowed root. Live check against Qwen3-32B with a fake Android phone and a fake Linux laptop (`tests/planning/live/test_path_resolution_live.py`): downloads and documents resolve on both devices. Step 6 is built too: with the folder block the real model writes `root` for "the root folder" (it wrote "/" before). One live case is still an expected failure until its step exists: a device named in the goal (the model does not pin it; needs the ladder, 5.9). The rest is not started; steps 4 and 5 need a device.
 
 ## 9. Testing and Validation
 
@@ -313,6 +313,7 @@ Planned:
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-14 | 1.5 | Step 6 built (planner folder block, prompt v1.3.10, plan-time resolution and feedback); live check: the "root folder" case now passes | Implementation |
 | 2026-12-14 | 1.4 | Added 5.11 (bounded search when a name is not found); steps 1 and 2 built, with the live-model test `tests/planning/live/test_path_resolution_live.py` | Owner question; implementation |
 | 2026-12-14 | 1.3 | 5.9 rewritten (data-bound vs location-free, device ladder, no default device); 5.10 added (user-defined places, suggestions need confirmation); resolver is for every path-taking plugin | Owner decisions: places may be asked for or suggested; no default device |
 | 2026-12-14 | 1.2 | Added 5.9, choosing device, plugin and path (read from `DeviceSelector`, router ranking and `TaskManager`) | Owner question |

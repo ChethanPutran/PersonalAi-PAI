@@ -241,6 +241,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         config=config.context.summary,
     )
     planning_engine.goal_decomposer.session_summarizer = session_summarizer
+    planning_engine.goal_decomposer.folder_facts = security_manager.device_folders  # folder block + plan-time paths
 
     # ── Task store —
     task_store = TaskRepository(session_factory=database.sessionmaker)

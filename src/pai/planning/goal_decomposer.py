@@ -6,7 +6,7 @@ import json
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field
 
 from pai.common.enums.task import TaskType
 from pai.core.lifecycle import Lifecycle
+from pai.files import DeviceFolders, PathProblem, resolve_path
+from pai.files.prompt import folders_block as render_folders_block
 from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, USER_PROMPT, estimate_tokens, prompt_breakdown
 from pai.llm.context_window import CONTEXT_FULL, ContextFull, PromptTooLarge
 from pai.llm.models import LLMMessage, LLMRequest
@@ -35,6 +37,7 @@ from pai.prompts.registry import PromptRegistry, PromptTemplate
 from pai.prompts.shrink import cuts_summary, planner_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import PromptGuard
+from pai.security.scopes.filesystem import PATH_KEYS
 from pai.storage.repositories.chat import ChatRepository
 from pai.utils.structured import parse_structured
 
@@ -231,6 +234,9 @@ class GoalDecomposer(Lifecycle):
         # Set by the orchestrator from config (orchestrator.task_references): the planner may pass one task's
         # output to a later task (planning/references.py). Off: a plan containing a reference is rejected.
         self.task_references = False
+        # (user_id, device_id, plugin_id) -> that device's folders (allowed roots, reports); wired by app_context. None = the
+        # planner is shown no folders and a path is not checked while planning (the run-time check still applies).
+        self.folder_facts: Callable[[str, str, str], Awaitable[DeviceFolders | None]] | None = None
         # Set by the orchestrator from config (orchestrator.staged_planning): the planner may end a plan with
         # `plan.continue` (planning/staging.py). Off: that capability is neither shown nor accepted.
         self.staged_planning = False
@@ -320,6 +326,9 @@ class GoalDecomposer(Lifecycle):
             for d in devices:
                 d["offers"] = ", ".join(sorted(offers.get(d["id"], ())))
             span.set_attribute("devices", [d["name"] for d in devices])
+            folder_map = await self._folder_map(user_id, devices, capabilities, router_caps)
+            folders_text = render_folders_block(list(folder_map.values())) if folder_map else ""
+            span.set_attribute("folder_devices", sorted(folder_map))
 
             # 2. Chat history for this session
             #
@@ -526,6 +535,7 @@ class GoalDecomposer(Lifecycle):
                 user_tz=user_tz,
                 plan_feedback=self._plan_feedback_text(context),
                 devices_block=self._devices_block(devices, offline),
+                folders_block=folders_text,
                 staged_planning=offer_continue,
                 stage_results=getattr(inspection, "tool_results_block", "") if context.get("stage_results") else "",
             )
@@ -577,6 +587,7 @@ class GoalDecomposer(Lifecycle):
                             user_tz=user_tz,
                             plan_feedback=self._plan_feedback_text(context),
                             devices_block=self._devices_block(devices, offline),
+                            folders_block=folders_text,
                             staged_planning=offer_continue,
                             stage_results=insp.tool_results_block if stage_data else "",
                         )[0]
@@ -627,6 +638,7 @@ class GoalDecomposer(Lifecycle):
                         user_tz=user_tz,
                         plan_feedback=self._plan_feedback_text(context),
                         devices_block=self._devices_block(devices, offline),
+                        folders_block=folders_text,
                         staged_planning=offer_continue,
                         stage_results=insp.tool_results_block if stage_data else "",
                     )
@@ -715,6 +727,7 @@ class GoalDecomposer(Lifecycle):
                     devices=devices,
                     default_device=device_named_in(goal, devices),
                     prior_tasks=context.get("prior_tasks") or None,
+                    folders=folder_map,
                 )
                 ungrounded = self._ungrounded_destructive(
                     tasks, f"{goal}\n{history_block}"
@@ -902,6 +915,72 @@ class GoalDecomposer(Lifecycle):
             raise DeviceCannotDo(task_id, device["name"], capability, alternatives)
         return device["id"]
 
+    async def _folder_map(
+        self,
+        user_id: str | None,
+        devices: list[dict[str, str]],
+        capabilities: dict[str, dict[str, Any]],
+        router_caps: dict[str, Any],
+    ) -> dict[str, DeviceFolders]:
+        """device id -> folders, for the devices that offer a capability with a path parameter (at most the online ones).
+
+        Empty when no provider is wired or nothing shown takes a path: the prompt then carries no folder block."""
+        if self.folder_facts is None or not user_id:
+            return {}
+        names = {d["id"]: d["name"] for d in devices}
+        pairs: dict[tuple[str, str], None] = {}
+        for cap_id, spec in capabilities.items():
+            props = ((spec.get("parameters") or {}).get("properties") or {}) if isinstance(spec, dict) else {}
+            if not any(k in props for k in PATH_KEYS):
+                continue
+            for target in (router_caps.get(cap_id) or {}).get("targets") or []:
+                device_id, plugin_id = target.get("device_id"), target.get("plugin_id")
+                if device_id in names and plugin_id:
+                    pairs[(str(device_id), str(plugin_id))] = None
+        out: dict[str, DeviceFolders] = {}
+        for device_id, plugin_id in pairs:
+            try:
+                facts = await self.folder_facts(user_id, device_id, plugin_id)
+            except Exception as exc:  # noqa: BLE001 - folders are a hint; planning goes on without them
+                logger.warning("GoalDecomposer: folders of {} unavailable: {}", device_id, exc)
+                continue
+            if facts is not None:
+                out[device_id] = facts.model_copy(update={"name": names[device_id]})
+        return out
+
+    @staticmethod
+    def _place_paths(
+        task_id: str,
+        params: dict[str, Any],
+        preferred: str | None,
+        entry: dict[str, Any],
+        folders: dict[str, DeviceFolders] | None,
+    ) -> dict[str, Any]:
+        """Resolve the folder names in a step's path parameters when the step's device is known (pinned, or the only one
+        offering the capability). A name that cannot be resolved is a plan error the model gets to fix, with the folders
+        that exist; a resolved name that is merely not ALLOWED is left for the run-time check (a denial is never planned
+        around). Steps whose device is chosen at run time are left alone: the run-time resolution covers them."""
+        if not folders:
+            return params
+        device_id = preferred
+        if device_id is None:
+            offering = {t.get("device_id") for t in entry.get("targets") or []}
+            device_id = next(iter(offering)) if len(offering) == 1 else None
+        facts = folders.get(str(device_id)) if device_id else None
+        if facts is None:
+            return params
+        out = dict(params)
+        for key in PATH_KEYS:
+            value = params.get(key)
+            if not isinstance(value, str) or value.startswith("~"):
+                continue
+            outcome = resolve_path(value, folders=facts.known, allowed_roots=facts.allowed_roots)
+            if isinstance(outcome, PathProblem):
+                known = render_folders_block([facts])
+                raise ValueError(f"Task {task_id}: {key} {value!r}: {outcome.message} Folders on this device: {known}")
+            out[key] = outcome.path
+        return out
+
     @staticmethod
     def _plan_feedback_text(context: dict[str, Any]) -> str:
         """Checker issues from the previous attempt (`context["plan_feedback"]`, written by the Planner, never by a
@@ -923,6 +1002,7 @@ class GoalDecomposer(Lifecycle):
         user_tz: str = "UTC",
         plan_feedback: str = "",
         devices_block: str = "",
+        folders_block: str = "",
         staged_planning: bool = False,
         stage_results: str = "",
         sections: dict[str, str] | None = None,
@@ -947,6 +1027,7 @@ class GoalDecomposer(Lifecycle):
             task_references=self.task_references,
             plan_feedback=plan_feedback,
             devices_block=devices_block,
+            folders_block=folders_block,
             staged_planning=staged_planning,
             stage_results=stage_results,
             recovery=bool(context.get("recovery")),  # replanning after a failure (orchestrator.replan_on_failure)
@@ -1147,6 +1228,7 @@ class GoalDecomposer(Lifecycle):
         devices: list[dict[str, str]] | None = None,
         default_device: str | None = None,
         prior_tasks: dict[str, str] | None = None,
+        folders: dict[str, DeviceFolders] | None = None,
     ) -> list[TaskSpec]:
         """
         Layer 1 — Schema-level validation
@@ -1273,6 +1355,7 @@ class GoalDecomposer(Lifecycle):
                     preferred = default_device
             if preferred:
                 spec_kwargs["preferred_device"] = preferred
+            params = GoalDecomposer._place_paths(task_id, params, preferred, entry, folders)
 
             depends_on = list(raw.get("depends_on") or [])
             depends_on += [t for t in dict.fromkeys(reply_waits_for) if t not in depends_on]
