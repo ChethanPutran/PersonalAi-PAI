@@ -1,7 +1,7 @@
 """Every manifest in plugin_registry/plugins agrees with its place in the registry.
 
 Layout ``<folder>/<version>/<platform>/manifest.json`` (+ ``artifact/``). Complements the schema/Pydantic tests
-(``test_manifest_schema.py``) and the release policy (``pai.plugins.versioning``) with the cross-file rules.
+(``test_manifest_schema.py``) and the release policy (``tests/plugins/test_registry_tooling.py``) with the cross-file rules.
 """
 
 from __future__ import annotations
@@ -11,15 +11,15 @@ from collections import defaultdict
 import pytest
 from registry_kit import ENTRIES, Entry, version_key
 
-from pai.common.enums.device import DevicePlatform, DeviceType
-from pai.version import MANIFEST_SCHEMA_MAX, MANIFEST_SCHEMA_MIN
-
+# The registry stands on its own (no `pai` import): these are ITS copies of the platform and device-type vocabulary.
+# `tests/plugins/test_registry_vs_backend.py` fails if they drift from the backend's enums.
+KNOWN_PLATFORMS = {"android", "ios", "linux", "macos", "windows", "web"}
+SERVER = "server"
 # Which device types can run a plugin built for a platform.
 DEVICE_TYPES_BY_PLATFORM = {
-    "android": {DeviceType.PHONE.value, DeviceType.TABLET.value},
-    "linux": {DeviceType.DESKTOP.value, DeviceType.LAPTOP.value, DeviceType.SERVER.value},
+    "android": {"phone", "tablet"},
+    "linux": {"desktop", "laptop", SERVER},
 }
-KNOWN_PLATFORMS = {p.value for p in DevicePlatform}
 
 
 def test_the_registry_is_not_empty() -> None:
@@ -51,16 +51,16 @@ class TestEachManifest:
 
     def test_runtime_kind_server_means_a_server_device(self, e: Entry) -> None:
         if e.raw["runtime"]["kind"] == "server":
-            assert DeviceType.SERVER.value in e.raw["deviceTypes"]
+            assert SERVER in e.raw["deviceTypes"]
 
-    def test_schema_version_is_supported(self, e: Entry) -> None:
+    def test_schema_version_is_a_positive_integer(self, e: Entry) -> None:
         sv = e.raw["schemaVersion"]
         assert isinstance(sv, int) and not isinstance(sv, bool)
-        assert MANIFEST_SCHEMA_MIN <= sv <= MANIFEST_SCHEMA_MAX
+        assert sv >= 1  # the newest the backend reads is checked in tests/plugins/test_registry_vs_backend.py
 
     def test_every_named_artifact_exists(self, e: Entry) -> None:
         # Size and sha256 are NOT stored in the manifest: the packager computes them from these files
-        # (plugin_registry/tests/test_packaging.py proves the package is deterministic).
+        # (tests/plugins/test_registry_packaging.py proves the package is deterministic).
         for file in e.artifact_files():
             assert file.is_file(), f"missing {file.relative_to(e.version_dir)}"
             assert file.stat().st_size > 0, f"{file.name} is empty"

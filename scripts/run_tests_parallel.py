@@ -142,6 +142,7 @@ def describe(r: DirResult) -> str:
 
 FRONTEND = "frontend"
 BACKEND_PREFIXES = ("src/", "tests/", "device/", "prompts/", "config/", "scripts/")
+# A changed manifest or artifact also needs tests/plugins/test_registry_*.py (the backend side of the registry checks).
 BACKEND_FILES = ("pyproject.toml", "uv.lock", "pytest.ini")
 WORKFLOW = ".github/workflows/tests.yml"
 # `plugin_registry/tests` (the registry's own tests) is run by plugin-manifests.yml, not tests.yml: what it reads

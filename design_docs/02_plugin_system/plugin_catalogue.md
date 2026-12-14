@@ -85,7 +85,7 @@ Capability ids shared by several plugins (alternative targets of the same capabi
 | `desktop`, `screen`, `input` | in-tree `tests/test_desktop_1_2_0.py`, `test_screen_1_1_0.py`, `test_input_1_0_0.py` | no |
 | `files_android`, `location`, `contacts`, `device_info`, `phone`, `computer_control_android` | Kotlin unit tests under `<version>/android/src/test/kotlin` (e.g. `FilesPluginTest`, `FileOpsTest`, `LocationRulesTest`, `ContactRulesTest`, `InfoRulesTest`, `ControlRulesTest`); none for `camera_android` sources found | no |
 | `camera_linux`, `shell` (native) | none found in `tests/`, `device/tests` or in-tree; `plugin_registry/tests/test_plugins.sh` references the plugins (script, not run) | no |
-| Contract / ABI / packaging | `plugin_registry/tests/test_contract.py`, `test_cabi_conformance.py`, `test_abi_single_source.py`, `test_packaging.py` | no (outside `tests/`) |
+| Contract / ABI / packaging | `plugin_registry/tests/test_contract.py`, `test_cabi_conformance.py`, `test_abi_single_source.py` (packaging: `tests/plugins/test_registry_packaging.py`) | no (outside `tests/`) |
 | All manifests | `tests/plugins/test_manifest_schema.py` (every manifest passes schema and models), `test_manifests_and_device_enums.py` (artifact exists), `tests/security/test_manifest_permissions_resolve.py` | yes, passed |
 
 ## 4. Implementation status

@@ -4,22 +4,37 @@ Complements ``tests/security/test_manifest_permissions_resolve.py`` (permissions
 ``tests/plugins/test_manifest_postconditions.py``: here the registry's own declarations are held to the risk registry.
 
 Manifests of RELEASED versions are immutable, so a gap in one cannot be fixed in place (it needs a new version). Known
-gaps are listed in ``known_gaps.json`` as ``<rule> <folder>/<version>/<platform> <capability>``: a NEW gap fails, and an
+gaps are listed in ``registry_risk_known_gaps.json`` as ``<rule> <folder>/<version>/<platform> <capability>``: a NEW gap fails, and an
 entry whose gap no longer exists must be removed (a ratchet, like ``scripts/lint_baseline``).
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from registry_kit import ENTRIES, Entry, load_light
 
 from pai.common.enums.permission import RiskLevel
 from pai.files.targeting import PATH_PARAMETERS
+from pai.security.risk.registry import CAPABILITY_RISK_REGISTRY
 
-CAPABILITY_RISK_REGISTRY = load_light("risk", "security/risk/registry.py").CAPABILITY_RISK_REGISTRY
+PLUGINS = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins"
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One manifest of the registry (``<folder>/<version>/<platform>/manifest.json``)."""
+
+    test_id: str
+    raw: dict
+
+
+ENTRIES = [
+    Entry(str(p.parents[2].relative_to(PLUGINS) / p.parents[1].name / p.parents[0].name), json.loads(p.read_text()))
+    for p in sorted(PLUGINS.glob("*/*/*/manifest.json"))
+]
 ORDER = {RiskLevel.LOW.value: 0, RiskLevel.MEDIUM.value: 1, RiskLevel.HIGH.value: 2, RiskLevel.CRITICAL.value: 3}
 ASKS_AT_OR_ABOVE = ORDER[RiskLevel.HIGH.value]
 
@@ -28,7 +43,7 @@ def _caps(e: Entry) -> list[tuple[str, dict]]:
     return [(c["id"], c) for c in e.raw["capabilities"]]
 
 
-KNOWN_GAPS = Path(__file__).with_name("known_gaps.json")
+KNOWN_GAPS = Path(__file__).with_name("registry_risk_known_gaps.json")
 RULES = ("understated-risk", "no-confirmation", "path-without-filesystem")
 
 
@@ -63,4 +78,4 @@ def test_no_new_gap_in_risk_confirmation_or_filesystem_permission(e: Entry) -> N
 def test_every_known_gap_still_exists() -> None:
     live = set().union(*(findings(e) for e in ENTRIES))
     stale = _known() - live
-    assert not stale, f"remove from known_gaps.json (fixed or gone): {sorted(stale)}"
+    assert not stale, f"remove from registry_risk_known_gaps.json (fixed or gone): {sorted(stale)}"
