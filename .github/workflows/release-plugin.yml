@@ -44,8 +44,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: .github/requirements-tools.txt
+          # No pip cache: this job publishes release artifacts, so a restored cache would be an input to them
+          # (zizmor: cache-poisoning). The tools are small and install in seconds.
 
       - name: Install the tools (no heavy runtime dependencies)
         run: |

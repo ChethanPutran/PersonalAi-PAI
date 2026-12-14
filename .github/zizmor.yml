@@ -10,10 +10,3 @@ rules:
     ignore:
       # workflow_run only after `tests` passed on a push to main; it builds the tested commit and runs no PR code.
       - docker-backend.yml
-  template-injection:
-    ignore:
-      # Release tooling: inputs are tag names / versions from maintainers. To move to env vars one step at a time.
-      - release-components.yml
-  cache-poisoning:
-    ignore:
-      - release-plugin.yml
