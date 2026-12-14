@@ -1,0 +1,85 @@
+# Security scans: committed secrets (gitleaks), Python security patterns (bandit) and known-vulnerable dependencies (pip-audit).
+#
+# The code base predates these checks, so each one is a ratchet like code-standards.yml: what already exists is recorded in
+# scripts/lint_baseline/ (gitleaks.json, bandit.json, pip_audit.json) and a NEW finding fails. Do not add to a baseline to get
+# past a finding: fix it, or (for a false positive) say why in the PR. Make `gitleaks`, `bandit` and `pip-audit` REQUIRED
+# status checks in the branch ruleset. Design: design_docs/08_security/ci_security_scanning.md (PAI-SEC-012).
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"   # weekly: a new advisory can hit an unchanged lock file
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0          # the whole history is scanned
+          persist-credentials: false
+
+      # The official image, pinned; the action itself needs a licence key for organisations.
+      - name: Scan the history (known findings are in the baseline)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.0 detect \
+            --source /repo --redact --no-banner -v \
+            --baseline-path /repo/scripts/lint_baseline/gitleaks.json
+
+  bandit:
+    name: bandit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - run: pip install bandit==1.9.4
+
+      # -ll = medium severity and up; tests are not scanned (asserts and fake secrets are their job).
+      - name: Medium and high findings (known ones are in the baseline)
+        run: bandit -q -ll -r src device/src -b scripts/lint_baseline/bandit.json
+
+  pip-audit:
+    name: pip-audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - run: pip install pip-audit==2.10.1 uv
+
+      - name: Export the locked dependencies
+        run: uv export --frozen --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
+
+      # --no-deps: the lock already pins everything. torch (local CPU build) cannot be found on PyPI and is skipped.
+      - name: Audit
+        run: pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip -f json -o "$RUNNER_TEMP/audit.json" || true
+
+      - name: No new advisory compared with the baseline
+        run: python scripts/audit_ratchet.py "$RUNNER_TEMP/audit.json"

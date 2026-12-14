@@ -1,0 +1,11 @@
+# Gitleaks config (security.yml). Extends the default rules; findings that already existed are in
+# scripts/lint_baseline/gitleaks.json. Keep allowlists narrow: a path here is never scanned for the named rule.
+title = "PAI gitleaks"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Plugin test fixtures: key-name lists such as ('keys', 'unknown_key') are not credentials. Each released plugin version copies its tests, so a baseline entry per copy would never end."
+targetRules = ["generic-api-key"]
+paths = ['''^plugin_registry/plugins/[^/]+/[^/]+/[^/]+/tests/''']

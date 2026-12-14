@@ -111,4 +111,5 @@ partly elsewhere (`tests/voice`, `tests/chat`, `tests/server`, `tests/plugins`);
 ## Deep audit 2026-12-11
 
 - [authorization_matrix_results.md](authorization_matrix_results.md) (PAI-SEC-010): dynamic authorization matrix and adversarial pipeline results
+- [ci_security_scanning.md](ci_security_scanning.md) (PAI-SEC-012): gitleaks, bandit, pip-audit as CI ratchets
 - [security_code_sweep.md](security_code_sweep.md) (PAI-SEC-011): dangerous-call sweep, SSRF, uploads, JWT, CORS, secret files

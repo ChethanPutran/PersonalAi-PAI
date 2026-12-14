@@ -171,6 +171,7 @@
 | PAI-SEC-009 | [Taint and Untrusted Data (security view)](08_security/taint_and_untrusted_data.md) | Approved | Implemented |
 | PAI-SEC-010 | [Authorization Matrix Results (dynamic audit)](08_security/authorization_matrix_results.md) | Audit record | Verified |
 | PAI-SEC-011 | [Security Code Sweep](08_security/security_code_sweep.md) | Audit record | Verified |
+| PAI-SEC-012 | [CI Security Scanning](08_security/ci_security_scanning.md) | Approved | Implemented |
 
 ### 09 Api And Server
 | ID | Document | Design status | Implementation status |
