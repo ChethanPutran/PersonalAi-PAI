@@ -140,13 +140,13 @@ jobs:
 
       # The whole Python installation (interpreter + installed packages) is cached, so a run whose dependencies did not
       # change skips the install (about a minute: torch alone is hundreds of MB to unpack). The key is every file that
-      # decides what gets installed; the step below runs only on a miss and the cache is saved when the job succeeds.
+      # decides what gets installed (plus the `v2` marker: bump it when only the pip line below changes, e.g. an extra tool); the step below runs only on a miss and the cache is saved when the job succeeds.
       - name: Restore the Python installation
         id: pyenv
         uses: actions/cache@v6
         with:
           path: ${{ env.pythonLocation }}
-          key: pyenv-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('pyproject.toml', 'device/pyproject.toml', 'uv.lock') }}
+          key: pyenv-v2-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('pyproject.toml', 'device/pyproject.toml', 'uv.lock') }}
 
       - name: Install (CPU-only torch, because the default wheel is several GB of CUDA libraries)
         if: steps.pyenv.outputs.cache-hit != 'true'
