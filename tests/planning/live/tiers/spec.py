@@ -48,6 +48,7 @@ class Code(StrEnum):
     """Stable failure classes (the runner groups by these)."""
 
     PLANNER_ERROR = "planner_error"
+    LLM_UNAVAILABLE = "llm_unavailable"  # the model endpoint timed out or refused: infrastructure, not a planner defect
     EMPTY_PLAN = "empty_plan"
     BAD_DAG = "bad_dag"
     UNKNOWN_CAPABILITY = "unknown_capability"

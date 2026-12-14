@@ -89,7 +89,9 @@ async def _plan(planner, goal: str, context: dict) -> tuple[harness.PlanView | N
     try:
         return harness.PlanView(await planner.create_plan(goal, context)), None
     except Exception as exc:  # an invalid plan is an answer too
-        return None, Failure(Code.PLANNER_ERROR, f"{type(exc).__name__}: {str(exc)[:160]}")
+        text = f"{type(exc).__name__}: {str(exc)[:160]}"
+        infrastructure = any(w in str(exc) for w in ("Local LLM request failed", "ReadTimeout", "ConnectError"))
+        return None, Failure(Code.LLM_UNAVAILABLE if infrastructure else Code.PLANNER_ERROR, text)
 
 
 async def run_once(pool: PlannerPool, s: Scenario, run: int = 0, strategy: str = "single_shot") -> RunOutcome:
