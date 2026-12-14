@@ -876,7 +876,7 @@ class TaskManager(Manager):
                     )
                     if placed.problem is not None:
                         path_span.set_attribute("problem", placed.problem.code.value)
-                        raise PermissionError(f"Authorization denied: {placed.problem.message}")
+                        raise PermissionError(f"Authorization denied: {placed.problem.message} {placed.problem.tag()}")
                     if placed.resolved:
                         task_spec = dataclasses.replace(task_spec, parameters=dict(placed.parameters))
 

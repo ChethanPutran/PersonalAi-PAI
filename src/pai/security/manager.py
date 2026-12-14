@@ -20,7 +20,7 @@ from pai.common.enums.permission import (
 )
 from pai.common.manager import Manager
 from pai.event_bus.bus import EventBus
-from pai.files import DeviceFolders, PathProblem, PathResolution, ResolvedPath, resolve_path
+from pai.files import DeviceFolders, KnownFolders, PathProblem, PathResolution, ResolvedPath, resolve_path
 from pai.observability.tracer import get_tracer
 from pai.plugins.manifest import PluginManifest
 from pai.security.authorization.context import AuthorizationContext, ManifestFacts, ScopeContext
@@ -490,11 +490,7 @@ class SecurityManager(Manager):
         names = [k for k in PATH_KEYS if isinstance(parameters.get(k), str) and not parameters[k].startswith("~")]
         if "filesystem" not in permissions or not names:
             return PathResolution(parameters=parameters)
-        scope = scope or ScopeContext()
-        policy = await self._device_path_policy(device_id, plugin_id)
-        roots = list(scope.filesystem_roots or (policy or {}).get("allowed") or _manifest_filesystem_roots(plugin_manifest))
-        known = known_folders_from(scope.known_folders or await self._device_known(device_id))
-        home = infer_device_home([*roots, *((policy or {}).get("denied") or [])])
+        roots, known, home = await self._resolver_inputs(device_id, plugin_id, plugin_manifest, scope or ScopeContext())
         resolved: list[ResolvedPath] = []
         out = dict(parameters)
         for key in names:
@@ -504,6 +500,39 @@ class SecurityManager(Manager):
             resolved.append(outcome)
             out[key] = outcome.path
         return PathResolution(parameters=out, resolved=resolved)
+
+    async def _resolver_inputs(
+        self, device_id: str, plugin_id: str | None, manifest: PluginManifest | None, scope: ScopeContext
+    ) -> tuple[list[str], KnownFolders | None, str | None]:
+        """What the resolver needs for one device and plugin: allowed roots, reported folders, the device's home.
+
+        All three come from trusted server data (the owner's folder settings, the manifest, the device's own report),
+        never from the request being resolved.
+        """
+        policy = await self._device_path_policy(device_id, plugin_id)
+        roots = list(scope.filesystem_roots or (policy or {}).get("allowed") or _manifest_filesystem_roots(manifest))
+        known = known_folders_from(scope.known_folders or await self._device_known(device_id))
+        home = infer_device_home([*roots, *((policy or {}).get("denied") or [])])
+        return roots, known, home
+
+    async def place_device_path(self, device_id: str, text: str) -> ResolvedPath | PathProblem:
+        """Place a path the user wrote for a service that is not a device plugin (transfer, watch, log channels).
+
+        Uses the folder rules of the Files plugin installed on that device, the same inputs the Files capabilities
+        use, so "Downloads" means the same folder everywhere. Placing never grants access: the device re-checks its
+        own folder rules (design PAI-PLG-015, 5.6).
+        """
+        from pai.documents.index import FILES_PLUGIN_IDS  # lazy: documents import the plugin layer
+
+        plugin_id: str | None = None
+        if self.plugin_manager is not None:
+            installed = {
+                p["plugin_id"] for p in await self.plugin_manager.list_device_plugins(device_id) if p.get("is_installed")
+            }
+            plugin_id = next((pid for pid in FILES_PLUGIN_IDS if pid in installed), None)
+        manifest = self.plugin_manager.get_manifest(plugin_id) if plugin_id and self.plugin_manager else None
+        roots, known, home = await self._resolver_inputs(device_id, plugin_id, manifest, ScopeContext())
+        return resolve_path(text, folders=known, allowed_roots=roots, device_home=home)
 
     async def _device_known(self, device_id: str | None) -> dict[str, str]:
         """What the device reported about its folders ({} when it never did, or when there is no database)."""

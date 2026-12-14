@@ -7,6 +7,7 @@ from typing import Any, Protocol
 from pydantic import ValidationError
 
 from pai.common.ref_match import AmbiguousRef, resolve_ref
+from pai.files.placer import PathPlacementError
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.watch.models import LogTarget, ProcessTarget, WatchSpec
 from pai.watch.service import WatchService
@@ -46,7 +47,11 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
         device_id = await _resolve_device(service, user_id, params.get("device") or params.get("device_id"), source)
         try:
             process = ProcessTarget(**params["process"]) if params.get("process") else None
-            log = LogTarget(**params["log"]) if params.get("log") else None
+            log_params = dict(params["log"]) if params.get("log") else None
+            if log_params and isinstance(log_params.get("path"), str):
+                # "the log in Documents" -> the real path on that device, before the target checks it is absolute
+                log_params["path"] = await service.place_path(device_id, log_params["path"])
+            log = LogTarget(**log_params) if log_params else None
             spec = WatchSpec(
                 process=process,
                 log=log,
@@ -54,6 +59,8 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
                 notify_stall=bool(params.get("notify_stall", True)),
                 expires_after_hours=int(params.get("expires_after_hours") or 72),
             )
+        except PathPlacementError as exc:
+            raise ValueError(exc.problem.message) from exc
         except (ValidationError, TypeError, ValueError) as exc:
             raise ValueError(f"invalid watch: {exc}") from exc
         try:

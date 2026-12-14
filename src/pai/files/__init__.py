@@ -11,6 +11,7 @@ from pai.files.models import (
     PathSource,
     ResolvedPath,
 )
+from pai.files.placer import PathPlacementError, PathPlacer, place_path
 from pai.files.resolver import resolve_path
 
 __all__ = [
@@ -18,10 +19,13 @@ __all__ = [
     "KnownFolder",
     "KnownFolders",
     "KnownFoldersReport",
+    "PathPlacementError",
+    "PathPlacer",
     "PathProblem",
     "PathProblemCode",
     "PathResolution",
     "PathSource",
     "ResolvedPath",
+    "place_path",
     "resolve_path",
 ]

@@ -577,3 +577,78 @@ async def test_a_cancelled_transfer_ends_the_trace_cancelled(env, traces):
     v = await start(svc)
     await svc.cancel("u1", v["id"])
     assert traces.get_summary(f"transfer_{v['id']}").status == "cancelled"
+
+
+# ------------------------------------------------------------------ folder names (PAI-PLG-015, step 8)
+
+
+def _placer(roots=("/storage/emulated/0/Download",), folders=None):
+    """A placer built on the real resolver: what SecurityManager.place_device_path does with a device's facts."""
+    from pai.files import resolve_path
+    from pai.security.scopes.filesystem import known_folders_from
+
+    known = known_folders_from(folders if folders is not None else {"downloads": "/storage/emulated/0/Download"})
+
+    async def place(device_id, text):
+        return resolve_path(text, folders=known, allowed_roots=list(roots), device_home=None)
+
+    return place
+
+
+def _with_placer(tmp_path, placer):
+    devs = Devices()
+    (tmp_path / "x").mkdir()
+    svc = TransferService(directory=tmp_path / "x", devices=devs, clock=Clock(), max_bytes=50_000, path_placer=placer)
+    return svc, devs
+
+
+@pytest.mark.asyncio
+async def test_a_folder_name_in_the_source_path_is_placed_on_the_source_device(tmp_path):
+    svc, devs = _with_placer(tmp_path, _placer())
+    await start(svc, from_device="phone", to_device="srv", path="Downloads/report.pdf", source_device_id="srv")
+    assert devs.sent[0][0] == "phone"
+    assert devs.sent[0][1]["path"] == "/storage/emulated/0/Download/report.pdf"
+
+
+@pytest.mark.asyncio
+async def test_a_source_name_that_cannot_be_placed_is_refused_with_the_plain_message(tmp_path):
+    svc, devs = _with_placer(tmp_path, _placer(roots=("/data/pai", "/tmp/pai"), folders={}))
+    with pytest.raises(TransferError, match="relative path"):
+        await start(svc, path="report.pdf")
+    assert devs.sent == []
+
+
+@pytest.mark.asyncio
+async def test_tilde_and_absolute_source_paths_are_not_disturbed(tmp_path):
+    svc, devs = _with_placer(tmp_path, _placer())
+    await start(svc, path="~/a.txt")
+    await start(svc, path="/home/me/b.txt", from_device="phone", to_device="srv", source_device_id="srv")
+    assert [f["path"] for _, f in devs.sent] == ["~/a.txt", "/home/me/b.txt"]
+
+
+@pytest.mark.asyncio
+async def test_a_destination_folder_name_is_placed_on_the_destination_device(tmp_path):
+    svc, _ = _with_placer(tmp_path, _placer())
+    v = await start(svc, from_device="srv", to_device="phone", dest_path="Downloads", source_device_id="srv")
+    assert svc._t[v["id"]]["dest_path"] == "/storage/emulated/0/Download"
+
+
+@pytest.mark.asyncio
+async def test_a_destination_that_cannot_be_placed_stays_as_written_for_the_device(tmp_path):
+    svc, _ = _with_placer(tmp_path, _placer(roots=("/data/pai", "/tmp/pai"), folders={}))
+    v = await start(svc, from_device="srv", to_device="phone", dest_path="PAI Transfers/x", source_device_id="srv")
+    assert svc._t[v["id"]]["dest_path"] == "PAI Transfers/x"
+
+
+@pytest.mark.asyncio
+async def test_a_problem_never_describes_a_device_the_user_does_not_own(tmp_path):
+    seen = []
+
+    async def spy(device_id, text):
+        seen.append(device_id)
+        return _placer()(device_id, text)
+
+    svc, _ = _with_placer(tmp_path, spy)
+    with pytest.raises(TransferError):
+        await start(svc, from_device="theirs", path="Downloads/x")
+    assert seen == []  # ownership was checked first: the foreign device's folders were never read

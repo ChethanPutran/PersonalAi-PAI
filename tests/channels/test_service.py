@@ -548,3 +548,35 @@ async def test_the_audit_log_and_the_service_logs_never_contain_log_lines(svc, a
     assert all(kw.get("metadata", {}).keys() <= {"channel_id", "kind", "path"} for _, kw in audit.events)
     assert svc.get(USER, cid)["state"] == "closed"
     assert marker not in repr(svc.get(USER, cid))
+
+
+# ============================================================ folder names (PAI-PLG-015, step 8)
+
+
+def _placer(roots=("/storage/emulated/0/Download",)):
+    from pai.files import resolve_path
+    from pai.security.scopes.filesystem import known_folders_from
+
+    known = known_folders_from({"downloads": "/storage/emulated/0/Download"})
+
+    async def place(device_id, text):
+        return resolve_path(text, folders=known, allowed_roots=list(roots), device_home=None)
+
+    return place
+
+
+@pytest.mark.asyncio
+async def test_a_folder_name_in_the_log_path_is_placed_before_the_kind_checks_it(make_service):
+    svc = make_service()
+    svc._path_placer = _placer()
+    ch = await make(svc, params={"path": "Downloads/train.log"})
+    assert ch["params"]["path"] == "/storage/emulated/0/Download/train.log"
+
+
+@pytest.mark.asyncio
+async def test_a_log_path_that_cannot_be_placed_is_a_400_with_the_plain_message(make_service):
+    svc = make_service()
+    svc._path_placer = _placer(roots=("/a", "/b"))
+    with pytest.raises(ChannelError) as exc:
+        await make(svc, params={"path": "train.log"})
+    assert exc.value.status == 400 and "relative path" in str(exc.value)

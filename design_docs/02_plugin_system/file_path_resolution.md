@@ -118,6 +118,8 @@ Resolution never grants access. When `downloads` resolves to a folder outside th
 ### 5.6 Other consumers
 `transfer.send`, `watch.create`, log channels and `document.index` call the same resolver at their entry points, so "send my Downloads/report.pdf to the laptop" and "watch the log in Documents" work the same way. Each device resolves its own paths (a transfer has a source and a destination device).
 
+Built (step 8): these are not device plugins, so the task manager's step 2b does not cover them. Each service takes a `path_placer` (`SecurityManager.place_device_path`, which uses the roots, reported folders and home of the Files plugin installed on THAT device) and calls `pai.files.place_path` at its entry point, after it has checked the device is the user's own. `~` is left to the device; a transfer's destination is *lenient* (a name that cannot be placed stays as written for the device, only an unusable path is refused) because a relative destination has always meant "inside the device's own folder". Placing grants nothing; the device re-checks its own folder rules. `document.index` takes no path from the user, so it is not a consumer.
+
 ### 5.7 Security
 - Aliases are fixed keys; paths from the device are validated absolute and bounded; `..` and NUL refused; symlinks stay a device-side matter (the device resolves and re-checks).
 - The resolver never reads the backend file system; no backend path appears in any result.
@@ -278,8 +280,8 @@ Tests to add: a name no source resolves triggers one search step and not a model
 | 4 | `pai-device` (Linux / server) reports known folders | Done 2026-12-14: `device/src/pai_device/known_folders.py` (XDG `user-dirs.dirs` parsed, only existing dirs, no `root`), sent after the WS `connected` frame and again only when changed (`device/tests/test_known_folders.py`). Not run on a real device yet |
 | 5 | Android: report known folders and volumes (Kotlin `KnownFoldersProbe`, Dart `KnownFoldersReporter`, `test/device/known_folders_reporter_test.dart`) | Written, NOT built or run: no Flutter/Android SDK was available and it was never on a phone |
 | 6 | Decomposer normalisation + plan feedback on `PathProblem`; planner folder block; new prompt version and `tests/prompts/` | Done (2026-12-14): prompt `goal_decomposition` v1.3.10 (FOLDERS section), `pai.files.prompt.folders_block`, `GoalDecomposer.folder_facts` / `_folder_map` / `_place_paths`, `SecurityManager.device_folders`; a name is resolved while planning when the step's device is known, an unresolvable one is plan feedback. Until step 3 the facts are the owner's allowed folders plus marked platform defaults. `tests/planning/test_folder_paths.py`, `tests/prompts/test_goal_decomposition_folders.py` |
-| 7 | User-facing messages and hints for each `PathProblem` code (`user_errors.py`); app shows "add this folder" | Not started |
-| 8 | Use the resolver in `transfer`, `watch`, channels, `document.index` | Not started |
+| 7 | User-facing messages and hints for each `PathProblem` code (`user_errors.py`); app shows "add this folder" | Backend done 2026-12-14: `PathProblem.tag()` (`[path:<code>]`) on the denial, `user_errors` rules `path_unknown_folder` / `path_ambiguous` / `path_invalid`, the outside-the-allowed-folders hint now says to add the folder in the plugin settings; `tests/files/test_placer.py` fails for any code without a message. The app's "add this folder" button is NOT built (needs a Flutter change and a phone) |
+| 8 | Use the resolver in `transfer`, `watch`, channels, `document.index` | Done 2026-12-14 for `transfer.send` (source path on the source device, destination on the destination device), `watch.create` (log path) and `log.tail` channels (`SecurityManager.place_device_path`, `pai.files.placer`; `tests/files/test_placer.py`, `tests/transfer`, `tests/watch/test_watch_folder_names.py`, `tests/channels/test_service.py`). `document.index` needs nothing: it indexes uploads or the Files plugin's own scan, never a path the user typed |
 | 9 | Plugin-off handling (5.8): unavailable-families hint from the router, planner reply, schedule preflight | Not started |
 | 10 | Places (5.10): model, table, repository, `/places` routes, slash command, app section, suggestion flow with confirmation | Not started |
 | 11 | Device choice (5.9): `pai.files.targeting`, requester-first tie-break in `DeviceSelector`, `NeedsDeviceChoice` ask, `device_chosen_by` in traces, schedule preflight | Not started |
@@ -308,11 +310,14 @@ Planned:
 - Case folding is lexical; a case-sensitive file system with two names differing in case is left to the device.
 - Places are per device; "the same folder on my phone and laptop" is two places with one name (named or asked each time).
 - Whether a suggestion should also be offered after a successful `transfer` destination is open.
+- The built-ins of step 8 place the path inside the service, AFTER the user approved the step, so the confirmation dialog and a remembered grant (`BOUND_PARAMETERS`) still see the word the plan wrote ("Downloads/report.pdf"), not the absolute path. Device-plugin capabilities do not have this gap (step 2b runs before authorization). Closing it means resolving builtin path parameters before `authorize`.
+- Step 7's "add this folder" button in the app is not built; the message and hint already name the setting.
 
 ## 11. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-14 | 1.8 | Steps 7 (backend messages per path problem code) and 8 (`transfer.send`, `watch.create`, log channels place folder names through `SecurityManager.place_device_path`) built | Implementation |
 | 2026-12-14 | 1.7 | Step 4 built: `pai-device` reports known folders to `POST /devices/{id}/known-folders` | Implementation |
 | 2026-12-14 | 1.6 | Step 5 written: the Android app reads its public folders (`pai/known_folders` channel) and posts them to `/devices/{id}/known-folders` on start, resume and sign-in, only when changed; not compiled or run (no SDK) | Implementation |
 | 2026-12-14 | 1.5 | Step 6 built (planner folder block, prompt v1.3.10, plan-time resolution and feedback); live check: the "root folder" case now passes | Implementation |

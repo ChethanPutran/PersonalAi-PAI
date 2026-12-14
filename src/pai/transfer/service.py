@@ -18,6 +18,7 @@ from typing import Any, Protocol, TypeVar, cast
 
 from loguru import logger
 
+from pai.files.placer import PathPlacementError, PathPlacer, place_path
 from pai.observability.tracer import get_tracer, lifecycle_trace_id
 
 MAX_BYTES = 1024**3  # 1 GiB per file
@@ -143,12 +144,14 @@ class TransferService:
         clock: Callable[[], datetime] = utcnow,
         max_bytes: int = MAX_BYTES,
         has_files_plugin: Callable[[str], Awaitable[bool]] | None = None,
+        path_placer: PathPlacer | None = None,
         artifacts: Any = None,
     ) -> None:
         self._dir = Path(directory)
         self._artifacts = artifacts  # ArtifactStore: where a transfer TO THE SERVER ends (create_to_server)
         # device id -> is the Files plugin installed there? None = not checked here (the devices still check).
         self._has_files_plugin = has_files_plugin
+        self._path_placer = path_placer
         self._devices = devices  # DeviceManager: get, is_connected, send, list_devices
         self._notifier = notifier
         self._clock = clock
@@ -377,12 +380,22 @@ class TransferService:
             raise TransferError("this server cannot hold files for tasks", 409)
         if from_device == to_device:
             raise TransferError("pick two different devices")
-        if not path or "\x00" in path or ".." in path.replace("\\", "/").split("/") or not path.startswith(("/", "~")):
+        if not path or "\x00" in path or ".." in path.replace("\\", "/").split("/"):
             raise TransferError("the path must be absolute (or start with ~) and must not contain '..'")
         if dest_path and ("\x00" in dest_path or ".." in dest_path.replace("\\", "/").split("/")):
             raise TransferError("the destination path must not contain '..'")
         src = await self._device(user_id, from_device, "source")
         dst = None if to_server else await self._device(user_id, to_device, "destination")
+        # A folder name ("Downloads/report.pdf") becomes the real path on the device that holds it. Done after the
+        # ownership lookups so a problem never describes someone else's device (design PAI-PLG-015, 5.6).
+        try:
+            path = await place_path(self._path_placer, from_device, path)
+            if dest_path and dst is not None:
+                dest_path = await place_path(self._path_placer, to_device, dest_path, lenient=True)
+        except PathPlacementError as exc:
+            raise TransferError(exc.problem.message) from exc
+        if not path.startswith(("/", "~")):
+            raise TransferError("the path must be absolute (or start with ~) and must not contain '..'")
         # Reading on one device and writing on another is acting on both: each needs its own owner's opt-in
         # unless the request comes from that very device.
         for dev_id in (from_device,) if to_server else (from_device, to_device):
