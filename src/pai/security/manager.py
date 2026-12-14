@@ -20,7 +20,7 @@ from pai.common.enums.permission import (
 )
 from pai.common.manager import Manager
 from pai.event_bus.bus import EventBus
-from pai.files import DeviceFolders, KnownFolders, PathProblem, PathResolution, ResolvedPath, resolve_path
+from pai.files import DeviceFolders, PathProblem, PathResolution, ResolvedPath, resolve_path
 from pai.observability.tracer import get_tracer
 from pai.plugins.manifest import PluginManifest
 from pai.security.authorization.context import AuthorizationContext, ManifestFacts, ScopeContext

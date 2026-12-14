@@ -95,7 +95,7 @@ def test_someone_elses_device_is_not_found_for_report_and_read(world):
 
 
 def test_a_device_that_never_reported_reads_as_empty(world):
-    app, client, uid, alice, _ = world
+    _, client, _, alice, _ = world
     assert (
         client.post(
             f"{API}/devices/register", json={"device": DEVICE, "device_id": "phone-3"}, headers=alice
