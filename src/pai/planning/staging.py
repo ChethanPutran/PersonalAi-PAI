@@ -21,6 +21,8 @@ from pai.planning.stage_refs import stage_label
 from pai.planning.taint import TAINTED_INPUTS_KEY, output_untrusted
 
 CONTINUE_CAPABILITY_ID = "plan.continue"
+#: Planning-context key the orchestrator sets from the request's strategy: may the planner offer `plan.continue`?
+OFFER_CONTINUE_CONTEXT_KEY = "offer_plan_continue"
 STAGE_TAINT_PARAM = "stage_results"  # the name recorded in `tainted_inputs` for a task planned from stage results
 
 MAX_ENTRY_CHARS = 1200  # one task's output in the digest

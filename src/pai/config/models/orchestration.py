@@ -4,11 +4,30 @@ generation, the fast chat path, capability retrieval, task references and relate
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from pai.common.enums.planning import IMPLEMENTED_PLANNING_STRATEGIES, PlanningStrategyName
 
 
 class OrchestratorConfig(BaseModel):
     """Orchestrator configuration."""
+
+    @field_validator("planning_strategy")
+    @classmethod
+    def _planning_strategy_is_built(cls, value: PlanningStrategyName) -> PlanningStrategyName:
+        """Refuse a strategy that is named but not implemented yet, instead of silently running something else."""
+        if value not in IMPLEMENTED_PLANNING_STRATEGIES:
+            built = ", ".join(sorted(s.value for s in IMPLEMENTED_PLANNING_STRATEGIES))
+            raise ValueError(f"planning strategy '{value.value}' is not implemented yet (available: {built})")
+        return value
+
+    def uses_staged_planning_alias(self) -> bool:
+        """True when the deprecated ``staged_planning: true`` is what selects the staged strategy."""
+        return self.staged_planning and self.planning_strategy is PlanningStrategyName.SINGLE_SHOT
+
+    def effective_planning_strategy(self) -> PlanningStrategyName:
+        """The configured strategy after applying the ``staged_planning`` compatibility alias."""
+        return PlanningStrategyName.STAGED if self.uses_staged_planning_alias() else self.planning_strategy
 
     goal_tokens_trace_size: int = Field(default=200)
     memory_recall_limit: int = Field(default=5)
@@ -56,7 +75,13 @@ class OrchestratorConfig(BaseModel):
     # Let the planner stop at `plan.continue` when a later step depends on what an earlier one finds (which files,
     # what a page says): the first stage runs, then the planner plans the rest from the real results
     # (planning/staging.py). Costs one more planner call, only for goals that need it. Off by default.
+    # DEPRECATED alias of `planning_strategy: staged` (true with the default strategy = staged; logs a deprecation line).
     staged_planning: bool = Field(default=False)
+    # How a goal becomes a plan (PAI-ORCH-031, planning/strategies/): single_shot = one planner call (the default),
+    # staged = plan.continue stages (what staged_planning did). `hierarchical` and `auto` are named but not built yet and
+    # are refused until they are. Reloadable from the Settings page (group `planning`); a request already running keeps
+    # the strategy it started with.
+    planning_strategy: PlanningStrategyName = Field(default=PlanningStrategyName.SINGLE_SHOT)
     # Constrained decoding for the planner: its JSON answer may only name a capability id it was shown
     # (planning/plan_schema.py), so a long plan cannot contain an invented id. Used only for a provider known to
     # support a JSON-schema `response_format` (the `local` provider, vLLM); anywhere else, and if the server refuses

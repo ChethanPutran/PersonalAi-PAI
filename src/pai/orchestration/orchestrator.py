@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import time
+from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -20,6 +21,7 @@ from loguru import logger
 
 from pai.agents.manager import AgentManager
 from pai.common.enums.permission import Origin
+from pai.common.enums.planning import PlanningStrategyName
 from pai.common.manager import Manager
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.devices.manager import DeviceManager
@@ -63,7 +65,23 @@ from pai.planning.models import Plan, TaskSpec
 from pai.planning.planner import Planner
 from pai.planning.recovery import carried_after_failure, rename_tasks, repeated_calls, replan_decision, replan_stage
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
-from pai.planning.staging import CONTINUE_CAPABILITY_ID, should_continue, stage_digest, stage_untrusted, taint_stage
+from pai.planning.staging import (
+    CONTINUE_CAPABILITY_ID,
+    OFFER_CONTINUE_CONTEXT_KEY,
+    stage_digest,
+    stage_untrusted,
+    taint_stage,
+)
+from pai.planning.strategies import (
+    STRATEGY_OVERRIDE_KEY,
+    PlanningStrategy,
+    StagedStrategy,
+    StrategyChoice,
+    StrategyChosenBy,
+    StrategyRegistry,
+    build_registry,
+)
+from pai.planning.strategies.single_shot import SingleShotStrategy
 from pai.plans.auto_resume import ineligible_reason
 from pai.plans.record import plan_row, spec_from_record
 from pai.plans.resume import PlanResumeError, ResumeJob, request_ids_of
@@ -149,6 +167,38 @@ def action_idempotency_key(request_id: str, capability: str, params: dict[str, A
 
 
 _RUN_HANDLE: ContextVar[ActiveRun | None] = ContextVar("pai_run_handle", default=None)
+# The planning strategy this request started with (PAI-ORCH-031). A settings reload swaps `TaskOrchestrator.strategies`
+# for new requests only: everything this request spawns (stages, replans) reads its own pinned choice from here.
+_REQUEST_STRATEGY: ContextVar[tuple[PlanningStrategy, StrategyChoice] | None] = ContextVar(
+    "pai_request_strategy", default=None
+)
+
+
+def _legacy_strategy(orchestrator: Any) -> PlanningStrategy:
+    """The strategy the ``staged_planning`` / ``staged_max_stages`` attributes describe (an orchestrator without a
+    registry: bare unit tests). ``orchestrator`` is untyped on purpose: those tests pass stand-ins."""
+    if getattr(orchestrator, "staged_planning", False):
+        return StagedStrategy(max_stages=getattr(orchestrator, "staged_max_stages", 2))
+    return SingleShotStrategy()
+
+
+async def _choose_strategy(
+    orchestrator: Any, user_id: str, context: Mapping[str, Any] | None
+) -> tuple[PlanningStrategy, StrategyChoice]:
+    """The planning strategy of one request, taken from the live registry now and kept for the whole request.
+
+    The configured one, unless the context asks for another AND the caller may: dev tools on, a development
+    environment and an admin account (the same gate as the Plugin Lab). Anyone else asking is ignored with a warning.
+    A module function (not a method) because ``run`` is also called on stand-ins in unit tests."""
+    registry: StrategyRegistry | None = getattr(orchestrator, "strategies", None)
+    if registry is None:
+        legacy = _legacy_strategy(orchestrator)
+        return legacy, StrategyChoice(strategy=legacy.name, chosen_by=StrategyChosenBy.CONFIG, reason="legacy flags")
+    requested = (context or {}).get(STRATEGY_OVERRIDE_KEY)
+    allowed = False
+    if requested is not None and orchestrator.dev_tools_enabled() and orchestrator.is_admin_user is not None:
+        allowed = await orchestrator.is_admin_user(user_id)
+    return registry.choose(requested, override_allowed=allowed)
 
 
 class TaskOrchestrator(Manager):
@@ -246,7 +296,9 @@ class TaskOrchestrator(Manager):
                     timeout_seconds=orchestrator_config.capability_selector_timeout_seconds,
                 )
             decomposer.task_references = orchestrator_config.task_references
-            decomposer.staged_planning = orchestrator_config.staged_planning
+            decomposer.staged_planning = (
+                orchestrator_config.effective_planning_strategy() is PlanningStrategyName.STAGED
+            )
             decomposer.constrain_capability_ids = orchestrator_config.constrain_capability_ids
         verifier = getattr(self.planner, "verifier", None)
         if verifier is not None:
@@ -256,7 +308,17 @@ class TaskOrchestrator(Manager):
             self.dag_scheduler.resource_locks = orchestrator_config.resource_locks
             self.dag_scheduler.taint_tracking = orchestrator_config.task_reference_taint
         self.plan_lessons = orchestrator_config.plan_lessons
-        self.staged_planning = orchestrator_config.staged_planning
+        self.staged_planning = orchestrator_config.effective_planning_strategy() is PlanningStrategyName.STAGED
+        # The live strategies (planning/strategies/): replaced as a whole by the settings reload (config/reload.py).
+        self.strategies: StrategyRegistry = build_registry(orchestrator_config)
+        logger.info(
+            "planning strategy: {} (orchestration.planning_strategy = {})",
+            self.strategies.default.value,
+            orchestrator_config.planning_strategy.value,
+        )
+        # The per-request strategy override is a dev tool: both callables are wired by the app context and fail closed.
+        self.dev_tools_enabled: Callable[[], bool] = lambda: False
+        self.is_admin_user: Callable[[str], Awaitable[bool]] | None = None
         self.session_runs = SessionRuns()
         # Requests the user asked to cancel as a whole (bounded, oldest forgotten). Staged planning and replanning
         # read it so a cancelled request is not carried on into a next stage or a replacement plan.
@@ -493,7 +555,9 @@ class TaskOrchestrator(Manager):
         token = current_user.set(user_id)
         handle: ActiveRun | None = None
         handle_token = None
+        strategy_token = None
         try:
+            strategy_token = _REQUEST_STRATEGY.set(await _choose_strategy(self, user_id, kwargs.get("context")))
             goal = kwargs.get("goal") or ""
             if (
                 getattr(self, "busy_session_policy", "allow") == "amend"
@@ -535,7 +599,20 @@ class TaskOrchestrator(Manager):
                 self.session_runs.leave(handle)
             if handle_token is not None:
                 _RUN_HANDLE.reset(handle_token)
+            if strategy_token is not None:
+                _REQUEST_STRATEGY.reset(strategy_token)
             current_user.reset(token)
+
+    def _request_strategy(self) -> PlanningStrategy:
+        """The strategy pinned to the running request. Outside a request (a resume, a direct call) the live default;
+        an orchestrator built without a registry (bare unit tests) behaves from its ``staged_planning`` flags."""
+        pinned = _REQUEST_STRATEGY.get()
+        if pinned is not None:
+            return pinned[0]
+        registry: StrategyRegistry | None = getattr(self, "strategies", None)
+        if registry is not None:
+            return registry.get(registry.default)
+        return _legacy_strategy(self)
 
     async def _wait_behind(self, handle: ActiveRun) -> bool:
         """Wait for the acting run this one is queued behind. False = a newer message replaced this one meanwhile."""
@@ -703,6 +780,15 @@ class TaskOrchestrator(Manager):
                 planning_context.update(context)
             planning_context["user_id"] = user_id
             planning_context["source_device_id"] = source_device_id
+            strategy = self._request_strategy()
+            planning_context[OFFER_CONTINUE_CONTEXT_KEY] = strategy.offers_continue  # the planner offers plan.continue
+            planning_context.pop(STRATEGY_OVERRIDE_KEY, None)  # a request knob, not planner input
+            pinned = _REQUEST_STRATEGY.get()
+            async with tracer.span("orchestrator.strategy") as strategy_span:
+                strategy_span.set_attribute("strategy", strategy.name.value)
+                if pinned is not None:
+                    strategy_span.set_attribute("chosen_by", pinned[1].chosen_by.value)
+                    strategy_span.set_attribute("reason", pinned[1].reason)
 
             # ---- Route: plain conversation skips the planner LLM call ----
             async with tracer.span("orchestrator.route") as route_span:
@@ -715,16 +801,14 @@ class TaskOrchestrator(Manager):
                 "orchestrator.planner",
                 goal=goal[:200],
             ) as planner_span:
+                planner_span.set_attribute("strategy", strategy.name.value)
                 if route is TurnRoute.CHAT:
                     plan = self.planner.chat_only_plan(planning_goal, planning_context)
                     planner_span.set_attribute("fast_chat_path", True)
                 else:
                     plan = await self._until_superseded(
                         _RUN_HANDLE.get(None),
-                        self.planner.create_plan(
-                            planning_goal,
-                            planning_context,
-                        ),
+                        strategy.plan_first(self.planner, planning_goal, planning_context),
                     )
                 _handle = _RUN_HANDLE.get(None)
                 if _handle is not None and (plan is None or _handle.superseded.is_set()):
@@ -813,10 +897,8 @@ class TaskOrchestrator(Manager):
                     reply_sink=reply_sink,
                 )
                 stage = 1
-                while (
-                    self.staged_planning
-                    and not self.is_cancel_requested(execution_context.request_id)
-                    and should_continue(task_specs, result, stage=stage, max_stages=self.staged_max_stages)
+                while not self.is_cancel_requested(execution_context.request_id) and strategy.wants_next_stage(
+                    task_specs, result, stage=stage
                 ):
                     stage += 1
                     plan, task_specs, result = await self._run_next_stage(
@@ -1666,9 +1748,7 @@ class TaskOrchestrator(Manager):
             ],
         }
 
-        if not (
-            self.staged_planning and should_continue(task_specs, result, stage=stage, max_stages=self.staged_max_stages)
-        ):
+        if not self._request_strategy().wants_next_stage(task_specs, result, stage=stage):
             # (a stage that is about to be continued is not the end of the request: no plan.completed yet)
             await self._publish(
                 "plan.completed" if status == "completed" else "plan.failed",
@@ -1695,7 +1775,10 @@ class TaskOrchestrator(Manager):
         reference taint cannot follow). If the new plan cannot be made, the user still gets a reply written from what
         the first stage did."""
         tracer = get_tracer()
-        async with tracer.span("orchestrator.stage", stage=stage, max_stages=self.staged_max_stages) as span:
+        strategy = self._request_strategy()
+        async with tracer.span(
+            "orchestrator.stage", stage=stage, max_stages=strategy.max_stages, strategy=strategy.name.value
+        ) as span:
             results = previous.get("results") or []
             digest = stage_digest(results)
             untrusted = stage_untrusted(results)
@@ -1718,7 +1801,7 @@ class TaskOrchestrator(Manager):
                     {
                         **planning_context,
                         "stage": stage,
-                        "max_stages": self.staged_max_stages,
+                        "max_stages": strategy.max_stages,
                         "stage_results": digest,
                         "prior_tasks": prior_task_map(prior),
                     },
