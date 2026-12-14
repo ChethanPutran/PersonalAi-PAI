@@ -8,10 +8,10 @@
 | Title | Selectable planning strategies: `single_shot`, `staged`, `hierarchical`, `auto` (`orchestrator.planning_strategy`) |
 | Module | [01 Orchestration](../README.md) |
 | Status | Proposed |
-| Implementation status | Not started. `single_shot` and `staged` exist today as behaviour (`staged_planning` flag), not as a named strategy; `hierarchical` and `auto` are new. The build waits for the baseline of the live scenario tiers (section 11) |
+| Implementation status | Not started. `single_shot` and `staged` exist today as behaviour (`staged_planning` flag), not as a named strategy; `hierarchical` and `auto` are new. The `single_shot` baseline on the live tiers is measured (section 11); the build starts from it |
 | Created / Updated | 2026-12-14 / 2026-12-14 |
-| Version | 0.1 |
-| Related | [staged_planning.md](staged_planning.md) (PAI-ORCH-018, the data channel, taint and `plan.continue`), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [plan_scenarios_live.md](plan_scenarios_live.md) (the live scenarios and their tiers), [task_references_design.md](task_references_design.md) (PAI-ORCH-013, `$ref`, taint), [plan_checks.md](plan_checks.md) (PAI-ORCH-017), [../execution_engine/plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020), [../../11_agents_and_automation/README.md](../../11_agents_and_automation/README.md) (long-running agents, a different mechanism) |
+| Version | 0.2 |
+| Related | [staged_planning.md](staged_planning.md) (PAI-ORCH-018, the data channel, taint and `plan.continue`), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [plan_scenarios_live.md](plan_scenarios_live.md) (tier A), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033, tiers 0, B and C and the baseline), [builtin_switching_and_text.md](../../12_builtin_plugins/builtin_switching_and_text.md) (`text.render_list`, list to text), [invented_capability_ids.md](invented_capability_ids.md) (PAI-ORCH-032),  [task_references_design.md](task_references_design.md) (PAI-ORCH-013, `$ref`, taint), [plan_checks.md](plan_checks.md) (PAI-ORCH-017), [../execution_engine/plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020), [../../11_agents_and_automation/README.md](../../11_agents_and_automation/README.md) (long-running agents, a different mechanism) |
 | Implementation references (planned) | `planning/strategies/` (new: `base.py`, `single_shot.py`, `staged.py`, `hierarchical.py`, `auto.py`, `outline.py`), `planning/planner.py` (`Planner.create_plan` becomes the single-shot strategy's body), `orchestration/orchestrator.py` (`_run_next_stage`, `_execute_plan`), `config/models/orchestration.py`, `config/reload.py` (`LIVE_GROUPS`), `scripts/run_live_planner_tiers.py` |
 
 ## 2. Problem Statement
@@ -148,6 +148,7 @@ The question "which strategy fits which scenario" is answered by measurement, wi
 
 ## 10. Implementation Plan
 
+0. **Baseline (done, section 11.1).**
 1. **Interface and no-op move:** `PlanningStrategy`, enum, registry; `SingleShotStrategy` and `StagedStrategy` wrap the existing code; setting + reloader + config alias; trace attributes. Gate: equivalence tests green.
 2. **Comparison harness:** `--strategy`/`--strategy all` in the tier runner, metric collection (planner calls, tokens, latency, rejections), table output. Gate: single_shot and staged baselines on all tiers.
 3. **Hierarchical:** models, prompts, driver, budget, persistence of the outline and status, taint, revise, failure handling, progress events. Gate: fake-planner tests, then the tier runner.
@@ -155,12 +156,34 @@ The question "which strategy fits which scenario" is answered by measurement, wi
 5. **UI:** show the outline and step status in the app's plan view and the admin Traces; Settings needs nothing.
 6. **Decide defaults** from data and document the result here (section 12).
 
-## 11. Open Questions and Evidence Still Needed
+## 11. Baseline and Open Questions
 
-- **Baseline first.** The tier runner has not yet measured how single-shot planning degrades from tier A to tier C. The build starts after that baseline: if single-shot already passes tier C reliably, hierarchical is lower priority; if pass rate falls with plan length, hierarchical is justified and its target is known.
-- Which failure classes dominate long plans (invented ids, wrong `$ref` binding, list-into-text, missing steps)? Hierarchical helps the first three only if the expand prompt is short enough to matter; this is measured, not assumed.
+### 11.1 Baseline for `single_shot` (measured 2026-12-14)
+
+Prompt v1.3.11, Qwen3-32B-AWQ, 5 runs per scenario, a scenario passes at 60 % or more ([plan_tiers_live.md](plan_tiers_live.md), PR #406):
+
+| Tier | Scenarios | Passing | Mean pass rate | Below 60 % |
+|---|---|---|---|---|
+| 0 basic | 22 | 22 | 98 % (the only misses were 2 model timeouts) | 0 |
+| B medium (3 to 5 steps) | 20 | 15 | 74 % | 5 |
+| C complex (6 to 12 steps) | 22 | 13 | 61 % | 9 |
+
+- **Pass rate falls with plan length and with the number of `$ref` hand-offs, not with the number of devices.** This is the evidence the strategies are built on: a long plan fails mostly on data flow, not on routing.
+- Failure classes (failed runs), tier B then tier C: `missing_capability` 19 / 13, `planner_error` 7 / 25, `asked_instead` 4 / 13, `too_few_steps` 0 / 9, `no_fan_in` 0 / 9, `repeated_failed_call` 0 / 5, `guessed_not_found` 0 / 4.
+- Defects found that a strategy can reduce or not: ISS-0314 ("save in a note" planned as `files.write`/`document.create`), ISS-0315 (High: `$ref` bindings the validator rejects, so the whole plan fails; 7 scenarios, 5 of 5 runs), ISS-0316 (the planner asks the user instead of planning long fully specified goals), ISS-0317 (two `transfer.send` for one photo rejected), ISS-0318 (a replacement plan repeats the failed call when the failure text is vague; refused by the orchestrator, so nothing runs twice).
+- Staged planning, replan and the denial rule mostly hold already: 3 of 4 staged scenarios pass, 5 of 6 replan/denial/timeout scenarios pass; a permission denial or timeout is never replanned.
+- Full run: 320 runs, about 500 planner calls, 57 minutes on a shared endpoint (the 32B reasoning model; some calls hit the 180 s read timeout, now classified `llm_unavailable`). A comparison across four strategies is therefore about 4 hours; `--tier` and `--only` give fast partial runs.
+
+### 11.2 What changed since version 0.1 that the design takes into account
+
+- **List to text** is solved by `text.render_list` and prompt v1.3.12 ([builtin_switching_and_text.md](../../12_builtin_plugins/builtin_switching_and_text.md)); `coffee_shops_note` 5/5, `research_then_act` 4/5 (was 3/4 and 0/4). The baseline above predates v1.3.12, so the first comparison re-measures `single_shot` on the current prompt: strategy results are only comparable at the same prompt version and model.
+- **Invented capability ids**: did-you-mean feedback is always on; `orchestrator.constrain_capability_ids` (off by default) limits the `capability` field to the ids shown (verified on vLLM only, 0 of 24 long plans with an invented id vs 3 of 24 without). **Interaction with this design:** the constraint allows only the ids the planner was shown, so with capability retrieval on, a hidden family cannot be chosen and the "widen on a miss" re-plan never fires. Hierarchical therefore expands each step with the capability list narrowed to that step (the expand call is where retrieval is cheapest and the constraint is safest), and the strategy never turns the constraint on by itself; it stays an independent setting.
+
+### 11.3 Open questions
+
+- How much of tier B/C failure is the model (`planner_error`, `missing_capability`) versus plan length? The hierarchical strategy is justified only if the same scenarios pass more often with the same model when planned one step at a time; that is the first comparison to run.
 - Does the outline help or hurt on goals that are really sequential data discovery, where task references already solve one-shot (see 4.2)?
-- Streaming UX: outline overview plus per-step progress needs a small addition to the reply sink events; confirm with the frontend design before step 5.
+- Streaming UX: outline overview plus per-step progress needs a small addition to the reply sink events; confirm with the frontend design before the UI step.
 - Whether `auto` should ever use a model call (cost vs. accuracy).
 
 ## 12. Known Limitations (design time)
@@ -175,6 +198,7 @@ The question "which strategy fits which scenario" is answered by measurement, wi
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-14 | Proposed: four strategies, settings, comparison method |
+| 0.2 | 2026-12-14 | Added the measured `single_shot` baseline (tiers 0, B, C), the `text.render_list` and constrained-id results, and how hierarchical interacts with the id constraint |
 
 ## 14. References
 
