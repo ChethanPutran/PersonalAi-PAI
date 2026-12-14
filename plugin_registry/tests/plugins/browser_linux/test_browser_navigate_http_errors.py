@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-REGISTRY = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "browser"
+REGISTRY = Path(__file__).resolve().parents[3] / "plugins" / "browser"
 PLUGIN = REGISTRY / "1.0.6" / "linux"
 
 

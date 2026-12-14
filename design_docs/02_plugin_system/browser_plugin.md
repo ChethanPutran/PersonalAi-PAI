@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [plugin_catalogue.md](plugin_catalogue.md), [manifest_and_schema.md](manifest_and_schema.md) (no manifest/code parity test), [plugin_lifecycle.md](plugin_lifecycle.md) (dependency install) |
-| Implementation references | `plugin_registry/plugins/browser/1.0.6/linux/manifest.json`, `.../linux/artifact/browser_plugin.py` (260 lines: `BrowserPlugin`, `http_failure`, `create_plugin`), `device/src/pai_device/plugins.py` (`PythonPluginAdapter`, dependency install), `tests/plugins/test_browser_navigate_http_errors.py` |
+| Implementation references | `plugin_registry/plugins/browser/1.0.6/linux/manifest.json`, `.../linux/artifact/browser_plugin.py` (260 lines: `BrowserPlugin`, `http_failure`, `create_plugin`), `device/src/pai_device/plugins.py` (`PythonPluginAdapter`, dependency install), `plugin_registry/tests/plugins/browser_linux/test_browser_navigate_http_errors.py` |
 
 ## 2. Problem
 
@@ -27,7 +27,7 @@ every action.
 
 ## 4. Implementation status
 
-Partially Implemented. Verified: `tests/plugins/test_browser_navigate_http_errors.py` (5 tests, `http_failure` only) passed 2026-12-11. Not tested: `navigate`, `fillForm`, `book`, Chromium start, storage state. The defects below were found by reading the manifest next to the code, not by running Playwright.
+Partially Implemented. Verified: `plugin_registry/tests/plugins/browser_linux/test_browser_navigate_http_errors.py` (5 tests, `http_failure` only) passed 2026-12-11. Not tested: `navigate`, `fillForm`, `book`, Chromium start, storage state. The defects below were found by reading the manifest next to the code, not by running Playwright.
 
 ## 5. Known limitations (confirmed by reading; not executed end to end)
 
