@@ -119,9 +119,7 @@ class KnownFoldersReporter:
             digest = payload.digest()
             if digest == self._last_sent:
                 return False
-            await self._api.request_json(
-                "POST", f"/devices/{self._device_id}/known-folders", json=payload.model_dump()
-            )
+            await self._api.request_json("POST", f"/devices/{self._device_id}/known-folders", json=payload.model_dump())
         except Exception as exc:  # noqa: BLE001 - boundary: reporting is best effort
             logger.debug("known folders not reported yet: %s", exc)
             return False
