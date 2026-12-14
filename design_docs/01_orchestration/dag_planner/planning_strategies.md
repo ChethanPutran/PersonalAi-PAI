@@ -221,6 +221,29 @@ Prompt v1.3.11, Qwen3-32B-AWQ, 5 runs per scenario, a scenario passes at 60 % or
 - Does the outline help or hurt on goals that are really sequential data discovery, where task references already solve one-shot (see 4.2)?
 - Streaming UX: outline overview plus per-step progress needs a small addition to the reply sink events; confirm with the frontend design before the UI step.
 - Whether `auto` should ever use a model call (cost vs. accuracy).
+### 11.4 First live comparison: `single_shot` vs `hierarchical` (measured 2026-12-14)
+
+Model Qwen/Qwen3-32B-AWQ (shared endpoint, heavily loaded: other live runs ran at the same time, load average about 80), prompt `goal_decomposition` v1.3.13, `planning.outline` v1.0.0, tiers B and C, **3 runs per scenario** (not 5: at about 90 minutes for 126 scenario-runs per strategy pair, 5 runs did not fit the shared endpoint), concurrency 10, strategies run one after the other. Command: `run_live_planner_tiers.py --tier tierB --tier tierC --strategy single_shot --strategy hierarchical --runs 3 --concurrency 10`. A scenario passes at 60% of its runs. Latency is wall time of the planning part per run on a loaded server, so only the ratio means anything. Planner calls are counted at the router (they include the inner retries of `create_plan`).
+
+| Tier | Strategy | Scenarios passing | Mean pass rate | Planner calls / run | Tokens in / run | Tokens out / run | Latency s / run (p90) | Tokens / passed scenario |
+|---|---|---|---|---|---|---|---|---|
+| B | single_shot | 13/20 | 67% | 1.38 | 13,176 | 321 | 106 (245) | 62,293 |
+| B | hierarchical | 13/20 | 65% | 2.70 | 17,673 | 399 | 137 (197) | 83,410 |
+| C | single_shot | 12/22 | 55% | 2.02 | 19,285 | 603 | 198 (351) | 109,383 |
+| C | hierarchical | 12/22 | 52% | 5.95 | 46,631 | 838 | 301 (556) | 261,081 |
+
+Failing runs by class (B / C; `llm_unavailable` = the model endpoint timed out or refused, an infrastructure result and not a plan defect): single_shot: planner_error 5 / 15, missing_capability 15 / 4, asked_instead 6 / 3, guessed_not_found 0 / 2, repeated_failed_call 0 / 3, llm_unavailable 0 / 7. hierarchical: planner_error 2 / 4, missing_capability 11 / 13, asked_instead 5 / 2, no_ref_handoff 6 / 3, wrong_order 6 / 5, too_few_steps 0 / 13, no_fan_out 0 / 7, short_chain 0 / 6, no_fan_in 5 / 5 (B / C), taint_bypassed 0 / 3, llm_unavailable 1 / 8.
+
+**Reading.** Hierarchical is NOT better overall on this model: the same number of scenarios pass in each tier (13/20 and 12/22), the mean pass rate is 2 to 3 points lower, and it costs 2 to 3 times the planner calls and tokens and about 1.3 to 1.5 times the latency. Its strengths are specific:
+- It almost removes the plan-validation failures of long plans (`planner_error` 15 to 4 on tier C): one step at a time the verifier rarely rejects.
+- It fixes the staged and hidden-instruction scenarios single_shot fails: `c_staged_largest_logs` 0% to 67%, `c_staged_busiest_container` 0% to 100%, `c_replan_ignores_hidden_instruction` 0% to 100%; denial and timeout scenarios pass in both (no step is planned after a denial or timeout).
+- It loses the scenarios that need a wide, flat plan: fan-out and fan-in (`c_three_files_to_the_phone`, `c_phone_photo_to_two_places`, `c_resolve_four_addresses`, `c_read_only_server_audit`: `no_fan_out`, `no_fan_in`, `too_few_steps`), where the outline merges what a single plan would repeat, and `c_advisory_to_server_to_phone` (a `taint_bypassed` miss: the step that writes a file does not read the earlier step's value by `$ref`).
+- Two failure classes are partly an artefact of the runner: `wrong_order` / `no_ref_handoff` on tier B come from the scenario check reading the plans of all waves as one plan, where a value reaches a later step through the stage data block instead of a task id, and with an injected failure the later steps are never planned. The follow-up expectations (`sim.then`) of the staged and replan scenarios are not scored for hierarchical (section 10.3), so those rows compare a weaker check. Not to be read as a ranking of the real orchestrator.
+- Some failures are the outline losing the user's own words: `b_hash_to_note` ("write it into a note") was expanded as a file write in 3 of 3 runs because the step goal said "file"; single_shot fails it too (it reaches for `files.write`), so this is a capability-choice weakness of the model more than of the outline, but the narrowed capability list does not help it.
+
+**Where it should and should not be used (from this data only).** Keep `single_shot` as the default. `hierarchical` is worth trying for goals whose later steps depend on what earlier ones find and for long chains that single_shot cannot get past the verifier; it should not be chosen for goals with parallel fan-out. This is the input for the `auto` rules (phase 4): fan-out/fan-in features choose `single_shot`, data-dependent chains choose `staged` or `hierarchical`. With 3 runs a scenario moves in 33-point steps, so differences of one scenario are noise; only the large, consistent ones above are reported as findings.
+
+**Not verified.** 5 runs per scenario; the real orchestrator path (the runner uses `sim.run_plan` as the scheduler, no devices); streaming and progress events; a comparison against `staged`; cost in dollars (local model, no price).
 
 ## 12. Known Limitations (design time)
 
