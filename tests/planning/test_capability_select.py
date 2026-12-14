@@ -371,11 +371,17 @@ async def test_a_replan_does_not_write_the_capability_list_twice(monkeypatch):
 
 
 def test_a_plural_and_its_singular_stem_alike_ISS_0314():
-    """"notes" stemmed to "not" and "note" to "note": a goal saying "in a note" never matched the notes capabilities, so
+    """ "notes" stemmed to "not" and "note" to "note": a goal saying "in a note" never matched the notes capabilities, so
     the planner was not shown them and wrote a file instead (live tiers, 4 scenarios, 5 of 5 runs)."""
     from pai.planning.capability_select import tokens
 
-    for one, many in (("note", "notes"), ("file", "files"), ("device", "devices"), ("box", "boxes"), ("query", "queries")):
+    for one, many in (
+        ("note", "notes"),
+        ("file", "files"),
+        ("device", "devices"),
+        ("box", "boxes"),
+        ("query", "queries"),
+    ):
         assert tokens(one) == tokens(many), (one, many)
     assert tokens("boxes matches") == ["box", "match"]
 

@@ -23,7 +23,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.3.13"
+    assert t.version == "v1.3.14"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)  # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -122,3 +122,18 @@ def test_v135_stage_sections_appear_only_when_asked_and_the_old_text_is_unchange
     assert "Never make up an id" in base and "Never make up an id" not in _get("v1.3.5").render(
         task_references=True, **BASE
     )
+
+
+def test_v1_3_14_names_notes_fitting_references_and_capture_sends():
+    from pathlib import Path
+
+    text = Path("prompts/planning/goal_decomposition/v1.3.14.j2").read_text()
+    for needle in (
+        "`notes.create`",
+        "A note is NOT a file",
+        "never look it up with another step first",
+        "/entries/0/name",
+        "`outputPath`",
+        "Never ask which device",
+    ):
+        assert needle in text, needle
