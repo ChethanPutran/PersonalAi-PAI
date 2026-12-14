@@ -54,7 +54,9 @@ async def test_a_task_shows_its_attempts_to_its_owner_only(tmp_path_factory):
         assert r["count"] == 2 and [a["status"] for a in r["attempts"]] == ["failed", "completed"]
         assert r["attempts"][0]["failure_class"] == "rate_limit" and r["attempts"][1]["output"] == {"n": 3}
         assert len(r["attempts"][1]["output_hash"]) == 64
-        assert client.get(f"/api/v1/tasks/{task.id}/attempts", headers=bob).status_code == 403  # like GET /tasks/{id}
+        assert (
+            client.get(f"/api/v1/tasks/{task.id}/attempts", headers=bob).status_code == 404
+        )  # like GET /tasks/{id}: not yours = not found
         assert client.get("/api/v1/tasks/nope/attempts", headers=alice).status_code == 404
         assert client.get("/api/v1/tasks/nope", headers=alice).status_code == 404  # was a 500 (TaskNotFoundError)
         assert client.get(f"/api/v1/tasks/{task.id}/attempts").status_code in (401, 403)

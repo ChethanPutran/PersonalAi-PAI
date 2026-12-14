@@ -55,13 +55,14 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     # CORS middleware should be added after AuthMiddleware to ensure that authentication
     # headers are processed before CORS checks. This allows for proper handling of preflight
     #  requests and ensures that authenticated requests are not blocked by CORS policies.
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=config.api.cors.allow_origins,
-        allow_credentials=config.api.cors.allow_credentials,
-        allow_methods=config.api.cors.allow_methods,
-        allow_headers=config.api.cors.allow_headers,
-    )
+    if config.api.cors.enabled:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=config.api.cors.allow_origins,
+            allow_credentials=config.api.cors.allow_credentials,
+            allow_methods=config.api.cors.allow_methods,
+            allow_headers=config.api.cors.allow_headers,
+        )
 
     # Logging middleware should be added after CORS to ensure that logs capture the final
     # response status, including any CORS headers.

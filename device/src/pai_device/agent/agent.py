@@ -1629,7 +1629,10 @@ class DeviceAgent:
         if stage:
             await stage("verifying")
         actual = sha256_file(tmp)
-        if expected_sha and actual != expected_sha:
+        if not expected_sha:
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError(f"no SHA256 published for {plugin_id}@{version}: refusing to install unverified code")
+        if actual != expected_sha:
             tmp.unlink(missing_ok=True)
             raise RuntimeError(f"SHA256 mismatch: expected {expected_sha}, got {actual}")
         logger.debug("SHA256 verified for %s@%s", plugin_id, version)

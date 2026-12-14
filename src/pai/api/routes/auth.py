@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user, get_db
 from pai.observability.tracer import get_tracer
+from pai.security.login_throttle import LoginThrottle
 from pai.security.tokens.auth import (
     ahash_password,
     averify_password,
@@ -187,6 +188,15 @@ async def register(
 # ============================================================
 
 
+def _login_throttle(request: Request) -> LoginThrottle:
+    """The app's failed-login counter (one per app, created on first use)."""
+    state = request.app.state
+    throttle: LoginThrottle | None = getattr(state, "login_throttle", None)
+    if throttle is None:
+        throttle = state.login_throttle = LoginThrottle()
+    return throttle
+
+
 @router.post("/login", response_model=TokenResponse)
 async def login(
     request: Request,
@@ -198,6 +208,15 @@ async def login(
 
     email = normalize_email(payload.email)
     logger.debug("Login attempt")
+
+    throttle = _login_throttle(request)
+    address = request.client.host if request.client else "unknown"
+    wait = throttle.retry_after(address, email)
+    if wait:
+        logger.warning("Login throttled for address {} (retry in {}s)", address, wait)
+        raise HTTPException(
+            429, "Too many failed sign-in attempts. Try again later.", headers={"Retry-After": str(wait)}
+        )
 
     async with tracer.span(
         "auth.login",
@@ -213,6 +232,7 @@ async def login(
             # same 401 as wrong-password — but DO record it in the
             # trace so operators can debug.
             span.set_attribute("outcome", "user_not_found")
+            throttle.failed(address, email)
             await _announce(
                 request, "user.login_failed", reason="unknown account", email_domain=payload.email.split("@")[-1]
             )
@@ -224,6 +244,7 @@ async def login(
         matched = await averify_password(payload.password, user.hashed_password)
         if not matched:
             span.set_attribute("outcome", "wrong_password")
+            throttle.failed(address, email)
             await _announce(request, "user.login_failed", reason="wrong password", user_id=user.id)
             # Also flag the specific case where the DB row has no hash,
             # which means the seed script wrote to the wrong column.
@@ -240,6 +261,7 @@ async def login(
 
         span.set_attribute("is_admin", user.is_admin)
         span.set_attribute("outcome", "success")
+        throttle.succeeded(address, email)
         await _announce(request, "user.login", user_id=user.id, is_admin=user.is_admin)
 
         token = create_access_token(user.id)

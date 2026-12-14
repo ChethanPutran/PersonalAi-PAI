@@ -62,7 +62,7 @@ class DeviceSelector(Lifecycle):
         capability: str,
         task_spec: Any,
         preferred_device: str | None = None,
-        targets: Sequence[CapabilityTarget] | None = (),
+        targets: Sequence[CapabilityTarget] | None = None,
         requester_device: str | None = None,
         needs_gpu: bool = False,
         min_memory_mb: int | None = None,

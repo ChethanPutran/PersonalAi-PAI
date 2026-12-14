@@ -56,6 +56,7 @@ class EventType(StrEnum):
     DEVICE_OWNERSHIP_ASSIGNED = "device.ownership_assigned"
     DEVICE_REMOTE_ACCESS_CHANGED = "device.remote_access_changed"
     DEVICE_LOG_STREAMING_CHANGED = "device.log_streaming_changed"
+    DEVICE_TERMINAL_CHANGED = "device.terminal_changed"
 
     # Execution
     EXECUTION_STARTED = "execution.started"

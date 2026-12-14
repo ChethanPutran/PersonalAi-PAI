@@ -131,7 +131,7 @@ async def test_confirm_state_ownership_and_unknown(api):
     kit = api.kit
     t = await kit.run("act.low", {"a": 1})
     api.as_user(OTHER)
-    assert (await api.post(f"/api/v1/tasks/{t.id}/confirm")).status_code == 403
+    assert (await api.post(f"/api/v1/tasks/{t.id}/confirm")).status_code == 404  # not yours = not found
     assert (await api.post("/api/v1/tasks/nope/confirm")).status_code == 404
     api.as_user(USER)
     assert (await api.post(f"/api/v1/tasks/{t.id}/confirm")).status_code == 200
@@ -241,7 +241,9 @@ async def test_tester_deny_policy_blocks_even_admin(api):
 
 async def test_tester_ownership_and_unknown_device(api):
     api.as_user(OTHER)
-    assert (await api.post(f"/api/v1/devices/{DEVICE}/invoke", json=invoke_body())).status_code == 403
+    assert (
+        await api.post(f"/api/v1/devices/{DEVICE}/invoke", json=invoke_body())
+    ).status_code == 404  # not yours = not found
     api.as_user(USER)
     assert (await api.post("/api/v1/devices/nope/invoke", json=invoke_body())).status_code == 404
 

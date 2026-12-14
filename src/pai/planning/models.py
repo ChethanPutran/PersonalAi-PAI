@@ -91,6 +91,9 @@ class TaskSpec:
             "retry_count": self.retry_count,
             "metadata": self.metadata,
             "status": self.status.value,
+            "requires_confirmation": self.requires_confirmation,
+            "confirmation_reason": self.confirmation_reason,
+            "retryable": self.retryable,
         }
 
     @classmethod
@@ -105,7 +108,7 @@ class TaskSpec:
         return cls(
             id=data.get("id", f"task_{uuid.uuid4().hex[:12]}"),
             input=data.get("input", ""),
-            type=data["type"],
+            type=TaskType(data.get("type", TaskType.ONE_SHOT)),
             name=name,
             parameters=data.get(
                 "parameters",
@@ -119,6 +122,9 @@ class TaskSpec:
             retry_count=int(data.get("retry_count", cls.retry_count)),
             metadata=dict(data.get("metadata", {})),
             status=status,
+            requires_confirmation=bool(data.get("requires_confirmation", False)),
+            confirmation_reason=str(data.get("confirmation_reason", "")),
+            retryable=bool(data.get("retryable", True)),
         )
 
 

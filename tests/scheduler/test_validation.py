@@ -151,6 +151,13 @@ async def test_bad_cron_timezone_and_sub_minute_cron(validator):
     assert ok.capability == "lights.on"
 
 
+async def test_a_reminder_cannot_use_a_seconds_cron_to_get_round_its_interval_floor(validator):
+    # ISS-0145: the 5-field rule was skipped for reminders, so "every second" got through.
+    rem = dict(capability="system.notifications.show", parameters={}, kind="cron", interval_seconds=None)
+    assert "5-field" in (await errors_for(validator, cron="* * * * * *", **rem))["cron"]
+    await validator.validate(USER, spec(cron="*/5 * * * *", **rem), now=NOW)
+
+
 # --------------------------------------------------------------------------- catalog
 
 

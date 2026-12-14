@@ -67,10 +67,8 @@ async def _require_owned_task(
     """Fetch `task_id` and verify the caller owns it.
 
     Returns the Task if the caller may access it.
-    Raises 404 if it doesn't exist; 403 if it belongs to someone
-    else. Note: 403 rather than 404 on the cross-user case, so a
-    caller cannot distinguish "doesn't exist" from "exists but is
-    someone else's" by probing ids.
+    Raises 404 if it doesn't exist OR belongs to someone else, so a
+    caller cannot tell the two apart by probing ids.
     """
     try:
         task = await orchestrator.task_manager.get(task_id)
@@ -79,7 +77,7 @@ async def _require_owned_task(
     if task is None:
         raise HTTPException(404, "Task not found")
     if task.user_id and task.user_id != user_id:
-        raise HTTPException(403, "Task belongs to another user")
+        raise HTTPException(404, "Task not found")
     return task
 
 
@@ -323,7 +321,7 @@ async def cancel_dag_task(
     if owner is None:
         raise HTTPException(404, "No running plan with that request id")
     if owner != user_id:
-        raise HTTPException(403, "Not your plan")
+        raise HTTPException(404, "No running plan with that request id")
     outcome = await dag.cancel(request_id, spec_id)
     if outcome == CancelOutcome.NOT_FOUND:
         raise HTTPException(404, "Task not found in plan")
@@ -404,7 +402,7 @@ async def confirm_task(
     if task is None:
         raise HTTPException(404, "Task not found")
     if task.user_id != user_id:
-        raise HTTPException(403, "Not your task")
+        raise HTTPException(404, "Task not found")
     if task.status != TaskStatus.PAUSED or task.confirmation is None:
         raise HTTPException(
             409,
@@ -454,7 +452,7 @@ async def deny_task(
     if task is None:
         raise HTTPException(404, "Task not found")
     if task.user_id != user_id:
-        raise HTTPException(403, "Not your task")
+        raise HTTPException(404, "Task not found")
     await tm.cancel(task_id, reason="User denied confirmation")
     return {"task_id": task_id, "status": "denied"}
 
