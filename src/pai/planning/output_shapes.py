@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 _MAX_DEPTH = 3
+_MAX_SUGGESTIONS = 6
 _UNKNOWN = object()
 
 
@@ -67,17 +68,82 @@ def _compatible(have: str | None, want: str | None) -> bool:
     return have == want
 
 
+def _leaf_paths(node: dict[str, Any] | None, want: str, prefix: str = "", depth: int = 0) -> list[str]:
+    """Paths inside `node` whose declared type fits `want` (the first item of a list counts as `/0`), at most 6."""
+    out: list[str] = []
+    if not isinstance(node, dict) or depth > _MAX_DEPTH:
+        return out
+    kind = node.get("type")
+    if kind == "object" and isinstance(node.get("properties"), dict):
+        for key, child in node["properties"].items():
+            if isinstance(child, dict) and _compatible(child.get("type"), want):
+                out.append(f"{prefix}/{key}")
+            else:
+                out += _leaf_paths(child if isinstance(child, dict) else None, want, f"{prefix}/{key}", depth + 1)
+    elif kind == "array" and isinstance(node.get("items"), dict):
+        item = node["items"]
+        if _compatible(item.get("type"), want):
+            out.append(f"{prefix}/0")
+        else:
+            out += _leaf_paths(item, want, f"{prefix}/0", depth + 1)
+    return out[:_MAX_SUGGESTIONS]
+
+
+def _mismatch_hint(node: dict[str, Any] | None, have: str | None, want: str | None, pointer: str) -> str:
+    """What WOULD fit: the same rule as before (nothing is converted), plus the real way to get there."""
+    if want == "string" and have == "array":
+        names = _leaf_paths(node, "string", pointer.rstrip("/"))
+        one = f"; to use one value reference a field of one item, such as {names[0]}" if names else ""
+        return (
+            " To put a whole list into text, add a text.render_list step over it (items = this list, a template) and "
+            f"reference ITS /text{one}."
+        )
+    if want == "string" and have == "object":
+        names = _leaf_paths(node, "string", pointer.rstrip("/"))
+        if names:
+            return f" Reference one text field of it instead: {', '.join(names)}."
+    if want == "string" and have in ("boolean", "integer", "number"):
+        return " Do not reference a flag or a number for text: write the text yourself in the plan."
+    if have == "string" and want in ("array", "object"):
+        return " It is one text, not structured data."
+    return ""
+
+
 def output_reference_problem(schema: dict[str, Any] | None, pointer: str, want_type: str | None = None) -> str | None:
-    """Why `pointer` cannot be read from a result of this declared shape, or why its type does not fit (None = fine)."""
+    """Why `pointer` cannot be read from a result of this declared shape, or why its type does not fit (None = fine).
+
+    The text is what the planner reads on its one targeted retry, so it names the paths that DO exist and what fits
+    the parameter (the rule is never relaxed: nothing is converted)."""
     if not isinstance(schema, dict):
         return None
+    if pointer and any(ch.isspace() for ch in pointer):
+        return (
+            f"{pointer!r} is not a path: a reference names ONE field of the result, never several joined together. Its "
+            f"shape is {describe_shape(schema)}. To save several fields, reference ONE of them, or use one step per field"
+        )
     exists, node = resolve_shape(schema, pointer)
     if not exists:
-        return f"the result of that task has no {pointer or '/'!r}; its shape is {describe_shape(schema)}"
+        fields = ", ".join(_leaf_paths(schema, "")) or "none"
+        _, inside = (
+            resolve_shape(schema, "/" + pointer.strip("/").split("/")[0]) if pointer.strip("/") else (True, None)
+        )
+        text_note = (
+            f" {pointer.split('/')[1]!r} is a text, so it cannot be indexed or split into fields."
+            if (inside or {}).get("type") == "string" and pointer.count("/") > 1
+            else ""
+        )
+        return (
+            f"the result of that task has no {pointer or '/'!r}; its shape is {describe_shape(schema)}. "
+            f"Fields that exist: {fields}.{text_note} If none of them holds the value, write the value in the plan "
+            "(when the goal gives it) or ask the user; do not invent a path"
+        )
     have = (node or {}).get("type")
     if not _compatible(have, want_type):
         where = pointer or "the whole result"
-        return f"{where} is {have} but the parameter needs {want_type}; nothing is converted automatically"
+        return (
+            f"{where} is {have} but the parameter needs {want_type}; nothing is converted automatically."
+            + _mismatch_hint(node, have, want_type, pointer)
+        )
     return None
 
 

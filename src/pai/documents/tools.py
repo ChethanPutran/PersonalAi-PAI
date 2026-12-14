@@ -287,7 +287,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
         ),
         BuiltinCapability(
             "document.create",
-            "Create a NEW document of any kind and keep it with the user's documents. The type comes from the file name: "
+            "Create a NEW document FILE (a name with an extension) and keep it with the user's documents; for \"a note\" use notes.create. The type comes from the file name: "
             ".xlsx or .csv (give `columns` and optional `rows`: e.g. a spending log), .docx (give `content`, light Markdown: '# ' headings, "
             "'- ' bullets, blank lines between paragraphs; optional `title`, and `columns`/`rows` for a table), or text of any kind "
             f"(.md, .txt, .json, .yaml, ...: give `content`). Supported: {types}. Fails if the name already exists (use document.write). "

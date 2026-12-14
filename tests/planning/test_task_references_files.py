@@ -412,3 +412,22 @@ def test_the_stager_never_copies_a_listing_to_another_device():
     assert asyncio.run(FileStager(service=None, run_task=None).stage(spec, "srv", None)).parameters["paths"] == [
         "/data/pai/a.log"
     ]
+
+
+def test_a_field_of_a_listing_entry_is_told_to_use_the_entry_itself_ISS_0315():
+    """`/entries/0/name`: an entry IS the name. The message says what to write and is fixable (no 'ask the user')."""
+    from pai.planning.artifacts import LISTING_AS_FILES, file_reference_problem
+
+    why = file_reference_problem("files.list", "files.read", "path", "/entries/0/name") or ""
+    assert '"/entries/0"' in why and "no fields" in why and "file name" in why
+    assert LISTING_AS_FILES not in why  # that wording makes the planner give up and ask
+    assert file_reference_problem("files.list", "files.read", "path", "/entries/2") is None
+    assert LISTING_AS_FILES in (file_reference_problem("files.list", "files.read", "path", "/entries") or "")
+
+
+def test_a_reference_into_transfer_send_says_how_to_send_a_capture_ISS_0315():
+    from pai.planning.artifacts import file_reference_problem
+
+    why = file_reference_problem("screen.capture", "transfer.send", "path", "") or ""
+    assert "outputPath" in why and "same path" in why
+    assert file_reference_problem("artifact.create", "transfer.send", "path", "") is None

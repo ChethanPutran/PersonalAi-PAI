@@ -74,10 +74,16 @@ _STOP = frozenset(
 )
 
 
+_ES_AFTER = ("s", "x", "z", "ch", "sh")  # "boxes" -> "box", "matches" -> "match"; but "notes" -> "note", "files" -> "file"
+
+
 def _stem(word: str) -> str:
     for suffix in ("ing", "ies", "es", "ed", "s"):
         if len(word) > len(suffix) + 2 and word.endswith(suffix):
-            return word[: -len(suffix)] + ("y" if suffix == "ies" else "")
+            base = word[: -len(suffix)]
+            if suffix == "es" and not base.endswith(_ES_AFTER):
+                return word[:-1]  # only the "s": the "e" belongs to the word (note+s, device+s)
+            return base + ("y" if suffix == "ies" else "")
     return word
 
 

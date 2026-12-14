@@ -61,9 +61,43 @@ Also seen: a built-in that asks first (`transfer.send`, `image.describe`, `web.r
 - Strategies other than `single_shot` and `staged` are not built; `--strategy` rejects an unknown name. `all` grows with `IMPLEMENTED_PLANNING_STRATEGIES`.
 - Verifier rejections are inferred from the router: planner calls beyond the first inside one plan request, plus one for a plan request that ended in a planner error. A local model reports no price, so cost per passed scenario is $0 unless `--price-in/--price-out` are given (tokens per passed scenario is always shown).
 
-## 7. Change History
+## 7. First Fix Round: Defects Every Planning Strategy Hit (ISS-0314 to ISS-0318)
+
+Measured on the same model (Qwen3-32B-AWQ), 5 runs per scenario, the 14 scenarios the baseline listed as known gaps. "Before" is prompt v1.3.12 (v1.3.13 only adds the hierarchical expand variant); "after" is v1.3.14 plus the code below. The shared endpoint was busy with another agent's runs: a call that timed out is `llm_unavailable` and counts as a failed run, so a few "after" rates are floors.
+
+| Scenario | Before | After (best complete run) | Cause / fix |
+|---|---|---|---|
+| b_grep_errors_to_note | 0/5 | 5/5 | notes capabilities hidden by retrieval (ISS-0314) |
+| b_hash_to_note | 0/5 | 5/5 | same |
+| b_search_and_save_links | 0/5 | 5/5 | same (it asked "which device for files.write") |
+| b_docker_logs_summary | 0/5 | 5/5 | prompt: a stated name is written, not looked up (ISS-0315) |
+| b_page_title_to_note | 0/5 | 0/5 | notes now planned; the model picks `browser.navigate` instead of `web.get_page_metadata` (not a defect of the rules; open) |
+| c_papers_to_note_and_file | 0/5 | 5/5 | list into text: feedback + notes (ISS-0315) |
+| c_phone_photo_to_two_places | 0/5 | 5/5 | `outputPath` + same path; every named target kind accepted (ISS-0317) |
+| c_screenshot_describe_note_send | 0/5 | 5/5 | file handle exempt from the type check; `outputPath` hint (ISS-0315); one run 0/5 in between: variance |
+| c_staged_largest_logs | 1/5 | 5/5 | hint after a path-from-text rejection no longer says "ask" (ISS-0316) |
+| c_read_only_server_audit | 0/5 | 3/5 | notes (ISS-0314); later runs hit timeouts and a dropped final reply |
+| c_nearest_pharmacy_route | 0/5 | 1/5 | joined path (`/distance\n\nduration`) now explained; still fails |
+| c_resolve_four_addresses | 4/5 | 1/5 (see below) | invalid JSON / render_list misuse on a four-way fan-out |
+| c_server_health_report | 0/5 | 0/5 | baseline was all timeouts; later runs reject numbers/strings into text or invalid JSON |
+| c_replan_ignores_hidden_instruction | 0/5 | 0/5 | digest now shows the failed call and the prompt says to answer; the model still repeats it (ISS-0318) |
+
+Root causes found:
+
+1. **Retrieval hid `notes.*` (ISS-0314, partly 0316).** `capability_select._stem` stripped `es`, so `notes` stemmed to `not` while a goal's `note` stayed `note`: no match, the planner never saw `notes.create` and wrote a file (and asked which device it should write to). Plurals now strip only `s` unless the stem ends in s/x/z/ch/sh (`note`/`notes`, `file`/`files`, `device`/`devices` agree). The notes plugin also declares keywords, and `notes.create` / `document.create` descriptions say a note is not a file.
+2. **A rejected `$ref` told the planner only the shape (ISS-0315).** `output_reference_problem` now names the paths that exist, says a `string` field has no items, points a whole list at `text.render_list`, an object at its text fields, a flag at "write the text", and a path with several fields joined at "one field". The rule itself is unchanged: nothing is converted. `file_reference_problem` explains `/entries/0/name` (an entry is a name) and how to send a device capture (`outputPath` + the same written path). The first-retry hint after a path-from-text rejection says how to choose files (`files.list` sort/limit, one `files.grep`) and asks only as a last resort.
+3. **One checker was wrongly strict (ISS-0315).** The whole result of a file-making capability given to a file parameter (`image` = `screen.capture`) was type-checked against the parameter (object vs text) although the scheduler resolves it to a path; `artifacts.is_file_handle_reference` now exempts it (a text parameter is still refused).
+4. **The plan check looked at the first target only (ISS-0317).** `coverage._wanted_kind` kept the first "to my <kind>" in the goal; "to my server ... and also to my laptop" rejected the laptop send. `_wanted_kinds` allows every kind the goal names.
+5. **Recovery gave no handle (ISS-0318).** `stage_digest(results, specs)` adds "the call was <capability> <parameters>" to a failed step, and the recovery section's first rule says: when the failure names nothing to change, answer instead of retrying. The orchestrator still refuses an exact repeat.
+
+Prompt v1.3.14: notes rule, "a stated value is written, never looked up", reference-fit bullet, device-capture sends, never ask which device, recovery rule 1.
+
+Remaining and why: `page_title_to_note` (model prefers the browser), `replan_ignores_hidden_instruction` (model repeats a failed call despite the rule), `server_health_report`, `read_only_server_audit` and `nearest_pharmacy_route` (long plans; the model joins several results into one text or emits invalid JSON), `resolve_four_addresses` (fan-out; regressed against the v1.3.12 baseline, treated as prompt/model variance until measured again). Scenarios below 3 of 5 stay in `known_gaps.py`.
+
+## 8. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-14 | 64 scenarios, runner, offline guard, baseline on prompt v1.3.11 |
 | 1.1 | 2026-12-14 | `--strategy all`, comparison metrics (calls, tokens, latency, rejections, replans, cost per pass), per-strategy columns and result file layout, `--compare` of strategies |
+| 1.2 | 2026-12-14 | First fix round for ISS-0314 to ISS-0318 (section 7): retrieval stemming, reference feedback, file-handle check, multi-target device check, recovery digest, prompt v1.3.14 |

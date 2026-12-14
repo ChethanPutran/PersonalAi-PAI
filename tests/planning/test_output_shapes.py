@@ -307,3 +307,76 @@ def test_transfer_builtins_declare_their_results():
         assert output_reference_problem(caps[cap].output, "/size", "string") is not None, cap
     assert output_reference_problem(caps["transfer.status"].output, "/transfers/0/summary", "string") is None
     assert output_reference_problem(caps["transfer.send"].output, "/transfers") is None  # open view
+
+
+# ---------------------------------------------------------------- the retry message says what fits (ISS-0315)
+
+PS = {  # docker.ps: `entries` is TEXT (one line per container), not a list
+    "type": "object",
+    "properties": {"ok": {"type": "boolean"}, "count": {"type": "integer"}, "entries": {"type": "string"}},
+}
+PLACES = {
+    "type": "object",
+    "properties": {
+        "ok": {"type": "boolean"},
+        "results": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}}}},
+    },
+}
+
+
+def test_a_missing_path_names_the_paths_that_exist_and_what_a_text_field_is():
+    msg = output_reference_problem(PS, "/entries/0/name", "string") or ""
+    assert "/ok" in msg and "/count" in msg and "/entries" in msg  # the real paths, not only the shape
+    assert "text" in msg and "cannot be indexed" in msg  # `entries` is one string: no /entries/0
+    assert "write the value in the plan" in msg  # the way out when no field has it
+
+
+def test_a_list_into_text_points_at_render_list_and_one_item_field():
+    msg = output_reference_problem(PLACES, "/results", "string") or ""
+    assert "text.render_list" in msg and "/results/0/name" in msg
+    assert "nothing is converted automatically" in msg  # the rule itself is unchanged
+
+
+def test_an_object_into_text_lists_the_text_fields_it_has():
+    msg = output_reference_problem(TIME, "", "string") or ""
+    assert "/iso" in msg and "nothing is converted automatically" in msg
+    assert "/offset" not in msg  # an integer is not a text field
+
+
+def test_a_flag_into_text_says_to_write_the_text():
+    msg = output_reference_problem(PLACES, "/ok", "string") or ""
+    assert "boolean" in msg and "write the text" in msg
+
+
+def test_a_path_that_joins_several_fields_is_told_to_use_one_ISS_0315():
+    """Live tier C `nearest_pharmacy_route`: path '/distance\\n\\nduration\\n\\nsteps' to build one note body."""
+    msg = output_reference_problem(TIME, "/iso\n\noffset", "string") or ""
+    assert "ONE field" in msg and "one step per field" in msg
+
+
+def test_the_whole_result_of_a_capture_may_fill_a_file_parameter_ISS_0315():
+    """`image` = the whole screen.capture result is a FILE handle the scheduler resolves; its object shape is not
+    compared with the parameter's text type (live tier C screenshot_describe_note_send). A text field still is."""
+    capture = {"type": "object", "properties": {"ok": {"type": "boolean"}, "path": {"type": "string"}}}
+    avail = {
+        "screen.capture": {"output": capture, "parameters": {"type": "object", "properties": {}}},
+        "image.describe": {
+            "parameters": {"type": "object", "required": ["image"], "properties": {"image": {"type": "string"}}}
+        },
+        "files.write": AVAILABLE["files.write"],
+    }
+
+    def plan(consumer, params):
+        return GoalDecomposer._normalize_tasks(
+            [
+                {"id": "t1", "capability": "screen.capture", "parameters": {}},
+                {"id": "t2", "capability": consumer, "parameters": params},
+            ],
+            avail,
+            allow_references=True,
+        )
+
+    assert plan("image.describe", {"image": ref("t1")})
+    assert plan("image.describe", {"image": ref("t1", "/path")})
+    with pytest.raises(ValueError, match="does not take a file"):  # a text parameter is still refused
+        plan("files.write", {"path": "/p", "content": ref("t1")})

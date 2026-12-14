@@ -47,6 +47,7 @@ LIST_PRODUCERS: dict[str, str] = {
 #: wording the planner looks for to give this mistake ONE targeted retry, then ask the user (see planner.create_plan).
 LISTING_AS_FILES = "cannot take the listing"
 _ENTRY = re.compile(r"^/entries/(\d+)$")
+_ENTRY_FIELD = re.compile(r"^/entries/(\d+)/.+")
 ALL_ENTRIES = re.compile(r"^/entries/\*$")
 #: most files one `/entries/*` reference may hand to a list parameter (the device caps its own batch lower).
 MAX_LISTED_FILES = 64
@@ -151,6 +152,14 @@ def is_file_param(capability: str | None, param: str) -> bool:
     return param in FILE_PARAMETERS.get(cap, ()) or param in _declared.get(cap, ())
 
 
+def is_file_handle_reference(producer: str | None, consumer: str, param: str, pointer: str) -> bool:
+    """The whole result (or its path field) of a file-making capability, given to a parameter that names a file. The
+    scheduler turns it into the file's path, so its declared result type (an object) must not be compared with the
+    parameter's type (text): live tier C `screenshot_describe_note_send` was rejected for `image` = screen.capture."""
+    made_here = {**PRODUCERS, **SERVER_PRODUCERS}.get(producer or "")
+    return made_here is not None and pointer in ("", made_here) and is_file_param(consumer, param)
+
+
 def is_array_file_param(capability: str | None, param: str) -> bool:
     return param in ARRAY_FILE_PARAMETERS.get(capability or "", ())
 
@@ -165,6 +174,20 @@ def file_reference_problem(producer: str | None, consumer: str, param: str, poin
         if not is_path_like_param(consumer, param):
             return None  # a plain text parameter reads the entry as text
         return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted({*PRODUCERS, *SERVER_PRODUCERS}))}) or one entry of a files.list, not other text"
+    field_of_entry = _ENTRY_FIELD.match(pointer or "")
+    if (
+        producer in LIST_PRODUCERS
+        and field_of_entry
+        and (is_file_param(consumer, param) or is_path_like_param(consumer, param))
+    ):
+        # `/entries/0/name`: the model's usual way to say "the name of the first entry". An entry IS the name (plain
+        # text), it has no fields. Not the LISTING_AS_FILES wording: that one ends in a question, this one is fixable.
+        n = field_of_entry.group(1)
+        return (
+            f"{param!r} of {consumer} reads {pointer!r}, but each entry of a {producer} is just a file name (text) with "
+            f'no fields: write exactly {{"$ref": {{"task": "<id>", "path": "/entries/{n}"}}}}, the entry itself, with no '
+            "field name after it"
+        )
     if producer in LIST_PRODUCERS and (is_file_param(consumer, param) or is_path_like_param(consumer, param)):
         # The whole listing (or `*`, a details line ...) as a file parameter: the model's usual mistake is
         # files.read_many with paths = /entries (trace 6faad075). Say what works instead of the generic text.
@@ -180,7 +203,12 @@ def file_reference_problem(producer: str | None, consumer: str, param: str, poin
     if consumer == "transfer.send" and param == "path":
         if producer in SERVER_PRODUCERS and pointer in ("", SERVER_PRODUCERS[producer]):
             return None
-        return "'path' of transfer.send takes a file made by artifact.create (the whole task result), nothing else; write other paths in the plan"
+        return (
+            "'path' of transfer.send takes a file made by artifact.create (the whole task result), nothing else; write "
+            "other paths in the plan. To send a photo or screenshot a device made: give the capture step the "
+            "`outputPath` parameter (a path YOU write, e.g. pictures/photo.jpg), then write that same path in "
+            "transfer.send `path` and make the transfer depend on the capture step"
+        )
     if path is not None and pointer in ("", path):
         return (
             None

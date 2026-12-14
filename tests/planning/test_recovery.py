@@ -173,3 +173,16 @@ def test_replacement_steps_get_unique_ids_and_every_dependency_and_reference_fol
 def test_replacement_stages_never_collide_with_staged_planning_stages():
     assert [replan_stage(1, 1), replan_stage(2, 1), replan_stage(1, 2)] == [101, 102, 201]
     assert not ({replan_stage(s, n) for s in (1, 2, 3, 4) for n in (1, 2, 3)} & {1, 2, 3, 4})
+
+
+def test_a_failed_step_shows_the_call_it_made_so_the_replacement_can_change_it():
+    """ISS-0318: the planner repeated the failed call because the failure text named nothing to change."""
+    bad = entry("task_1", "files.read", ok=False, error="invalid parameter 'path'", cls="invalid_input")
+    ran = [spec("task_1", "files.read", {"path": "/data/pai/report.txt"})]
+    digest = stage_digest([bad], ran)
+    assert 'the call was files.read {"path": "/data/pai/report.txt"}' in digest
+    assert "the call was" not in stage_digest([bad])  # without the specs the digest is as before
+    ok = entry("task_2", "files.stat", output={"size": 3})
+    assert "the call was" not in stage_digest([ok], [spec("task_2", "files.stat", {"path": "/x"})])  # only failures
+    long = [spec("task_1", "files.read", {"path": "/" + "a" * 900})]
+    assert len(stage_digest([bad], long).splitlines()[0]) < 700

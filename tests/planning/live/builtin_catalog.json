@@ -542,7 +542,7 @@
    "timeout_seconds": 60
   },
   "document.create": {
-   "description": "Create a NEW document of any kind and keep it with the user's documents. The type comes from the file name: .xlsx or .csv (give `columns` and optional `rows`: e.g. a spending log), .docx (give `content`, light Markdown: '# ' headings, '- ' bullets, blank lines between paragraphs; optional `title`, and `columns`/`rows` for a table), or text of any kind (.md, .txt, .json, .yaml, ...: give `content`). Supported: cfg, csv, docx, htm, html, ini, json, log, markdown, md, pdf, rst, tex, toml, tsv, txt, xlsx, xml, yaml, yml. Fails if the name already exists (use document.write). PDFs and PowerPoint cannot be created yet.",
+   "description": "Create a NEW document FILE (a name with an extension) and keep it with the user's documents; for \"a note\" use notes.create. The type comes from the file name: .xlsx or .csv (give `columns` and optional `rows`: e.g. a spending log), .docx (give `content`, light Markdown: '# ' headings, '- ' bullets, blank lines between paragraphs; optional `title`, and `columns`/`rows` for a table), or text of any kind (.md, .txt, .json, .yaml, ...: give `content`). Supported: cfg, csv, docx, htm, html, ini, json, log, markdown, md, pdf, rst, tex, toml, tsv, txt, xlsx, xml, yaml, yml. Fails if the name already exists (use document.write). PDFs and PowerPoint cannot be created yet.",
    "id": "document.create",
    "output": {
     "properties": {
@@ -2271,7 +2271,7 @@
    "timeout_seconds": null
   },
   "notes.create": {
-   "description": "Save a new note (title, text, optional tags).",
+   "description": "Save text as a NOTE in the user's own notes (title, body, optional tags). Use it whenever the goal says to save, write, put or keep something \"in a note\" or \"as a note called X\": the title is the name given, the body is the text. A note is not a file: never use files.write or document.create for it.",
    "id": "notes.create",
    "output": {
     "additionalProperties": true,

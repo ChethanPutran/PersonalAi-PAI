@@ -35,7 +35,7 @@ from pai.memory.manager import MemoryManager, _looks_like_retry
 from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.orchestration.capability_router import CapabilityRouter
-from pai.planning.artifacts import file_reference_problem
+from pai.planning.artifacts import file_reference_problem, is_file_handle_reference
 from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
 from pai.planning.device_hint import KINDS, device_named_by_name, device_named_in, devices_of_kind_named
 from pai.planning.did_you_mean import did_you_mean
@@ -1387,7 +1387,11 @@ class GoalDecomposer(Lifecycle):
                 # A producer that declares its result shape: the path must exist there and its type must fit.
                 shape = (available.get(producer) or {}).get("output") if producer else None
                 want = ((schema.get("properties") or {}).get(param) or {}).get("type")
-                why = output_reference_problem(shape, r.pointer, want)
+                why = (
+                    None
+                    if is_file_handle_reference(producer, capability, param, r.pointer)
+                    else output_reference_problem(shape, r.pointer, want)
+                )
                 if why:
                     raise ValueError(f"Task {task_id}: {param!r} reads {r.task}: {why}")
             val_schema = GoalDecomposer._schema_without(schema, set(refs))

@@ -158,11 +158,23 @@ def _find_device(value: str, devices: Iterable[dict[str, Any]]) -> dict[str, Any
     return None
 
 
+def _wanted_kinds(goal: str) -> list[tuple[str, frozenset[str]]]:
+    """Every (word the user used, the device types it can mean) for "send it to my phone" / "notify my mobile", in
+    goal order, one per distinct class. A goal may name several targets ("to my server's /data/pai and also to my
+    laptop"): each transfer may go to ANY of them. A laptop and a desktop are one class (a laptop is often reported as
+    "desktop")."""
+    found: list[tuple[str, frozenset[str]]] = []
+    for m in _SEND_TARGET.finditer(goal or ""):
+        word = m.group(1).lower()
+        if KINDS[word] not in [types for _, types in found]:
+            found.append((word, KINDS[word]))
+    return found
+
+
 def _wanted_kind(goal: str) -> tuple[str, frozenset[str]] | None:
-    """(word the user used, the device types it can mean) for "send it to my phone" / "notify my mobile"; None when the goal
-    names no kind as the target. A laptop and a desktop are one class (a laptop is often reported as "desktop")."""
-    m = _SEND_TARGET.search(goal or "")
-    return (m.group(1).lower(), KINDS[m.group(1).lower()]) if m else None
+    """The first kind the goal names as the target (see `_wanted_kinds`); None when it names none."""
+    kinds = _wanted_kinds(goal)
+    return kinds[0] if kinds else None
 
 
 def device_param_issues(goal: str, tasks: Iterable[TaskSpec], devices: Iterable[dict[str, Any]]) -> list[str]:
@@ -172,7 +184,9 @@ def device_param_issues(goal: str, tasks: Iterable[TaskSpec], devices: Iterable[
     if not devs:
         return []
     names = ", ".join(sorted(f"{d['name']} ({d.get('type') or 'device'})" for d in devs))
-    kind = _wanted_kind(goal)
+    kinds = _wanted_kinds(goal)
+    allowed = frozenset().union(*(types for _, types in kinds)) if kinds else frozenset()
+    words = " or ".join(word for word, _ in kinds)
     out: list[str] = []
     for t in tasks:
         for param in DEVICE_PARAMETERS:
@@ -185,15 +199,15 @@ def device_param_issues(goal: str, tasks: Iterable[TaskSpec], devices: Iterable[
                     f'Step {t.id}: {param} is "{value}", which is not one of the connected devices ({names}). '
                     f"Use the exact name of a listed device, or ask the user with chat.ask."
                 )
-            elif param == "to_device" and kind and (d.get("type") or "") not in kind[1]:
-                same = [x["name"] for x in devs if x.get("type") in kind[1]]
+            elif param == "to_device" and kinds and (d.get("type") or "") not in allowed:
+                same = [x["name"] for x in devs if x.get("type") in allowed]
                 out.append(
-                    f'Step {t.id}: the goal sends the file to the user\'s {kind[0]}, but to_device is "{d["name"]}", a '
+                    f'Step {t.id}: the goal sends the file to the user\'s {words}, but to_device is "{d["name"]}", a '
                     f"{d.get('type') or 'device'}. "
                     + (
                         f'Use "{same[0]}".'
                         if same
-                        else f"No {kind[0]} is connected: do not substitute another device, ask the user with chat.ask."
+                        else f"No {words} is connected: do not substitute another device, ask the user with chat.ask."
                     )
                 )
     return out
@@ -203,16 +217,20 @@ def missing_device_kind(goal: str, tasks: Iterable[TaskSpec], devices: Iterable[
     """The kind the goal sends something to or notifies ("phone", "mobile") when NO connected device is of that kind and
     the plan acts anyway (a step names another device in `to_device`, or any tool step runs). The only honest plan is a
     question (re-planning cannot invent a phone)."""
-    kind = _wanted_kind(goal)
     devs = list(devices or [])
-    if not kind or not devs or any((d.get("type") or "").lower() in kind[1] for d in devs):
+    if not devs:
+        return None
+    absent = next(
+        (k for k in _wanted_kinds(goal) if not any((d.get("type") or "").lower() in k[1] for d in devs)), None
+    )
+    if absent is None:
         return None
     for t in tasks:
         value = (t.parameters or {}).get("to_device")
         if isinstance(value, str) and value.strip():
-            return kind[0]
+            return absent[0]
         if t.capability and t.capability not in CHAT_CAPABILITIES:
-            return kind[0]
+            return absent[0]
     return None
 
 
