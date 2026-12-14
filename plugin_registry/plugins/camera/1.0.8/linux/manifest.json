@@ -3,7 +3,7 @@
   "id": "camera_linux",
   "name": "Camera",
   "type": "native",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Capture photos and record video using the device camera.",
   "author": "PAI",
   "license": "MIT",
@@ -323,7 +323,7 @@
     }
   ],
   "changelog": {
-    "summary": "camera 1.0.7: native C ABI v2; camera.stream is a real bounded preview; recording and paths are checked before the device opens",
+    "summary": "camera 1.0.8: native C ABI v2; camera.stream is a real bounded preview; recording and paths are checked before the device opens",
     "features": [
       "Native C ABI v2: typed JSON in and out (real numbers, booleans, arrays) instead of text-only key/values; the library exports pai_plugin_abi_version",
       "camera.stream returns up to 4 JPEG frames from one open of the camera, each as a blob, and still asks first"

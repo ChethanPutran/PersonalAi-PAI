@@ -1,6 +1,6 @@
 // Camera plugin entry: the shared plugin runtime (shared/pai_plugin_common.h) owns the C ABI, the result
 // contract (ok / error / message) and exception handling; this file only dispatches capabilities.
-// camera.stream (1.0.7): a real bounded preview, a few JPEG frames from one open of the camera, as blobs. Before 1.0.7
+// camera.stream (1.0.8): a real bounded preview, a few JPEG frames from one open of the camera, as blobs. Before 1.0.7
 // it was declared but always answered stream_not_implemented.
 #include "pai_plugin_common.h"
 #include "camera_capture.h"

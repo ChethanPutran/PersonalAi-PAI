@@ -154,7 +154,7 @@ rejects an empty `outputPath` or one without a file name, and drops `camera.stre
 |---|---|
 | 1 header, shared runtime, vendored JSON, conformance vectors, CONTRACT.md | Done 2026-12-14 |
 | 2 hosts: `pai-device` `NativePluginAdapter`, Linux runner (`frontend/linux/runner/agent/plugins/`), Android JNI + Kotlin | Done 2026-12-14. The `pai-device`, Linux loader and JNI C++ parts are built and tested here; the Android Kotlin / Gradle / NDK parts and the Dart model change are written but NOT built or run (no SDK, NDK or Flutter run in this environment) |
-| 3 ports: `camera` 1.0.7, `computer_control` (linux) 1.0.4, `desktop` 1.2.4, `files` 1.2.4, `input` 1.0.2, `screen` 1.1.3, `shell` 1.0.3 | Done 2026-12-14; libraries rebuilt on a glibc 2.35 host (they need at most glibc 2.34; the 1.0.x libraries needed 2.38) |
+| 3 ports: `camera` 1.0.8, `computer_control` (linux) 1.0.4, `desktop` 1.2.4, `files` 1.2.5, `input` 1.0.2, `screen` 1.1.3, `shell` 1.0.3 | Done 2026-12-14; libraries rebuilt on a glibc 2.35 host (they need at most glibc 2.34; the 1.0.x libraries needed 2.38) |
 | 4 tests | Done 2026-12-14: every capability of every ported plugin is named in `plugin_registry/tests/plugins/<plugin id>/`, results are validated against the typed `outputSchema` (no `coerce_to_schema`), `registry/test_registry_native_abi.py` pins `abiVersion` 2, the exported version symbol and the blob limits |
 
 ### 8.1 Behaviour changes made while porting
