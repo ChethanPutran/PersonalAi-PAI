@@ -31,6 +31,7 @@ export const ROUTES = [
   { id: 'playground', label: 'Playground', ic: 'flask', title: 'Playground', mod: 'playground' },
   { id: 'llmtest', label: 'LLM Test', ic: 'chat', title: 'LLM Test', mod: 'llm_test' },
   { id: 'codereview', label: 'Code Review', ic: 'code', title: 'Code Review', mod: 'code_review', dev: true },
+  { id: 'memory', label: 'Memory', ic: 'database', title: 'Memory', mod: 'memory', dev: true },
   { id: 'resources', label: 'Resources', ic: 'cpu', title: 'Resources', mod: 'resources' },
   { id: 'raw', label: 'Raw JSON', ic: 'code', title: 'Raw JSON', mod: 'raw' },
 ];
