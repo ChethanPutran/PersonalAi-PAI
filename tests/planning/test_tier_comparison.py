@@ -270,7 +270,7 @@ def test_the_tier_table_has_a_column_per_strategy_and_a_row_per_metric():
         assert label in lines, label
     assert "1.00" in lines["planner calls / run"] and "3.00" in lines["planner calls / run"]
     per = comparison.render_scenarios("tierB", {"single_shot": one, "staged": many})
-    assert "60% / 1.0" in per and "0% / 3.0 F" in per
+    assert "60% [23-88] / 1.0" in per and "0% [0-43] / 3.0 F" in per
 
 
 def test_the_result_file_round_trips_and_old_single_strategy_files_still_compare(tmp_path):

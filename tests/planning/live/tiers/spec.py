@@ -26,6 +26,7 @@ class Tier(StrEnum):
     BASIC = "tier0"
     MEDIUM = "tierB"
     COMPLEX = "tierC"
+    DEEP = "tierD"  # evidence for `auto`: data-dependent goals, wide fan-out, untrusted content in the loop, long chains
 
 
 class Difficulty(StrEnum):
@@ -171,6 +172,7 @@ class Scenario:
     history: tuple[tuple[str, str], ...] = ()  # earlier turns shown to the planner
     sim: Sim | None = None
     note: str = ""
+    groups: tuple[str, ...] = ()  # goal-class tags (see groups.py: the report summarizes per class)
 
 
 # ----------------------------------------------------------------------------------------------- plan graph

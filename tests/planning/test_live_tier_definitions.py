@@ -76,7 +76,7 @@ def test_each_tier_has_enough_scenarios_and_ids_are_unique_and_prefixed():
     assert len({s.id for s in ALL}) == len(ALL)
     for tier, minimum in ((Tier.BASIC, 20), (Tier.MEDIUM, 20), (Tier.COMPLEX, 20)):
         assert len(BY_TIER[tier]) >= minimum, tier
-    prefix = {Tier.BASIC: "t0_", Tier.MEDIUM: "b_", Tier.COMPLEX: "c_"}
+    prefix = {Tier.BASIC: "t0_", Tier.MEDIUM: "b_", Tier.COMPLEX: "c_", Tier.DEEP: "d_"}
     for s in ALL:
         assert s.id.startswith(prefix[s.tier]), s.id
         assert s.goal.strip() and s.exercises, s.id
