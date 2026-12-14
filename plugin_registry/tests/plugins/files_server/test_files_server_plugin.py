@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-
 REGISTRY = Path(__file__).resolve().parents[3] / "plugins"
 PLUGIN_DIR = REGISTRY / "files_server" / "1.1.6" / "linux"
 
