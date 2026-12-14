@@ -18,7 +18,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-PATH_PARAMS = ("path", "source", "destination", "outputPath", "other", "paths")  # "paths" is a list
+# `outputPath` is the legacy spelling (released plugins); new plugins use snake_case. "paths" is a list.
+# tests/files/test_path_keys_in_step.py keeps this list and the backend's in step.
+PATH_PARAMS = ("path", "source", "destination", "outputPath", "output_path", "other", "paths")
 POLICY_KEYS = ("allowedPaths", "deniedPaths", "readOnly")
 # Mirrors pai.plugins.config_schema.READ_ONLY_BLOCKED (this package imports nothing from `pai`).
 READ_ONLY_BLOCKED = (

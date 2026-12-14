@@ -135,3 +135,12 @@ def test_store_is_atomic_private_and_reloads(tmp_path):
 
     with pytest.raises(ValueError):
         s.save("../evil", {})
+
+
+def test_a_snake_case_output_path_is_checked_like_the_camel_case_one():
+    from pai_device.path_policy import PathPolicy
+
+    policy = PathPolicy(allowed=["/tmp/pai-allowed"])
+    for key in ("outputPath", "output_path"):
+        assert policy.check("camera.capture", {key: "/etc/passwd"}), key
+        assert policy.check("camera.capture", {key: "/tmp/pai-allowed/photo.jpg"}) is None, key
