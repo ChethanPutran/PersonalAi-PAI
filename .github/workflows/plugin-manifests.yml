@@ -76,7 +76,7 @@ jobs:
       - name: Packaging is deterministic and the tools work on the real layout
         run: pytest -q tests/plugins/test_registry_packaging.py tests/plugins/test_registry_tooling.py -p no:cacheprovider
 
-      - name: Registry tests (standalone: no `pai` import; structure, naming, per-plugin conformance and behaviour)
+      - name: Registry tests (standalone, no pai import; structure, naming, per-plugin conformance and behaviour)
         run: pytest -q plugin_registry/tests -p no:cacheprovider
 
       - name: Job summary
