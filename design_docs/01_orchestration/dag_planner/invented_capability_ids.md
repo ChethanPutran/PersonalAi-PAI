@@ -4,7 +4,7 @@
 
 | Field | Value |
 |---|---|
-| Document ID | PAI-ORCH-031 |
+| Document ID | PAI-ORCH-032 |
 | Title | The planning model writes a capability id that does not exist: feedback, constrained decoding, no auto-rewrite |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
