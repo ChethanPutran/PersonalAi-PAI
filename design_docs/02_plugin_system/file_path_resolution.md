@@ -276,7 +276,7 @@ Tests to add: a name no source resolves triggers one search step and not a model
 | 2 | `FilesystemScope`: refuse non-absolute, resolve through the resolver in `SecurityManager.authorize`; fixes the backend-cwd bug; test with the trace's case | Done (2026-12-14): `FilesystemScope` places names through the resolver; `SecurityManager.resolve_path_parameters` and `TaskManager` rewrite the parameters before authorization; `tests/security/test_filesystem_named_paths.py` |
 | 3 | Store `known_folders` per device (report route, repository, migration), `GET` for the owner | Not started |
 | 4 | `pai-device` (Linux / server) reports known folders | Not started |
-| 5 | Android: report known folders and volumes (Kotlin; needs the Android SDK and a phone) | Not started |
+| 5 | Android: report known folders and volumes (Kotlin `KnownFoldersProbe`, Dart `KnownFoldersReporter`, `test/device/known_folders_reporter_test.dart`) | Written, NOT built or run: no Flutter/Android SDK was available and it was never on a phone |
 | 6 | Decomposer normalisation + plan feedback on `PathProblem`; planner folder block; new prompt version and `tests/prompts/` | Done (2026-12-14): prompt `goal_decomposition` v1.3.10 (FOLDERS section), `pai.files.prompt.folders_block`, `GoalDecomposer.folder_facts` / `_folder_map` / `_place_paths`, `SecurityManager.device_folders`; a name is resolved while planning when the step's device is known, an unresolvable one is plan feedback. Until step 3 the facts are the owner's allowed folders plus marked platform defaults. `tests/planning/test_folder_paths.py`, `tests/prompts/test_goal_decomposition_folders.py` |
 | 7 | User-facing messages and hints for each `PathProblem` code (`user_errors.py`); app shows "add this folder" | Not started |
 | 8 | Use the resolver in `transfer`, `watch`, channels, `document.index` | Not started |
@@ -315,6 +315,7 @@ Planned:
 |---|---|---|---|
 | 2026-12-14 | 1.5 | Step 6 built (planner folder block, prompt v1.3.10, plan-time resolution and feedback); live check: the "root folder" case now passes | Implementation |
 | 2026-12-14 | 1.4 | Added 5.11 (bounded search when a name is not found); steps 1 and 2 built, with the live-model test `tests/planning/live/test_path_resolution_live.py` | Owner question; implementation |
+| 2026-12-14 | 1.6 | Step 5 written: the Android app reads its public folders (`pai/known_folders` channel) and posts them to `/devices/{id}/known-folders` on start, resume and sign-in, only when changed; not compiled or run (no SDK) | Implementation |
 | 2026-12-14 | 1.3 | 5.9 rewritten (data-bound vs location-free, device ladder, no default device); 5.10 added (user-defined places, suggestions need confirmation); resolver is for every path-taking plugin | Owner decisions: places may be asked for or suggested; no default device |
 | 2026-12-14 | 1.2 | Added 5.9, choosing device, plugin and path (read from `DeviceSelector`, router ranking and `TaskManager`) | Owner question |
 | 2026-12-14 | 1.1 | Added 5.8, behaviour when the Files plugin is off or not installed | Owner question |
