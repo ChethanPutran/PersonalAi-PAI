@@ -6,7 +6,7 @@ import json
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -38,9 +38,11 @@ from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.artifacts import file_reference_problem
 from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
 from pai.planning.device_hint import KINDS, device_named_by_name, device_named_in, devices_of_kind_named
+from pai.planning.did_you_mean import did_you_mean
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
+from pai.planning.plan_schema import capability_enum_schema
 from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.prompts.registry import PromptRegistry, PromptTemplate
@@ -244,6 +246,9 @@ class GoalDecomposer(Lifecycle):
         self.prompt_guard = prompt_guard
         # Set by the orchestrator from config (orchestration.capability_retrieval); see planning/capability_select.py.
         self.capability_retrieval = False
+        # Set by the orchestrator from config (orchestrator.constrain_capability_ids): the planner's JSON answer must
+        # name one of the capability ids it was shown (constrained decoding, only where the provider supports it).
+        self.constrain_capability_ids = False
         self._shown_cache: dict[Any, Any] = {}  # (user, session, goal) -> ids shown, for the widened re-plan
         self.capability_retrieval_families = 4
         self.capability_selector_hybrid = False  # True: keywords first, the model only when they are not confident
@@ -575,12 +580,7 @@ class GoalDecomposer(Lifecycle):
                 budget = self.max_tokens
                 try:
                     llm_response = await self.llm.generate_request(
-                        LLMRequest(
-                            messages=[LLMMessage(role="user", content=prompt)],
-                            temperature=0.1,
-                            max_tokens=budget,
-                            breakdown=prompt_tokens_by_part,
-                        ),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown),
                         route="planner",
                     )
                 except PromptTooLarge as too_big:
@@ -662,12 +662,7 @@ class GoalDecomposer(Lifecycle):
                     prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
                     span.set_attribute("prompt_length", len(prompt))
                     llm_response = await self.llm.generate_request(
-                        LLMRequest(
-                            messages=[LLMMessage(role="user", content=prompt)],
-                            temperature=0.1,
-                            max_tokens=budget,
-                            breakdown=prompt_tokens_by_part,
-                        ),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown),
                         route="planner",
                     )
                 if (
@@ -686,12 +681,7 @@ class GoalDecomposer(Lifecycle):
                     budget *= 2
                     logger.warning("Planner output truncated; retrying with max_tokens={}", budget)
                     llm_response = await self.llm.generate_request(
-                        LLMRequest(
-                            messages=[LLMMessage(role="user", content=prompt)],
-                            temperature=0.1,
-                            max_tokens=budget,
-                            breakdown=prompt_tokens_by_part,
-                        ),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown),
                         route="planner",
                     )
                 span.set_attribute(
@@ -1074,6 +1064,27 @@ class GoalDecomposer(Lifecycle):
         )
         return rendered, template
 
+    def _planner_request(
+        self, prompt: str, budget: int, breakdown: dict[str, int] | None, shown: Mapping[str, Any]
+    ) -> LLMRequest:
+        """The planning call. With ``constrain_capability_ids`` on, the answer's ``capability`` fields must be ids the
+        planner was shown (the router applies it only for a provider that supports it)."""
+        return LLMRequest(
+            messages=[LLMMessage(role="user", content=prompt)],
+            temperature=0.1,
+            max_tokens=budget,
+            breakdown=breakdown,
+            json_schema=capability_enum_schema(self._constrained_ids(shown)) if self.constrain_capability_ids else None,
+        )
+
+    def _constrained_ids(self, shown: Mapping[str, Any]) -> list[str]:
+        """What the model may write in ``capability``: everything shown, the reply and ask sentinels, and
+        ``plan.continue`` while staged planning offers it."""
+        ids = set(shown) | set(CHAT_CAPABILITY_IDS)
+        if not self.staged_planning:
+            ids.discard(CONTINUE_CAPABILITY_ID)
+        return sorted(ids)
+
     def _store_shown(self, key: Any, shown: dict[str, Any]) -> None:
         self._shown_cache[key] = set(shown)
         while len(self._shown_cache) > _SHOWN_CACHE_MAX:  # bounded: only re-plans of a goal in flight need it
@@ -1302,10 +1313,11 @@ class GoalDecomposer(Lifecycle):
                 capability = CHAT_ASK_CAPABILITY_ID
 
             if capability not in available:
+                hint = did_you_mean(str(capability), available)
                 raise ValueError(
                     f"Task {index} ({raw.get('id') or f'task_{index + 1}'}) "
                     f"requested capability {capability!r}, which is not "
-                    f"available for this user. Available: "
+                    f"available for this user. {hint + ' ' if hint else ''}Available: "
                     f"{sorted(available.keys())}"
                 )
 

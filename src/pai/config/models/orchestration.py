@@ -57,6 +57,11 @@ class OrchestratorConfig(BaseModel):
     # what a page says): the first stage runs, then the planner plans the rest from the real results
     # (planning/staging.py). Costs one more planner call, only for goals that need it. Off by default.
     staged_planning: bool = Field(default=False)
+    # Constrained decoding for the planner: its JSON answer may only name a capability id it was shown
+    # (planning/plan_schema.py), so a long plan cannot contain an invented id. Used only for a provider known to
+    # support a JSON-schema `response_format` (the `local` provider, vLLM); anywhere else, and if the server refuses
+    # the parameter, the call runs unconstrained. Off by default.
+    constrain_capability_ids: bool = Field(default=False)
     # What a NEW message in a session does while an earlier goal of the same session is still running
     # (orchestration/session_runs.py). allow = start its own run at once (the old behaviour). amend = if the earlier goal
     # is still being planned, replace it and plan both messages together; if it is already acting, wait for it
