@@ -1,0 +1,542 @@
+{
+  "schemaVersion": 1,
+  "id": "desktop",
+  "name": "Desktop",
+  "version": "1.2.3",
+  "description": "Desktop conveniences: clipboard, audio, volume, media, notifications, and opening, listing and closing apps.",
+  "author": "PAI",
+  "license": "MIT",
+  "type": "native",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.desktop",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_desktop.so",
+      "entrypoint": "pai_plugin_module_create"
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [
+    "clipboard",
+    "notifications",
+    "network"
+  ],
+  "capabilities": [
+    {
+      "id": "clipboard.read",
+      "requireConfirmation": true,
+      "confirmationReason": "Reading clipboard contents can be sensitive. Please confirm that you want to read the clipboard.",
+      "description": "Read the current clipboard contents.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "the clipboard text"
+          }
+        },
+        "additionalProperties": true,
+        "description": "Only the text fields are declared: this plugin returns every value as text, and other fields may exist."
+      }
+    },
+    {
+      "id": "clipboard.write",
+      "requireConfirmation": true,
+      "confirmationReason": "Writing to the clipboard can be sensitive. Please confirm that you want to write to the clipboard.",
+      "description": "Write to the clipboard.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "bytes_written": {
+            "type": "string",
+            "description": "number of bytes put on the clipboard"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    },
+    {
+      "id": "audio.play",
+      "requireConfirmation": false,
+      "description": "Play an audio file or URL in the background.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "tool": {
+            "type": "string",
+            "description": "the player that was started (mpv, ffplay, paplay or aplay)"
+          },
+          "source": {
+            "type": "string",
+            "description": "the file or URL being played"
+          },
+          "mode": {
+            "type": "string",
+            "description": "always 'async': playback runs in the background"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    },
+    {
+      "id": "audio.speak",
+      "requireConfirmation": false,
+      "description": "Speak text via the system TTS engine.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "tool": {
+            "type": "string",
+            "description": "the speech program used (spd-say, espeak-ng or espeak)"
+          },
+          "length": {
+            "type": "string",
+            "description": "number of bytes of text that were spoken"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    },
+    {
+      "id": "media.control",
+      "requireConfirmation": false,
+      "description": "Control media playback via playerctl (play/pause/next/previous/stop/status).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "play",
+              "pause",
+              "play-pause",
+              "stop",
+              "next",
+              "previous",
+              "status"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "action": {
+            "type": "string",
+            "description": "the action that was run"
+          },
+          "stdout": {
+            "type": "string",
+            "description": "only for action 'status': the player state, e.g. Playing or Paused"
+          },
+          "exit_code": {
+            "type": "string",
+            "description": "only for the other actions: '0'"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    },
+    {
+      "id": "notifications.read",
+      "requireConfirmation": true,
+      "confirmationReason": "Reading desktop notifications can be sensitive. Please confirm that you want to read the notifications.",
+      "description": "List recent desktop notifications. Requires the dunst notification daemon; other desktops return 'not_supported'.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "notifications": {
+            "type": "string",
+            "description": "the notification list as text (JSON from the notification daemon)"
+          },
+          "format": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true,
+        "description": "Only the text fields are declared: this plugin returns every value as text, and other fields may exist."
+      }
+    },
+    {
+      "id": "notifications.dismiss",
+      "requireConfirmation": true,
+      "confirmationReason": "Dismissing desktop notifications can be sensitive. Please confirm that you want to dismiss the notifications.",
+      "description": "Dismiss all desktop notifications. Requires the dunst notification daemon; other desktops return an error.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "tool": {
+            "type": "string",
+            "description": "the notification daemon control program used (dunstctl)"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    },
+    {
+      "id": "notifications.send",
+      "requireConfirmation": false,
+      "description": "Show a desktop notification.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "critical"
+            ],
+            "default": "normal"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600000
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "tool": {
+            "type": "string",
+            "description": "always 'notify-send'"
+          },
+          "urgency": {
+            "type": "string",
+            "description": "low, normal or critical"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    },
+    {
+      "id": "audio.volume",
+      "requireConfirmation": false,
+      "description": "Get, set, mute or unmute the default audio output volume.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "get",
+              "set",
+              "mute",
+              "unmute"
+            ],
+            "default": "get"
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Volume percent; required when action is 'set'."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "action": {
+            "type": "string",
+            "description": "get, set, mute or unmute"
+          },
+          "tool": {
+            "type": "string",
+            "description": "wpctl or pactl"
+          },
+          "volume": {
+            "type": "string",
+            "description": "only for get: the tool's own volume text, e.g. 'Volume: 0.50'"
+          },
+          "level": {
+            "type": "string",
+            "description": "only for set: the percent that was set"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    },
+    {
+      "id": "app.launch",
+      "description": "Launch a desktop app or open a file/URL. To open a local file use url with file:// scheme (e.g. 'file:///home/user/image.jpg'). To launch an app by name use the app field. Fire-and-forget: an app started this way can NOT be closed later. Use app.open if the user may ask to close it.",
+      "requireConfirmation": true,
+      "confirmationReason": "Launching applications or opening URLs can be sensitive. Please confirm that you want to proceed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "Application name to launch (e.g., 'firefox', 'eog', 'spotify'). Do NOT include file arguments here — use the url field for files."
+          },
+          "url": {
+            "type": "string",
+            "description": "URL or local file to open with the default handler. For local files use file:// scheme, e.g. 'file:///home/chethan/Pictures/image.jpg'. For web URLs use https://."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "app": {
+            "type": "string",
+            "description": "only when started by name: the app"
+          },
+          "url": {
+            "type": "string",
+            "description": "only when a link or file was opened: what was opened"
+          },
+          "tool": {
+            "type": "string",
+            "description": "xdg-open, gtk-launch, gio or direct"
+          },
+          "closable": {
+            "type": "string",
+            "description": "always 'false': a launched app cannot be closed by PAI, use app.open"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    },
+    {
+      "id": "app.open",
+      "requireConfirmation": true,
+      "confirmationReason": "Opening an application, file or link can be sensitive. Please confirm that you want to proceed.",
+      "description": "Open an app, a local file (url with file:// or an absolute path) or a web link, in a way PAI keeps track of so it can be closed later with app.close. Pass app (name or id, e.g. 'calculator'), url, or both (open that file in that app). Returns a handle. If the app was already running and just took the request, closable is false and it cannot be closed by PAI.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "Application name or desktop id, e.g. 'calculator' or 'org.gnome.Calculator'."
+          },
+          "url": {
+            "type": "string",
+            "description": "File (file:// URL or absolute path) or web link to open. With no app, the default application is used."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "handle": {
+            "type": "string",
+            "description": "pass this to app.close; only present when closable is 'true'"
+          },
+          "app": {
+            "type": "string",
+            "description": "the app's name"
+          },
+          "pid": {
+            "type": "string",
+            "description": "process id; only present when closable is 'true'"
+          },
+          "closable": {
+            "type": "string",
+            "description": "'true' when PAI now holds the app and app.close can end it"
+          },
+          "status": {
+            "type": "string",
+            "description": "'handed_off_or_exited' when the app ended at once (it passed the request to a running instance or failed to start)"
+          },
+          "hint": {
+            "type": "string",
+            "description": "present with status"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    },
+    {
+      "id": "app.close",
+      "requireConfirmation": true,
+      "risk": "high",
+      "confirmationReason": "Closing an application can lose unsaved work. Please confirm that you want to close it.",
+      "description": "Close an app that PAI opened with app.open. Identify it by handle (from app.open / app.list) or by app name; with neither, closes the only open app. Only apps opened with app.open can be closed, never other apps or ones started with app.launch. Graceful first; force=true kills an app that will not exit.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Handle returned by app.open."
+          },
+          "app": {
+            "type": "string",
+            "description": "Name of an app PAI opened, e.g. 'calculator'."
+          },
+          "force": {
+            "type": "boolean",
+            "default": false,
+            "description": "Kill the app if it does not exit gracefully."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "closed": {
+            "type": "string",
+            "description": "comma-separated handles of the apps that ended"
+          },
+          "app": {
+            "type": "string",
+            "description": "the app's name"
+          },
+          "count": {
+            "type": "string",
+            "description": "how many apps were closed"
+          },
+          "forced": {
+            "type": "string",
+            "description": "'true' when force was needed"
+          },
+          "status": {
+            "type": "string",
+            "description": "'already_closed' when the app had ended before the call"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    },
+    {
+      "id": "app.list",
+      "requireConfirmation": false,
+      "description": "List the apps PAI has open (handle, app name, what it was opened with) and can close with app.close.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "string",
+            "description": "number of apps PAI has open"
+          },
+          "apps": {
+            "type": "string",
+            "description": "JSON text: list of {handle, app, target, pid, opened_seconds_ago}"
+          }
+        },
+        "additionalProperties": true,
+        "description": "The ok field is a boolean; every other field is text, numbers included: the C ABI carries only strings, so other fields may exist."
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "Declare outputSchema for every capability so the planner can check references to results. No behaviour change.",
+    "features": [],
+    "fixes": [],
+    "breaking": []
+  }
+}

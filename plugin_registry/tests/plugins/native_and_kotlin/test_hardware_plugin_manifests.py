@@ -13,7 +13,7 @@ HARDWARE = [e for e in ENTRIES if e.raw["type"] in {"native", "kotlin"}]
 MIN_DESCRIPTION = 15
 # Released versions are immutable: `files` (desktop, native) asks first on `files.list` without a confirmationReason in
 # every version so far. Recorded, not hidden: strict, so the entry must go once the gap is gone.
-NO_REASON_IN_RELEASED = {f"files/{v}/linux" for v in ("1.0.0", "1.1.0", "1.1.1", "1.1.2", "1.2.0", "1.2.1", "1.2.2")}
+NO_REASON_IN_RELEASED = {f"files/{v}/linux" for v in ("1.0.0", "1.1.0", "1.1.1", "1.1.2", "1.2.0", "1.2.1", "1.2.2", "1.2.3")}
 
 
 def test_the_hardware_plugins_were_found() -> None:

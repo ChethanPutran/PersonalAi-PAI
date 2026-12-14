@@ -1,0 +1,124 @@
+"""The Android Files plugin (``files_android``, Kotlin): its capabilities cannot run in CI (they need the Android
+runtime and Gradle), so each one is tested through what is checkable everywhere: the manifest entry and the Kotlin
+source. The fields of every ``outputSchema`` must be exactly the keys the success result of that function builds, and
+every failure goes through ``failure(...)`` (``ok`` false, a snake_case ``error`` code, a ``message``).
+
+The JVM unit tests next to the plugin (``src/test/kotlin``) exercise the behaviour itself.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+import pytest
+from jsonschema import Draft202012Validator
+from registry_kit import REGISTRY, latest_version, version_key
+
+# The newest version that has an Android build (the folder is shared with the desktop plugin, which has newer ones).
+VERSION = max(
+    (d.name for d in (REGISTRY / "files").iterdir() if (d / "android" / "manifest.json").is_file()), key=version_key
+)
+DIR = REGISTRY / "files" / VERSION / "android"
+KOTLIN = DIR / "src" / "main" / "kotlin" / "com" / "pai" / "plugins" / "files"
+
+# capability id -> (Kotlin function in FileOps.kt, the success keys that function builds)
+CAPABILITIES = {
+    "files.list": ("list", {"ok", "path", "entries", "truncated"}),
+    "files.read": ("read", {"ok", "path", "text", "size", "truncated"}),
+    "files.write": ("write", {"ok", "path", "bytes_written", "size"}),
+    "files.stat": ("stat", {"ok", "path", "exists", "name", "type", "size", "modified_ms"}),
+    "files.delete": ("delete", {"ok", "path"}),
+    "files.copy": ("copy", {"ok", "source", "destination"}),
+    "files.move": ("move", {"ok", "source", "destination"}),
+}
+
+
+@pytest.fixture(scope="module")
+def manifest() -> dict:
+    return json.loads((DIR / "manifest.json").read_text())
+
+
+def _body(function: str) -> str:
+    src = (KOTLIN / "FileOps.kt").read_text()
+    # class members are indented by 4 spaces; `fun walk` inside `list` is deeper and belongs to it
+    start = re.search(rf"^    (?:private )?fun {function}\(", src, re.M)
+    assert start, f"FileOps.{function} not found"
+    nxt = re.search(r"^    (?:private )?fun \w+\(", src[start.end() :], re.M)
+    return src[start.start() : start.end() + nxt.start()] if nxt else src[start.start() :]
+
+
+def _keys(text: str) -> set[str]:
+    return set(re.findall(r'"(\w+)" to ', text))
+
+
+def test_the_newest_android_version_is_the_one_with_the_schemas(manifest) -> None:
+    assert manifest["id"] == "files_android" and manifest["version"] == VERSION
+    assert VERSION == latest_version("files")  # the Android build follows the folder's newest version
+    assert sorted(c["id"] for c in manifest["capabilities"]) == sorted(CAPABILITIES)
+    assert (KOTLIN / "FilesPlugin.kt").is_file() and (DIR / "artifact").is_dir()
+
+
+@pytest.mark.parametrize("cap", sorted(CAPABILITIES))
+def test_the_output_schema_is_valid_and_lists_the_keys_the_kotlin_function_returns(manifest, cap) -> None:
+    function, success = CAPABILITIES[cap]
+    schema = next(c["outputSchema"] for c in manifest["capabilities"] if c["id"] == cap)
+    Draft202012Validator.check_schema(schema)
+    assert schema["type"] == "object" and set(schema.get("required", [])) <= set(schema["properties"])
+    assert set(schema["properties"]) == success, cap
+    # the source builds exactly these keys (list/stat build entries from a helper that adds the rest)
+    body = _body(function)
+    built = _keys(body) | (_keys(_body("entry")) if cap in {"files.stat"} else set())
+    assert success <= built, (cap, success - built)
+    assert FilesPluginDispatch.routes(cap) == function
+
+
+def test_a_sample_success_result_of_each_function_fits_its_schema(manifest) -> None:
+    samples = {
+        "files.list": {
+            "ok": True,
+            "path": "/d",
+            "truncated": False,
+            "entries": [{"path": "/d/a", "name": "a", "type": "file", "size": 1, "modified_ms": 5}],
+        },
+        "files.read": {"ok": True, "path": "/d/a", "text": "x", "size": 1, "truncated": False},
+        "files.write": {"ok": True, "path": "/d/a", "bytes_written": 1, "size": 1},
+        "files.stat": {
+            "ok": True,
+            "path": "/d/a",
+            "exists": True,
+            "name": "a",
+            "type": "file",
+            "size": 1,
+            "modified_ms": 5,
+        },
+        "files.delete": {"ok": True, "path": "/d/a"},
+        "files.copy": {"ok": True, "source": "/d/a", "destination": "/d/b"},
+        "files.move": {"ok": True, "source": "/d/a", "destination": "/d/b"},
+    }
+    assert sorted(samples) == sorted(CAPABILITIES)
+    for cap, result in samples.items():
+        schema = next(c["outputSchema"] for c in manifest["capabilities"] if c["id"] == cap)
+        assert not list(Draft202012Validator(schema).iter_errors(result)), cap
+
+
+def test_every_failure_is_ok_false_with_a_code_and_a_message_and_nothing_throws_across_the_boundary() -> None:
+    plugin = (KOTLIN / "FilesPlugin.kt").read_text()
+    assert 'mapOf("ok" to false, "error" to code, "message" to message)' in plugin
+    for code in ("unknown_capability", "permission_denied", "device_error", "no_context_attached"):
+        assert f'failure("{code}"' in plugin, code
+    assert "catch (t: Throwable)" in plugin and "catch (e: CancellationException)" in plugin
+    ops = (KOTLIN / "FileOps.kt").read_text()
+    codes = set(re.findall(r'FilesError\("(\w+)"', ops))
+    assert codes and all(c == c.lower() for c in codes)
+
+
+class FilesPluginDispatch:
+    """The ``when (capability)`` of FilesPlugin.invoke: which FileOps function each capability id calls."""
+
+    @staticmethod
+    def routes(cap: str) -> str:
+        plugin = (KOTLIN / "FilesPlugin.kt").read_text()
+        hit = re.search(rf'"{re.escape(cap)}" -> o\.(\w+)\(', plugin)
+        assert hit, f"{cap} is not routed in FilesPlugin.invoke"
+        return hit.group(1)

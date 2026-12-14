@@ -1,13 +1,13 @@
 {
   "errors": [],
-  "generated_at": "2026-12-14T09:15:08Z",
+  "generated_at": "2026-12-14T09:48:44Z",
   "metrics": {
     "_totals": {
-      "CONFIDENCE.HIGH": 39,
+      "CONFIDENCE.HIGH": 41,
       "CONFIDENCE.LOW": 1,
       "CONFIDENCE.MEDIUM": 12,
       "CONFIDENCE.UNDEFINED": 0,
-      "SEVERITY.HIGH": 2,
+      "SEVERITY.HIGH": 4,
       "SEVERITY.LOW": 37,
       "SEVERITY.MEDIUM": 13,
       "SEVERITY.UNDEFINED": 0,
@@ -3292,11 +3292,11 @@
       "skipped_tests": 0
     },
     "src/pai/documents/index.py": {
-      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.HIGH": 1,
       "CONFIDENCE.LOW": 0,
       "CONFIDENCE.MEDIUM": 0,
       "CONFIDENCE.UNDEFINED": 0,
-      "SEVERITY.HIGH": 0,
+      "SEVERITY.HIGH": 1,
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
@@ -3383,11 +3383,11 @@
       "skipped_tests": 0
     },
     "src/pai/documents/uploads.py": {
-      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.HIGH": 1,
       "CONFIDENCE.LOW": 0,
       "CONFIDENCE.MEDIUM": 0,
       "CONFIDENCE.UNDEFINED": 0,
-      "SEVERITY.HIGH": 0,
+      "SEVERITY.HIGH": 1,
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
@@ -7859,6 +7859,46 @@
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b108_hardcoded_tmp_directory.html",
       "test_id": "B108",
       "test_name": "hardcoded_tmp_directory"
+    },
+    {
+      "code": "77 def chunk_id(user_id: str, device_id: str, path: str, ordinal: int) -> str:\n78     return hashlib.sha1(f\"{user_id}\\x00{device_id}\\x00{path}\\x00{ordinal}\".encode()).hexdigest()\n79 \n",
+      "col_offset": 11,
+      "end_col_offset": 84,
+      "filename": "src/pai/documents/index.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 327,
+        "link": "https://cwe.mitre.org/data/definitions/327.html"
+      },
+      "issue_severity": "HIGH",
+      "issue_text": "Use of weak SHA1 hash for security. Consider usedforsecurity=False",
+      "line_number": 78,
+      "line_range": [
+        78
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
+      "test_id": "B324",
+      "test_name": "hashlib"
+    },
+    {
+      "code": "205     def _user_dir(self, user_id: str) -> Path:\n206         safe = hashlib.sha1(user_id.encode()).hexdigest()[:24]  # a user id is never a path\n207         return self._dir / safe\n",
+      "col_offset": 15,
+      "end_col_offset": 45,
+      "filename": "src/pai/documents/uploads.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 327,
+        "link": "https://cwe.mitre.org/data/definitions/327.html"
+      },
+      "issue_severity": "HIGH",
+      "issue_text": "Use of weak SHA1 hash for security. Consider usedforsecurity=False",
+      "line_number": 206,
+      "line_range": [
+        206
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b324_hashlib.html",
+      "test_id": "B324",
+      "test_name": "hashlib"
     },
     {
       "code": "184     app = create_provisioner_app(provider, ProvisionerPolicy.from_env(), env.get(\"PAI_PROVISIONER_TOKEN\", \"\"))\n185     uvicorn.run(app, host=env.get(\"PAI_PROVISIONER_HOST\", \"0.0.0.0\"), port=int(env.get(\"PAI_PROVISIONER_PORT\", 9000)))\n",
