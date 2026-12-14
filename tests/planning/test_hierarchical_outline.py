@@ -33,7 +33,9 @@ def draft(*steps):
 
 
 def chain(n=4):
-    return outline_from_draft(draft(*[(i, f"step {i}", [i - 1] if i > 1 else []) for i in range(1, n + 1)]), max_steps=10)
+    return outline_from_draft(
+        draft(*[(i, f"step {i}", [i - 1] if i > 1 else []) for i in range(1, n + 1)]), max_steps=10
+    )
 
 
 def test_a_chain_is_numbered_in_order_and_starts_pending():
@@ -133,7 +135,9 @@ def test_view_marks_the_current_step_and_the_status_of_the_others():
 
 
 def revision(*steps, unchanged=False):
-    return OutlineRevision(unchanged=unchanged, steps=[DraftStep(id=i, goal=g, depends_on=list(d)) for i, g, d in steps])
+    return OutlineRevision(
+        unchanged=unchanged, steps=[DraftStep(id=i, goal=g, depends_on=list(d)) for i, g, d in steps]
+    )
 
 
 def test_a_revision_may_reword_drop_and_add_steps_that_have_not_started():
@@ -142,7 +146,7 @@ def test_a_revision_may_reword_drop_and_add_steps_that_have_not_started():
     new = o.revised(revision((2, "step two, reworded", [1]), (9, "a new step", [2]), (4, "step 4", [9])), max_steps=10)
     assert new.step(2).goal == "step two, reworded"
     assert new.step(3).status is OutlineStepStatus.SKIPPED and new.step(3).note == DROPPED_NOTE
-    added = [s for s in new.steps if s.goal == "a new step"][0]
+    added = next(s for s in new.steps if s.goal == "a new step")
     assert added.id == 5 and added.depends_on == [2] and new.step(4).depends_on == [5]
     assert new.revisions == 1 and new.step(1).status is DONE
 

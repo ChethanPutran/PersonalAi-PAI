@@ -4,11 +4,11 @@ The strong cases (taint, no repeat after a denial, no capability from the outlin
 tests/planning/test_hierarchical_run.py; here the guarantees that cross modules.
 """
 
-from pai.config.models.orchestration import OrchestratorConfig
 from pai.common.enums.planning import PlanningStrategyName
+from pai.config.models.orchestration import OrchestratorConfig
 from pai.planning.strategies import build_registry
-from pai.planning.strategies.outline import Outline, OutlineDraft, OutlineError, outline_from_draft
 from pai.planning.strategies.hierarchical import HierarchicalStrategy
+from pai.planning.strategies.outline import Outline, OutlineDraft, OutlineError, outline_from_draft
 
 
 def test_a_capability_named_in_the_model_written_outline_is_dropped_before_any_planning():

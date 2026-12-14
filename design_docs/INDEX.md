@@ -65,7 +65,7 @@
 | PAI-ORCH-015 | [Deep Audit 2026-12-11: Orchestration Findings](01_orchestration/deep_audit_findings.md) | Approved | n/a |
 | PAI-ORCH-017 | [Deterministic Plan Checks](01_orchestration/dag_planner/plan_checks.md) | Approved | Implemented |
 | PAI-ORCH-018 | [Staged Planning](01_orchestration/dag_planner/staged_planning.md) | Approved | Implemented, off by default (verified against fakes) |
-| PAI-ORCH-031 | [Planning Strategies](01_orchestration/dag_planner/planning_strategies.md) | Approved | Phase 1 implemented (interface, `single_shot` and `staged` wrappers, setting, live reload); hierarchical and auto not started |
+| PAI-ORCH-031 | [Planning Strategies](01_orchestration/dag_planner/planning_strategies.md) | Approved | Phases 1 to 3 implemented (interface, `single_shot` and `staged` wrappers, setting, live reload, tier comparison, `hierarchical` strategy); auto not started |
 | PAI-ORCH-019 | [Failure Classification](01_orchestration/execution_engine/failure_classification.md) | Approved | Implemented (classification, retry decision, backoff; other recovery actions recorded only) |
 | PAI-ORCH-020 | [Plan Persistence](01_orchestration/execution_engine/plan_persistence.md) | Approved | Implemented (record, interrupted sweep, read API) |
 | PAI-ORCH-032 | [Invented Capability Ids](01_orchestration/dag_planner/invented_capability_ids.md) | Approved | Implemented (constraint flag off) |

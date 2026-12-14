@@ -29,7 +29,9 @@ CTX = ExecutionContext(user_id="u1", session_id="s1", request_id="req-1")
 
 
 def spec(i, cap, params=None, deps=()):
-    return TaskSpec(id=i, name=i, input="", type="one_shot", capability=cap, parameters=params or {}, depends_on=list(deps))
+    return TaskSpec(
+        id=i, name=i, input="", type="one_shot", capability=cap, parameters=params or {}, depends_on=list(deps)
+    )
 
 
 def one(cap, params=None):
@@ -85,7 +87,14 @@ class Dag:
             if t.capability in self.fail:
                 cls, err = self.fail[t.capability]
                 results.append(
-                    TaskResult(task_id=f"rt-{t.id}", success=False, error=err, capability=t.capability, spec_id=t.id, failure_class=cls)
+                    TaskResult(
+                        task_id=f"rt-{t.id}",
+                        success=False,
+                        error=err,
+                        capability=t.capability,
+                        spec_id=t.id,
+                        failure_class=cls,
+                    )
                 )
                 failed.append(t.id)
             elif set(t.depends_on) & set(failed):
@@ -93,7 +102,9 @@ class Dag:
                 skipped.append(t.id)
             else:
                 results.append(
-                    TaskResult(task_id=f"rt-{t.id}", success=True, output={"ok": t.id}, capability=t.capability, spec_id=t.id)
+                    TaskResult(
+                        task_id=f"rt-{t.id}", success=True, output={"ok": t.id}, capability=t.capability, spec_id=t.id
+                    )
                 )
                 completed.append(t.id)
         status = DagStatus.FAILED if failed or skipped else DagStatus.COMPLETED
@@ -150,9 +161,13 @@ def make(planner, dag, *, replan=False, config=None):
 async def request(o, ctx=CTX, sink=None):
     """What ``_run`` does for a hierarchical request, from the first plan to the final result."""
     strategy = o.strategies.get(HIER)
-    start = await o._hier.start(strategy, "the goal", {"user_id": "u1", "session_id": "s1", "request_id": ctx.request_id})
+    start = await o._hier.start(
+        strategy, "the goal", {"user_id": "u1", "session_id": "s1", "request_id": ctx.request_id}
+    )
     assert start.run is not None, start.fallback_reason
-    first = await o._execute_plan(plan=start.plan, task_specs=start.plan.tasks, context=ctx, reply_sink=sink, allow_replan=False)
+    first = await o._execute_plan(
+        plan=start.plan, task_specs=start.plan.tasks, context=ctx, reply_sink=sink, allow_replan=False
+    )
     return await o._hier.drive(start.run, start.plan, first, context=ctx, reply_sink=sink)
 
 
@@ -172,7 +187,11 @@ def test_a_chain_runs_each_step_through_the_scheduler_and_one_reply_is_composed_
     planner, dag = Planner(plans=chain_plans()), Dag()
     o = make(planner, dag)
     _plan, tasks, result = run(request(o))
-    assert [r["stage"] for r in dag.runs] == [1, 2, 3] and [r["tasks"] for r in dag.runs] == [["h1_task_1"], ["h2_task_1"], ["h3_task_1"]]
+    assert [r["stage"] for r in dag.runs] == [1, 2, 3] and [r["tasks"] for r in dag.runs] == [
+        ["h1_task_1"],
+        ["h2_task_1"],
+        ["h3_task_1"],
+    ]
     assert result["status"] == "completed" and [t.capability for t in tasks] == ["chat.reply"]
     assert len(o.replies) == 1  # ONE reply, written after the last step
     seen = [r["capability"] for r in o.replies[0]["prior_results"]]
@@ -206,9 +225,11 @@ def test_a_denial_or_a_timeout_stops_the_outline_and_the_reply_says_what_ran_and
     dag = Dag(fail={"notes.create": failure})
     o = make(planner, dag, replan=True)
     _p, _t, result = run(request(o))
-    assert result["status"] == "failed" and len(dag.runs) == 2 and len(planner.contexts) == 2  # nothing after the failure
+    assert (
+        result["status"] == "failed" and len(dag.runs) == 2 and len(planner.contexts) == 2
+    )  # nothing after the failure
     assert planner.replan_calls == 0 and o.published == ["plan.failed"]
-    note = [r for r in o.replies[0]["prior_results"] if r["capability"] == "plan.outline"][0]["output"]
+    note = next(r for r in o.replies[0]["prior_results"] if r["capability"] == "plan.outline")["output"]
     assert note["stopped_by"] == "step_failed" and [s["status"] for s in note["steps"]] == ["done", "failed", "skipped"]
     assert "outline" in result["failed"]
 
@@ -254,7 +275,9 @@ def test_the_usage_limit_stops_planning_cleanly_and_the_reply_says_why_without_a
     planner = Planner(plans=[one("web.search"), UsageLimitExceeded("u1", 5.0, 5.0)])
     o = make(planner, Dag())
     _p, _t, result = run(request(o))
-    assert result["status"] == "failed" and o.replies == [] and "usage limit" in o.said[0] and "find papers" in o.said[0]
+    assert (
+        result["status"] == "failed" and o.replies == [] and "usage limit" in o.said[0] and "find papers" in o.said[0]
+    )
     assert o.published == ["plan.failed"]
 
 

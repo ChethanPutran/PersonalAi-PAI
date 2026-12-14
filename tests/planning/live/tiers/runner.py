@@ -11,14 +11,16 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pai.common.enums.planning import IMPLEMENTED_PLANNING_STRATEGIES
 from pai.config.models.orchestration import OrchestratorConfig
+from pai.planning.models import Plan, TaskSpec
 from pai.planning.recovery import repeated_calls, replan_decision
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import stage_digest, stage_untrusted
 from pai.planning.strategies import PlanningStrategy, build_registry
+from pai.planning.strategies.hierarchical import HierarchicalStrategy, drive
 from tests.planning.live import fleet, harness
 from tests.planning.live.tiers import metering
 from tests.planning.live.tiers import sim as fake
@@ -169,6 +171,9 @@ async def run_once(pool: PlannerPool, s: Scenario, run: int = 0, strategy: str =
 async def _run_plans(
     planner, s: Scenario, chosen: PlanningStrategy, first_ctx: dict, run: int, out: RunOutcome
 ) -> None:
+    if isinstance(chosen, HierarchicalStrategy):
+        await _run_hierarchical(planner, s, chosen, first_ctx, out)
+        return
     view, err = await _plan(planner, s.goal, first_ctx, out, strategy=chosen)
     if view is None:
         out.failures.append(err)
@@ -177,6 +182,74 @@ async def _run_plans(
     out.failures += check(s.expect, view, goal=s.goal)
     if s.sim and not out.failures:
         await _simulate(planner, s, view, run, out)
+
+
+async def _run_hierarchical(planner, s: Scenario, chosen: HierarchicalStrategy, ctx: dict, out: RunOutcome) -> None:
+    """Outline, then plan and fake-run one step after the other (``drive``, the strategy's own loop); the plans of all
+    the waves are checked together, as one plan, against the scenario's expectations.
+
+    Injected failures (``sim.fail``) are applied to the first matching step. With a failure the later steps are
+    legitimately never planned, so the whole-plan expectations are not applied; what is checked instead is the decision
+    (code) and that the failed call is not repeated. The ``sim.then`` follow-up expectations belong to the staged and
+    replan strategies and are not scored here."""
+    sim = s.sim
+    fail = sim.fail if sim else None
+    outputs = sim.outputs if sim else {}
+    waves: list[Plan] = []
+    problems: list[Failure] = []
+    results_seen: list[dict] = []
+    failed_once = [False]
+    run = chosen.new_run(planner, s.goal, ctx)
+
+    async def wave_runner(plan: Plan, stage: int) -> dict:
+        waves.append(plan)
+        view = harness.PlanView(plan)
+        active = fail if fail and not failed_once[0] else None
+        results, found = fake.run_plan(view, outputs, active, stage=stage, carried={k: v["output"] for k, v in run.context_outputs().items()})
+        if fail and any(r.get("status") == "failed" and r.get("error") == fail.error for r in results):
+            failed_once[0] = True
+        problems.extend(found)
+        results_seen.extend(results)
+        bad = any(r.get("success") is False for r in results)
+        return {"status": "failed" if bad else "completed", "results": results}
+
+    out.tally.plan_requests += 1
+    try:
+        carried = await drive(run, wave_runner)
+    except Exception as exc:
+        text = f"{type(exc).__name__}: {str(exc)[:160]}"
+        infrastructure = any(w in str(exc) for w in ("Local LLM request failed", "ReadTimeout", "ConnectError"))
+        out.failures.append(Failure(Code.LLM_UNAVAILABLE if infrastructure else Code.PLANNER_ERROR, text))
+        return
+    if carried is None:  # the outline was unusable: one plan for the whole goal, as single_shot does
+        view, err = await _plan(planner, s.goal, ctx, out, strategy=chosen)
+        if view is None:
+            out.failures.append(err)
+            return
+        out.plans.append(view.describe())
+        out.failures += check(s.expect, view, goal=s.goal)
+        return
+    out.tally.stages += max(0, len(waves) - 1)
+    out.failures += problems
+    tasks = [t for w in waves for t in w.tasks]
+    tasks.append(TaskSpec(id="reply", name="reply", input="", type="one_shot", capability="chat.reply", parameters={}))
+    combined = harness.PlanView(Plan(goal=s.goal, tasks=tasks, context={}))
+    out.plans.append(combined.describe())
+    if fail:
+        if not failed_once[0]:
+            out.failures.append(Failure(Code.SIM_PRECONDITION, f"no step of the outline used {fail.capability}"))
+            return
+        decision = replan_decision({"results": results_seen}, replans_used=0, max_replans=1)
+        if sim.replan_allowed is not None and decision.allowed != sim.replan_allowed:
+            out.failures.append(Failure(Code.DECISION_WRONG, f"allowed={decision.allowed}: {decision.reason}"))
+        if not decision.allowed:
+            failed_wave = next(i for i, w in enumerate(waves) if any(fail.matches(t.capability) for t in w.tasks))
+            if len(waves) > failed_wave + 1 and fail.failure_class in ("permission", "timeout"):
+                out.failures.append(Failure(Code.REPEATED_FAILED_CALL, "steps were planned after a denial or timeout"))
+        return
+    labels = frozenset(run.context_outputs())
+    relaxed = replace(s.expect, continues="any", continue_or_ref=False)
+    out.failures += check(relaxed, combined, goal=s.goal, prior=labels)
 
 
 async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out: RunOutcome) -> None:

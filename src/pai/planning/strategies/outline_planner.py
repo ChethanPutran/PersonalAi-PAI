@@ -72,7 +72,9 @@ class OutlinePlanner:
         template = self._d.prompts.get(OUTLINE_PROMPT_ID, version=meta["current"])
         undeclared = set(re.findall(r"{{\s*(\w+)", template.source)) - set(meta.get("variables", {})) - {"loop"}
         if undeclared:
-            raise RuntimeError(f"{OUTLINE_PROMPT_ID}@{meta['current']} references undeclared variables: {sorted(undeclared)}")
+            raise RuntimeError(
+                f"{OUTLINE_PROMPT_ID}@{meta['current']} references undeclared variables: {sorted(undeclared)}"
+            )
 
     async def create_outline(self, goal: str, context: dict[str, Any], *, max_steps: int) -> Outline:
         """The first outline of a goal. Raises ``OutlineError`` for an answer that is not a usable outline; model and
@@ -147,7 +149,11 @@ class OutlinePlanner:
             )
             span.set_attribute("prompt_length", len(prompt))
             await d.prompt_tracker.record(
-                template=template, rendered_text=prompt, user_id=user_id, session_id=context.get("session_id"), span=span
+                template=template,
+                rendered_text=prompt,
+                user_id=user_id,
+                session_id=context.get("session_id"),
+                span=span,
             )
             budget = d.max_tokens
             response = await d.llm.generate_request(self._request(prompt, budget), route="planner")

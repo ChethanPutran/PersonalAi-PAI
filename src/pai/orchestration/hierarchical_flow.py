@@ -99,7 +99,9 @@ class HierarchicalFlow:
 
     # ------------------------------------------------------------------ first plan
 
-    async def start(self, strategy: HierarchicalStrategy, goal: str, planning_context: dict[str, Any]) -> HierarchicalStart:
+    async def start(
+        self, strategy: HierarchicalStrategy, goal: str, planning_context: dict[str, Any]
+    ) -> HierarchicalStart:
         """The outline and the first plan; the goal planned in one shot when the outline is not usable."""
         run = strategy.new_run(self.host.planner, goal, planning_context)
         plan = await run.start()
@@ -255,11 +257,17 @@ class HierarchicalFlow:
         try:
             outline = Outline.model_validate(meta["outline"]).check()
         except (OutlineError, ValueError) as exc:
-            logger.warning("Resume: the stored outline of plan {} is unusable ({}); resuming the wave only", job.row["id"], exc)
+            logger.warning(
+                "Resume: the stored outline of plan {} is unusable ({}); resuming the wave only", job.row["id"], exc
+            )
             return None
         host = self.host
         context = job.context
-        planning_context = {**context.to_dict(), "user_id": context.user_id, "source_device_id": context.source_device_id}
+        planning_context = {
+            **context.to_dict(),
+            "user_id": context.user_id,
+            "source_device_id": context.source_device_id,
+        }
         restored = await self._restore_results(job, outline)
         run = HierarchicalRun.from_record(
             host.planner,
@@ -283,7 +291,7 @@ class HierarchicalFlow:
                 context_outputs=run.context_outputs(),
                 allow_replan=False,
             )
-            plan, _specs, final = await self.drive(run, job.plan, result, context=context)
+            _plan, _specs, final = await self.drive(run, job.plan, result, context=context)
             logger.info("Resume: outline of plan {} finished as {}", job.row["id"], final.get("status"))
             return {
                 **final,

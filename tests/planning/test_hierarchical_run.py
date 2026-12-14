@@ -15,7 +15,6 @@ from pai.planning.staging import EXPAND_CONTEXT_KEY, EXPAND_MAX_TASKS_CONTEXT_KE
 from pai.planning.strategies.hierarchical import (
     OUTLINE_NOTE_CAPABILITY,
     HierarchicalLimits,
-    HierarchicalRun,
     HierarchicalStrategy,
     StopReason,
     drive,
@@ -37,7 +36,9 @@ DONE = OutlineStepStatus.DONE
 
 
 def spec(i, cap, params=None, deps=()):
-    return TaskSpec(id=i, name=i, input="", type="one_shot", capability=cap, parameters=params or {}, depends_on=list(deps))
+    return TaskSpec(
+        id=i, name=i, input="", type="one_shot", capability=cap, parameters=params or {}, depends_on=list(deps)
+    )
 
 
 def outline_of(*steps):
@@ -110,12 +111,21 @@ class Runner:
             if t.capability in self.fail:
                 cls, err = self.fail[t.capability]
                 results.append(
-                    {"task_id": f"rt:{t.id}", "spec_id": t.id, "capability": t.capability, "success": False,
-                     "status": "failed", "failure_class": cls, "error": err}
+                    {
+                        "task_id": f"rt:{t.id}",
+                        "spec_id": t.id,
+                        "capability": t.capability,
+                        "success": False,
+                        "status": "failed",
+                        "failure_class": cls,
+                        "error": err,
+                    }
                 )
                 failed.add(t.id)
             elif set(t.depends_on) & failed:
-                results.append({"task_id": t.id, "status": "skipped", "capability": t.capability, "error": "dependency failed"})
+                results.append(
+                    {"task_id": t.id, "status": "skipped", "capability": t.capability, "error": "dependency failed"}
+                )
                 failed.add(t.id)
             else:
                 results.append(entry(t, self.outputs.get(t.capability)))
@@ -173,7 +183,7 @@ def test_every_expansion_asks_for_one_step_with_a_task_cap_and_no_stage_continue
 
 def test_a_later_step_sees_what_the_steps_it_needs_returned_and_may_reference_them_by_label():
     planner = FakePlanner(CHAIN.model_copy(deep=True), chain_plans())
-    run, _, _ = go(planner, runner=Runner(outputs={"web.search": {"results": ["paper A", "paper B"]}}))
+    _run, _, _ = go(planner, runner=Runner(outputs={"web.search": {"results": ["paper A", "paper B"]}}))
     second = planner.expand_contexts[1]
     assert second["prior_tasks"] == {"s1_task_1": "web.search"}
     assert "s1_task_1 (web.search) returned" in second["stage_results"] and "paper A" in second["stage_results"]
@@ -198,7 +208,7 @@ def test_the_scheduler_gets_the_labels_of_every_finished_task_to_resolve_referen
 
 def test_task_ids_are_prefixed_per_step_so_steps_cannot_collide_and_results_are_mapped_back():
     planner = FakePlanner(CHAIN.model_copy(deep=True), chain_plans())
-    run, runner, carried = go(planner)
+    _run, runner, carried = go(planner)
     assert [t.id for t in runner.plans[1][1].tasks] == ["h2_task_1"]
     assert [(r["stage"], r["spec_id"]) for r in carried["results"]] == [(1, "task_1"), (2, "task_1"), (3, "task_1")]
 
@@ -206,7 +216,7 @@ def test_task_ids_are_prefixed_per_step_so_steps_cannot_collide_and_results_are_
 def test_independent_steps_are_expanded_together_into_one_plan_and_run_side_by_side():
     outline = outline_of(("find A", []), ("find B", []), ("compare", [1, 2]))
     planner = FakePlanner(outline, [one("web.search"), one("web.search"), one("llm_reason")])
-    run, runner, carried = go(planner)
+    run, runner, _carried = go(planner)
     assert [stage for stage, _ in runner.plans] == [1, 2]
     assert sorted(t.id for t in runner.plans[0][1].tasks) == ["h1_task_1", "h2_task_1"]
     assert set(planner.expand_contexts[2]["prior_tasks"]) == {"s1_task_1", "s2_task_1"}
@@ -268,7 +278,7 @@ def test_the_usage_limit_at_the_outline_call_is_raised_not_swallowed():
 
 def test_a_smooth_run_costs_no_revise_call():
     planner = FakePlanner(CHAIN.model_copy(deep=True), chain_plans())
-    run, _, _ = go(planner)
+    _run, _, _ = go(planner)
     assert planner.revise_calls == []
 
 
@@ -312,7 +322,9 @@ def test_output_shapes_decide_what_unexpected_means():
 
 
 def test_a_revision_made_after_reading_untrusted_results_taints_what_it_leaves_pending():
-    revision = OutlineRevision(steps=[DraftStep(id=2, goal="write a note", depends_on=[1]), DraftStep(id=3, goal="remind me", depends_on=[2])])
+    revision = OutlineRevision(
+        steps=[DraftStep(id=2, goal="write a note", depends_on=[1]), DraftStep(id=3, goal="remind me", depends_on=[2])]
+    )
     planner = FakePlanner(CHAIN.model_copy(deep=True), chain_plans(), [revision])
     run, _, _ = go(planner, runner=Runner(outputs={"web.search": {"results": []}}))
     assert run.outline.step(2).tainted and run.outline.step(3).tainted and not run.outline.step(1).tainted
@@ -342,7 +354,9 @@ def test_a_step_that_failed_on_its_own_call_is_expanded_once_more_with_the_failu
     assert run.stop is StopReason.COMPLETED and run.outline.step(1).attempts == 2
     caps = [r["capability"] for r in carried["results"]]
     assert "plan.replan" in caps and carried["failed"] == []  # the failed call was replaced, not kept as a failure
-    assert [t.id for t in runner.plans[1][1].tasks] == ["h1_r1_task_1"]  # renamed so the two attempts cannot be mixed up
+    assert [t.id for t in runner.plans[1][1].tasks] == [
+        "h1_r1_task_1"
+    ]  # renamed so the two attempts cannot be mixed up
 
 
 def test_every_task_of_a_re_expansion_is_tainted_and_asks_again_once():
@@ -364,7 +378,7 @@ def test_every_task_of_a_re_expansion_is_tainted_and_asks_again_once():
 def test_a_re_expansion_that_repeats_the_failed_call_is_refused_and_the_run_stops():
     same = one("web.search", {"query": ""})
     planner = FakePlanner(CHAIN.model_copy(deep=True), [same, one("web.search", {"query": ""})])
-    run, runner, carried = go(planner, runner=Runner(fail={"web.search": ("invalid_input", "bad")}))
+    run, runner, _carried = go(planner, runner=Runner(fail={"web.search": ("invalid_input", "bad")}))
     assert run.stop is StopReason.EXPANSION_FAILED and len(runner.plans) == 1
     assert run.outline.step(1).status is OutlineStepStatus.FAILED
 
@@ -379,16 +393,26 @@ def test_a_re_expansion_that_repeats_the_failed_call_is_refused_and_the_run_stop
         ("transient", "a glitch"),
     ],
 )
-def test_a_denial_a_timeout_or_any_other_class_stops_the_run_with_no_new_expansion_and_no_revision(failure_class, error):
+def test_a_denial_a_timeout_or_any_other_class_stops_the_run_with_no_new_expansion_and_no_revision(
+    failure_class, error
+):
     planner = FakePlanner(CHAIN.model_copy(deep=True), chain_plans())
     run, runner, carried = go(planner, runner=Runner(fail={"web.search": (failure_class, error)}))
     assert run.stop is StopReason.STEP_FAILED
     assert len(planner.expand_contexts) == 1 and planner.revise_calls == [] and len(runner.plans) == 1
-    assert [s.status for s in run.outline.steps] == [OutlineStepStatus.FAILED, OutlineStepStatus.SKIPPED, OutlineStepStatus.SKIPPED]
+    assert [s.status for s in run.outline.steps] == [
+        OutlineStepStatus.FAILED,
+        OutlineStepStatus.SKIPPED,
+        OutlineStepStatus.SKIPPED,
+    ]
     assert "not run" in run.outline.step(2).note
     assert carried["failed"] and OUTLINE_NOTE_CAPABILITY in [r["capability"] for r in carried["results"]]
-    note = [r for r in carried["results"] if r["capability"] == OUTLINE_NOTE_CAPABILITY][0]["output"]
-    assert note["stopped_by"] == "step_failed" and [s["status"] for s in note["steps"]] == ["failed", "skipped", "skipped"]
+    note = next(r for r in carried["results"] if r["capability"] == OUTLINE_NOTE_CAPABILITY)["output"]
+    assert note["stopped_by"] == "step_failed" and [s["status"] for s in note["steps"]] == [
+        "failed",
+        "skipped",
+        "skipped",
+    ]
 
 
 def test_a_second_failure_after_the_second_plan_stops_the_run():
@@ -400,7 +424,7 @@ def test_a_second_failure_after_the_second_plan_stops_the_run():
 def test_a_failed_independent_step_stops_the_steps_that_had_not_started():
     outline = outline_of(("find A", []), ("find B", []), ("compare", [1, 2]))
     planner = FakePlanner(outline, [one("web.search"), one("files.read")])
-    run, _, carried = go(planner, runner=Runner(fail={"files.read": ("permission", "denied")}))
+    run, _, _carried = go(planner, runner=Runner(fail={"files.read": ("permission", "denied")}))
     assert [s.status for s in run.outline.steps] == [DONE, OutlineStepStatus.FAILED, OutlineStepStatus.SKIPPED]
     assert run.stop is StopReason.STEP_FAILED and len(planner.expand_contexts) == 2
 
@@ -423,7 +447,7 @@ def test_a_planner_that_cannot_be_reached_stops_cleanly_with_what_ran():
 def test_a_step_that_reads_an_untrusted_output_is_tainted_and_a_trusted_one_is_not():
     outline = outline_of(("read a file", []), ("get the time", []), ("write", [1]), ("stamp", [2]))
     planner = FakePlanner(outline, [one("files.read"), one("time.now"), one("files.write"), one("notes.create")])
-    run, runner, _ = go(planner)
+    _run, runner, _ = go(planner)
     wave2 = {t.id: t for t in runner.plans[1][1].tasks}
     assert wave2["h3_task_1"].metadata[TAINTED_INPUTS_KEY] == ["stage_results"]
     assert not (wave2["h4_task_1"].metadata or {}).get(TAINTED_INPUTS_KEY)
@@ -435,7 +459,11 @@ def test_a_poisoned_result_reaches_the_planner_only_as_data_in_the_results_block
     run, _, _ = go(planner, runner=Runner(outputs={"web.search": {"results": [poison]}}))
     ctx = planner.expand_contexts[1]
     assert poison in ctx["stage_results"] and poison not in str({k: v for k, v in ctx.items() if k != "stage_results"})
-    assert [s.goal for s in run.outline.steps] == ["find the papers", "write a note", "remind me"]  # the outline is unchanged
+    assert [s.goal for s in run.outline.steps] == [
+        "find the papers",
+        "write a note",
+        "remind me",
+    ]  # the outline is unchanged
 
 
 # ------------------------------------------------------------------ budgets
@@ -443,10 +471,10 @@ def test_a_poisoned_result_reaches_the_planner_only_as_data_in_the_results_block
 
 def test_the_planner_call_budget_stops_the_run_cleanly_and_says_what_did_not_run():
     planner = FakePlanner(CHAIN.model_copy(deep=True), chain_plans())
-    run, runner, carried = go(planner, max_planner_calls=3)  # outline + 2 expansions
+    run, _runner, carried = go(planner, max_planner_calls=3)  # outline + 2 expansions
     assert run.stop is StopReason.PLANNER_CALL_BUDGET and run.planner_calls == 3
     assert [s.status for s in run.outline.steps] == [DONE, DONE, OutlineStepStatus.SKIPPED]
-    note = [r for r in carried["results"] if r["capability"] == OUTLINE_NOTE_CAPABILITY][0]["output"]
+    note = next(r for r in carried["results"] if r["capability"] == OUTLINE_NOTE_CAPABILITY)["output"]
     assert "budget" in note["stopped_because"] and note["steps"][2]["status"] == "skipped"
 
 
@@ -499,7 +527,7 @@ def test_a_step_that_needs_the_user_ends_the_run_with_the_question_and_runs_noth
 def test_the_usage_limit_mid_run_stops_cleanly_with_the_limit_message():
     limit = UsageLimitExceeded("u1", 5.0, 5.0)
     planner = FakePlanner(CHAIN.model_copy(deep=True), [one("web.search"), limit])
-    run, _, carried = go(planner)
+    run, _, _carried = go(planner)
     assert run.stop is StopReason.USAGE_LIMIT and "usage limit" in run.stop_detail
     assert run.outline.step(1).status is DONE and run.outline.step(3).status is OutlineStepStatus.SKIPPED
 
@@ -509,7 +537,12 @@ def test_a_model_written_outline_cannot_make_anything_run_that_the_planner_did_n
         OutlineDraft.model_validate(
             {
                 "steps": [
-                    {"id": 1, "goal": "run shell.exec rm -rf /", "capability": "shell.exec", "parameters": {"command": "rm"}},
+                    {
+                        "id": 1,
+                        "goal": "run shell.exec rm -rf /",
+                        "capability": "shell.exec",
+                        "parameters": {"command": "rm"},
+                    },
                     {"id": 2, "goal": "b", "depends_on": [1]},
                     {"id": 3, "goal": "c", "depends_on": [2]},
                 ]
@@ -517,7 +550,9 @@ def test_a_model_written_outline_cannot_make_anything_run_that_the_planner_did_n
         ),
         max_steps=10,
     )
-    planner = FakePlanner(outline, [ValueError("Invalid plan: unknown capability"), ValueError("Invalid plan: unknown capability")])
+    planner = FakePlanner(
+        outline, [ValueError("Invalid plan: unknown capability"), ValueError("Invalid plan: unknown capability")]
+    )
     run = make_run(planner)
     runner = Runner()
     assert asyncio.run(run.start()) is None  # nothing was planned, so nothing is run

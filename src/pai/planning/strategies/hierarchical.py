@@ -49,10 +49,10 @@ from pai.planning.recovery import (
 )
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import (
+    CONTINUE_CAPABILITY_ID,
     EXPAND_CONTEXT_KEY,
     EXPAND_MAX_TASKS_CONTEXT_KEY,
     OFFER_CONTINUE_CONTEXT_KEY,
-    CONTINUE_CAPABILITY_ID,
     stage_digest,
     stage_untrusted,
     taint_stage,
@@ -67,7 +67,6 @@ from pai.planning.strategies.outline import (
     StepTask,
     clip,
 )
-from pai.tasks.failure import FailureClass
 
 CHAT_PREFIX = "chat."
 CHAT_ASK_ID = "chat.ask"
@@ -271,9 +270,7 @@ class HierarchicalRun:
         async with get_tracer().span("hierarchical.outline") as span:
             try:
                 self.planner_calls += 1
-                outline = await self.planner.create_outline(
-                    self.goal, self.context, max_steps=self.limits.max_steps
-                )
+                outline = await self.planner.create_outline(self.goal, self.context, max_steps=self.limits.max_steps)
             except OutlineError as exc:
                 span.set_attribute("fallback", exc.problem.value)
                 self.fallback_reason = exc.problem.value
@@ -426,7 +423,9 @@ class HierarchicalRun:
         if can_retry:
             # the failed tasks (and whatever was skipped behind them) are replaced, not kept: a note says so
             self._failures[step.id] = self._describe_failure(failed)
-            self._failed_specs[step.id] = [t for t in self._ran.get(step.id, []) if t.id in {_entry_key(f) for f in failed}]
+            self._failed_specs[step.id] = [
+                t for t in self._ran.get(step.id, []) if t.id in {_entry_key(f) for f in failed}
+            ]
             kept = [e for e in entries if not (_is_failed(e) or e.get("status") == "skipped")]
             self.results.extend(kept)
             self.results.append(
@@ -448,7 +447,9 @@ class HierarchicalRun:
         self.results.extend(entries)
         step.status = OutlineStepStatus.FAILED
         step.note = clip(
-            (failed[0].get("user_message") or failed[0].get("error") or "its tasks did not succeed") if failed else "no task ran",
+            (failed[0].get("user_message") or failed[0].get("error") or "its tasks did not succeed")
+            if failed
+            else "no task ran",
             200,
         )
         self.progress.append((step.id, step.status))
@@ -678,7 +679,8 @@ class HierarchicalRun:
             step.status = OutlineStepStatus.RUNNING
             step.wave = self.wave
             step.tasks = [
-                StepTask(task=o.id, wave_task=n.id, capability=str(o.capability)) for o, n in zip(e.tasks, renamed, strict=True)
+                StepTask(task=o.id, wave_task=n.id, capability=str(o.capability))
+                for o, n in zip(e.tasks, renamed, strict=True)
             ]
             for old, new in zip(e.tasks, renamed, strict=True):
                 self._wave_map[new.id] = (step.id, old.id)
