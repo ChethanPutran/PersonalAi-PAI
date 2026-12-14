@@ -858,6 +858,28 @@ class TaskManager(Manager):
                     )
                 task_spec = await self.file_stager.stage(task_spec, target.device_id, context)
 
+            # ---- 2b. Folder names -> absolute paths on the chosen device (PAI-PLG-015) ----
+            # The device must receive the path the scope check judges, not the word "Downloads".
+            resolve_paths = getattr(self.authorizer, "resolve_path_parameters", None)
+            if target.requires_device and resolve_paths is not None:
+                async with tracer.span("task_runner.resolve_paths", capability=resolution.capability) as path_span:
+                    placed = await resolve_paths(
+                        device_id=target.device_id,
+                        plugin_id=resolution.plugin_id,
+                        plugin_manifest=resolution.plugin_manifest,
+                        capability=resolution.capability,
+                        parameters=task_spec.parameters,
+                        scope=ScopeContext.from_execution_context(context),
+                    )
+                    path_span.set_attribute(
+                        "resolved", [{"text": r.text, "path": r.path, "source": r.source.value} for r in placed.resolved]
+                    )
+                    if placed.problem is not None:
+                        path_span.set_attribute("problem", placed.problem.code.value)
+                        raise PermissionError(f"Authorization denied: {placed.problem.message}")
+                    if placed.resolved:
+                        task_spec = dataclasses.replace(task_spec, parameters=dict(placed.parameters))
+
             # ---- 3. Authorize ----
             async with tracer.span(
                 "task_runner.authorize",

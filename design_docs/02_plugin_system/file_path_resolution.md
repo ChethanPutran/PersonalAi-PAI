@@ -7,11 +7,11 @@
 | Document ID | PAI-PLG-015 |
 | Title | File path resolution: choosing the device and turning "Downloads", "Documents", "root" and the user's own named folders into an absolute path |
 | Module | [02 Plugin system](README.md) |
-| Status | Proposed |
+| Status | Proposed (steps 1 and 2 built) |
 | Owner | Chethan |
 | Created | 2026-12-14 |
 | Last Updated | 2026-12-14 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Related Documents | [PAI-PLG-009](files_plugins.md), [PAI-PLG-007](device_plugin_state.md), [PAI-SEC permissions and scopes](../08_security/permissions_and_scopes.md), [goal decomposition](../01_orchestration/dag_planner/task_graph_design.md), [resource ordering](../01_orchestration/dag_planner/resource_locking.md) |
 | Related ADRs | none |
 | Implementation References | Planned: `src/pai/files/resolver.py`, `src/pai/security/scopes/filesystem.py`, `src/pai/security/manager.py`, `src/pai/planning/goal_decomposer.py`, `prompts/planning/goal_decomposition/`, `device/src/pai_device/` (known folders report), the Android `files` plugin. Today: `FilesystemScope.evaluate`, `infer_device_home`, `SecurityManager._device_path_policy` |
@@ -222,6 +222,40 @@ The backend cannot know that "my pai project folder" is `/home/chetan/pai` on th
 #### 5.10.1 Not only the Files plugin
 The resolver is a core component (`pai.files`, used by the decomposer and `SecurityManager.authorize`), driven by the manifest's `x-pai-kind: file` and `PATH_KEYS`, not by plugin id. First callers: Files. Then documents (`document.index|read` on a device path), `transfer.send` (source and destination are resolved on their own devices), `watch.create` and log tails, `shell` cwd (still inside `PAI_SHELL_CWD_ROOTS`), `git_server` roots, camera/screen `outputPath`, browser downloads. A plugin that takes a path only has to mark the parameter.
 
+### 5.11 When the name is not found: a bounded search, not a walk by the model
+
+If 5.2 to 5.10 find nothing (no place, no alias, no reported folder; for example "check the Desktop folder" on a device that never reported one), the model must not guess a path, and it should not wander folder by folder either. A model-driven walk costs one planner call per hop (5 to 25 s each in the 14 Dec traces), puts untrusted file names in front of the model at every step, and can end up in folders the user never meant. Instead: **code searches, the model chooses among real results, the user decides when it is ambiguous.**
+
+**Order of fallbacks**
+1. Resolve without guessing (5.2, 5.10).
+2. **One bounded, read-only search step** (below).
+3. The model picks from the candidates the search returned (it can only choose a path that is in the result):
+   - one match: use it and say which one;
+   - several: ask ("Desktop in /home/amy or in /data/old?") with `chat.ask`;
+   - none: say so and offer one level deeper, or ask the user for the path.
+4. **Staged planning is the fallback for a second look** (`plan.continue`, `orchestrator.staged_planning`), capped at 2 hops, only for read-only steps, never for a write, move or delete. The earlier listing arrives as the existing bounded, escaped DATA block and is tainted, so what the model plans next asks again, once only.
+5. **Remember the find**: when the user confirms the folder, the assistant may suggest saving it as a place (5.10, suggestion with confirmation), so the search happens once.
+
+**The search step.** `files.list` already takes `recursive`, `pattern`, `type` and `limit` (seen in plans and plugin descriptions; the manifest must be read to confirm the exact parameter names before building). The search is one `files.list` step from the top allowed root: folders only, name matching the wanted word (case-folded), depth-limited, capped. If the manifest cannot express a depth limit or a stop-after-N, add them to the plugin (a new plugin version, per the version policy) rather than moving the loop into the model. The limits are settings in `config.yaml` (names fixed at build time), enforced by the planner checks and again on the device:
+
+| Limit | Default |
+|---|---|
+| Depth | 4 levels from the start folder |
+| Entries returned | 20 folders |
+| Time | 15 s per search |
+| Search steps per request | 2 |
+| Staged hops | 2 (`staged_planning_max_stages`) |
+
+**Boundaries**
+- Only inside the device's allowed roots; denied and system folders are skipped, never listed or entered (the device applies its own folder rules, as always).
+- Read-only and low risk (listing). A search never writes, moves or deletes, and no capability that asks first runs during a search.
+- Android: only inside what the user has granted. If the wanted folder is not in a granted area the answer says so; it does not search around the grant.
+- Results are untrusted data (a file name can carry text aimed at the model): boundary-wrapped, bounded, escaped, never put in the instruction part of a prompt. A path the model proposes must be one of the returned candidates (checked in code).
+- The search runs on ONE device, chosen by the ladder of 5.9; it never fans out across devices.
+- It is announced in the plan ("looking for a folder named Desktop") so the user sees why a listing ran, and it appears in the trace as `path.search` with the candidates and why one was picked.
+
+Tests to add: a name no source resolves triggers one search step and not a model walk; a single hit is used and named in the reply; several hits give a `chat.ask` with the real paths; no hit gives the plain message; the depth, entry, time and per-request caps stop it; denied folders and folders outside the roots never appear in results; a model that proposes a path not in the candidates is refused; a file name containing an instruction does not change the plan; the confirmed folder is offered as a place; a live-model check with a fake device tree.
+
 ## 6. Design Alternatives
 
 | Alternative | Decision |
@@ -231,14 +265,15 @@ The resolver is a core component (`pai.files`, used by the decomposer and `Secur
 | Let the device resolve | Considered: the device must still validate, but the backend needs the answer earlier (scope check, confirmation text, planner feedback). The device remains the second check. |
 | Make Downloads/Documents allowed roots by default on Android | Separate decision for the owner; this design makes the denial understandable and does not change defaults. May be offered as a one-tap suggestion in the app. |
 | Default device setting for file requests | Rejected by the owner: ask each time when ambiguous. |
+| Let the model walk the tree hop by hop | Rejected as the main method: one planner call per hop (5 to 25 s), untrusted names in the prompt each time, and it can wander. Allowed only as the capped staged fallback after a bounded code search (5.11). |
 | Fuzzy or model-based folder matching | Rejected for now (non-goal): unpredictable and unsafe for write and delete. |
 
 ## 7. Implementation Plan
 
 | Step | Task | Status |
 |---|---|---|
-| 1 | `KnownFolder` enum, `KnownFolders` and `ResolvedPath` / `PathProblem` models, `pai.files.resolver` with unit tests (alias table, `~`, relative, `..`, ambiguity) | Not started |
-| 2 | `FilesystemScope`: refuse non-absolute, resolve through the resolver in `SecurityManager.authorize`; fixes the backend-cwd bug; test with the trace's case | Not started |
+| 1 | `KnownFolder` enum, `KnownFolders` and `ResolvedPath` / `PathProblem` models, `pai.files.resolver` with unit tests (alias table, `~`, relative, `..`, ambiguity) | Done (2026-12-14): `src/pai/files/`, `tests/files/test_resolver.py` |
+| 2 | `FilesystemScope`: refuse non-absolute, resolve through the resolver in `SecurityManager.authorize`; fixes the backend-cwd bug; test with the trace's case | Done (2026-12-14): `FilesystemScope` places names through the resolver; `SecurityManager.resolve_path_parameters` and `TaskManager` rewrite the parameters before authorization; `tests/security/test_filesystem_named_paths.py` |
 | 3 | Store `known_folders` per device (report route, repository, migration), `GET` for the owner | Not started |
 | 4 | `pai-device` (Linux / server) reports known folders | Not started |
 | 5 | Android: report known folders and volumes (Kotlin; needs the Android SDK and a phone) | Not started |
@@ -248,11 +283,12 @@ The resolver is a core component (`pai.files`, used by the decomposer and `Secur
 | 9 | Plugin-off handling (5.8): unavailable-families hint from the router, planner reply, schedule preflight | Not started |
 | 10 | Places (5.10): model, table, repository, `/places` routes, slash command, app section, suggestion flow with confirmation | Not started |
 | 11 | Device choice (5.9): `pai.files.targeting`, requester-first tie-break in `DeviceSelector`, `NeedsDeviceChoice` ask, `device_chosen_by` in traces, schedule preflight | Not started |
-| 12 | Live planner check on the Downloads / Documents / root goals (`tests/planning/live`) | Not started |
+| 12 | Bounded folder search (5.11): confirm `files.list` parameters, add depth/stop-after limits if missing, settings, `chat.ask` on several hits, `path.search` trace, place suggestion | Not started |
+| 13 | Live planner check on the Downloads / Documents / root goals (`tests/planning/live`) | Not started |
 
 ## 8. Implementation Status
 
-Proposed. No code written. Step 2 can ship alone and removes the wrong-root behaviour; steps 4 and 5 need a device.
+Steps 1 and 2 are built: the resolver (`pai.files`), the scope fix (a folder name is placed on the device, never under the backend's working directory) and the parameter rewrite before authorization. A model also writes folder words with a leading slash ("/Downloads"); the resolver reads such a word as the alias unless the path lies inside an allowed root. Live check against Qwen3-32B with a fake Android phone and a fake Linux laptop (`tests/planning/live/test_path_resolution_live.py`): downloads and documents resolve on both devices. Two live cases are expected failures until their steps exist: "the root folder" (the model writes "/"; needs the planner folder block, 5.5) and a device named in the goal (the model does not pin it; needs the ladder, 5.9). The rest is not started; steps 4 and 5 need a device.
 
 ## 9. Testing and Validation
 
@@ -277,6 +313,7 @@ Planned:
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-14 | 1.4 | Added 5.11 (bounded search when a name is not found); steps 1 and 2 built, with the live-model test `tests/planning/live/test_path_resolution_live.py` | Owner question; implementation |
 | 2026-12-14 | 1.3 | 5.9 rewritten (data-bound vs location-free, device ladder, no default device); 5.10 added (user-defined places, suggestions need confirmation); resolver is for every path-taking plugin | Owner decisions: places may be asked for or suggested; no default device |
 | 2026-12-14 | 1.2 | Added 5.9, choosing device, plugin and path (read from `DeviceSelector`, router ranking and `TaskManager`) | Owner question |
 | 2026-12-14 | 1.1 | Added 5.8, behaviour when the Files plugin is off or not installed | Owner question |

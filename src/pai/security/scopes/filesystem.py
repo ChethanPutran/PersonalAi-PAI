@@ -6,6 +6,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from pai.files import KnownFolder, KnownFolders, PathProblem, resolve_path
+
 from .models import ScopeResult
 
 if TYPE_CHECKING:
@@ -49,6 +51,29 @@ def _expand(entry: str, home: str | None) -> Path:
     return Path(e).expanduser().resolve(strict=False)
 
 
+def known_folders_from(raw: Any) -> KnownFolders | None:
+    """The device's reported folders from the trusted scope context (unknown names and relative paths are dropped)."""
+    if not isinstance(raw, Mapping):
+        return None
+    folders = {
+        KnownFolder(k): str(v) for k, v in raw.items() if k in KnownFolder._value2member_map_ and str(v).startswith("/")
+    }
+    return KnownFolders(folders=folders) if folders else None
+
+
+def _place_target(text: str, home: str | None, roots: list[str], folders: KnownFolders | None) -> Path | PathProblem:
+    """One path parameter as an absolute path on the DEVICE.
+
+    A ``~`` path keeps the existing handling. Anything else (an absolute path, or a name such as ``Downloads``,
+    ``/Downloads``, ``root``, ``docs/a.txt``) goes through the resolver, never through ``Path.resolve()``, which would place it under the
+    BACKEND's working directory (``/app/Downloads``) and make it fail the folder check whatever the device allows.
+    """
+    if text.startswith("~"):
+        return _expand(text, home)
+    outcome = resolve_path(text, folders=folders, allowed_roots=roots, device_home=home)
+    return outcome if isinstance(outcome, PathProblem) else Path(outcome.path).resolve(strict=False)
+
+
 class FilesystemScope:
     @staticmethod
     def evaluate(request: AuthorizationRequest, permission: PermissionDeclaration) -> ScopeResult:
@@ -71,7 +96,12 @@ class FilesystemScope:
         roots = [_expand(p, home) for p in allowed]
         # A '~' folder the user excluded whose home is unknown cannot be placed: exclude every path with that tail.
         unplaced = [Path(str(d)[2:]).parts for d in denied_in if str(d).startswith("~/") and not home]
-        targets = [_expand(p, home) for p in paths]
+        known = known_folders_from(request.context.get("known_folders"))
+        placed = [_place_target(p, home, [str(r) for r in allowed], known) for p in paths]
+        problem = next((t for t in placed if isinstance(t, PathProblem)), None)
+        if problem is not None:
+            return ScopeResult(False, problem.message, {"path": problem.text, "problem": problem.code.value})
+        targets = [t for t in placed if isinstance(t, Path)]
         denied = [_expand(p, home) for p in denied_in]
         tail_blocked = [t for t in targets for u in unplaced if u and tuple(t.parts[-len(u) :]) == tuple(u)]
         if tail_blocked:
@@ -86,8 +116,12 @@ class FilesystemScope:
                 {"path": str(blocked[0]), "denied": [str(d) for d in denied]},
             )
         outside = [t for t in targets if not any(t == r or r in t.parents for r in roots)]
+        reason = "Path is inside allowed root" if not outside else "Path is outside allowed roots"
+        named = [p for p, t in zip(paths, placed, strict=True) if isinstance(t, Path) and t != Path(p).resolve(strict=False)]
+        if outside and named:  # say what the name came to, so the user can allow that folder
+            reason = f"'{named[0][:80]}' is {outside[0]} on this device, which is outside the allowed folders for this plugin"
         return ScopeResult(
             not outside,
-            "Path is inside allowed root" if not outside else "Path is outside allowed roots",
+            reason,
             {"path": str(targets[0]), "paths": [str(t) for t in targets], "roots": [str(r) for r in roots]},
         )

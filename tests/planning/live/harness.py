@@ -117,7 +117,10 @@ def _builtin_registry() -> BuiltinCapabilityRegistry:
     return reg
 
 
-async def build_router(tmp: Path) -> CapabilityRouter:
+async def build_router(
+    tmp: Path, devices: tuple = DEVICES, user_plugins: set[str] | frozenset[str] = frozenset(USER_ENABLED_PLUGINS)
+) -> CapabilityRouter:
+    """`devices`: (id, name, type, enabled plugin ids[, platform]) per fake device; `user_plugins`: what the user switched on."""
     pkgs = tmp / "pkgs"
     pkgs.mkdir(exist_ok=True)
     pm = PluginManager(
@@ -132,20 +135,23 @@ async def build_router(tmp: Path) -> CapabilityRouter:
     for info in pm.get_catalog():
         if not getattr(info, "builtin", False) and "linux" in str(getattr(info, "platform", "linux")):
             versions[info.id] = info.version
-    devices = [
-        NS(id=i, name=n, device_type=t, platform="linux", status=DeviceStatus.ONLINE, user_id=USER_ID, app_version=None)
-        for i, n, t, _ in DEVICES
+    online = [
+        NS(id=d[0], name=d[1], device_type=d[2], platform=(d[4] if len(d) > 4 else "linux"),
+           status=DeviceStatus.ONLINE, user_id=USER_ID, app_version=None)
+        for d in devices
     ]
     dm = MagicMock()
-    dm.list_devices = AsyncMock(return_value=devices)
+    dm.list_devices = AsyncMock(return_value=online)
     router = CapabilityRouter(pm, dm, session_factory=None, builtin_registry=_builtin_registry())
-    state = {i: {p: _DeviceInstall(versions[p]) for p in plugins if p in versions} for i, _n, _t, plugins in DEVICES}
-    router._user_enabled_plugin_ids = AsyncMock(return_value=set(USER_ENABLED_PLUGINS))
+    state = {d[0]: {p: _DeviceInstall(versions[p]) for p in d[3] if p in versions} for d in devices}
+    router._user_enabled_plugin_ids = AsyncMock(return_value=set(user_plugins))
     router._device_enabled_plugin_ids = AsyncMock(return_value=state)
     return router
 
 
-async def build_planner(tmp: Path) -> Planner:
+async def build_planner(
+    tmp: Path, devices: tuple = DEVICES, user_plugins: set[str] | frozenset[str] = frozenset(USER_ENABLED_PLUGINS)
+) -> Planner:
     cfg = LLMProviderConfig(
         provider="local",
         base_url=LLM_URL,
@@ -158,7 +164,7 @@ async def build_planner(tmp: Path) -> Planner:
     )
     llm = LLMRouter(default_config=cfg)
     llm.register_route("planner", llm.default_route.provider, LLM_MODEL)
-    router = await build_router(tmp)
+    router = await build_router(tmp, devices, user_plugins)
     planner = Planner(
         event_bus=None,
         llm_router=llm,
