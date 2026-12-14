@@ -47,6 +47,7 @@ from .versioning import Channel, require_version
 logger = logging.getLogger("pai_update.desktop")
 
 COMPONENT = "app"
+ICON_NAME = "pai.svg"  # shipped inside this package
 BINARY = "pai_mobile"  # BINARY_NAME in frontend/linux/CMakeLists.txt
 
 
@@ -134,16 +135,25 @@ class DesktopUpdater:
         shutil.copytree(bundle, dest, symlinks=True)
         self.installer.adopt(version)
         if desktop_entry:
-            apps = Path.home() / ".local/share/applications"
-            apps.mkdir(parents=True, exist_ok=True)
-            entry = apps / "pai.desktop"
-            entry.write_text(
-                "[Desktop Entry]\nType=Application\nName=PAI\nComment=Personal AI\n"
-                f"Exec={exe or shutil.which('pai-desktop-update') or 'pai-desktop-update'} launch\n"
-                "Terminal=false\nCategories=Utility;\n",
-                encoding="utf-8",
-            )
+            self.write_desktop_entry(exe)
         return dest
+
+    def write_desktop_entry(self, exe: str | None = None) -> Path:
+        """(Re)write the app-menu entry ``pai.desktop``; the icon is copied next to the install so it survives
+        the package being moved or upgraded."""
+        icon = self.root / ICON_NAME
+        self.root.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(__file__).with_name(ICON_NAME), icon)
+        apps = Path.home() / ".local/share/applications"
+        apps.mkdir(parents=True, exist_ok=True)
+        entry = apps / "pai.desktop"
+        entry.write_text(
+            "[Desktop Entry]\nType=Application\nName=PAI\nComment=Personal AI\n"
+            f"Exec={exe or shutil.which('pai-desktop-update') or 'pai-desktop-update'} launch\n"
+            f"Icon={icon}\nTerminal=false\nCategories=Utility;\n",
+            encoding="utf-8",
+        )
+        return entry
 
     # ---- applying a staged update (at launch, before the window exists) ----------------------------------
     async def apply_staged(self) -> str | None:
@@ -238,6 +248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     s.add_argument("--from", dest="bundle", required=True, type=Path, help="the unpacked bundle directory")
     s.add_argument("--version", required=True)
     s.add_argument("--desktop-entry", action="store_true")
+    sub.add_parser("desktop-entry", help="(re)write the app-menu entry with its icon")
     launch = sub.add_parser("launch")
     launch.add_argument("args", nargs="*")
     for name in ("status", "check", "install", "rollback"):
@@ -247,6 +258,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if a.cmd == "setup":
             print(f"installed {up.setup(a.bundle, a.version, desktop_entry=a.desktop_entry)}")
+            return 0
+        if a.cmd == "desktop-entry":
+            print(f"wrote {up.write_desktop_entry()}")
             return 0
         if a.cmd == "launch":
             return asyncio.run(up.launch(a.args))
