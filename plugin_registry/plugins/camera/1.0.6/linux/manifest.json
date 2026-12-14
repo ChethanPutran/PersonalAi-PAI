@@ -116,7 +116,9 @@
         "properties": {
           "durationMs": {
             "type": "integer",
-            "default": 5000
+            "default": 5000,
+            "minimum": 1000,
+            "maximum": 60000
           },
           "outputPath": {
             "type": "string"
@@ -164,7 +166,7 @@
       "id": "camera.stream",
       "taskType": "stream",
       "description": "Open a live preview stream.",
-      "requireConfirmation": false,
+      "requireConfirmation": true,
       "confirmationReason": "Streaming camera feed can be sensitive. Please confirm that you want to open a live preview.",
       "permissions": [
         "camera"

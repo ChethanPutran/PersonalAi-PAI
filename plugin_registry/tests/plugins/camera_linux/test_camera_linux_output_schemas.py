@@ -80,3 +80,13 @@ def test_the_success_result_the_source_builds_is_what_the_schema_declares(cap, s
         }
     )
     assert not conforms(SCHEMAS[cap], coerce_to_schema(SCHEMAS[cap], host_view(sample))), cap
+
+
+def test_record_duration_is_bounded_and_stream_asks_first_in_the_manifest():
+    """The plugin does not bound `durationMs` itself, so the manifest does (the backend validates parameters against it)."""
+    from registry_kit import latest_manifest
+
+    caps = {c["id"]: c for c in latest_manifest("camera")["capabilities"]}
+    duration = caps["camera.record"]["parameters"]["properties"]["durationMs"]
+    assert duration["minimum"] == 1000 and duration["maximum"] == 60000
+    assert caps["camera.stream"]["requireConfirmation"] is True
