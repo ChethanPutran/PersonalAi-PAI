@@ -133,8 +133,9 @@ for the whole result). The system fills in the real value just before the task r
 - A reference is the WHOLE value of a parameter: never inside a string, next to other text, or inside a list
   or object (`"content": "File 1: {"$ref": ...}"` is broken JSON).
 - The referenced task comes earlier in the plan (added to "depends_on" for you).
-- The value must fit the parameter's type; nothing is converted. Read the producer's `result:` line first: a list
-  needs `text.render_list` (below) or ONE item's field; an object needs ONE of its text fields (`/title`, never the
+- The value must fit the parameter's type; nothing is converted. Read the producer's `result:` line first: a real LIST
+  (its `result:` shows `[...]`) needs `text.render_list` (below, `items` = that list, never a text or a number) or ONE
+  item's field; an object needs ONE of its text fields (`/title`, never the
   whole object; a path is ONE field, never several joined); a flag or number (`ok`, `count`) is never text: write the text yourself; a field typed `string`
   (docker.ps `entries`) is ONE text with no items or fields (no `/entries/0/name`); an entry of a `files.list` is a
   plain name: `/entries/0`, never `/entries/0/name`.

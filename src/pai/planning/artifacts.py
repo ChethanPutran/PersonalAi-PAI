@@ -152,6 +152,14 @@ def is_file_param(capability: str | None, param: str) -> bool:
     return param in FILE_PARAMETERS.get(cap, ()) or param in _declared.get(cap, ())
 
 
+def is_file_handle_reference(producer: str | None, consumer: str, param: str, pointer: str) -> bool:
+    """The whole result (or its path field) of a file-making capability, given to a parameter that names a file. The
+    scheduler turns it into the file's path, so its declared result type (an object) must not be compared with the
+    parameter's type (text): live tier C `screenshot_describe_note_send` was rejected for `image` = screen.capture."""
+    made_here = {**PRODUCERS, **SERVER_PRODUCERS}.get(producer or "")
+    return made_here is not None and pointer in ("", made_here) and is_file_param(consumer, param)
+
+
 def is_array_file_param(capability: str | None, param: str) -> bool:
     return param in ARRAY_FILE_PARAMETERS.get(capability or "", ())
 

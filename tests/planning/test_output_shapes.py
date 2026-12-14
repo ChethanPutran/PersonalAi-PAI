@@ -352,3 +352,31 @@ def test_a_path_that_joins_several_fields_is_told_to_use_one_ISS_0315():
     """Live tier C `nearest_pharmacy_route`: path '/distance\\n\\nduration\\n\\nsteps' to build one note body."""
     msg = output_reference_problem(TIME, "/iso\n\noffset", "string") or ""
     assert "ONE field" in msg and "one step per field" in msg
+
+
+def test_the_whole_result_of_a_capture_may_fill_a_file_parameter_ISS_0315():
+    """`image` = the whole screen.capture result is a FILE handle the scheduler resolves; its object shape is not
+    compared with the parameter's text type (live tier C screenshot_describe_note_send). A text field still is."""
+    capture = {"type": "object", "properties": {"ok": {"type": "boolean"}, "path": {"type": "string"}}}
+    avail = {
+        "screen.capture": {"output": capture, "parameters": {"type": "object", "properties": {}}},
+        "image.describe": {
+            "parameters": {"type": "object", "required": ["image"], "properties": {"image": {"type": "string"}}}
+        },
+        "files.write": AVAILABLE["files.write"],
+    }
+
+    def plan(consumer, params):
+        return GoalDecomposer._normalize_tasks(
+            [
+                {"id": "t1", "capability": "screen.capture", "parameters": {}},
+                {"id": "t2", "capability": consumer, "parameters": params},
+            ],
+            avail,
+            allow_references=True,
+        )
+
+    assert plan("image.describe", {"image": ref("t1")})
+    assert plan("image.describe", {"image": ref("t1", "/path")})
+    with pytest.raises(ValueError, match="does not take a file"):  # a text parameter is still refused
+        plan("files.write", {"path": "/p", "content": ref("t1")})
