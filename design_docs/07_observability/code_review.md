@@ -198,6 +198,7 @@ All with a **fake LLM** (a scripted object); a live-model test is separate and s
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial design; data models implemented | Overnight local-model review, reusable on other codebases |
 | 2026-12-11 | 1.1 | Implemented: engine, store, report, verifiers, service, dev routes, admin tab, `pai-code-review`; prompt checklist added after a live run | Build per section 7 |
+| 2026-12-14 | 1.2 | Admin tab no longer uses inline `style` attributes (ISS-0319): classes in `css/dev_views.css`, bar width set through the CSSOM | The admin CSP (`style-src 'self'`) blocked them, so rows lost their layout |
 
 ## 12. References
 

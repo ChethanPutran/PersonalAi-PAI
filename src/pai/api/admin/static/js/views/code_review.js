@@ -65,14 +65,15 @@ export async function mount(container) {
 
   function runRow(run) {
     const p = run.progress || {}; const chip = stateChip(p.state); const a = actionsFor(run); const pct = percent(p);
-    const bar = h('div', { class: 'meter', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100', style: 'height:6px;background:var(--bg-0);border:1px solid var(--line);border-radius:4px;overflow:hidden' },
-      h('div', { style: `width:${pct}%;height:100%;background:var(--accent)` }));
+    const fill = h('div', { class: 'cr-bar-fill' }); fill.style.width = `${pct}%`;   // CSSOM, not a style attribute: the admin CSP allows it
+    const bar = h('div', { class: 'meter cr-bar', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100' },
+      fill);
     const eta = isActive(p) ? etaText(p.eta_s) : '';
-    return h('div', { class: `list-row${selected === run.id ? ' selected' : ''}`, style: 'padding:var(--s-3) var(--s-4);border-top:1px solid var(--line);display:grid;gap:6px' },
-      h('div', { class: 'row', style: 'justify-content:space-between;gap:8px;align-items:center' },
-        h('div', { class: 'row', style: 'gap:8px;align-items:center' }, h('button', { class: 'link', type: 'button', onclick: () => { selected = run.id; refresh(); } }, run.id),
+    return h('div', { class: `list-row cr-run${selected === run.id ? ' selected' : ''}` },
+      h('div', { class: 'cr-line spread' },
+        h('div', { class: 'cr-line' }, h('button', { class: 'link', type: 'button', onclick: () => { selected = run.id; refresh(); } }, run.id),
           statusChip(chip.cls, chip.label), eta ? h('span', { class: 'hint' }, `about ${eta} left`) : null),
-        h('div', { class: 'row', style: 'gap:6px' },
+        h('div', { class: 'cr-line tight' },
           a.stop ? btn('Stop', { size: 'sm', onclick: () => post(`/system/dev/code-review/runs/${run.id}/stop`).then(refresh).catch((e) => toast(e.message, 'error')) }) : null,
           a.resume ? btn('Resume', { size: 'sm', variant: 'primary', onclick: () => post(`/system/dev/code-review/runs/${run.id}/resume`).then(refresh).catch((e) => toast(e.message, 'error')) }) : null,
           a.report ? btn('Report', { size: 'sm', onclick: () => download(run, 'md') }) : null,
@@ -98,9 +99,9 @@ export async function mount(container) {
         sel('severity', [['', 'any severity'], ['high', 'high'], ['medium', 'medium'], ['low', 'low']]), path), ...body)));
   }
   function card(x) {
-    return h('div', { class: 'card', style: 'padding:var(--s-3) var(--s-4);display:grid;gap:6px' },
-      h('div', { class: 'row', style: 'gap:8px;align-items:center;justify-content:space-between' },
-        h('div', { class: 'row', style: 'gap:8px;align-items:center' }, statusChip(SEV_CLASS[x.severity] || 'info', x.severity), h('span', { class: 'hint' }, x.category),
+    return h('div', { class: 'card cr-finding' },
+      h('div', { class: 'cr-line spread' },
+        h('div', { class: 'cr-line' }, statusChip(SEV_CLASS[x.severity] || 'info', x.severity), h('span', { class: 'hint' }, x.category),
           statusChip(x.verdict === 'yes' ? 'completed' : x.verdict === 'no' ? 'failed' : 'queued', VERDICT_LABEL[x.verdict] || x.verdict)),
         copyTextButton(() => findingText(x), 'Copy')),
       h('code', {}, `${x.path}:${x.line}`), h('div', {}, x.claim), x.why ? h('div', { class: 'hint' }, `Why: ${x.why}`) : null,
