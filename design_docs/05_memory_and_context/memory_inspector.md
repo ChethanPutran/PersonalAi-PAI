@@ -51,7 +51,7 @@ Implemented. The graph tab shows "not reachable" when Neo4j is down, as the stor
 - The recall log is process-local and bounded; with several workers each has its own.
 - The vector layer lists in store order (no recency order); short-term and episodic are newest first.
 - Totals: short-term reports the rows returned (no count method); the graph reports edges returned (limit 200).
-- The admin CSP is `style-src 'self'`: inline `style=` attributes are blocked, so the view styles itself only through classes in `css/memory.css` (found in the browser check; the Code Review view still uses inline styles).
+- The admin CSP is `style-src 'self'`: inline `style=` attributes are blocked, so the view styles itself only through classes in `css/memory.css` (found in the browser check; the same problem in the Code Review, Traces and Devices views was fixed with `css/dev_views.css`, ISS-0319).
 - Recalls from `assist.py` (the `memory.*` capability) are logged like any other recall, without a prompt block.
 
 ## 11. Change History
@@ -59,6 +59,7 @@ Implemented. The graph tab shows "not reachable" when Neo4j is down, as the stor
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-14 | Added |
+| 1.1 | 2026-12-14 | Semantic and graph tabs checked in Chrome against a real Chroma index and a real Neo4j 5.22 (rows, `HAS_PROFILE` edge, search by meaning with distances) |
 
 ## 12. References
 - [memory_stores.md](memory_stores.md), [recall_for_prompts.md](recall_for_prompts.md), [admin_plugin_lab.md](../02_plugin_system/admin_plugin_lab.md)

@@ -127,7 +127,7 @@ async function openDetail(d, ctx) {
       kv([['Remote install', onOff((x.switches || {}).remote_install)], ['Remote invoke', onOff((x.switches || {}).remote_invoke)],
         ['Log streaming', onOff((x.switches || {}).log_streaming)], ['Resource sharing', onOff((x.switches || {}).resource_reporting)], ['Terminal', onOff((x.switches || {}).terminal)]]),
       h('h4', {}, `Plugins (${(x.plugins || []).length})`),
-      (x.plugins || []).length ? h('div', {}, x.plugins.map((p) => h('span', { class: 'chip', style: 'margin:2px' }, `${p.id} ${p.version}${p.installed ? '' : ' (not installed)'}${p.enabled ? '' : ' · disabled'}`))) : h('span', { class: 'faint' }, 'none'),
+      (x.plugins || []).length ? h('div', {}, x.plugins.map((p) => h('span', { class: 'chip chip-gap' }, `${p.id} ${p.version}${p.installed ? '' : ' (not installed)'}${p.enabled ? '' : ' · disabled'}`))) : h('span', { class: 'faint' }, 'none'),
       h('h4', {}, `Capabilities (${(x.capabilities || []).length})`),
       (x.capabilities || []).length ? h('div', { class: 'faint' }, x.capabilities.join(', ')) : h('span', { class: 'faint' }, 'none reported'));
   } catch (e) { clear(info); info.append(errorState(e, () => { m.close(); openDetail(d, ctx); })); }

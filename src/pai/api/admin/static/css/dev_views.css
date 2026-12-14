@@ -1,0 +1,10 @@
+/* Classes for views that used inline style attributes: the admin CSP (style-src 'self') blocks those. */
+.chip-gap-l { margin-left: var(--s-2); }
+.chip-gap { margin: var(--s-1); }
+.cr-bar { height: 6px; background: var(--bg-0); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.cr-bar-fill { height: 100%; background: var(--accent); }
+.cr-run { padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line); display: grid; gap: var(--s-2); }
+.cr-finding { padding: var(--s-3) var(--s-4); display: grid; gap: var(--s-2); }
+.cr-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.cr-line.spread { justify-content: space-between; }
+.cr-line.tight { gap: var(--s-1); }

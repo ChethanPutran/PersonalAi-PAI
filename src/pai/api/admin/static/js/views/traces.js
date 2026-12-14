@@ -132,7 +132,7 @@ export async function mount(container, ctx) {
     if (!traces.length) { list.append(h('div', { class: 'empty-inline' }, 'No traces yet')); return; }
     for (const t of traces) {
       const row = h('button', { class: 'trace-row', type: 'button', role: 'option', 'aria-selected': String(selectedTraceId === t.trace_id), 'data-id': t.trace_id, onclick: () => selectTrace(t.trace_id) },
-        h('div', { class: 'top' }, h('span', {}, statusChip(t.status), t.mode === 'voice' ? h('span', { class: 'chip running', title: 'Started by voice', style: 'margin-left:6px' }, 'voice') : null), h('span', { class: 'time' }, fmtEpoch(t.started_at))),
+        h('div', { class: 'top' }, h('span', {}, statusChip(t.status), t.mode === 'voice' ? h('span', { class: 'chip running chip-gap-l', title: 'Started by voice' }, 'voice') : null), h('span', { class: 'time' }, fmtEpoch(t.started_at))),
         h('div', { class: 'goal' }, (t.goal || t.user_id || '(anonymous)').slice(0, 80)),
         h('div', { class: 'meta' }, h('span', {}, `${t.event_count} events`), t.error_count ? h('span', { class: 'e' }, `${t.error_count} err`) : null,
           t.has_llm ? h('span', { class: 'l', title: 'LLM calls' }, icon('chat')) : null,
