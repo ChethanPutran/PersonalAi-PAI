@@ -44,7 +44,7 @@ from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.plan_schema import capability_enum_schema
 from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
-from pai.planning.staging import CONTINUE_CAPABILITY_ID
+from pai.planning.staging import CONTINUE_CAPABILITY_ID, OFFER_CONTINUE_CONTEXT_KEY
 from pai.prompts.registry import PromptRegistry, PromptTemplate
 from pai.prompts.shrink import cuts_summary, planner_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
@@ -335,7 +335,12 @@ class GoalDecomposer(Lifecycle):
                 span.set_attribute("only_capabilities", sorted(keep))
             # `plan.continue` exists only while staged planning is on, and not in the last allowed stage.
             stage = int(context.get("stage") or 1)
-            offer_continue = self.staged_planning and stage < int(context.get("max_stages") or 2)
+            # The orchestrator states the request's strategy in the context (PAI-ORCH-031); without it (a direct caller)
+            # the decomposer's own flag decides, as before.
+            staged = context.get(OFFER_CONTINUE_CONTEXT_KEY)
+            offer_continue = (self.staged_planning if staged is None else bool(staged)) and stage < int(
+                context.get("max_stages") or 2
+            )
             if not offer_continue:
                 capabilities.pop(CONTINUE_CAPABILITY_ID, None)
             devices = await self._online_devices(user_id)
@@ -580,7 +585,7 @@ class GoalDecomposer(Lifecycle):
                 budget = self.max_tokens
                 try:
                     llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
                         route="planner",
                     )
                 except PromptTooLarge as too_big:
@@ -662,7 +667,7 @@ class GoalDecomposer(Lifecycle):
                     prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
                     span.set_attribute("prompt_length", len(prompt))
                     llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
                         route="planner",
                     )
                 if (
@@ -681,7 +686,7 @@ class GoalDecomposer(Lifecycle):
                     budget *= 2
                     logger.warning("Planner output truncated; retrying with max_tokens={}", budget)
                     llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
                         route="planner",
                     )
                 span.set_attribute(
@@ -1065,7 +1070,12 @@ class GoalDecomposer(Lifecycle):
         return rendered, template
 
     def _planner_request(
-        self, prompt: str, budget: int, breakdown: dict[str, int] | None, shown: Mapping[str, Any]
+        self,
+        prompt: str,
+        budget: int,
+        breakdown: dict[str, int] | None,
+        shown: Mapping[str, Any],
+        offer_continue: bool | None = None,
     ) -> LLMRequest:
         """The planning call. With ``constrain_capability_ids`` on, the answer's ``capability`` fields must be ids the
         planner was shown (the router applies it only for a provider that supports it)."""
@@ -1074,14 +1084,16 @@ class GoalDecomposer(Lifecycle):
             temperature=0.1,
             max_tokens=budget,
             breakdown=breakdown,
-            json_schema=capability_enum_schema(self._constrained_ids(shown)) if self.constrain_capability_ids else None,
+            json_schema=capability_enum_schema(self._constrained_ids(shown, offer_continue))
+            if self.constrain_capability_ids
+            else None,
         )
 
-    def _constrained_ids(self, shown: Mapping[str, Any]) -> list[str]:
+    def _constrained_ids(self, shown: Mapping[str, Any], offer_continue: bool | None = None) -> list[str]:
         """What the model may write in ``capability``: everything shown, the reply and ask sentinels, and
         ``plan.continue`` while staged planning offers it."""
         ids = set(shown) | set(CHAT_CAPABILITY_IDS)
-        if not self.staged_planning:
+        if not (self.staged_planning if offer_continue is None else offer_continue):
             ids.discard(CONTINUE_CAPABILITY_ID)
         return sorted(ids)
 

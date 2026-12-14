@@ -7,6 +7,7 @@ swapped safely and says plainly what cannot:
                           voice (providers, models, prices, limits)                                         -> VoiceService
                           llm_cost.initial_credits_usd                                                      -> CostTracker
                           admin.history_retention_days                                                      -> AdminHistory
+                          orchestration.planning_strategy (+ the staged_planning alias, staged_planning_max_stages)      -> TaskOrchestrator.strategies
   needs a restart         everything else (ports, database, storage, security, executors, ...)
 
 Nothing is half-applied: the new configuration is loaded and validated first, each live group either applies or reports
@@ -35,6 +36,11 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "generation": ("generation",),
     "tracing": ("tracing.tool_results", "tracing.warn_repeated_min_bytes"),
     "summary": ("context.summary",),
+    "planning": (
+        "orchestration.planning_strategy",
+        "orchestration.staged_planning",
+        "orchestration.staged_planning_max_stages",
+    ),
 }
 
 
@@ -167,6 +173,25 @@ def _reload_tracing(context: Any, config: Any) -> str:
     return f"tool results in traces: {mode}; repeated-value warning from {size or 'off'} bytes"
 
 
+def _reload_planning(context: Any, config: Any) -> str:
+    """Swap the planning strategy registry (PAI-ORCH-031). A request already running keeps the strategy it started
+    with (it holds its own reference); the new registry is built completely before the single assignment."""
+    from pai.common.enums.planning import PlanningStrategyName
+    from pai.planning.strategies import build_registry
+
+    orchestrator = context.orchestrator
+    registry = build_registry(config.orchestration)
+    staged = registry.default is PlanningStrategyName.STAGED
+    # the flags direct callers (a resume, the decomposer without a request context) still read, kept in step
+    orchestrator.staged_planning = staged
+    orchestrator.staged_max_stages = config.orchestration.staged_planning_max_stages
+    decomposer = getattr(orchestrator.planner, "goal_decomposer", None)
+    if decomposer is not None:
+        decomposer.staged_planning = staged
+    orchestrator.strategies = registry
+    return f"planning strategy: {registry.default.value}"
+
+
 _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "llm": _reload_llm,
     "voice": _reload_voice,
@@ -177,6 +202,7 @@ _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "generation": _reload_generation,
     "tracing": _reload_tracing,
     "summary": _reload_summary,
+    "planning": _reload_planning,
 }
 
 

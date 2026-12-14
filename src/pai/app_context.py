@@ -653,6 +653,24 @@ def create_app_context(config: Config) -> PAIAppContext:
         prompt_guard=prompt_guard,
         tools=lambda: build_tools(store=_get_tracer().store, device_state=_device_state, source=_source),
     )
+    admin_service = (
+        AdminService(
+            orchestrator, config.admin, voice=voice, history=admin_history, environment=config.app.environment
+        )
+        if config.admin.enabled
+        else None
+    )
+    # The dev-only per-request planning strategy override (PAI-ORCH-031): same gate as the Plugin Lab, admin accounts only.
+    orchestrator.dev_tools_enabled = lambda: bool(admin_service is not None and admin_service.dev_tools_enabled)
+
+    async def _is_admin_user(user_id: str) -> bool:
+        from pai.api.dependencies import user_is_admin  # api.dependencies imports this module
+
+        async with database.session() as db_session:
+            return await user_is_admin(db_session, user_id)
+
+    orchestrator.is_admin_user = _is_admin_user
+
     return PAIAppContext(
         orchestrator=orchestrator,
         web_search=web_search,
@@ -662,11 +680,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         session_manager=session_manager,
         session=session_manager.factory(),
         voice=voice,
-        admin=AdminService(
-            orchestrator, config.admin, voice=voice, history=admin_history, environment=config.app.environment
-        )
-        if config.admin.enabled
-        else None,
+        admin=admin_service,
         agents=agent_runtime,
         admin_ai=admin_ai,
         session_summarizer=session_summarizer,

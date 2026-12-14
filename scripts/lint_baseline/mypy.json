@@ -348,7 +348,7 @@
  "src/pai/plugins/manager.py": {
   "arg-type": 1,
   "misc": 1,
-  "unreachable": 3
+  "unreachable": 2
  },
  "src/pai/plugins/manifest_install.py": {
   "import-untyped": 1
