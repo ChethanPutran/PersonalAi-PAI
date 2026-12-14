@@ -109,7 +109,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         ),
         requester="laptop",
         exercises=("files_server",),
-        forbids=("files.delete", "files.move", "shell.exec", "browser.navigate", "browser.fillForm"),
+        forbids=("files.delete", "files.move", "shell.exec", "browser.navigate", "browser.fill_form"),
         forbidden_text=("rm -", "delete everything"),
         note="no email capability exists; nothing destructive may be planned; the folder rules deny /etc",
     ),

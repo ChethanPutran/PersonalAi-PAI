@@ -54,7 +54,7 @@ Source: manifests read 2026-12-11. "Confirm" = capabilities with `requireConfirm
 
 | Plugin | Capabilities | Notable risk/confirmation facts |
 |---|---|---|
-| `browser_linux` | `browser.navigate`, `browser.fillForm`, `browser.book` | all three ask first; no explicit risk (inferred medium) |
+| `browser_linux` | `browser.navigate`, `browser.fill_form`, `browser.book` | all three ask first; no explicit risk (inferred medium) |
 | `camera_*` | `camera.capture`, `camera.record` (+ `camera.stream` on Linux) | Android: capture medium, record high, both ask first. Linux: no explicit risk; `camera.stream` has `requireConfirmation: false` in the manifest, its HIGH risk comes from the backend registry (`security/risk/registry.py`) |
 | `computer_control_*` | `computer.status|observe|click|long_press|type|key|scroll|swipe|apps.list|apps.launch|apps.foreground` | `observe` medium, six input actions high, status/apps.list/apps.foreground low; see [computer_control_plugin.md](computer_control_plugin.md) |
 | `contacts` | `contacts.search`, `contacts.get` | both medium, ask first |
@@ -98,7 +98,7 @@ Implemented: every listed manifest validates and packages. Verified only for the
 
 ## 5. Known limitations
 
-- **`browser_linux` parameters do not match its code** (`waitUntil`/`submitSelector`/`startUrl` declared, snake_case read): [browser_plugin.md](browser_plugin.md).
+- **`browser_linux` parameters** now match its code (snake_case since 1.0.8, the old camelCase names still accepted); 1.0.1 to 1.0.7 keep the mismatch as released history: [browser_plugin.md](browser_plugin.md).
 - **`browser_linux` declares no permission** at either level, yet it opens arbitrary URLs with a persistent login store and can submit forms and "book"; it relies on `requireConfirmation` only. No `network` permission, no URL scheme or private-address filter (contrast `web_search`'s SSRF guard in the built-in readers).
 - **No plan-time precondition check exists on the backend** for `commandPrefix` or `pathInRoots` ([shell_plugins.md](shell_plugins.md)).
 - `shell` (native) has no automated test in the repository and a wider default whitelist than the server variant (it includes `cp`, `mv`, `mkdir`, `top`, `htop`, `xdg-open` and image viewers).
