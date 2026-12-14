@@ -111,6 +111,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2026-12-14 | File path resolution designed (PAI-PLG-015, proposed, no code): folder names and aliases (Downloads, Documents, root) to absolute device paths; ISS-0292 |
 | 2026-12-12 | Planning-engine roadmap recorded (failure classification, plan persistence and resume, verification, replanning, device cap and re-selection, resource routing `on`); what is not built and why |
 | 2026-12-11 | Device presence history now pruned (`devices.presence_retention_days`, 90, anchor event kept); web Settings page has the resource-sharing switch |
 | 2026-12-11 | Recorded the three device features built after the audit (presence history, resource reporting, shadow routing scorer) with their unverified parts; counts updated (149 documents, 139 ids, 210 issues) |

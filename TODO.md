@@ -21,6 +21,7 @@ Not started. Items are grouped by area; nothing here is a known regression.
   - [ ] Later: QR code or `pai://connect?server=<url>` link from the admin panel and web chat page (needs an Android intent filter, a Linux handler, a scanner).
 
 ## Plugin settings and devices
+- [ ] **File path resolution** ([PAI-PLG-015](design_docs/02_plugin_system/file_path_resolution.md), ISS-0292). "Downloads", "Documents", "root" reach `files.*` unresolved and are resolved against the backend's cwd, so they are always denied. Steps: resolver + scope fix (no device needed), device `known_folders` report (Linux, then Android), planner folder block + prompt version, clear `not_allowed` message, same resolver in transfer/watch/channels/documents.
 - [ ] On reconnect the device applies the backend's saved settings even if a live `plugin.config` frame was refused; decide whether that is right.
 - [x] Linux device: a corrupt local settings file is set aside as `<plugin>.json.corrupt`, reported at ERROR level (once), and replaced by the server's settings after connecting; if the server is unreachable the device says the plugin runs on defaults. Open: the app does not show it (the device has no channel for a notice yet).
 - [ ] Android 10 and older: shared-folder writes depend on the existing storage permission; verify on an old device.
