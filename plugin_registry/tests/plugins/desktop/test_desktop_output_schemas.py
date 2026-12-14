@@ -200,6 +200,6 @@ def test_every_capability_fails_cleanly_on_hostile_or_missing_input(make, tmp_pa
             continue  # app.list has no failure path: it always lists
         r = p.call(cap, **params)
         assert r["ok"] is False and r["_error"] and r["_error"] == r["_error"].lower(), (cap, r)
-        assert r["message"], (cap, r)
+        assert r.get("message"), (cap, r)
         assert not conforms(SCHEMAS[cap], {k: v for k, v in r.items() if k != "_error"}), cap
     assert fits("app.list", p.call("app.list"))["apps"] == "[]"
