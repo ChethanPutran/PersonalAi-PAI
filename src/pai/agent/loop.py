@@ -35,6 +35,7 @@ from pai.agent.protocol import (
 from pai.agent.run import AgentRun
 from pai.agent.tools import CONTROL_TOOLS, ToolContext, control_schema, validate_args
 from pai.llm.context_window import ContextFull, PromptTooLarge
+from pai.llm.limits import UsageLimitExceeded
 from pai.llm.models import LLMMessage
 from pai.observability.tracer import get_tracer
 
@@ -248,6 +249,8 @@ class ReactLoop:
             except TimeoutError:
                 await run.fail("max_runtime: the time budget ran out")
                 return None
+            except UsageLimitExceeded:
+                raise  # not retryable: the runtime turns it into the "usage limit" end state
             except Exception as exc:  # noqa: BLE001 - retried and reported on the run
                 last = exc
                 logger.warning("agent {} LLM call failed (attempt {}): {}", run.id, attempt + 1, exc)

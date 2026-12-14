@@ -97,12 +97,20 @@ class TerminalService:
     async def _sweep(self) -> None:
         while True:
             await asyncio.sleep(30)
-            now = self._clock()
-            for s in list(self._sessions.values()):
-                if now - s.last_input > IDLE_TIMEOUT_S:
-                    await self.end(s.id, "closed: no input for 15 minutes")
-                elif now - s.created > MAX_SESSION_S:
-                    await self.end(s.id, "closed: the session reached its time limit")
+            try:
+                await self._sweep_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - one failed pass must not end the sweeper for good; logged
+                logger.exception("terminal sweeper: pass failed, will retry")
+
+    async def _sweep_once(self) -> None:
+        now = self._clock()
+        for s in list(self._sessions.values()):
+            if now - s.last_input > IDLE_TIMEOUT_S:
+                await self.end(s.id, "closed: no input for 15 minutes")
+            elif now - s.created > MAX_SESSION_S:
+                await self.end(s.id, "closed: the session reached its time limit")
 
     # ------------------------------------------------------------------ password throttle
     def password_locked(self, user_id: str) -> bool:

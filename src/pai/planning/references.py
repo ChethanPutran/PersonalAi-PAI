@@ -155,7 +155,7 @@ def ref_denied(
         return (
             f"{cap} runs only with parameters the user can see in the plan, so it cannot take values from another task"
         )
-    if param in NO_REF_PARAMETERS:
+    if param.lower() in NO_REF_PARAMETERS:
         return f"parameter {param!r} chooses where something goes, so it must be written in the plan"
     return None
 
@@ -186,7 +186,7 @@ def _walk(value: Any, tokens: list[str], pointer: str) -> Any:
                 except RefError as exc:
                     raise RefError("reference_unresolved", f"{str(exc).split(': ', 1)[-1]} (element {n})") from None
             return out
-        elif isinstance(value, list) and token.isdigit() and int(token) < len(value):
+        elif isinstance(value, list) and token.isascii() and token.isdigit() and int(token) < len(value):
             value = value[int(token)]
         else:
             raise RefError(

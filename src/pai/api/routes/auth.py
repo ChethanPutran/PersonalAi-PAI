@@ -208,7 +208,7 @@ async def login(
         user = result.scalars().first()
 
         if user is None:
-            logger.warning(f"Login failed for email={payload.email}: user not found")
+            logger.warning("Login failed: no account for e-mail domain {}", payload.email.rsplit("@", 1)[-1])
             # Do not leak "email not registered" to the client —
             # same 401 as wrong-password — but DO record it in the
             # trace so operators can debug.

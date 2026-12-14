@@ -137,7 +137,7 @@ class BuiltinExecutor(BaseExecutor):
             cap_id,
             task_id,
             user_id,
-            params,
+            mask_parameters(cap_id, params),
         )
 
         gate = PauseGate()

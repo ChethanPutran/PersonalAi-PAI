@@ -1,6 +1,6 @@
 """Compressed, display-only view of a PluginManifest.
 
-This is what the catalog holds (`PluginManager._catalog`) and what
+This is what the catalog holds (`PluginManager.get_catalog()`) and what
 `GET /api/v1/plugins` serialises. It carries no runtime state, no
 JSON Schemas, no raw metadata — just enough for a client to render a
 plugin list.
