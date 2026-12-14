@@ -48,7 +48,7 @@ A baseline is a debt list, not an approval: never add to it to pass a build. A r
 
 ## 6. Known Limitations
 
-- The pip-audit baseline still holds 8 real advisories: chromadb 0.5.5 (3) and orjson (4), neither with a fixed version listed, and pytest 8.3.2 (1, dev only; the fix is 9.0.3, which needs a newer pytest-asyncio). The upgrade of fastapi 0.110.3 -> 0.168.0, starlette 0.37.2 -> 1.10.0, filelock and certifi removed the other 38. `torch` (local CPU build) cannot be audited.
+- The pip-audit baseline still holds 7 real advisories: chromadb 0.5.5 (3) and orjson (4), neither with a fixed version listed. History: 46 at first; the 2026-12-14 upgrade of fastapi 0.110.3 -> 0.168.0, starlette 0.37.2 -> 1.10.0, filelock and certifi removed 38, and pytest 8.3.2 -> 9.0.3 (with pytest-asyncio 1.5.0, pytest-cov 7.1.0, pytest-xdist 3.9.0 in the lock) removed the last one. `torch` (local CPU build) cannot be audited.
 - FastAPI 0.168 keeps an included router as one opaque `_IncludedRouter` entry in `app.routes`; tests that walk `app.routes` must read the router's own `routes` (`tests/task_events/test_confirmation_socket_route.py` did).
 - The bandit baseline matches by code text, so moving a baselined line can reappear as new; re-baseline with the same command if it was moved unchanged.
 - Gitleaks baseline fingerprints include the commit, so a history rewrite invalidates it.
