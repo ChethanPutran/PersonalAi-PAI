@@ -92,6 +92,7 @@
 | PAI-PLG-012 | [Computer Control Plugin (computer_control_linux, computer_control_android)](02_plugin_system/computer_control_plugin.md) | Approved | Implemented |
 | PAI-PLG-013 | [Server-Device Plugins: Adversarial Test Results (2026-12-11)](02_plugin_system/server_plugin_adversarial_tests.md) | Audit record | Verified |
 | PAI-PLG-014 | [Admin Plugin Lab (dev-only plugin inspector and tester)](02_plugin_system/admin_plugin_lab.md) | Approved | Implemented |
+| PAI-PLG-015 | [File path resolution (folder names and aliases to device paths)](02_plugin_system/file_path_resolution.md) | Proposed | Not Started |
 
 ### 03 Device Management
 | ID | Document | Design status | Implementation status |
