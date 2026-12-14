@@ -87,6 +87,10 @@ class LLMRequest:
     # Optional provider-specific parameters.
     extra: dict[str, Any] = field(default_factory=dict)
 
+    # A JSON Schema the answer must follow (constrained decoding). Provider independent: the router turns it into the
+    # wire parameter only for a provider known to support it, and drops it (with one retry) if the server refuses it.
+    json_schema: dict[str, Any] | None = None
+
     def __post_init__(self) -> None:
         if not self.messages:
             raise ValueError("LLMRequest requires at least one message.")

@@ -170,6 +170,8 @@ class LLMRouter:
         self._routes: dict[str, ModelRoute] = {}
         self._reasoning: dict[str, str] = {}
         self._reasoning_support: dict[str, tuple[str, ...]] = {}
+        # Providers that answered HTTP 400 to a JSON schema: not asked again in this process.
+        self._schema_refused: set[str] = set()
         # Token budget (pai.llm.context_window): prompt + output must fit the model's window. No window known = no check.
         self.context = ContextGuard()
 
@@ -213,6 +215,34 @@ class LLMRouter:
     # graded levels, only the chat-template switch `enable_thinking`: any level but "none" turns thinking on.
     _REASONING_PROVIDERS = frozenset({LLMProviderName.AIROUTER.value})
     _THINKING_SWITCH_PROVIDERS = frozenset({LLMProviderName.LOCAL.value})
+
+    # Providers known to take a JSON Schema as `response_format` (vLLM serves it for Local). Others get no constraint.
+    _STRUCTURED_OUTPUT_PROVIDERS = frozenset({LLMProviderName.LOCAL.value})
+    _SCHEMA_REFUSAL_WORDS = ("response_format", "json_schema", "guided", "schema", "grammar")
+
+    def _apply_constraint(self, request: LLMRequest, provider: str) -> bool:
+        """Turn `request.json_schema` into the provider's wire parameter. True when one was added (so a refusal can be
+        undone). A caller's own `response_format` in `extra` wins; an unknown provider, or one that already refused
+        a schema in this process, gets none."""
+        if (
+            not request.json_schema
+            or provider not in self._STRUCTURED_OUTPUT_PROVIDERS
+            or provider in self._schema_refused
+            or "response_format" in (request.extra or {})
+        ):
+            return False
+        request.extra = {
+            **(request.extra or {}),
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "constrained", "schema": request.json_schema},
+            },
+        }
+        return True
+
+    def _refused_schema(self, exc: Exception) -> bool:
+        text = str(exc).lower()
+        return "http 400" in text and any(w in text for w in self._SCHEMA_REFUSAL_WORDS)
 
     def set_reasoning(
         self, effort_by_role: dict[str, str] | None, supported: dict[str, tuple[str, ...]] | None = None
@@ -469,6 +499,7 @@ class LLMRouter:
         if not request.model:
             request.model = selected_route.model
         self._apply_reasoning(request, route, selected_route.provider)
+        constrained = self._apply_constraint(request, selected_route.provider)
 
         async with tracer.span(
             "router.generate_request",
@@ -487,8 +518,20 @@ class LLMRouter:
                 span.set_attribute(k, v)
             t0 = time.perf_counter()
             try:
+                span.set_attribute("schema_constrained", constrained)
                 with _route_scope(route, request):
-                    response = await provider.generate(request)
+                    try:
+                        response = await provider.generate(request)
+                    except Exception as exc:
+                        if not (constrained and self._refused_schema(exc)):
+                            raise
+                        # The server does not take a schema: remember it, ask again without, never fail for it.
+                        logger.warning("{} refused a JSON schema ({}); retrying without", selected_route.provider, exc)
+                        self._schema_refused.add(selected_route.provider)
+                        request.extra = {k: v for k, v in request.extra.items() if k != "response_format"}
+                        span.set_attribute("schema_constrained", False)
+                        span.set_attribute("schema_refused", True)
+                        response = await provider.generate(request)
                 self._after_response(request, response, ctx_attrs)
                 if "ctx_result" in ctx_attrs:
                     span.set_attribute("ctx_result", ctx_attrs["ctx_result"])

@@ -102,6 +102,7 @@ def test_every_family_is_declared_and_registers_the_known_capabilities():
         "task",
         "device",
         "text",
+        "text_render",
         "assist",
         "agent",
         "watch",
@@ -120,6 +121,7 @@ def test_every_family_is_declared_and_registers_the_known_capabilities():
         "task.get",
         "device.list",
         "text.summarize",
+        "text.render_list",
         "calc.eval",
         "time.convert",
         "agent.start",
@@ -152,6 +154,6 @@ def test_metadata_is_declared_on_the_family_and_read_by_the_planner_side_code():
         for c in ("calc.eval", "time.now", "task.list", "schedule.list", "watch.status", "device.list", "usage.get")
     )
     assert not any(
-        output_trusted(c) for c in ("web.search", "notes.get", "document.read", "text.summarize", "artifact.create")
+        output_trusted(c) for c in ("web.search", "notes.get", "document.read", "text.summarize", "text.render_list", "artifact.create")
     )
     assert {"transfer", "watch", "agent", "artifact"} <= set(family_keywords())

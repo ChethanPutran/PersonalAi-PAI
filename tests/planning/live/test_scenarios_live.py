@@ -58,14 +58,10 @@ def plan_of(planner):
     return run
 
 
-# Planner defects still open after prompt v1.3.11 (ISS-0298, Qwen3-32B-AWQ, 2026-12-14). Each is an xfail (not strict: a
-# model is stochastic), so a fix shows up as XPASS; remove the entry then. Do NOT loosen a scenario to make one pass.
-KNOWN_PLANNER_GAPS = {
-    "research_then_act": "unstable (1/3 to 2/3): sometimes document.read / a mid-plan chat.reply for a laptop file, "
-    "or a list result referenced into a text parameter",
-    "coffee_shops_note": "a LIST result (/results) is referenced into the note's text `body`; nothing converts a list "
-    "to text (design decision, ISS-0298), so the plan is rejected unless the model picks one field",
-}
+# Planner defects still open (ISS-0298, Qwen3-32B-AWQ). Each is an xfail (not strict: a model is stochastic), so a fix
+# shows up as XPASS; remove the entry then. Do NOT loosen a scenario to make one pass. Empty after prompt v1.3.12 +
+# text.render_list (coffee_shops_note 5/5, research_then_act 4/5 samples on 2026-12-14).
+KNOWN_PLANNER_GAPS: dict[str, str] = {}
 
 
 def _param(scenario: Scenario):

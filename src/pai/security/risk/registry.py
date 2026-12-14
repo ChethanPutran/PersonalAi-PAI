@@ -79,6 +79,7 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "usage.get": RiskLevel.LOW,
     "memory.search": RiskLevel.LOW,
     "calc.eval": RiskLevel.LOW,
+    "text.render_list": RiskLevel.LOW,
     "time.now": RiskLevel.LOW,
     "plan.continue": RiskLevel.LOW,
     "time.convert": RiskLevel.LOW,

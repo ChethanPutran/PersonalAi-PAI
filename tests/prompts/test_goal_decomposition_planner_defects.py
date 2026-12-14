@@ -25,7 +25,7 @@ def _get(version=None):
 
 def test_the_current_version_has_the_capability_choice_and_no_ask_rules():
     text = _get().render(**BASE)
-    assert _get().version == "v1.3.11"
+    assert _get().version == "v1.3.12"
     assert "PICK THE CAPABILITY MADE FOR THE JOB" in text
     assert "`calc.eval` (never `shell.exec`" in text and "`usage.get`" in text and "`time.now`" in text
     assert "Never ask for what a listed capability can read" in text
@@ -47,3 +47,10 @@ def test_without_references_the_reference_rules_stay_out():
 
 def test_the_previous_version_is_still_loadable_for_comparison():
     assert "PICK THE CAPABILITY MADE FOR THE JOB" not in _get("v1.3.10").render(**BASE)
+
+
+def test_v1312_names_text_render_list_as_the_way_to_save_a_list():
+    text = _get().render(task_references=True, **BASE)
+    assert "`text.render_list`" in text and "ITS `/text`" in text and "can NEVER fill a text parameter" in text
+    old = _get("v1.3.11").render(task_references=True, **BASE)
+    assert "text.render_list" not in old
