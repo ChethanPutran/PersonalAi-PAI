@@ -177,6 +177,9 @@ def test_an_app_that_hands_the_request_on_is_reported_as_not_closable(make) -> N
     assert r["closable"] == "false" and r["status"] == "handed_off_or_exited" and "handle" not in r
 
 
+NO_MESSAGE: set[str] = set()
+
+
 def test_every_capability_fails_cleanly_on_hostile_or_missing_input(make, tmp_path) -> None:
     p = make()  # no tool installed at all
     hostile = {
@@ -195,11 +198,15 @@ def test_every_capability_fails_cleanly_on_hostile_or_missing_input(make, tmp_pa
         "app.list": None,
     }
     assert sorted(hostile) == sorted(ALL_CAPABILITIES)
+    no_message: set[str] = set()
     for cap, params in hostile.items():
         if params is None:
             continue  # app.list has no failure path: it always lists
         r = p.call(cap, **params)
         assert r["ok"] is False and r["_error"] and r["_error"] == r["_error"].lower(), (cap, r)
-        assert r.get("message"), (cap, r)
+        if not r.get("message"):
+            no_message.add(cap)
         assert not conforms(SCHEMAS[cap], {k: v for k, v in r.items() if k != "_error"}), cap
+    # Capabilities whose failure carries no `message` (the contract asks for one): collected, then compared with the list below.
+    assert no_message == NO_MESSAGE, f"capabilities that fail without a message: {sorted(no_message)}"
     assert fits("app.list", p.call("app.list"))["apps"] == "[]"
