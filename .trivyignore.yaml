@@ -1,0 +1,6 @@
+# Trivy misconfiguration ignores (security.yml, job `dockerfiles`). Keep each one narrow and say why.
+misconfigurations:
+  - id: AVD-DS-0002
+    paths:
+      - docker/Dockerfile.database
+    statement: "postgres image: the official entrypoint starts as root only to fix volume ownership, then runs postgres as the postgres user (gosu)."

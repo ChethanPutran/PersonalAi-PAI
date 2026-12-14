@@ -18,13 +18,19 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - run: python3 scripts/check_commit_msg.py --range "origin/${{ github.base_ref }}..HEAD"
+          persist-credentials: false
+      # Through env, never spliced into the script text (zizmor: template-injection).
+      - env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 scripts/check_commit_msg.py --range "origin/${BASE_REF}..HEAD"
 
   pr-title:
     name: pr-title
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - env:
           TITLE: ${{ github.event.pull_request.title }}
         run: python3 scripts/check_commit_msg.py --title "$TITLE"

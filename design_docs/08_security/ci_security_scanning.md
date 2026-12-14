@@ -59,14 +59,22 @@ A baseline is a debt list, not an approval: never add to it to pass a build. A r
 
 Left over from the original tool list; each would be its own change and design note:
 
-- Hadolint and Trivy on the five `docker/Dockerfile.*` and the built images, in `docker-backend.yml`.
-- zizmor (workflow security) next to actionlint.
+- Trivy scan of the BUILT images (vulnerable OS and Python packages inside the image) in `docker-backend.yml`; only the Dockerfile misconfiguration scan exists so far (section 8).
 - Coverage reporting with `pytest-cov` (already a dev dependency): report only, no threshold at first.
 - Testcontainers for Postgres and Neo4j integration tests.
 - Schemathesis against the OpenAPI schema.
 - Syft SBOM and Cosign signing, once images are published.
 - CodeQL already runs (GitHub default setup); not part of `security.yml`.
 
-## 8. Tests
+## 8. Dockerfile and workflow scans (added 2026-12-14)
+
+Two more jobs in `security.yml`:
+
+- `dockerfiles`: Hadolint 2.16.1 on each `docker/Dockerfile.*` (config `.hadolint.yaml`: a warning fails; DL3008 apt pins and DL3066 non-numeric user are ignored globally with reasons; DL3013 and DL3025 are ignored inline where the shell form or lower bounds are on purpose) and `trivy config` 0.58.1 on `docker/` (HIGH and CRITICAL; `.trivyignore.yaml` lists AVD-DS-0002 for the postgres image only).
+- `workflows`: zizmor 1.33.1, offline, `--min-severity low`, config `.github/zizmor.yml`. Tag pins are accepted for actions (Dependabot keeps them current). Fixed: `${{ github.base_ref }}` spliced into scripts (now env), checkouts without `persist-credentials: false`, `update-tests.yml` without `permissions`.
+- Left on purpose (listed in `zizmor.yml`, ISS-0306): `dangerous-triggers` for `docker-backend.yml` (`workflow_run` only after `tests` passed on main, builds the tested commit), `template-injection` for `release-components.yml` (maintainer-supplied tags and versions) and `cache-poisoning` for `release-plugin.yml`.
+- Not done: scanning the built image contents with Trivy (needs the torch-sized build in CI), Syft SBOM and Cosign.
+
+## 9. Tests
 
 `.venv/bin/python -m pytest tests/utils/test_audit_ratchet.py -q`
