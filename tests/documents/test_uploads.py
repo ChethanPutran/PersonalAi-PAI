@@ -197,3 +197,42 @@ async def test_search_includes_server_uploads(env):
 
 async def _none():
     return []
+
+
+async def test_a_folder_with_the_old_digest_name_is_renamed_on_load(tmp_path):
+    """User folders were named with a sha1 of the user id; they are now sha256. Existing uploads must stay readable."""
+    root = tmp_path / "docs"
+    first = DocumentUploads(root, DocumentIndex(FakeStore()))
+    doc = (await first.upload("u", "a.txt", b"hello old folder"))["id"]
+    (current,) = [p for p in root.iterdir() if p.is_dir()]
+    old = root / "0123456789abcdef01234567"  # any 24-hex name: the old digest
+    current.rename(old)
+    other = root / "keepme"  # not digest-named: never touched
+    other.mkdir()
+
+    second = DocumentUploads(root, DocumentIndex(FakeStore()))
+    assert second.get("u", doc)["filename"] == "a.txt"
+    assert current.is_dir() and (current / f"{doc}.bin").exists()
+    assert not old.exists() and other.is_dir()
+
+    third = DocumentUploads(root, DocumentIndex(FakeStore()))  # repeating is harmless
+    assert third.get("u", doc)["filename"] == "a.txt"
+
+
+def test_chunk_ids_are_sha256_and_depend_on_every_part():
+    from pai.documents.index import chunk_id
+
+    a = chunk_id("u", "d", "/p", 0)
+    assert len(a) == 64 and a == chunk_id("u", "d", "/p", 0)
+    assert (
+        len(
+            {
+                a,
+                chunk_id("v", "d", "/p", 0),
+                chunk_id("u", "e", "/p", 0),
+                chunk_id("u", "d", "/q", 0),
+                chunk_id("u", "d", "/p", 1),
+            }
+        )
+        == 5
+    )
