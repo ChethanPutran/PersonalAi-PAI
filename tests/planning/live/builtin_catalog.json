@@ -30,104 +30,6 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
-  "admin.test.echo": {
-   "description": "TEST: return the given message immediately.",
-   "id": "admin.test.echo",
-   "output": null,
-   "parameters": {
-    "properties": {
-     "message": {
-      "default": "hello",
-      "maxLength": 2000,
-      "title": "Message",
-      "type": "string"
-     }
-    },
-    "type": "object"
-   },
-   "requires_user_enable": false,
-   "task_type": "one_shot",
-   "timeout_seconds": null
-  },
-  "admin.test.fail": {
-   "description": "TEST: fail with an error after N seconds.",
-   "id": "admin.test.fail",
-   "output": null,
-   "parameters": {
-    "properties": {
-     "after_seconds": {
-      "default": 1.0,
-      "maximum": 600.0,
-      "minimum": 0.0,
-      "title": "After Seconds",
-      "type": "number"
-     },
-     "message": {
-      "default": "admin.test.fail: failing on purpose",
-      "maxLength": 500,
-      "title": "Message",
-      "type": "string"
-     }
-    },
-    "type": "object"
-   },
-   "requires_user_enable": false,
-   "task_type": "one_shot",
-   "timeout_seconds": null
-  },
-  "admin.test.sleep": {
-   "description": "TEST: sleep for N seconds (cancellable \u2014 use it to try kill).",
-   "id": "admin.test.sleep",
-   "output": null,
-   "parameters": {
-    "properties": {
-     "label": {
-      "default": "",
-      "maxLength": 80,
-      "title": "Label",
-      "type": "string"
-     },
-     "seconds": {
-      "default": 5.0,
-      "maximum": 600.0,
-      "minimum": 0.0,
-      "title": "Seconds",
-      "type": "number"
-     }
-    },
-    "type": "object"
-   },
-   "requires_user_enable": false,
-   "task_type": "long_running",
-   "timeout_seconds": null
-  },
-  "admin.test.stream": {
-   "description": "TEST: emit N stream frames (task.stream events), then finish.",
-   "id": "admin.test.stream",
-   "output": null,
-   "parameters": {
-    "properties": {
-     "frames": {
-      "default": 10,
-      "maximum": 200,
-      "minimum": 1,
-      "title": "Frames",
-      "type": "integer"
-     },
-     "interval_ms": {
-      "default": 300,
-      "maximum": 10000,
-      "minimum": 10,
-      "title": "Interval Ms",
-      "type": "integer"
-     }
-    },
-    "type": "object"
-   },
-   "requires_user_enable": false,
-   "task_type": "stream",
-   "timeout_seconds": null
-  },
   "agent.cancel": {
    "description": "Stop a running agent.",
    "id": "agent.cancel",
@@ -145,6 +47,7 @@
    "parameters": {
     "properties": {
      "agent_id": {
+      "description": "Id (from agent.list) or the agent's name.",
       "type": "string"
      }
     },
@@ -217,6 +120,7 @@
    "parameters": {
     "properties": {
      "agent_id": {
+      "description": "Id (from agent.list) or the agent's name.",
       "type": "string"
      },
      "text": {
@@ -336,6 +240,7 @@
    "parameters": {
     "properties": {
      "agent_id": {
+      "description": "Id (from agent.list) or the agent's name.",
       "type": "string"
      },
      "events": {
@@ -349,6 +254,104 @@
     "type": "object"
    },
    "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "artifact.create": {
+   "description": "Make a text file on the server (a report, a script, a list, notes) and keep it for about an hour so later tasks can use it. To get it onto a device, a later files.* task takes it as a reference (e.g. files.copy with source {\"$ref\": {\"task\": \"<id>\"}} and a destination); the user is asked before it is copied there. To send it to another device, transfer.send takes it as `path`: {\"$ref\": {\"task\": \"<id>\"}} with `to_device` written in the plan (the user is asked every time). Not saved anywhere permanent. Text only, up to 256 KiB.",
+   "id": "artifact.create",
+   "output": {
+    "properties": {
+     "file": {
+      "description": "the file; reference the whole task",
+      "type": "string"
+     },
+     "media_type": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "size_bytes": {
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "content": {
+      "description": "The text to write.",
+      "type": "string"
+     },
+     "content_2": {
+      "description": "More text, added after a blank line. Use it to build one file from several earlier results: each of content, content_2 ... content_5 may be its own whole-value {\"$ref\": ...} (never put a $ref inside a longer string).",
+      "type": "string"
+     },
+     "content_3": {
+      "description": "More text, added after a blank line. Use it to build one file from several earlier results: each of content, content_2 ... content_5 may be its own whole-value {\"$ref\": ...} (never put a $ref inside a longer string).",
+      "type": "string"
+     },
+     "content_4": {
+      "description": "More text, added after a blank line. Use it to build one file from several earlier results: each of content, content_2 ... content_5 may be its own whole-value {\"$ref\": ...} (never put a $ref inside a longer string).",
+      "type": "string"
+     },
+     "content_5": {
+      "description": "More text, added after a blank line. Use it to build one file from several earlier results: each of content, content_2 ... content_5 may be its own whole-value {\"$ref\": ...} (never put a $ref inside a longer string).",
+      "type": "string"
+     },
+     "name": {
+      "description": "File name, e.g. report.txt.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "content"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "artifact.inspect": {
+   "description": "Name, size, media type and sha256 of a file an earlier task produced (e.g. a photo) once it is on the server. `file` takes a file from an earlier task: {\"$ref\": {\"task\": \"<id>\"}}.",
+   "id": "artifact.inspect",
+   "output": {
+    "properties": {
+     "media_type": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "size_bytes": {
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "file": {
+      "description": "A file from an earlier task.",
+      "type": "string",
+      "x-pai-kind": "file"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
    "task_type": "one_shot",
    "timeout_seconds": null
   },
@@ -478,76 +481,700 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
-  "artifact.create": {
-   "description": "Make a text file on the server (a report, a script, a list, notes) and keep it for about an hour so later tasks can use it. To get it onto a device, a later files.* task takes it as a reference (e.g. files.copy with source {\"$ref\": {\"task\": \"<id>\"}} and a destination); the user is asked before it is copied there. Not saved anywhere permanent. Text only, up to 256 KiB.",
-   "id": "artifact.create",
+  "document.ask": {
+   "description": "Answer a question from the user's INDEXED documents, with the file and page each fact comes from. Use for 'what does my contract say about ...'. Give doc_id/name to look in one document only.",
+   "id": "document.ask",
    "output": {
     "properties": {
-     "file": {
-      "description": "the file; reference the whole task",
+     "answer": {
       "type": "string"
      },
-     "media_type": {
+     "message": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "sources": {
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "excerpt": {
+         "type": "string"
+        },
+        "file": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "doc_id": {
+      "description": "Id of one of the user's documents (from document.list).",
+      "type": "string"
+     },
+     "limit": {
+      "maximum": 10,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "name": {
+      "description": "Or the document's file name.",
+      "type": "string"
+     },
+     "question": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 60
+  },
+  "document.create": {
+   "description": "Create a NEW document of any kind and keep it with the user's documents. The type comes from the file name: .xlsx or .csv (give `columns` and optional `rows`: e.g. a spending log), .docx (give `content`, light Markdown: '# ' headings, '- ' bullets, blank lines between paragraphs; optional `title`, and `columns`/`rows` for a table), or text of any kind (.md, .txt, .json, .yaml, ...: give `content`). Supported: cfg, csv, docx, htm, html, ini, json, log, markdown, md, pdf, rst, tex, toml, tsv, txt, xlsx, xml, yaml, yml. Fails if the name already exists (use document.write). PDFs and PowerPoint cannot be created yet.",
+   "id": "document.create",
+   "output": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "kind": {
       "type": "string"
      },
      "name": {
       "type": "string"
      },
-     "sha256": {
+     "note": {
       "type": "string"
      },
-     "size_bytes": {
+     "size": {
+      "type": "integer"
+     },
+     "type": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "columns": {
+      "description": "Column names, e.g. [\"Date\", \"Category\", \"Description\", \"Amount\"].",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "content": {
+      "description": "The text of the document.",
+      "type": "string"
+     },
+     "name": {
+      "description": "File name with extension, e.g. 'spending.xlsx' or 'plan.docx'.",
+      "type": "string"
+     },
+     "rows": {
+      "items": {
+       "description": "A row: a list of values in column order, or an object {column: value}. Amounts as numbers, dates as YYYY-MM-DD."
+      },
+      "type": "array"
+     },
+     "sheet": {
+      "description": "Sheet name for Excel (default Sheet1).",
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "document.extract_tables": {
+   "description": "Get the tables of an Excel, CSV or Word document as rows and columns.",
+   "id": "document.extract_tables",
+   "output": {
+    "properties": {
+     "file": {
+      "type": "string"
+     },
+     "tables": {
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "doc_id": {
+      "description": "Id of one of the user's documents (from document.list).",
+      "type": "string"
+     },
+     "max_rows": {
+      "maximum": 500,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "name": {
+      "description": "Or the document's file name, e.g. 'spending.xlsx'.",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "document.generate_audio": {
+   "description": "Turn text into spoken audio (narration) with a speech model and save it as a document (mp3 etc). Speech only: music and sound effects are not supported.",
+   "id": "document.generate_audio",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "mime": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "name": {
+      "description": "File name to save as (leave off the extension). Default: made from the description.",
+      "type": "string"
+     },
+     "style": {
+      "description": "Optional delivery, e.g. 'calm and slow'.",
+      "type": "string"
+     },
+     "text": {
+      "description": "The words to speak.",
+      "type": "string"
+     },
+     "voice": {
+      "description": "Voice name such as alloy, nova, verse.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 120
+  },
+  "document.generate_image": {
+   "description": "Create an image from a description with an image model and save it as a document (png/jpg/webp).",
+   "id": "document.generate_image",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "mime": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "name": {
+      "description": "File name to save as (leave off the extension). Default: made from the description.",
+      "type": "string"
+     },
+     "prompt": {
+      "description": "What the picture shows, in detail.",
+      "type": "string"
+     },
+     "size": {
+      "description": "Width x height, e.g. 1024x1024.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "prompt"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 120
+  },
+  "document.generate_video": {
+   "description": "Create a short video from a description with a video model and save it as a document (mp4). Takes minutes.",
+   "id": "document.generate_video",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "mime": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "name": {
+      "description": "File name to save as (leave off the extension). Default: made from the description.",
+      "type": "string"
+     },
+     "prompt": {
+      "description": "What happens in the clip.",
+      "type": "string"
+     },
+     "seconds": {
+      "maximum": 60,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "size": {
+      "description": "e.g. 1280x720",
+      "type": "string"
+     }
+    },
+    "required": [
+     "prompt"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 900
+  },
+  "document.index": {
+   "description": "Make the user's uploaded documents searchable, ONLY when the user asks for it. Takes one document (id or name) or `all` for every document not yet indexed. After it, document.ask can answer questions from them.",
+   "id": "document.index",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "documents": {
+      "type": "array"
+     },
+     "message": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "all": {
+      "description": "Index every document that is not indexed yet.",
+      "type": "boolean"
+     },
+     "doc_id": {
+      "description": "Id of one of the user's documents (from document.list).",
+      "type": "string"
+     },
+     "name": {
+      "description": "Or the document's file name.",
+      "type": "string"
+     },
+     "wait": {
+      "description": "Wait for small files to finish (default true).",
+      "type": "boolean"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 60
+  },
+  "document.list": {
+   "description": "List the user's documents kept in PAI (id, name, type, size, upload time, indexed). Use it to find the file the user means, then pass its id or name to the other document tools.",
+   "id": "document.list",
+   "output": {
+    "properties": {
+     "documents": {
+      "items": {
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "indexed": {
+         "type": "boolean"
+        },
+        "name": {
+         "type": "string"
+        },
+        "size": {
+         "type": "integer"
+        },
+        "status": {
+         "type": "string"
+        },
+        "type": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 200,
+      "minimum": 1,
       "type": "integer"
      }
     },
     "type": "object"
    },
-   "parameters": {
-    "properties": {
-     "content": {
-      "description": "The text to write.",
-      "type": "string"
-     },
-     "name": {
-      "description": "File name, e.g. report.txt.",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "content"
-    ],
-    "type": "object"
-   },
-   "requires_user_enable": false,
+   "requires_user_enable": true,
    "task_type": "one_shot",
    "timeout_seconds": null
   },
-  "artifact.inspect": {
-   "description": "Name, size, media type and sha256 of a file an earlier task produced (e.g. a photo) once it is on the server. `file` takes a file from an earlier task: {\"$ref\": {\"task\": \"<id>\"}}.",
-   "id": "artifact.inspect",
-   "output": null,
-   "parameters": {
+  "document.ocr": {
+   "description": "Read the text in an image (png, jpg, webp, gif, tiff, bmp) or a SCANNED PDF. Pages that already have text are used as is. Give `save_as` (e.g. 'scan.txt', .md or .docx) to keep the text as a new document you can index and search. Use it when document.read says there is no text.",
+   "id": "document.ocr",
+   "output": {
+    "additionalProperties": true,
     "properties": {
+     "chars": {
+      "type": "integer"
+     },
+     "engine": {
+      "type": "string"
+     },
      "file": {
-      "description": "A file from an earlier task.",
-      "type": "string",
-      "x-pai-kind": "file"
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean"
      }
     },
-    "required": [
-     "file"
-    ],
     "type": "object"
    },
-   "requires_user_enable": false,
+   "parameters": {
+    "properties": {
+     "doc_id": {
+      "description": "Id of one of the user's documents (from document.list).",
+      "type": "string"
+     },
+     "force": {
+      "description": "Recognise PDF pages even if they already have text.",
+      "type": "boolean"
+     },
+     "language": {
+      "description": "tesseract language codes, e.g. eng or eng+hin.",
+      "type": "string"
+     },
+     "max_chars": {
+      "minimum": 500,
+      "type": "integer"
+     },
+     "name": {
+      "description": "Or the document's file name.",
+      "type": "string"
+     },
+     "pages": {
+      "description": "PDF pages like '1-3' (default: the first pages).",
+      "type": "string"
+     },
+     "save_as": {
+      "description": "Save the text as this new document (.txt, .md or .docx).",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 930
+  },
+  "document.parse": {
+   "description": "A quick look at a document's structure: type, metadata, sheets and columns, page count, and a short preview.",
+   "id": "document.parse",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "file": {
+      "type": "string"
+     },
+     "preview_only": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "doc_id": {
+      "description": "Id of one of the user's documents (from document.list).",
+      "type": "string"
+     },
+     "name": {
+      "description": "Or the document's file name, e.g. 'spending.xlsx'.",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "document.query_table": {
+   "description": "Answer numeric questions about an Excel/CSV table EXACTLY (filter, group, sum, average, min, max, count). Use it for totals such as 'what did I spend this month, by category'; never add numbers yourself. A filter is {column, op, value}: op is eq, ne, gt, gte, lt, lte, contains, in, between or month (value 'this_month', 'last_month' or 'YYYY-MM' on a date column). aggregate items are {column, fn} with fn sum, avg, min, max or count. Rows whose cell is not a number or date are counted in `skipped` and left out.",
+   "id": "document.query_table",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "file": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "aggregate": {
+      "items": {
+       "properties": {
+        "column": {
+         "type": "string"
+        },
+        "fn": {
+         "enum": [
+          "avg",
+          "count",
+          "max",
+          "min",
+          "sum"
+         ],
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "doc_id": {
+      "description": "Id of one of the user's documents (from document.list).",
+      "type": "string"
+     },
+     "filters": {
+      "items": {
+       "properties": {
+        "column": {
+         "type": "string"
+        },
+        "op": {
+         "enum": [
+          "between",
+          "contains",
+          "eq",
+          "gt",
+          "gte",
+          "in",
+          "lt",
+          "lte",
+          "month",
+          "ne"
+         ],
+         "type": "string"
+        },
+        "value": {}
+       },
+       "required": [
+        "column",
+        "op"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "group_by": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "limit": {
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "name": {
+      "description": "Or the document's file name, e.g. 'spending.xlsx'.",
+      "type": "string"
+     },
+     "sheet": {
+      "type": "string"
+     },
+     "sort": {
+      "description": "Column or aggregate label to sort groups by; prefix '-' for descending.",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "document.read": {
+   "description": "Read a document of any supported kind. Text, Word and PDF return text (use offset/max_chars for the next part, pages like '1-3' for PDF); Excel and CSV return sheets with columns and rows. An unreadable type returns its name, size and a note. With structure=true a Word/PDF/text document comes back as an outline plus sections (heading, level, page, text): use that to reason about or summarize a long document.",
+   "id": "document.read",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "file": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "doc_id": {
+      "description": "Id of one of the user's documents (from document.list).",
+      "type": "string"
+     },
+     "max_chars": {
+      "maximum": 20000,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "max_rows": {
+      "maximum": 500,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "name": {
+      "description": "Or the document's file name, e.g. 'spending.xlsx'.",
+      "type": "string"
+     },
+     "offset": {
+      "minimum": 0,
+      "type": "integer"
+     },
+     "pages": {
+      "type": "string"
+     },
+     "sheet": {
+      "type": "string"
+     },
+     "structure": {
+      "type": "boolean"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
    "task_type": "one_shot",
    "timeout_seconds": null
   },
   "document.search": {
    "description": "Search the user's own documents (PDFs, Word files, text and notes in the folders they allowed on their devices) and return the most relevant excerpts with file name and page. Use it for questions about what a document says, e.g. 'what did my insurance PDF say about flood cover?'. Quote the file name when answering.",
    "id": "document.search",
-   "output": null,
+   "output": {
+    "properties": {
+     "message": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "file": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
    "parameters": {
     "properties": {
      "device_id": {
@@ -570,7 +1197,150 @@
     ],
     "type": "object"
    },
-   "requires_user_enable": false,
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "document.summarize": {
+   "description": "Summarize a document of any readable kind. For Excel/CSV the figures (totals, ranges, top values) are computed exactly first and then described.",
+   "id": "document.summarize",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "file": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "doc_id": {
+      "description": "Id of one of the user's documents (from document.list).",
+      "type": "string"
+     },
+     "instruction": {
+      "description": "What to focus on (default: a concise summary).",
+      "type": "string"
+     },
+     "name": {
+      "description": "Or the document's file name, e.g. 'spending.xlsx'.",
+      "type": "string"
+     },
+     "sheet": {
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 90
+  },
+  "document.unindex": {
+   "description": "Remove one document from the search index (the file stays).",
+   "id": "document.unindex",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "doc_id": {
+      "description": "Id of one of the user's documents (from document.list).",
+      "type": "string"
+     },
+     "name": {
+      "description": "Or the document's file name.",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
+  "document.write": {
+   "description": "Change an existing document. mode 'append' (default) adds to the end: `rows` for Excel/CSV (a new spending), `content` for text and Word (and `columns`+`rows` for a Word table); mode 'replace' replaces the whole text/Word content with `content`; mode 'replace_text' changes every `find` to `replace_with` (text and Word). The earlier content is kept for one step back.",
+   "id": "document.write",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "file": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "columns": {
+      "description": "Column names, e.g. [\"Date\", \"Category\", \"Description\", \"Amount\"].",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "content": {
+      "type": "string"
+     },
+     "doc_id": {
+      "description": "Id of one of the user's documents (from document.list).",
+      "type": "string"
+     },
+     "find": {
+      "type": "string"
+     },
+     "mode": {
+      "default": "append",
+      "enum": [
+       "append",
+       "replace",
+       "replace_text"
+      ],
+      "type": "string"
+     },
+     "name": {
+      "description": "Or the document's file name, e.g. 'spending.xlsx'.",
+      "type": "string"
+     },
+     "replace_with": {
+      "type": "string"
+     },
+     "rows": {
+      "items": {
+       "description": "A row: a list of values in column order, or an object {column: value}. Amounts as numbers, dates as YYYY-MM-DD."
+      },
+      "type": "array"
+     },
+     "sheet": {
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
    "task_type": "one_shot",
    "timeout_seconds": null
   },
@@ -616,6 +1386,840 @@
    "task_type": "one_shot",
    "timeout_seconds": 90
   },
+  "maps.calculate_distance": {
+   "description": "Distance between two places: straight line by default, along roads with `by_route`.",
+   "id": "maps.calculate_distance",
+   "output": {
+    "properties": {
+     "bearing": {
+      "type": "string"
+     },
+     "duration": {
+      "type": "string"
+     },
+     "mode": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "provider": {
+      "type": "string"
+     },
+     "rough_duration": {
+      "type": "string"
+     },
+     "route_distance": {
+      "type": "string"
+     },
+     "route_distance_m": {
+      "type": "number"
+     },
+     "straight_line": {
+      "type": "string"
+     },
+     "straight_line_m": {
+      "type": "number"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "by_route": {
+      "type": "boolean"
+     },
+     "destination": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     },
+     "mode": {
+      "description": "Default driving.",
+      "enum": [
+       "driving",
+       "walking",
+       "cycling"
+      ],
+      "type": "string"
+     },
+     "origin": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     }
+    },
+    "required": [
+     "origin",
+     "destination"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
+  "maps.calculate_eta": {
+   "description": "Travel time and the arrival time for a trip leaving now or at `departure` (ISO date-time).",
+   "id": "maps.calculate_eta",
+   "output": {
+    "properties": {
+     "distance": {
+      "type": "string"
+     },
+     "distance_m": {
+      "type": "number"
+     },
+     "duration": {
+      "type": "string"
+     },
+     "duration_s": {
+      "type": "number"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "departure": {
+      "type": "string"
+     },
+     "destination": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     },
+     "mode": {
+      "description": "Default driving.",
+      "enum": [
+       "driving",
+       "walking",
+       "cycling"
+      ],
+      "type": "string"
+     },
+     "origin": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     }
+    },
+    "required": [
+     "origin",
+     "destination"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
+  "maps.geocode": {
+   "description": "Turn an address or place name into coordinates (best matches first).",
+   "id": "maps.geocode",
+   "output": {
+    "properties": {
+     "provider": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "properties": {
+        "address": {
+         "type": "string"
+        },
+        "distance_m": {
+         "type": "number"
+        },
+        "id": {
+         "type": "string"
+        },
+        "lat": {
+         "type": "number"
+        },
+        "lng": {
+         "type": "number"
+        },
+        "name": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "address": {
+      "type": "string"
+     },
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "address"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
+  "maps.get_directions": {
+   "description": "Turn-by-turn directions between two places, with distance and typical travel time.",
+   "id": "maps.get_directions",
+   "output": {
+    "properties": {
+     "distance": {
+      "type": "string"
+     },
+     "distance_m": {
+      "type": "number"
+     },
+     "duration": {
+      "type": "string"
+     },
+     "duration_s": {
+      "type": "number"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "destination": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     },
+     "mode": {
+      "description": "Default driving.",
+      "enum": [
+       "driving",
+       "walking",
+       "cycling"
+      ],
+      "type": "string"
+     },
+     "origin": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     }
+    },
+    "required": [
+     "origin",
+     "destination"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
+  "maps.get_place_details": {
+   "description": "Details of one place by the id a place search returned (opening hours, phone, website when known).",
+   "id": "maps.get_place_details",
+   "output": {
+    "properties": {
+     "note": {
+      "type": "string"
+     },
+     "place": {
+      "additionalProperties": true,
+      "properties": {
+       "address": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "lat": {
+        "type": "number"
+       },
+       "lng": {
+        "type": "number"
+       },
+       "map_link": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "provider": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "place_id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "place_id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
+  "maps.get_route_options": {
+   "description": "Compare alternative routes (distance and time) between two places.",
+   "id": "maps.get_route_options",
+   "output": {
+    "properties": {
+     "destination": {
+      "additionalProperties": true,
+      "properties": {
+       "address": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "lat": {
+        "type": "number"
+       },
+       "lng": {
+        "type": "number"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "mode": {
+      "type": "string"
+     },
+     "origin": {
+      "additionalProperties": true,
+      "properties": {
+       "address": {
+        "type": "string"
+       },
+       "id": {
+        "type": "string"
+       },
+       "lat": {
+        "type": "number"
+       },
+       "lng": {
+        "type": "number"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "type": "object"
+     },
+     "provider": {
+      "type": "string"
+     },
+     "routes": {
+      "items": {
+       "properties": {
+        "distance": {
+         "type": "string"
+        },
+        "distance_m": {
+         "type": "number"
+        },
+        "duration": {
+         "type": "string"
+        },
+        "duration_s": {
+         "type": "number"
+        },
+        "option": {
+         "type": "integer"
+        },
+        "via": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "destination": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     },
+     "mode": {
+      "description": "Default driving.",
+      "enum": [
+       "driving",
+       "walking",
+       "cycling"
+      ],
+      "type": "string"
+     },
+     "origin": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     }
+    },
+    "required": [
+     "origin",
+     "destination"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
+  "maps.get_static_map": {
+   "description": "A link that opens the map at a place (no image is produced).",
+   "id": "maps.get_static_map",
+   "output": {
+    "properties": {
+     "address": {
+      "type": "string"
+     },
+     "center": {
+      "properties": {
+       "lat": {
+        "type": "number"
+       },
+       "lng": {
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "map_link": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "zoom": {
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "location": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     },
+     "zoom": {
+      "maximum": 19,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "location"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
+  "maps.reverse_geocode": {
+   "description": "Turn coordinates into the nearest address.",
+   "id": "maps.reverse_geocode",
+   "output": {
+    "properties": {
+     "place": {
+      "description": "the nearest place (object), or null when there is none"
+     },
+     "point": {
+      "properties": {
+       "lat": {
+        "type": "number"
+       },
+       "lng": {
+        "type": "number"
+       }
+      },
+      "type": "object"
+     },
+     "provider": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "lat": {
+      "type": "number"
+     },
+     "lng": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "lat",
+     "lng"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
+  "maps.search_nearby": {
+   "description": "List places of one category (restaurant, cafe, pharmacy, fuel, atm, hotel, park...) around a point, nearest first.",
+   "id": "maps.search_nearby",
+   "output": {
+    "properties": {
+     "provider": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "properties": {
+        "address": {
+         "type": "string"
+        },
+        "distance_m": {
+         "type": "number"
+        },
+        "id": {
+         "type": "string"
+        },
+        "lat": {
+         "type": "number"
+        },
+        "lng": {
+         "type": "number"
+        },
+        "name": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "category": {
+      "type": "string"
+     },
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "location": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     },
+     "radius_m": {
+      "description": "Metres around the point (default 1000, capped by the admin).",
+      "minimum": 50,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "location",
+     "category"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
+  "maps.search_places": {
+   "description": "Search places by name or kind ('pizza', 'City Library'), nearest first when `near` is given.",
+   "id": "maps.search_places",
+   "output": {
+    "properties": {
+     "provider": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "properties": {
+        "address": {
+         "type": "string"
+        },
+        "distance_m": {
+         "type": "number"
+        },
+        "id": {
+         "type": "string"
+        },
+        "lat": {
+         "type": "number"
+        },
+        "lng": {
+         "type": "number"
+        },
+        "name": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "near": {
+      "anyOf": [
+       {
+        "properties": {
+         "lat": {
+          "type": "number"
+         },
+         "lng": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "lat",
+         "lng"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text."
+     },
+     "query": {
+      "type": "string"
+     },
+     "radius_m": {
+      "description": "Metres around the point (default 1000, capped by the admin).",
+      "minimum": 50,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 40
+  },
   "memory.search": {
    "description": "Search what PAI remembers about the user (saved facts and past conversations). Use for 'what did I tell you about X'.",
    "id": "memory.search",
@@ -660,6 +2264,554 @@
     "required": [
      "query"
     ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "notes.create": {
+   "description": "Save a new note (title, text, optional tags).",
+   "id": "notes.create",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "body": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "links": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "title": {
+      "type": "string"
+     },
+     "updated_at": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "body": {
+      "type": "string"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "notes.delete": {
+   "description": "Delete a note for good.",
+   "id": "notes.delete",
+   "output": {
+    "properties": {
+     "deleted": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "id": {
+      "description": "Note id from notes.list, or the note's exact title.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "notes.export": {
+   "description": "Export notes (chosen ids, one tag, or all) as Markdown or JSON text.",
+   "id": "notes.export",
+   "output": {
+    "properties": {
+     "content": {
+      "type": "string"
+     },
+     "count": {
+      "type": "integer"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "format": {
+      "type": "string"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "format": {
+      "default": "markdown",
+      "enum": [
+       "markdown",
+       "json"
+      ],
+      "type": "string"
+     },
+     "ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "tag": {
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "notes.get": {
+   "description": "Read one note in full.",
+   "id": "notes.get",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "body": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "links": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "title": {
+      "type": "string"
+     },
+     "updated_at": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "id": {
+      "description": "Note id from notes.list, or the note's exact title.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "notes.link": {
+   "description": "Link two related notes (two-way) or remove the link.",
+   "id": "notes.link",
+   "output": {
+    "properties": {
+     "action": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "to": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "action": {
+      "default": "link",
+      "enum": [
+       "link",
+       "unlink"
+      ],
+      "type": "string"
+     },
+     "id": {
+      "description": "Note id from notes.list, or the note's exact title.",
+      "type": "string"
+     },
+     "to": {
+      "description": "Id of the other note.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "to"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "notes.list": {
+   "description": "List or search the user's notes (newest first). `query` matches title, text and tags.",
+   "id": "notes.list",
+   "output": {
+    "properties": {
+     "notes": {
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "preview": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "title": {
+         "type": "string"
+        },
+        "updated_at": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "type": "string"
+     },
+     "tag": {
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "notes.organize": {
+   "description": "Tidy tags across all notes: list_tags (with counts), rename_tag, merge_tags or delete_tag.",
+   "id": "notes.organize",
+   "output": {
+    "properties": {
+     "action": {
+      "type": "string"
+     },
+     "notes_changed": {
+      "type": "integer"
+     },
+     "tags": {
+      "items": {
+       "properties": {
+        "notes": {
+         "type": "integer"
+        },
+        "tag": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "action": {
+      "enum": [
+       "list_tags",
+       "rename_tag",
+       "merge_tags",
+       "delete_tag"
+      ],
+      "type": "string"
+     },
+     "tag": {
+      "type": "string"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "to": {
+      "description": "The new tag (rename_tag, merge_tags).",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "notes.search": {
+   "description": "Search the user's notes by words (ranked: title, tags, then text) and return snippets.",
+   "id": "notes.search",
+   "output": {
+    "properties": {
+     "results": {
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "preview": {
+         "type": "string"
+        },
+        "score": {
+         "type": "number"
+        },
+        "snippet": {
+         "type": "string"
+        },
+        "tags": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "title": {
+         "type": "string"
+        },
+        "updated_at": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "notes.tag": {
+   "description": "Add and/or remove tags on one note.",
+   "id": "notes.tag",
+   "output": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "add": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "id": {
+      "description": "Note id from notes.list, or the note's exact title.",
+      "type": "string"
+     },
+     "remove": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "notes.update": {
+   "description": "Change the title, text or tags of a note.",
+   "id": "notes.update",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "body": {
+      "type": "string"
+     },
+     "created_at": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "links": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "title": {
+      "type": "string"
+     },
+     "updated_at": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "body": {
+      "type": "string"
+     },
+     "id": {
+      "description": "Note id from notes.list, or the note's exact title.",
+      "type": "string"
+     },
+     "tags": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "plan.continue": {
+   "description": "Staged planning: end a plan with this when a later step depends on what the earlier steps find (which files, what a page says) and cannot be planned yet. The earlier steps run, then you are asked to plan the rest with their results. Do not add a chat.reply to such a plan.",
+   "id": "plan.continue",
+   "output": {
+    "properties": {
+     "continue": {
+      "type": "boolean"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "reason": {
+      "description": "What the next stage needs from this one.",
+      "type": "string"
+     }
+    },
     "type": "object"
    },
    "requires_user_enable": false,
@@ -788,6 +2940,124 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
+  "research.search_papers": {
+   "description": "Search academic preprints on arXiv (title, authors, abstract, PDF link).",
+   "id": "research.search_papers",
+   "output": {
+    "properties": {
+     "note": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "authors": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "title": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "source": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "description": "What to search for.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 30
+  },
+  "research.search_scholar": {
+   "description": "Search scholarly publications on Semantic Scholar (venue, year, citations, abstract).",
+   "id": "research.search_scholar",
+   "output": {
+    "properties": {
+     "note": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "additionalProperties": true,
+       "properties": {
+        "authors": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "title": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "source": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "description": "What to search for.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 30
+  },
   "schedule.create": {
    "description": "Create a reminder or scheduled action. Use for 'remind me at X', 'schedule Y for tomorrow', 'every Monday remind me to Z'. Set 'repeat' to one_shot, interval, or cron. For one_shot: if the user gives a DELAY ('in 5 seconds', 'after 10 minutes') set 'after_seconds' to the number of seconds and do NOT compute a time yourself (the server resolves it when it runs); only for a clock time ('at 12pm', 'tomorrow 9am') set 'when' (ISO 8601 with a UTC offset, e.g. '2026-11-15T12:00:00Z'). For cron, set 'cron' (min hour dom month dow) + 'timezone'. By default it shows a reminder notification. To schedule an ACTION instead (e.g. take a photo every morning) set 'capability' to the capability id and 'parameters' to its parameters; actions that need approval are created waiting for the user to approve them in the Reminders screen (you cannot approve them).",
    "id": "schedule.create",
@@ -878,7 +3148,7 @@
    "timeout_seconds": null
   },
   "schedule.delete": {
-   "description": "Delete a reminder/schedule by id.",
+   "description": "Delete a reminder/schedule. schedule_id is its id (from schedule.list or schedule.create) or, if the id is not known, its exact title as the user said it; never invent an id.",
    "id": "schedule.delete",
    "output": {
     "properties": {
@@ -1022,6 +3292,19 @@
       "type": "integer"
      },
      "status": {
+      "description": "Only tasks in this state. Leave it out to list every task.",
+      "enum": [
+       "created",
+       "initialized",
+       "queued",
+       "running",
+       "paused",
+       "completed",
+       "failed",
+       "cancelled",
+       "retrying",
+       "pending"
+      ],
       "type": "string"
      }
     },
@@ -1811,6 +4094,7 @@
    "parameters": {
     "properties": {
      "watch_id": {
+      "description": "Id (from watch.list) or the watch's name.",
       "type": "string"
      }
     },
@@ -1869,6 +4153,7 @@
    "parameters": {
     "properties": {
      "watch_id": {
+      "description": "Id (from watch.list) or the watch's name.",
       "type": "string"
      }
     },
@@ -1880,26 +4165,366 @@
    "requires_user_enable": false,
    "task_type": "one_shot",
    "timeout_seconds": null
+  },
+  "web.get_page_metadata": {
+   "description": "Read a web page's title, description, canonical link, author, language and date WITHOUT opening a browser.",
+   "id": "web.get_page_metadata",
+   "output": {
+    "additionalProperties": true,
+    "properties": {
+     "canonical_url": {
+      "type": "string"
+     },
+     "content_type": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "final_url": {
+      "type": "string"
+     },
+     "status": {
+      "type": "integer"
+     },
+     "title": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "url": {
+      "description": "A full http(s) link.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 30
+  },
+  "web.resolve_url": {
+   "description": "Follow a link's redirects and return its final and canonical address.",
+   "id": "web.resolve_url",
+   "output": {
+    "properties": {
+     "canonical_url": {
+      "type": "string"
+     },
+     "final_url": {
+      "type": "string"
+     },
+     "redirects": {
+      "items": {
+       "properties": {
+        "status": {
+         "type": "integer"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "status": {
+      "type": "integer"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "url": {
+      "description": "A full http(s) link.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 30
+  },
+  "web.search": {
+   "description": "Search the web for current information. Returns result titles, links and snippets (untrusted web text).",
+   "id": "web.search",
+   "output": {
+    "properties": {
+     "provider": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "properties": {
+        "snippet": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "description": "What to search for.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 30
+  },
+  "web.search_images": {
+   "description": "Find images on the web (page link, image link, thumbnail).",
+   "id": "web.search_images",
+   "output": {
+    "properties": {
+     "provider": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "properties": {
+        "snippet": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "description": "What to search for.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 30
+  },
+  "web.search_news": {
+   "description": "Search recent news articles (title, link, source, date).",
+   "id": "web.search_news",
+   "output": {
+    "properties": {
+     "provider": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "properties": {
+        "snippet": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "description": "What to search for.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 30
+  },
+  "web.search_places": {
+   "description": "Find businesses and places by name or kind (address, rating, coordinates when the provider gives them).",
+   "id": "web.search_places",
+   "output": {
+    "properties": {
+     "provider": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "properties": {
+        "snippet": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "description": "What to search for.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 30
+  },
+  "web.search_videos": {
+   "description": "Find videos on the web (link, channel, duration).",
+   "id": "web.search_videos",
+   "output": {
+    "properties": {
+     "provider": {
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "results": {
+      "items": {
+       "properties": {
+        "snippet": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "url": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "limit": {
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "query": {
+      "description": "What to search for.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": 30
   }
  },
  "meta": {
   "account.activity": {
-   "plugin_id": "builtin",
-   "requires_confirmation": false
-  },
-  "admin.test.echo": {
-   "plugin_id": "builtin",
-   "requires_confirmation": false
-  },
-  "admin.test.fail": {
-   "plugin_id": "builtin",
-   "requires_confirmation": false
-  },
-  "admin.test.sleep": {
-   "plugin_id": "builtin",
-   "requires_confirmation": false
-  },
-  "admin.test.stream": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },
@@ -1923,6 +4548,14 @@
    "plugin_id": "agent",
    "requires_confirmation": false
   },
+  "artifact.create": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "artifact.inspect": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
   "calc.eval": {
    "plugin_id": "builtin",
    "requires_confirmation": false
@@ -1935,23 +4568,159 @@
    "plugin_id": "builtin",
    "requires_confirmation": false
   },
-  "artifact.create": {
-   "plugin_id": "builtin",
+  "document.ask": {
+   "plugin_id": "documents",
    "requires_confirmation": false
   },
-  "artifact.inspect": {
-   "plugin_id": "builtin",
+  "document.create": {
+   "plugin_id": "documents",
+   "requires_confirmation": false
+  },
+  "document.extract_tables": {
+   "plugin_id": "documents",
+   "requires_confirmation": false
+  },
+  "document.generate_audio": {
+   "plugin_id": "documents",
+   "requires_confirmation": true
+  },
+  "document.generate_image": {
+   "plugin_id": "documents",
+   "requires_confirmation": true
+  },
+  "document.generate_video": {
+   "plugin_id": "documents",
+   "requires_confirmation": true
+  },
+  "document.index": {
+   "plugin_id": "documents",
+   "requires_confirmation": false
+  },
+  "document.list": {
+   "plugin_id": "documents",
+   "requires_confirmation": false
+  },
+  "document.ocr": {
+   "plugin_id": "documents",
+   "requires_confirmation": false
+  },
+  "document.parse": {
+   "plugin_id": "documents",
+   "requires_confirmation": false
+  },
+  "document.query_table": {
+   "plugin_id": "documents",
+   "requires_confirmation": false
+  },
+  "document.read": {
+   "plugin_id": "documents",
    "requires_confirmation": false
   },
   "document.search": {
-   "plugin_id": "builtin",
+   "plugin_id": "documents",
+   "requires_confirmation": false
+  },
+  "document.summarize": {
+   "plugin_id": "documents",
+   "requires_confirmation": false
+  },
+  "document.unindex": {
+   "plugin_id": "documents",
+   "requires_confirmation": false
+  },
+  "document.write": {
+   "plugin_id": "documents",
    "requires_confirmation": false
   },
   "image.describe": {
    "plugin_id": "builtin",
    "requires_confirmation": true
   },
+  "maps.calculate_distance": {
+   "plugin_id": "maps",
+   "requires_confirmation": false
+  },
+  "maps.calculate_eta": {
+   "plugin_id": "maps",
+   "requires_confirmation": false
+  },
+  "maps.geocode": {
+   "plugin_id": "maps",
+   "requires_confirmation": false
+  },
+  "maps.get_directions": {
+   "plugin_id": "maps",
+   "requires_confirmation": false
+  },
+  "maps.get_place_details": {
+   "plugin_id": "maps",
+   "requires_confirmation": false
+  },
+  "maps.get_route_options": {
+   "plugin_id": "maps",
+   "requires_confirmation": false
+  },
+  "maps.get_static_map": {
+   "plugin_id": "maps",
+   "requires_confirmation": false
+  },
+  "maps.reverse_geocode": {
+   "plugin_id": "maps",
+   "requires_confirmation": false
+  },
+  "maps.search_nearby": {
+   "plugin_id": "maps",
+   "requires_confirmation": false
+  },
+  "maps.search_places": {
+   "plugin_id": "maps",
+   "requires_confirmation": false
+  },
   "memory.search": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "notes.create": {
+   "plugin_id": "notes",
+   "requires_confirmation": false
+  },
+  "notes.delete": {
+   "plugin_id": "notes",
+   "requires_confirmation": true
+  },
+  "notes.export": {
+   "plugin_id": "notes",
+   "requires_confirmation": false
+  },
+  "notes.get": {
+   "plugin_id": "notes",
+   "requires_confirmation": false
+  },
+  "notes.link": {
+   "plugin_id": "notes",
+   "requires_confirmation": false
+  },
+  "notes.list": {
+   "plugin_id": "notes",
+   "requires_confirmation": false
+  },
+  "notes.organize": {
+   "plugin_id": "notes",
+   "requires_confirmation": true
+  },
+  "notes.search": {
+   "plugin_id": "notes",
+   "requires_confirmation": false
+  },
+  "notes.tag": {
+   "plugin_id": "notes",
+   "requires_confirmation": false
+  },
+  "notes.update": {
+   "plugin_id": "notes",
+   "requires_confirmation": false
+  },
+  "plan.continue": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },
@@ -1961,6 +4730,14 @@
   },
   "request.diagnose": {
    "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "research.search_papers": {
+   "plugin_id": "web_search",
+   "requires_confirmation": false
+  },
+  "research.search_scholar": {
+   "plugin_id": "web_search",
    "requires_confirmation": false
   },
   "schedule.create": {
@@ -2029,6 +4806,34 @@
   },
   "watch.stop": {
    "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "web.get_page_metadata": {
+   "plugin_id": "web_search",
+   "requires_confirmation": true
+  },
+  "web.resolve_url": {
+   "plugin_id": "web_search",
+   "requires_confirmation": true
+  },
+  "web.search": {
+   "plugin_id": "web_search",
+   "requires_confirmation": false
+  },
+  "web.search_images": {
+   "plugin_id": "web_search",
+   "requires_confirmation": false
+  },
+  "web.search_news": {
+   "plugin_id": "web_search",
+   "requires_confirmation": false
+  },
+  "web.search_places": {
+   "plugin_id": "web_search",
+   "requires_confirmation": false
+  },
+  "web.search_videos": {
+   "plugin_id": "web_search",
    "requires_confirmation": false
   }
  }
