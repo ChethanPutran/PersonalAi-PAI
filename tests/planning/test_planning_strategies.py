@@ -21,6 +21,7 @@ from pai.planning.strategies import STRATEGY_OVERRIDE_KEY, SingleShotStrategy, S
 
 DONE = {"status": "completed", "failed": [], "results": []}
 SINGLE, STAGED = PlanningStrategyName.SINGLE_SHOT, PlanningStrategyName.STAGED
+HIER = PlanningStrategyName.HIERARCHICAL
 
 
 def spec(i, cap, **kw):
@@ -100,7 +101,7 @@ def test_staged_stage_budget_comes_from_the_config():
     assert registry(planning_strategy="staged", staged_planning_max_stages=4).choose()[0].max_stages == 4
 
 
-@pytest.mark.parametrize("name", ["hierarchical", "auto"])
+@pytest.mark.parametrize("name", ["auto"])  # `hierarchical` was unbuilt until phase 3
 def test_an_unbuilt_strategy_is_refused_by_the_config_not_silently_replaced(name):
     with pytest.raises(ValidationError, match="not implemented yet"):
         OrchestratorConfig(planning_strategy=name)
@@ -118,7 +119,7 @@ def test_a_default_that_slipped_past_the_validator_falls_back_to_single_shot_wit
     try:
         reg = build_registry(
             OrchestratorConfig.model_construct(
-                planning_strategy="hierarchical", staged_planning=False, staged_planning_max_stages=2
+                planning_strategy="auto", staged_planning=False, staged_planning_max_stages=2
             )
         )
     finally:
@@ -140,7 +141,7 @@ def test_pai_validate_config_accepts_the_key_and_refuses_an_unbuilt_value(tmp_pa
 
     ok, bad = tmp_path / "ok.yaml", tmp_path / "bad.yaml"
     ok.write_text("orchestration:\n  planning_strategy: staged\n")
-    bad.write_text("orchestration:\n  planning_strategy: hierarchical\n")
+    bad.write_text("orchestration:\n  planning_strategy: auto\n")
     assert validate_files([ok]) == 0
     assert validate_files([bad]) != 0
 
@@ -149,7 +150,7 @@ def test_the_shipped_config_files_accept_the_key():
     from pai.config import settings_admin as S
 
     assert S.validate_settings(Config, {"orchestration": {"planning_strategy": "staged"}}, {}) == []
-    assert S.validate_settings(Config, {"orchestration": {"planning_strategy": "hierarchical"}}, {})  # refused
+    assert S.validate_settings(Config, {"orchestration": {"planning_strategy": "auto"}}, {})  # refused
 
 
 # ---------------------------------------------------------------- the per-request override
@@ -162,8 +163,8 @@ def test_the_shipped_config_files_accept_the_key():
         ("staged", True, STAGED, StrategyChosenBy.OVERRIDE),
         ("staged", False, SINGLE, StrategyChosenBy.CONFIG),  # not allowed: ignored
         ("nonsense", True, SINGLE, StrategyChosenBy.CONFIG),  # not a name: ignored
-        ("hierarchical", True, SINGLE, StrategyChosenBy.OVERRIDE),  # named, not built: single_shot, says so
-        ("auto", True, SINGLE, StrategyChosenBy.OVERRIDE),
+        ("hierarchical", True, HIER, StrategyChosenBy.OVERRIDE),  # built in phase 3
+        ("auto", True, SINGLE, StrategyChosenBy.OVERRIDE),  # named, not built: single_shot, says so
     ],
 )
 def test_the_registry_honours_an_override_only_when_allowed_and_valid(override, allowed, expected, chosen_by):

@@ -198,7 +198,7 @@ def test_the_strategy_decides_whether_plan_continue_is_offered_and_unknown_names
     assert [k[2] for k in pool.keys] == [False, True]  # the planner pool is keyed by "plan.continue offered"
     assert "max_stages" not in planner.contexts[0] and planner.contexts[1]["stage"] == 1
     with pytest.raises(ValueError, match="unknown strategy"):
-        run(runner.run_once(pool, s, strategy="hierarchical"))  # named, not built yet
+        run(runner.run_once(pool, s, strategy="auto"))  # named, not built yet
 
 
 # ---------------------------------------------------------------- the comparison

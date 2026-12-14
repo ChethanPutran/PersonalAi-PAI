@@ -78,10 +78,21 @@ class OrchestratorConfig(BaseModel):
     # DEPRECATED alias of `planning_strategy: staged` (true with the default strategy = staged; logs a deprecation line).
     staged_planning: bool = Field(default=False)
     # How a goal becomes a plan (PAI-ORCH-031, planning/strategies/): single_shot = one planner call (the default),
-    # staged = plan.continue stages (what staged_planning did). `hierarchical` and `auto` are named but not built yet and
-    # are refused until they are. Reloadable from the Settings page (group `planning`); a request already running keeps
+    # staged = plan.continue stages (what staged_planning did), hierarchical = an outline first, then ONE step expanded
+    # and run at a time (planning/strategies/hierarchical.py; budgets below). `auto` is named but not built yet and is
+    # refused until it is. Reloadable from the Settings page (group `planning`); a request already running keeps
     # the strategy it started with.
     planning_strategy: PlanningStrategyName = Field(default=PlanningStrategyName.SINGLE_SHOT)
+    # Budgets of the `hierarchical` strategy (PAI-ORCH-031 4.3). Over any of them the plan stops cleanly and the reply
+    # says what ran and what did not. Planner calls count one per outline, expansion or revision request (a call that
+    # corrects its own plan may spend more model calls inside it). Reloadable (group `planning`).
+    hierarchical_max_steps: int = Field(default=10, ge=3, le=20)
+    hierarchical_max_tasks_per_step: int = Field(default=8, ge=1, le=20)
+    hierarchical_max_total_tasks: int = Field(default=40, ge=1, le=200)
+    hierarchical_max_planner_calls: int = Field(default=14, ge=2, le=60)
+    # After a step whose result looks unexpected (empty, or not the declared shape) ask the planner ONCE whether the
+    # rest of the outline still holds. A smooth step costs no extra call.
+    hierarchical_revise: bool = Field(default=True)
     # Constrained decoding for the planner: its JSON answer may only name a capability id it was shown
     # (planning/plan_schema.py), so a long plan cannot contain an invented id. Used only for a provider known to
     # support a JSON-schema `response_format` (the `local` provider, vLLM); anywhere else, and if the server refuses

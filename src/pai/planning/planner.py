@@ -42,7 +42,9 @@ from pai.planning.models import (
     TaskSpec,
 )
 from pai.planning.plan_verifier import PlanVerifier
-from pai.planning.staging import has_continue
+from pai.planning.staging import EXPAND_CONTEXT_KEY, has_continue
+from pai.planning.strategies.outline import Outline, OutlineRevision
+from pai.planning.strategies.outline_planner import OutlinePlanner
 from pai.prompts.registry import PromptRegistry
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import PromptGuard
@@ -104,10 +106,14 @@ class Planner(Lifecycle):
             prompt_guard=prompt_guard,
         )
         self.verifier = PlanVerifier(capability_router=capability_router)
+        # The outline and revise calls of the hierarchical strategy (PAI-ORCH-031); the steps of an outline are planned
+        # by `create_plan` itself (with EXPAND_CONTEXT_KEY in the context), so they pass the same checks.
+        self.outline_planner = OutlinePlanner(self.goal_decomposer)
         self._initialized = False
 
     async def initialize(self) -> None:
         await self.goal_decomposer.initialize()
+        await self.outline_planner.initialize()
         self._initialized = True
         logger.info("Planner initialized")
 
@@ -118,6 +124,24 @@ class Planner(Lifecycle):
 
     def is_initialized(self) -> bool:
         return self._initialized
+
+    async def create_outline(self, goal: str, context: dict[str, Any], *, max_steps: int) -> Outline:
+        """The first outline of a goal (hierarchical strategy). Raises ``OutlineError`` for an unusable answer."""
+        return await self.outline_planner.create_outline(goal, context, max_steps=max_steps)
+
+    async def revise_outline(
+        self, goal: str, context: dict[str, Any], outline: Outline, results_text: str, *, max_steps: int
+    ) -> OutlineRevision:
+        """Ask once whether the steps of ``outline`` that have not started still hold."""
+        return await self.outline_planner.revise_outline(goal, context, outline, results_text, max_steps=max_steps)
+
+    async def output_shapes(self, user_id: str | None) -> dict[str, dict[str, Any]]:
+        """capability id -> its declared result shape (``outputSchema`` / built-in ``output``), where one is declared."""
+        router = getattr(self.goal_decomposer, "capability_router", None)
+        if router is None or not user_id:
+            return {}
+        entries = await router.describe_capabilities_with_schema(user_id)
+        return {cid: e["output"] for cid, e in entries.items() if isinstance(e.get("output"), dict)}
 
     async def get_status(self, *, user_id: str | None = None) -> dict[str, Any]:
         return {
@@ -155,6 +179,10 @@ class Planner(Lifecycle):
 
         context = context or {}
         tracer = get_tracer()
+        # Planning ONE step of an outline (hierarchical strategy): the goal-coverage checks look at that step's own
+        # words, not at the whole goal (a step that only searches must not be told it forgot to save the note).
+        expanding = bool(context.get(EXPAND_CONTEXT_KEY))
+        check_goal = str(context.get(EXPAND_CONTEXT_KEY)) if expanding else goal
 
         async with tracer.span(
             "planner.create_plan_internal",
@@ -233,7 +261,7 @@ class Planner(Lifecycle):
             #          denials are not retried (the model would only look for a way around them). Counts as THE re-plan:
             #          step 5 does not run another. Kept only when it is better than the first plan. ----
             if replans < MAX_REPLANS and not asked and not verification["valid"]:
-                gap_only = all(i in coverage_issues(goal, plan.tasks) for i in verification["issues"])  # step 5's case
+                gap_only = all(i in coverage_issues(check_goal, plan.tasks) for i in verification["issues"])  # step 5's case
                 fixable = [i for i in verification["issues"] if not _is_policy_denial(i) or _is_reference_denial(i)]
                 if not gap_only and fixable and len(fixable) == len(verification["issues"]):
                     replans += 1
@@ -266,7 +294,7 @@ class Planner(Lifecycle):
                 else []
             )
             offered = None if asked else await self._offered_capabilities((context or {}).get("user_id"))
-            missing_kind = None if asked else missing_device_kind(goal, plan.tasks, devices)
+            missing_kind = None if asked else missing_device_kind(check_goal, plan.tasks, devices)
             if missing_kind:
                 # "send it to my phone" and no phone is connected: another device would put the file where the user did
                 # not ask (trace 194f5523). Re-planning cannot invent a phone: ask.
@@ -281,11 +309,11 @@ class Planner(Lifecycle):
                     {"valid": True, "issues": []},
                     True,
                 )
-            gaps = [] if asked else coverage_issues(goal, plan.tasks, offered)
+            gaps = [] if asked else coverage_issues(check_goal, plan.tasks, offered)
             device_gaps = (
                 []
                 if asked
-                else [*device_issues(goal, plan.tasks, devices), *device_param_issues(goal, plan.tasks, devices)]
+                else [*device_issues(check_goal, plan.tasks, devices), *device_param_issues(check_goal, plan.tasks, devices)]
             )
             # Soft gaps the verifier does not report (a listing that only feeds per-file greps, a dropped notification):
             # they cost one re-plan, but never reject a plan that is otherwise fine.
@@ -306,13 +334,13 @@ class Planner(Lifecycle):
                     goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=False
                 )
                 retry_device_gaps = [
-                    *device_issues(goal, retry_plan.tasks, devices),
-                    *device_param_issues(goal, retry_plan.tasks, devices),
+                    *device_issues(check_goal, retry_plan.tasks, devices),
+                    *device_param_issues(check_goal, retry_plan.tasks, devices),
                 ]
                 retry_soft = [
                     i
                     for i in [
-                        *coverage_issues(goal, retry_plan.tasks, offered),
+                        *coverage_issues(check_goal, retry_plan.tasks, offered),
                         *redundant_listing_issues(retry_plan.tasks),
                     ]
                     if i not in retry_verification["issues"]
@@ -325,7 +353,7 @@ class Planner(Lifecycle):
                     plan, verification, device_gaps = retry_plan, retry_verification, retry_device_gaps
                     plan.context = context
             if not asked:
-                self._add_reply_notes(plan.tasks, unmet_requests(goal, plan.tasks, offered))
+                self._add_reply_notes(plan.tasks, unmet_requests(check_goal, plan.tasks, offered))
             if device_gaps:
                 # Running on the wrong device puts the result where the user did not ask for it: reject, say why.
                 verification = {**verification, "valid": False, "issues": [*verification["issues"], *device_gaps]}
@@ -506,7 +534,8 @@ class Planner(Lifecycle):
         t0 = time.perf_counter()
         self._normalize_dependencies(task_specs)
         self._collapse_to_question(task_specs)
-        self._ensure_final_reply(task_specs)
+        if not context.get(EXPAND_CONTEXT_KEY):  # an outline step has no reply of its own: the run ends with one
+            self._ensure_final_reply(task_specs)
         self._mark_reports_raw(task_specs)
         span.set_attribute(
             "normalize_ms",

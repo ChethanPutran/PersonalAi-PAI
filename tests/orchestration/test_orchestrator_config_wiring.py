@@ -21,11 +21,21 @@ KNOWN_UNUSED = {
     "task_reference_file_staging",  # read by app_context (transfer wiring), not by the orchestrator
     "resource_routing",  # read by app_context (DeviceSelector wiring), not by the orchestrator
     "max_parallel_steps_per_user",  # read by app_context (DAGScheduler wiring), not by the orchestrator
+    "hierarchical_max_steps",  # read by build_registry (planning/strategies/registry.py), not by the orchestrator
+    "hierarchical_max_tasks_per_step",  # read by build_registry (planning/strategies/registry.py), not by the orchestrator
+    "hierarchical_max_total_tasks",  # read by build_registry (planning/strategies/registry.py), not by the orchestrator
+    "hierarchical_max_planner_calls",  # read by build_registry (planning/strategies/registry.py), not by the orchestrator
+    "hierarchical_revise",  # read by build_registry (planning/strategies/registry.py), not by the orchestrator
 }
 READ_ELSEWHERE = {
     "task_reference_file_staging",
     "resource_routing",
     "max_parallel_steps_per_user",
+    "hierarchical_max_steps",
+    "hierarchical_max_tasks_per_step",
+    "hierarchical_max_total_tasks",
+    "hierarchical_max_planner_calls",
+    "hierarchical_revise",
 }  # in use, just not by orchestrator.py
 
 

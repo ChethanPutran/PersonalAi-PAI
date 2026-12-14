@@ -23,6 +23,11 @@ from pai.planning.taint import TAINTED_INPUTS_KEY, output_untrusted
 CONTINUE_CAPABILITY_ID = "plan.continue"
 #: Planning-context key the orchestrator sets from the request's strategy: may the planner offer `plan.continue`?
 OFFER_CONTINUE_CONTEXT_KEY = "offer_plan_continue"
+#: Planning-context keys of the hierarchical strategy (PAI-ORCH-031): the goal of the ONE outline step being planned
+#: (present = an expansion: no reply task, capability retrieval and the coverage checks look at this step), and the most
+#: tasks it may have. The outline and the step's inputs arrive as the ordinary ``stage_results`` data block.
+EXPAND_CONTEXT_KEY = "expand_step"
+EXPAND_MAX_TASKS_CONTEXT_KEY = "expand_max_tasks"
 STAGE_TAINT_PARAM = "stage_results"  # the name recorded in `tainted_inputs` for a task planned from stage results
 
 MAX_ENTRY_CHARS = 1200  # one task's output in the digest
