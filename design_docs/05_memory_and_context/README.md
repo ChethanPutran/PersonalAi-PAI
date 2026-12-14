@@ -34,6 +34,7 @@ block of it. Also owns the per-request working context (sessions, recent turns).
 | [prompt_shrinking.md](prompt_shrinking.md) (PAI-MEM-007) | what to cut, in what order, when a prompt exceeds its token budget | Approved | Partially Implemented (planner and reply; agent loop pending) |
 | [rolling_conversation_summary.md](rolling_conversation_summary.md) (PAI-MEM-008) | guarded per-session running summary of turns older than the live window | Approved | Implemented, off by default (verified against fakes) |
 | [plan_lessons.md](plan_lessons.md) (PAI-MEM-009) | plan mistakes remembered as closed-set pitfall codes and shown as fixed hints | Approved | Implemented, off by default (verified against fakes) |
+| [memory_inspector.md](memory_inspector.md) (PAI-MEM-010) | dev-only admin tab: every layer per account plus what each recall returned | Approved | Implemented |
 
 ## Related ADRs
 

@@ -107,6 +107,9 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     from pai.api.routes import dev_code_review as dev_code_review_routes  # Code Review: same dev-only gate
 
     app.include_router(dev_code_review_routes.router, prefix=config.api.prefix)
+    from pai.api.routes import dev_memory as dev_memory_routes  # Memory inspector: same dev-only gate
+
+    app.include_router(dev_memory_routes.router, prefix=config.api.prefix)
     app.include_router(observability_routes.router, prefix=config.api.prefix)
     app.include_router(admin_ai_routes.router, prefix=config.api.prefix)
     app.include_router(documents_routes.router, prefix=config.api.prefix)

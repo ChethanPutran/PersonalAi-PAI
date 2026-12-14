@@ -1,0 +1,14 @@
+/* Memory inspector (dev tools). Classes only: the admin CSP (style-src 'self') blocks inline style attributes. */
+.memory-page .mem-bar { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
+.memory-page .mem-bar .select { min-width: 260px; flex: 0 1 360px; }
+.memory-page .mem-bar .input { flex: 1 1 220px; min-width: 180px; }
+.memory-page .mem-card { padding: var(--s-2) var(--s-4); text-align: left; cursor: pointer; min-width: 120px; max-width: 220px; }
+.memory-page .mem-card.selected { border-color: var(--accent); }
+.memory-page .mem-card .hint { overflow-wrap: anywhere; }
+.memory-page .mem-item { padding: var(--s-3) var(--s-4); }
+.memory-page .mem-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.memory-page .mem-line.spread { justify-content: space-between; }
+.memory-page .mem-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: var(--s-1); display: block; }
+.memory-page .mem-wrap { overflow-wrap: anywhere; }
+.memory-page details { margin-top: var(--s-2); }
+.memory-page .card-body > h3 { margin: var(--s-2) 0 0; font-size: var(--fs-md, 1rem); }
