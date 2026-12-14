@@ -54,7 +54,7 @@ Clear your terminal scrollback afterwards.
 
 1. Repo → **Settings → Environments → New environment**, named exactly `update-signing`.
 2. **Required reviewers:** add yourself. Every signing run then waits for your **Approve** click.
-3. **Deployment branches:** *Selected branches* → your default branch (`voice-enabled-features`). The signing
+3. **Deployment branches:** *Selected branches* → your default branch (`main`). The signing
    workflow runs from the default branch.
 4. **Environment secrets → Add secret**: name `PAI_UPDATE_SIGNING_KEY`, value is the seed (no spaces, no quotes).
 
@@ -81,7 +81,7 @@ A client only trusts keys that were in the build it is running, so ship a key **
 
 ## 4. Repository settings
 
-- **Default branch:** `voice-enabled-features`. Release tags must point at the tip of the default branch
+- **Default branch:** `main`. Release tags must point at the tip of the default branch
   (`release-components.yml` checks this, so an old commit cannot be released under a new version).
 - **Actions permissions:** Settings → Actions → General → allow GitHub Actions to run. The workflows declare their
   own token permissions (`contents: write` where they publish), so the repo-wide default does not need changing,
@@ -182,6 +182,7 @@ An unpacked bundle is adopted once, then the menu entry runs the updater. A GUI 
 updates are staged while it runs and applied the next time you start it.
 ```bash
 pai-desktop-update setup ...    # adopt the unpacked bundle as version X and write the menu entry
+pai-desktop-update desktop-entry  # (re)write the menu entry with its icon
 pai-desktop-update launch       # what the menu entry runs
 pai-desktop-update status | check | install | rollback
 ```
@@ -211,12 +212,12 @@ Use the `dev` channel first: only clients set to `dev` see it, so stable users a
 
 **Publish**
 ```bash
-git checkout voice-enabled-features && git pull
+git checkout main && git pull
 git tag agent/v1.0.1-dev.1
 git push origin agent/v1.0.1-dev.1
 ```
 1. `release-components` builds the wheelhouse and creates the GitHub release.
-2. `update-manifest` starts and **waits for your approval** (Actions tab → the run → *Review deployments* → Approve).
+2. `update-manifest` is started by the last step of `release-components` (a release made with `GITHUB_TOKEN` cannot trigger it through its `release` event, so the workflow sends a `workflow_dispatch`, which it can). It **waits for your approval** (Actions tab, or GitHub Mobile → the run → *Review deployments* → Approve). If it did not start (for example the release was edited by hand), start it yourself: `gh workflow run update-manifest -R <owner>/<repo>`.
 3. It signs `dev.json`, checks its own signature, and uploads it to the rolling release `update-manifests`.
 
 **Verify it exactly as a client would**
