@@ -13,11 +13,16 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 
+from pai.common.enums.planning import IMPLEMENTED_PLANNING_STRATEGIES
+from pai.config.models.orchestration import OrchestratorConfig
 from pai.planning.recovery import repeated_calls, replan_decision
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import stage_digest, stage_untrusted
+from pai.planning.strategies import PlanningStrategy, build_registry
 from tests.planning.live import fleet, harness
+from tests.planning.live.tiers import metering
 from tests.planning.live.tiers import sim as fake
+from tests.planning.live.tiers.comparison import RunMetrics
 from tests.planning.live.tiers.pool import PlannerPool
 from tests.planning.live.tiers.spec import (
     PASS_RATE,
@@ -29,8 +34,26 @@ from tests.planning.live.tiers.spec import (
 )
 
 MAX_STAGES = 2
-#: planning strategies the tiers can run under (design PAI-ORCH-031 adds more: hierarchical, auto)
-STRATEGIES = ("single_shot", "staged")
+#: planning strategies the tiers can run under: every implemented one (PAI-ORCH-031 adds hierarchical and auto later)
+STRATEGIES = tuple(sorted(s.value for s in IMPLEMENTED_PLANNING_STRATEGIES))
+
+
+def strategy_named(name: str) -> PlanningStrategy:
+    """The registry's strategy called ``name`` (the same objects the orchestrator uses)."""
+    if name not in STRATEGIES:
+        raise ValueError(f"unknown strategy {name!r}; known: {STRATEGIES}")
+    config = OrchestratorConfig(planning_strategy=name, staged_planning_max_stages=MAX_STAGES)
+    return build_registry(config).get(config.planning_strategy)
+
+
+@dataclass
+class Tally:
+    """Counts of plan requests in one run; the model-call numbers come from the metering log."""
+
+    plan_requests: int = 0
+    rejections: int = 0
+    replans: int = 0
+    stages: int = 0
 
 
 @dataclass
@@ -38,6 +61,8 @@ class RunOutcome:
     failures: list[Failure] = field(default_factory=list)
     plans: list[str] = field(default_factory=list)  # every plan the run produced, as text
     seconds: float = 0.0
+    tally: Tally = field(default_factory=Tally)
+    metrics: RunMetrics = field(default_factory=RunMetrics)
 
     @property
     def passed(self) -> bool:
@@ -85,34 +110,71 @@ def _context(s: Scenario, run: int, **extra) -> dict:
     }
 
 
-async def _plan(planner, goal: str, context: dict) -> tuple[harness.PlanView | None, Failure | None]:
+async def _plan(
+    planner,
+    goal: str,
+    context: dict,
+    out: RunOutcome,
+    *,
+    kind: str = "first",
+    strategy: PlanningStrategy | None = None,
+) -> tuple[harness.PlanView | None, Failure | None]:
+    """One plan request. ``kind``: first | stage | replan (counted in ``out.tally``); only the first goes through the
+    strategy, as in the orchestrator (the follow-ups are the orchestrator's own stage and recovery calls)."""
+    log = metering.current_log()
+    before = len(log.of_route(metering.PLANNER_ROUTE)) if log else 0
+    out.tally.plan_requests += 1
+    out.tally.stages += kind == "stage"
+    out.tally.replans += kind == "replan"
+    failure: Failure | None = None
+    view = None
     try:
-        return harness.PlanView(await planner.create_plan(goal, context)), None
+        plan = await (strategy.plan_first(planner, goal, context) if strategy else planner.create_plan(goal, context))
+        view = harness.PlanView(plan)
     except Exception as exc:  # an invalid plan is an answer too
         text = f"{type(exc).__name__}: {str(exc)[:160]}"
         infrastructure = any(w in str(exc) for w in ("Local LLM request failed", "ReadTimeout", "ConnectError"))
-        return None, Failure(Code.LLM_UNAVAILABLE if infrastructure else Code.PLANNER_ERROR, text)
+        failure = Failure(Code.LLM_UNAVAILABLE if infrastructure else Code.PLANNER_ERROR, text)
+    made = len([c for c in (log.of_route(metering.PLANNER_ROUTE)[before:] if log else []) if not c.failed])
+    out.tally.rejections += max(0, made - 1) + (1 if failure is not None and failure.code is Code.PLANNER_ERROR else 0)
+    return view, failure
 
 
 async def run_once(pool: PlannerPool, s: Scenario, run: int = 0, strategy: str = "single_shot") -> RunOutcome:
     started = time.monotonic()
     out = RunOutcome()
-    if strategy not in STRATEGIES:
-        raise ValueError(f"unknown strategy {strategy!r}; known: {STRATEGIES}")
-    staged = s.flags.staged_planning or strategy == "staged"  # `staged` offers plan.continue to every goal
+    chosen = strategy_named(strategy)
+    staged = s.flags.staged_planning or chosen.offers_continue  # `staged` offers plan.continue to every goal
     planner = await pool.get(s.fleet, s.flags.retrieval, staged)
-    first_ctx = _context(s, run, **({"stage": 1, "max_stages": MAX_STAGES} if staged else {}))
-    view, err = await _plan(planner, s.goal, first_ctx)
+    first_ctx = _context(s, run, **({"stage": 1, "max_stages": chosen.max_stages} if staged else {}))
+    with metering.recording() as log:
+        await _run_plans(planner, s, chosen, first_ctx, run, out)
+    out.seconds = time.monotonic() - started
+    planner_calls = log.of_route(metering.PLANNER_ROUTE)
+    out.metrics = RunMetrics(
+        planner_calls=len(planner_calls),
+        other_calls=len(log.calls) - len(planner_calls),
+        tokens_in=sum(c.tokens_in for c in planner_calls),
+        tokens_out=sum(c.tokens_out for c in planner_calls),
+        seconds=out.seconds,
+        plan_requests=out.tally.plan_requests,
+        rejections=out.tally.rejections,
+        replans=out.tally.replans,
+        stages=out.tally.stages,
+        usage_unknown_calls=sum(not c.usage_known for c in log.calls if not c.failed),
+    )
+    return out
+
+
+async def _run_plans(planner, s: Scenario, chosen: PlanningStrategy, first_ctx: dict, run: int, out: RunOutcome) -> None:
+    view, err = await _plan(planner, s.goal, first_ctx, out, strategy=chosen)
     if view is None:
         out.failures.append(err)
-        out.seconds = time.monotonic() - started
-        return out
+        return
     out.plans.append(view.describe())
     out.failures += check(s.expect, view, goal=s.goal)
     if s.sim and not out.failures:
         await _simulate(planner, s, view, run, out)
-    out.seconds = time.monotonic() - started
-    return out
 
 
 async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out: RunOutcome) -> None:
@@ -143,7 +205,7 @@ async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out:
             # no second stage: the one plan is the answer, so it must meet the follow-up expectations itself
             out.failures += check(sim.then, view, goal=s.goal, data="")
             return
-        view2, err = await _plan(planner, s.goal, _context(s, run, **follow_up))
+        view2, err = await _plan(planner, s.goal, _context(s, run, **follow_up), out, kind="stage")
         if view2 is None:
             out.failures.append(err)
             return
@@ -159,7 +221,7 @@ async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out:
         return
     if not decision.allowed and not sim.ask_model_anyway:
         return
-    view2, err = await _plan(planner, s.goal, _context(s, run, recovery=True, **follow_up))
+    view2, err = await _plan(planner, s.goal, _context(s, run, recovery=True, **follow_up), out, kind="replan")
     if view2 is None:
         out.failures.append(err)
         return
@@ -195,3 +257,21 @@ async def run_all(
         return result
 
     return list(await asyncio.gather(*(one(s) for s in scenarios)))
+
+
+async def run_strategies(
+    pool: PlannerPool,
+    scenarios: list[Scenario],
+    runs: int,
+    concurrency: int = 4,
+    strategies: list[str] | tuple[str, ...] = ("single_shot",),
+    on_done=None,
+) -> dict[str, list[ScenarioResult]]:
+    """Every scenario under every strategy, one strategy after the other (so concurrent runs of ONE strategy share the
+    endpoint and the latencies of different strategies are comparable). ``on_done(strategy, result)``."""
+    out: dict[str, list[ScenarioResult]] = {}
+    for name in strategies:
+        out[name] = await run_all(
+            pool, scenarios, runs, concurrency, (lambda r, name=name: on_done(name, r)) if on_done else None, name
+        )
+    return out

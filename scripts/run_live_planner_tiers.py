@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Run the graded live planner tiers (0 basic, B medium, C complex) N times each and print a table per tier.
+"""Run the graded live planner tiers (0 basic, B medium, C complex) N times each, under one or all planning strategies,
+and print a table per tier (PAI-ORCH-031 section 8).
 
     PAI_LIVE_LLM_URL=http://<host>:8001/v1 PAI_LIVE_LLM_API_KEY=... \\
-      .venv/bin/python scripts/run_live_planner_tiers.py                   # all tiers, 5 runs each
-    ... --tier tierC --runs 3 --concurrency 6                              # one tier
+      .venv/bin/python scripts/run_live_planner_tiers.py                   # all tiers, single_shot, 5 runs each
+    ... --strategy all --tier tierB --runs 3                               # every implemented strategy, side by side
+    ... --strategy staged --concurrency 6                                  # one strategy
     ... --only staged_ --only replan_                                     # scenarios whose id contains a word
+    ... --price-in 0.6 --price-out 2.4                                     # USD per million tokens, for cost per pass
     PAI_LIVE_PROMPT_VERSION=v1.3.6 ... --label v1.3.6                      # plan with an older prompt, to compare
-    .venv/bin/python scripts/run_live_planner_tiers.py --compare a.json b.json   # pass rates side by side, no model
+    .venv/bin/python scripts/run_live_planner_tiers.py --compare a.json b.json   # side by side, no model
 
 A scenario passes a manual run when at least 60% of its runs satisfy every deterministic check (tests/planning/live/
-tiers/spec.py). The model endpoint, its key and the prompt version come from the environment only (the key is never
-printed or written). The JSON result goes to ``data/live_tiers/<label>-<time>.json`` (``data/`` is gitignored) so tiers can
-be compared across prompt versions and models; it holds the failing plans, never the key.
+tiers/spec.py). Per tier and strategy the table shows pass rate, planner calls, planner tokens in/out, planning latency,
+verifier rejections, replans, stages and cost per passed scenario (definitions: tests/planning/live/tiers/comparison.py).
+Calls and tokens are counted at the LLM router boundary (tiers/metering.py); production code is not changed. The model
+endpoint, its key and the prompt version come from the environment only (the key is never printed or written). The
+JSON result goes to ``data/live_tiers/<label>-<time>.json`` (``data/`` is gitignored); it holds the failing plans, never
+the key. Strategies run one after the other on the same model and prompt, so their latencies are comparable.
 """
 
 from __future__ import annotations
@@ -22,12 +28,12 @@ import json
 import os
 import sys
 import time
-from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from tests.planning.live.tiers.comparison import Price
     from tests.planning.live.tiers.runner import ScenarioResult
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,10 +42,13 @@ for extra in (ROOT, ROOT / "src", ROOT / "device" / "src"):
         sys.path.insert(0, str(extra))
 
 DEFAULT_OUT = ROOT / "data" / "live_tiers"
+ALL_STRATEGIES = "all"
 WIDTH = 100
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    from tests.planning.live.tiers.runner import STRATEGIES
+
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
         "--tier", action="append", choices=["tier0", "tierB", "tierC"], help="a tier (repeatable); default all"
@@ -47,12 +56,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--only", action="append", default=[], help="only scenarios whose id contains this (repeatable)")
     ap.add_argument("--runs", type=int, default=5, help="runs per scenario (default 5)")
     ap.add_argument("--concurrency", type=int, default=4, help="scenarios planned at the same time (default 4)")
-    ap.add_argument("--strategy", default="single_shot", help="planning strategy: single_shot (default) or staged")
+    ap.add_argument(
+        "--strategy",
+        action="append",
+        choices=[*STRATEGIES, ALL_STRATEGIES],
+        help=f"planning strategy (repeatable; default single_shot); {ALL_STRATEGIES} = every implemented one",
+    )
+    ap.add_argument("--price-in", type=float, help="USD per million prompt tokens (default: models.yaml, else 0)")
+    ap.add_argument("--price-out", type=float, help="USD per million completion tokens (default: models.yaml, else 0)")
     ap.add_argument("--label", default="", help="name for the result file (default: the prompt version)")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help=f"folder for the JSON result (default {DEFAULT_OUT})")
     ap.add_argument("--compare", nargs="+", metavar="JSON", help="compare earlier result files (no model needed)")
     ap.add_argument("--show-plans", action="store_true", help="print one failing plan per failing scenario")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    chosen = args.strategy or ["single_shot"]
+    args.strategies = list(STRATEGIES) if ALL_STRATEGIES in chosen else list(dict.fromkeys(chosen))
+    return args
 
 
 def prompt_version() -> str:
@@ -65,6 +84,18 @@ def prompt_version() -> str:
     return "unknown"
 
 
+def price_for(model: str, price_in: float | None, price_out: float | None) -> Price:
+    """USD per million tokens: the flags, else the model's price in config/models.yaml, else free (a local model)."""
+    from pai.config.model_registry import load_registry
+    from tests.planning.live.tiers.comparison import Price
+
+    listed = load_registry(ROOT / "config" / "models.yaml").llm_pricing().get(model)
+    return Price(
+        input_per_million=price_in if price_in is not None else (listed.input_per_million if listed else 0.0),
+        output_per_million=price_out if price_out is not None else (listed.output_per_million if listed else 0.0),
+    )
+
+
 def top_reason(result: ScenarioResult) -> str:
     reasons = result.reasons().most_common(2)
     if not reasons:
@@ -75,90 +106,44 @@ def top_reason(result: ScenarioResult) -> str:
     return f"{code} x{n}{more}: {detail}"[:60]
 
 
-def print_tier(name: str, results: list, show_plans: bool) -> None:
-    print(f"\n=== {name}  ({len(results)} scenarios) " + "=" * (WIDTH - len(name) - 20))
-    print(f"{'scenario':<38} {'diff':<7} {'rate':>5}  {'':4} most common failure")
-    for r in results:
-        verdict = "PASS" if r.passes else "FAIL"
-        print(f"{r.scenario.id:<38} {r.scenario.difficulty.value:<7} {r.pass_rate:>5.0%}  {verdict:<4} {top_reason(r)}")
-        if show_plans and not r.passes:
+def print_failures(strategy: str, tier: str, results: list[ScenarioResult], show_plans: bool) -> None:
+    """The failing scenarios of one tier and strategy with their most common failure class (and one plan)."""
+    failing = [r for r in results if not r.passes]
+    if not failing:
+        return
+    print(f"--- {tier} / {strategy}: failing scenarios")
+    for r in failing:
+        print(f"  {r.scenario.id:<38} {r.pass_rate:>5.0%}  {top_reason(r)}")
+        if show_plans:
             sample = next((o for o in r.outcomes if not o.passed), None)
-            if sample:
-                print("    " + "\n    ".join(sample.plans[-1].splitlines()))
-    mean = sum(r.pass_rate for r in results) / len(results) if results else 0.0
-    passing = sum(r.passes for r in results)
-    print(f"--- {name}: {passing}/{len(results)} scenarios pass (>= 60%), mean pass rate {mean:.0%}")
+            if sample and sample.plans:
+                print("      " + "\n      ".join(sample.plans[-1].splitlines()))
 
 
-def summarize(results: list) -> dict:
-    """Per tier: scenarios, passing count, mean pass rate, failure classes by number of failing runs."""
-    out: dict = {}
-    for tier in sorted({r.scenario.tier.value for r in results}):
-        group = [r for r in results if r.scenario.tier.value == tier]
-        classes: Counter[str] = Counter()
-        for r in group:
-            classes.update(r.reasons())
-        out[tier] = {
-            "scenarios": len(group),
-            "passing": sum(r.passes for r in group),
-            "mean_pass_rate": round(sum(r.pass_rate for r in group) / len(group), 3),
-            "failure_classes": dict(classes.most_common()),
-        }
-    return out
-
-
-def to_json(results: list, args: argparse.Namespace, seconds: float) -> dict:
+def to_json(
+    by_strategy: dict[str, list[ScenarioResult]], args: argparse.Namespace, seconds: float, price: Price
+) -> dict:
     from tests.planning.live import harness
+    from tests.planning.live.tiers.comparison import RESULT_FILE_VERSION, strategy_record
 
     return {
+        "version": RESULT_FILE_VERSION,
         "when": datetime.now(UTC).isoformat(timespec="seconds"),
         "model": harness.LLM_MODEL,
         "prompt_version": prompt_version(),
-        "strategy": args.strategy,
         "runs": args.runs,
         "seconds": round(seconds, 1),
-        "summary": summarize(results),
-        "scenarios": [
-            {
-                "id": r.scenario.id,
-                "tier": r.scenario.tier.value,
-                "difficulty": r.scenario.difficulty.value,
-                "goal": r.scenario.goal,
-                "pass_rate": r.pass_rate,
-                "passes": r.passes,
-                "reasons": dict(r.reasons()),
-                "runs": [
-                    {
-                        "passed": o.passed,
-                        "seconds": round(o.seconds, 1),
-                        "failures": [{"code": f.code.value, "detail": f.detail} for f in o.failures],
-                        **({} if o.passed else {"plans": o.plans}),
-                    }
-                    for o in r.outcomes
-                ],
-            }
-            for r in results
-        ],
+        "price": price.model_dump(),
+        "strategies": {name: strategy_record(results, price) for name, results in by_strategy.items()},
     }
 
 
 def compare(paths: list[str]) -> None:
-    """Pass rates of the same scenarios across several result files (e.g. two prompt versions)."""
-    docs = [json.loads(Path(p).read_text()) for p in paths]
-    names = [f"{d['prompt_version']}@{d['model'].split('/')[-1][:14]}" for d in docs]
-    print(f"{'scenario':<38} " + " ".join(f"{n:>22}" for n in names))
-    ids = [s["id"] for s in docs[0]["scenarios"]]
-    for sid in ids:
-        rates = []
-        for d in docs:
-            found = next((s for s in d["scenarios"] if s["id"] == sid), None)
-            rates.append(f"{found['pass_rate']:.0%}" if found else "-")
-        print(f"{sid:<38} " + " ".join(f"{r:>22}" for r in rates))
-    for tier in sorted({s["tier"] for d in docs for s in d["scenarios"]}):
-        print(
-            f"{'MEAN ' + tier:<38} "
-            + " ".join(f"{d['summary'].get(tier, {}).get('mean_pass_rate', 0):>22.0%}" for d in docs)
-        )
+    """The same scenarios across several result files and strategies (e.g. two prompt versions, or all strategies)."""
+    from tests.planning.live.tiers.comparison import load_result_file, render_compare
+
+    columns = [col for path in paths for col in load_result_file(path)]
+    print(render_compare(columns))
 
 
 async def main(args: argparse.Namespace) -> int:
@@ -168,9 +153,10 @@ async def main(args: argparse.Namespace) -> int:
     logger.add(sys.stderr, level="ERROR")
 
     from tests.planning.live import harness
+    from tests.planning.live.tiers.comparison import TIERS, render_scenarios, render_tier_table, summarize
     from tests.planning.live.tiers.pool import PlannerPool
     from tests.planning.live.tiers.registry import ALL
-    from tests.planning.live.tiers.runner import run_all
+    from tests.planning.live.tiers.runner import run_strategies
 
     if not harness.llm_reachable():
         print(f"planning model not reachable at {harness.LLM_URL} (set PAI_LIVE_LLM_URL)", file=sys.stderr)
@@ -183,28 +169,45 @@ async def main(args: argparse.Namespace) -> int:
     if not chosen:
         print("no scenario matches", file=sys.stderr)
         return 2
-    print(f"{len(chosen)} scenarios x {args.runs} runs, model {harness.LLM_MODEL}, prompt {prompt_version()}")
+    price = price_for(harness.LLM_MODEL, args.price_in, args.price_out)
+    print(
+        f"{len(chosen)} scenarios x {args.runs} runs x {len(args.strategies)} strategy(ies) {args.strategies}, "
+        f"model {harness.LLM_MODEL}, prompt {prompt_version()}"
+    )
     started = time.monotonic()
     done = 0
 
-    def progress(result: ScenarioResult) -> None:
+    def progress(strategy: str, result: ScenarioResult) -> None:
         nonlocal done
         done += 1
-        print(f"  [{done}/{len(chosen)}] {result.scenario.id}: {result.pass_rate:.0%}", file=sys.stderr, flush=True)
+        print(
+            f"  [{done}/{len(chosen) * len(args.strategies)}] {strategy}: {result.scenario.id}: {result.pass_rate:.0%}",
+            file=sys.stderr,
+            flush=True,
+        )
 
-    results = await run_all(PlannerPool(), chosen, args.runs, args.concurrency, progress, args.strategy)
+    by_strategy = await run_strategies(PlannerPool(), chosen, args.runs, args.concurrency, args.strategies, progress)
     seconds = time.monotonic() - started
     order = {s.id: i for i, s in enumerate(ALL)}
-    results.sort(key=lambda r: order[r.scenario.id])
-    for tier in ("tier0", "tierB", "tierC"):
-        group = [r for r in results if r.scenario.tier.value == tier]
-        if group:
-            print_tier(tier, group, args.show_plans)
+    for results in by_strategy.values():
+        results.sort(key=lambda r: order[r.scenario.id])
+    stats = {name: summarize(results, price) for name, results in by_strategy.items()}
+    for tier in TIERS:
+        if not all(tier in stats[name] for name in by_strategy):
+            continue
+        print()
+        print(render_tier_table(tier, {name: stats[name][tier] for name in by_strategy}, WIDTH))
+        per_strategy = {
+            name: [r for r in results if r.scenario.tier.value == tier] for name, results in by_strategy.items()
+        }
+        print(render_scenarios(tier, per_strategy))
+        for name, group in per_strategy.items():
+            print_failures(name, tier, group, args.show_plans)
     print(f"\nrun time {seconds / 60:.1f} min")
     args.out.mkdir(parents=True, exist_ok=True)
     label = args.label or prompt_version()
     target = args.out / f"{label}-{datetime.now(UTC):%Y%m%dT%H%M%S}.json"
-    target.write_text(json.dumps(to_json(results, args, seconds), indent=1, default=str))
+    target.write_text(json.dumps(to_json(by_strategy, args, seconds, price), indent=1, default=str))
     print(f"result written to {target}")
     return 0
 
