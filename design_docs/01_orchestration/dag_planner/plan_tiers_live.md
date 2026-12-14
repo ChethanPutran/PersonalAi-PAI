@@ -53,7 +53,7 @@ What the numbers say: basic goals are solved (the 100% on missing values, refusa
 
 Also seen: a built-in that asks first (`transfer.send`, `image.describe`, `web.resolve_url`) carries no `manifest_asks` flag on the plan step (plugin capabilities do); it is display only, the gate is decided at run time, so the tiers skip that check for built-ins.
 
-## 5a. Tier D (deep): evidence for `auto` (v1.2)
+## 5a. Tier D (deep): evidence for `auto` (v1.3)
 
 Fifteen scenarios in `tests/planning/live/tiers/tier_d.py` (ids `d_*`, group tags in `Scenario.groups`), for the goal classes where `auto` has to choose between `single_shot`, `staged` and `hierarchical` and where tiers 0 to C had only a handful of cases. Same style as tier C: data, real manifests, fake executors, deterministic structural checks, the 30 failure codes. A staged-solvable scenario carries `Flags(staged_planning=True)` and a `Sim` whose `then` is also satisfied by ONE plan with task references, so the checker accepts either route (plan once with `$ref`s, or `plan.continue`, or an expand step).
 
