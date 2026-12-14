@@ -11,6 +11,8 @@ on:
     paths:
       - "plugin_registry/**"
       - "src/pai/plugins/**"
+      - "scripts/bump_plugin.py"
+      - "device/src/pai_device/plugins/**"
       - "src/pai/common/enums/**"
       - "src/pai/version.py"
       - "pyproject.toml"
@@ -21,6 +23,8 @@ on:
     paths:
       - "plugin_registry/**"
       - "src/pai/plugins/**"
+      - "scripts/bump_plugin.py"
+      - "device/src/pai_device/plugins/**"
       - "src/pai/common/enums/**"
       - "src/pai/version.py"
       - "pyproject.toml"
@@ -71,6 +75,9 @@ jobs:
 
       - name: Packaging is deterministic and the schema matches the models
         run: pytest -q plugin_registry/tests/test_packaging.py -p no:cacheprovider
+
+      - name: Registry tests (structure, release tooling, per-plugin conformance and behaviour)
+        run: pytest -q plugin_registry/tests -p no:cacheprovider
 
       - name: Job summary
         if: always()

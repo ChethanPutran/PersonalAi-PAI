@@ -235,18 +235,68 @@ def load_manifest_directory(
 # ---------------------------------------------------------------------------
 
 
+LINT_BASELINE_FLAG = "--lint-baseline"
+
+
+def _load_lint_baseline(path: Path) -> set[str]:
+    """Known lint findings of already released manifests, as ``<id>@<version>: <warning>`` lines (JSON list)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ManifestError(f"{path}: cannot read the lint baseline: {exc}") from exc
+    if not isinstance(data, list) or not all(isinstance(x, str) for x in data):
+        raise ManifestError(f"{path}: the lint baseline must be a JSON list of strings")
+    return set(data)
+
+
+def lint_key(m: PluginManifest, warning: str) -> str:
+    """Stable identity of one lint finding (used by the baseline)."""
+    return f"{m.id}@{m.version}: {warning}"
+
+
 def _main(argv: list[str]) -> int:
+    """Validate files/directories; schema errors AND lint findings fail (exit 1).
+
+    A released manifest is immutable, so its existing lint findings cannot be fixed in place: they are listed in a
+    baseline (``--lint-baseline FILE``) and only NEW findings fail (a ratchet, like ``scripts/lint_baseline``).
+    """
     import sys
 
-    paths = [Path(a) for a in argv]
+    args = list(argv)
+    baseline: set[str] = set()
+    if LINT_BASELINE_FLAG in args:
+        at = args.index(LINT_BASELINE_FLAG)
+        if at + 1 >= len(args):
+            print(f"{LINT_BASELINE_FLAG} needs a file", file=sys.stderr)
+            return 2
+        try:
+            baseline = _load_lint_baseline(Path(args[at + 1]))
+        except ManifestError as exc:
+            print(f"ERR {exc}", file=sys.stderr)
+            return 2
+        del args[at : at + 2]
+    paths = [Path(a) for a in args]
     if not paths:
         print(
-            "usage: pai-validate-manifests <file-or-dir>...",
+            "usage: pai-validate-manifests [--lint-baseline FILE] <file-or-dir>...",
             file=sys.stderr,
         )
         return 2
 
     failures = 0
+    used: set[str] = set()
+
+    def _lint(label: str, m: PluginManifest) -> int:
+        bad = 0
+        for w in lint_manifest(m):
+            key = lint_key(m, w)
+            if key in baseline:
+                used.add(key)
+                continue
+            bad += 1
+            print(f"LINT {label}: {w}", file=sys.stderr)
+        return bad
+
     for p in paths:
         try:
             if p.is_dir():
@@ -255,15 +305,19 @@ def _main(argv: list[str]) -> int:
                     print(f"WARN {p}: no {MANIFEST_FILENAME} files found", file=sys.stderr)
                 for path_str, m in manifests.items():
                     print(f"OK  {path_str}: {m.id}@{m.version} ({m.type}, {m.runtime.kind})")
+                    failures += _lint(path_str, m)
             else:
                 m = load_manifest_file(p)
                 print(f"OK  {p}: {m.id}@{m.version} ({m.type}, {m.runtime.kind})")
-                for w in lint_manifest(m):
-                    print(f"    WARN {w}", file=sys.stderr)
+                failures += _lint(str(p), m)
         except ManifestError as exc:
             failures += 1
             print(f"ERR {p}:\n{exc}\n", file=sys.stderr)
 
+    stale = sorted(baseline - used) if used or baseline else []
+    for key in stale:
+        # Only meaningful when the whole registry was scanned; a partial scan just does not see it.
+        print(f"NOTE lint baseline entry no longer found (remove it if the manifest is gone): {key}", file=sys.stderr)
     return 1 if failures else 0
 
 

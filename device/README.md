@@ -495,7 +495,7 @@ Sha-drift detection makes **in-place edits** work: change `plugin_registry/brows
 For a real release, bump the version so the old one stays on disk for rollback:
 
 ```bash
-python scripts/bump_plugin.py browser patch --reload-backend
+python scripts/bump_plugin.py browser patch --summary "what changed" --reload-backend
 pai-device install browser@<new-version> --watch
 ```
 
@@ -505,9 +505,9 @@ pai-device install browser@<new-version> --watch
 
 ```bash
 python scripts/bump_plugin.py --list                        # show current versions
-python scripts/bump_plugin.py browser patch --dry-run       # preview
-python scripts/bump_plugin.py browser patch --commit        # bump + git commit
-python scripts/bump_plugin.py browser minor --reload-backend
+python scripts/bump_plugin.py browser patch --summary "what changed" --dry-run       # preview
+python scripts/bump_plugin.py browser patch --summary "what changed" --commit        # bump + git commit
+python scripts/bump_plugin.py browser minor --summary "what changed" --reload-backend
 ```
 
 The old version stays on disk — `pai-device install browser@1.0.0 --watch` rolls back without rebuilding.

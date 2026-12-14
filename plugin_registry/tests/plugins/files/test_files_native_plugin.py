@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-DIR = Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "files"
+DIR = Path(__file__).resolve().parents[3] / "plugins" / "files"
 LIB = DIR / "1.2.1" / "linux" / "artifact" / "libpai_files.so"
 pytestmark = pytest.mark.skipif(
     not LIB.exists(), reason="libpai_files.so 1.2.1 is not built (plugin_registry/shared/build_linux.sh files@1.2.1)"

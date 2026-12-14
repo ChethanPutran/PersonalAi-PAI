@@ -8,7 +8,7 @@
 | Title | Version policy, immutability, release packaging, bump tooling |
 | Module | [02 Plugin system](README.md) |
 | Status | Approved (documents the system as built) |
-| Implementation status | Partially Implemented (policy checks verified; `scripts/bump_plugin.py` is broken for the real layout; `pai-package-plugin` has no test) |
+| Implementation status | Partially Implemented (policy checks verified; `bump-plugin` fixed for the real layout (2026-12-14, `pai.plugins.bump`); `pai-package-plugin` has no test) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [manifest_and_schema.md](manifest_and_schema.md), [plugin_architecture.md](plugin_architecture.md), [capability_discovery.md](capability_discovery.md) (compatibility and updates) |
@@ -47,7 +47,7 @@ and (d) publish exactly the bytes the server serves.
 
 ### 3.5 `scripts/bump_plugin.py`
 
-Intended: copy the highest version folder to a new version, bump `manifest.version`, optionally commit and call `POST /plugins/system/reload`. It is written for an older layout and does not work with the current one (section 5).
+`bump-plugin <folder> patch|minor|major|X.Y.Z --summary "..."` (`pai.plugins.bump`, stdlib only, also `python scripts/bump_plugin.py`; default `--registry plugin_registry/plugins`) copies the highest version folder (all platforms) to the new version, sets `version` and `changelog.summary` in every `<platform>/manifest.json`, leaves the old version untouched, and supports `--list`, `--dry-run`, `--delete-old`, `--commit`, `--reload-backend`. `--summary` is required (the release policy needs a changelog on every update). Tests: `plugin_registry/tests/registry/test_registry_tooling.py`.
 
 ## 4. Implementation status
 
@@ -55,11 +55,7 @@ Partially Implemented. Verified (2026-12-11): `tests/plugins/test_version_policy
 
 ## 5. Known limitations
 
-- **`scripts/bump_plugin.py` is broken for the real layout (confirmed by running it on a copy of `docker_server` in a scratch directory).**
-  - Its default `--registry` is `plugin_registry`, but plugins live in `plugin_registry/plugins`; without `--registry plugin_registry/plugins` it answers "plugin not found".
-  - It reads `<new_version>/manifest.json`; manifests are at `<version>/<platform>/manifest.json`. With the right registry it copies the folder, prints "error: manifest missing in .../1.0.1" and removes the copy.
-  - `check_released` and the CLAUDE.md both tell contributors to use it ("publish a new version: `python scripts/bump_plugin.py <id> patch`"). Fix: iterate platform folders, set `version` (and add `changelog.summary`) in each manifest, default the registry to `plugin_registry/plugins`.
-  - `--reload-backend` calls `POST /plugins/system/reload`, which fails in-flight install operations (see [plugin_lifecycle.md](plugin_lifecycle.md)) and prints "0 plugins".
+- ~~`scripts/bump_plugin.py` is broken for the real layout (ISS-0033)~~ Fixed 2026-12-14: see 3.5. Remaining: `--reload-backend` calls `POST /plugins/system/reload`, which fails in-flight install operations (see [plugin_lifecycle.md](plugin_lifecycle.md)) and prints "0 plugins".
 - Binaries are committed again for every version even when unchanged: `shell` 1.0.0, 1.0.1 and 1.0.2 share one `libpai_shell.so` (same sha256), `desktop` 1.2.0 to 1.2.2 share `libpai_desktop.so`; 48 `.so`/`.dex` files, about 6.8 MB, in git. Immutability makes this the expected cost of a patch bump, but nothing deduplicates it.
 - `versioning.check_manifests` builds a `seen` dictionary that is never read (dead code).
 - The `immutable` setting and CLAUDE.md contradict the development working agreement (3.2).
@@ -71,3 +67,4 @@ Partially Implemented. Verified (2026-12-11): `tests/plugins/test_version_policy
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
+| 2026-12-14 | 1.1 | `bump-plugin` rewritten for `<folder>/<version>/<platform>/`, moved into the package; tests moved to `plugin_registry/tests` | ISS-0033, ISS-0069 |
