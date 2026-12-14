@@ -1,0 +1,118 @@
+"""The main database against a REAL PostgreSQL (the production default), started in a throwaway Docker container.
+
+Everything else in `tests/storage` runs on SQLite or checks the DDL text only. Here the schema is created, upgraded
+and a SQLite file is copied across with `pai.storage.sqlite_to_postgres`. Skipped when Docker is not usable, so it
+costs nothing on a machine without it. The image matches `docker/Dockerfile.database`.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import time
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from sqlalchemy import func, select, text
+
+from pai.config.models.database import DatabaseConfig
+from pai.storage.database import create_database
+from pai.storage.migrations import upgrade_schema
+from pai.storage.models import UserModel
+from pai.storage.sqlite_to_postgres import copy_sqlite_to_postgres
+
+IMAGE = "postgres:16-alpine"
+PASSWORD = "pai-test-only"  # a throwaway container on a random localhost port
+STARTUP_SECONDS = 60
+
+
+def _docker(*args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout, check=False)
+
+
+def _docker_usable() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    try:
+        return _docker("info", timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _docker_usable(), reason="Docker is not available")
+
+
+@pytest.fixture(scope="module")
+def postgres_url() -> Iterator[str]:
+    """Start PostgreSQL, wait until it accepts connections, yield an asyncpg URL, always remove the container."""
+    name = f"pai-test-pg-{uuid.uuid4().hex[:8]}"
+    started = _docker(
+        "run", "-d", "--rm", "--name", name, "-e", f"POSTGRES_PASSWORD={PASSWORD}", "-e", "POSTGRES_USER=pai",
+        "-e", "POSTGRES_DB=pai", "-p", "127.0.0.1::5432", IMAGE,
+    )  # fmt: skip
+    if started.returncode != 0:
+        pytest.skip(f"could not start {IMAGE}: {started.stderr.strip()[:200]}")
+    try:
+        deadline = time.monotonic() + STARTUP_SECONDS
+        # -h 127.0.0.1: the image first runs a temporary server on the unix socket only, then restarts; only the final
+        # server listens on TCP, so a TCP check does not report ready too early.
+        while _docker("exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "pai", "-d", "pai").returncode != 0:
+            if time.monotonic() > deadline:
+                pytest.fail(f"PostgreSQL did not become ready in {STARTUP_SECONDS} s")
+            time.sleep(1)
+        port = _docker("port", name, "5432/tcp").stdout.strip().rsplit(":", 1)[-1]
+        yield f"postgresql+asyncpg://pai:{PASSWORD}@127.0.0.1:{port}/pai"
+    finally:
+        _docker("rm", "-f", name)
+
+
+async def test_schema_is_created_upgraded_twice_and_reports_healthy(postgres_url: str) -> None:
+    db = create_database(DatabaseConfig(url=postgres_url))
+    try:
+        await db.initialize()
+        async with db.engine.begin() as conn:
+            await upgrade_schema(conn)
+            await upgrade_schema(conn)  # repeating changes nothing and does not fail
+            tables = {
+                r[0] for r in (await conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname='public'")))
+            }
+        assert {"users", "devices", "tasks", "chat_messages"} <= tables
+        health = await db.health()
+        assert health["ok"] is True and health["backend"] == "postgresql"
+        assert "pai-test-only" not in str(health)  # the password never shows
+    finally:
+        await db.close()
+
+
+async def test_a_sqlite_file_is_copied_with_counts_checked_and_a_second_copy_is_refused(
+    postgres_url: str, tmp_path: Path
+) -> None:
+    source = tmp_path / "pai.db"
+    sqlite = create_database(DatabaseConfig(url=f"sqlite+aiosqlite:///{source}"))
+    try:
+        await sqlite.initialize()
+        async with sqlite.session() as s:
+            s.add_all(
+                UserModel(id=f"u{i}", email=f"u{i}@example.test", hashed_password="x", is_admin=(i == 0))
+                for i in range(3)
+            )
+            await s.commit()
+    finally:
+        await sqlite.close()
+
+    copied = await copy_sqlite_to_postgres(source, postgres_url, force=True)
+    assert copied["users"] == 3
+
+    target = create_database(DatabaseConfig(url=postgres_url))
+    try:
+        async with target.session() as s:
+            assert (await s.execute(select(func.count()).select_from(UserModel))).scalar_one() == 3
+            admin = (await s.execute(select(UserModel).where(UserModel.is_admin.is_(True)))).scalar_one()
+            assert admin.email == "u0@example.test"
+    finally:
+        await target.close()
+
+    with pytest.raises(RuntimeError):  # the target now holds rows and --force was not given
+        await copy_sqlite_to_postgres(source, postgres_url)
