@@ -99,6 +99,7 @@ pai-package-plugin = "pai.plugins.release:main"
 # Version management
 pai-sync-versions = "pai.plugins.versioning:sync_main"
 pai-check-plugin-versions = "pai.plugins.versioning:check_main"
+pai-prune-plugins = "pai.plugins.prune:main"
 
 # Configuration management
 pai-validate-config = "pai.config.strict:main"
@@ -286,6 +287,7 @@ ignore = [
 "src/pai/config/strict.py" = ["T20"]  # the `pai-validate-config` command: stdout is its output
 "src/pai/channels/schema_gen.py" = ["T20"]  # a command (`python -m pai.channels.schema_gen`): stdout is its output
 "src/pai/plugins/versioning.py" = ["T20"]  # CI/release command line tools: stdout is their output
+"src/pai/plugins/prune.py" = ["T20"]  # `pai-prune-plugins`: stdout is its output
 "src/pai/plugins/manifest_install.py" = ["T20"]
 "src/pai/plugins/bump.py" = ["T20"]  # `bump-plugin` command line tool
 "src/pai/plugins/release.py" = ["T20"]
