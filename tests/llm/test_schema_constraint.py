@@ -1,4 +1,4 @@
-"""LLMRequest.json_schema: sent as response_format only to a provider known to take it; a refusal falls back (ISS-0306)."""
+"""LLMRequest.json_schema: sent as response_format only to a provider known to take it; a refusal falls back (ISS-0313)."""
 
 from types import SimpleNamespace
 

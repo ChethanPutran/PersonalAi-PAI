@@ -43,6 +43,7 @@ Authorization lives in security; this module calls it.
 | [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) | Selectable planning strategies (`single_shot`, `staged`, `hierarchical`, `auto`) switchable from Settings and comparable on the live tiers | Proposed | Not Started |
 | [dag_planner/replan_on_failure.md](dag_planner/replan_on_failure.md) | Replace the failed part of a plan, keep what worked (`replan_on_failure`) | Approved | Implemented, off by default |
 | [dag_planner/cancel_request.md](dag_planner/cancel_request.md) | Cancel a whole running request: pending never start, running stop, nothing further is planned | Approved | Implemented |
+| [dag_planner/invented_capability_ids.md](dag_planner/invented_capability_ids.md) | Nearest-id feedback and schema-constrained capability ids when the model invents one | Approved | Implemented (constraint flag off) |
 | [dag_planner/resource_locking.md](dag_planner/resource_locking.md) | Order parallel steps that touch the same file (resource keys from the manifest, implicit edges) | Approved | Implemented (flag off) |
 | [skills.md](skills.md) | User- and PAI-provided skill files offered to the planner: built-in, forks, lint, selection, no authority | Proposed | Not started |
 | [execution_engine/failure_classification.md](execution_engine/failure_classification.md) | Failure class, recovery action and retry decision (`classify_failure`) | Approved | Implemented |

@@ -1,4 +1,4 @@
-"""Long, many-step goals for measuring invented capability ids (ISS-0306).
+"""Long, many-step goals for measuring invented capability ids (ISS-0313).
 
 A long plan is where the planning model drifts to an id that does not exist (`maps.find`). Each goal needs five or more
 steps over several families. Used by test_invented_ids_live.py and by the measurement in the design doc.

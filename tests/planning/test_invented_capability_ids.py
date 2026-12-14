@@ -1,4 +1,4 @@
-"""Invented capability ids (ISS-0306): did-you-mean feedback, schema-constrained ids, and never an auto-rewrite."""
+"""Invented capability ids (ISS-0313): did-you-mean feedback, schema-constrained ids, and never an auto-rewrite."""
 
 import json
 from types import SimpleNamespace
