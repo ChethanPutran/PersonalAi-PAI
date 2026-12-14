@@ -263,7 +263,7 @@ def _newest(plugin):
     def ver(p):
         return tuple(int(x) for x in p.name.split("."))
 
-    return max((p for p in (_REGISTRY / plugin).iterdir() if p.is_dir()), key=ver) / "linux" / "manifest.json"
+    return max((p for p in (_REGISTRY / plugin).iterdir() if (p / "linux").is_dir()), key=ver) / "linux" / "manifest.json"
 
 
 @pytest.mark.parametrize("plugin", ["files", "files_server"])

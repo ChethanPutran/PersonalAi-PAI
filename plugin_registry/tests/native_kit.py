@@ -28,7 +28,7 @@ def library(folder: str, filename: str, env_var: str, platform: str = "linux") -
     Skips the test when the file is missing or cannot be loaded on this machine (a library built against a newer glibc
     than the runner has); CI builds and commits on a current one.
     """
-    so = Path(os.environ.get(env_var) or REGISTRY / folder / latest_version(folder) / platform / "artifact" / filename)
+    so = Path(os.environ.get(env_var) or REGISTRY / folder / latest_version(folder, platform) / platform / "artifact" / filename)
     if not so.is_file():
         pytest.skip(f"{so} is not built")
     try:

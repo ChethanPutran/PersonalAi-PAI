@@ -15,7 +15,7 @@ from native_kit import coerce_to_schema, conforms, host_view, invoke, library
 from registry_kit import REGISTRY, latest_manifest, latest_version
 
 CAPABILITIES = ["camera.capture", "camera.record", "camera.stream"]
-SRC = REGISTRY / "camera" / latest_version("camera") / "linux" / "src"
+SRC = REGISTRY / "camera" / latest_version("camera", "linux") / "linux" / "src"
 SCHEMAS = {c["id"]: c["outputSchema"] for c in latest_manifest("camera")["capabilities"]}
 
 

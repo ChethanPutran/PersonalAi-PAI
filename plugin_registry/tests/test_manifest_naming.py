@@ -29,19 +29,8 @@ LEGACY_CAPABILITIES: dict[str, frozenset[str]] = {}
 
 #: Parameter names that predate the rule (plugin id -> "capability:parameter").
 LEGACY_PARAMETERS: dict[str, frozenset[str]] = {
-    "camera_android": frozenset(
-        {
-            "camera.capture:maxDimension",
-            "camera.capture:outputPath",
-            "camera.capture:saveToGallery",
-            "camera.record:durationMs",
-            "camera.record:outputPath",
-            "camera.record:saveToGallery",
-        }
-    ),
     "camera_linux": frozenset({"camera.capture:outputPath", "camera.record:durationMs", "camera.record:outputPath"}),
     "files": frozenset({"files.read:maxBytes"}),
-    "files_android": frozenset({"files.read:maxBytes", "files.write:createDirs"}),
     "input": frozenset(
         {
             "keyboard.type:delayMs",
@@ -53,7 +42,6 @@ LEGACY_PARAMETERS: dict[str, frozenset[str]] = {
             "mouse.scroll:spaceWidth",
         }
     ),
-    "location": frozenset({"location.get:timeoutMs"}),
     "screen": frozenset({"screen.capture:outputPath"}),
     "shell": frozenset({"shell.exec:timeoutSec"}),
 }

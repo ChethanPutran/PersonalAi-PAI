@@ -96,14 +96,19 @@ def third_party(names: set[str], siblings: set[str]) -> set[str]:
 # ── loading an artifact the way the device agent does (path -> module), shared by the per-plugin tests ────────────────
 
 
-def latest_version(folder: str) -> str:
-    return max((d.name for d in (REGISTRY / folder).iterdir() if d.is_dir()), key=version_key)
+def latest_version(folder: str, platform: str | None = None) -> str:
+    """The newest version folder of ``folder``; with ``platform``, the newest one that has a build for it (a plugin's
+    platforms are versioned independently, so the folder's newest version may be another platform's)."""
+    return max(
+        (d.name for d in (REGISTRY / folder).iterdir() if d.is_dir() and (platform is None or (d / platform).is_dir())),
+        key=version_key,
+    )
 
 
 def load_artifact(folder: str, module: str, platform: str = "linux", version: str | None = None):
     """Import ``<folder>/<version>/<platform>/artifact/<module>.py`` (latest version unless given)."""
     
-    path = REGISTRY / folder / (version or latest_version(folder)) / platform / "artifact" / f"{module}.py"
+    path = REGISTRY / folder / (version or latest_version(folder, platform)) / platform / "artifact" / f"{module}.py"
     spec = importlib.util.spec_from_file_location(f"{folder}_{module}_under_test", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -111,7 +116,7 @@ def load_artifact(folder: str, module: str, platform: str = "linux", version: st
 
 
 def latest_manifest(folder: str, platform: str = "linux") -> dict[str, Any]:
-    return json.loads((REGISTRY / folder / latest_version(folder) / platform / "manifest.json").read_text())
+    return json.loads((REGISTRY / folder / latest_version(folder, platform) / platform / "manifest.json").read_text())
 
 
 # ── a repository whose own config tries to make git run a program (ISS-0154 / ISS-0155) ──────────────────────────────
