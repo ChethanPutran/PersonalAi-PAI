@@ -8,6 +8,10 @@ updates:
     directory: "/"
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
+    ignore:
+      # 1.5.9 hung the backend test job in CI (see design_docs/08_security/ci_security_scanning.md); retry on purpose.
+      - dependency-name: "chromadb"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: pub
     directory: "/frontend"
     schedule: { interval: weekly }

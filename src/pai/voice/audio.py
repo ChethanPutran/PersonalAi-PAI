@@ -17,8 +17,7 @@ def pcm_to_float(pcm: bytes) -> np.ndarray[Any, Any]:
 
 
 def float_to_pcm(samples: np.ndarray[Any, Any]) -> bytes:
-    # bytes(...): numpy 2 types `tobytes()` as Any, which strict mypy rejects as a return value
-    return bytes((np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes())
+    return (np.clip(samples, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
 
 
 def rms(pcm: bytes) -> float:
