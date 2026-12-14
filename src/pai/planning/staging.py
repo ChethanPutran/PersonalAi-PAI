@@ -57,14 +57,30 @@ def _entries(results: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     ]
 
 
-def stage_digest(results: Iterable[Mapping[str, Any]]) -> str:
-    """What the finished stage produced, as plain bounded text (one block per task). Untrusted DATA."""
+MAX_CALL_CHARS = 300  # the call a failed step made, in the digest
+
+
+def _tried(spec: TaskSpec | None) -> str:
+    """The call a failed step made ("tried files.read {...}"), so a replacement can change something instead of
+    repeating it (ISS-0318: a vague failure text gave the planner nothing to change). References stay as written."""
+    if spec is None:
+        return ""
+    text = json.dumps(spec.parameters or {}, sort_keys=True, default=str, ensure_ascii=False)
+    return f"; the call was {spec.capability} {text[:MAX_CALL_CHARS]}{'…' if len(text) > MAX_CALL_CHARS else ''}"
+
+
+def stage_digest(results: Iterable[Mapping[str, Any]], specs: Iterable[TaskSpec] | None = None) -> str:
+    """What the finished stage produced, as plain bounded text (one block per task). Untrusted DATA.
+
+    ``specs``: the steps that ran; a failed step then also shows the call it made (capability and parameters)."""
+    by_id = {t.id: t for t in specs or []}
     lines: list[str] = []
     for r in _entries(results)[:MAX_ENTRIES]:
         who = f"{stage_label(r) or r.get('spec_id') or r.get('task_id')} ({r.get('capability') or '?'})"
         if r.get("success") is False or r.get("status") in ("failed", "skipped", "cancelled"):
             kind = f" ({r['failure_class']})" if r.get("failure_class") else ""  # what kind of failure, when known
-            lines.append(f"- {who}: did not succeed{kind}: {str(r.get('error') or r.get('status') or '')[:200]}")
+            call = _tried(by_id.get(str(r.get("spec_id") or r.get("task_id"))))
+            lines.append(f"- {who}: did not succeed{kind}: {str(r.get('error') or r.get('status') or '')[:200]}{call}")
             continue
         out = r.get("output")
         text = out if isinstance(out, str) else json.dumps(out, default=str, ensure_ascii=False)

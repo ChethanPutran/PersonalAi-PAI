@@ -368,3 +368,22 @@ async def test_a_replan_does_not_write_the_capability_list_twice(monkeypatch):
     pointing = [e for e in ends if "capabilities_same_as_span" in e.attributes]
     assert len(written) == 1 and len(pointing) == 1
     assert pointing[0].attributes["capabilities_same_as_span"] == written[0].span_id
+
+
+def test_a_plural_and_its_singular_stem_alike_ISS_0314():
+    """"notes" stemmed to "not" and "note" to "note": a goal saying "in a note" never matched the notes capabilities, so
+    the planner was not shown them and wrote a file instead (live tiers, 4 scenarios, 5 of 5 runs)."""
+    from pai.planning.capability_select import tokens
+
+    for one, many in (("note", "notes"), ("file", "files"), ("device", "devices"), ("box", "boxes"), ("query", "queries")):
+        assert tokens(one) == tokens(many), (one, many)
+    assert tokens("boxes matches") == ["box", "match"]
+
+
+def test_a_goal_that_says_note_selects_the_notes_family():
+    from pai.planning.capability_select import select_capabilities
+
+    caps = {f"filler{i}.act": {"description": f"filler {i}"} for i in range(14)}
+    caps.update({"notes.create": {"description": "Save a note"}, "files.write": {"description": "Write a file"}})
+    sel = select_capabilities("save the links in a note called Asyncio", caps, top_families=2)
+    assert "notes.create" in sel.ids

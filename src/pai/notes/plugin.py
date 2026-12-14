@@ -319,7 +319,9 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
     caps = [
         BuiltinCapability(
             "notes.create",
-            "Save a new note (title, text, optional tags).",
+            "Save text as a NOTE in the user's own notes (title, body, optional tags). Use it whenever the goal says to save, "
+            "write, put or keep something \"in a note\" or \"as a note called X\": the title is the name given, the body "
+            "is the text. A note is not a file: never use files.write or document.create for it.",
             obj(
                 {
                     "title": {"type": "string"},
@@ -435,5 +437,6 @@ PLUGIN = BuiltinPlugin(
     title="Notes",
     requires=("note_store",),
     info=notes_plugin_info,
+    keywords="note notes memo jot journal",
     build=lambda deps: build_notes_capabilities(deps["note_store"], max_chars=deps.get("notes_max_chars", 20_000)),
 )

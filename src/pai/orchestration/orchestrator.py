@@ -1475,7 +1475,7 @@ class TaskOrchestrator(Manager):
                 **(getattr(plan, "context", None) or {}),
                 "stage": self.staged_max_stages,
                 "max_stages": self.staged_max_stages,
-                "stage_results": stage_digest(all_results),
+                "stage_results": stage_digest(all_results, ran_specs),
                 "recovery": True,
             }
             try:

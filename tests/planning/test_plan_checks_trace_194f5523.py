@@ -231,3 +231,21 @@ def test_the_question_names_an_offline_device_of_the_kind():
     assert "Your mobile (Pixel 8) is offline" in q["question"] and q["options"] == [SERVER["name"], "Cancel"]
     q = Planner._ask_device_kind("notify my mobile", {}, "mobile", [SERVER], []).tasks[0].parameters
     assert q["question"].startswith("No mobile is connected right now")
+
+
+def test_a_goal_that_names_two_targets_lets_each_transfer_go_to_either_ISS_0317():
+    """"to my server's folder and also to my laptop": the second send is NOT a wrong kind (live tier C, 5 of 5 runs)."""
+    goal = "Take a photo on my phone, send it to my server's /data/pai/photos folder and also to my laptop."
+    devs = [DESKTOP, SERVER, PHONE]
+    plan = [
+        t("task_1", "camera.capture"),
+        t("task_2", "transfer.send", to_device="catanzaro", path=ref("task_1", "/file")),
+        t("task_3", "transfer.send", to_device="PAI Chethan-Aspire-A514-53G", path=ref("task_1", "/file")),
+    ]
+    assert device_param_issues(goal, plan, devs) == []
+    # a device of a kind the goal never names is still refused, and the message lists the allowed kinds
+    plan[2] = t("task_3", "transfer.send", to_device="Pixel 8", path=ref("task_1", "/file"))
+    bad = device_param_issues(goal, plan, devs)
+    assert len(bad) == 1 and "server or laptop" in bad[0]
+    # one kind missing from the fleet is still a question
+    assert missing_device_kind(goal, plan, [DESKTOP, PHONE]) == "server"

@@ -264,7 +264,7 @@ async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out:
         return
     if sim.stage_untrusted is not None and stage_untrusted(results) != sim.stage_untrusted:
         out.failures.append(Failure(Code.TAINT_FLAG_WRONG, f"stage_untrusted is not {sim.stage_untrusted}"))
-    digest = stage_digest(results)
+    digest = stage_digest(results, view.tasks)
     prior = prior_outputs_for_next_stage(results)
     carried = {label: v["output"] for label, v in prior.items()}
     labels = frozenset(prior)
