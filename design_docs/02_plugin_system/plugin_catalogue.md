@@ -29,18 +29,18 @@ Source: manifests read 2026-12-11. "Confirm" = capabilities with `requireConfirm
 |---|---|---|---|---|---|---|---|---|
 | `browser_linux` | browser/linux | 1.0.6 (6) | python/server | server | 3 | 3 of 3 | none | playwright, httpx; `postInstall: python -m playwright install chromium` |
 | `camera_android` | camera/android | 1.0.3 (4) | kotlin/device | phone, tablet | 2 | 2 of 2 | camera, microphone, filesystem | - |
-| `camera_linux` | camera/linux | 1.0.5 (3) | native/device | desktop | 3 | 2 of 3 | camera, microphone, filesystem | - |
+| `camera_linux` | camera/linux | 1.0.6 (4) | native/device | desktop | 3 | 2 of 3 | camera, microphone, filesystem | - |
 | `computer_control_android` | computer_control/android | 1.0.2 (3) | kotlin/device | phone, tablet | 11 | 8 of 11 | screen, input | - |
 | `computer_control_linux` | computer_control/linux | 1.0.2 (3) | native/device | desktop | 11 | 8 of 11 | screen, input | - |
 | `contacts` | contacts/android | 1.0.2 (3) | kotlin/device | phone, tablet | 2 | 2 of 2 | contacts | - |
-| `desktop` | desktop/linux | 1.2.2 (5) | native/device | desktop | 13 | 7 of 13 | clipboard, notifications, network | - |
+| `desktop` | desktop/linux | 1.2.3 (6) | native/device | desktop | 13 | 7 of 13 | clipboard, notifications, network | - |
 | `device_info` | device_info/android | 1.0.2 (3) | kotlin/device | phone, tablet | 1 | 0 of 1 | none | - |
 | `docker_server` | docker_server/linux | 1.0.0 (1) | python/server | server | 7 | 5 of 7 | process, server | stdlib only |
-| `files` | files/linux | 1.2.1 (6) | native/device | desktop | 14 | 13 of 14 | filesystem | - |
-| `files_android` | files/android | 1.1.2 (4) | kotlin/device | phone, tablet | 7 | 6 of 7 | filesystem | - |
-| `files_server` | files_server/linux | 1.1.5 (7) | python/server | server | 15 | 14 of 15 | filesystem | stdlib only |
+| `files` | files/linux | 1.2.3 (8) | native/device | desktop | 14 | 13 of 14 | filesystem | - |
+| `files_android` | files/android | 1.2.3 (5) | kotlin/device | phone, tablet | 7 | 6 of 7 | filesystem | - |
+| `files_server` | files_server/linux | 1.1.7 (8) | python/server | server | 15 | 14 of 15 | filesystem | stdlib only |
 | `git_server` | git_server/linux | 1.0.0 (1) | python/server | server | 5 | 3 of 5 | filesystem | stdlib only |
-| `input` | input/linux | 1.0.0 (1) | native/device | desktop | 8 | 6 of 8 | input | - |
+| `input` | input/linux | 1.0.1 (2) | native/device | desktop | 8 | 6 of 8 | input | - |
 | `location` | location/android | 1.0.2 (3) | kotlin/device | phone, tablet | 1 | 1 of 1 | location | - |
 | `phone` | phone/android | 1.0.2 (3) | kotlin/device | phone, tablet | 9 | 4 of 9 | clipboard, notifications | - |
 | `screen` | screen/linux | 1.1.2 (4) | native/device | desktop | 1 | 1 of 1 | screen | - |
@@ -82,9 +82,13 @@ Capability ids shared by several plugins (alternative targets of the same capabi
 | `system_server`, `git_server`, `docker_server` | `plugin_registry/tests/plugins/system_server plugin_registry/tests/plugins/git_server plugin_registry/tests/plugins/docker_server plugin_registry/tests/registry/test_registry_server_ops_shared.py` (14) | yes, passed |
 | `browser_linux` | `plugin_registry/tests/plugins/browser_linux/test_browser_navigate_http_errors.py` (5: only the `http_failure` helper); `tests/test.html` fixture in each version folder is a manual page | yes (helper only); `navigate`, `fillForm`, `book` are untested |
 | `computer_control_linux` | in-tree `1.0.x/linux/tests` (C++ unit binary with ASan/UBSan, ABI/consent tests, mock portal, private X server + AT-SPI end-to-end) | no |
-| `desktop`, `screen`, `input` | in-tree `tests/test_desktop_1_2_0.py`, `test_screen_1_1_0.py`, `test_input_1_0_0.py` | no |
-| `files_android`, `location`, `contacts`, `device_info`, `phone`, `computer_control_android` | Kotlin unit tests under `<version>/android/src/test/kotlin` (e.g. `FilesPluginTest`, `FileOpsTest`, `LocationRulesTest`, `ContactRulesTest`, `InfoRulesTest`, `ControlRulesTest`); none for `camera_android` sources found | no |
-| `camera_linux`, `shell` (native) | none found in `tests/`, `device/tests` or in-tree; `plugin_registry/tests/test_plugins.sh` references the plugins (script, not run) | no |
+| `desktop`, `input` | `plugin_registry/tests/plugins/desktop` and `.../input` (stub programs on PATH / a mock remote-desktop portal; every capability called, results checked against `outputSchema`) plus the in-tree `tests/test_desktop_1_2_0.py`, `test_input_1_0_0.py` | yes, passed |
+| `screen` | in-tree `tests/test_screen_1_1_0.py` | no |
+| `files_android` | `plugin_registry/tests/plugins/files_android` (manifest and Kotlin source: schema keys equal the keys `FileOps` builds; cannot run in CI) plus the Kotlin unit tests | yes, passed |
+| `location`, `contacts`, `device_info`, `phone`, `computer_control_android` | Kotlin unit tests under `<version>/android/src/test/kotlin` (e.g. `FilesPluginTest`, `FileOpsTest`, `LocationRulesTest`, `ContactRulesTest`, `InfoRulesTest`, `ControlRulesTest`); none for `camera_android` sources found | no |
+| `camera_linux` | `plugin_registry/tests/plugins/camera_linux` (`camera.stream` runs and always fails; capture/record are called only on a machine without a camera) | yes, passed |
+| `files` (native, 1.2.3) | also `plugin_registry/tests/plugins/files/test_files_native_output_schemas.py` (all 14 capabilities, success and failure, results checked against `outputSchema`) | yes, passed |
+| `shell` (native) | none found in `tests/`, `device/tests` or in-tree; `plugin_registry/tests/test_plugins.sh` references the plugins (script, not run) | no |
 | Contract / ABI / packaging | `plugin_registry/tests/test_contract.py`, `test_cabi_conformance.py`, `test_abi_single_source.py` (packaging: `tests/plugins/test_registry_packaging.py`) | no (outside `tests/`) |
 | All manifests | `tests/plugins/test_manifest_schema.py` (every manifest passes schema and models), `test_manifests_and_device_enums.py` (artifact exists), `tests/security/test_manifest_permissions_resolve.py` | yes, passed |
 

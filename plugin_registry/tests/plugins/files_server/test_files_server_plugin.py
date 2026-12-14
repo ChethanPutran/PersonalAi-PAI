@@ -9,9 +9,10 @@ import os
 from pathlib import Path
 
 import pytest
+from registry_kit import latest_version
 
 REGISTRY = Path(__file__).resolve().parents[3] / "plugins"
-PLUGIN_DIR = REGISTRY / "files_server" / "1.1.6" / "linux"
+PLUGIN_DIR = REGISTRY / "files_server" / latest_version("files_server") / "linux"
 
 
 def load_module():
