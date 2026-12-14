@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import contextlib
 import hashlib
 import json
 import re
@@ -58,6 +59,7 @@ TEXT_EXTENSIONS = {
 # Any file type can be stored (a document can be anything); programs and macro files cannot. Only these are READ for search:
 INDEXABLE = TEXT_EXTENSIONS | {"docx", "pdf", "xlsx"}
 ACTIVE = {"queued", "indexing"}
+_DIGEST_DIR = re.compile(r"[0-9a-f]{24}")  # how a user's folder is named (see UploadStore._user_dir)
 _ID = re.compile(r"^doc_[0-9a-f]{16}$")
 
 
@@ -203,8 +205,38 @@ class DocumentUploads:
 
     # ---- storage helpers
     def _user_dir(self, user_id: str) -> Path:
-        safe = hashlib.sha1(user_id.encode()).hexdigest()[:24]  # a user id is never a path
+        safe = hashlib.sha256(user_id.encode()).hexdigest()[:24]  # a user id is never a path
         return self._dir / safe
+
+    def _migrate_user_dirs(self) -> None:
+        """Rename a user's folder from its old name (a 24-hex digest of the user id, sha1 until 2026-12-14) to the sha256 one.
+
+        Only a folder named like a digest whose own records belong to a user whose current folder name differs is
+        touched, so nothing else in the uploads folder is moved. An existing target gets the missing files merged in.
+        Safe to repeat: after the first run every folder already has its current name.
+        """
+        if not self._dir.is_dir():
+            return
+        for folder in [p for p in self._dir.iterdir() if p.is_dir()]:
+            first = next(folder.glob("doc_*.json"), None)
+            if first is None:
+                continue
+            try:
+                user_id = str(json.loads(first.read_text(encoding="utf-8"))["user_id"])
+            except (OSError, ValueError, KeyError) as exc:
+                logger.debug("cannot read {} to migrate its folder: {}", first, type(exc).__name__)
+                continue
+            target = self._user_dir(user_id)
+            if folder == target or not _DIGEST_DIR.fullmatch(folder.name):
+                continue
+            if not target.exists():
+                folder.rename(target)
+                continue
+            for child in folder.iterdir():
+                if not (target / child.name).exists():
+                    child.rename(target / child.name)
+            with contextlib.suppress(OSError):  # leftovers (name clashes) stay where they are, nothing is deleted
+                folder.rmdir()
 
     def _blob(self, rec: dict[str, Any]) -> Path:
         return self._user_dir(rec["user_id"]) / f"{rec['id']}.bin"
@@ -220,6 +252,7 @@ class DocumentUploads:
         if self._loaded:
             return
         self._loaded = True
+        self._migrate_user_dirs()
         for f in self._dir.glob("*/doc_*.json"):
             try:
                 rec = json.loads(f.read_text(encoding="utf-8"))
