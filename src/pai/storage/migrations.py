@@ -63,6 +63,9 @@ MIGRATIONS: list[AddColumn] = [
     # resource reporting (ON by default: existing devices start sharing; the owner can switch it off)
     AddColumn("devices", "allow_resource_reporting", "BOOLEAN NOT NULL DEFAULT 1"),
     AddColumn("devices", "resource_profile", "JSON"),
+    # folders the device reported about itself (advisory, PAI-PLG-015)
+    AddColumn("devices", "known_folders", "JSON"),
+    AddColumn("devices", "known_folders_reported_at", "DATETIME"),
     # managed cloud server compute quota (seconds run this month; an admin's hours limit, NULL = default)
     AddColumn("managed_servers", "usage_month", "VARCHAR(7)"),
     AddColumn("managed_servers", "usage_seconds", "INTEGER NOT NULL DEFAULT 0"),

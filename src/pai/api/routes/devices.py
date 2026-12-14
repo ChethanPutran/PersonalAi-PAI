@@ -541,6 +541,53 @@ def _crash_store(context: PAIAppContext) -> Any:
     return store
 
 
+@router.post("/{device_id}/known-folders", response_model=None)
+async def post_known_folders(
+    device_id: str,
+    payload: dict[str, Any],
+    request: Request,
+    user_id: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """A device tells the server where its own folders are (Downloads, Documents, ...), so a name the user says can
+    become a path on THAT device (design PAI-PLG-015). Its own credential is enough and it can only report about itself.
+    Advisory: unknown names and non-absolute paths are dropped, and a report never grants access (the owner's folder
+    rules and the device's own check decide that)."""
+    from pai.files import KnownFoldersReport
+    from pai.security.tokens.device_scope import enforce_device_scope
+    from pai.storage.repositories.device import DeviceRepository
+
+    enforce_device_scope(request, device_id)
+    await _own_device(context, user_id, device_id)
+    report = KnownFoldersReport.model_validate(payload)
+    stored = report.model_dump(mode="json")
+    await DeviceRepository(db).set_known_folders(device_id, stored)
+    await db.commit()
+    return {"ok": True, "device_id": device_id, "folders": sorted(stored["folders"]), "volumes": len(stored["volumes"])}
+
+
+@router.get("/{device_id}/known-folders", response_model=None)
+async def get_known_folders(
+    device_id: str,
+    user_id: str = Depends(get_current_user),
+    context: PAIAppContext = Depends(get_app_context),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """The owner's view of what the device reported (someone else's device = not found). A device credential cannot
+    call this (it is not on its allowed list)."""
+    from pai.storage.repositories.device import DeviceRepository
+
+    await _own_device(context, user_id, device_id)
+    record = await DeviceRepository(db).get(device_id)
+    reported = getattr(record, "known_folders", None) or {"folders": {}, "volumes": []}
+    return {
+        "device_id": device_id,
+        "reported_at": getattr(record, "known_folders_reported_at", None),
+        **reported,
+    }
+
+
 @router.post("/{device_id}/crash-report", status_code=201, response_model=None)
 async def post_crash_report(
     device_id: str,
