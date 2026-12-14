@@ -16,6 +16,7 @@ from pai.common.enums.planning import (
 )
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.planning.strategies.base import PlanningStrategy, StrategyChoice
+from pai.planning.strategies.hierarchical import HierarchicalLimits, HierarchicalStrategy
 from pai.planning.strategies.single_shot import SingleShotStrategy
 from pai.planning.strategies.staged import StagedStrategy
 
@@ -87,6 +88,15 @@ def build_registry(config: OrchestratorConfig) -> StrategyRegistry:
     strategies: dict[PlanningStrategyName, PlanningStrategy] = {
         PlanningStrategyName.SINGLE_SHOT: SingleShotStrategy(),
         PlanningStrategyName.STAGED: StagedStrategy(max_stages=config.staged_planning_max_stages),
+        PlanningStrategyName.HIERARCHICAL: HierarchicalStrategy(
+            HierarchicalLimits(
+                max_steps=config.hierarchical_max_steps,
+                max_tasks_per_step=config.hierarchical_max_tasks_per_step,
+                max_total_tasks=config.hierarchical_max_total_tasks,
+                max_planner_calls=config.hierarchical_max_planner_calls,
+                revise=config.hierarchical_revise,
+            )
+        ),
     }
     default = config.effective_planning_strategy()
     reason = REASON_CONFIGURED

@@ -44,7 +44,12 @@ from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.plan_schema import capability_enum_schema
 from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
-from pai.planning.staging import CONTINUE_CAPABILITY_ID, OFFER_CONTINUE_CONTEXT_KEY
+from pai.planning.staging import (
+    CONTINUE_CAPABILITY_ID,
+    EXPAND_CONTEXT_KEY,
+    EXPAND_MAX_TASKS_CONTEXT_KEY,
+    OFFER_CONTINUE_CONTEXT_KEY,
+)
 from pai.prompts.registry import PromptRegistry, PromptTemplate
 from pai.prompts.shrink import cuts_summary, planner_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
@@ -453,7 +458,10 @@ class GoalDecomposer(Lifecycle):
             # the FULL set, so a plan that names a capability we did not show is detected and re-planned.
             shown = capabilities
             minimal_shown: dict[str, Any] | None = None  # a widened re-plan can fall back to this (PAI-MEM-007)
-            cache_key = (user_id, session_id, goal)
+            # What capability retrieval looks at: the goal, or ONE outline step of it (hierarchical strategy), so the
+            # planner is shown only the capabilities that fit that step.
+            retrieval_goal = str(context.get(EXPAND_CONTEXT_KEY) or goal or "")
+            cache_key = (user_id, session_id, retrieval_goal)
             previous = self._shown_cache.get(cache_key)
             named = [*_extra, *named_in(context.get("plan_feedback") or (), capabilities)]
             if (
@@ -491,7 +499,7 @@ class GoalDecomposer(Lifecycle):
                     by = "keywords"
                     if self.capability_selector is None or self.capability_selector_hybrid:
                         selection = select_capabilities(
-                            goal or "",
+                            retrieval_goal,
                             capabilities,
                             top_families=self.capability_retrieval_families,
                             sticky=sticky,
@@ -502,7 +510,7 @@ class GoalDecomposer(Lifecycle):
                         # keywords could not tell (or are not used): ask the model, which also reads the history
                         by = "llm"
                         selection = await self.capability_selector.select(
-                            goal or "", capabilities, history=history_block, sticky=sticky
+                            retrieval_goal, capabilities, history=history_block, sticky=sticky
                         )
                     sel_span.set_attribute("by", by)
                     sel_span.set_attribute("reason", selection.reason)
@@ -511,7 +519,12 @@ class GoalDecomposer(Lifecycle):
                 span.set_attribute("retrieval_sticky", sticky)
                 # A short follow-up ("and another one") means what the history says, not what it spells. With the
                 # last plan's capabilities kept, that is covered; without them, show everything.
-                if selection.confident and history_block and not sticky and len(goal.split()) < _SHORT_FOLLOWUP_WORDS:
+                if (
+                    selection.confident
+                    and history_block
+                    and not sticky
+                    and len(retrieval_goal.split()) < _SHORT_FOLLOWUP_WORDS
+                ):
                     selection = type(selection)(sorted(capabilities), False, "short_followup")
                 shown = restrict(capabilities, selection)
                 if selection.confident:
@@ -1065,6 +1078,9 @@ class GoalDecomposer(Lifecycle):
             staged_planning=staged_planning,
             stage_results=stage_results,
             recovery=bool(context.get("recovery")),  # replanning after a failure (orchestrator.replan_on_failure)
+            # planning ONE step of an outline (hierarchical strategy): the outline arrives in `stage_results`
+            expand=bool(context.get(EXPAND_CONTEXT_KEY)),
+            expand_max_tasks=int(context.get(EXPAND_MAX_TASKS_CONTEXT_KEY) or 0),
             source_device=(context.get("source_device_id") or context.get("device_id")),
         )
         return rendered, template

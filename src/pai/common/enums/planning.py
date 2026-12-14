@@ -15,10 +15,10 @@ class PlanningStrategyName(StrEnum):
     AUTO = "auto"
 
 
-#: The strategies that exist today. ``hierarchical`` and ``auto`` are named so the setting and the traces already have
-#: their final vocabulary, but they are built in later phases: the config refuses them until then.
+#: The strategies that exist today. ``auto`` is named so the setting and the traces already have their final
+#: vocabulary, but it is built in a later phase: the config refuses it until then.
 IMPLEMENTED_PLANNING_STRATEGIES: frozenset[PlanningStrategyName] = frozenset(
-    {PlanningStrategyName.SINGLE_SHOT, PlanningStrategyName.STAGED}
+    {PlanningStrategyName.SINGLE_SHOT, PlanningStrategyName.STAGED, PlanningStrategyName.HIERARCHICAL}
 )
 
 

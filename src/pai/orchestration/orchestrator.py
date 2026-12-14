@@ -51,6 +51,7 @@ from pai.orchestration.execution_context import (
     ExecutionContext,
 )
 from pai.orchestration.fast_route import FastRouter, TurnRoute
+from pai.orchestration.hierarchical_flow import HierarchicalFlow, HierarchicalStart
 from pai.orchestration.idempotency import IdempotencyPolicy, IdempotencyRegistry
 from pai.orchestration.pending_question import PendingQuestions, resume_goal
 from pai.orchestration.result_block import fit_json
@@ -81,6 +82,7 @@ from pai.planning.strategies import (
     StrategyRegistry,
     build_registry,
 )
+from pai.planning.strategies.hierarchical import HierarchicalRun, HierarchicalStrategy
 from pai.planning.strategies.single_shot import SingleShotStrategy
 from pai.plans.auto_resume import ineligible_reason
 from pai.plans.record import plan_row, spec_from_record
@@ -797,6 +799,7 @@ class TaskOrchestrator(Manager):
                 route_span.set_attribute("how", route_how)
 
             # ---- Planner (span covers full planner work) ----
+            hier: HierarchicalRun | None = None  # the running outline of a hierarchical request
             async with tracer.span(
                 "orchestrator.planner",
                 goal=goal[:200],
@@ -805,6 +808,16 @@ class TaskOrchestrator(Manager):
                 if route is TurnRoute.CHAT:
                     plan = self.planner.chat_only_plan(planning_goal, planning_context)
                     planner_span.set_attribute("fast_chat_path", True)
+                elif isinstance(strategy, HierarchicalStrategy):
+                    # an outline, then ONE step at a time; the plan here is the first wave of steps (or the whole goal in
+                    # one shot when the outline is not usable)
+                    started: HierarchicalStart | None = await self._until_superseded(
+                        _RUN_HANDLE.get(None), self._hier.start(strategy, planning_goal, planning_context)
+                    )
+                    plan = started.plan if started is not None else None
+                    hier = started.run if started is not None else None
+                    if started is not None and started.run is None:
+                        planner_span.set_attribute("hierarchical_fallback", started.fallback_reason or "unknown")
                 else:
                     plan = await self._until_superseded(
                         _RUN_HANDLE.get(None),
@@ -895,11 +908,16 @@ class TaskOrchestrator(Manager):
                     task_specs=task_specs,
                     context=execution_context,
                     reply_sink=reply_sink,
+                    allow_replan=hier is None,  # an outline re-expands a failed step itself
                 )
                 stage = 1
-                while not self.is_cancel_requested(execution_context.request_id) and strategy.wants_next_stage(
-                    task_specs, result, stage=stage
-                ):
+                if hier is not None:
+                    plan, task_specs, result = await self._hier.drive(
+                        hier, plan, result, context=execution_context, reply_sink=reply_sink
+                    )
+                while hier is None and not self.is_cancel_requested(
+                    execution_context.request_id
+                ) and strategy.wants_next_stage(task_specs, result, stage=stage):
                     stage += 1
                     plan, task_specs, result = await self._run_next_stage(
                         goal=planning_goal,
@@ -1036,6 +1054,7 @@ class TaskOrchestrator(Manager):
         carried: dict[str, Any] | None = None,
         prior_outputs: dict[str, dict[str, Any]] | None = None,
         context_outputs: dict[str, dict[str, Any]] | None = None,
+        allow_replan: bool = True,
     ) -> dict[str, Any]:
         """Run a plan and keep a record of it (``plans`` table): written before the first step and closed after the
         last, so a plan that was running when the process died shows as ``interrupted`` and not as running forever."""
@@ -1050,6 +1069,7 @@ class TaskOrchestrator(Manager):
                 carried=carried,
                 prior_outputs=prior_outputs,
                 context_outputs=context_outputs,
+                allow_replan=allow_replan,
             )
         except asyncio.CancelledError:
             await self._record_plan_ended(plan, "interrupted", None)
@@ -1115,6 +1135,8 @@ class TaskOrchestrator(Manager):
                 "kind": "resume",
                 "version": row["version"] + 1,
                 **({"auto_resume": True} if auto else {}),
+                # a wave of a hierarchical outline keeps what the rest of the outline needs (no approval is carried)
+                **{k: v for k, v in (row.get("extra") or {}).items() if k.startswith("outline")},
             },
         )
         context = ExecutionContext(
@@ -1128,11 +1150,35 @@ class TaskOrchestrator(Manager):
         return ResumeJob(row=row, plan=plan, specs=specs, prior=prior, context=context, adopted=adopted)
 
     async def run_resume(self, job: ResumeJob) -> dict[str, Any]:
-        """Run a claimed resume: the steps that did not complete run through the normal path; the others are reused."""
+        """Run a claimed resume: the steps that did not complete run through the normal path; the others are reused.
+        A plan that was one wave of a hierarchical outline then carries on with the steps that had not started."""
+        outline_result = await self._resume_outline(job)
+        if outline_result is not None:
+            return outline_result
         result = await self._execute_plan(
             plan=job.plan, task_specs=job.specs, context=job.context, stage=job.row["stage"], prior_outputs=job.prior
         )
         return {**result, "resumed_from": job.row["id"], "reused": sorted(job.prior), "adopted": sorted(job.adopted)}
+
+    async def _resume_outline(self, job: ResumeJob) -> dict[str, Any] | None:
+        """``run_resume`` for a wave of a hierarchical outline (None: not one). The strategy is pinned for the run, since
+        a resume has no request of its own to choose it."""
+        registry: StrategyRegistry | None = getattr(self, "strategies", None)
+        if registry is None or not (job.row.get("extra") or {}).get("outline"):
+            return None
+        strategy = registry.strategies.get(PlanningStrategyName.HIERARCHICAL)
+        if not isinstance(strategy, HierarchicalStrategy):
+            return None
+        token = _REQUEST_STRATEGY.set((strategy, StrategyChoice(strategy=strategy.name, chosen_by=StrategyChosenBy.CONFIG, reason="resume of an outline")))
+        try:
+            return await self._hier.resume(job, strategy)
+        finally:
+            _REQUEST_STRATEGY.reset(token)
+
+    @property
+    def _hier(self) -> HierarchicalFlow:
+        """The hierarchical strategy's side of the orchestrator (stateless: made around ``self`` when needed)."""
+        return HierarchicalFlow(self)
 
     async def resume_plan(self, *, plan_id: str, user_id: str, source_device_id: str | None = None) -> dict[str, Any]:
         """``prepare_resume`` then ``run_resume`` in one call."""
@@ -1529,6 +1575,7 @@ class TaskOrchestrator(Manager):
         carried: dict[str, Any] | None = None,
         prior_outputs: dict[str, dict[str, Any]] | None = None,
         context_outputs: dict[str, dict[str, Any]] | None = None,
+        allow_replan: bool = True,
     ) -> dict[str, Any]:
 
         tracer = get_tracer()
@@ -1633,7 +1680,7 @@ class TaskOrchestrator(Manager):
         # ---------- Phase 1b: replace the steps that failed because of their own call (replan_on_failure) ----------
         replanned = False
         ran_specs: list[TaskSpec] = list(tool_tasks)
-        if tool_tasks and self.replan_on_failure and not self.is_cancel_requested(context.request_id):
+        if tool_tasks and self.replan_on_failure and allow_replan and not self.is_cancel_requested(context.request_id):
             for attempt in range(1, self.replan_max_attempts + 1):
                 decision = replan_decision(
                     {"results": all_results}, replans_used=attempt - 1, max_replans=self.replan_max_attempts

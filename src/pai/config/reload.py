@@ -40,6 +40,11 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "orchestration.planning_strategy",
         "orchestration.staged_planning",
         "orchestration.staged_planning_max_stages",
+        "orchestration.hierarchical_max_steps",
+        "orchestration.hierarchical_max_tasks_per_step",
+        "orchestration.hierarchical_max_total_tasks",
+        "orchestration.hierarchical_max_planner_calls",
+        "orchestration.hierarchical_revise",
     ),
 }
 

@@ -25,7 +25,7 @@ def _get(version=None):
 
 def test_the_current_version_has_the_capability_choice_and_no_ask_rules():
     text = _get().render(**BASE)
-    assert _get().version == "v1.3.12"
+    assert _get().version == "v1.3.13"
     assert "PICK THE CAPABILITY MADE FOR THE JOB" in text
     assert "`calc.eval` (never `shell.exec`" in text and "`usage.get`" in text and "`time.now`" in text
     assert "Never ask for what a listed capability can read" in text

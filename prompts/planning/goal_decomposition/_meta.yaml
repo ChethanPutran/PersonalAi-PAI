@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.12
+current: v1.3.13
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -24,6 +24,8 @@ variables:
   stage_results:      "What the first stage returned, bounded plain text (optional; present only when planning the second stage)"
   task_references:    "True when a task may use an earlier task's result as a parameter (optional; off when missing)"
   folders_block:      "The folders of each device that works with files: alias word, real path, allowed or not (optional; omitted when unknown)"
+  expand:             "True when planning ONE step of an outline (hierarchical strategy): no reply task, at most expand_max_tasks tasks, the outline and the step's inputs arrive in stage_results (optional; off when missing)"
+  expand_max_tasks:   "Most tasks the expanded step may have (optional; only read when expand is true)"
   recovery:           "True when an earlier plan for this goal partly failed and this one replaces the failed part (optional; off when missing)"
 
 versions:
@@ -207,3 +209,10 @@ versions:
       A list result still cannot fill a text parameter, but the rule now names the way: add a `text.render_list` step
       (items = the list, optional template and max_items) and reference its `/text` (ISS-0298: coffee_shops_note,
       research_then_act). Everything else as v1.3.11.
+  v1.3.13:
+    created_at: "2026-12-14"
+    notes: >
+      Adds the `expand` variant for the hierarchical planning strategy (PAI-ORCH-031 phase 3): PLANNING ONE STEP OF AN
+      OUTLINE plans only the CURRENT STEP named in the data block (outline with statuses, the step, the results of the
+      steps it needs), no reply task, at most `expand_max_tasks` tasks, results as `$ref`s to `s<step>_<task>` ids, and no
+      repeat of a failed call. Without `expand` the prompt renders exactly as v1.3.12.

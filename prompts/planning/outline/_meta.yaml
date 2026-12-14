@@ -1,0 +1,23 @@
+id: planning.outline
+current: v1.0.0
+description: >
+  The outline of the hierarchical planning strategy (PAI-ORCH-031): splits a goal into 3 to N steps in plain words
+  (no capabilities, no parameters), or, in revise mode, decides whether the steps that have not started still hold
+  after some results came in. Output is one JSON object. The tasks of each step are planned later by
+  planning.goal_decomposition (its expand variant), through the normal verifier.
+
+variables:
+  mode:          "'outline' for the first call, 'revise' after steps ran"
+  goal:          "User's goal as plain text (boundary tokens escaped)"
+  families_block: "One line per tool family: name and what it does (no capability ids, no parameters)"
+  history_block: "Recent conversation turns (empty string if none)"
+  max_steps:     "Most steps an outline may have"
+  outline_block: "Revise mode: the outline with each step's status (empty string in outline mode)"
+  results_block: "Revise mode: what the finished steps returned, bounded plain text (empty string in outline mode)"
+  user_tz:       "IANA timezone name"
+  current_time:  "ISO 8601 UTC timestamp"
+
+versions:
+  v1.0.0:
+    created_at: "2026-12-14"
+    notes: "Initial version: outline and revise modes for the hierarchical planning strategy (PAI-ORCH-031 phase 3)."
