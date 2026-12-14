@@ -37,7 +37,7 @@ jobs:
       - name: Scan the history (known findings are in the baseline)
         run: |
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.0 detect \
-            --source /repo --redact --no-banner \
+            --source /repo --redact --no-banner -v \
             --baseline-path /repo/scripts/lint_baseline/gitleaks.json
 
   bandit:
