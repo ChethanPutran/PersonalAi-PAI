@@ -3,6 +3,10 @@
 /// plugin versions the device is offered (a manifest's `runtime.minAppVersion`).
 const String kAppVersion = '1.0.1-dev.2';
 
+/// The newest plugin-manifest `schemaVersion` this app understands. Written by `pai-sync-versions` from
+/// `[tool.pai.versions]`; a plugin whose manifest is newer is shown as "needs a newer app" and never installed.
+const int kManifestSchemaMax = 2;
+
 /// Parsed `major.minor.patch` (extra segments ignored; `+build` / `-pre` suffixes stripped).
 List<int>? _parts(String? v) {
   if (v == null) return null;
@@ -43,3 +47,9 @@ String? appIncompatibility(String? minAppVersion, {String appVersion = kAppVersi
       ? 'Requires PAI app $minAppVersion or newer (you have $appVersion). Update the app first.'
       : null;
 }
+
+/// Why a plugin with this manifest [schemaVersion] cannot be read by this app, or null if it can.
+String? manifestSchemaIncompatibility(int schemaVersion, {int max = kManifestSchemaMax}) =>
+    schemaVersion > max
+        ? 'Built for a newer version of PAI (manifest format $schemaVersion, this app reads up to $max). Update the app first.'
+        : null;

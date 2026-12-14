@@ -173,6 +173,21 @@ def _targets(p: Policy) -> list[_Target]:
         py("MANIFEST_SCHEMA_MIN", p.manifest_schema_min),
         py("MANIFEST_SCHEMA_MAX", p.manifest_schema_max),
         py("MIN_SUPPORTED_APP_VERSION", p.min_supported_app),
+        # the clients that read manifests keep their own copy of the newest format they understand
+        _Target(
+            "device/src/pai_device/manifest_schema.py",
+            "MANIFEST_SCHEMA_MAX (device agent)",
+            re.compile(r"^(MANIFEST_SCHEMA_MAX\s*=\s*)(\d+)$", re.M),
+            rf"\g<1>{p.manifest_schema_max}",
+            str(p.manifest_schema_max),
+        ),
+        _Target(
+            "frontend/lib/core/app_version.dart",
+            "kManifestSchemaMax (app)",
+            re.compile(r"(const int kManifestSchemaMax = )(\d+)(;)"),
+            rf"\g<1>{p.manifest_schema_max}\g<3>",
+            str(p.manifest_schema_max),
+        ),
         # [project].version = the runtime version (the first `version = "..."` line, which is under [project])
         _Target(
             "pyproject.toml",

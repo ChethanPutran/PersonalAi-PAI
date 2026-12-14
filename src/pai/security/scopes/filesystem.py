@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 # Every parameter that names a place on disk. ALL of them are checked, so `files.copy`/`files.move`
 # cannot smuggle a destination outside the roots and a camera `outputPath` is scoped like a `path`.
 _HOME_PATH_PARTS = 3  # "/", "home" or "Users", and the user name
-PATH_KEYS = ("path", "outputPath", "source", "destination", "other")
+# `outputPath` is the legacy spelling (released plugins); new plugins use snake_case, so `output_path` is a path too
+PATH_KEYS = ("path", "outputPath", "output_path", "source", "destination", "other")
 
 
 def request_paths(parameters: Mapping[str, Any]) -> list[str]:
