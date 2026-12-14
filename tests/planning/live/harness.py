@@ -136,8 +136,15 @@ async def build_router(
         if not getattr(info, "builtin", False) and "linux" in str(getattr(info, "platform", "linux")):
             versions[info.id] = info.version
     online = [
-        NS(id=d[0], name=d[1], device_type=d[2], platform=(d[4] if len(d) > 4 else "linux"),
-           status=DeviceStatus.ONLINE, user_id=USER_ID, app_version=None)
+        NS(
+            id=d[0],
+            name=d[1],
+            device_type=d[2],
+            platform=(d[4] if len(d) > 4 else "linux"),
+            status=DeviceStatus.ONLINE,
+            user_id=USER_ID,
+            app_version=None,
+        )
         for d in devices
     ]
     dm = MagicMock()
@@ -150,8 +157,13 @@ async def build_router(
 
 
 async def build_planner(
-    tmp: Path, devices: tuple = DEVICES, user_plugins: set[str] | frozenset[str] = frozenset(USER_ENABLED_PLUGINS)
+    tmp: Path,
+    devices: tuple = DEVICES,
+    user_plugins: set[str] | frozenset[str] = frozenset(USER_ENABLED_PLUGINS),
+    retrieval: str = "off",
 ) -> Planner:
+    """The real planner stack. ``retrieval``: "off" shows the model every capability (the default of these tests);
+    "keywords" or "hybrid" show only what fits the goal, as the deployed server does with ``capability_retrieval``."""
     cfg = LLMProviderConfig(
         provider="local",
         base_url=LLM_URL,
@@ -164,6 +176,7 @@ async def build_planner(
     )
     llm = LLMRouter(default_config=cfg)
     llm.register_route("planner", llm.default_route.provider, LLM_MODEL)
+    llm.register_route("chat", llm.default_route.provider, LLM_MODEL)  # the capability selector's route
     router = await build_router(tmp, devices, user_plugins)
     planner = Planner(
         event_bus=None,
@@ -187,6 +200,14 @@ async def build_planner(
     # The same switches the orchestrator sets from config/overrides.yaml (task references on, retrieval off).
     planner.goal_decomposer.task_references = True
     planner.verifier.task_references = True
+    if retrieval != "off":
+        from pai.planning.llm_capability_select import LLMCapabilitySelector
+
+        decomposer = planner.goal_decomposer
+        decomposer.capability_retrieval = True
+        if retrieval == "hybrid":
+            decomposer.capability_selector_hybrid = True
+            decomposer.capability_selector = LLMCapabilitySelector(llm, route="chat", timeout_seconds=15.0)
     await planner.goal_decomposer.initialize()
     return planner
 

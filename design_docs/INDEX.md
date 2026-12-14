@@ -67,6 +67,7 @@
 | PAI-ORCH-018 | [Staged Planning](01_orchestration/dag_planner/staged_planning.md) | Approved | Implemented, off by default (verified against fakes) |
 | PAI-ORCH-019 | [Failure Classification](01_orchestration/execution_engine/failure_classification.md) | Approved | Implemented (classification, retry decision, backoff; other recovery actions recorded only) |
 | PAI-ORCH-020 | [Plan Persistence](01_orchestration/execution_engine/plan_persistence.md) | Approved | Implemented (record, interrupted sweep, read API) |
+| PAI-ORCH-030 | [Plan-Level Scenario Tests](01_orchestration/dag_planner/plan_scenarios_live.md) | Approved | Implemented (live model, 7 known defects) |
 | PAI-ORCH-022 | [Replanning After a Failure](01_orchestration/dag_planner/replan_on_failure.md) | Approved | Implemented, off by default (verified against fakes) |
 | PAI-ORCH-024 | [Cancelling a Whole Request](01_orchestration/dag_planner/cancel_request.md) | Approved | Implemented |
 | PAI-ORCH-025 | [Durable State](01_orchestration/execution_engine/durable_state.md) | Proposed | **Not Started** |
