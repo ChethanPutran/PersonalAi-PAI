@@ -112,6 +112,7 @@ jobs:
               pytest tests -q -p no:cacheprovider -n auto --dist loadfile
               --ignore=tests/leaks --ignore=tests/consent
               --ignore=tests/memory/test_memory.py --ignore=tests/tasks/test_task_fail_undelivered.py
+              --cov=pai --cov-report=
           - part: consent
             command: pytest tests/consent -q -p no:cacheprovider
           - part: leaks
@@ -157,6 +158,18 @@ jobs:
 
       - name: Tests (${{ matrix.part }})
         run: ${{ matrix.command }}
+
+      # Report only, no threshold: coverage tells where tests are thin (security paths first), it does not gate merges.
+      # The main part measures `src/pai`; pytest-cov combines the xdist workers' data itself.
+      - name: Coverage summary (main part)
+        if: always() && matrix.part == 'main'
+        run: |
+          {
+            echo "### Backend coverage (src/pai, main test part)"
+            coverage report --format=markdown --skip-covered --sort=cover | head -60
+            echo
+            echo "Total: $(coverage report --format=total)%"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # One stable check name for branch protection: it passes when every part passed and is skipped with the parts.
   backend:

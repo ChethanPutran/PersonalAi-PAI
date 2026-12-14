@@ -60,7 +60,6 @@ A baseline is a debt list, not an approval: never add to it to pass a build. A r
 Left over from the original tool list; each would be its own change and design note:
 
 - Trivy scan of the BUILT images (vulnerable OS and Python packages inside the image) in `docker-backend.yml`; only the Dockerfile misconfiguration scan exists so far (section 8).
-- Coverage reporting with `pytest-cov` (already a dev dependency): report only, no threshold at first.
 - Testcontainers for Postgres and Neo4j integration tests.
 - Schemathesis against the OpenAPI schema.
 - Syft SBOM and Cosign signing, once images are published.
@@ -75,6 +74,10 @@ Two more jobs in `security.yml`:
 - Left on purpose (listed in `zizmor.yml`, ISS-0306): `dangerous-triggers` for `docker-backend.yml` (`workflow_run` only after `tests` passed on main, builds the tested commit), `template-injection` for `release-components.yml` (maintainer-supplied tags and versions) and `cache-poisoning` for `release-plugin.yml`.
 - Not done: scanning the built image contents with Trivy (needs the torch-sized build in CI), Syft SBOM and Cosign.
 
-## 9. Tests
+## 9. Coverage report
+
+`tests.yml` runs the main backend part with `--cov=pai` and writes a markdown table (least covered files first) and the total to the job summary (`[tool.coverage.run] relative_files` keeps paths short). Report only, no threshold: use it to find thin spots in authorization, consent and the device scope before choosing a floor.
+
+## 10. Tests
 
 `.venv/bin/python -m pytest tests/utils/test_audit_ratchet.py -q`
