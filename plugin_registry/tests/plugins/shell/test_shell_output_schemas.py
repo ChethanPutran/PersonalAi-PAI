@@ -62,7 +62,7 @@ def test_the_manifests_timeout_is_honoured_and_a_timeout_is_reported(shell) -> N
     call, _ = shell
     started = time.monotonic()
     r = fits(call({"command": "sleep 20", "timeoutSec": 1}, PAI_SHELL_WHITELIST="sleep"))
-    assert time.monotonic() - started < 10, "timeoutSec was ignored (ISS-0305)"
+    assert time.monotonic() - started < 10, "timeoutSec was ignored (ISS-0308)"
     assert r["ok"] is False and r["timed_out"] is True and r["_error"] == "timeout" and r["message"]
 
 

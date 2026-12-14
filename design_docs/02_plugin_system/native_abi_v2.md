@@ -11,7 +11,7 @@
 | Owner | Chethan |
 | Created | 2026-12-14 |
 | Last Updated | 2026-12-14 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related Documents | [PAI-PLG-004](manifest_and_schema.md), [PAI-PLG-005](plugin_versioning_and_release.md), [PAI-PLG-007](device_plugin_state.md), [PAI-PLG-012](computer_control_plugin.md), [transfer service](../03_device_management/README.md) |
 | Related ADRs | none |
 | Implementation References | `plugin_registry/interface/c/pai_plugin_abi.h`, `plugin_registry/shared/pai_plugin_common.h`, `plugin_registry/shared/third_party/nlohmann/`, `plugin_registry/interface/CONTRACT.md`, `plugin_registry/interface/vectors.json`, `device/src/pai_device/plugins.py`, `device/src/pai_device/blobs.py`, `frontend/linux/runner/agent/plugins/`, `frontend/android/app/src/main/cpp/native_loader.cpp`, `src/pai/plugins/manifest_models.py` |
@@ -152,10 +152,20 @@ rejects an empty `outputPath` or one without a file name, and drops `camera.stre
 
 | Phase | State |
 |---|---|
-| 1 header, runtime, vectors, contract | Done 2026-12-14 |
-| 2 hosts | see section 10 |
-| 3 plugin ports | see section 10 |
-| 4 tests | see section 10 |
+| 1 header, shared runtime, vendored JSON, conformance vectors, CONTRACT.md | Done 2026-12-14 |
+| 2 hosts: `pai-device` `NativePluginAdapter`, Linux runner (`frontend/linux/runner/agent/plugins/`), Android JNI + Kotlin | Done 2026-12-14. The `pai-device`, Linux loader and JNI C++ parts are built and tested here; the Android Kotlin / Gradle / NDK parts and the Dart model change are written but NOT built or run (no SDK, NDK or Flutter run in this environment) |
+| 3 ports: `camera` 1.0.7, `computer_control` (linux) 1.0.4, `desktop` 1.2.4, `files` 1.2.4, `input` 1.0.2, `screen` 1.1.3, `shell` 1.0.3 | Done 2026-12-14; libraries rebuilt on a glibc 2.35 host (they need at most glibc 2.34; the 1.0.x libraries needed 2.38) |
+| 4 tests | Done 2026-12-14: every capability of every ported plugin is named in `plugin_registry/tests/plugins/<plugin id>/`, results are validated against the typed `outputSchema` (no `coerce_to_schema`), `registry/test_registry_native_abi.py` pins `abiVersion` 2, the exported version symbol and the blob limits |
+
+### 8.1 Behaviour changes made while porting
+
+- `camera.stream` is implemented: a bounded preview (`frames` 1..4, `interval_ms` 100..2000) of JPEG frames from one open of the camera, each frame a blob. It still asks first (`requireConfirmation`, HIGH in the risk registry). The success path needs a camera and was NOT run (this machine has none): the refusals before opening the device and the failure without a device are tested, the success shape is checked against the source and a typed sample.
+- `camera.record`: `durationMs` outside 1000..60000 and an empty/folder `outputPath` are refused before the device opens; `device` only accepts `/dev/videoN`. Which folders `outputPath` may write stays the backend's and device agent's folder rules.
+- `files.read` with `binary=true` returns the bytes as a blob (`encoding: "blob"`, key `blob`, at most 8 MiB, else `file_too_large`) instead of base64 in `content`.
+- `computer.observe` returns the screenshot as `screenshot.image` (blob descriptor) plus `width`/`height`; `app`, `tree` and `screenshot` are left out when not available (the manifest schema allows one type per field, so there is no `null`).
+- `desktop`: every failure carries `message` (the runtime adds `Humanize(code)`), so `NO_MESSAGE` in `test_desktop_output_schemas.py` is gone (ISS-0304 finding 4).
+- `shell`: `timeoutSec` (the manifest's name) is honoured; 1.0.2 read only `timeout_sec`.
+- Manifest gaps closed in the same versions: `files` asks-first capabilities carry `confirmationReason`; path parameters declare `filesystem` (`screen.capture`, `desktop` `audio.play`).
 
 ## 9. Testing and Validation
 
@@ -166,13 +176,19 @@ Plugin tests: `plugin_registry/tests/plugins/<plugin id>/`.
 
 ## 10. Known Limitations and Future Work
 
-Filled in as the phases land (see the change history and ISSUES.md ISS-0305).
+- Android: `native_loader.cpp`, the Kotlin classes (`NativeResults.kt`, `CAbiPluginModule.kt`, `DynamicLoader.kt`, `PluginChannel.kt`) and `NativeResultsTest.kt` are not compiled or run here. The JNI C++ is exercised on a desktop JVM with a stub `android/log.h` (`tests/test_android_jni_loader.py`). The Dart `PlatformSpec.abiVersion` field was added and `flutter test` was not run.
+- No backend or app code yet moves a blob automatically: the result carries the descriptor and path; the bytes move with the existing transfer service (`transfer.send`), and `transfer_refusal` lets the owner's device read its own stored `blob_*` files.
+- Blob files live in a bounded folder (24 h, 256 MiB, oldest first); a result that must outlive that has to be copied by the caller.
+- `camera.stream` is a burst, not an open stream (one result per call).
+- Windows/macOS have no host; the ABI is portable.
+- Android Kotlin plugins and Python plugins already used typed JSON and are unchanged.
 
 ## 11. Change History
 
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-14 | 1.0 | ABI v2 designed; phase 1 built |
+| 2026-12-14 | 1.1 | Hosts (phase 2), plugin ports (phase 3) and tests (phase 4) done; `camera.stream` implemented; ISS-0308 |
 
 ## 12. References
 

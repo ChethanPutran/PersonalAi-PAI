@@ -22,7 +22,9 @@ from pai_device.blobs import (
 def test_blob_is_stored_privately_and_described(tmp_path):
     store = BlobStore(tmp_path / "blobs")
     data = bytes(range(256))
-    result = store.attach({"ok": True, "image": {"$blob": "frame"}, "width": 640}, [RawBlob("frame", "image/png", data)])
+    result = store.attach(
+        {"ok": True, "image": {"$blob": "frame"}, "width": 640}, [RawBlob("frame", "image/png", data)]
+    )
     d = result["image"]
     assert result["ok"] is True and result["width"] == 640
     assert d["blob"] == "frame" and d["mime_type"] == "image/png" and d["size"] == 256
@@ -102,9 +104,9 @@ def test_only_stored_blob_files_may_be_sent(tmp_path):
     d = store.attach({"x": {"$blob": "p"}}, [RawBlob("p", "image/png", b"1")])["x"]
     assert is_blob_file(d["path"])
     (tmp_path / "blobs" / "other.txt").write_text("x")
-    assert not is_blob_file(str(tmp_path / "blobs" / "other.txt"))        # not a blob_ file
+    assert not is_blob_file(str(tmp_path / "blobs" / "other.txt"))  # not a blob_ file
     (tmp_path / "blobs" / "blob_link.png").symlink_to("/etc/hostname")
-    assert not is_blob_file(str(tmp_path / "blobs" / "blob_link.png"))    # resolves outside the folder
+    assert not is_blob_file(str(tmp_path / "blobs" / "blob_link.png"))  # resolves outside the folder
     assert not is_blob_file(str(tmp_path / "blob_x.png"))
 
 
@@ -114,4 +116,6 @@ def test_the_transfer_policy_lets_a_stored_blob_leave_without_folder_rules(tmp_p
     d = BlobStore(tmp_path / "blobs").attach({"x": {"$blob": "p"}}, [RawBlob("p", "image/png", b"1")])["x"]
     assert transfer_refusal(d["path"], {}, "files.read", installed=True) is None
     assert transfer_refusal("/etc/hostname", {}, "files.read", installed=True) is not None
-    assert transfer_refusal(d["path"], {}, "files.write", installed=True) is not None   # receiving into it is not allowed
+    assert (
+        transfer_refusal(d["path"], {}, "files.write", installed=True) is not None
+    )  # receiving into it is not allowed

@@ -28,7 +28,9 @@ MAX_RESULT_BLOB_BYTES = 16 * 1024 * 1024
 MAX_RESULT_JSON_BYTES = 4 * 1024 * 1024
 
 BLOB_REF_KEY = "$blob"
-DESCRIPTOR_KEY = "blob"  # the descriptor that replaces a reference: {"blob": name, "mime_type", "size", "sha256", "path"}
+DESCRIPTOR_KEY = (
+    "blob"  # the descriptor that replaces a reference: {"blob": name, "mime_type", "size", "sha256", "path"}
+)
 BLOB_NAME = re.compile(r"[a-z0-9_]{1,32}")
 MIME_TYPE = re.compile(r"[a-z0-9][a-z0-9.+-]{0,60}/[a-z0-9][a-z0-9.+-]{0,60}")
 STORE_MAX_AGE_SECONDS = 24 * 3600
@@ -97,7 +99,8 @@ def check_blobs(blobs: Sequence[RawBlob]) -> None:
         total += len(b.data)
         if len(b.data) > MAX_BLOB_BYTES or total > MAX_RESULT_BLOB_BYTES:
             raise BlobError(
-                "blob_too_large", f"The data is bigger than the {MAX_BLOB_BYTES // (1024 * 1024)} MiB a result may carry"
+                "blob_too_large",
+                f"The data is bigger than the {MAX_BLOB_BYTES // (1024 * 1024)} MiB a result may carry",
             )
         if not BLOB_NAME.fullmatch(b.name) or b.name in seen:
             raise BlobError("device_error", f"The plugin returned a bad or repeated blob name: {b.name!r}")

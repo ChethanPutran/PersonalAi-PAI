@@ -14,15 +14,31 @@ from pai_device.plugins import NativePluginAdapter, PluginAbiError, pick_adapter
 REPO = Path(__file__).resolve().parents[2]
 ECHO = REPO / "plugin_registry/tests/cabi/echo_plugin.cpp"
 
-pytestmark = pytest.mark.skipif(shutil.which("g++") is None or not ECHO.is_file(), reason="g++ or the registry is not available")
+pytestmark = pytest.mark.skipif(
+    shutil.which("g++") is None or not ECHO.is_file(), reason="g++ or the registry is not available"
+)
 
 
 @pytest.fixture(scope="module")
 def libs(tmp_path_factory):
     d = tmp_path_factory.mktemp("native")
     reg = REPO / "plugin_registry"
-    subprocess.run(["g++", "-std=c++17", "-shared", "-fPIC", "-I", str(reg / "shared"), "-I", str(reg / "interface/c"),
-                    str(ECHO), "-o", str(d / "v2.so")], check=True)
+    subprocess.run(
+        [
+            "g++",
+            "-std=c++17",
+            "-shared",
+            "-fPIC",
+            "-I",
+            str(reg / "shared"),
+            "-I",
+            str(reg / "interface/c"),
+            str(ECHO),
+            "-o",
+            str(d / "v2.so"),
+        ],
+        check=True,
+    )
     (d / "v1.cc").write_text('extern "C" void* pai_plugin_module_create() { return 0; }\n')
     subprocess.run(["g++", "-shared", "-fPIC", str(d / "v1.cc"), "-o", str(d / "v1.so")], check=True)
     (d / "v3.cc").write_text('extern "C" int pai_plugin_abi_version() { return 3; }\n')

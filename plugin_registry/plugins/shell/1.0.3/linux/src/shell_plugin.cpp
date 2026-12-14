@@ -71,7 +71,7 @@ namespace
         }
 
         // The manifest names the parameter `timeoutSec`; the 1.0.2 code read `timeout_sec`, so the manifest name was
-        // silently ignored (ISS-0305). Both spellings are accepted; an unusable value falls back to the default.
+        // silently ignored (ISS-0308). Both spellings are accepted; an unusable value falls back to the default.
         int64_t timeout_sec = pai::plugin::Int(params, "timeoutSec", pai::plugin::Int(params, "timeout_sec", 30));
         if (timeout_sec <= 0)
             timeout_sec = 30;

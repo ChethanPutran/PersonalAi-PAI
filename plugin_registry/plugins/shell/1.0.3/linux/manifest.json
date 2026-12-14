@@ -159,7 +159,7 @@
       "shell.exec declares exit_code as an integer and timed_out as a boolean"
     ],
     "fixes": [
-      "timeoutSec (the name this manifest declares) was ignored: the library read timeout_sec; both spellings work now (ISS-0305)",
+      "timeoutSec (the name this manifest declares) was ignored: the library read timeout_sec; both spellings work now (ISS-0308)",
       "Rebuilt from source on a glibc 2.35 host (the 1.0.x library needed glibc 2.38, so it did not load on Ubuntu 22.04)"
     ],
     "breaking": [
