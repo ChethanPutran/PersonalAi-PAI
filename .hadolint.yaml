@@ -1,0 +1,5 @@
+# Hadolint (security.yml, job `dockerfiles`). A warning or worse fails the build.
+failure-threshold: warning
+ignored:
+  - DL3008   # apt packages are not pinned: Debian point releases drop old versions, so pins break rebuilds
+  - DL3066   # non-numeric USER names are fine: the user is created in the same image

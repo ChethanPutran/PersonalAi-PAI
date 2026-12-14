@@ -38,6 +38,8 @@ ENTRYPOINT ["pai-server"]
 # `pai-server --reload` restarts the agent when the mounted device/src changes.
 FROM runtime AS dev
 USER root
+# dev stage only; the runtime stage installs pinned packages
+# hadolint ignore=DL3013
 RUN pip install --no-cache-dir watchfiles
 USER pai
 
