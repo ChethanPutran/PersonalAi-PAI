@@ -48,7 +48,7 @@ A baseline is a debt list, not an approval: never add to it to pass a build. A r
 
 ## 6. Known Limitations
 
-- The pip-audit baseline still holds 7 real advisories: chromadb 0.5.5 (3) and orjson (4), neither with a fixed version listed. History: 46 at first; the 2026-12-14 upgrade of fastapi 0.110.3 -> 0.168.0, starlette 0.37.2 -> 1.10.0, filelock and certifi removed 38, and pytest 8.3.2 -> 9.0.3 (with pytest-asyncio 1.5.0, pytest-cov 7.1.0, pytest-xdist 3.9.0 in the lock) removed the last one. `torch` (local CPU build) cannot be audited.
+- The pip-audit baseline still holds 8 real advisories: chromadb (4) and orjson (4), none with a fixed version listed. History: 46 at first; the 2026-12-14 upgrades (fastapi 0.168.0, starlette 1.10.0, filelock, certifi, pytest 9) removed 39. chromadb was then bumped 0.5.5 -> 1.5.9 (Dependabot, accepted on purpose): it still has the three old advisories (PYSEC-2026-3813/3814/3815) and adds PYSEC-2026-311 (pre-auth code injection in server mode, 1.0.0 or later), so the baseline grew by one with `--allow-growth`. PAI uses the embedded client, not the Chroma server. `torch` (local CPU build) cannot be audited.
 - FastAPI 0.168 keeps an included router as one opaque `_IncludedRouter` entry in `app.routes`; tests that walk `app.routes` must read the router's own `routes` (`tests/task_events/test_confirmation_socket_route.py` did).
 - The bandit baseline matches by code text, so moving a baselined line can reappear as new; re-baseline with the same command if it was moved unchanged.
 - Gitleaks baseline fingerprints include the commit, so a history rewrite invalidates it.
@@ -71,7 +71,7 @@ Two more jobs in `security.yml`:
 
 - `dockerfiles`: Hadolint 2.16.1 on each `docker/Dockerfile.*` (config `.hadolint.yaml`: a warning fails; DL3008 apt pins and DL3066 non-numeric user are ignored globally with reasons; DL3013 and DL3025 are ignored inline where the shell form or lower bounds are on purpose) and `trivy config` 0.58.1 on `docker/` (HIGH and CRITICAL; `.trivyignore.yaml` lists AVD-DS-0002 for the postgres image only).
 - `workflows`: zizmor 1.33.1, offline, `--min-severity low`, config `.github/zizmor.yml`. Tag pins are accepted for actions (Dependabot keeps them current). Fixed: `${{ github.base_ref }}` spliced into scripts (now env), checkouts without `persist-credentials: false`, `update-tests.yml` without `permissions`.
-- Left on purpose (listed in `zizmor.yml`, ISS-0306): `dangerous-triggers` for `docker-backend.yml` (`workflow_run` only after `tests` passed on main, builds the tested commit), `template-injection` for `release-components.yml` (maintainer-supplied tags and versions) and `cache-poisoning` for `release-plugin.yml`.
+- Left on purpose (listed in `zizmor.yml`): `dangerous-triggers` for `docker-backend.yml` only (`workflow_run` only after `tests` passed on main, builds the tested commit). The other two exceptions of the first version are gone (ISS-0306): `release-components.yml` no longer splices values into scripts, and `release-plugin.yml` no longer restores a pip cache.
 - Not done: scanning the built image contents with Trivy (needs the torch-sized build in CI), Syft SBOM and Cosign.
 
 ## 9. Coverage report
