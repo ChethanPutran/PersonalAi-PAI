@@ -75,7 +75,7 @@ def _reload_llm(context: Any, config: Any) -> str:
         config.llm_provider,
         routes=dict(config.llm_routes),
         pricing=pricing,
-        reasoning=dict(config.llm_reasoning),
+        reasoning=config.llm_reasoning.as_map(),
         reasoning_support=registry.reasoning_support(),
         context=config.llm_context,
         context_windows=registry.context_windows(),
@@ -86,7 +86,7 @@ def _reload_llm(context: Any, config: Any) -> str:
     context.model_roles = {**roles, "stt": air_stt.model or "", "tts": air_tts.model or ""}
     for note in [
         *registry.warnings,
-        *check_configured(registry, roles, stt=air_stt.model, tts=air_tts.model, reasoning=config.llm_reasoning),
+        *check_configured(registry, roles, stt=air_stt.model, tts=air_tts.model, reasoning=config.llm_reasoning.as_map()),
     ]:
         logger.warning("models registry: {}", note)
     return (

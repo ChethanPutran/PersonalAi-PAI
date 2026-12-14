@@ -65,3 +65,4 @@ works" (confirmed: `check_configured` only reports). `check_configured` reads **
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+| 2026-12-14 | 1.1 | `llm_reasoning` is a typed per-role level; a local model accepts any level (see [PAI-LLM-010](reasoning_levels.md)) | Reasoning levels per role |

@@ -123,7 +123,7 @@ llm:
 
 ## Notes
 
-- `llm_reasoning` (reasoning effort per role) is only sent to the `airouter` provider; it has no effect on `local`. Use `llm_provider.thinking` there.
+- `llm_reasoning` (reasoning level per role: `none|minimal|low|medium|high`, default `planner: low`, `chat: none`) works on `local` as an on/off switch per request (`chat_template_kwargs.enable_thinking`): any level but `none` makes that role think, `none` turns it off, and a role with no entry falls back to `llm_provider.thinking`. vLLM has no graded levels here, so `low` and `high` behave the same. A thinking planner uses more of `max_tokens` and is slower: if plans get cut off, set `planner: none`.
 - Cost tracking records 0 for local models (price 0 in `models.yaml`), so usage limits never block them.
 - Voice has its own engines (`voice.text_to_speech.provider: piper|espeak`, see `src/pai/voice/README.md`); this page is about the LLM only.
 - Tests: `.venv/bin/python -m pytest tests/llm/test_local_provider.py -q`.

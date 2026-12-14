@@ -22,7 +22,7 @@ from pai.config.models.event_bus import EventBusConfig
 from pai.config.models.executor import ExecutorConfig
 from pai.config.models.features import FeatureFlagsConfig
 from pai.config.models.generation import GenerationConfig
-from pai.config.models.llm import LLMContextConfig, LLMCostConfig, LLMProviderConfig, ModelPrice
+from pai.config.models.llm import LLMContextConfig, LLMCostConfig, LLMProviderConfig, LLMReasoningConfig, ModelPrice
 from pai.config.models.logging import LoggingConfig
 from pai.config.models.managed_servers import ManagedServersConfig
 from pai.config.models.maps import MapsConfig
@@ -187,9 +187,10 @@ class Config(BaseSettings):
     # Per-role model overrides on the same provider, e.g. {planner: <model>, chat: <model>, agent: <model>}.
     # A role left out uses llm_provider.model.
     llm_routes: dict[str, str] = Field(default_factory=dict)
-    # Per-role reasoning effort sent as `reasoning_effort`, e.g. {planner: none, chat: none}. A role left out keeps the
-    # model's own default. "none" turns hidden reasoning off (verified on AIRouter); only sent to the airouter provider.
-    llm_reasoning: dict[str, str] = Field(default_factory=dict)
+    # Per-role reasoning level (none / minimal / low / medium / high), e.g. planner: low, chat: none. A role left empty keeps
+    # the model's own default. airouter: sent as `reasoning_effort` (only values the model lists in models.yaml); local:
+    # on/off per request (`chat_template_kwargs.enable_thinking`). Design PAI-LLM-010.
+    llm_reasoning: LLMReasoningConfig = Field(default_factory=LLMReasoningConfig)
     # USD per million tokens, per model id: {<model>: {input_per_million: .., output_per_million: ..}}.
     llm_pricing: dict[str, ModelPrice] = Field(default_factory=dict)  # overrides of the prices in models_file
     # The model registry: which models exist, their capabilities and prices (config/models.yaml).

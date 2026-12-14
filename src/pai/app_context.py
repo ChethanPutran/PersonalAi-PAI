@@ -185,7 +185,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         air_tts.cost_per_1k_chars_usd = model_registry.tts_price(air_tts.model)
     model_roles = {"default": str(config.llm_provider.model_name), **{r: str(m) for r, m in config.llm_routes.items()}}
     for note in check_configured(
-        model_registry, model_roles, stt=air_stt.model, tts=air_tts.model, reasoning=config.llm_reasoning
+        model_registry, model_roles, stt=air_stt.model, tts=air_tts.model, reasoning=config.llm_reasoning.as_map()
     ):
         logger.warning("models registry: {}", note)
 
@@ -209,7 +209,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         cost_tracker, database.sessionmaker, default_limit_usd=config.llm_cost.default_user_limit_usd
     )
     llm_router.usage_guard = usage_guard
-    llm_router.set_reasoning(config.llm_reasoning, model_registry.reasoning_support())
+    llm_router.set_reasoning(config.llm_reasoning.as_map(), model_registry.reasoning_support())
     llm_router.set_context(config.llm_context, model_registry.context_windows())
     chat_repo = ChatRepository(session_factory=database.sessionmaker)
 
