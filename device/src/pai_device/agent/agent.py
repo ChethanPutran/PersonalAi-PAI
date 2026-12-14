@@ -158,6 +158,7 @@ class DeviceAgent:
         self._stop = asyncio.Event()
         # Background asyncio.Tasks started by ``run``; cancelled on shutdown.
         self._background: list[asyncio.Task] = []
+        self._folders_reporter: Any = None  # KnownFoldersReporter, built on first connect (needs device_id)
         self.updater = None  # DeviceUpdater (automatic updates); exit_code 75 asks the launcher to restart
         self.builtins = BuiltinCapabilities()
         # Files moving between the user's devices (through the backend): this device applies its own folder rules.
@@ -524,6 +525,7 @@ class DeviceAgent:
             await self._apply_device_switches(message.get("device_switches"))
             await self._report_tasks()
             self._background.append(asyncio.create_task(self._sync_plugin_configs()))
+            self._background.append(asyncio.create_task(self._report_known_folders()))
             if not self._index_ok_once:
                 self._index_wake.set()
             if not self._remote_access_synced:  # once per start: a reconnect must not undo the owner
@@ -667,6 +669,14 @@ class DeviceAgent:
                 await crash.upload_pending(self.api, self.device_id, self.state_dir)
         except Exception:
             logger.debug("crash reports not uploaded", exc_info=True)
+
+    async def _report_known_folders(self) -> None:
+        """After each connect: tell the backend where Downloads, Documents... are on this device (sent only if changed)."""
+        from ..known_folders import KnownFoldersReporter
+
+        if self._folders_reporter is None:
+            self._folders_reporter = KnownFoldersReporter(self.api, self.device_id)
+        await self._folders_reporter.report()
 
     async def _sync_plugin_configs(self) -> None:
         """After (re)connecting: fetch each installed plugin's settings so changes made while offline apply.
