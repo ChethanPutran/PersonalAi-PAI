@@ -140,13 +140,13 @@ jobs:
 
       # The whole Python installation (interpreter + installed packages) is cached, so a run whose dependencies did not
       # change skips the install (about a minute: torch alone is hundreds of MB to unpack). The key is every file that
-      # decides what gets installed (plus the `v2` marker: bump it when only the pip line below changes, e.g. an extra tool); the step below runs only on a miss and the cache is saved when the job succeeds.
+      # decides what gets installed; the step below runs only on a miss and the cache is saved when the job succeeds.
       - name: Restore the Python installation
         id: pyenv
         uses: actions/cache@v6
         with:
           path: ${{ env.pythonLocation }}
-          key: pyenv-v2-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('pyproject.toml', 'device/pyproject.toml', 'uv.lock') }}
+          key: pyenv-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('pyproject.toml', 'device/pyproject.toml', 'uv.lock') }}
 
       - name: Install (CPU-only torch, because the default wheel is several GB of CUDA libraries)
         if: steps.pyenv.outputs.cache-hit != 'true'
@@ -154,7 +154,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install ./device                       # pai-device is a local package (uv workspace member), not on PyPI
-          pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1 pytest-cov==5.0.0   # xdist: the main part runs on every core; cov: coverage summary
+          pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1   # xdist: the main part runs on every core
+
+      # Only the main part, and removed again at the end: when pytest-cov was part of the cached installation the
+      # leaks part (memory growth, limit 800 KB) failed with 3.8 MB in PR #382. Cause not investigated.
+      - name: Install pytest-cov (main part only)
+        if: matrix.part == 'main'
+        run: pip install pytest-cov==5.0.0
 
       - name: Tests (${{ matrix.part }})
         run: ${{ matrix.command }}
@@ -170,6 +176,11 @@ jobs:
             echo
             echo "Total: $(coverage report --format=total)%"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Keeps the installation that actions/cache saves at the end of the job free of the coverage tools.
+      - name: Remove pytest-cov again (main part only)
+        if: always() && matrix.part == 'main'
+        run: pip uninstall -y pytest-cov coverage
 
   # One stable check name for branch protection: it passes when every part passed and is skipped with the parts.
   backend:
