@@ -15,7 +15,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
 
@@ -814,7 +814,7 @@ class TaskOrchestrator(Manager):
                     started: HierarchicalStart | None = await self._until_superseded(
                         _RUN_HANDLE.get(None), self._hier.start(strategy, planning_goal, planning_context)
                     )
-                    plan = started.plan if started is not None else None
+                    plan = cast("Plan", started.plan if started is not None else None)  # None = superseded, handled below
                     hier = started.run if started is not None else None
                     if started is not None and started.run is None:
                         planner_span.set_attribute("hierarchical_fallback", started.fallback_reason or "unknown")

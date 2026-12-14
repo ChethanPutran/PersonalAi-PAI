@@ -286,11 +286,16 @@ class HierarchicalRun:
             span.set_attribute("steps", len(outline.steps))
             span.set_attribute("outline", outline.record())
         plan = await self._plan_wave()
-        if plan is None and self.stop in (StopReason.EXPANSION_FAILED, StopReason.PLANNER_ERROR) and not self.results:
+        stopped: StopReason | None = self.stop  # _plan_wave sets it; widen so the check below is not narrowed away
+        if plan is None and stopped in (StopReason.EXPANSION_FAILED, StopReason.PLANNER_ERROR) and not self.results:
             # nothing ran and the first step could not be planned: a single plan for the whole goal is still possible
-            self.fallback_reason = self.stop.value
+            self.fallback_reason = stopped.value
             self.stop, self.stop_detail, self.outline = None, "", None
         return plan
+
+    def _halted(self) -> bool:
+        """Whether the run has a reason to stop (a method, so a type checker does not assume it stayed unset)."""
+        return self.stop is not None
 
     async def advance(self, result: Mapping[str, Any]) -> Plan | None:
         """Take what the last plan did; return the next plan to run, or None when the run is over (``stop`` says why)."""
@@ -299,7 +304,7 @@ class HierarchicalRun:
         if self.stop is not None:
             return None
         await self._maybe_revise()
-        if self.stop is not None:
+        if self._halted():
             return None
         return await self._plan_wave()
 
@@ -731,7 +736,8 @@ class HierarchicalStrategy:
 
     async def plan_first(self, planner: Any, goal: str, context: dict[str, Any]) -> Plan:
         """The goal planned in ONE call: used when the outline is not worth it (too few steps, unusable answer)."""
-        return await planner.create_plan(goal, context)
+        plan: Plan = await planner.create_plan(goal, context)
+        return plan
 
     def wants_next_stage(
         self, tasks: Iterable[Any], result: Mapping[str, Any], *, stage: int, max_stages: int | None = None

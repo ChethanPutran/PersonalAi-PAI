@@ -277,9 +277,9 @@ class Outline(BaseModel):
         outline = Outline(steps=steps, revisions=self.revisions + 1).check()
         for s in outline.steps:
             if s.status is OutlineStepStatus.PENDING:
-                for d in s.depends_on:
-                    if outline.step(d).status in (OutlineStepStatus.FAILED, OutlineStepStatus.SKIPPED):
-                        raise OutlineError(OutlineProblem.DEPENDS_ON_DEAD_STEP, f"step {s.id} waits for step {d}")
+                for dep in s.depends_on:
+                    if outline.step(dep).status in (OutlineStepStatus.FAILED, OutlineStepStatus.SKIPPED):
+                        raise OutlineError(OutlineProblem.DEPENDS_ON_DEAD_STEP, f"step {s.id} waits for step {dep}")
         if outline.active_count() > max_steps:
             raise OutlineError(OutlineProblem.TOO_MANY_STEPS, f"{outline.active_count()} steps, at most {max_steps}")
         return outline
