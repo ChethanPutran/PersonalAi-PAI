@@ -3,7 +3,7 @@
 import pytest
 
 from pai.planning.device_hint import device_named_in
-from pai.planning.goal_decomposer import GoalDecomposer, PlanValidationError
+from pai.planning.goal_decomposer import ClarificationNeeded, GoalDecomposer, PlanValidationError
 
 LAPTOP = {"id": "dev-laptop", "name": "Laptop", "type": "desktop"}
 CAT = {"id": "dev-cat", "name": "catanzaro", "type": "server"}
@@ -75,12 +75,11 @@ def test_tasks_without_a_device_go_to_the_named_one_when_it_can_run_them():
 def test_the_models_own_device_wins_and_no_hint_changes_nothing():
     out = run([{"id": "a", "capability": "files.list", "parameters": {"path": "/x"}, "device": "Laptop"}])
     assert out["files.list"].preferred_device == "dev-laptop"
-    assert (
-        run([{"id": "a", "capability": "files.list", "parameters": {"path": "/x"}}], default_device=None)[
-            "files.list"
-        ].preferred_device
-        is None
-    )
+    # nothing named and a files step on two devices: the ladder asks (PAI-PLG-015, 5.9.2); a step that is not about
+    # files, or that only one device offers, keeps "no preference"
+    with pytest.raises(ClarificationNeeded):
+        run([{"id": "a", "capability": "files.list", "parameters": {"path": "/x"}}], default_device=None)
+    assert run([{"id": "a", "capability": "time.now", "parameters": {}}], default_device=None)["time.now"].preferred_device is None
 
 
 def test_a_chat_step_ignores_a_device_the_model_pinned_on_it():
@@ -90,3 +89,36 @@ def test_a_chat_step_ignores_a_device_the_model_pinned_on_it():
     # a real device capability still validates the hint
     with pytest.raises(PlanValidationError):
         GoalDecomposer._resolve_device("t1", "files.list", "catanzaro", entry, DEVICES)
+
+
+def test_devices_of_kind_named_lists_every_match_only_when_there_is_more_than_one():
+    from pai.planning.device_hint import devices_of_kind_named
+
+    twin = {"id": "dev-laptop2", "name": "Work laptop", "type": "desktop"}
+    assert devices_of_kind_named("list the files on my laptop", [LAPTOP, twin, CAT]) == ["dev-laptop", "dev-laptop2"]
+    assert devices_of_kind_named("list the files on my laptop", [LAPTOP, CAT]) == []  # one match: device_named_in decides
+    assert devices_of_kind_named("list the files", [LAPTOP, twin]) == []  # no kind named
+
+
+@pytest.mark.parametrize(
+    "goal,expected",
+    [
+        ("List the files in the Downloads folder of Laptop", "dev-laptop"),
+        ("what is on catanzaro?", "dev-cat"),
+        ("check disk space from the catanzaro", "dev-cat"),
+        ("send the report to catanzaro", None),  # a destination, not where the work runs
+        ("list the downloads", None),
+        ("on Laptop and on catanzaro, do x", None),  # two devices: no guess
+    ],
+)
+def test_a_device_name_the_goal_says_the_work_runs_on(goal, expected):
+    from pai.planning.device_hint import device_named_by_name
+
+    assert device_named_by_name(goal, DEVICES) == expected
+
+
+def test_a_device_name_must_stand_alone_and_be_long_enough():
+    from pai.planning.device_hint import device_named_by_name
+
+    assert device_named_by_name("on Laptops", [LAPTOP]) is None
+    assert device_named_by_name("on pc", [{"id": "d", "name": "pc", "type": "desktop"}]) is None

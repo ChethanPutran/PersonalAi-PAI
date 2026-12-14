@@ -95,6 +95,20 @@ class DeviceSelector(Lifecycle):
 
             # Candidates already ranked by the router; pick the best
             chosen = targets[0]
+            # Among devices the router could not tell apart, the one the request came from wins, not the alphabetical
+            # device id (design PAI-PLG-015, 5.9.2). A pinned device and a better score are never overridden.
+            if requester_device and not preferred_device and not chosen.is_preferred:
+                mine = next(
+                    (
+                        t
+                        for t in targets
+                        if t.device_id == requester_device and t.score == chosen.score and t.requires_device
+                    ),
+                    None,
+                )
+                if mine is not None and mine is not chosen:
+                    span.set_attribute("tie_break", "requester")
+                    chosen = mine
 
             span.set_attribute(
                 "chosen",

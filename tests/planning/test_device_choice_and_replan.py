@@ -6,7 +6,7 @@ import asyncio
 import pytest
 
 from pai.config.models.prompts import PromptRegistryConfig
-from pai.planning.goal_decomposer import DeviceCannotDo, GoalDecomposer, PlanValidationError
+from pai.planning.goal_decomposer import ClarificationNeeded, DeviceCannotDo, GoalDecomposer, PlanValidationError
 from pai.planning.models import TaskSpec
 from pai.planning.plan_verifier import PlanVerifier
 from pai.planning.planner import Planner
@@ -63,8 +63,12 @@ def test_device_name_sets_preferred_device_case_insensitively():
 
 def test_device_id_is_accepted_and_no_device_means_no_preference():
     assert normalize([task("files.write", "dev-laptop", path="/a", content="x")])[0].preferred_device == "dev-laptop"
-    assert normalize([task("files.write", path="/a", content="x")])[0].preferred_device is None
-    assert normalize([task("files.write", "  ", path="/a", content="x")])[0].preferred_device is None
+    # no device on a step only one device offers = no pin; on a files step two devices offer = the ladder asks
+    assert normalize([task("browser.navigate", url="http://x")])[0].preferred_device is None
+    with pytest.raises(ClarificationNeeded):
+        normalize([task("files.write", path="/a", content="x")])
+    with pytest.raises(ClarificationNeeded):
+        normalize([task("files.write", "  ", path="/a", content="x")])
 
 
 def test_unknown_device_is_rejected_with_the_known_names():
@@ -88,8 +92,8 @@ def test_ambiguous_names_and_non_string_values_are_rejected():
 def test_a_builtin_ignores_the_device_field_and_a_device_in_parameters_is_not_a_choice():
     assert normalize([task("time.now", "mars")])[0].preferred_device is None
     raw = {"id": "t1", "capability": "files.write", "parameters": {"path": "/a", "content": "x", "device": "catanzaro"}}
-    (t,) = normalize([raw])
-    assert t.preferred_device is None  # only the task field counts; parameters are values
+    with pytest.raises(ClarificationNeeded):  # only the task field counts (parameters are values): so it is asked
+        normalize([raw])
 
 
 def test_devices_block_is_one_safe_line_per_device():

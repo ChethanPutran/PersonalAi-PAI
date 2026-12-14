@@ -13,12 +13,25 @@ from pai.files.models import (
 )
 from pai.files.placer import PathPlacementError, PathPlacer, place_path
 from pai.files.resolver import resolve_path
+from pai.files.targeting import (
+    DeviceCandidate,
+    DeviceChoice,
+    DeviceChosenBy,
+    NeedsDeviceChoice,
+    choose_device,
+    has_path_parameter,
+    is_data_bound,
+)
 
 __all__ = [
+    "DeviceCandidate",
+    "DeviceChoice",
+    "DeviceChosenBy",
     "DeviceFolders",
     "KnownFolder",
     "KnownFolders",
     "KnownFoldersReport",
+    "NeedsDeviceChoice",
     "PathPlacementError",
     "PathPlacer",
     "PathProblem",
@@ -26,6 +39,9 @@ __all__ = [
     "PathResolution",
     "PathSource",
     "ResolvedPath",
+    "choose_device",
+    "has_path_parameter",
+    "is_data_bound",
     "place_path",
     "resolve_path",
 ]

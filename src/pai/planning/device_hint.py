@@ -32,6 +32,7 @@ KINDS: dict[str, frozenset[str]] = {
     "tablet": _TABLET,
     "ipad": _TABLET,
 }
+_MIN_NAME_LENGTH = 3  # a one- or two-letter device name would match ordinary words
 _WHERE = re.compile(
     r"\b(?:on|in|at|from)\s+(?:my|the)\s+(?:(?:cloud|remote|linux|home|work)\s+)?(" + "|".join(KINDS) + r")\b",
     re.IGNORECASE,
@@ -49,4 +50,32 @@ def device_named_in(goal: str, devices: list[dict[str, str]]) -> str | None:
     return matching[0]["id"] if len(matching) == 1 else None
 
 
-__all__ = ["KINDS", "device_named_in"]
+def device_named_by_name(goal: str, devices: list[dict[str, str]]) -> str | None:
+    """Id of the one online device whose own NAME the goal says the work happens on ("the Downloads of Amy Laptop",
+    "on MobilePhone"), else None. Same rule as the kinds: ``on|in|at|from|of <name>``, never ``to <name>`` (a
+    destination), and only when exactly one device matches."""
+    text = " ".join((goal or "").split())
+    hits = []
+    for d in devices:
+        name = " ".join((d.get("name") or "").split())
+        if len(name) < _MIN_NAME_LENGTH:
+            continue
+        pattern = rf"\b(?:on|in|at|from|of)\s+(?:(?:my|the)\s+)?{re.escape(name)}(?![\w])"
+        if re.search(pattern, text, re.IGNORECASE):
+            hits.append(d["id"])
+    return hits[0] if len(hits) == 1 else None
+
+
+def devices_of_kind_named(goal: str, devices: list[dict[str, str]]) -> list[str]:
+    """Ids of the online devices of the kind the goal says the work runs on, when it names one kind and MORE than one
+    device is of that kind ("on my laptop" with two laptops). Empty otherwise: with one match ``device_named_in``
+    already decides, and with no kind named the goal says nothing about where."""
+    kinds = {m.group(1).lower() for m in _WHERE.finditer(goal or "")}
+    if len(kinds) != 1:
+        return []
+    types = KINDS[next(iter(kinds))]
+    matching = [d["id"] for d in devices if (d.get("type") or "").lower() in types]
+    return matching if len(matching) > 1 else []
+
+
+__all__ = ["KINDS", "device_named_by_name", "device_named_in", "devices_of_kind_named"]

@@ -21,6 +21,7 @@ from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
+from pai.files import DeviceCandidate, DeviceChoice, NeedsDeviceChoice, choose_device, has_path_parameter
 from pai.observability.sensitive import mask_parameters
 from pai.observability.tracer import NoOpSpan, Span, get_tracer
 from pai.observability.views import error_view, task_result_view, task_view
@@ -52,6 +53,8 @@ from pai.tasks.models import (
 from pai.tasks.store import DuplicateIdempotencyKey, StaleTaskWrite, TaskStoreProtocol
 from pai.tasks.user_errors import error_fields
 from pai.tasks.verification import verify_output
+
+_MIN_DEVICES_TO_CHOOSE = 2  # the device ladder only matters when more than one device could run the step
 
 
 class TaskManager(Manager):
@@ -233,6 +236,42 @@ class TaskManager(Manager):
             if cap is not None:
                 return getattr(cap, "controls", None) or TaskControls()
         return TaskControls()
+
+    async def _pin_data_bound_device(self, task_spec: Any, resolution: Any, context: Any) -> Any:
+        """Apply the device ladder to a step nobody pinned (schedules, agents, hand-built plans).
+
+        Only a step with a path parameter, more than one device that could run it and no pinned device is touched: the
+        request's own device if it can run it, else the user is asked (the step fails with a plain "which device?").
+        A planned step already carries its pin and its reason; this never overrides one."""
+        if task_spec.preferred_device:
+            return task_spec
+        spec = resolution.plugin_manifest.get_capability(resolution.capability) if resolution.plugin_manifest else None
+        properties = getattr(getattr(spec, "parameters", None), "properties", None) or {}
+        if not has_path_parameter(properties):
+            return task_spec
+        ids = list(dict.fromkeys(t.device_id for t in resolution.targets if getattr(t, "requires_device", True)))
+        if len(ids) < _MIN_DEVICES_TO_CHOOSE:
+            return task_spec
+        outcome = choose_device(
+            [DeviceCandidate(id=i, name=await self._device_name(i)) for i in ids], requester=context.source_device_id
+        )
+        if isinstance(outcome, DeviceChoice):
+            return dataclasses.replace(
+                task_spec,
+                preferred_device=outcome.device_id,
+                metadata={**dict(task_spec.metadata or {}), "device_chosen_by": outcome.by.value},
+            )
+        names = ", ".join(outcome.options) if isinstance(outcome, NeedsDeviceChoice) else ", ".join(ids)
+        raise ValueError(f"device_choice_needed: more than one device could run {resolution.capability} ({names})")
+
+    async def _device_name(self, device_id: str) -> str:
+        """A device's name for a question to the user; its id when the name cannot be read."""
+        try:
+            device = await self.device_selector.device_manager.get(device_id)
+            return str(getattr(device, "name", None) or device_id)
+        except Exception as exc:  # noqa: BLE001 - a name is cosmetic; the question is still asked with the id
+            logger.debug("TaskManager: no name for device {}: {}", device_id, exc)
+            return device_id
 
     @staticmethod
     def _gpu_hint(capability: str | None, manifest: Any) -> dict[str, Any]:
@@ -823,8 +862,9 @@ class TaskManager(Manager):
             )
 
             # ---- 2. Select device ----
-            # TODO: if the plan specified a device, use that instead of selecting one.
-            # Get the preferred device from user preferences that is set in settings page of frontend
+            # A step about files runs where the data is: the device ladder (PAI-PLG-015, 5.9) pins the device the
+            # request came from, or says "which device?", before the selector (which scores by capacity) sees it.
+            task_spec = await self._pin_data_bound_device(task_spec, resolution, context)
             preferred = task_spec.preferred_device
 
             async with tracer.span(

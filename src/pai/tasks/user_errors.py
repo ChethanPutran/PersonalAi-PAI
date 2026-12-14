@@ -85,6 +85,13 @@ _RULES: list[tuple[re.Pattern[str], str, str, str, str | None]] = [
         "Give a folder name such as Downloads, or a full path such as /home/you/Documents.",
     ),
     (
+        re.compile(r"device_choice_needed", re.I),
+        "device_choice_needed",
+        "failed",
+        "More than one of your devices could do this, and the request didn't say which.",
+        'Say which device, for example "on my laptop" or "on my phone", and ask again.',
+    ),
+    (
         re.compile(r"outside allowed roots|path_outside|outside the allowed", re.I),
         "path_outside_roots",
         "denied",
