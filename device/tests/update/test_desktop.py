@@ -57,6 +57,16 @@ async def test_setup_refuses_a_directory_without_the_app(tmp_path):
         DesktopUpdater(tmp_path / "r").setup(tmp_path, "1.0.0")
 
 
+async def test_desktop_entry_points_at_a_copied_icon(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    root = tmp_path / "root"
+    entry = DesktopUpdater(root).write_desktop_entry(exe="pai-desktop-update")
+    text = entry.read_text(encoding="utf-8")
+    assert f"Icon={root / 'pai.svg'}" in text
+    assert (root / "pai.svg").read_text(encoding="utf-8").lstrip().startswith("<svg")
+    assert "Exec=pai-desktop-update launch" in text
+
+
 async def test_update_is_staged_while_running_and_not_installed_until_next_launch(tmp_path):
     w = World(tmp_path)
     w.publish("1.1.0", "exit 0")
