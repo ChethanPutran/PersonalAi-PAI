@@ -106,10 +106,10 @@ def test_the_chain_is_bounded(tracer):
     assert len(chain.linked) == MAX_LINKED_TRACES and chain.truncated is True
 
 
-def test_the_chain_route_is_admin_only_and_returns_the_linked_traces(harness):
-    store = get_tracer().store
-    assert store is not None
-    call_ids = asyncio.run(_agent_run(get_tracer(), "run-http", 1))
+def test_the_chain_route_is_admin_only_and_returns_the_linked_traces(harness, tracer):
+    # The route reads the process-wide tracer at request time; install this test's own store (the `tracer` fixture)
+    # instead of relying on whatever an earlier test in the same process left there (ISS-0353).
+    call_ids = asyncio.run(_agent_run(tracer, "run-http", 1))
     agent_trace = lifecycle_trace_id("agent", "run-http")
     c = harness.client
     path = f"/api/v1/system/traces/{agent_trace}/chain"
