@@ -122,9 +122,9 @@ def test_prompt_lists_the_devices_and_the_rule_only_when_known():
     d.prompts = PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True))
     d.task_references = False
     kw = dict(goal="g", context={}, capabilities={})
-    assert "CHOOSING A DEVICE" not in d._render_prompt(**kw)[0]
+    assert "## DEVICES" not in d._render_prompt(**kw)[0]
     out = d._render_prompt(devices_block=GoalDecomposer._devices_block(DEVICES), **kw)[0]
-    assert "CHOOSING A DEVICE" in out and "- catanzaro (server)" in out and "<<<BEGIN_DEVICES>>>" in out
+    assert "A task may carry `\"device\"`" in out and "- catanzaro (server)" in out and "<<<BEGIN_DEVICES>>>" in out
 
 
 # ---------------------------------------------------------------- re-plan once on a rule-breaking plan

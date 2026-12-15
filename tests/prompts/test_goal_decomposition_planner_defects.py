@@ -26,12 +26,14 @@ def _get(version=None):
 def test_the_current_version_has_the_capability_choice_and_no_ask_rules():
     text = _get().render(**BASE)
     assert _get().version == "v1.3.17"
-    assert "PICK THE CAPABILITY MADE FOR THE JOB" in text
+    # v1.3.17: the capability choice is rule 3 ("the capability made for the job"), the no-ask rules sit with questions
+    assert "the capability made for the job, not a shell command" in text
     # v1.3.16: calc.eval and usage.get lines dropped (their descriptions say the same); time.now stays (family rule)
     assert "`calc.eval` (never `shell.exec`" not in text and "`time.now`" in text
-    assert "for what a listed capability can read or look up" in text
-    assert "for permission or confirmation (the system asks the user" in text
+    assert "for what a\n  capability can find out" in text
+    assert "for permission (the system asks before anything sensitive)" in text
     assert "`location.get` first (on their phone), then the `maps.*` step" in text
+    assert "PICK THE CAPABILITY MADE FOR THE JOB" in _get("v1.3.16").render(**BASE)
     old = _get("v1.3.15").render(**BASE)
     assert "`calc.eval` (never `shell.exec`" in old and "`usage.get`" in old
 
@@ -39,13 +41,13 @@ def test_the_current_version_has_the_capability_choice_and_no_ask_rules():
 def test_the_reference_rules_name_lists_authored_text_and_the_transfer_limit():
     text = _get().render(task_references=True, **BASE)
     assert "A LIST result" in text and "/results/0/title" in text
-    assert "Text YOU must author" in text
-    assert "a listing entry can never be" in text and "`plan.continue` is offered" in text
+    assert "Text YOU author" in text
+    assert "A file only a listing can find" in text and "`plan.continue` if offered" in text
 
 
 def test_without_references_the_reference_rules_stay_out():
     text = _get().render(**BASE)
-    assert "A LIST result" not in text and "Text YOU must author" not in text
+    assert "A LIST result" not in text and "Text YOU author" not in text
 
 
 def test_the_previous_version_is_still_loadable_for_comparison():
@@ -54,6 +56,6 @@ def test_the_previous_version_is_still_loadable_for_comparison():
 
 def test_v1312_names_text_render_list_as_the_way_to_save_a_list():
     text = _get().render(task_references=True, **BASE)
-    assert "`text.render_list`" in text and "ITS `/text`" in text and "can NEVER fill a text parameter" in text
+    assert "`text.render_list`" in text and "reference its `/text`" in text and "never fills a text parameter" in text
     old = _get("v1.3.11").render(task_references=True, **BASE)
     assert "text.render_list" not in old

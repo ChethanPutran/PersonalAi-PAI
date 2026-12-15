@@ -24,10 +24,10 @@ def _get(version=None):
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
     assert t.version == "v1.3.17"
-    assert "USING ONE TASK'S RESULT" not in t.render(**BASE)  # variable missing: off
-    assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
+    assert "PASSING A RESULT ON" not in t.render(**BASE)  # variable missing: off
+    assert "PASSING A RESULT ON" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
-    assert "USING ONE TASK'S RESULT" in on and '"$ref"' in on
+    assert "PASSING A RESULT ON" in on and '"$ref"' in on
     assert (
         "shell commands, input control, file transfers" in on
         and "camera.capture" in on
@@ -37,9 +37,9 @@ def test_reference_rules_appear_only_when_the_feature_is_on():
 
 def test_with_the_feature_off_the_prompt_is_the_previous_one():
     off = _get().render(task_references=False, **BASE)
-    for section in ("USING ONE TASK'S RESULT", "PLAN CORRECTION", "## DEVICES", "CHOOSING A DEVICE"):
+    for section in ("PASSING A RESULT ON", "PLAN CORRECTION", "## DEVICES", '"device"'):
         assert section not in off, section
-    assert "<<<BEGIN_USER_GOAL>>>" in off and "AMBIGUITY" in off
+    assert "<<<BEGIN_USER_GOAL>>>" in off and "ASK ONLY WHAT NOTHING ELSE CAN TELL" in off
 
 
 def test_the_reference_section_tells_the_planner_to_use_the_result_line():
@@ -49,11 +49,11 @@ def test_the_reference_section_tells_the_planner_to_use_the_result_line():
 
 def test_v126_rules_for_inline_references_path_parameters_and_sending_a_created_file():
     on = _get().render(task_references=True, **BASE)
-    assert "the WHOLE value as" in on and "never inside a string" in on
-    assert "It NEVER takes other text" in on and "files.list" in on and '"chat.ask"' in on
+    assert "Write it as the WHOLE value" in on and "never inside a string" in on
+    assert "Never other text from a result" in on and "files.list" in on and '"chat.ask"' in on
     assert "`files.write` the file at a path you write" in on and "`artifact.create`" in on
     off = _get().render(task_references=False, **BASE)
-    assert "NEVER takes other text" not in off and "the WHOLE value as" not in off
+    assert "Never other text from a result" not in off and "the WHOLE value" not in off
 
 
 def test_v130_has_the_three_questions_the_mistakes_and_the_choose_by_arguments_advice():

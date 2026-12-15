@@ -26,7 +26,7 @@ def _get(version=None):
 def test_the_recovery_section_is_fixed_trusted_text_and_only_present_when_asked_for():
     on = _get().render(recovery=True, stage_results="TASK task_2 failed: boom", **BASE)
     assert "## RECOVERY (system, trusted)" in on and "PART OF IT FAILED" in on
-    assert "Do not repeat a failed call with the same parameters" in on  # no repeating the failed call (v1.3.16 wording)
+    assert "Never repeat a failed call with the same parameters" in on  # no repeating the failed call (v1.3.17 wording)
     assert "never a reason to ask for more access" in on and "denied or" in on  # a denial is not worked around
     assert 'plan only "chat.reply"' in on
     for off in (_get().render(**BASE), _get().render(recovery=False, **BASE)):

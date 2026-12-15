@@ -75,7 +75,7 @@ def _render_current(**over):
 def test_prompt_does_not_ask_llm_for_type_and_has_ambiguity_rule():
     out = _render_current()
     assert '"type"' not in out.replace('Do NOT output a "type" field', "")
-    assert "AMBIGUITY" in out and '"chat.ask" task and nothing else' in out and '"intent"' not in out
+    assert "ASK ONLY WHAT NOTHING ELSE CAN TELL" in out and 'ONLY one "chat.ask" task' in out and '"intent"' not in out
     assert "ADDITIONAL CONTEXT" not in out
 
 
@@ -102,10 +102,10 @@ def test_agent_choice_is_a_judgment_call_and_followups_resume_earlier_requests()
     )
     assert "FIXED PLAN OR AGENT" in out and "agent.start" in out
     assert "not from how it is worded" in out  # no keyword rule
-    assert "carry that request out now, in full" in out  # v1.3.16: the follow-up rule sits under AMBIGUITY
+    assert "do that request now,\n  in full" in out  # v1.3.17: the follow-up rule sits with the questions
 
 
 def test_rule_4_says_tasks_that_write_a_shared_file_are_not_independent():
     out = _render_current()
-    assert "When a\n   task writes, moves, deletes or creates a file or folder that another task uses" in out
-    assert "independent tasks run in parallel" in out
+    assert "A task that writes, moves, deletes\n   or creates a file another task uses goes first" in out
+    assert "tasks without one run in parallel" in out

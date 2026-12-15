@@ -103,6 +103,12 @@ class OrchestratorConfig(BaseModel):
     # support a JSON-schema `response_format` (the `local` provider, vLLM); anywhere else, and if the server refuses
     # the parameter, the call runs unconstrained. Off by default.
     constrain_capability_ids: bool = Field(default=False)
+    # Constrained decoding of the WHOLE plan (planning/plan_schema.py `plan_shape_schema`, PAI-ORCH-034 4.6): every
+    # task is one shown capability with its own parameter object (listed names, types, `one of:` values), a reference
+    # only as the `{"$ref": ...}` object and only where one is allowed, ids `task_<n>`, `device` one of the online
+    # devices offering the capability. Implies the capability constraint. Same providers and fallback as above. Off by
+    # default (measured in PAI-ORCH-034 7.5).
+    constrain_plan_output: bool = Field(default=False)
     # What a NEW message in a session does while an earlier goal of the same session is still running
     # (orchestration/session_runs.py). allow = start its own run at once (the old behaviour). amend = if the earlier goal
     # is still being planned, replace it and plan both messages together; if it is already acting, wait for it
