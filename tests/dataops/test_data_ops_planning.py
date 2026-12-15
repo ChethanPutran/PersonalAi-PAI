@@ -219,7 +219,8 @@ def test_a_selected_name_is_a_file_only_for_a_file_parameter():
 def test_a_field_of_a_plain_name_is_told_to_read_first_or_to_select_from_items():
     """Live d_biggest_log_tail: a selection of /entries read as /first/name was refused with no way forward."""
     select = step("t2", "data.select", items=ref("t1", "/entries"), first=1)
-    with pytest.raises(ValueError, match=r'plain names, so a selected one is .*"/first"\}\}.*select from /items'):
+    wanted = r'plain names, so a selected one is .*"/first"\}\}.*give the data.select /items as its source'
+    with pytest.raises(ValueError, match=wanted):
         plan(LIST, select, step("t3", "files.read", path=ref("t2", "/first/name")))
     plan(LIST, select, step("t3", "files.read", path=ref("t2", "/first")))
 
