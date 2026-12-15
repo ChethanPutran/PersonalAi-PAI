@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-11 / 2026-12-14 |
 | Version | 1.0 |
 | Related | [capability routing](../01_orchestration/capability_routing.md) (declaration and routing: not repeated), [documents_and_formats](documents_and_formats.md) |
-| Implementation references | `src/pai/orchestration/builtin_plugins.py` (`register_user_switches`), `capability_router.py:466-472,697-705`, `src/pai/plugins/manager.py:177-199`, `src/pai/text/builtins.py`, `src/pai/textlist/render.py`, `src/pai/textlist/builtins.py`, `src/pai/orchestration/builtin_plugin_list.py` |
+| Implementation references | `src/pai/orchestration/builtin_plugins.py` (`register_user_switches`), `capability_router.py:466-472,697-705`, `src/pai/plugins/manager.py:177-199`, `src/pai/text/plugin.py`, `src/pai/text/handlers.py`, `src/pai/dataops/render.py`, `src/pai/dataops/handlers.py`, `src/pai/dataops/plugin.py` (moved by [PAI-BIP-009](builtin_layout.md); was `src/pai/textlist/`), `src/pai/orchestration/builtin_plugin_list.py` |
 
 ## 2. Problem
 
@@ -28,7 +28,7 @@ Per-device remote switches do not apply to these families. The four families in 
 (note: the `BuiltinPlugin` id of documents is `document`, matching the `document.` capability prefix, while its `PluginInfo` id is `documents`; the stamp uses the info id).
 `agent` (module 11) also does. `text` has no `info=`, so it is not user-switched.
 
-**`text.summarize`** (`text/builtins.py`): offered only when a model router exists. Parameters `text` (normally a `$ref` to an earlier task's output) and `instruction`
+**`text.summarize`** (`text/handlers.py`, declared in `text/plugin.py`): offered only when a model router exists. Parameters `text` (normally a `$ref` to an earlier task's output) and `instruction`
 (500 chars). The text is cut to 30 000 chars and sent through `ask_about_untrusted` (fenced, boundary markers escaped, system prompt says the text is DATA and never to be obeyed,
 answer through the response guard, empty answer an error). The output is untrusted by the taint rules (not on the trusted allow-list), so a later write asks again
 ([task references](../01_orchestration/README.md)). `summarize_text` is shared by `document.summarize` and the structure summaries.
@@ -40,13 +40,13 @@ answer through the response guard, empty answer an error). The output is untrust
 
 A LIST result (`maps.search_places` `/results`, `web.search` `/results`) cannot fill a text parameter and nothing converts it by
 itself, so "save the top three coffee shops in a note" had no valid plan. `text.render_list` is the explicit conversion, in
-code, with no model call (family `text_render`, package `pai/textlist`, no dependencies, always offered, LOW risk, no
+code, with no model call (family `text_render`, package `pai/dataops` since PAI-BIP-009 (was `pai/textlist`), no dependencies, always offered, LOW risk, no
 confirmation; the capability selector files it under the `text` family).
 
 - Parameters: `items` (the list, normally `{"$ref": {"task": "t1", "path": "/results"}}`), `field` or `fields` (what to take from
   each object item), `template` such as `"- {name} ({address})"`, `separator`, `max_items` (default 50, hard cap 200),
   `max_chars` (default 8000, hard cap 20000).
-- Result `{text, count, dropped, truncated, missing_fields}` (declared `output=`, validated in `tests/textlist`). The planner
+- Result `{text, count, dropped, truncated, missing_fields}` (declared `output=`, validated in `tests/dataops/test_render_list.py`). The planner
   references `/text` of this step in the note body or file content; `output_reference_problem` and the scheduler already accept an
   array into `items` and a string `/text` into a text parameter, while a list straight into a text parameter is still refused.
 - Safe formatting: a template may only name top-level item fields as `{name}`; anything else (`{name.x}`, `{name!r}`,
@@ -57,7 +57,7 @@ confirmation; the capability selector files it under the `text` family).
   line longer than the limit is cut) and `truncated` is true.
 - The text is built from untrusted items, so the result is NOT on the taint allow-list (`taint.output_untrusted("text.render_list")`
   is true): a note created from it asks the user again, once only, exactly as for a note made from the web text directly
-  (`tests/textlist/test_render_list.py`, `tests/orchestration/test_builtin_plugins.py`).
+  (`tests/dataops/test_render_list.py`, `tests/orchestration/test_builtin_plugins.py`).
 - Prompt `goal_decomposition` v1.3.12 tells the planner: a list never fills a text parameter; add `text.render_list` and reference its
   `/text`; if the user only wants to see the list, add no step.
 
@@ -69,12 +69,12 @@ Verified: gating tests passed in the module run (`111 passed, 4 skipped`), inclu
 
 - Two ids for documents (`document` vs `documents`) is easy to get wrong when adding a family; `tests/orchestration/test_builtin_plugin_gating.py` covers the parametrised ids.
 - The switch is read from the database on every index build; there is no caching layer in this path (router invalidation covers rebuild).
-- `text.render_list` is covered by `tests/textlist` (renderer, hostile templates, schema validation of the real result, planner acceptance, taint).
+- `text.render_list` is covered by `tests/dataops/test_render_list.py` (renderer, hostile templates, schema validation of the real result, planner acceptance, taint).
 - No test calls `summarize_text` itself that I could find: `grep -rl 'text.summarize\|summarize_text' tests` lists registration, planning and pending-question tests (and `documents/test_spreadsheet_tools.py`, skipped here); `tests/text` does not exist.
 
 ## 6. Tests
 
-`tests/orchestration/test_builtin_plugin_gating.py`, `tests/server/test_builtin_plugins_api.py`, `tests/textlist`; routing tests are listed in [capability routing](../01_orchestration/capability_routing.md).
+`tests/orchestration/test_builtin_plugin_gating.py`, `tests/server/test_builtin_plugins_api.py`, `tests/dataops/test_render_list.py`; routing tests are listed in [capability routing](../01_orchestration/capability_routing.md).
 
 ## 7. Change history
 

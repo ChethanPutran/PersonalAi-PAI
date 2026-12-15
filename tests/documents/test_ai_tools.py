@@ -7,8 +7,9 @@ import pytest
 pytest.importorskip("docx")
 
 from pai.documents import structure as S
-from pai.documents.builtins import DOCUMENTS_CAPABILITIES, build_document_capabilities
+from pai.documents.handlers import build_document_capabilities
 from pai.documents.index import DocumentIndex
+from pai.documents.plugin import DOCUMENTS_CAPABILITIES
 from pai.documents.service import DocumentService
 from pai.documents.uploads import DocumentUploads
 from pai.generation.service import GenerationError, Media

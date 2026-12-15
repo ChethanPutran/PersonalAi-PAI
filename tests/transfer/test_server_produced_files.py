@@ -8,7 +8,7 @@ import pytest
 
 from pai.planning.artifacts import SERVER_DEVICE, file_from_output, file_reference_problem, is_file_ref_target
 from pai.transfer.artifacts import ArtifactError, ArtifactStore
-from pai.transfer.builtins import build_transfer_capabilities
+from pai.transfer.handlers import build_transfer_capabilities
 from pai.transfer.service import SERVER, TransferError, TransferService
 from pai.transfer.staging import FileStager
 

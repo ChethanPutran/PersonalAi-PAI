@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from pai.devices.models import DeviceType
-from pai.watch.builtins import _resolve_device
+from pai.watch.handlers import _resolve_device
 
 
 def _service(*devices):

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from pai.watch.builtins import build_watch_capabilities
+from pai.watch.handlers import build_watch_capabilities
 from pai.watch.models import DEFAULT_ERROR_PATTERNS, LogTarget, ProcessTarget, WatchSpec
 from pai.watch.service import MemoryWatchStore, WatchService, apply_report, summarize
 

@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [document_uploads_index_and_attachments](document_uploads_index_and_attachments.md), [document_ocr_and_ask](document_ocr_and_ask.md), [builtin_switching_and_text](builtin_switching_and_text.md) |
-| Implementation references | `src/pai/documents/formats.py`, `sheet_write.py`, `tables.py`, `structure.py`, `tools.py`, `builtins.py` |
+| Implementation references | `src/pai/documents/formats.py`, `sheet_write.py`, `tables.py`, `structure.py`, `tools.py`, `handlers.py`, `plugin.py` |
 
 ## 2. Problem
 
@@ -21,7 +21,7 @@ no way for a crafted file to execute anything.
 
 ## 3. Current implementation
 
-**Capabilities** (`builtins.py:16-18`, plugin id `documents`; `BuiltinPlugin` id `document`): `document.search`, `list`, `create`, `read`,
+**Capabilities** (`plugin.py:16-33`, plugin id `documents`; `BuiltinPlugin` id `document`): `document.search`, `list`, `create`, `read`,
 `write`, `parse`, `extract_tables`, `query_table`, `summarize` (only when a model router exists), `index`, `unindex`, `ask`,
 `generate_image|audio|video` (only when a generation service is configured), `ocr`. They act on the user's UPLOADED files (by `doc_id` or
 file name); see [uploads and index](document_uploads_index_and_attachments.md). Only the generate caps and `ocr` (vision engine) ask first.

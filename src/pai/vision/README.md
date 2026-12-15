@@ -1,6 +1,6 @@
 # Vision: image input to a model
 
-`image.describe` (builtin, `builtins.py`) answers a question about a picture an earlier task produced: a photo from
+`image.describe` (builtin; declared in `plugin.py`, handler in `handlers.py`) answers a question about a picture an earlier task produced: a photo from
 `camera.capture` or a screenshot from `screen.capture`. It is the first capability that sends pixels to a model.
 
 ```

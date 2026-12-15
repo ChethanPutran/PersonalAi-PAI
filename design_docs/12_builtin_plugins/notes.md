@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [builtin_switching_and_text](builtin_switching_and_text.md), [configuration_system](../00_project_foundation/configuration_system.md) |
-| Implementation references | `src/pai/notes/store.py`, `src/pai/notes/plugin.py`, `src/pai/api/routes/notes.py`, `src/pai/config/models/web_search.py` (`NotesConfig`), `src/pai/storage/models.py` (`NoteModel`) |
+| Implementation references | `src/pai/notes/store.py`, `src/pai/notes/plugin.py` (catalog entry, `PLUGIN`), `src/pai/notes/handlers.py` (capabilities), `src/pai/api/routes/notes.py`, `src/pai/config/models/web_search.py` (`NotesConfig`), `src/pai/storage/models.py` (`NoteModel`) |
 
 ## 2. Problem
 

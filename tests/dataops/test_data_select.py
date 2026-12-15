@@ -5,7 +5,7 @@ import asyncio
 import jsonschema
 import pytest
 
-from pai.dataops.builtins import SELECT_OUTPUT, build_dataops_capabilities
+from pai.dataops.handlers import SELECT_OUTPUT, build_dataops_capabilities
 from pai.dataops.select import MAX_CLAUSES, MAX_FIRST, SelectOp, select_items
 
 FILES = [

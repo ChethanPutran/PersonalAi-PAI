@@ -14,7 +14,7 @@ from pai.llm.router import LLMRouter
 from pai.planning.artifacts import file_reference_problem, is_file_param
 from pai.planning.taint import output_untrusted
 from pai.transfer.artifacts import ArtifactStore
-from pai.vision.builtins import build_vision_capabilities
+from pai.vision.handlers import build_vision_capabilities
 from pai.vision.images import sniff_image_type
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32

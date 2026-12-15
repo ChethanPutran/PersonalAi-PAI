@@ -14,7 +14,7 @@
 | Version | 1.0 |
 | Related Documents | [agent_tools_and_safety.md](agent_tools_and_safety.md) (watch is not an agent tool), `src/pai/watch/README.md` (linked, not copied), [remote_access_switches.md](../03_device_management/remote_access_switches.md), [device_agent_package.md](../03_device_management/device_agent_package.md) |
 | Related ADRs | none yet |
-| Implementation References | `src/pai/watch/` (`models.py`, `service.py`, `builtins.py`, `store.py`, `notifier.py`), `device/src/pai_device/watch/` (`checks.py`, `runner.py`, `policy.py`, `context.py`), `src/pai/api/routes/watches.py`, `device/src/pai_device/agent/agent.py:154,485`, table `watches` |
+| Implementation References | `src/pai/watch/` (`models.py`, `service.py`, `plugin.py`, `handlers.py`, `store.py`, `notifier.py`), `device/src/pai_device/watch/` (`checks.py`, `runner.py`, `policy.py`, `context.py`), `src/pai/api/routes/watches.py`, `device/src/pai_device/agent/agent.py:154,485`, table `watches` |
 
 ## 2. Problem Statement
 
@@ -61,7 +61,7 @@ A spec the device refuses is reported back as an error report. Terminal conditio
 
 - **ReDoS on the device (confirmed by running the heuristic).** The "no nested quantifiers" check (`_CATASTROPHIC` in `watch/models.py` and `device/.../watch/checks.py:19`) does not catch alternation inside a repeat. `check_pattern(r"(a|aa)+$")` is accepted (while `(a+)+$` and `(.*a){20}` are rejected), and that pattern takes 0.04 s, 0.23 s and 1.58 s on 24, 28 and 32 `a` characters followed by `b` in CPython's `re`; time grows exponentially.
   Patterns come from the planner (`watch.create` has no approval) and are matched against log lines the monitored job writes (up to 64 KB per check) in `asyncio.to_thread`, which cannot be cancelled. A pattern like this therefore pins a device thread and, repeated every interval, the agent's CPU. Suggested fix: run patterns with the `re2`/`regex` timeout or a line-length and time cap, or whitelist a pattern grammar.
-- `trusted_output=("watch.",)` marks every `watch.*` result as the user's own data for taint tracking (`watch/builtins.py`, `planning/taint.py`), but `watch.status` carries log-derived text (`matched` up to 300 characters, `progress` values, `detail`). A line written by an attacker into a log the user watches can reach the planner and the reply model unmarked. Needs verification of what the downstream guard does with it; the package README acknowledges the line leaves the device.
+- `trusted_output=("watch.",)` marks every `watch.*` result as the user's own data for taint tracking (`watch/plugin.py`, `planning/taint.py`), but `watch.status` carries log-derived text (`matched` up to 300 characters, `progress` values, `detail`). A line written by an attacker into a log the user watches can reach the planner and the reply model unmarked. Needs verification of what the downstream guard does with it; the package README acknowledges the line leaves the device.
 - Only `pai-device` (Linux/server) runs watches; Android and the Flutter-on-Linux app do not.
 - `watch.create` runs no approval prompt; a goal containing injected text could ask to watch any file the folder rules allow and then read matched lines through `watch.status`.
 - No test asserts the agent denial of `watch.`, `transfer.`, `channel.` prefixes.

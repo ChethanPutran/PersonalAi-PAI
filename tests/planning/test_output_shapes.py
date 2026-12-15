@@ -259,10 +259,10 @@ def test_request_diagnose_declares_its_result():
 
 
 def test_task_schedule_agent_and_watch_builtins_declare_their_results():
-    from pai.agent.builtins import build_agent_capabilities
+    from pai.agent.handlers import build_agent_capabilities
     from pai.orchestration.builtins.schedule import build_schedule_capabilities
     from pai.orchestration.builtins.tasks import build_task_capabilities
-    from pai.watch.builtins import build_watch_capabilities
+    from pai.watch.handlers import build_watch_capabilities
 
     caps = {}
     for built in (
@@ -299,7 +299,7 @@ def test_task_schedule_agent_and_watch_builtins_declare_their_results():
 
 
 def test_transfer_builtins_declare_their_results():
-    from pai.transfer.builtins import build_transfer_capabilities
+    from pai.transfer.handlers import build_transfer_capabilities
 
     caps = {c.id: c for c in build_transfer_capabilities(None, None)}
     for cap in ("transfer.send", "transfer.stage", "transfer.cancel", "transfer.status"):

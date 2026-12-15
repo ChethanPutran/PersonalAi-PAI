@@ -6,13 +6,14 @@ from unittest.mock import MagicMock
 import jsonschema
 import pytest
 
-from pai.maps.plugin import _PLACES_OUT
+from pai.dataops.handlers import RENDER_OUTPUT as OUTPUT
+from pai.dataops.handlers import build_render_capabilities
+from pai.dataops.render import HARD_MAX_CHARS, HARD_MAX_ITEMS, MAX_VALUE_CHARS, render_list
+from pai.maps.handlers import _PLACES_OUT
 from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
 from pai.orchestration.builtin_plugins import BuiltinPluginSet
 from pai.planning.goal_decomposer import GoalDecomposer
 from pai.planning.taint import output_untrusted
-from pai.textlist.builtins import OUTPUT, build_render_capabilities
-from pai.textlist.render import HARD_MAX_CHARS, HARD_MAX_ITEMS, MAX_VALUE_CHARS, render_list
 
 PLACES = [
     {"name": "Third Wave", "address": "1st Block, Koramangala", "lat": 12.9, "lng": 77.6},

@@ -228,7 +228,7 @@
 | PAI-BIP-006 | [Document OCR and `document.ask`](12_builtin_plugins/document_ocr_and_ask.md) | Approved | Partially verified |
 | PAI-BIP-007 | [Service provider contract](12_builtin_plugins/provider_contract.md) | Approved | Verified |
 | PAI-BIP-008 | [Built-in plugin switching and the `text` family](12_builtin_plugins/builtin_switching_and_text.md) | Approved | Verified |
-| PAI-BIP-009 | [Built-in plugin layout and one contract format](12_builtin_plugins/builtin_layout.md) | Approved | Not started |
+| PAI-BIP-009 | [Built-in plugin layout and one contract format](12_builtin_plugins/builtin_layout.md) | Approved | Implemented |
 | PAI-BIP-010 | [Provider auto mode and failover](12_builtin_plugins/provider_auto_failover.md) | Draft | Not started: readiness of every provider, `auto` with an ordered fallback, circuit breaker |
 
 ### 13 Frontend

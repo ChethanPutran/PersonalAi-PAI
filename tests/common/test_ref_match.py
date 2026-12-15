@@ -29,8 +29,8 @@ def test_norm():
 async def test_agent_and_watch_capabilities_accept_the_name():
     from types import SimpleNamespace
 
-    from pai.agent.builtins import build_agent_capabilities
-    from pai.watch.builtins import build_watch_capabilities
+    from pai.agent.handlers import build_agent_capabilities
+    from pai.watch.handlers import build_watch_capabilities
 
     seen = {}
 

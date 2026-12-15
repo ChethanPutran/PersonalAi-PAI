@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import jsonschema
 import pytest
 
-from pai.documents.builtins import OUTPUTS, build_document_capabilities
+from pai.documents.handlers import OUTPUTS, build_document_capabilities
 from pai.documents.index import DocumentIndex
 from pai.documents.service import DocumentService
 from pai.documents.uploads import DocumentUploads

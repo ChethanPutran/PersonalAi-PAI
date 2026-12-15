@@ -1,9 +1,9 @@
 import pytest
 
 from pai.config.models.web_search import NotesConfig
+from pai.notes.handlers import build_notes_capabilities as _raw_build_notes_capabilities
 from pai.notes.plugin import NOTES_CAPABILITIES, notes_plugin_info
 from pai.notes.plugin import PLUGIN as _P_notes
-from pai.notes.plugin import build_notes_capabilities as _raw_build_notes_capabilities
 from pai.notes.store import DatabaseNoteStore, FileNoteStore, NoteError, build_note_store
 
 
@@ -85,7 +85,7 @@ async def test_capabilities_are_gated_and_validated(session_factory):
 
 
 async def _caps(store):
-    from pai.notes.plugin import build_notes_capabilities
+    from pai.notes.handlers import build_notes_capabilities
 
     return {c.id: c.handler for c in build_notes_capabilities(store, max_chars=1000)}
 
@@ -167,7 +167,7 @@ async def test_export_formats_and_scope(store):
 
 
 def test_new_capabilities_that_change_many_notes_ask_first():
-    from pai.notes.plugin import build_notes_capabilities
+    from pai.notes.handlers import build_notes_capabilities
 
     caps = {c.id: c for c in build_notes_capabilities(object())}
     assert caps["notes.organize"].requires_confirmation and caps["notes.delete"].requires_confirmation

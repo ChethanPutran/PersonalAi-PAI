@@ -10,7 +10,7 @@ pytest.importorskip("openpyxl")
 docx = pytest.importorskip("docx")
 
 from pai.documents import formats as F
-from pai.documents.builtins import build_document_capabilities
+from pai.documents.handlers import build_document_capabilities
 from pai.documents.uploads import DocumentUploads, UploadError
 
 

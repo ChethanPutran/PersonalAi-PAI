@@ -4,9 +4,9 @@ import pytest
 from pai.config.models.maps import MapsConfig, MapsProviderName
 from pai.maps import geo
 from pai.maps.geo import MapsError
+from pai.maps.handlers import build_maps_capabilities as _raw_build_maps_capabilities
 from pai.maps.plugin import MAPS_CAPABILITIES, MAPS_PLUGIN_ID, maps_plugin_info
 from pai.maps.plugin import PLUGIN as _P_maps
-from pai.maps.plugin import build_maps_capabilities as _raw_build_maps_capabilities
 from pai.maps.providers import PROVIDERS
 from pai.maps.providers import osm as osm_mod
 from pai.maps.service import MapsService, build_provider

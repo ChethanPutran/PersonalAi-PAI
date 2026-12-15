@@ -1,0 +1,384 @@
+{
+  "admin_test": {
+    "admin.test.echo": [
+      "description",
+      "parameter:message",
+      "risk"
+    ],
+    "admin.test.fail": [
+      "description",
+      "parameter:after_seconds",
+      "parameter:message",
+      "risk"
+    ],
+    "admin.test.sleep": [
+      "parameter:label",
+      "parameter:seconds",
+      "risk"
+    ],
+    "admin.test.stream": [
+      "parameter:frames",
+      "parameter:interval_ms",
+      "risk"
+    ]
+  },
+  "agent": {
+    "agent.cancel": [
+      "description",
+      "risk"
+    ],
+    "agent.list": [
+      "description",
+      "parameter:state",
+      "risk"
+    ],
+    "agent.message": [
+      "parameter:text",
+      "risk"
+    ],
+    "agent.start": [
+      "parameter:name",
+      "risk"
+    ],
+    "agent.status": [
+      "description",
+      "manifest",
+      "parameter:events",
+      "risk"
+    ]
+  },
+  "artifact": {
+    "artifact.create": [
+      "risk"
+    ],
+    "artifact.inspect": [
+      "risk"
+    ]
+  },
+  "assist": {
+    "account.activity": [
+      "parameter:limit"
+    ],
+    "calc.eval": [
+      "manifest",
+      "parameter:expression"
+    ],
+    "memory.search": [
+      "parameter:limit",
+      "parameter:query"
+    ],
+    "request.diagnose": [
+      "parameter:trace_id",
+      "risk"
+    ],
+    "time.convert": [
+      "parameter:from_timezone",
+      "parameter:to_timezone"
+    ],
+    "usage.get": [
+      "parameter:scope"
+    ]
+  },
+  "data_ops": {
+    "data.select": [
+      "manifest"
+    ]
+  },
+  "document": {
+    "document.ask": [
+      "parameter:limit",
+      "parameter:question",
+      "risk"
+    ],
+    "document.create": [
+      "manifest",
+      "parameter:rows",
+      "parameter:title",
+      "risk"
+    ],
+    "document.extract_tables": [
+      "manifest",
+      "parameter:max_rows",
+      "risk"
+    ],
+    "document.generate_video": [
+      "parameter:seconds"
+    ],
+    "document.index": [
+      "manifest",
+      "risk"
+    ],
+    "document.list": [
+      "parameter:limit",
+      "risk"
+    ],
+    "document.ocr": [
+      "parameter:max_chars",
+      "risk"
+    ],
+    "document.parse": [
+      "risk"
+    ],
+    "document.query_table": [
+      "manifest",
+      "parameter:aggregate",
+      "parameter:filters",
+      "parameter:group_by",
+      "parameter:limit",
+      "parameter:sheet",
+      "risk"
+    ],
+    "document.read": [
+      "parameter:max_chars",
+      "parameter:max_rows",
+      "parameter:offset",
+      "parameter:pages",
+      "parameter:sheet",
+      "parameter:structure",
+      "risk"
+    ],
+    "document.search": [
+      "parameter:limit"
+    ],
+    "document.summarize": [
+      "parameter:sheet",
+      "risk"
+    ],
+    "document.unindex": [
+      "description",
+      "risk"
+    ],
+    "document.write": [
+      "manifest",
+      "parameter:content",
+      "parameter:find",
+      "parameter:mode",
+      "parameter:replace_with",
+      "parameter:rows",
+      "parameter:sheet",
+      "risk"
+    ]
+  },
+  "maps": {
+    "maps.calculate_distance": [
+      "manifest",
+      "parameter:by_route",
+      "risk"
+    ],
+    "maps.calculate_eta": [
+      "manifest",
+      "parameter:departure",
+      "risk"
+    ],
+    "maps.geocode": [
+      "parameter:address",
+      "parameter:limit",
+      "risk"
+    ],
+    "maps.get_directions": [
+      "manifest",
+      "risk"
+    ],
+    "maps.get_place_details": [
+      "parameter:place_id",
+      "risk"
+    ],
+    "maps.get_route_options": [
+      "manifest",
+      "risk"
+    ],
+    "maps.get_static_map": [
+      "manifest",
+      "parameter:zoom",
+      "risk"
+    ],
+    "maps.reverse_geocode": [
+      "description",
+      "manifest",
+      "parameter:lat",
+      "parameter:lng",
+      "risk"
+    ],
+    "maps.search_nearby": [
+      "manifest",
+      "parameter:category",
+      "parameter:limit",
+      "risk"
+    ],
+    "maps.search_places": [
+      "manifest",
+      "parameter:limit",
+      "parameter:query",
+      "risk"
+    ]
+  },
+  "notes": {
+    "notes.create": [
+      "parameter:body",
+      "parameter:tags",
+      "parameter:title",
+      "risk"
+    ],
+    "notes.delete": [
+      "description"
+    ],
+    "notes.export": [
+      "parameter:format",
+      "parameter:ids",
+      "parameter:tag",
+      "risk"
+    ],
+    "notes.get": [
+      "description",
+      "risk"
+    ],
+    "notes.link": [
+      "description",
+      "parameter:action",
+      "risk"
+    ],
+    "notes.list": [
+      "parameter:limit",
+      "parameter:query",
+      "parameter:tag",
+      "risk"
+    ],
+    "notes.organize": [
+      "parameter:action",
+      "parameter:tag",
+      "parameter:tags"
+    ],
+    "notes.search": [
+      "parameter:limit",
+      "parameter:query",
+      "risk"
+    ],
+    "notes.tag": [
+      "description",
+      "parameter:add",
+      "parameter:remove",
+      "risk"
+    ],
+    "notes.update": [
+      "description",
+      "parameter:body",
+      "parameter:tags",
+      "parameter:title",
+      "risk"
+    ]
+  },
+  "schedule": {
+    "schedule.create": [
+      "parameter:body",
+      "parameter:capability",
+      "parameter:cron",
+      "parameter:interval_seconds",
+      "parameter:parameters",
+      "parameter:repeat",
+      "parameter:target_device_id",
+      "parameter:timezone",
+      "parameter:title"
+    ],
+    "schedule.delete": [
+      "parameter:schedule_id"
+    ],
+    "schedule.list": [
+      "description"
+    ]
+  },
+  "task": {
+    "task.get": [
+      "description",
+      "parameter:task_id",
+      "risk"
+    ],
+    "task.list": [
+      "description",
+      "parameter:limit"
+    ]
+  },
+  "text": {
+    "text.summarize": [
+      "risk"
+    ]
+  },
+  "text_render": {
+    "text.render_list": [
+      "manifest"
+    ]
+  },
+  "transfer": {
+    "transfer.cancel": [
+      "description",
+      "manifest",
+      "parameter:transfer_id",
+      "risk"
+    ],
+    "transfer.send": [
+      "manifest"
+    ],
+    "transfer.stage": [
+      "manifest"
+    ],
+    "transfer.status": [
+      "manifest",
+      "parameter:transfer_id",
+      "risk"
+    ]
+  },
+  "watch": {
+    "watch.create": [
+      "parameter:expires_after_hours",
+      "parameter:interval_seconds",
+      "parameter:log",
+      "parameter:notify_stall",
+      "parameter:process",
+      "risk"
+    ],
+    "watch.list": [
+      "description",
+      "parameter:active_only",
+      "risk"
+    ],
+    "watch.status": [
+      "risk"
+    ],
+    "watch.stop": [
+      "description",
+      "risk"
+    ]
+  },
+  "web_search": {
+    "research.search_papers": [
+      "parameter:limit",
+      "risk"
+    ],
+    "research.search_scholar": [
+      "parameter:limit",
+      "risk"
+    ],
+    "web.search": [
+      "parameter:limit",
+      "risk"
+    ],
+    "web.search_images": [
+      "description",
+      "parameter:limit",
+      "risk"
+    ],
+    "web.search_news": [
+      "description",
+      "parameter:limit",
+      "risk"
+    ],
+    "web.search_places": [
+      "parameter:limit",
+      "risk"
+    ],
+    "web.search_videos": [
+      "description",
+      "parameter:limit",
+      "risk"
+    ]
+  }
+}

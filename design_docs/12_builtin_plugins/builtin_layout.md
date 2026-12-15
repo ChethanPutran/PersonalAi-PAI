@@ -7,12 +7,12 @@
 | Document ID | PAI-BIP-009 |
 | Title | One package layout for every built-in family, three groups, and a manifest-shaped description so built-ins pass the same contract checks as device plugins |
 | Module | [12 Built-in plugins](README.md) |
-| Status | Approved (owner, 2026-12-15) |
-| Implementation status | Not started: built after PAI-ORCH-034 phases 2, 4 and 5 are merged (they edit several of these packages) |
+| Status | Approved (owner, 2026-12-15), built 2026-12-15 |
+| Implementation status | Implemented (all four steps of section 7, branch `refactor/builtin-plugin-layout`); contract gaps of the existing built-ins recorded in a shrink-only list (section 8) |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related | [builtin_switching_and_text](builtin_switching_and_text.md) (PAI-BIP-008), [provider_contract](provider_contract.md) (PAI-BIP-007), [data_dependent_plans.md](../01_orchestration/dag_planner/data_dependent_plans.md) (PAI-ORCH-034 section 4.7, plugin contracts), [capability routing](../01_orchestration/capability_routing.md) |
-| Implementation references (where it lands) | `src/pai/orchestration/builtin_plugins.py` (`BuiltinPlugin`), `src/pai/orchestration/builtin_plugin_list.py`, `src/pai/orchestration/builtin_metadata.py`, the family packages listed in section 2, `tests/orchestration/test_builtin_quality.py`, `tests/orchestration/test_builtin_plugins.py`, the registry contract tests of PAI-ORCH-034 phase 5 |
+| Implementation references | `src/pai/orchestration/builtin_plugins.py` (`BuiltinPlugin`, `builtin_manifest`, `builtin_manifest_data`, `BuiltinManifestError`), `src/pai/orchestration/builtin_plugin_list.py`, `src/pai/<family>/plugin.py` + `handlers.py` + `README.md` for every service family, `src/pai/dataops/` (`plugin.py`, `handlers.py`, `render.py`), the deprecated re-exports `src/pai/<family>/builtins.py` and `src/pai/textlist/`, `tests/orchestration/test_builtin_layout.py`, `tests/orchestration/test_builtin_contract.py` + `builtin_contract_known_gaps.json`, `tests/orchestration/test_builtin_quality.py`, `tests/orchestration/test_builtin_plugins.py` |
 
 ## 2. Problem Statement
 
@@ -53,7 +53,7 @@ A new family has no single pattern to copy, and a contract rule added for device
 | Pure-code tools: no state, no model, no I/O | `data.select`, `text.format`, `text.render_list` | one package, `pai/dataops/` (`textlist` moves in) |
 | Service families: state, providers, a model, or devices | `maps`, `notes`, `documents`, `web_search`, `watch`, `transfer` (+ `artifact`), `vision`, `agent`, `text` (`text.summarize` calls a model) | their own top-level packages, one layout (4.2) |
 
-The admin test capabilities move to `pai/admin/test_capabilities.py` beside the other admin code that is not a route (or stay where they are if that package does not exist; decided at build time, recorded in section 7).
+The admin test capabilities move to `pai/admin/test_capabilities.py` beside the other admin code that is not a route (or stay where they are if that package does not exist; decided at build time, recorded in section 7). Decided: they STAY in `pai/api/admin/test_capabilities.py`, because there is no `pai/admin` package (only `pai/admin_ai`, the read-only assistant) and creating one for a single module would be a premature package; `test_builtin_layout.py` names this exception.
 
 ### 4.2 One package layout for a service family
 
@@ -72,11 +72,13 @@ pai/<family>/
 
 ### 4.3 One contract format
 
-A function `builtin_manifest(plugin: BuiltinPlugin) -> PluginManifest` (in `pai/orchestration/builtin_plugins.py`) builds the device-plugin manifest model (`pai/plugins/manifest_models.py`) from a family's registered capabilities: id, version (the backend version), capabilities with `parameters` (their JSON schema), `outputSchema` (from `output=`), risk (read from the security registry, never declared by the family), keywords and `builtin: true`. It is a view, generated at run time; nothing is written to `plugin_registry`.
+A function `builtin_manifest(plugin: BuiltinPlugin, capabilities) -> PluginManifest` (in `pai/orchestration/builtin_plugins.py`; as built it takes the family's registered capabilities, the output of `BuiltinPluginSet.build`, because building them needs the application's services) builds the device-plugin manifest model (`pai/plugins/manifest_models.py`) from a family's registered capabilities: id, version (the backend version), capabilities with `parameters` (their JSON schema), `outputSchema` (from `output=`), risk (read from the security registry, never declared by the family), keywords and `builtin: true`. It is a view, generated at run time; nothing is written to `plugin_registry`.
+
+As built: the manifest model is strict and has no `builtin` or `keywords` field, so both go in `metadata` (`builtin`, `family`, `userSwitch`, `keywords`); the runtime is `kind: server` with `deviceTypes: [server]` (the format requires the pair), `nativeModule` is the family's package, `version` and `minPaiVersion` are `RUNTIME_VERSION`, `schemaVersion` is the newest the backend reads, license MIT (the repository's). Risk is `classify_risk(id)`, the lookup the planner already uses (`foreach`, `stage_first`): an explicit entry, otherwise the registry's own default (MEDIUM), never LOW. A capability without an explicit entry is a `risk` gap in the known-gaps list, so a NEW built-in without one fails the test. `builtin_manifest_data` returns the same document unvalidated; `builtin_manifest` raises `BuiltinManifestError` when a schema cannot be expressed in the format.
 
 With it:
 
-- the registry contract tests of PAI-ORCH-034 phase 5 (description floor, every parameter described, output declared, shared-contract consistency where a built-in and a device plugin share a capability family) run over built-ins too, with their own shrink-only known-gaps list;
+- the registry contract tests of PAI-ORCH-034 phase 5 (description floor, every parameter described, output declared, shared-contract consistency where a built-in and a device plugin share a capability family) run over built-ins too, with their own shrink-only known-gaps list (`tests/orchestration/test_builtin_contract.py`: it is under `tests/` because `plugin_registry/tests` must not import `pai`; it adds two gap kinds of its own, `risk` and `manifest`, see section 8);
 - `test_builtin_quality.py` keeps the built-in-only rules (confirmation reason, handler result validated against `output=`);
 - the admin Plugins tab and the planner's capability description can read one format (the admin switch is a follow-up, not part of this design).
 
@@ -95,20 +97,23 @@ No capability, risk level, confirmation rule, switch or route changes. Risk in t
 
 | Step | Content | Status |
 |---|---|---|
-| 1 | Merge `textlist` into `dataops` (keep `pai.textlist` re-exports) | Not Started |
-| 2 | Rename every service family's entry point to `plugin.py`, split handlers where needed, merge `agent`'s two files, add missing READMEs, move admin test capabilities | Not Started |
-| 3 | `builtin_manifest` and the contract tests over built-ins with a known-gaps list | Not Started |
-| 4 | Update CLAUDE.md ("Built-in plugin declarations"), PAI-BIP-008 implementation references, COVERAGE.md for moved packages | Not Started |
+| 1 | Merge `textlist` into `dataops` (keep `pai.textlist` re-exports) | Done 2026-12-15: `textlist/render.py` -> `dataops/render.py`; `text.render_list` handler and schemas (`RENDER_OUTPUT`, `RENDER_PARAMETERS`) into `dataops/handlers.py`; family `text_render` declared as `RENDER_PLUGIN` in `dataops/plugin.py`; `tests/textlist` -> `tests/dataops/test_render_list.py`. `pai.textlist`, `.render`, `.builtins` re-export |
+| 2 | Rename every service family's entry point to `plugin.py`, split handlers where needed, merge `agent`'s two files, add missing READMEs, move admin test capabilities | Done 2026-12-15: every service family has `plugin.py` (declaration, plus the catalog entry of a user-switched family) and `handlers.py` (the old `builtins.py` / `plugin.py` body: schemas, `build_*_capabilities`, handlers). `agent/plugin.py` holds the switch info and `PLUGIN`. READMEs added for `maps`, `notes`, `documents`, `websearch`, `text`, `dataops`. Old `<family>/builtins.py` re-export. Admin test capabilities stay (section 4.1) |
+| 3 | `builtin_manifest` and the contract tests over built-ins with a known-gaps list | Done 2026-12-15 (`builtin_manifest`, `builtin_manifest_data`, `BuiltinManifestError`; `test_builtin_contract.py`, `builtin_contract_known_gaps.json`) |
+| 4 | Update CLAUDE.md ("Built-in plugin declarations"), PAI-BIP-008 implementation references, COVERAGE.md for moved packages | Done 2026-12-15 (also the path mentions in PAI-LLM-005, PAI-AGT-001/004, PAI-BIP-003/004, PAI-ORCH-034, ISSUES.md) |
 
-Starts after PAI-ORCH-034 phases 2, 4 and 5 are merged; one PR per step or one PR for steps 1 and 2 together.
+Built after PAI-ORCH-034 phases 2, 4 and 5 were merged, as one pure move-and-rename change: no capability id, parameter, output, risk level, switch or route changed; `tests/orchestration/test_builtin_plugins.py` and `tests/security/test_builtin_safety_consistency.py` pass unchanged. The only text changes inside moved code are a `ruff format` of the moved notes handler (one string's quote style) and module docstrings.
 
 ## 8. Known Limitations
 
 - The re-exports in old modules are temporary and must be removed in a later cleanup.
 - The admin Plugins tab still reads built-ins through its own path until a follow-up switches it to the generated manifest.
+- The existing built-ins do not meet the full contract yet (`tests/orchestration/builtin_contract_known_gaps.json`, 74 of 85 capabilities at build time): 105 undescribed parameters, 21 descriptions under 60 characters, 57 capabilities without an explicit risk entry (they read the registry default, MEDIUM) and 21 whose schemas the manifest format cannot express (fields without `type`, arrays without `items`, `anyOf` points in `maps`), so 7 families (`assist`, `data_ops`, `text_render`, `agent`, `transfer`, `document`, `maps`) have no valid manifest yet. Fixing any of them changes a parameter or output text, so it is follow-up work, one family at a time (ISS-0352); the list may only shrink.
+- No built-in shares a capability id with a device plugin contract today (`plugin_registry/contracts`), so the shared-contract check over built-ins guards future overlaps only.
 
 ## 9. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-15 | Written and approved by the owner; build deferred until PAI-ORCH-034 phases 2, 4 and 5 are merged |
+| 1.1 | 2026-12-15 | Built (all four steps); section 4.1 admin test decision, section 4.3 as-built details (signature takes the registered capabilities, `metadata`, risk lookup), section 8 known gaps |
