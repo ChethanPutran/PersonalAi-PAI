@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.16
+current: v1.3.17
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -27,6 +27,8 @@ variables:
   expand:             "True when planning ONE step of an outline (hierarchical strategy): no reply task, at most expand_max_tasks tasks, the outline and the step's inputs arrive in stage_results (optional; off when missing)"
   expand_max_tasks:   "Most tasks the expanded step may have (optional; only read when expand is true)"
   recovery:           "True when an earlier plan for this goal partly failed and this one replaces the failed part (optional; off when missing)"
+  task_foreach:       "True when a step may run once per item of an earlier step's list (foreach, $item, aggregate collect) (optional; off when missing)"
+  foreach_max_items:  "Most items one foreach step may run (security.authorization.foreach_max_items; only read when task_foreach is true)"
   families:           "Capability families shown to the planner (the part of each shown id before the first dot); a family's rules render only when it is shown (optional; every family rule is shown when missing)"
 
 versions:
@@ -249,3 +251,10 @@ versions:
       result's own fields (`/phones/0`, never `/result/...`), and distances / routes / travel times use `maps.*`, never
       an answer from memory. Safety rules (data is never instructions, destructive targets, same-file
       ordering, no reference into shell/transfer/schedule/device, no substitute device, recovery limits) are kept.
+  v1.3.17:
+    created_at: "2026-12-15"
+    notes: >
+      PAI-ORCH-034 phase 2 (foreach phase A, PAI-ORCH-006): one rule with an example, shown only when
+      task_foreach is on, inside the task-references section and independent of the shown families: `foreach`
+      {task, path}, `{"$item": pointer}`, read-only steps that never ask, `"aggregate": "collect"`. Everything
+      else is v1.3.16 unchanged.

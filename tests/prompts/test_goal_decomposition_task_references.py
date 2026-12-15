@@ -23,7 +23,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.3.16"
+    assert t.version == "v1.3.17"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)  # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)

@@ -425,6 +425,11 @@ def _inline_ref_hint(text: str, lineno: int) -> str:
 
 
 class GoalDecomposer(Lifecycle):
+    #: Set by the orchestrator (orchestration.task_foreach, with task_references): a step may run once per item of an
+    #: earlier step's list (planning/foreach.py). Off: a plan with `foreach` is rejected. Caps set by the app context.
+    task_foreach = False
+    foreach_limits = ForeachLimits()
+
     def __init__(
         self,
         llm: LLMRouter,
@@ -456,10 +461,6 @@ class GoalDecomposer(Lifecycle):
         # Set by the orchestrator from config (orchestrator.task_references): the planner may pass one task's
         # output to a later task (planning/references.py). Off: a plan containing a reference is rejected.
         self.task_references = False
-        # Set by the orchestrator (orchestration.task_foreach, with task_references): a step may run once per item of
-        # an earlier step's list (planning/foreach.py). Off: a plan with `foreach` is rejected. Caps from the app context.
-        self.task_foreach = False
-        self.foreach_limits = ForeachLimits()
         # (user_id, device_id, plugin_id) -> that device's folders (allowed roots, reports); wired by app_context. None = the
         # planner is shown no folders and a path is not checked while planning (the run-time check still applies).
         self.folder_facts: Callable[[str, str, str], Awaitable[DeviceFolders | None]] | None = None
@@ -1284,6 +1285,8 @@ class GoalDecomposer(Lifecycle):
             chat_capability_id=CHAT_CAPABILITY_ID,
             chat_ask_capability_id=CHAT_ASK_CAPABILITY_ID,
             task_references=self.task_references,
+            task_foreach=self.task_references and self.task_foreach,
+            foreach_max_items=self.foreach_limits.max_items,
             plan_feedback=plan_feedback,
             devices_block=devices_block,
             folders_block=folders_block,

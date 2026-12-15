@@ -225,6 +225,9 @@ async def build_planner(
     # The same switches the orchestrator sets from config/overrides.yaml (task references on, retrieval off).
     planner.goal_decomposer.task_references = True
     planner.verifier.task_references = True
+    # foreach phase A (planning/foreach.py): on in the live runs, with the default caps
+    planner.goal_decomposer.task_foreach = True
+    planner.verifier.task_foreach = True
     if retrieval != "off":
         from pai.planning.llm_capability_select import LLMCapabilitySelector
 
