@@ -429,7 +429,7 @@
   "dict-item": 2,
   "var-annotated": 1
  },
- "src/pai/transfer/builtins.py": {
+ "src/pai/transfer/handlers.py": {
   "arg-type": 1,
   "dict-item": 2,
   "union-attr": 2
@@ -455,7 +455,7 @@
  "src/pai/voice/session.py": {
   "type-var": 1
  },
- "src/pai/watch/builtins.py": {
+ "src/pai/watch/handlers.py": {
   "dict-item": 1
  },
  "src/pai/watch/models.py": {
