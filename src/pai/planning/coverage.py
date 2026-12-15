@@ -18,6 +18,8 @@ from typing import Any
 
 from pai.planning.device_hint import KINDS
 from pai.planning.models import TaskSpec
+from pai.planning.stage_first import probe_problems
+from pai.planning.staging import has_continue
 
 CHAT_CAPABILITY = "chat.reply"
 CHAT_ASK_CAPABILITY = "chat.ask"
@@ -76,6 +78,10 @@ def coverage_issues(goal: str, tasks: Iterable[TaskSpec], offered: Collection[st
     tool_tasks = [t for t in task_list if t.capability and t.capability not in CHAT_CAPABILITIES]
     if not tool_tasks and all(t.capability == CHAT_ASK_CAPABILITY for t in task_list):
         return []
+    # A stage that ends with `plan.continue` is not the whole plan: the rest is planned from its results, and that
+    # stage's plan is checked here in its turn (a gap reported now would make the planner drop the stage).
+    if has_continue(task_list):
+        return []
     have = {t.capability for t in tool_tasks}
     return [
         r.issue
@@ -119,9 +125,12 @@ def device_issues(goal: str, tasks: Iterable[TaskSpec], devices: Iterable[dict[s
     ("in/on/at ... <name>"), whole words, case-insensitive, so a name inside other words never matches. One step set to
     the device is enough: the user may have named it for just the part that matters (where the file goes)."""
     text = (goal or "").strip()
-    tool_tasks = [t for t in tasks if t.capability and t.capability not in CHAT_CAPABILITIES]
+    task_list = list(tasks)
+    tool_tasks = [t for t in task_list if t.capability and t.capability not in CHAT_CAPABILITIES]
     if not text or not tool_tasks:
         return []
+    if has_continue(task_list) and not probe_problems(task_list):
+        return []  # a first stage that only reads: the named device may be the next stage's (one that acts is checked)
     out: list[str] = []
     for d in devices or []:
         name = " ".join(str(d.get("name") or "").split())

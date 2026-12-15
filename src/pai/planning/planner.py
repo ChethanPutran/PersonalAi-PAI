@@ -34,6 +34,7 @@ from pai.planning.goal_decomposer import (
     DeviceCannotDo,
     GoalDecomposer,
     PlanValidationError,
+    StageFirstSuggested,
 )
 from pai.planning.lessons import classify
 from pai.planning.models import (
@@ -42,7 +43,8 @@ from pai.planning.models import (
     TaskSpec,
 )
 from pai.planning.plan_verifier import PlanVerifier
-from pai.planning.staging import EXPAND_CONTEXT_KEY, has_continue
+from pai.planning.stage_first import probe_problems, stage_first_feedback
+from pai.planning.staging import CONTINUE_CAPABILITY_ID, EXPAND_CONTEXT_KEY, continue_offered, has_continue
 from pai.planning.strategies.outline import Outline, OutlineRevision
 from pai.planning.strategies.outline_planner import OutlinePlanner
 from pai.prompts.registry import PromptRegistry
@@ -195,6 +197,10 @@ class Planner(Lifecycle):
             file_hints = 0  # corrections spent on a path-from-text mistake (one hint, then the question)
             feedback: list[str] = []
             corrections: list[str] = []  # every checker message that led to a re-plan (pitfalls, see lessons.py)
+            # Try one stage before asking (PAI-ORCH-034 4.5): the question a stage-first attempt replaces. Set = that
+            # attempt is being made (at most once per request); it is asked if the attempt fails in any way.
+            fallback: Plan | None = None
+            can_stage = continue_offered(context, bool(getattr(self.goal_decomposer, "staged_planning", False)))
             while True:
                 try:
                     plan, verification = await self._plan_and_verify(
@@ -219,6 +225,18 @@ class Planner(Lifecycle):
                     )
                     break
                 except PlanValidationError as exc:
+                    if fallback is not None:
+                        # The stage-first attempt broke a rule too: ask, as before it existed.
+                        span.set_attribute("stage_first", f"asked: {str(exc)[:200]}")
+                        plan, verification, asked = fallback, {"valid": True, "issues": []}, True
+                        break
+                    if isinstance(exc, StageFirstSuggested):
+                        # Only raised while a stage is offered and not yet tried: the decomposer's own question waits.
+                        fallback = self._question_task_plan(goal, context, exc.question, exc.asked)
+                        feedback = [str(exc)]
+                        span.set_attribute("stage_first", f"trying: {exc.asked}")
+                        await self._status(context, "Looking first, then planning the rest...")
+                        continue
                     # The model broke a rule (wrong capability for a parameter, a reference inside text, broken JSON ...):
                     # tell it what and plan again. After MAX_REPLANS corrections the last failure is raised as it is.
                     is_file_choice = FILE_FROM_TEXT in str(exc) or LISTING_AS_FILES in str(exc)
@@ -230,6 +248,13 @@ class Planner(Lifecycle):
                         # then ask the user. An earlier, different correction (a bad `/entries/0/path`) does not use up
                         # that hint: the live tier ran `newest_log_summary` into the question 8 of 8 times that way.
                         if file_hints >= 1 or replans >= MAX_REPLANS:
+                            if can_stage:
+                                # Which file only the listing tells: list it first, choose from what it returned.
+                                fallback = self._ask_for_paths(goal, context)
+                                feedback = [f"{exc} " + stage_first_feedback("which file(s) to use")]
+                                span.set_attribute("stage_first", "trying: file_choice")
+                                await self._status(context, "Looking first, then planning the rest...")
+                                continue
                             span.set_attribute("file_choice_asked", True)
                             plan, verification, asked = (
                                 self._ask_for_paths(goal, context),
@@ -268,7 +293,9 @@ class Planner(Lifecycle):
             #          not match the schema ...): hand its issues back to the model so it can correct them. Hard policy
             #          denials are not retried (the model would only look for a way around them). Counts as THE re-plan:
             #          step 5 does not run another. Kept only when it is better than the first plan. ----
-            if replans < MAX_REPLANS and not asked and not verification["valid"]:
+            if fallback is not None and not asked:
+                plan, verification, asked = await self._settle_stage_first(plan, verification, fallback, context, span)
+            if replans < MAX_REPLANS and not asked and fallback is None and not verification["valid"]:
                 gap_only = all(i in coverage_issues(check_goal, plan.tasks) for i in verification["issues"])  # step 5's case
                 fixable = [i for i in verification["issues"] if not _is_policy_denial(i) or _is_reference_denial(i)]
                 if not gap_only and fixable and len(fixable) == len(verification["issues"]):
@@ -331,7 +358,7 @@ class Planner(Lifecycle):
                 else [i for i in [*gaps, *redundant_listing_issues(plan.tasks)] if i not in verification["issues"]]
             )
             only_gaps = all(i in gaps for i in verification["issues"])
-            if replans < MAX_REPLANS and (gaps or device_gaps or soft) and only_gaps:
+            if replans < MAX_REPLANS and fallback is None and (gaps or device_gaps or soft) and only_gaps:
                 replans += 1
                 feedback = [*dict.fromkeys([*gaps, *soft]), *device_gaps]
                 corrections += feedback
@@ -424,14 +451,63 @@ class Planner(Lifecycle):
 
     async def _offered_capabilities(self, user_id: str | None) -> set[str] | None:
         """The capability ids this user can use now, or None when that cannot be told (checks that need it then skip)."""
+        entries = await self._capability_entries(user_id)
+        return None if entries is None else set(entries)
+
+    async def _capability_entries(self, user_id: str | None) -> dict[str, dict[str, Any]] | None:
+        """capability id -> its description as the planner is shown it (``requires_confirmation`` ...), or None when
+        that cannot be told."""
         router = getattr(self.goal_decomposer, "capability_router", None)
         if router is None or not user_id:
             return None
         try:
-            return set(await router.describe_capabilities_with_schema(user_id))
+            return dict(await router.describe_capabilities_with_schema(user_id))
         except Exception as exc:  # noqa: BLE001 - optional hint; None means "unknown"
             logger.debug("Planner: could not list offered capabilities: {}", exc)
             return None
+
+    async def _settle_stage_first(
+        self, plan: Plan, verification: dict[str, Any], question: Plan, context: dict[str, Any], span: Any
+    ) -> tuple[Plan, dict[str, Any], bool]:
+        """Keep the plan of a stage-first attempt, or fall back to the question it replaced. Returns
+        ``(plan, verification, asked)``.
+
+        Kept: a valid plan that ends with `plan.continue` and whose every step may run before the user is asked
+        anything (`stage_first.probe_problems`), or a valid complete plan (the note let the model plan it all). A plan
+        that is only a question is the decomposer's own (a more precise one) and is kept as it is."""
+        answered = {"valid": True, "issues": []}
+        if plan.tasks and all(t.capability == CHAT_ASK_CAPABILITY_ID for t in plan.tasks):
+            span.set_attribute("stage_first", "asked_by_planner")
+            return plan, answered, True
+        if not verification["valid"]:
+            span.set_attribute("stage_first", f"asked: invalid plan ({'; '.join(verification['issues'])[:200]})")
+            return question, answered, True
+        if not has_continue(plan.tasks):
+            span.set_attribute("stage_first", "planned_whole")
+            plan.metadata["stage_first"] = "planned_whole"
+            return plan, verification, False
+        entries = await self._capability_entries((context or {}).get("user_id"))
+        problems = probe_problems(plan.tasks, entries)
+        probes = [t for t in plan.tasks if t.capability not in (*CHAT_CAPABILITY_IDS, CONTINUE_CAPABILITY_ID, None)]
+        if problems or not probes:
+            # A step that changes something or asks first must not run before the user has been asked anything.
+            span.set_attribute("stage_first", f"asked: not a read-only stage ({', '.join(problems) or 'no step'})")
+            logger.info("Stage-first plan {} is not read-only ({}); asking the user", plan.id, problems or "no step")
+            return question, answered, True
+        span.set_attribute("stage_first", "staged")
+        plan.metadata["stage_first"] = "staged"
+        return plan, verification, False
+
+    @staticmethod
+    def _question_task_plan(goal: str, context: dict[str, Any], task: TaskSpec, asked: str) -> Plan:
+        """A plan that is only ``task`` (a `chat.ask`); nothing runs until the user answers."""
+        return Plan(
+            id=f"plan_{uuid.uuid4().hex[:12]}",
+            goal=goal,
+            tasks=[task],
+            context=context,
+            metadata={"planner": "default", "asked": asked},
+        )
 
     @staticmethod
     def _add_reply_notes(tasks: list[TaskSpec], notes: list[str]) -> None:

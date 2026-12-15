@@ -67,11 +67,12 @@ from pai.planning.references import (
     quoted_reference_parameters,
     ref_denied,
 )
+from pai.planning.stage_first import stage_first_feedback, tried_stage_first
 from pai.planning.staging import (
     CONTINUE_CAPABILITY_ID,
     EXPAND_CONTEXT_KEY,
     EXPAND_MAX_TASKS_CONTEXT_KEY,
-    OFFER_CONTINUE_CONTEXT_KEY,
+    continue_offered,
 )
 from pai.prompts.registry import PromptRegistry, PromptTemplate
 from pai.prompts.shrink import cuts_summary, planner_steps, shrink
@@ -320,6 +321,19 @@ class PlanValidationError(ValueError):
     plan again once with the message as feedback."""
 
 
+class StageFirstSuggested(PlanValidationError):
+    """The plan would become a question only because a value can come from a result (PAI-ORCH-034, section 4.5).
+
+    Raised only while the request's strategy offers `plan.continue` and the stage-first attempt has not been made yet:
+    the message is the stage-first note for the next planner call, ``question`` the `chat.ask` step the user gets if that
+    attempt fails too."""
+
+    def __init__(self, message: str, question: TaskSpec, asked: str) -> None:
+        self.question = question
+        self.asked = asked  # what the question is about (plan metadata `asked`)
+        super().__init__(message)
+
+
 _LAST_CAPABILITIES_MAX_SESSIONS = 500
 _MIN_DEVICES_TO_CHOOSE = 2  # the ladder only matters when more than one device could do the step
 _SHOWN_CACHE_MAX = 64
@@ -508,13 +522,9 @@ class GoalDecomposer(Lifecycle):
                 capabilities = {cid: spec for cid, spec in capabilities.items() if cid in keep}
                 span.set_attribute("only_capabilities", sorted(keep))
             # `plan.continue` exists only while staged planning is on, and not in the last allowed stage.
-            stage = int(context.get("stage") or 1)
             # The orchestrator states the request's strategy in the context (PAI-ORCH-031); without it (a direct caller)
             # the decomposer's own flag decides, as before.
-            staged = context.get(OFFER_CONTINUE_CONTEXT_KEY)
-            offer_continue = (self.staged_planning if staged is None else bool(staged)) and stage < int(
-                context.get("max_stages") or 2
-            )
+            offer_continue = continue_offered(context, self.staged_planning)
             if not offer_continue:
                 capabilities.pop(CONTINUE_CAPABILITY_ID, None)
             devices = await self._online_devices(user_id)
@@ -931,9 +941,20 @@ class GoalDecomposer(Lifecycle):
                 ) or self._ungrounded_content(tasks, goal, history_block)
                 if ungrounded:
                     span.set_attribute("ungrounded_destructive", [(i.capability, i.parameter) for i in ungrounded])
-                    told = any(INVENTED_RESULT_TEXT in str(f) for f in context.get("plan_feedback") or ())
-                    if all(i.from_results for i in ungrounded) and not told:
+                    feedback = context.get("plan_feedback") or ()
+                    told = any(INVENTED_RESULT_TEXT in str(f) for f in feedback)
+                    from_results = all(i.from_results for i in ungrounded)
+                    if from_results and not told:
                         raise PlanValidationError(self._invented_result_feedback(ungrounded[0]))
+                    if from_results and offer_continue and not tried_stage_first(feedback):
+                        # Corrected once and still written by the model: run the steps that produce it first, then
+                        # plan the save from what they returned (section 4.5), before asking the user.
+                        first = ungrounded[0]
+                        raise StageFirstSuggested(
+                            stage_first_feedback(f"the `{first.parameter}` of {first.task_id} ({first.capability})"),
+                            self._clarification_task(ungrounded),
+                            "content",
+                        )
                     return [self._clarification_task(ungrounded)]
                 unseen = missing_from((t.capability for t in tasks), shown)
                 if unseen:
