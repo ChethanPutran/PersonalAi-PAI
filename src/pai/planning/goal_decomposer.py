@@ -61,7 +61,7 @@ from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreac
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
-from pai.planning.plan_schema import capability_enum_schema
+from pai.planning.plan_schema import capability_enum_schema, plan_shape_schema
 from pai.planning.references import (
     EXPECTED_TYPES_KEY,
     ITEM_KEY,
@@ -201,6 +201,9 @@ class DestructiveTarget:
 
 # Text that asks to replace what a file holds. Without it a files.write is "save something new" (its path may be chosen,
 # trace-tested by the tiers), with it the path names what will be destroyed.
+# A whole path value the model left as a fill-in ("<file_path>", "<the file>"): nobody stated it, so it is a missing
+# value (asked), never a path to run with (live tier t0_which_file_to_copy wrote one instead of asking).
+_PLACEHOLDER_VALUE = re.compile(r"^\s*<[^<>{}\n]{1,80}>\s*$")
 _OVERWRITE_WORDING = re.compile(r"\b(?:overwrit\w*|replac\w*|rewrit\w*|truncat\w*|clobber\w*|wipe)\b", re.I)
 
 # Parameters of destructive capabilities that must come from the user, never from the model: a delete or move that names
@@ -454,6 +457,8 @@ class GoalDecomposer(Lifecycle):
         # Set by the orchestrator from config (orchestrator.constrain_capability_ids): the planner's JSON answer must
         # name one of the capability ids it was shown (constrained decoding, only where the provider supports it).
         self.constrain_capability_ids = False
+        # orchestrator.constrain_plan_output: the whole plan shape instead (plan_schema.plan_shape_schema; PAI-ORCH-034 4.6).
+        self.constrain_plan_output = False
         self._shown_cache: dict[Any, Any] = {}  # (user, session, goal) -> ids shown, for the widened re-plan
         self.capability_retrieval_families = 4
         self.capability_selector_hybrid = False  # True: keywords first, the model only when they are not confident
@@ -794,7 +799,7 @@ class GoalDecomposer(Lifecycle):
                 budget = self.max_tokens
                 try:
                     llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, devices),
                         route="planner",
                     )
                 except PromptTooLarge as too_big:
@@ -876,7 +881,7 @@ class GoalDecomposer(Lifecycle):
                     prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
                     span.set_attribute("prompt_length", len(prompt))
                     llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, devices),
                         route="planner",
                     )
                 if (
@@ -895,7 +900,7 @@ class GoalDecomposer(Lifecycle):
                     budget *= 2
                     logger.warning("Planner output truncated; retrying with max_tokens={}", budget)
                     llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, devices),
                         route="planner",
                     )
                 span.set_attribute(
@@ -1308,17 +1313,28 @@ class GoalDecomposer(Lifecycle):
         breakdown: dict[str, int] | None,
         shown: Mapping[str, Any],
         offer_continue: bool | None = None,
+        devices: list[dict[str, str]] | None = None,
     ) -> LLMRequest:
-        """The planning call. With ``constrain_capability_ids`` on, the answer's ``capability`` fields must be ids the
-        planner was shown (the router applies it only for a provider that supports it)."""
+        """The planning call. With ``constrain_plan_output`` on, the answer must have the whole plan shape
+        (``plan_shape_schema``); else with ``constrain_capability_ids`` on, its ``capability`` fields must be ids the
+        planner was shown. The router applies either only for a provider that supports it."""
+        schema: dict[str, Any] | None = None
+        if self.constrain_plan_output:
+            schema = plan_shape_schema(
+                shown,
+                self._constrained_ids(shown, offer_continue),
+                allow_references=self.task_references,
+                allow_foreach=self.task_references and self.task_foreach,
+                devices=devices or [],
+            )
+        elif self.constrain_capability_ids:
+            schema = capability_enum_schema(self._constrained_ids(shown, offer_continue))
         return LLMRequest(
             messages=[LLMMessage(role="user", content=prompt)],
             temperature=0.1,
             max_tokens=budget,
             breakdown=breakdown,
-            json_schema=capability_enum_schema(self._constrained_ids(shown, offer_continue))
-            if self.constrain_capability_ids
-            else None,
+            json_schema=schema,
         )
 
     def _constrained_ids(self, shown: Mapping[str, Any], offer_continue: bool | None = None) -> list[str]:
@@ -1807,10 +1823,17 @@ class GoalDecomposer(Lifecycle):
                 f"{len(fanouts)} ({', '.join(fanouts)})"
             )
         task_ids = {t.id for t in tasks}
+        chat_ids = {t.id for t in tasks if t.capability in CHAT_CAPABILITY_IDS}
         for task in tasks:
             for dep in task.depends_on:
                 if dep not in task_ids:
                     raise ValueError(f"Task {task.id} depends on unknown task {dep!r}")
+                if dep in chat_ids and task.capability not in CHAT_CAPABILITY_IDS:
+                    raise ValueError(
+                        f"Task {task.id} depends on {dep!r}, a {CHAT_CAPABILITY_ID} / {CHAT_ASK_CAPABILITY_ID} task: the "
+                        f"reply is always the LAST task and nothing waits for it. Put the tool tasks first and end with "
+                        f"ONE {CHAT_CAPABILITY_ID} that depends on them."
+                    )
 
         return tasks
 
@@ -1878,6 +1901,23 @@ class GoalDecomposer(Lifecycle):
 
         def _blank(key: str) -> bool:
             return key not in out or (isinstance(out[key], str) and not out[key].strip())
+
+        # A path left as a fill-in is a value nobody stated, required or not: it is asked for, never run with.
+        for key, value in list(out.items()):
+            if isinstance(value, str) and is_path_like_param(capability, key) and _PLACEHOLDER_VALUE.match(value):
+                del out[key]
+                if key not in required:
+                    declared: dict[str, Any] = props[key] if isinstance(props.get(key), dict) else {}
+                    issues.append(
+                        ParameterIssue(
+                            task_id=task_id,
+                            capability=capability,
+                            parameter=key,
+                            reason="missing",
+                            options=_options(declared),
+                            description=str(declared.get("description") or "")[:120],
+                        )
+                    )
 
         asked: set[str] = set()
         for key, spec in props.items():

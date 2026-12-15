@@ -24,8 +24,8 @@ def _get(version=None):
     )
 
 
-def test_v1_3_17_is_current():
-    assert _get().version == "v1.3.17"
+def test_v1_3_18_is_current_and_carries_the_rule():
+    assert _get().version == "v1.3.18"  # v1.3.18 = the core rewrite, foreach rule unchanged
 
 
 def test_the_rule_shows_only_when_foreach_is_on():
@@ -42,6 +42,6 @@ def test_the_rule_does_not_depend_on_the_shown_families():
     assert RULE in on and "at most 5 items" in " ".join(on.split())
 
 
-def test_with_foreach_off_the_prompt_is_v1_3_16():
+def test_with_foreach_off_v1_3_17_is_v1_3_16():
     for kw in ({}, {"task_references": True}, {"task_references": True, "families": ["files", "data", "chat"]}):
-        assert _get().render(**kw, **BASE) == _get("v1.3.16").render(**kw, **BASE)
+        assert _get("v1.3.17").render(**kw, **BASE) == _get("v1.3.16").render(**kw, **BASE)

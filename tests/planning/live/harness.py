@@ -228,6 +228,8 @@ async def build_planner(
     # foreach phase A (planning/foreach.py): on in the live runs, with the default caps
     planner.goal_decomposer.task_foreach = True
     planner.verifier.task_foreach = True
+    # Diagnostic: constrained decoding of the whole plan (orchestrator.constrain_plan_output; local provider only).
+    planner.goal_decomposer.constrain_plan_output = os.environ.get("PAI_LIVE_CONSTRAIN_PLAN", "") == "1"
     if retrieval != "off":
         from pai.planning.llm_capability_select import LLMCapabilitySelector
 
