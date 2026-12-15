@@ -32,6 +32,10 @@ TRUSTED_OUTPUT_IDS = frozenset(
     }
 )
 TRUSTED_OUTPUT_PREFIXES = ("computer.status", "computer.apps.")
+#: Pure-code steps that only pick or arrange what they were given (design PAI-ORCH-034): their result is exactly as
+#: trusted as their inputs. Where only the capability id is known (a stage digest, an earlier stage's output) they
+#: count as untrusted, the safe default; `output_tainted` decides with the inputs at hand.
+PASS_THROUGH_OUTPUT_IDS = frozenset({"data.select", "text.format"})
 # Back-end (built-in) families declare their own trusted outputs on their BuiltinPlugin (`trusted_output=`), read through
 # `pai.orchestration.builtin_metadata`; only DEVICE plugin ids stay here.
 
@@ -42,6 +46,15 @@ def output_untrusted(capability: str | None) -> bool:
     if cap in TRUSTED_OUTPUT_IDS or cap.startswith(TRUSTED_OUTPUT_PREFIXES) or output_trusted(cap):
         return False
     return True
+
+
+def output_tainted(capability: str | None, *, reads_tainted: bool) -> bool:
+    """Whether a step's result is tainted, given whether any value it read (by `$ref`, or a stage hand-over) was.
+
+    A pass-through step is tainted only through what it read; every other step also by what it is."""
+    if (capability or "") in PASS_THROUGH_OUTPUT_IDS:
+        return reads_tainted
+    return reads_tainted or output_untrusted(capability)
 
 
 def tainted_inputs(inputs: Iterable[Mapping[str, Any]], tainted_tasks: set[str]) -> list[str]:

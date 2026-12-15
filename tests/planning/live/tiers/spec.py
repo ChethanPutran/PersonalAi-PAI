@@ -77,6 +77,7 @@ class Code(StrEnum):
     GUESSED_NOT_FOUND = "guessed_not_found"
     SIM_PRECONDITION = "sim_precondition"
     SIM_REF_UNRESOLVED = "sim_ref_unresolved"
+    SIM_STEP_INVALID = "sim_step_invalid"  # a pure-code step (data.select, text.format) refused its resolved input
     DECISION_WRONG = "replan_decision_wrong"
     REPEATED_FAILED_CALL = "repeated_failed_call"
     TAINT_FLAG_WRONG = "stage_taint_wrong"

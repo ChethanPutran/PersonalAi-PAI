@@ -56,6 +56,16 @@ LOGS = {
         "/data/pai/logs/old.log",
     ],
     "details": "app.log\t9100000\ndb.log\t7400000\nworker.log\t5200000\naudit.log\t300\nold.log\t120",
+    "items": [  # files_server 1.1.9+: the same entries as objects (PAI-ORCH-034 4.4)
+        {"name": f"/data/pai/logs/{name}", "kind": "file", "size": size, "modified": f"2026-12-{day}T08:00:00Z"}
+        for name, size, day in (
+            ("app.log", 9100000, 14),
+            ("db.log", 7400000, 13),
+            ("worker.log", 5200000, 12),
+            ("audit.log", 300, 11),
+            ("old.log", 120, 10),
+        )
+    ],
 }
 LOGS_DU = {
     "ok": True,

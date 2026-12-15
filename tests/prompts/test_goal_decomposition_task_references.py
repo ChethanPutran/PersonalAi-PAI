@@ -23,7 +23,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.3.14"
+    assert t.version == "v1.3.15"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)  # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -137,3 +137,16 @@ def test_v1_3_14_names_notes_fitting_references_and_capture_sends():
         "Never ask which device",
     ):
         assert needle in text, needle
+
+
+def test_v1_3_15_teaches_data_select_and_text_format_briefly():
+    """PAI-ORCH-034 phase 1: two short rules with one example each, shown only with references on; the rest is v1.3.14."""
+    on = _get("v1.3.15").render(task_references=True, **BASE)
+    assert "`data.select`" in on and "/first/name" in on and '"op": "eq", "value": "exited"' in on
+    assert "`text.format`" in on and '"template": "github.com: {gh}' in on and "ITS `/text`" in on
+    off = _get("v1.3.15").render(task_references=False, **BASE)
+    assert "data.select" not in off and "text.format" not in off
+    old = _get("v1.3.14").render(task_references=True, **BASE)
+    assert "data.select" not in old
+    added = [line for line in on.splitlines() if line not in set(old.splitlines())]
+    assert len(added) <= 12, added  # the direction is a SHORTER prompt: no long rule text

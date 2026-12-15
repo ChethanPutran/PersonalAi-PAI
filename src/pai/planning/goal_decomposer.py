@@ -39,8 +39,15 @@ from pai.memory.manager import MemoryManager, _looks_like_retry
 from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.orchestration.capability_router import CapabilityRouter
-from pai.planning.artifacts import file_reference_problem, is_file_handle_reference
+from pai.planning.artifacts import SELECTORS, file_reference_problem, is_file_handle_reference
 from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
+from pai.planning.data_ops import (
+    accepts_named_values,
+    selected_file_problem,
+    selection_output_shape,
+)
+from pai.planning.data_ops import normalize_parameters as normalize_data_op_parameters
+from pai.planning.data_ops import plan_problem as data_op_problem
 from pai.planning.device_hint import KINDS, device_named_by_name, device_named_in, devices_of_kind_named
 from pai.planning.did_you_mean import did_you_mean
 from pai.planning.llm_capability_select import LLMCapabilitySelector
@@ -1498,6 +1505,7 @@ class GoalDecomposer(Lifecycle):
             params_in = dict(params_raw) if isinstance(params_raw, dict) else {}
             if capability in CHAT_CAPABILITY_IDS:
                 params_in.pop("intent", None)  # retired parameter: the capability says what it is
+            params_in = normalize_data_op_parameters(capability, params_in)
 
             # The reply step is handed every earlier result anyway, and a reference can never fill a chat parameter.
             # A model that writes one (e.g. `text: {"$ref": ...}`) means "tell the user this": keep the order, drop the
@@ -1515,16 +1523,33 @@ class GoalDecomposer(Lifecycle):
             # References to an earlier task's output are set aside: they have no value yet, so the schema
             # checks below run on the other parameters, and a referenced one counts as given.
             refs = GoalDecomposer._task_references(task_id, capability, params_in, schema, allow_references)
-            for param, r in refs.items():
+            earlier = {t.id: t for t in tasks}
+
+            def producer_of(step: str, _earlier: dict[str, TaskSpec] = earlier) -> str | None:
                 # (an earlier STAGE's step is named s<stage>_<id>: its capability comes from the hand-over, stage_refs.py)
-                producer = next((t.capability for t in tasks if t.id == r.task), None) or (prior_tasks or {}).get(
-                    r.task
+                hit = _earlier.get(step)
+                return hit.capability if hit is not None else (prior_tasks or {}).get(step)
+
+            def shape_of(step: str, _earlier: dict[str, TaskSpec] = earlier) -> dict[str, Any] | None:
+                # A data.select's result has the shape of the items it selects from (planning/data_ops.py).
+                hit = _earlier.get(step)
+                if hit is not None and hit.capability in SELECTORS:
+                    return selection_output_shape(hit.parameters, producer_of, shape_of)
+                cap = producer_of(step)
+                return (available.get(cap) or {}).get("output") if cap else None
+
+            for param, r in refs.items():
+                producer = producer_of(r.task)
+                producer_task = earlier.get(r.task)
+                why = (
+                    selected_file_problem(producer_task.parameters, producer_of, capability, param, r.pointer)
+                    if producer in SELECTORS and producer_task is not None
+                    else file_reference_problem(producer, capability, param, r.pointer)
                 )
-                why = file_reference_problem(producer, capability, param, r.pointer)
                 if why:
                     raise ValueError(f"Task {task_id}: {why}")
                 # A producer that declares its result shape: the path must exist there and its type must fit.
-                shape = (available.get(producer) or {}).get("output") if producer else None
+                shape = shape_of(r.task)
                 want = ((schema.get("properties") or {}).get(param) or {}).get("type")
                 why = (
                     None
@@ -1533,6 +1558,9 @@ class GoalDecomposer(Lifecycle):
                 )
                 if why:
                     raise ValueError(f"Task {task_id}: {param!r} reads {r.task}: {why}")
+            why = data_op_problem(capability, params_in, producer_of, shape_of)
+            if why:
+                raise ValueError(f"Task {task_id} ({capability}): {why}")
             val_schema = GoalDecomposer._schema_without(schema, set(refs))
             params_in = {k: v for k, v in params_in.items() if k not in refs}
             params = GoalDecomposer._coerce_params(params_in, val_schema)
@@ -1667,7 +1695,7 @@ class GoalDecomposer(Lifecycle):
             raise ValueError(f"Task {task_id}: task references are not enabled; write the value in the plan")
         props = (schema.get("properties") if isinstance(schema, dict) else None) or {}
         for param, ref in refs.items():
-            if props and param not in props:
+            if props and param not in props and not accepts_named_values(capability):
                 raise ValueError(f"{capability}: unknown parameter {param!r} cannot hold a reference")
             why = ref_denied(capability, param, lenient_server_file=True)
             if why:

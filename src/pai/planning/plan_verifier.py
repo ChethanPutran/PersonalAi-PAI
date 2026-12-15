@@ -11,8 +11,9 @@ from pai.observability.tracer import get_tracer
 from pai.orchestration.capability_router import (
     CapabilityRouter,
 )
-from pai.planning.artifacts import file_reference_problem
+from pai.planning.artifacts import SELECTORS, file_reference_problem
 from pai.planning.coverage import coverage_issues
+from pai.planning.data_ops import selected_file_problem
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.references import RefError, find_refs, ref_denied
 
@@ -157,6 +158,12 @@ class PlanVerifier(Lifecycle):
         issues: list[str] = []
         ids = {t.id for t in plan.tasks}
         prior = (plan.context or {}).get("prior_tasks") or {}  # steps of earlier stages: label -> capability
+        by_id = {t.id: t for t in plan.tasks}
+
+        def capability_of(step: str) -> str | None:
+            hit = by_id.get(step)
+            return hit.capability if hit is not None else prior.get(step)
+
         for task in plan.tasks:
             try:
                 refs = find_refs(task.parameters)
@@ -179,7 +186,14 @@ class PlanVerifier(Lifecycle):
                 why = ref_denied(task.capability, param, producer=producer, pointer=ref.pointer)
                 if why:
                     issues.append(f"Task {task.id}: {why}")
-                why = file_reference_problem(producer, task.capability, param, ref.pointer)
+                producer_task = by_id.get(ref.task)
+                why = (
+                    selected_file_problem(
+                        producer_task.parameters, capability_of, task.capability, param, ref.pointer
+                    )
+                    if producer in SELECTORS and producer_task is not None
+                    else file_reference_problem(producer, task.capability, param, ref.pointer)
+                )
                 if why:
                     issues.append(f"Task {task.id}: {why}")
         return issues

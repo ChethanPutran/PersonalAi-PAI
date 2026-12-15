@@ -418,6 +418,109 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
+  "data.select": {
+   "description": "Pick items out of a LIST result of an earlier task, in code: filter (where), sort (sort_by, order) and keep the first N. Use it for \"the newest\", \"the biggest\", \"the one that exited\". `items` is a $ref to the list (e.g. /items of files.list, /containers of docker.ps); field names are the item fields of that list. A later step reads /first/<field> (e.g. /first/name) or /items. A selected files.list item's /first/name is still a file on the device that listed it.",
+   "id": "data.select",
+   "output": {
+    "properties": {
+     "count": {
+      "description": "items returned",
+      "type": "integer"
+     },
+     "first": {
+      "description": "the first selected item (same shape as an item), or null when nothing matched"
+     },
+     "items": {
+      "description": "the selected items, unchanged, in the order asked for",
+      "type": "array"
+     },
+     "matched": {
+      "description": "items that matched before `first` cut the list",
+      "type": "integer"
+     },
+     "skipped": {
+      "description": "items left out because a value could not be compared",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "items",
+     "count",
+     "matched",
+     "first",
+     "skipped"
+    ],
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "first": {
+      "description": "Keep only the first N after sorting (1 to 50).",
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "items": {
+      "description": "The list to select from: ALWAYS a reference, {\"$ref\": {\"task\": \"<id>\", \"path\": \"/items\"}}.",
+      "type": "array"
+     },
+     "order": {
+      "description": "desc = biggest/newest first.",
+      "enum": [
+       "asc",
+       "desc"
+      ],
+      "type": "string"
+     },
+     "sort_by": {
+      "description": "Item field to sort by (omit for a list of plain values).",
+      "type": "string"
+     },
+     "where": {
+      "description": "At most 4 clauses, ALL must hold. Each is {\"field\": \"<item field>\", \"op\": \"<operator>\", \"value\": <literal>}; operators: eq, ne, gt, ge, lt, le, contains, startswith, endswith, matches_glob. Numbers compare as numbers, ISO dates as times, text ignores case. Omit field for a list of plain values.",
+      "items": {
+       "properties": {
+        "field": {
+         "type": "string"
+        },
+        "op": {
+         "enum": [
+          "eq",
+          "ne",
+          "gt",
+          "ge",
+          "lt",
+          "le",
+          "contains",
+          "startswith",
+          "endswith",
+          "matches_glob"
+         ],
+         "type": "string"
+        },
+        "value": {
+         "description": "a literal: text, number or true/false"
+        }
+       },
+       "required": [
+        "op",
+        "value"
+       ],
+       "type": "object"
+      },
+      "maxItems": 4,
+      "type": "array"
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": 10
+  },
   "device.list": {
    "description": "List the devices signed in to the user's PAI account (phones, computers, browsers) with whether each is online now, its platform, OS and last seen. Use for 'what devices do I have connected / online'. Not for battery or storage (use device.info).",
    "id": "device.list",
@@ -3314,6 +3417,59 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
+  "text.format": {
+   "description": "Build ONE text from a fixed template and several earlier results, in code (no model): `template` with {name} placeholders and one more parameter per placeholder, e.g. {\"template\": \"github.com: {gh}\\npypi.org: {pypi}\", \"gh\": {\"$ref\": {\"task\": \"task_1\", \"path\": \"/reachable\"}}, \"pypi\": {\"$ref\": ...}}. Values are text, numbers, true/false or lists (one line per item); pass its {\"$ref\": {\"task\": \"<id>\", \"path\": \"/text\"}} on to a file or note instead of writing the text yourself.",
+   "id": "text.format",
+   "output": {
+    "properties": {
+     "chars": {
+      "type": "integer"
+     },
+     "text": {
+      "description": "the built text",
+      "type": "string"
+     },
+     "truncated": {
+      "description": "true when a value or the whole text was cut",
+      "type": "boolean"
+     },
+     "truncated_values": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "text",
+     "chars",
+     "truncated",
+     "truncated_values"
+    ],
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "max_chars": {
+      "description": "Default 8000, at most 20000.",
+      "maximum": 20000,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "template": {
+      "description": "The text with {name} placeholders, e.g. \"github.com: {gh}\\npypi.org: {pypi}\". Every other parameter is a value named after its placeholder: a literal or {\"$ref\": {\"task\": \"<id>\", \"path\": \"/field\"}}.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "template"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": false,
+   "task_type": "one_shot",
+   "timeout_seconds": 10
+  },
   "text.render_list": {
    "description": "Turn a LIST result of an earlier task (places, search hits, file names) into plain text, with no model. A list can never fill a text parameter (a note body, a file's content): put this step between them and pass its {\"$ref\": {\"task\": \"<id>\", \"path\": \"/text\"}}. `items` takes the list; `template` like \"- {name} ({address})\" or `field` picks what to show per item; the result says how many items were left out (`dropped`).",
    "id": "text.render_list",
@@ -4645,6 +4801,10 @@
    "plugin_id": "builtin",
    "requires_confirmation": false
   },
+  "data.select": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
   "device.list": {
    "plugin_id": "builtin",
    "requires_confirmation": false
@@ -4838,6 +4998,10 @@
    "requires_confirmation": false
   },
   "task.list": {
+   "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "text.format": {
    "plugin_id": "builtin",
    "requires_confirmation": false
   },

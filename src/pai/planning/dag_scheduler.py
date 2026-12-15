@@ -26,6 +26,7 @@ from pai.planning.artifacts import (
     FILE_LIST_REFS_KEY,
     FILE_REFS_KEY,
     LIST_PRODUCERS,
+    SELECTORS,
     FileHandle,
     file_from_output,
     is_array_file_param,
@@ -34,6 +35,8 @@ from pai.planning.artifacts import (
     is_path_like_param,
     listing_entry_handle,
     listing_entry_handles,
+    selected_entry_handle,
+    selected_entry_handles,
 )
 from pai.planning.dag_models import (
     CancelOutcome,
@@ -66,7 +69,7 @@ from pai.planning.references import (
     server_file_to_transfer,
 )
 from pai.planning.resources import add_resource_edges
-from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_untrusted, tainted_inputs
+from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_tainted, output_untrusted, tainted_inputs
 from pai.tasks.lifecycle import TaskControlError
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import TaskResult
@@ -340,6 +343,7 @@ class DAGScheduler(Lifecycle):
             outputs: dict[str, Any] = {}  # spec id -> output of a task that completed (what references read)
             handles: dict[str, FileHandle] = {}  # spec id -> the file a completed task produced (Phase 2)
             tainted: set[str] = set()  # spec ids whose output may hold text an outsider wrote (planning/taint.py)
+            selections: dict[str, str] = {}  # spec id of a data.select over a listing -> spec id of that listing
             run = _DagRun(context=context, task_map=task_map)
             skipped, started, results = run.skipped, run.started, run.results
             self._register_run(run)
@@ -365,7 +369,9 @@ class DAGScheduler(Lifecycle):
                         try:
                             ref_params: list[str] = []
                             try:
-                                task_spec, inputs = self._resolve_task_references(task_spec, outputs, handles)
+                                task_spec, inputs = self._resolve_task_references(
+                                    task_spec, outputs, handles, selections
+                                )
                             except RefError as exc:
                                 task_span.set_attribute("reference_error", exc.code)
                                 raise
@@ -471,6 +477,8 @@ class DAGScheduler(Lifecycle):
                         **routing,
                     ),
                 )
+            for tid in reused:  # after the loop above, so every reused listing's handle is already known
+                _note_selection(task_map[tid], handles, selections)
             if self.taint_tracking and reused:
                 # Same rule as for a step that ran (output of an untrusted capability, or read from a tainted step),
                 # applied in dependency order because a reused step may itself have read a reused one.
@@ -478,10 +486,10 @@ class DAGScheduler(Lifecycle):
                 for _ in range(len(pending) + 1):
                     for tid in pending:
                         spec = task_map[tid]
-                        if tid not in tainted and (
-                            output_untrusted(spec.capability)
-                            or (spec.metadata or {}).get(TAINTED_INPUTS_KEY)
-                            or any(r.task in tainted for r in _refs_of(spec))
+                        if tid not in tainted and output_tainted(
+                            spec.capability,
+                            reads_tainted=bool((spec.metadata or {}).get(TAINTED_INPUTS_KEY))
+                            or any(r.task in tainted for r in _refs_of(spec)),
                         ):
                             tainted.add(tid)
             external = set(context_outputs or {})
@@ -556,9 +564,10 @@ class DAGScheduler(Lifecycle):
                             if res.success:
                                 completed.add(tid)
                                 outputs[tid] = res.output
-                                if self.taint_tracking and (
-                                    output_untrusted(task_map[tid].capability)
-                                    or any(r.task in tainted for r in _refs_of(task_map[tid]))
+                                if self.taint_tracking and output_tainted(
+                                    task_map[tid].capability,
+                                    reads_tainted=bool((task_map[tid].metadata or {}).get(TAINTED_INPUTS_KEY))
+                                    or any(r.task in tainted for r in _refs_of(task_map[tid])),
                                 ):
                                     tainted.add(tid)
                                 fh = file_from_output(
@@ -566,6 +575,7 @@ class DAGScheduler(Lifecycle):
                                 )
                                 if fh is not None:
                                     handles[tid] = fh
+                                _note_selection(task_map[tid], handles, selections)
                                 status = "completed"
                             else:
                                 failed.add(tid)
@@ -686,10 +696,19 @@ class DAGScheduler(Lifecycle):
         return dataclasses.replace(spec, depends_on=[*spec.depends_on, *missing]) if missing else spec
 
     def _resolve_task_references(
-        self, spec: TaskSpec, outputs: dict[str, Any], handles: dict[str, FileHandle] | None = None
+        self,
+        spec: TaskSpec,
+        outputs: dict[str, Any],
+        handles: dict[str, FileHandle] | None = None,
+        selections: dict[str, str] | None = None,
     ) -> tuple[TaskSpec, list[dict[str, Any]]]:
-        """(spec with real values, input records). A spec without references is returned as it is."""
+        """(spec with real values, input records). A spec without references is returned as it is.
+
+        `selections`: spec id of a completed data.select over a listing -> spec id of that listing. A selected name is a
+        file on the listing's device for a FILE parameter only, and only once it is checked to be one of the listing's
+        own names (artifacts.selected_entry_handle); for any other parameter it is plain text."""
         handles = handles or {}
+        selections = selections or {}
         refs = find_refs(spec.parameters)
         if not refs:
             return spec, []
@@ -722,6 +741,28 @@ class DAGScheduler(Lifecycle):
                         f"{param!r}: the listing of {ref.task!r} is empty, too long or has an entry that is not a file name",
                     )
                 file_lists[param] = entries
+                continue
+            listing_id = selections.get(ref.task)
+            listing = handles.get(listing_id) if listing_id else None
+            if listing is not None and is_array_file_param(spec.capability, param):
+                many = selected_entry_handles(listing, outputs.get(listing_id), outputs.get(ref.task), ref.pointer)
+                if many is None:
+                    raise RefError(
+                        "reference_unresolved",
+                        f"{param!r}: the selection {ref.task!r} is empty, too long or holds something that is not a "
+                        "name its listing returned",
+                    )
+                file_lists[param] = many
+                continue
+            if listing is not None and is_file_param(spec.capability, param):
+                one = selected_entry_handle(listing, outputs.get(listing_id), outputs.get(ref.task), ref.pointer)
+                if one is None:
+                    raise RefError(
+                        "reference_unresolved",
+                        f"{param!r}: the selection {ref.task!r} has no file at {ref.pointer!r} (nothing matched, or "
+                        "the value is not a name its listing returned)",
+                    )
+                files[param] = one
                 continue
             if handle is not None and server_file_to_transfer(spec.capability, param, handle.capability, ref.pointer):
                 server_send = handle  # a file the server holds, sent on by transfer.send (see below)
@@ -1184,6 +1225,22 @@ class DAGScheduler(Lifecycle):
                 if res:
                     return res
         return []
+
+
+def _note_selection(spec: TaskSpec, handles: dict[str, FileHandle], selections: dict[str, str]) -> None:
+    """Remember that a completed data.select read a listing (its `items` is a `$ref` to a listing with a handle)."""
+    if spec.capability not in SELECTORS:
+        return
+    ref = next((r for p, r in _refs_items(spec) if p == "items"), None)
+    if ref is not None and ref.task in handles and handles[ref.task].capability in LIST_PRODUCERS:
+        selections[spec.id] = ref.task
+
+
+def _refs_items(spec: TaskSpec) -> Iterable[tuple[str, Any]]:
+    try:
+        return find_refs(spec.parameters).items()
+    except RefError:
+        return ()
 
 
 def _refs_of(spec: TaskSpec) -> Iterable[Any]:
