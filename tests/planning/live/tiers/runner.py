@@ -9,6 +9,7 @@ when no check fails. A scenario passes a manual run at `spec.PASS_RATE` (60%) of
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -22,7 +23,7 @@ from pai.planning.staging import stage_digest, stage_untrusted
 from pai.planning.strategies import PlanningStrategy, build_registry
 from pai.planning.strategies.hierarchical import HierarchicalStrategy, drive
 from tests.planning.live import fleet, harness
-from tests.planning.live.tiers import metering
+from tests.planning.live.tiers import metering, paraphrase
 from tests.planning.live.tiers import sim as fake
 from tests.planning.live.tiers.comparison import RunMetrics
 from tests.planning.live.tiers.confidence import needs_more_runs
@@ -39,6 +40,28 @@ from tests.planning.live.tiers.throttle import Limiter
 from tests.planning.live.tiers.waves import merge_waves
 
 MAX_STAGES = 2
+#: error text that means the model endpoint, not the planner, failed (`llm_unavailable`): a timeout, a refused
+#: connection, or a hosted gateway's rate limit (HTTP 429)
+INFRASTRUCTURE_ERRORS = ("Local LLM request failed", "ReadTimeout", "ConnectError", "HTTP 429")
+#: a hosted gateway shares one request window between every session using the key: a plan request refused with HTTP
+#: 429 is made again after the wait the gateway names (else the default), at most this many times, so a burst of
+#: other traffic does not turn into failed runs
+RATE_LIMIT_RETRIES = 6
+RATE_LIMIT_DEFAULT_WAIT_SECONDS = 30.0
+RATE_LIMIT_SLACK_SECONDS = 2.0
+_RETRY_IN = re.compile(r"Retry in (\d+(?:\.\d+)?) seconds")
+
+
+def rate_limit_wait(error: str) -> float | None:
+    """Seconds to wait before asking again, when ``error`` is a rate-limit refusal (None otherwise)."""
+    if "HTTP 429" not in error:
+        return None
+    found = _RETRY_IN.search(error)
+    return (float(found.group(1)) if found else RATE_LIMIT_DEFAULT_WAIT_SECONDS) + RATE_LIMIT_SLACK_SECONDS
+
+
+async def _wait(seconds: float) -> None:
+    await asyncio.sleep(seconds)  # a module function, so an offline test can replace it
 #: planning strategies the tiers can run under: every implemented one (PAI-ORCH-031 adds hierarchical and auto later)
 STRATEGIES = tuple(sorted(s.value for s in IMPLEMENTED_PLANNING_STRATEGIES))
 
@@ -68,6 +91,7 @@ class RunOutcome:
     seconds: float = 0.0
     tally: Tally = field(default_factory=Tally)
     metrics: RunMetrics = field(default_factory=RunMetrics)
+    wording: int = paraphrase.ORIGINAL_WORDING  # 0 = the original goal, k = paraphrase k (`paraphrase.goal_for`)
 
     @property
     def passed(self) -> bool:
@@ -134,20 +158,37 @@ async def _plan(
     failure: Failure | None = None
     view = None
     try:
-        plan = await (strategy.plan_first(planner, goal, context) if strategy else planner.create_plan(goal, context))
+        for attempt in range(RATE_LIMIT_RETRIES + 1):
+            try:
+                plan = await (
+                    strategy.plan_first(planner, goal, context) if strategy else planner.create_plan(goal, context)
+                )
+                break
+            except Exception as exc:
+                wait = rate_limit_wait(str(exc))
+                if wait is None or attempt == RATE_LIMIT_RETRIES:
+                    raise
+                await _wait(wait)
         view = harness.PlanView(plan)
     except Exception as exc:  # an invalid plan is an answer too
         text = f"{type(exc).__name__}: {str(exc)[:160]}"
-        infrastructure = any(w in str(exc) for w in ("Local LLM request failed", "ReadTimeout", "ConnectError"))
+        infrastructure = any(w in str(exc) for w in INFRASTRUCTURE_ERRORS)
         failure = Failure(Code.LLM_UNAVAILABLE if infrastructure else Code.PLANNER_ERROR, text)
     made = len([c for c in (log.of_route(metering.PLANNER_ROUTE)[before:] if log else []) if not c.failed])
     out.tally.rejections += max(0, made - 1) + (1 if failure is not None and failure.code is Code.PLANNER_ERROR else 0)
     return view, failure
 
 
-async def run_once(pool: PlannerPool, s: Scenario, run: int = 0, strategy: str = "single_shot") -> RunOutcome:
+async def run_once(
+    pool: PlannerPool, s: Scenario, run: int = 0, strategy: str = "single_shot", paraphrases: int = 0
+) -> RunOutcome:
+    """One run. With ``paraphrases`` > 0 the run plans the wording ``run % (paraphrases + 1)`` of the goal (0 = the
+    original); every check and follow-up plan of the run then uses that wording as the goal."""
     started = time.monotonic()
     out = RunOutcome()
+    if paraphrases:
+        out.wording, goal = paraphrase.goal_for(s.id, s.goal, run, paraphrases)
+        s = replace(s, goal=goal)
     chosen = strategy_named(strategy)
     staged = s.flags.staged_planning or chosen.offers_continue  # `staged` offers plan.continue to every goal
     planner = await pool.get(s.fleet, s.flags.retrieval, staged)
@@ -222,7 +263,7 @@ async def _run_hierarchical(planner, s: Scenario, chosen: HierarchicalStrategy, 
         carried = await drive(run, wave_runner)
     except Exception as exc:
         text = f"{type(exc).__name__}: {str(exc)[:160]}"
-        infrastructure = any(w in str(exc) for w in ("Local LLM request failed", "ReadTimeout", "ConnectError"))
+        infrastructure = any(w in str(exc) for w in INFRASTRUCTURE_ERRORS)
         out.failures.append(Failure(Code.LLM_UNAVAILABLE if infrastructure else Code.PLANNER_ERROR, text))
         return
     if carried is None:  # the outline was unusable: one plan for the whole goal, as single_shot does
@@ -334,11 +375,12 @@ async def run_scenario(
     *,
     start: int = 0,
     limiter: Limiter | None = None,
+    paraphrases: int = 0,
 ) -> ScenarioResult:
     """``runs`` runs of one scenario, one after the other, numbered from ``start`` (a session id per run)."""
     outcomes = []
     for i in range(start, start + runs):
-        outcome = await run_once(pool, s, i, strategy)
+        outcome = await run_once(pool, s, i, strategy, paraphrases)
         if limiter is not None and any(f.code is Code.LLM_UNAVAILABLE for f in outcome.failures):
             limiter.note_timeout()  # the throttle controller backs off on a burst of these
         outcomes.append(outcome)
@@ -354,6 +396,7 @@ async def run_all(
     strategy: str = "single_shot",
     *,
     start: int = 0,
+    paraphrases: int = 0,
 ) -> list[ScenarioResult]:
     """Scenarios run `concurrency` at a time (the model serves several requests at once); each one's runs are in turn.
     ``concurrency`` may be a ``Limiter`` whose limit changes while this runs (``--throttle-from-metrics``)."""
@@ -361,7 +404,7 @@ async def run_all(
 
     async def one(s: Scenario) -> ScenarioResult:
         async with limiter:
-            result = await run_scenario(pool, s, runs, strategy, start=start, limiter=limiter)
+            result = await run_scenario(pool, s, runs, strategy, start=start, limiter=limiter, paraphrases=paraphrases)
         if on_done:
             on_done(result)
         return result
@@ -378,13 +421,21 @@ async def run_strategies(
     on_done=None,
     *,
     start: int = 0,
+    paraphrases: int = 0,
 ) -> dict[str, list[ScenarioResult]]:
     """Every scenario under every strategy, one strategy after the other (so concurrent runs of ONE strategy share the
     endpoint and the latencies of different strategies are comparable). ``on_done(strategy, result)``."""
     out: dict[str, list[ScenarioResult]] = {}
     for name in strategies:
         out[name] = await run_all(
-            pool, scenarios, runs, concurrency, (lambda r, name=name: on_done(name, r)) if on_done else None, name, start=start
+            pool,
+            scenarios,
+            runs,
+            concurrency,
+            (lambda r, name=name: on_done(name, r)) if on_done else None,
+            name,
+            start=start,
+            paraphrases=paraphrases,
         )
     return out
 
@@ -407,6 +458,8 @@ async def run_adaptive(
     concurrency: int | Limiter = 4,
     strategies: list[str] | tuple[str, ...] = ("single_shot",),
     on_done=None,
+    *,
+    paraphrases: int = 0,
 ) -> tuple[dict[str, list[ScenarioResult]], AdaptiveReport]:
     """``runs`` runs of every scenario under every strategy; then, for each scenario where the strategies disagree by
     40 points or more or whose mean pass rate sits within 20 points of the 60% line (`confidence.needs_more_runs`),
@@ -414,7 +467,7 @@ async def run_adaptive(
     if max_runs < runs:
         raise ValueError(f"max_runs {max_runs} is below runs {runs}")
     limiter = concurrency if isinstance(concurrency, Limiter) else Limiter(concurrency)
-    by_strategy = await run_strategies(pool, scenarios, runs, limiter, strategies, on_done)
+    by_strategy = await run_strategies(pool, scenarios, runs, limiter, strategies, on_done, paraphrases=paraphrases)
     report = AdaptiveReport(base_runs=runs, max_runs=max_runs)
     again = [
         s
@@ -423,7 +476,7 @@ async def run_adaptive(
     ]
     extra = max_runs - runs
     if again and extra > 0:
-        more = await run_strategies(pool, again, extra, limiter, strategies, None, start=runs)
+        more = await run_strategies(pool, again, extra, limiter, strategies, None, start=runs, paraphrases=paraphrases)
         for name in strategies:
             index = {r.scenario.id: r for r in by_strategy[name]}
             for added in more[name]:

@@ -9,10 +9,10 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
 | Implementation status | Implemented: 22 + 20 + 22 + 15 scenarios, offline definition tests, runner script (strategies, adaptive runs, confidence intervals, metrics-aware concurrency); baseline measured 2026-12-14 on Qwen3-32B-AWQ, prompt v1.3.11 |
-| Created / Updated | 2026-12-14 / 2026-12-14 |
-| Version | 1.2 |
+| Created / Updated | 2026-12-14 / 2026-12-15 |
+| Version | 1.5 |
 | Related | [plan_scenarios_live.md](plan_scenarios_live.md) (tier A), [planning_strategies.md](planning_strategies.md), [staged_planning.md](staged_planning.md), [replan_on_failure.md](replan_on_failure.md), [task_references_design.md](task_references_design.md) |
-| Implementation references | `tests/planning/live/tiers/` (`spec.py`, `sim.py`, `runner.py`, `pool.py`, `catalog.py`, `tier0.py`, `tier_b.py`, `tier_c.py`, `tier_d.py`, `waves.py`, `confidence.py`, `throttle.py`, `groups.py`, `known_gaps.py`), `tests/planning/live/test_tiers_live.py`, `tests/planning/test_live_tier_definitions.py`, `tests/planning/test_tier_{d_definitions,hierarchical_scoring,statistics,throttle}.py`, `scripts/run_live_planner_tiers.py` |
+| Implementation references | `tests/planning/live/tiers/` (`spec.py`, `sim.py`, `runner.py`, `pool.py`, `catalog.py`, `tier0.py`, `tier_b.py`, `tier_c.py`, `tier_d.py`, `waves.py`, `confidence.py`, `throttle.py`, `groups.py`, `known_gaps.py`, `split.py`, `paraphrase.py`, `paraphrases.json`), `tests/planning/live/test_tiers_live.py`, `tests/planning/test_live_tier_definitions.py`, `tests/planning/test_tier_{d_definitions,hierarchical_scoring,statistics,throttle,generalisation}.py`, `scripts/run_live_planner_tiers.py`, `scripts/generate_tier_paraphrases.py` |
 
 ## 2. Problem Statement
 
@@ -98,8 +98,44 @@ One consequence to read the numbers with: the reply waiting for every step makes
 
 The harness plans with `local` (a vLLM server, the default) or `airouter` (the hosted gateway, `https://api.airouter.in/v1`). `PAI_LIVE_LLM_PROVIDER=airouter` defaults the model to `alibaba/qwen3.7-flash` (`PAI_LIVE_LLM_MODEL` overrides) and the planner reasoning to `low` (`PAI_LIVE_LLM_REASONING`; sent as `reasoning_effort` only when `config/models.yaml` lists the value for the model), as `llm_reasoning.planner` in `config/config.yaml`. `local` keeps thinking off, so earlier vLLM baselines stay comparable. The key comes from `PAI_LIVE_LLM_API_KEY` only. The result file records `provider` and `reasoning`; `--throttle-from-metrics` (a vLLM `/metrics` page) is refused for a hosted provider. Why: the shared vLLM server timed out 12% to 35% of runs in the first full comparison, and a hosted gateway is needed for the model comparison of `planning_strategies.md` 11.5.
 
+## 5e. Generalisation checks: a held-out split and paraphrased goals (v1.5)
+
+The planner is fixed by reading the failing plans of the same 79 scenarios it is then measured on. That invites overfitting: prompt v1.3.14 helped 8 scenarios and dropped `c_resolve_four_addresses` from 7/8 to 3/8. Two checks make an overfit visible.
+
+**Held-out split** (`tiers/split.py`, frozen 2026-12-15). Every scenario is `dev` or `heldout`. The rule, applied once:
+
+1. per tier, sort the scenarios by (primary goal class, `groups.classes_of(s)[0]`, in `groups.ALL_CLASSES` order; then `sha256("heldout-v1:" + id)`);
+2. with `n` scenarios in the tier and `k = floor(0.3 n + 0.5)`, position `i` (0-based) is held out when `floor((i+1) k / n) > floor(i k / n)` (systematic sampling: the held-out share is spread over the goal classes, chosen by the hash inside a class).
+
+The result is written down in `FROZEN` (id, split, the class it was stratified by) and that list is what counts: adding, removing or re-classing a scenario never moves an existing one. A new scenario gets `split_for_new(id)` (held out when the first 8 hex digits of its hash, modulo 10, are below 3) and an entry in `FROZEN` when it is added; `python -m tests.planning.live.tiers.split` prints the missing entries and a test fails while a scenario has none.
+
+| Tier | Scenarios | Dev | Held out |
+|---|---|---|---|
+| 0 basic | 22 | 15 | 7 |
+| B medium | 20 | 14 | 6 |
+| C complex | 22 | 15 | 7 |
+| D deep | 15 | 10 | 5 |
+| all | 79 | 54 | 25 |
+
+By primary class (dev / held out): single 18/6, chain 11/4, fan_out_in 6/3, data_dependent 3/2, untrusted 3/3, replan 4/1, staged 3/1, chat 2/2, asks 2/1, long_chain 2/1, denial 0/1 (the only denial scenario). Held out: `t0_time_in_tokyo`, `t0_read_named_file_on_server`, `t0_server_cpu`, `t0_greeting`, `t0_thanks`, `t0_reminder_without_what_or_when`, `t0_turn_off_the_lights`, `b_grep_errors_to_note`, `b_git_branch_to_notification`, `b_hash_to_note`, `b_send_a_file_to_the_phone`, `b_history_gives_the_folder`, `b_search_and_save_links`, `c_server_health_report`, `c_screenshot_describe_note_send`, `c_resolve_four_addresses`, `c_advisory_to_server_to_phone`, `c_staged_largest_logs`, `c_replan_nothing_can_fix_it`, `c_denied_is_not_worked_around`, `d_note_to_server_file`, `d_every_big_log_head`, `d_report_to_two_devices`, `d_web_hours_note`, `d_server_audit_chain`.
+
+Caveat: some held-out scenarios (`b_grep_errors_to_note`, `b_hash_to_note`, `b_search_and_save_links`, `c_server_health_report`, `c_screenshot_describe_note_send`, `c_resolve_four_addresses`, the tier D ones in the 5c list) were read during the first fix round (section 7), before the freeze. The held-out numbers are clean only for changes made from now on; the paraphrases below are new wordings nobody has tuned for.
+
+**The rule: nobody (human or agent) reads held-out failing plans to fix the planner.** Agents fixing the planner run `--split dev`. The runner prints a held-out failing scenario as its id, pass rate and failure CODES only; failing plans and failure details of held-out scenarios are printed (`--show-plans`) and stored in the JSON only with `--show-heldout-plans`, which is for auditing the split, never for a fix. The JSON keeps the codes (`failures: [{"code": ...}]`) and the result file says `heldout_details_stored`. The live pytest (`test_tiers_live.py`) does the same unless `PAI_LIVE_SHOW_HELDOUT_PLANS=1`.
+
+**Paraphrased goals** (`tiers/paraphrases.json`, `tiers/paraphrase.py`). Three per scenario, keyed by scenario id, with the goal they were made from (a changed goal makes them stale and a test fails). Generated ONCE by `scripts/generate_tier_paraphrases.py` with `Qwen/Qwen3-32B-AWQ` on the local vLLM server, a different model from the planner model the measurements use (`alibaba/qwen3.7-flash`), at most 4 requests at a time, in three styles: terse, polite and long, a question or a different order. Committed as static data and reviewed; no test calls a model.
+
+Validation (`paraphrase.problems`, applied by the generator and by a committed test to every paraphrase): every literal of the original is kept (`paraphrase.literals`: URLs, paths, file and host names, e-mail addresses, numbers, version-like names such as `SHA-256`, capitalised names not at a sentence start, note titles after "called / titled / named", count words "two" to "ten", plus `EXTRA_LITERALS`, the lower-case values read off the goals by hand: `nginx`, `docker`, `git`, `web`, `milk`...), the device words (phone, laptop, server) and time words (today, daily, weekday...) are kept and no device is added, no new value is added, no new kind of action appears (`ACTION_GROUPS`: delete, kill/stop, install, e-mail, notify, remind, schedule, send/transfer, execute/shell, move; a member is allowed only when the original has one of its group), the text differs from the original, is not a near-copy (Jaccard overlap of the words that are not literals below 0.7) and is not much longer (at most 2.6 times plus 80 characters).
+
+Generation result: 79 scenarios, 237 paraphrases; 52 scenarios passed at the first request, 27 needed 1 to 5 more requests for a rejected style (47 extra requests), 3 still failed after 6 requests. Review then hand-fixed 20 paraphrases in 15 scenarios (recorded in `hand_fixed`): the 3 validation failures (`t0_which_file_to_copy` "move" for copy, `b_weekday_reminder` near-copy, `c_server_health_report` "send a notification" flagged as a new send) and 17 that passed the checks but changed the meaning, which only a reader catches: `t0_notify_me` (all three became "notify me WHEN the build is done", a watch instead of a message), `t0_thanks` (a question), `b_docker_logs_summary` x2 and `b_photo_then_describe` (the summary / taking the photo dropped), `b_contact_number_to_laptop` x2 and `b_git_branch_to_notification` (the notification dropped), `b_biggest_files_to_file` ("your server"), `c_repo_audit_report` and `c_read_only_server_audit` (a part dropped), `d_exited_container_logs` x2 (plural containers), `d_reachability_report` ("append" for write), `d_incident_chain` ("inspect" dropped).
+
+**Runner** (`scripts/run_live_planner_tiers.py`). `--split dev|heldout|all` (default all) selects scenarios; `--paraphrases N` (0 to 3, default 0): run `r` of a scenario plans wording `r % (N+1)` (0 = the original, `k` = paraphrase `k`; round-robin over the run number, so it is deterministic and the same in adaptive extra runs); the whole run (checks, staged and replan follow-ups) uses that wording as the goal. With `--runs 4 --paraphrases 3` each scenario plans each wording once. Every report shows dev and held-out side by side with their Wilson intervals and the gap: rows in the per-tier table (`dev runs`, `held-out runs`, `gap dev - held-out`, `original wording`, `paraphrased`, `gap original - paraphrased`), and a "dev vs held-out" block per strategy (per tier, all, per class) followed, when paraphrases ran, by original vs paraphrased per tier and the WORDING-SENSITIVE list: scenarios whose paraphrased runs pass at least 40 points below their original-wording runs (`CLEAR` when the two Wilson intervals do not overlap; with one original run per scenario it is a lead to re-measure, not a verdict). Result file version 4: `split`, `paraphrases`, `heldout_details_stored` at the top; per scenario `split`, `by_wording`, per run `wording`; per strategy `by_split` (tiers and `all`: dev, held-out, gap, original, paraphrased, gap), `by_class` with dev / held-out, `wording_sensitive`. A hosted gateway's HTTP 429 is `llm_unavailable`, and a plan request refused with 429 is made again after the wait the gateway names, up to 6 times (`runner.RATE_LIMIT_RETRIES`; the window is shared by every session using the key).
+
+**Reference** (2026-12-15, AIRouter `alibaba/qwen3.7-flash`, reasoning low, prompt v1.3.14, origin/main at 2cf268aa, single_shot, `--split all --paraphrases 3 --runs 4 --concurrency 16`): REFERENCE_TABLE
+
 ## 6. Known Limitations
 
+- Held-out and paraphrase numbers are as coarse as any other: with 25 held-out scenarios the pooled interval is about 15 points wide at 4 runs each, and a wording-sensitive flag rests on one original-wording run. Paraphrases were reviewed by one reader; the validation checks values and actions, not meaning.
 - One model and one prompt version; a pass rate of 5 runs is a coarse estimate (a scenario at 60% may be 40% or 80%). Re-run before drawing a conclusion from a single scenario.
 - Fake executors: canned outputs follow the declared result shapes, not what a real device returns; the replan and staged follow-ups are driven by the scenario, not the orchestrator (`TaskOrchestrator` is not run).
 - The shared model endpoint timed out on a few calls; they are `llm_unavailable`, still counted as failed runs.
@@ -147,4 +183,5 @@ Remaining and why: `page_title_to_note` (model prefers the browser), `replan_ign
 | 1.1 | 2026-12-14 | `--strategy all`, comparison metrics (calls, tokens, latency, rejections, replans, cost per pass), per-strategy columns and result file layout, `--compare` of strategies |
 | 1.2 | 2026-12-14 | First fix round for ISS-0314 to ISS-0318 (section 7): retrieval stemming, reference feedback, file-handle check, multi-target device check, recovery digest, prompt v1.3.14 |
 | 1.4 | 2026-12-15 | Hosted models through `PAI_LIVE_LLM_PROVIDER=airouter` (section 5d) |
+| 1.5 | 2026-12-15 | Generalisation checks (section 5e): frozen dev / held-out split, held-out failures hidden, three committed paraphrases per scenario, `--split`, `--paraphrases`, `--show-heldout-plans`, result file version 4, HTTP 429 retried and counted as `llm_unavailable`; AIRouter reference |
 | 1.3 | 2026-12-14 | Tier D (15 scenarios), fair scoring of hierarchical runs (`waves.merge_waves`), Wilson intervals, paired and per-class tables, `--adaptive`, `--throttle-from-metrics` |

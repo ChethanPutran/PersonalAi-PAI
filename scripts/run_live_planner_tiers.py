@@ -14,13 +14,19 @@ and print a table per tier (PAI-ORCH-031 section 8).
     ... --price-in 0.6 --price-out 2.4                                     # USD per million tokens, for cost per pass
     PAI_LIVE_PROMPT_VERSION=v1.3.6 ... --label v1.3.6                      # plan with an older prompt, to compare
     .venv/bin/python scripts/run_live_planner_tiers.py --compare a.json b.json   # side by side, no model
+    ... --split dev                                                        # only development scenarios (fixing the
+                                                                          # planner: never look at held-out plans)
+    ... --paraphrases 3 --runs 4                                           # runs cycle original, paraphrase 1, 2, 3
 
 A scenario passes a manual run when at least 60% of its runs satisfy every deterministic check (tests/planning/live/
 tiers/spec.py). Per tier and strategy the table shows pass rate, planner calls, planner tokens in/out, planning latency,
 verifier rejections, replans, stages and cost per passed scenario (definitions: tests/planning/live/tiers/comparison.py).
 Calls and tokens are counted at the LLM router boundary (tiers/metering.py); production code is not changed. The model
 endpoint, its key and the prompt version come from the environment only (the key is never printed or written). Every pass rate
-comes with its 95% Wilson interval; the report ends with a paired per-scenario comparison and a per-goal-class summary.
+comes with its 95% Wilson interval; the report ends with a paired per-scenario comparison, a per-goal-class summary and
+dev vs held-out (tiers/split.py), plus original vs paraphrased wording with the wording-sensitive scenarios when
+`--paraphrases N` (tiers/paraphrase.py) is given. Held-out failing plans and failure details are neither printed nor
+written unless `--show-heldout-plans`: nobody fixes the planner by reading them.
 `--throttle-from-metrics` reads the vLLM /metrics of the endpoint (read-only GET, no key) before and during the run and
 moves the concurrency inside [--min-concurrency, --max-concurrency] (AIMD: +2 after a calm window, halve on a timeout
 burst or a queue longer than 4); the samples go into the JSON under "server". The
@@ -55,7 +61,9 @@ WIDTH = 100
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    from tests.planning.live.tiers.paraphrase import PARAPHRASES_PER_SCENARIO
     from tests.planning.live.tiers.runner import STRATEGIES
+    from tests.planning.live.tiers.split import SplitFilter
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
@@ -89,7 +97,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--label", default="", help="name for the result file (default: the prompt version)")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help=f"folder for the JSON result (default {DEFAULT_OUT})")
     ap.add_argument("--compare", nargs="+", metavar="JSON", help="compare earlier result files (no model needed)")
-    ap.add_argument("--show-plans", action="store_true", help="print one failing plan per failing scenario")
+    ap.add_argument("--show-plans", action="store_true", help="print one failing plan per failing DEV scenario")
+    ap.add_argument(
+        "--split",
+        choices=[f.value for f in SplitFilter],
+        default=SplitFilter.ALL.value,
+        help="dev | heldout | all (default all); agents fixing the planner use dev",
+    )
+    ap.add_argument(
+        "--show-heldout-plans",
+        action="store_true",
+        help="also print and store failing plans and failure details of HELD-OUT scenarios (never when fixing)",
+    )
+    ap.add_argument(
+        "--paraphrases",
+        type=int,
+        default=0,
+        choices=range(PARAPHRASES_PER_SCENARIO + 1),
+        help="0..3 (default 0): run r of a scenario plans wording r %% (N + 1), 0 = the original goal",
+    )
     args = ap.parse_args(argv)
     chosen = args.strategy or ["single_shot"]
     args.strategies = list(STRATEGIES) if ALL_STRATEGIES in chosen else list(dict.fromkeys(chosen))
@@ -128,13 +154,22 @@ def top_reason(result: ScenarioResult) -> str:
     return f"{code} x{n}{more}: {detail}"[:60]
 
 
-def print_failures(strategy: str, tier: str, results: list[ScenarioResult], show_plans: bool) -> None:
-    """The failing scenarios of one tier and strategy with their most common failure class (and one plan)."""
+def print_failures(
+    strategy: str, tier: str, results: list[ScenarioResult], show_plans: bool, show_heldout_plans: bool = False
+) -> None:
+    """The failing scenarios of one tier and strategy with their most common failure class (and one plan). A held-out
+    scenario shows only its failure codes, unless ``show_heldout_plans``."""
+    from tests.planning.live.tiers.comparison import hides_details
+
     failing = [r for r in results if not r.passes]
     if not failing:
         return
     print(f"--- {tier} / {strategy}: failing scenarios")
     for r in failing:
+        if hides_details(r, show_heldout_plans):
+            codes = ", ".join(f"{c} x{n}" for c, n in r.reasons().most_common())
+            print(f"  {r.scenario.id:<38} {r.pass_rate:>5.0%}  [held-out] {codes}"[:110])
+            continue
         print(f"  {r.scenario.id:<38} {r.pass_rate:>5.0%}  {top_reason(r)}")
         if show_plans:
             sample = next((o for o in r.outcomes if not o.passed), None)
@@ -161,6 +196,9 @@ def to_json(
         "reasoning": harness.LLM_REASONING or None,
         "prompt_version": prompt_version(),
         "runs": args.runs,
+        "split": args.split,
+        "paraphrases": args.paraphrases,
+        "heldout_details_stored": args.show_heldout_plans,
         "concurrency": {
             "start": args.concurrency,
             "throttled": args.throttle_from_metrics,
@@ -171,7 +209,9 @@ def to_json(
         **({"adaptive": adaptive} if adaptive else {}),
         "seconds": round(seconds, 1),
         "price": price.model_dump(),
-        "strategies": {name: strategy_record(results, price) for name, results in by_strategy.items()},
+        "strategies": {
+            name: strategy_record(results, price, args.show_heldout_plans) for name, results in by_strategy.items()
+        },
     }
 
 
@@ -195,12 +235,14 @@ async def main(args: argparse.Namespace) -> int:
         render_classes,
         render_paired,
         render_scenarios,
+        render_split,
         render_tier_table,
         summarize,
     )
     from tests.planning.live.tiers.pool import PlannerPool
     from tests.planning.live.tiers.registry import ALL
     from tests.planning.live.tiers.runner import run_adaptive, run_strategies
+    from tests.planning.live.tiers.split import missing, select
     from tests.planning.live.tiers.throttle import (
         ConcurrencyController,
         HttpMetricsSource,
@@ -209,12 +251,16 @@ async def main(args: argparse.Namespace) -> int:
         watching,
     )
 
+    unassigned = missing(ALL)
+    if unassigned:
+        print(f"no dev/held-out split for {unassigned}: add them to tiers/split.py", file=sys.stderr)
+        return 2
     if not harness.llm_reachable():
         print(f"planning model not reachable at {harness.LLM_URL} (set PAI_LIVE_LLM_URL)", file=sys.stderr)
         return 2
     chosen = [
         s
-        for s in ALL
+        for s in select(ALL, args.split)
         if (not args.tier or s.tier.value in args.tier) and (not args.only or any(w in s.id for w in args.only))
     ]
     if not chosen:
@@ -223,7 +269,7 @@ async def main(args: argparse.Namespace) -> int:
     price = price_for(harness.LLM_MODEL, args.price_in, args.price_out)
     print(
         f"{len(chosen)} scenarios x {args.runs} runs x {len(args.strategies)} strategy(ies) {args.strategies}, "
-        f"model {harness.LLM_MODEL}, prompt {prompt_version()}"
+        f"model {harness.LLM_MODEL}, prompt {prompt_version()}, split {args.split}, paraphrases {args.paraphrases}"
     )
     started = time.monotonic()
     done = 0
@@ -253,7 +299,14 @@ async def main(args: argparse.Namespace) -> int:
     async with watching(source, controller, limiter, record):
         if args.adaptive:
             by_strategy, report = await run_adaptive(
-                PlannerPool(), chosen, args.runs, args.max_runs, limiter, args.strategies, progress
+                PlannerPool(),
+                chosen,
+                args.runs,
+                args.max_runs,
+                limiter,
+                args.strategies,
+                progress,
+                paraphrases=args.paraphrases,
             )
             adaptive = {
                 "base_runs": report.base_runs,
@@ -267,7 +320,9 @@ async def main(args: argparse.Namespace) -> int:
                 f"(up to {args.max_runs} runs each)"
             )
         else:
-            by_strategy = await run_strategies(PlannerPool(), chosen, args.runs, limiter, args.strategies, progress)
+            by_strategy = await run_strategies(
+                PlannerPool(), chosen, args.runs, limiter, args.strategies, progress, paraphrases=args.paraphrases
+            )
     if source is not None:
         print(
             f"server: peak running {record.peak_running:.0f}, peak waiting {record.peak_waiting:.0f}, "
@@ -290,10 +345,11 @@ async def main(args: argparse.Namespace) -> int:
         }
         print(render_scenarios(tier, per_strategy))
         for name, group in per_strategy.items():
-            print_failures(name, tier, group, args.show_plans)
+            print_failures(name, tier, group, args.show_plans, args.show_heldout_plans)
     print()
     print(render_paired(by_strategy))
     print(render_classes(by_strategy))
+    print(render_split(by_strategy))
     print(f"\nrun time {seconds / 60:.1f} min")
     args.out.mkdir(parents=True, exist_ok=True)
     label = args.label or prompt_version()

@@ -24,13 +24,15 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
-from tests.planning.live.tiers import confidence, groups
+from tests.planning.live.tiers import confidence, groups, paraphrase
+from tests.planning.live.tiers.split import SPLIT, Split
 
 if TYPE_CHECKING:
+    from tests.planning.live.tiers.runner import RunOutcome as RunOutcomeLike
     from tests.planning.live.tiers.runner import ScenarioResult
 
 TIERS = ("tier0", "tierB", "tierC", "tierD")
-RESULT_FILE_VERSION = 3
+RESULT_FILE_VERSION = 4
 TOKENS_PER_MILLION = 1_000_000.0
 
 
@@ -59,6 +61,46 @@ class RunMetrics(BaseModel, frozen=True):
     usage_unknown_calls: int = Field(default=0, ge=0)  # calls whose provider reported no usage (tokens under-counted)
 
 
+class Pooled(BaseModel, frozen=True):
+    """Runs pooled over a set of scenarios: passed of runs, with the 95% Wilson interval."""
+
+    passed: int = Field(default=0, ge=0)
+    runs: int = Field(default=0, ge=0)
+    low: float = 0.0
+    high: float = 1.0
+
+    @property
+    def rate(self) -> float:
+        return self.passed / self.runs if self.runs else 0.0
+
+    def text(self) -> str:
+        return confidence.Interval(self.passed, self.runs, self.low, self.high).text()
+
+
+def pooled(outcomes: Sequence[RunOutcomeLike]) -> Pooled:
+    """Pool a list of runs (anything with ``passed``)."""
+    ci = confidence.wilson(sum(o.passed for o in outcomes), len(outcomes))
+    return Pooled(passed=ci.passed, runs=ci.runs, low=round(ci.low, 3), high=round(ci.high, 3))
+
+
+def gap(a: Pooled, b: Pooled) -> float | None:
+    """``a`` minus ``b`` in rate points (None when either has no runs)."""
+    return round(a.rate - b.rate, 3) if a.runs and b.runs else None
+
+
+def split_of_result(r: ScenarioResult) -> Split | None:
+    """The frozen split of a result's scenario (None for a scenario not in ``split.SPLIT``, e.g. a test double)."""
+    return SPLIT.get(r.scenario.id)
+
+
+def _runs_of(results: Sequence[ScenarioResult], which: Split) -> list:
+    return [o for r in results if split_of_result(r) is which for o in r.outcomes]
+
+
+def _wording_runs(results: Sequence[ScenarioResult], original: bool) -> list:
+    return [o for r in results for o in r.outcomes if (o.wording == paraphrase.ORIGINAL_WORDING) == original]
+
+
 class TierStats(BaseModel, frozen=True):
     """One strategy's results for one tier."""
 
@@ -83,6 +125,12 @@ class TierStats(BaseModel, frozen=True):
     run_pass_rate: float = 0.0  # passed_runs / runs
     run_pass_low: float = 0.0  # 95% Wilson interval of that pooled rate
     run_pass_high: float = 1.0
+    dev: Pooled = Field(default_factory=Pooled)  # runs of the development scenarios (split.py)
+    heldout: Pooled = Field(default_factory=Pooled)  # runs of the held-out scenarios
+    dev_minus_heldout: float | None = None  # rate points; a large positive gap is the overfitting signal
+    original_wording: Pooled = Field(default_factory=Pooled)  # runs that planned the original goal
+    paraphrased: Pooled = Field(default_factory=Pooled)  # runs that planned a paraphrase (--paraphrases)
+    original_minus_paraphrased: float | None = None
 
 
 def _mean(values: Sequence[float]) -> float:
@@ -107,6 +155,8 @@ def summarize_tier(results: Sequence[ScenarioResult], price: Price) -> TierStats
     cost = price.cost(tokens_in, tokens_out)
     passing = sum(r.passes for r in results)
     interval = confidence.wilson(sum(o.passed for o in runs), len(runs))
+    dev, held = pooled(_runs_of(results, Split.DEV)), pooled(_runs_of(results, Split.HELDOUT))
+    original, para = pooled(_wording_runs(results, True)), pooled(_wording_runs(results, False))
     return TierStats(
         scenarios=len(results),
         passing=passing,
@@ -129,6 +179,12 @@ def summarize_tier(results: Sequence[ScenarioResult], price: Price) -> TierStats
         run_pass_rate=round(interval.rate, 3),
         run_pass_low=round(interval.low, 3),
         run_pass_high=round(interval.high, 3),
+        dev=dev,
+        heldout=held,
+        dev_minus_heldout=gap(dev, held),
+        original_wording=original,
+        paraphrased=para,
+        original_minus_paraphrased=gap(original, para),
     )
 
 
@@ -148,6 +204,10 @@ def _money(value: float | None) -> str:
     return "-" if value is None else f"${value:.4f}"
 
 
+def _points(value: float | None) -> str:
+    return "-" if value is None else f"{value * 100:+.0f} pts"
+
+
 def _rows(stats: TierStats) -> dict[str, str]:
     """The metric rows of the per-tier table, as text, for one strategy."""
     return {
@@ -156,6 +216,12 @@ def _rows(stats: TierStats) -> dict[str, str]:
         "run pass rate [95% CI]": confidence.Interval(
             stats.passed_runs, stats.runs, stats.run_pass_low, stats.run_pass_high
         ).text(),
+        "  dev runs [95% CI]": stats.dev.text(),
+        "  held-out runs [95% CI]": stats.heldout.text(),
+        "  gap dev - held-out": _points(stats.dev_minus_heldout),
+        "  original wording [95% CI]": stats.original_wording.text(),
+        "  paraphrased [95% CI]": stats.paraphrased.text(),
+        "  gap original - paraphrased": _points(stats.original_minus_paraphrased),
         "planner calls / run": f"{stats.planner_calls_per_run:.2f}",
         "planner tokens in / run": f"{stats.tokens_in_per_run:.0f}",
         "planner tokens out / run": f"{stats.tokens_out_per_run:.0f}",
@@ -268,6 +334,7 @@ def class_summary(results: Sequence[ScenarioResult]) -> dict[str, dict]:
             continue
         runs = [o for r in members for o in r.outcomes]
         ci = confidence.wilson(sum(o.passed for o in runs), len(runs))
+        dev, held = pooled(_runs_of(members, Split.DEV)), pooled(_runs_of(members, Split.HELDOUT))
         out[cls] = {
             "scenarios": len(members),
             "passing": sum(r.passes for r in members),
@@ -275,6 +342,9 @@ def class_summary(results: Sequence[ScenarioResult]) -> dict[str, dict]:
             "passed_runs": ci.passed,
             "run_pass_rate": round(ci.rate, 3),
             "ci": [round(ci.low, 3), round(ci.high, 3)],
+            "dev": dev.model_dump(),
+            "heldout": held.model_dump(),
+            "dev_minus_heldout": gap(dev, held),
         }
     return out
 
@@ -304,10 +374,40 @@ def render_classes(per_strategy: Mapping[str, Sequence[ScenarioResult]]) -> str:
     return "\n".join(lines)
 
 
-def scenario_record(r: ScenarioResult) -> dict:
-    """The JSON of one scenario of one strategy (failing plans are kept, the key never is)."""
+def by_wording(r: ScenarioResult) -> dict[str, Pooled]:
+    """One scenario's runs on the original goal and on paraphrases."""
+    return {
+        "original": pooled([o for o in r.outcomes if o.wording == paraphrase.ORIGINAL_WORDING]),
+        "paraphrased": pooled([o for o in r.outcomes if o.wording != paraphrase.ORIGINAL_WORDING]),
+    }
+
+
+def hides_details(r: ScenarioResult, show_heldout_plans: bool) -> bool:
+    """A held-out scenario's failing plans and failure details are not shown or stored unless asked for explicitly:
+    nobody fixes the planner by reading them (split.py)."""
+    return split_of_result(r) is Split.HELDOUT and not show_heldout_plans
+
+
+def _run_record(o: RunOutcomeLike, hidden: bool) -> dict:
+    failures = [{"code": f.code.value} if hidden else {"code": f.code.value, "detail": f.detail} for f in o.failures]
+    return {
+        "passed": o.passed,
+        "wording": o.wording,
+        "seconds": round(o.seconds, 1),
+        "metrics": o.metrics.model_dump(),
+        "failures": failures,
+        **({} if o.passed or hidden else {"plans": o.plans}),
+    }
+
+
+def scenario_record(r: ScenarioResult, show_heldout_plans: bool = False) -> dict:
+    """The JSON of one scenario of one strategy (failing plans are kept for development scenarios, the key never is;
+    a held-out scenario keeps only its failure codes unless ``show_heldout_plans``)."""
+    hidden = hides_details(r, show_heldout_plans)
+    split = split_of_result(r)
     return {
         "id": r.scenario.id,
+        "split": split.value if split else None,
         "tier": r.scenario.tier.value,
         "difficulty": r.scenario.difficulty.value,
         "goal": r.scenario.goal,
@@ -316,25 +416,114 @@ def scenario_record(r: ScenarioResult) -> dict:
         "ci": [round(scenario_interval(r).low, 3), round(scenario_interval(r).high, 3)],
         "passes": r.passes,
         "reasons": dict(r.reasons()),
-        "runs": [
-            {
-                "passed": o.passed,
-                "seconds": round(o.seconds, 1),
-                "metrics": o.metrics.model_dump(),
-                "failures": [{"code": f.code.value, "detail": f.detail} for f in o.failures],
-                **({} if o.passed else {"plans": o.plans}),
-            }
-            for o in r.outcomes
-        ],
+        "by_wording": {k: v.model_dump() for k, v in by_wording(r).items()},
+        "runs": [_run_record(o, hidden) for o in r.outcomes],
     }
 
 
-def strategy_record(results: Sequence[ScenarioResult], price: Price) -> dict:
+def strategy_record(results: Sequence[ScenarioResult], price: Price, show_heldout_plans: bool = False) -> dict:
+    everything = summarize_split(results)
     return {
         "summary": {tier: s.model_dump() for tier, s in summarize(results, price).items()},
+        "by_split": everything,
         "by_class": class_summary(results),
-        "scenarios": [scenario_record(r) for r in results],
+        "wording_sensitive": [row.model_dump() for row in wording_sensitive(results)],
+        "scenarios": [scenario_record(r, show_heldout_plans) for r in results],
     }
+
+
+# ------------------------------------------------------------------ dev vs held-out, original vs paraphrased
+
+
+def summarize_split(results: Sequence[ScenarioResult]) -> dict[str, dict]:
+    """Per tier and over all tiers: dev and held-out pooled runs with the gap, and the same for the wording."""
+    out: dict[str, dict] = {}
+    for tier in (*TIERS, "all"):
+        members = [r for r in results if tier == "all" or r.scenario.tier.value == tier]
+        if not members:
+            continue
+        dev, held = pooled(_runs_of(members, Split.DEV)), pooled(_runs_of(members, Split.HELDOUT))
+        original, para = pooled(_wording_runs(members, True)), pooled(_wording_runs(members, False))
+        out[tier] = {
+            "dev": dev.model_dump(),
+            "heldout": held.model_dump(),
+            "dev_minus_heldout": gap(dev, held),
+            "original": original.model_dump(),
+            "paraphrased": para.model_dump(),
+            "original_minus_paraphrased": gap(original, para),
+        }
+    return out
+
+
+class WordingRow(BaseModel, frozen=True):
+    """One scenario where paraphrased runs pass clearly less than the original wording."""
+
+    id: str
+    tier: str
+    split: str | None
+    original: Pooled
+    paraphrased: Pooled
+    clear: bool  # the two 95% intervals do not overlap
+
+
+#: paraphrased runs this many rate points below the original wording flag a scenario as wording-sensitive
+WORDING_SENSITIVE_POINTS = confidence.DISAGREE_POINTS
+
+
+def wording_sensitive(results: Sequence[ScenarioResult]) -> list[WordingRow]:
+    """Scenarios whose paraphrased runs pass at least ``WORDING_SENSITIVE_POINTS`` below their original-wording runs
+    (with few runs per wording this is a lead to re-measure, ``clear`` says whether the intervals separate)."""
+    rows = []
+    for r in results:
+        w = by_wording(r)
+        original, para = w["original"], w["paraphrased"]
+        if not original.runs or not para.runs or original.rate - para.rate < WORDING_SENSITIVE_POINTS - 1e-9:
+            continue
+        split = split_of_result(r)
+        rows.append(
+            WordingRow(
+                id=r.scenario.id,
+                tier=r.scenario.tier.value,
+                split=split.value if split else None,
+                original=original,
+                paraphrased=para,
+                clear=original.low > para.high,
+            )
+        )
+    return rows
+
+
+def render_split(per_strategy: Mapping[str, Sequence[ScenarioResult]]) -> str:
+    """Dev vs held-out (and original vs paraphrased, when any run used a paraphrase) per tier, per class and in all,
+    one block per strategy."""
+    lines = ["--- dev vs held-out (run pass rate [95% CI]; gap = dev - held-out)"]
+    for name, results in per_strategy.items():
+        table = summarize_split(results)
+        lines.append(f"{name}:")
+        lines.append(f"  {'tier/class':<16} {'dev':>18} {'held-out':>18} {'gap':>9}")
+        rows = [(tier, row) for tier, row in table.items()]
+        rows += [(cls, row) for cls, row in class_summary(results).items()]
+        for label, row in rows:
+            dev, held = Pooled(**row["dev"]), Pooled(**row["heldout"])
+            lines.append(f"  {label:<16} {dev.text():>18} {held.text():>18} {_points(row['dev_minus_heldout']):>9}")
+        if any(row["paraphrased"]["runs"] for row in table.values()):
+            lines.append(f"  {'wording':<16} {'original':>18} {'paraphrased':>18} {'gap':>9}")
+            for tier, row in table.items():
+                original, para = Pooled(**row["original"]), Pooled(**row["paraphrased"])
+                lines.append(
+                    f"  {tier:<16} {original.text():>18} {para.text():>18} {_points(row['original_minus_paraphrased']):>9}"
+                )
+            sensitive = wording_sensitive(results)
+            lines.append(
+                f"  wording-sensitive (paraphrased >= {WORDING_SENSITIVE_POINTS * 100:.0f} pts below original): "
+                + ("none" if not sensitive else str(len(sensitive)))
+            )
+            for row in sensitive:
+                lines.append(
+                    f"    {row.id:<38} {row.split or '-':<8} original {row.original.text():>14} "
+                    f"paraphrased {row.paraphrased.text():>14}{'  CLEAR' if row.clear else ''}"
+                )
+    return "\n".join(lines)
 
 
 def load_result_file(path: str | Path) -> list[tuple[str, dict]]:
@@ -379,20 +568,29 @@ def render_compare(columns: Sequence[tuple[str, dict]]) -> str:
 __all__ = [
     "RESULT_FILE_VERSION",
     "TIERS",
+    "Pooled",
     "Price",
     "RunMetrics",
     "TierStats",
+    "WordingRow",
+    "by_wording",
     "class_summary",
+    "gap",
+    "hides_details",
     "load_result_file",
     "paired_rows",
+    "pooled",
     "render_classes",
     "render_compare",
     "render_paired",
     "render_scenarios",
+    "render_split",
     "render_tier_table",
     "scenario_interval",
     "scenario_record",
     "strategy_record",
     "summarize",
+    "summarize_split",
     "summarize_tier",
+    "wording_sensitive",
 ]
