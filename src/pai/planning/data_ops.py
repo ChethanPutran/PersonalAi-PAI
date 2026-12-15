@@ -137,8 +137,8 @@ def select_problem(
         # carry the fields. Said here because two platforms that disagree on `entries` leave it undeclared.
         return (
             f"`{src.pointer}` of {producer} holds plain names with no fields ({named} cannot be read from them): "
-            f'select from {{"$ref": {{"task": "{src.task}", "path": "{LIST_ITEMS_POINTER}"}}}} (objects with name, '
-            "kind, size, modified) and read /first/name"
+            f'use {{"$ref": {{"task": "{src.task}", "path": "{LIST_ITEMS_POINTER}"}}}} (objects with name, '
+            "kind, size, modified) as the source and read /first/name"
         )
     item = item_schema(shape_of(src.task), src.pointer)
     if item is not None and item.get("type") not in (None, "object"):

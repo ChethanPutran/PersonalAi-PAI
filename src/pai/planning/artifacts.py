@@ -452,8 +452,8 @@ def selected_reference_problem(
             return (
                 f"{param!r} of {consumer} names a file: the data.select reads the /entries of a {source}, which are "
                 'plain names, so a selected one is {"$ref": {"task": "<id>", "path": "/first"}} (or /items/N), not '
-                f"{pointer!r}; to filter or sort by name, size or modified, select from /items instead and read "
-                "/first/name"
+                f"{pointer!r}; to filter or sort by name, size or modified, give the data.select /items as its "
+                "source and read /first/name"
             )
     return file_reference_problem("data.select", consumer, param, pointer)
 
