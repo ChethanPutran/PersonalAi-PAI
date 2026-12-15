@@ -228,3 +228,23 @@ def test_every_capability_that_asks_first_says_why_and_declares_the_filesystem_p
         assert "filesystem" in cap["permissions"], cap["id"]
         if cap.get("requireConfirmation") is True:
             assert cap.get("confirmationReason", "").strip(), f"{cap['id']} asks first without saying why"
+
+
+# Every capability of the newest manifest (1.2.7 renamed only files.read's maxBytes; the library is unchanged).
+CAPABILITIES = [
+    "files.list", "files.read", "files.write", "files.stat", "files.delete", "files.copy", "files.move",
+    "files.grep", "files.mkdir", "files.hash", "files.diff", "files.du", "files.archive", "files.extract",
+]  # fmt: skip
+
+
+def test_the_newest_manifest_declares_max_bytes_and_the_library_honours_both_spellings(box):
+    """PAI-ORCH-034 phase 5: files.read declares max_bytes (the name of the server and Android plugins); the shipped
+    library reads max_bytes and the older maxBytes, so plans written with either keep working."""
+    m = json.loads((DIR / NEWEST / "linux" / "manifest.json").read_text())
+    assert [c["id"] for c in m["capabilities"]] == CAPABILITIES
+    props = next(c for c in m["capabilities"] if c["id"] == "files.read")["parameters"]["properties"]
+    assert "max_bytes" in props and "maxBytes" not in props
+    f = logfile(box, "small.log", ["0123456789"] * 3)
+    assert box("files.read", path=str(f), max_bytes=10)["error"] == "file_too_large"
+    assert box("files.read", path=str(f), maxBytes=10)["error"] == "file_too_large"
+    assert box("files.read", path=str(f), max_bytes=1000)["content"] == "0123456789\n" * 3

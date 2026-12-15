@@ -1,0 +1,451 @@
+{
+  "schemaVersion": 1,
+  "id": "phone",
+  "name": "Phone",
+  "type": "kotlin",
+  "version": "1.0.3",
+  "description": "Everyday phone actions: clipboard, notifications, volume, media keys, flashlight and apps.",
+  "author": "PAI",
+  "license": "MIT",
+  "changelog": {
+    "summary": "phone 1.0.3: app.launch takes app (as on the desktop) and every result declares error and message (PAI-ORCH-034 phase 5); same plugin.dex",
+    "features": [
+      "app.launch: one parameter, app (a name or a package name), the name the desktop plugin uses; name and id are still accepted",
+      "outputSchema: error and message on every capability, as on the desktop plugin"
+    ],
+    "fixes": [],
+    "breaking": []
+  },
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.phone",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "android": {
+      "artifact": "android/plugin.dex",
+      "entrypoint": "com.pai.plugins.phone.PhonePlugin"
+    }
+  },
+  "architectures": [
+    "x86_64",
+    "arm64"
+  ],
+  "deviceTypes": [
+    "phone",
+    "tablet"
+  ],
+  "permissions": [
+    "clipboard",
+    "notifications"
+  ],
+  "capabilities": [
+    {
+      "id": "clipboard.read",
+      "taskType": "one_shot",
+      "description": "Read the text on the clipboard. Android only allows this while PAI is on screen.",
+      "permissions": [
+        "clipboard"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "This reads whatever you last copied, which can include passwords. Please confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "text": {
+            "type": "string"
+          },
+          "has_text": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "clipboard.write",
+      "taskType": "one_shot",
+      "description": "Put text on the clipboard.",
+      "permissions": [
+        "clipboard"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "This replaces what is on your clipboard. Please confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text to copy."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "length": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "id": "notifications.send",
+      "taskType": "one_shot",
+      "description": "Show a notification on this phone.",
+      "permissions": [
+        "notifications"
+      ],
+      "requireConfirmation": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Short title."
+          },
+          "message": {
+            "type": "string",
+            "description": "Notification text."
+          }
+        },
+        "required": [
+          "title",
+          "message"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "id": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "id": "audio.volume",
+      "taskType": "one_shot",
+      "description": "Get, set, raise, lower or mute the volume of a stream.",
+      "requireConfirmation": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "What to do.",
+            "enum": [
+              "get",
+              "set",
+              "up",
+              "down",
+              "mute",
+              "unmute"
+            ],
+            "default": "get"
+          },
+          "level": {
+            "type": "integer",
+            "description": "Volume 0-100 (for set).",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "stream": {
+            "type": "string",
+            "description": "Which volume.",
+            "enum": [
+              "music",
+              "ring",
+              "alarm",
+              "notification",
+              "voice_call"
+            ],
+            "default": "music"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "muted": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "media.control",
+      "taskType": "one_shot",
+      "description": "Play, pause, skip or stop the media that is playing.",
+      "requireConfirmation": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "What to do.",
+            "enum": [
+              "play",
+              "pause",
+              "toggle",
+              "next",
+              "previous",
+              "stop"
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "action": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "flashlight.set",
+      "taskType": "one_shot",
+      "description": "Turn the flashlight on or off.",
+      "requireConfirmation": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true = on."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "app.list",
+      "taskType": "one_shot",
+      "description": "List the apps that can be opened, optionally filtered by name.",
+      "requireConfirmation": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Part of the app name."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum apps to return.",
+            "default": 100,
+            "minimum": 1,
+            "maximum": 500
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "app.launch",
+      "taskType": "one_shot",
+      "description": "Open an installed app by its name.",
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to open an app on your phone. Please confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "The app to open: its name, like \"WhatsApp\", or its Android package name. The older names name and id are still accepted."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "launched": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "app.open",
+      "taskType": "one_shot",
+      "description": "Open a link (web page, phone number, email, map location) in the app that handles it.",
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to open a link on your phone. Please confirm.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "http, https, mailto, tel, geo or sms link."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "opened": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

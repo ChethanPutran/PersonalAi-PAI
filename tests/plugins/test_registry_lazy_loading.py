@@ -72,7 +72,8 @@ def test_old_versions_stay_in_memory_only_up_to_a_limit(tmp_path):
 
 def test_a_download_url_of_a_version_that_was_never_loaded_is_built_on_demand(tmp_path):
     reg = _initialized(tmp_path)
-    old = sorted(reg._versions["files_server"])[0]
+    # oldest by version number, not by text ("1.1.10" sorts before "1.1.6" as text, and is the newest, built at start)
+    old = min(reg._versions["files_server"], key=lambda v: tuple(int(x) for x in v.split(".")))
     path = f"files_server/{old}/linux/package.tar.gz"
     target = tmp_path / "packages" / path
     assert not target.exists()

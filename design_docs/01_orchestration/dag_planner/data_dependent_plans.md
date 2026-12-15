@@ -8,9 +8,9 @@
 | Title | Plan operations for goals whose later steps depend on what earlier steps find, and moving planner rules from the prompt into code |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15) |
-| Implementation status | Phases 1 and 3 built (2026-12-15); phases 2, 4 and 5 not started |
+| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 partly built (2026-12-15, 7.3: registry test, router contract, manifest/Python fixes; native and Android rebuilds deferred); phases 2 and 4 not started |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -141,6 +141,8 @@ The plan language changes above only help if what the planner is told about a ca
 
 Families in order of planner impact: `files` (desktop, Android, server), `camera`, `docker` and `system` (list outputs), `clipboard` / `app` / `notifications` / `audio` (desktop vs phone), `computer` (already has a contract: check the manifests follow it), `shell`.
 
+What phase 5 actually built, and what it left for a host that can rebuild native and Android plugins: section 7.3.
+
 ## 5. Safety and Security
 
 | Rule | How it holds |
@@ -166,7 +168,7 @@ Families in order of planner impact: `files` (desktop, Android, server), `camera
 | 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Not Started |
 | 3 | Staged before asking (4.5) | phase 1 | Built (7.2), PR open |
 | 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Not Started |
-| 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Not Started |
+| 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Partly built (7.3), PR open: registry test, router contract, manifest/Python fixes; native and Android rebuilds, `unsupported` lists, contract files, description floor and overlaps not started |
 
 Each phase is one PR with its live before/after on the affected scenarios, then the full tier run at the end of phase 4, before the model comparison.
 
@@ -223,6 +225,37 @@ Planner calls per run 1.57 before, 1.60 after; input tokens per run 16,690 befor
 
 **Live smoke** (AIRouter, `alibaba/qwen3.7-flash`, `--strategy staged --split dev`, 2 runs each, about $0.003): d_newest_pdf_hash 2/2 (staged); b_newest_log_summary 0/2, failing in the same way in both runs: the FIRST planner call already chose `files.list` + `plan.continue` by itself (1 planner call, no correction, so phase 3 did not run) and the tier checks the first stage for a `files.read`. Neither run reached the stage-first path; its behaviour is covered offline only. Tiers not re-run in full.
 
+### 7.3 Phase 5 as built (2026-12-15, cut-down scope)
+
+Scope agreed with the owner for a short budget: the consistency test, the router contract and the fixes that need no native or Android rebuild. Offline tests only; no live run.
+
+**Built.**
+
+- **Registry consistency test** `plugin_registry/tests/registry/test_registry_shared_contracts.py` (standalone, no `pai` import): for every capability id offered by more than one plugin (newest version of each `<plugin id>/<platform>`), every top-level parameter name and every `outputSchema` field path (`items.[].name`) must be declared by every plugin with the same JSON type. The differences that remain are listed in `shared_contract_known_gaps.json` (`capability id -> ["parameter:<name>", "output:<path>"]`), which may only shrink: a new difference fails, a fixed one must be removed (the test fails until it is), and the file must stay sorted.
+- **Router contract** (`planning/parameter_contract.py`, `contract_parameters`, called from `CapabilityRouter.describe_capabilities_with_schema`): when the plugins that offer an id declare different parameters, the planner is shown one merged contract instead of the first target's parameters: a parameter every plugin declares with one type is shown as it is; one only some declare is shown with `(only with <plugin ids>)` appended to its description; one declared everywhere with different types is shown with the first plugin's type and says so; a parameter is required only when every plugin declares it and at least one requires it. Identical declarations, and a single plugin, are passed through unchanged. Results keep phase 1's `common_shape`. The planner prompt is unchanged (the note rides in the parameter description the decomposer already renders).
+- **New plugin versions** (released ones untouched; each version's tests name every capability):
+
+| Plugin | Version | Change | Shipped binary |
+|---|---|---|---|
+| `files` (native, Linux) | 1.2.7 | `files.read` declares `max_bytes` instead of `maxBytes` (the name of the server and Android plugins); `maxBytes` left the snake_case legacy list | unchanged `libpai_files.so` from 1.2.6, which already read both names (`files_plugin.cpp`); proven by calling the real library with both spellings |
+| `files_server` (Python) | 1.1.10 | `error` / `message` / `hint` declared on every result; `files.mkdir` returns `created`; a partial `files.read` returns `truncated` (and `part` / `returned_bytes` are declared), as the desktop plugin does | artifact changed and tested |
+| `files_android` (Kotlin) | 1.2.7 | `error` / `message` declared on every result | unchanged `plugin.dex` from 1.2.4, whose `failure(...)` already builds them |
+| `camera_android` (Kotlin) | 1.0.9 | `error` / `message` declared on `camera.capture` / `camera.record` | unchanged `plugin.dex` from 1.0.7 |
+| `phone` (Kotlin) | 1.0.3 | `app.launch` declares one parameter `app` (the desktop's name) instead of `name` / `id`; `error` / `message` declared on every result | unchanged `plugin.dex` from 1.0.2, which already reads `id`, `package`, `name` and `app` (so the old names keep working: the alias lives in the code, as `LegacyNames.kt` does) |
+
+**Known gaps** (`shared_contract_known_gaps.json`): on origin/main 36 shared ids, all 36 with a difference, 321 entries; after this phase 29 ids, 259 entries. Fully agreeing now: `files.archive`, `files.diff`, `files.du`, `files.extract`, `files.grep`, `files.hash`, `files.mkdir` (desktop and server).
+
+**Not verified** (listed, never assumed; each needs a rebuild on a host with the toolchain, which this phase deliberately did not attempt):
+
+| Platform | What is not verified / not done |
+|---|---|
+| Android (`files_android` 1.2.7, `camera_android` 1.0.9, `phone` 1.0.3) | The manifests were changed against the unchanged `plugin.dex`; the claims were checked against the Kotlin sources only (`kotlin_kit`), not on a device. Still different from the desktop: `files.*` parameters (`overwrite`, `create_dirs`, `files.list` filters), `files.read` result `text` vs `content`, `files.list` `entries` objects and no `items` (ISS-0335), camera results. |
+| Linux native C++ (`camera_linux`, `desktop`, `files`, `shell`, `computer_control_linux`) | `camera.capture` / `camera.record` still read `outputPath` / `durationMs` (Android: `output_path` / `duration_ms`); `clipboard.write` reads `content` (phone: `text`); `clipboard.read` returns `content` (phone: `text`); `files.list` `entries` is still ONE string on the desktop (a list on the server, objects on Android); `shell.exec` `timeoutSec` vs `timeout_sec`. All need a C++ change and rebuild. |
+| Linux desktop Flutter host | The router contract is backend-only; whether the Flutter Linux runner hosts any of these plugins with its own parameter handling was not checked. |
+
+**Not built from 4.7:** contract files per family, the manifest `unsupported` list (a parameter only some plugins take is marked `only with ...` by the router instead), the description floor, and the overlap decisions.
+
+
 ## 8. Known Limitations
 
 - `data.select` cannot express "the one whose log mentions X" (that needs reading each item: `foreach` plus a second selection, or staged planning).
@@ -237,3 +270,4 @@ Planner calls per run 1.57 before, 1.60 after; input tokens per run 16,690 befor
 | 1.1 | 2026-12-15 | Added plugin contracts (4.7, phase 5) from a measurement of all plugin manifests; approved by the owner |
 | 1.2 | 2026-12-15 | Phase 1 built (7.1): `data.select`, `text.format`, selection file handles, structured `docker.ps` / `files.list` items, saved-text grounding for notes and documents, prompt v1.3.15; live before/after on AIRouter |
 | 1.3 | 2026-12-15 | Phase 3 built (7.2): one read-only stage before asking for a file choice or result text, probe allow-list, first stages exempt from coverage gaps (ISS-0338) |
+| 1.4 | 2026-12-15 | Phase 5 partly built (7.3): registry consistency test with a shrink-only known-gaps list (321 -> 259 entries), router parameter contract, files 1.2.7, files_server 1.1.10, files_android 1.2.7, camera_android 1.0.9, phone 1.0.3; native and Android rebuilds listed as not verified (ISS-0339) |
