@@ -408,6 +408,8 @@ Everything 7.3 left, on a host that has the toolchains: CMake + g++ for the nati
 | `src/pai/planning/artifacts.py` feedback text still tells the planner to give a capture step `outputPath` | out of this phase's files (planner code); both names are accepted by every camera plugin (ISS-0345) |
 | `desktop/<version>/linux/tests/test_desktop_1_2_0.py` (a test file inside the version folder) | fails 64 of 122 on 1.2.4 and 1.2.5 alike (it expects the old text-only results); not run by CI, not changed (ISS-0347) |
 
+Typing fix: the parameter contract merge (`contract_parameters`, 7.3) takes `Sequence[tuple[str, object]]`, since a manifest may give no parameter object; the two mypy findings #424 left on origin/main are gone (ISS-0348).
+
 Breaking changes (each recorded in the plugin's changelog): `files.copy` / `files.move` refuse an existing destination unless `overwrite` is true (desktop and server used to replace it); Android `files.list` `entries` are names, not objects; `camera.capture` on Linux returns `pixel_format`, not `pixelFormat`; phone refuses `url` / `app` / `timeout_ms` / `urgency` instead of ignoring them.
 
 ## 8. Known Limitations
