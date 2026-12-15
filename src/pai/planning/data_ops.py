@@ -21,7 +21,7 @@ from typing import Any
 
 from pai.dataops.format import FORMAT_ID, MAX_VALUES, RESERVED_NAMES, placeholders
 from pai.dataops.select import FIELD_NAME, SELECT_ID, parse_clauses
-from pai.planning.artifacts import selected_reference_problem
+from pai.planning.artifacts import LIST_ITEMS_POINTER, LIST_PRODUCERS, selected_reference_problem
 from pai.planning.output_shapes import resolve_shape
 from pai.planning.references import REF_KEY, TaskRef, is_ref, parse_ref
 
@@ -116,9 +116,17 @@ def select_problem(
     if sort_by is not None and (not isinstance(sort_by, str) or not FIELD_NAME.match(sort_by)):
         return f"`sort_by` {sort_by!r} must be a plain top-level field name"
     producer = producer_of(src.task)
+    named = [c.field for c in clauses if c.field] + ([sort_by] if isinstance(sort_by, str) else [])
+    if named and producer in LIST_PRODUCERS and src.pointer == LIST_PRODUCERS[producer]:
+        # A listing's `entries` are plain names on every platform that returns a list (files_server); its `items`
+        # carry the fields. Said here because two platforms that disagree on `entries` leave it undeclared.
+        return (
+            f"`{src.pointer}` of {producer} holds plain names with no fields ({named} cannot be read from them): "
+            f'select from {{"$ref": {{"task": "{src.task}", "path": "{LIST_ITEMS_POINTER}"}}}} (objects with name, '
+            "kind, size, modified) and read /first/name"
+        )
     item = item_schema(shape_of(src.task), src.pointer)
     if item is not None and item.get("type") not in (None, "object"):
-        named = [c.field for c in clauses if c.field] + ([sort_by] if isinstance(sort_by, str) else [])
         if named:
             return (
                 f"the items of {producer or 'that list'} at {src.pointer or '/'} are plain {item.get('type')} values "

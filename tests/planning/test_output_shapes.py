@@ -380,3 +380,16 @@ def test_the_whole_result_of_a_capture_may_fill_a_file_parameter_ISS_0315():
     assert plan("image.describe", {"image": ref("t1", "/path")})
     with pytest.raises(ValueError, match="does not take a file"):  # a text parameter is still refused
         plan("files.write", {"path": "/p", "content": ref("t1")})
+
+
+def test_common_shape_keeps_what_every_shape_agrees_on():
+    from pai.planning.output_shapes import common_shape, output_reference_problem
+
+    a = {"type": "object", "properties": {"x": {"type": "string", "enum": ["p"]}, "y": {"type": "integer"}}, "required": ["x", "y"]}
+    b = {"type": "object", "properties": {"x": {"type": "string", "enum": ["q"]}, "y": {"type": "string"}}, "required": ["x"]}
+    merged = common_shape([a, b])
+    assert merged == {"type": "object", "properties": {"x": {"type": "string"}}, "additionalProperties": True, "required": ["x"]}
+    assert output_reference_problem(merged, "/y") is None  # left open: checked at run time, never refused here
+    assert output_reference_problem(merged, "/x", "integer")  # agreed: still checked
+    assert common_shape([a, None]) is None and common_shape([{"type": "string"}, {"type": "array"}]) is None
+    assert common_shape([{"type": "array", "items": {"type": "string"}}] * 2) == {"type": "array", "items": {"type": "string"}}

@@ -160,10 +160,11 @@ for the whole result). The system fills in the real value just before the task r
   `files.copy`/`files.move`). Never put text into a parameter that names a file.
 - `files.read_many` takes a LIST of files: `{"$ref": {"task": "<id>", "path": "/entries/*"}}` hands it EVERY entry of a
   `files.list` result (at most 20 are read; the listing must be non-empty and on the device that runs it).
-- To PICK items out of a list result ("the newest", "the biggest", "the one that exited"), add `data.select`: `items` =
-  the list (`/items` of files.list, `/containers` of docker.ps), `where` (field, op: eq ne gt ge lt le contains startswith
-  endswith matches_glob, value), `sort_by`, `order`, `first`; field names come from the producer's `result:` line. Later
-  steps read `/first/name`; a selected files.list item's `/first/name` is a file like `/entries/0`. Example:
+- To PICK items out of a list result ("the newest", "the biggest", "the one that exited") that the producer's own
+  parameters (files.list `sort`/`limit`/`pattern`) cannot pick, add `data.select`: `items` = the list (files.list
+  `/items`, objects with name, kind, size, modified, never `/entries`; docker.ps `/containers`), `where` (field, op: eq ne
+  gt ge lt le contains startswith endswith matches_glob, value), `sort_by`, `order`, `first`. Later steps read
+  `/first/name`; a selected files.list item's `/first/name` is a file like `/entries/0`. Example:
   `{"items": {"$ref": {"task": "task_1", "path": "/containers"}}, "where": [{"field": "state", "op": "eq", "value": "exited"}]}`
 - To COMBINE several results into ONE text (a report line per host), add `text.format`: `template` with `{name}`
   placeholders plus one parameter per placeholder, e.g. `{"template": "github.com: {gh}\npypi.org: {pypi}", "gh":

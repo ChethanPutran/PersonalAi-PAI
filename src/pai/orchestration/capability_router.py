@@ -33,6 +33,7 @@ from pai.devices.manager import DeviceManager
 from pai.devices.models import DeviceStatus
 from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
+from pai.planning.output_shapes import common_shape
 from pai.plugins.manager import PluginManager
 from pai.storage.repositories.device_plugin import NOT_ALLOWED, DevicePluginRepository
 from pai.storage.repositories.plugin import UserPluginRepository
@@ -415,14 +416,16 @@ class CapabilityRouter(Manager):
                     missing_schema += 1
 
                 # Several plugins can offer one capability (files.list: a desktop plugin and a server plugin). When
-                # they declare DIFFERENT result shapes, none is right for the plan, so declare none: a reference into
-                # the result is then not checked while planning, and is checked against the real result at run time.
-                shapes = set()
+                # they declare DIFFERENT result shapes, the plan is shown only the part they all agree on
+                # (`common_shape`, open where they differ): a reference into the rest is then not checked while
+                # planning, and is checked against the real result at run time.
+                shapes: dict[str, Any] = {}
                 for target in targets:
                     m = self.plugin_manager.get_manifest(target["plugin_id"], target.get("plugin_version"))
                     if m and cap_id in m.capability_schemas:
-                        shapes.add(json.dumps(m.capability_schemas[cap_id].get("output"), sort_keys=True, default=str))
-                output_shape = schema_entry.get("output") if len(shapes) <= 1 else None
+                        out_shape = m.capability_schemas[cap_id].get("output")
+                        shapes[json.dumps(out_shape, sort_keys=True, default=str)] = out_shape
+                output_shape = schema_entry.get("output") if len(shapes) <= 1 else common_shape(list(shapes.values()))
 
                 plugin_metadata = getattr(plugin, "metadata", None)
 

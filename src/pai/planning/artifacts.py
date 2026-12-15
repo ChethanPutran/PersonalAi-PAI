@@ -421,10 +421,17 @@ def selected_reference_problem(
             LIST_PRODUCERS[source],
             LIST_ITEMS_POINTER,
         ):
-            name = "/first/name" if source_pointer == LIST_ITEMS_POINTER else "/first"
+            if source_pointer == LIST_ITEMS_POINTER:
+                return (
+                    f"{param!r} of {consumer} names a file: from a data.select over the /items of a {source} it takes "
+                    f'ONE selected name, exactly {{"$ref": {{"task": "<id>", "path": "/first/name"}}}} (or '
+                    f"/items/N/name), not {pointer!r}"
+                )
             return (
-                f"{param!r} of {consumer} names a file: from a data.select over a {source} it takes ONE selected name, "
-                f'exactly {{"$ref": {{"task": "<id>", "path": "{name}"}}}} (or /items/N{name[6:]}), not {pointer!r}'
+                f"{param!r} of {consumer} names a file: the data.select reads the /entries of a {source}, which are "
+                'plain names, so a selected one is {"$ref": {"task": "<id>", "path": "/first"}} (or /items/N), not '
+                f"{pointer!r}; to filter or sort by name, size or modified, select from /items instead and read "
+                "/first/name"
             )
     return file_reference_problem("data.select", consumer, param, pointer)
 

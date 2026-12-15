@@ -37,7 +37,15 @@ DOCKER_PS_OUT = {
         },
     },
 }
-NETWORK_OUT = {"type": "object", "properties": {"host": _S, "reachable": _B, "latency_ms": {"type": "number"}}}
+NETWORK_OUT = {
+    "type": "object",
+    "properties": {
+        "host": _S,
+        "reachable": _B,
+        "latency_ms": {"type": "number"},
+        "addresses": {"type": "array", "items": _S},
+    },
+}
 
 
 def _params(*names):
@@ -143,6 +151,11 @@ def test_a_field_of_a_selected_item_is_checked_against_the_item_shape():
 
 def test_plain_values_have_no_fields_and_undeclared_items_are_not_checked():
     with pytest.raises(ValueError, match="plain string values with no fields"):
+        plan(
+            step("t1", "network.check", host="a"), step("t2", "data.select", items=ref("t1", "/addresses"), sort_by="x")
+        )
+    # a listing's entries are names whatever the platforms declare: the refusal names /items, where the fields are
+    with pytest.raises(ValueError, match=r"plain names with no fields.*\"path\": \"/items\".*/first/name"):
         plan(LIST, step("t2", "data.select", items=ref("t1", "/entries"), sort_by="size"))
     # notes.create declares nothing inside its result: the field cannot be checked, so it is accepted (the selector
     # skips items that lack it, and reports them)
@@ -196,6 +209,14 @@ def test_a_selected_name_is_a_file_only_for_a_file_parameter():
     # files.write's path is not a file parameter: a listed name can never choose where something is written
     with pytest.raises(ValueError, match="names a file"):
         plan(LIST, select, step("t3", "files.write", path=ref("t2", "/first/name"), content="x"))
+
+
+def test_a_field_of_a_plain_name_is_told_to_read_first_or_to_select_from_items():
+    """Live d_biggest_log_tail: a selection of /entries read as /first/name was refused with no way forward."""
+    select = step("t2", "data.select", items=ref("t1", "/entries"), first=1)
+    with pytest.raises(ValueError, match=r'plain names, so a selected one is .*"/first"\}\}.*select from /items'):
+        plan(LIST, select, step("t3", "files.read", path=ref("t2", "/first/name")))
+    plan(LIST, select, step("t3", "files.read", path=ref("t2", "/first")))
 
 
 def test_a_whole_item_or_another_field_is_not_a_file():
