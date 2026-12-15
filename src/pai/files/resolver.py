@@ -35,6 +35,8 @@ _ALIASES: dict[str, KnownFolder] = {
     "root": KnownFolder.ROOT,
     "storage": KnownFolder.ROOT,
 }
+#: The folder words a user may say ("my Downloads"), for checks that need to know a goal named a folder by its word.
+FOLDER_WORDS: frozenset[str] = frozenset(_ALIASES)
 
 # Platform defaults used only when a device has not reported its folders. An Android device is recognised by the
 # folders its plugin is allowed to use; the result is marked PathSource.FALLBACK so traces show it was a guess.

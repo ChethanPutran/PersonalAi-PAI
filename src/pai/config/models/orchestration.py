@@ -112,8 +112,9 @@ class OrchestratorConfig(BaseModel):
     # Steps of one plan that touch the same file (a write and a read, two writes, a delete under a directory another step
     # reads) run in the order the planner listed them instead of racing: an ordering edge is added from the earlier
     # step to the later one (planning/resources.py, PAI-ORCH-026). Steps that only read, or touch different things,
-    # still run in parallel. Off by default.
-    resource_locks: bool = Field(default=False)
+    # still run in parallel. On by default since 2026-12-15 (ISS-0330): without it only the planner's own `depends_on`
+    # kept such steps apart. An ordered step is skipped when the step it waits for fails, like any `depends_on`.
+    resource_locks: bool = Field(default=True)
     # When steps of a plan failed because of their OWN call (wrong input, something missing, a result that broke the
     # capability's postconditions) and nothing else, ask the planner to replace the failed part, keeping what worked
     # (planning/recovery.py). Never for a permission denial, a timeout or a transient error. Off by default.

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any
 
 from loguru import logger
@@ -27,6 +30,7 @@ from pai.files import (
     resolve_path,
 )
 from pai.files.prompt import folders_block as render_folders_block
+from pai.files.resolver import FOLDER_WORDS
 from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, USER_PROMPT, estimate_tokens, prompt_breakdown
 from pai.llm.context_window import CONTEXT_FULL, ContextFull, PromptTooLarge
 from pai.llm.models import LLMMessage, LLMRequest
@@ -149,10 +153,117 @@ class ParameterIssue(BaseModel):
         return f"What {label} should I use for {self.capability}?{hint}"
 
 
-# Parameters of destructive capabilities that must come from the user, never from the model: a delete or move that
-# names a path nobody gave is a guess about what to destroy. (Both also ask for approval when they run; this keeps the
-# plan from inventing the target in the first place.)
-DESTRUCTIVE_PARAMETERS = {"files.delete": ("path",), "files.move": ("source",)}
+class TargetKind(StrEnum):
+    """How a destructive parameter names its target, which decides what counts as the user having named it."""
+
+    REMOVED = "removed"  # the file is deleted or taken away: only the exact path the user or conversation gave
+    DESTINATION = "destination"  # a file is written there and replaces what was there: a path in a folder they named
+
+
+@dataclass(frozen=True)
+class DestructiveTarget:
+    """One parameter whose invented value would destroy or misplace the user's data (ASK-06)."""
+
+    param: str
+    kind: TargetKind
+    what: str  # how the question names it ("file to delete")
+    source_param: str | None = None  # same-named copy/move: the destination may keep the source's file name
+    skip_if_true: str | None = None  # a flag that makes the call harmless for this parameter (files.write append)
+    only_if_goal: re.Pattern[str] | None = None  # checked only when the goal asks for this (overwrite wording)
+
+
+# Text that asks to replace what a file holds. Without it a files.write is "save something new" (its path may be chosen,
+# trace-tested by the tiers), with it the path names what will be destroyed.
+_OVERWRITE_WORDING = re.compile(r"\b(?:overwrit\w*|replac\w*|rewrit\w*|truncat\w*|clobber\w*|wipe)\b", re.I)
+
+# Parameters of destructive capabilities that must come from the user, never from the model: a delete or move that names
+# a path nobody gave is a guess about what to destroy, and a copy/move destination or an overwrite target the model made
+# up replaces a file nobody named (or puts the user's file where they will not find it). These calls ask for approval when
+# they run too; this keeps the plan from inventing the target in the first place. From the file plugins' own semantics
+# (files, files_server, files_android, same ids): copy and move replace an existing destination, write replaces unless
+# `append`; archive and extract never overwrite (they refuse an existing destination), so they are not listed.
+DESTRUCTIVE_PARAMETERS: dict[str, tuple[DestructiveTarget, ...]] = {
+    "files.delete": (DestructiveTarget("path", TargetKind.REMOVED, "file to delete"),),
+    "files.move": (
+        DestructiveTarget("source", TargetKind.REMOVED, "file to move"),
+        DestructiveTarget("destination", TargetKind.DESTINATION, "place to move it to", source_param="source"),
+    ),
+    "files.copy": (
+        DestructiveTarget("destination", TargetKind.DESTINATION, "place to copy it to", source_param="source"),
+    ),
+    "files.write": (
+        DestructiveTarget(
+            "path",
+            TargetKind.DESTINATION,
+            "file to overwrite",
+            skip_if_true="append",
+            only_if_goal=_OVERWRITE_WORDING,
+        ),
+    ),
+}
+_MIN_NAMED_SEGMENT = 2  # a one-letter folder or file name would match ordinary words
+# Parameter-schema flag (manifest `askIfUnspecified`, an open JSON-Schema keyword the manifest schema already accepts on a
+# parameter; typing it would change the manifest structure and need a new schemaVersion): the user must choose this value
+# (which camera lens). Its `default` only applies at run time; at plan time a missing value is a question.
+ASK_IF_UNSPECIFIED_KEY = "askIfUnspecified"
+
+
+def _mentions(text: str, word: str) -> bool:
+    """`word` appears in the (case-folded) `text` on its own, not inside a longer word or file name."""
+    w = word.casefold()
+    return len(w) >= _MIN_NAMED_SEGMENT and re.search(rf"(?<![\w.]){re.escape(w)}(?![\w])", text) is not None
+
+
+def _named_folder_paths(text: str, folders: Mapping[str, DeviceFolders] | None) -> set[str]:
+    """Absolute folders the text names by a folder word ("my Downloads"), resolved on every device whose folders are known."""
+    words = [w for w in FOLDER_WORDS if _mentions(text, w)] if folders else []
+    out: set[str] = set()
+    for facts in (folders or {}).values():
+        for word in words:
+            resolved = resolve_path(word, folders=facts.known, allowed_roots=facts.allowed_roots)
+            if not isinstance(resolved, PathProblem):
+                out.add(resolved.path)
+    return out
+
+
+def _answered_option(issue: ParameterIssue, goal: str) -> str | None:
+    """The option the user picked when `goal` is a resumed request that holds this exact question and its answer
+    (pending_question.resume_goal), else None. Only an answer naming exactly ONE option counts, so the same question is
+    asked again rather than guessed."""
+    if not issue.options or not goal or issue.question() not in goal:
+        return None
+    # Only what follows the question (the answer): the request before it may use an option word for something else
+    # ("send it back to me").
+    rest = goal.split(issue.question(), 1)[1].casefold()
+    named = [o for o in issue.options if _mentions(rest, o)]
+    return named[0] if len(named) == 1 else None
+
+
+def _target_named(
+    value: str, target: DestructiveTarget, params: Mapping[str, Any], text: str, named_folders: set[str]
+) -> bool:
+    """Did the user (goal or conversation, case-folded in `text`) name this target? See `_ungrounded_destructive`."""
+    raw = value.strip()
+    if raw.casefold() in text:
+        return True
+    if target.kind is TargetKind.REMOVED:
+        return False  # what is destroyed must be named exactly
+    path = posixpath.normpath(raw)
+    if path in named_folders:
+        return True  # "move it to my Downloads": the folder itself
+    name = posixpath.basename(path)
+    source = params.get(target.source_param) if target.source_param else None
+    source_name = posixpath.basename(posixpath.normpath(source.strip())) if isinstance(source, str) else None
+    if name != source_name and _mentions(text, name):
+        return True  # the user said the new name ("as b.txt") or the folder it goes to ("to backup")
+    if name != source_name:
+        return False  # a file name nobody said
+    parent = posixpath.dirname(path)
+    while parent and parent not in ("/", "."):
+        if parent.casefold() in text or parent in named_folders or _mentions(text, posixpath.basename(parent)):
+            return True  # the source's own name, inside a folder the user named
+        parent = posixpath.dirname(parent)
+    return False
 
 
 # Text a plan writes into a file. It must come from a task's output (a reference), from words the user or the
@@ -780,9 +891,10 @@ class GoalDecomposer(Lifecycle):
                     kind_devices=devices_of_kind_named(goal, devices),
                     prior_tasks=context.get("prior_tasks") or None,
                     folders=folder_map,
+                    goal=goal,
                 )
                 ungrounded = self._ungrounded_destructive(
-                    tasks, f"{goal}\n{history_block}"
+                    tasks, f"{goal}\n{history_block}", folder_map, goal
                 ) or self._ungrounded_content(tasks, goal, history_block)
                 if ungrounded:
                     span.set_attribute("ungrounded_destructive", [(i.capability, i.parameter) for i in ungrounded])
@@ -1198,7 +1310,7 @@ class GoalDecomposer(Lifecycle):
                         extras.append("one of: " + ", ".join(str(x) for x in spec["enum"]))
                     if spec.get("default") is not None:
                         extras.append(f"default={spec['default']!r}")
-                    if spec.get("askIfUnspecified"):
+                    if spec.get(ASK_IF_UNSPECIFIED_KEY):
                         extras.append("ASK the user if not specified")
                     if spec.get("description"):
                         extras.append(str(spec["description"]).replace("\n", " "))
@@ -1335,6 +1447,7 @@ class GoalDecomposer(Lifecycle):
         folders: dict[str, DeviceFolders] | None = None,
         requester_device: str | None = None,
         kind_devices: list[str] | None = None,
+        goal: str = "",
     ) -> list[TaskSpec]:
         """
         Layer 1 — Schema-level validation
@@ -1426,7 +1539,7 @@ class GoalDecomposer(Lifecycle):
 
             # Missing / invalid required-or-enum values are the user's to decide, not ours to
             # guess: collect them and ask (defaults still win; enum case is forgiven).
-            params, found = GoalDecomposer._resolve_parameter_issues(task_id, capability, params, val_schema)
+            params, found = GoalDecomposer._resolve_parameter_issues(task_id, capability, params, val_schema, goal)
             if found:
                 issues.extend(found)
                 continue
@@ -1586,8 +1699,13 @@ class GoalDecomposer(Lifecycle):
         capability: str,
         params: dict[str, Any],
         schema: dict[str, Any],
+        goal: str = "",
     ) -> tuple[dict[str, Any], list[ParameterIssue]]:
-        """Fill defaults, forgive enum case, and report what only the user can decide."""
+        """Fill defaults, forgive enum case, and report what only the user can decide.
+
+        A parameter marked `askIfUnspecified` (required or not) that the plan left out is a question even when it has a
+        default (ASK-02: the default is the plugin's fallback, not the user's choice), unless `goal` already holds the
+        user's answer to that very question (a resumed request): then the one option the answer names is used."""
         props = (schema.get("properties") if isinstance(schema, dict) else None) or {}
         required = list((schema.get("required") if isinstance(schema, dict) else None) or [])
         out = {k: v for k, v in params.items() if v is not None}
@@ -1596,10 +1714,31 @@ class GoalDecomposer(Lifecycle):
         def _options(spec: dict[str, Any]) -> list[str]:
             return [str(x) for x in (spec.get("enum") or [])]
 
+        def _blank(key: str) -> bool:
+            return key not in out or (isinstance(out[key], str) and not out[key].strip())
+
+        asked: set[str] = set()
+        for key, spec in props.items():
+            if not isinstance(spec, dict) or not spec.get(ASK_IF_UNSPECIFIED_KEY) or not _blank(key):
+                continue
+            issue = ParameterIssue(
+                task_id=task_id,
+                capability=capability,
+                parameter=key,
+                reason="missing",
+                options=_options(spec),
+                description=str(spec.get("description") or "")[:120],
+            )
+            answer = _answered_option(issue, goal)
+            if answer is not None:
+                out[key] = answer
+                continue
+            asked.add(key)
+            issues.append(issue)
+
         for key in required:
             spec = props.get(key) if isinstance(props.get(key), dict) else {}
-            blank = key not in out or (isinstance(out[key], str) and not out[key].strip())
-            if not blank:
+            if key in asked or not _blank(key):
                 continue
             if spec.get("default") is not None:
                 out[key] = spec["default"]  # a default always beats asking
@@ -1637,30 +1776,46 @@ class GoalDecomposer(Lifecycle):
         return out, issues
 
     @staticmethod
-    def _ungrounded_destructive(tasks: list[TaskSpec], grounding: str) -> list[ParameterIssue]:
-        """Destructive steps whose target the user never stated.
+    def _ungrounded_destructive(
+        tasks: list[TaskSpec],
+        grounding: str,
+        folders: Mapping[str, DeviceFolders] | None = None,
+        goal: str | None = None,
+    ) -> list[ParameterIssue]:
+        """Destructive steps whose target the user never stated (ASK-06).
 
         A value is grounded when it appears in the user's goal or the recent conversation (case-insensitive), or is a
-        reference to an earlier task's output. Anything else (`/tmp/pai/report` for "delete the old report") is the
-        model guessing what to destroy: the plan becomes a question instead."""
+        reference to an earlier task's output. A destination (copy/move target, a file a write overwrites) is also
+        grounded by its own name in that text, or, keeping the source's file name, by a folder the text names (its path,
+        its name, or a folder word such as "my Downloads" resolved on the user's devices in `folders`). Anything else
+        (`/tmp/pai/report` for "delete the old report", `/data/pai/x.txt` for "overwrite my notes") is the model guessing
+        what to destroy or where to put it: the plan becomes a question instead. `goal` (default: `grounding`) is what the
+        overwrite wording is looked for in, so an old message cannot turn a plain save into an overwrite check."""
         text = (grounding or "").casefold()
+        asked = grounding if goal is None else goal
+        named_folders = _named_folder_paths(text, folders)
         out: list[ParameterIssue] = []
         for t in tasks:
-            for param in DESTRUCTIVE_PARAMETERS.get(t.capability or "", ()):
-                value = (t.parameters or {}).get(param)
+            params = t.parameters or {}
+            for target in DESTRUCTIVE_PARAMETERS.get(t.capability or "", ()):
+                value = params.get(target.param)
                 if isinstance(value, dict) or value is None:  # a reference, or already a missing-value case
                     continue
-                if str(value).strip().casefold() not in text:
-                    what = "file to delete" if t.capability == "files.delete" else "file to move"
-                    out.append(
-                        ParameterIssue(
-                            task_id=t.id,
-                            capability=t.capability or "",
-                            parameter=param,
-                            reason="missing",
-                            description=f"the exact path of the {what}; I will not guess it",
-                        )
+                if target.skip_if_true and params.get(target.skip_if_true) in (True, "true"):
+                    continue
+                if target.only_if_goal is not None and not target.only_if_goal.search(asked or ""):
+                    continue
+                if _target_named(str(value), target, params, text, named_folders):
+                    continue
+                out.append(
+                    ParameterIssue(
+                        task_id=t.id,
+                        capability=t.capability or "",
+                        parameter=target.param,
+                        reason="missing",
+                        description=f"the exact path of the {target.what}; I will not guess it",
                     )
+                )
         return out
 
     @staticmethod

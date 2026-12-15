@@ -150,6 +150,36 @@ _SEND_TARGET = re.compile(
 )
 
 
+_KIND_ALTERNATION = "|".join(sorted(KINDS, key=len, reverse=True))
+# Words after a kind that make it something the user owns or pays for, not a device that does the work ("my phone
+# number", "my phone bill", "my laptop charger").
+_NOT_A_TARGET = r"(?:number|numbers|bill|plan|contract|case|cover|charger|cable|warranty|insurance|carrier)"
+# Where the work happens or what it is done with ("take a photo on my phone", "from my server", "with my laptop's camera",
+# "my server's CPU load"): the same kinds as `_SEND_TARGET`, for `missing_device_kind` only. `device_param_issues` keeps
+# `_SEND_TARGET` alone: a source ("from my phone") must not become an allowed `to_device` kind.
+_WORK_TARGET = re.compile(
+    r"(?:\b(?:on|in|at|from|with|using|via|through)\s+(?:my|the)\s+(?:(?:cloud|remote|linux|home|work)\s+)?("
+    + _KIND_ALTERNATION
+    + r")\b(?!'s)|\bmy\s+("
+    + _KIND_ALTERNATION
+    + r")'s\b)(?!\s+"
+    + _NOT_A_TARGET
+    + r"\b)",
+    re.I,
+)
+
+
+def _named_kinds(goal: str) -> list[tuple[str, frozenset[str]]]:
+    """Every kind the goal names as a device that does part of the work: the send/notify targets of `_wanted_kinds`,
+    then the places of `_WORK_TARGET`, in that order, one per distinct class (DEV-03/DEV-05)."""
+    found = _wanted_kinds(goal)
+    for m in _WORK_TARGET.finditer(goal or ""):
+        word = (m.group(1) or m.group(2)).lower()
+        if KINDS[word] not in [types for _, types in found]:
+            found.append((word, KINDS[word]))
+    return found
+
+
 def _find_device(value: str, devices: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
     wanted = " ".join(str(value).split())
     for d in devices:
@@ -214,14 +244,16 @@ def device_param_issues(goal: str, tasks: Iterable[TaskSpec], devices: Iterable[
 
 
 def missing_device_kind(goal: str, tasks: Iterable[TaskSpec], devices: Iterable[dict[str, Any]]) -> str | None:
-    """The kind the goal sends something to or notifies ("phone", "mobile") when NO connected device is of that kind and
-    the plan acts anyway (a step names another device in `to_device`, or any tool step runs). The only honest plan is a
-    question (re-planning cannot invent a phone)."""
+    """The kind the goal names as a device that does the work ("take a photo on my phone", "from my server", "send it to
+    my phone") when NO connected device is of that kind and the plan acts anyway (a step names another device in
+    `to_device`, or any tool step runs). Another device would be a substitute the user did not ask for, and re-planning
+    cannot invent a phone: the only honest plan is a question. Every named kind is checked, so a goal naming several
+    targets asks only when one of them is missing (ISS-0317 keeps each of them allowed as `to_device`)."""
     devs = list(devices or [])
     if not devs:
         return None
     absent = next(
-        (k for k in _wanted_kinds(goal) if not any((d.get("type") or "").lower() in k[1] for d in devs)), None
+        (k for k in _named_kinds(goal) if not any((d.get("type") or "").lower() in k[1] for d in devs)), None
     )
     if absent is None:
         return None

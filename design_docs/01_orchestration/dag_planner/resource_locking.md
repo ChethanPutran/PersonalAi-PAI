@@ -8,9 +8,9 @@
 | Title | Keeping parallel steps from racing on the same file (resource keys and implicit ordering) |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
-| Implementation status | **Implemented, flag off** (`orchestration.resource_locks`, default `false`): manifest field, ordering module, scheduler wiring, tests. File plugins declare `resources` since `files_server` 1.1.6 and `files` 1.2.2 (Android `files` 1.1.x still relies on the code table). Prompt `goal_decomposition` v1.3.9 asks the planner to order such steps itself. Not yet: live-planner comparison (step 5c) |
-| Created / Updated | 2026-12-13 / 2026-12-13 |
-| Version | 1.0 |
+| Implementation status | **Implemented, on by default since 2026-12-15** (`orchestration.resource_locks`, default `true`, ISS-0330): manifest field, ordering module, scheduler wiring, tests. File plugins declare `resources` since `files_server` 1.1.6 and `files` 1.2.2 (Android `files` 1.1.x still relies on the code table). Prompt `goal_decomposition` v1.3.9 asks the planner to order such steps itself. Live tiers 0 and B compared before/after the default change (section 8) |
+| Created / Updated | 2026-12-13 / 2026-12-15 |
+| Version | 1.3 |
 | Related | [task_graph_design.md](task_graph_design.md) (concurrency caps, `$ref` implied edges), [task_references_design.md](task_references_design.md), [plan_checks.md](plan_checks.md), [foreach_fan_out.md](foreach_fan_out.md), [../resource_aware_routing.md](../resource_aware_routing.md) (a different "resource": device load) |
 | Implementation references | `planning/dag_scheduler.py` (`execute` launch loop, `_with_implied_dependencies`, `_detect_cycle`), `planning/artifacts.py` (`FILE_PARAMETERS`, `PATH_LIKE_PARAMETERS`, `load_manifest`, `x-pai-kind: file`), `plugins/manifest_models.py` (`CapabilitySpec`, `sideEffects`), `prompts/planning/goal_decomposition/v1.3.8.j2` |
 
@@ -26,7 +26,7 @@ Goals
 1. Two steps of one plan that would conflict on the same resource run in plan order, deterministically, without relying on the model to say so.
 2. The ordering is visible: the added edge is in the plan view, the trace and the cancel/timeline views like any `depends_on`.
 3. No conflict, no change: steps that touch different things, or only read the same thing, still run in parallel.
-4. Behind a flag, default off, then on after a live-planner comparison.
+4. Behind a flag, default off, then on after a live-planner comparison (on since 2026-12-15).
 
 Non-goals: locking across different requests or users (section 10); locking resources a step names only at run time through a `$ref` value (the `$ref` edge already orders it behind its producer; a conflict between two such steps is not detectable at plan time); deadlock detection beyond the cycle check; making a capability that is not atomic atomic; Windows path semantics (case folding, drive letters) in the first version.
 
@@ -85,7 +85,7 @@ The result is deterministic: the same plan always gets the same edges. "Plan ord
 ### 5.4 Where it lives
 
 - `planning/resources.py` (new, stdlib only): `declared(spec, manifests)`, `keys_of(spec)`, `conflict(a, b)`, `add_resource_edges(specs, manifests) -> (specs, edges)`. Pure functions, unit tested without a scheduler.
-- `DAGScheduler.execute` calls it once, right where `_with_implied_dependencies` is applied, behind `orchestrator.resource_locks` (default `false`). It also runs for a staged plan's next stage, a replan's `r<N>_` steps and a resumed plan (all go through `execute`); stage 1 has finished before stage 2 starts, so cross-stage conflicts cannot occur.
+- `DAGScheduler.execute` calls it once, right where `_with_implied_dependencies` is applied, behind `orchestrator.resource_locks` (default `true` since 2026-12-15). It also runs for a staged plan's next stage, a replan's `r<N>_` steps and a resumed plan (all go through `execute`); stage 1 has finished before stage 2 starts, so cross-stage conflicts cannot occur.
 - `PlanVerifier` does NOT reject a plan for a conflict: it is fixed silently by ordering, and surfaced as a trace attribute (`resource_edges`) and in the plan view. (An optional later check can tell the planner so it learns the habit; not needed for correctness.)
 - Interaction with the per-user cap (`max_parallel_steps_per_user`) and the per-device in-flight slots: edges only reduce parallelism, so both stay within their limits. Interaction with `$ref`: the two kinds of edge are independent; both are `depends_on`.
 - Confirmation: an ordered step still asks for its own confirmation when its turn comes, so the dialog shows the real, resolved parameters as today.
@@ -110,12 +110,21 @@ The result is deterministic: the same plan always gets the same edges. "Plan ord
 | 4 | Scheduler tests: a write and a read of one file run in order though the plan has no edge, two reads still overlap (timing with events, not sleeps), different devices overlap | Done 2026-12-13 |
 | 5a | New patch version of the file plugins declaring `resources` (`files_server` 1.1.6, `files` 1.2.2); a test keeps the manifests and the code table identical | Done 2026-12-13 |
 | 5b | Prompt note: rule 4 of `goal_decomposition` v1.3.9 says tasks that write a shared file are not independent (list the first one earlier, add `depends_on`); readers stay independent | Done 2026-12-13 |
-| 5c | Live-planner comparison before default-on | Not Started (needs a model endpoint) |
+| 5c | Live-planner comparison before default-on | Done 2026-12-15 (tiers 0 and B, section 8) |
 | 6 | Update `task_graph_design.md`, `ISSUES.md`, `PROJECT_STATUS.md`, `COVERAGE.md` | Done 2026-12-13 (for steps 1 to 4) |
 
 ## 8. Implementation Status
 
-Built 2026-12-13 (ISS-0267), with `orchestration.resource_locks` **off** by default.
+Built 2026-12-13 (ISS-0267), with `orchestration.resource_locks` **off** by default; **on by default since 2026-12-15** (ISS-0330).
+
+**Default change (2026-12-15).** Cause: the planner prompt's rule 4 (sort id RULE-04b: "tasks on the same file where one writes, moves or deletes: order them") was the only thing keeping such steps apart in a default install, so a delete or overwrite could race a read of the same file whenever the model forgot the `depends_on`. Review before flipping:
+- Completeness: every `files.*` capability of `files`, `files_server` and `files_android` has a declaration (manifest `resources`, or `FILE_FALLBACK`; a test keeps them identical). Built-ins that touch server state (notes, documents, artifacts) and paths that arrive through a `$ref` are not covered (section 10); that leaves ordering incomplete, never wrong.
+- No deadlock: an edge is added only from an earlier list position to a later one and only when no dependency path exists in either direction, so the graph stays acyclic (`_detect_cycle` still runs after it). No lock is held while waiting: a step simply is not launched until its predecessor finished, so the per-run semaphore, the per-user step cap and the per-device in-flight slots are never held by a waiting step. A step waiting on another step's confirmation dialog waits like any `depends_on`.
+- Failure semantics: an added edge is a normal `depends_on`, so when the earlier step fails, is declined or is cancelled, the later step is SKIPPED ("dependency failed"). That is the fail-safe choice (no delete of a source whose copy failed, no read of a half-written file) and is what the prompt already asked the model to write; a skipped step is not a failure for replanning (`recovery.failed_steps` ignores `skipped`).
+- Stages, replan, resume, hierarchical: all go through `DAGScheduler.execute`, which adds the edges for that run's steps; steps of an earlier stage are finished before the next stage starts (and are only `$ref` labels, never in the list), a replan's kept steps are `prior_outputs` (already completed, so an edge to them is satisfied at once), and hierarchical outline steps run one plan at a time. foreach (PAI-ORCH-006, not built): its children take `$item` values, which give no key, so only their `$ref` edge orders them; phase A is read-only, so children cannot conflict with each other.
+- Latency: computing the edges is a pairwise comparison of a few literal paths (microseconds for a plan of 10 steps). Wall-clock cost appears only when two steps really conflict: they now run one after the other instead of racing; plans that only read, or touch different paths/devices, are unchanged.
+- Evidence: `tests/planning/test_resource_ordering.py` (conflict table, subtree, determinism, no cycle, ordering with the flag, two reads still overlap), `tests/planning/test_planning_safety_checks.py` (the default; a read ordered behind a failed write is skipped while an unrelated read runs); the backend suite with the default on; live tiers 0 and B (5 runs, concurrency 4) before/after the change in the same PR (ISS-0330 records the numbers). The live tiers check plans, not execution; ordering is applied after planning, so it cannot change what the planner produces.
+
 
 - `plugins/manifest_models.py` `ResourceUse` + `CapabilitySpec.resources` (at most 8; every named parameter and `recursiveParam` must exist in the capability's schema) and `manifest.schema.json` `resourceUse`, changed together.
 - `planning/resources.py`: `FILE_FALLBACK` (the `files.*` capabilities of `files`, `files_server` and `files_android`), `load_manifest` (called by `PluginManager.initialize` next to the file-parameter registry; a manifest declaration wins), `keys_of`, `conflicts`, `add_resource_edges(specs) -> (specs, added, skipped)`.
@@ -140,6 +149,7 @@ Pure-function tests cover the whole conflict table. Scheduler tests use the exis
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-15 | 1.3 | `orchestration.resource_locks` on by default after the review in section 8 | ISS-0330 |
 | 2026-12-13 | 1.2 | Prompt v1.3.9 rule 4 | ISS-0267 |
 | 2026-12-13 | 1.1 | `files_server` 1.1.6 and `files` 1.2.2 declare `resources` | ISS-0267 |
 | 2026-12-13 | 1.0 | Built behind `orchestration.resource_locks` (off) | ISS-0267 |

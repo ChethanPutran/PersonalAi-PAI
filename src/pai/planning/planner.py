@@ -70,12 +70,15 @@ def _is_reference_denial(issue: str) -> bool:
 
 
 #: Said once, with the rejected plan's issues, when a reference was refused (trace a701556a: artifact.create, then
-#: transfer.send with a reference to it, was rejected and never corrected).
+#: transfer.send with a reference to it, was rejected and never corrected). Its last sentence keeps "a path you write"
+#: from inviting a guessed path for a file only a listing can find (prompt rule MIS-04; ISS-0316 traced asking to a hint).
 REFERENCE_DENIED_HINT = (
     "A step that moves or runs something takes only values written in the plan. To send a file to a device: save it "
     "with files.write at a path you write (for several results, one files.write per result with append: true), then "
     "transfer.send with that same written path and to_device. (A artifact.create file may be sent: transfer.send path = the whole "
-    "artifact.create result as a reference, to_device written.) transfer.send takes no other reference."
+    "artifact.create result as a reference, to_device written.) transfer.send takes no other reference. A file that "
+    "only a listing or search can find is never a path you write: end the plan with plan.continue if it is listed, "
+    "otherwise ask the user for the exact path with chat.ask."
 )
 
 
