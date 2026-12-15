@@ -41,6 +41,9 @@ SESSION_ID = "live-session"
 # Which provider plans: "local" (a vLLM / Ollama server, the default) or "airouter" (the hosted gateway the deployed
 # server uses, config/config.yaml llm_provider). The provider decides what is sent with each request: local gets
 # vLLM's `enable_thinking` switch, airouter gets `reasoning_effort` (only a value models.yaml lists for the model).
+# Transient-failure retries (a 429 on the hosted gateway's per-key concurrency cap backs off and retries). One by
+# default so a dead endpoint still fails fast; raise it when other runs share the key.
+LLM_RETRIES = int(os.environ.get("PAI_LIVE_LLM_RETRIES", "1"))
 LLM_PROVIDER = os.environ.get("PAI_LIVE_LLM_PROVIDER", "local").strip().lower()
 AIROUTER_URL = "https://api.airouter.in/v1"  # the provider's own default (config/config.yaml comment)
 LLM_URL = os.environ.get("PAI_LIVE_LLM_URL") or (
@@ -184,7 +187,7 @@ async def build_planner(
         temperature=0.2,
         max_tokens=4096,
         timeout=180,
-        max_retries=1,
+        max_retries=LLM_RETRIES,
         **({"api_key": LLM_KEY} if LLM_KEY else {}),
     )
     llm = LLMRouter(default_config=cfg)
