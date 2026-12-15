@@ -292,7 +292,16 @@ Scope agreed with the owner for a short budget: the lower-risk batches of the pr
 
 **Tests.** `tests/prompts/test_goal_decomposition_shrink.py` (current version, families from ids, family gating both ways, every family rule without the variable, every safety line present for no / chat-only / every family, removed duplicates absent, first plan at most 70% / 62% of v1.3.15, the stage-id note once per data block, the decomposer rendering a notes rule for a notes capability); the other `tests/prompts` files assert the v1.3.16 wording and pin removed text to v1.3.15.
 
-**Live smoke** (local vLLM Qwen3-32B-AWQ only, by the owner's instruction no hosted model; tier 0 and tier B, dev split, 1 run each, concurrency 4, single_shot, retrieval off so every family rule is shown): LIVE_RESULT_PLACEHOLDER
+**Live smoke** (a sample, not a verdict: local vLLM `Qwen/Qwen3-32B-AWQ` only, by the owner's instruction no hosted model, no cost; tier 0 and tier B, dev split, 1 run per scenario, concurrency 4, single_shot, the tiers' default hybrid retrieval; held-out plans not read; no timeouts). Final, same harness (with the ISS-0341 import) for both versions:
+
+| | v1.3.15 | v1.3.16 |
+|---|---|---|
+| Tier 0 (15 scenarios) | 15/15 | 15/15 |
+| Tier B (14 scenarios) | 13/14 (`b_page_title_to_note`) | 12/14 (`b_page_title_to_note`; `b_convert_and_remind`: a `$ref` into `schedule.create`, refused as designed) |
+| Planner calls / run, tier 0 / B | 1.00 / 1.21 | 1.00 / 1.29 |
+| Planner input tokens / run (real tokenizer, capability list and selector included), tier 0 / B | 9,980 / 12,191 | 6,504 / 8,398 (-35% / -31%) |
+
+`b_convert_and_remind` re-run 3 times on each version afterwards: 3/3 on both. Before the fixes above, the first v1.3.16 smoke (harness without the import) gave tier 0 15/15 and tier B 11/14 against 14/15 and 12/14 for v1.3.15; the 3-run rechecks then showed the two real regressions described above (`b_contact_number_to_laptop` 1/3, `b_walking_distance` 0/3, both 3/3 on v1.3.15), which the fixes removed (`b_contact_number_to_laptop` 3/3; `b_walking_distance` passes in the final run). Tiers C and D, other models and repeated runs are left for the full benchmark.
 
 ## 8. Known Limitations
 
