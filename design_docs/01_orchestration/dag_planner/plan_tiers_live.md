@@ -94,6 +94,10 @@ One consequence to read the numbers with: the reply waiting for every step makes
 - Result file version 3 (`concurrency`, `server`, `adaptive`, per-scenario `classes` and `ci`, `by_class`); version 2 files still load for `--compare`.
 - **Offline tests:** `test_tier_statistics.py` (Wilson values, clear/overlap, paired counts, the adaptive rule and the adaptive run with a scripted planner, tables and JSON), `test_tier_throttle.py` (metrics parsing, the controller with a fake source, the limiter, an unreadable endpoint).
 
+## 5d. Hosted models (`PAI_LIVE_LLM_PROVIDER`)
+
+The harness plans with `local` (a vLLM server, the default) or `airouter` (the hosted gateway, `https://api.airouter.in/v1`). `PAI_LIVE_LLM_PROVIDER=airouter` defaults the model to `alibaba/qwen3.7-flash` (`PAI_LIVE_LLM_MODEL` overrides) and the planner reasoning to `low` (`PAI_LIVE_LLM_REASONING`; sent as `reasoning_effort` only when `config/models.yaml` lists the value for the model), as `llm_reasoning.planner` in `config/config.yaml`. `local` keeps thinking off, so earlier vLLM baselines stay comparable. The key comes from `PAI_LIVE_LLM_API_KEY` only. The result file records `provider` and `reasoning`; `--throttle-from-metrics` (a vLLM `/metrics` page) is refused for a hosted provider. Why: the shared vLLM server timed out 12% to 35% of runs in the first full comparison, and a hosted gateway is needed for the model comparison of `planning_strategies.md` 11.5.
+
 ## 6. Known Limitations
 
 - One model and one prompt version; a pass rate of 5 runs is a coarse estimate (a scenario at 60% may be 40% or 80%). Re-run before drawing a conclusion from a single scenario.
@@ -142,4 +146,5 @@ Remaining and why: `page_title_to_note` (model prefers the browser), `replan_ign
 | 1.0 | 2026-12-14 | 64 scenarios, runner, offline guard, baseline on prompt v1.3.11 |
 | 1.1 | 2026-12-14 | `--strategy all`, comparison metrics (calls, tokens, latency, rejections, replans, cost per pass), per-strategy columns and result file layout, `--compare` of strategies |
 | 1.2 | 2026-12-14 | First fix round for ISS-0314 to ISS-0318 (section 7): retrieval stemming, reference feedback, file-handle check, multi-target device check, recovery digest, prompt v1.3.14 |
+| 1.4 | 2026-12-15 | Hosted models through `PAI_LIVE_LLM_PROVIDER=airouter` (section 5d) |
 | 1.3 | 2026-12-14 | Tier D (15 scenarios), fair scoring of hierarchical runs (`waves.merge_waves`), Wilson intervals, paired and per-class tables, `--adaptive`, `--throttle-from-metrics` |
