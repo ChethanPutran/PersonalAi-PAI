@@ -8,9 +8,9 @@
 | Title | Plan operations for goals whose later steps depend on what earlier steps find, and moving planner rules from the prompt into code |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15) |
-| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 partly built (2026-12-15, 7.3: registry test, router contract, manifest/Python fixes; native and Android rebuilds deferred); phases 2 and 4 not started |
+| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 partly built (2026-12-15, 7.3: registry test, router contract, manifest/Python fixes; native and Android rebuilds deferred); phase 4 partly built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; the core rewrite and the whole-plan schema deferred); phase 2 not started |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.4 |
+| Version | 1.5 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -113,6 +113,7 @@ The first stage of such an attempt (the probe) may hold only steps that read and
 - **Validators with precise feedback** replace prose rules where the check exists in code: reference shape and fit (`output_shapes.py`), file handles (`artifacts.py`), `ref_denied`, device kinds (`coverage.py`), note vs file. The prompt keeps one line per rule that points to the feedback.
 - **Examples by capability.** Worked examples move out of the fixed prompt into a small library keyed by capability family; the decomposer includes only those whose families were shown (capability retrieval already knows them).
 - **Target size:** the static rule text of `goal_decomposition` goes from about 7,000 tokens to about 2,000. Each removal is measured on the tiers before it is kept.
+- **Family rules by shown family (as built, 7.4).** The decomposer passes `families` (the part of each shown capability id before the first dot, `capability_families`) to the template; a family rule (notes, time, documents, location/maps, schedule, agent, web/research, `data.select`, `text.format`, files, transfer, and the two worked examples) is rendered only when one of its families is shown. Without the variable every family rule is rendered. Safety rules are never family-gated.
 
 ### 4.7 One contract per capability id (plugin side)
 
@@ -167,7 +168,7 @@ What phase 5 actually built, and what it left for a host that can rebuild native
 | 1 | `data.select`, `text.format`, `_ungrounded_content` grounding, structured `docker.ps` and `files.list` items, prompt version, offline tests | the code-side fix PR (C5, C6) merged | Built (7.1), merged (#422) |
 | 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Not Started |
 | 3 | Staged before asking (4.5) | phase 1 | Built (7.2), PR open |
-| 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Not Started |
+| 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Partly built (7.4): prompt v1.3.16 (duplicates and code-enforced rules cut, family rules by shown family); core rewrite and whole-plan schema not started |
 | 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Partly built (7.3), PR open: registry test, router contract, manifest/Python fixes; native and Android rebuilds, `unsupported` lists, contract files, description floor and overlaps not started |
 
 Each phase is one PR with its live before/after on the affected scenarios, then the full tier run at the end of phase 4, before the model comparison.
@@ -256,6 +257,41 @@ Scope agreed with the owner for a short budget: the consistency test, the router
 **Not built from 4.7:** contract files per family, the manifest `unsupported` list (a parameter only some plugins take is marked `only with ...` by the router instead), the description floor, and the overlap decisions.
 
 
+### 7.4 Phase 4 as built (2026-12-15, cut-down scope)
+
+Scope agreed with the owner for a short budget: the lower-risk batches of the prompt rule sort (duplicates, rules the code enforces with feedback, family rules into per-family snippets, rules phases 1-3 demonstrably replace). Not done: the core rewrite (batch 4 of the sort), the whole-plan constrained schema, removing any core rule. Every claim of the sort was re-checked against origin/main f93e27e5 first; the four safety rows of its section 2 had already been moved into code by #421 (ISS-0330..0333), which is what allowed shortening (never removing) their prompt lines.
+
+**Mechanism.** New optional template variable `families` (`_meta.yaml`), filled by `GoalDecomposer._render_prompt` from the capabilities it shows (`capability_families`: the id prefix before the first dot; chat is always shown). A Jinja macro `shown(...)` renders a family rule only when one of its families is shown; when the variable is missing (older callers, tests) every family rule is rendered. With capability retrieval on (the shipped `config.yaml`: `capability_retrieval: true`, hybrid) that is the retrieval's choice; with it off (the live tier harness default) every family is shown and only the cuts count. A plan correction that widens the list widens the rules with it.
+
+**Size** (chars/4 of the rendered static text, `pai.llm.breakdown.estimate_tokens`, the method of the rule sort; injected blocks such as the capability list, history, memory, goal and stage results left empty; a first plan = task references on, devices and folders known, staging offered):
+
+| Render | v1.3.15 | v1.3.16 |
+|---|---|---|
+| First plan, every family shown (retrieval off) | 5,884 | 3,936 (-1,948, -33%) |
+| First plan, files + transfer goal (always-offered `chat`/`schedule`/`task`/`shell`/`plan` + files, transfer, notifications, text, data) | 5,884 | 3,457 (-2,427, -41%) |
+| First plan, maps goal (always-offered + location, maps, time) | 5,884 | 2,417 (-3,467, -59%) |
+| First plan, calc goal (always-offered + calc, time) | 5,884 | 2,309 (-3,575, -61%) |
+| First plan + plan correction, every family | 6,029 | 4,023 |
+| Recovery re-plan, every family | 6,335 | 4,372 |
+| Outline-step expansion, every family | 6,341 | 4,374 |
+| Template file (all branches, chars/4) | 7,640 | 5,575 |
+
+**Cut (duplicates, or enforced in code with a message or a question).** The whole "Mistakes seen in real plans" list (MIS-01..07: each repeats a rule above it or a checker message; MIS-04's content stays in the transfer rule); the "three questions" framing (REF-02/03/04 kept as one bullet each); no "type" field and no JSON-in-a-string (`_normalize_tasks` ignores `type`, `_coerce_params` parses the string); the reference dependency is added for you (REF-06, one clause); no `$ref` inside a reply (`_normalize_tasks` drops it, PICK-06); `chat.reply` is last (PICK-07, merged into rule 6); the ask JSON example (ASK-03: the principle stays); the follow-up answer plans every step (ASK-05: `pending_question` hands the planner the whole original request); "ASK the user if not specified" (ASK-02: `_resolve_parameter_issues` asks since ISS-0332); `schedule.delete` ids (ASK-07), `calc.eval` (PICK-02 calc half) and `usage.get` (PICK-03): their descriptions say the same; an OFFLINE device (DEV-04: `_resolve_device` matches online devices only, "there is no online device named ..."); "the device must offer the capability" (DEV-07: `DeviceCannotDo` becomes a question); the plan-correction lines that repeat the ask and impossible rules (FIX-02, FIX-04); the `files.read` head/tail / `files.du` / `files.read_many` line (PATH-04: descriptions); the reference type details for a `string` field (REF-07: `output_shapes._mismatch_hint` names what fits; the docker.ps clause was false after phase 1).
+
+**Replaced by phase 1 (`text.format`).** "Several results into one text" (`content_2` .. `content_5`, one `files.write` per piece with `append`, REF-11) and its worked example (EX-03): the `text.format` rule says how to combine results.
+
+**Moved into family rules** (rendered only for their families): notes (PICK-01), time (PICK-02 time half), documents (PICK-04), location/maps (PICK-05, the place-in-words clause of ASK-10, REF-08), schedule (RULE-09, shortened: the `after_seconds` / `when` detail is in the `schedule.create` description), agent (the whole FIXED PLAN OR AGENT section), web/research ("the three most cited papers" = `limit`, REF-09 remainder), `data.select`, `text.format`, files (REF-12, REF-13, PATH-01..03, PATH-05), transfer (SEND-01..03, MIS-04), the files + transfer worked example (EX-01, without its notification step) and the staged-planning example (STG-02, files). The `llm_reason` example (EX-02) is reduced to its `/response` path in the reference rule.
+
+**Kept (shortened where marked), whatever families are shown.** CONTENT SAFETY (verbatim); exact capability ids; listed parameter names and `one of:` values; same-file ordering (RULE-04b, shortened; also enforced by `resource_locks`, on by default since ISS-0330); fewest tasks, no executing, no invented results, a stated value written straight in (RULE-05); chat-only reply, one final reply with no `answer`, impossible goal (RULE-06..08, shortened); retry (RULE-10); ask only for what no capability can supply, one `chat.ask` and nothing else; destructive targets never invented (ASK-06, verbatim; also enforced since ISS-0331); never ask which device or tool, for permission, or for what a capability can read (ASK-08..11, one bullet); the short follow-up (MEAN-01); the reference syntax, the `result:` line, type fit, a path/file/device/command never from result text (REF-02, safety), the no-reference families (REF-04, safety), authored text (REF-10), a list never into text with `text.render_list` (REF-09 core); PLANNING IN STAGES (with the `milestone` label moved in from rule 2); CONTEXT and the trust-labelled headers; DEVICES (DEV-01/02/03/05/06: names are data, set `device` only when named, phone is a phone, no substitute device kind, a notification carries no device); FOLDERS (FOL-01..05, shortened; never invent an absolute path kept); RECOVERY (REC-01..06; REC-04 kept as one line because `recovery.repeated_calls` refuses a repeat silently, `no_progress`); outline step (EXP-01..05, EXP-04 shortened); PLAN CORRECTION (FIX-01, FIX-03); OUTPUT FORMAT.
+
+**Fixed while cutting.** The files rule "when no capability can choose" (PATH-05) now names `plan.continue` first, then `agent.start`, then a question or the reply (it contradicted the staged rule by omission, rule sort contradiction 1; ISS-0340, whose code-hint half stays open). The `s<stage>_<id>` note was in the template three times (exclusive branches); it is now written once after the data block.
+
+**Deferred** (needs code or a measured run first): the core rewrite (RULES, AMBIGUITY, DEVICES, RECOVERY, EXPAND wording, batch 4); the whole-plan constrained schema (`plan_schema.py`, local provider only); `REFERENCE_DENIED_HINT` / FILE_FROM_TEXT hint naming `plan.continue` (code change); provider-specific format text; a per-family example library outside the template (the two examples are gated inside it); the always-offered `schedule` family means the scheduling line renders for every retrieval request.
+
+**Tests.** `tests/prompts/test_goal_decomposition_shrink.py` (current version, families from ids, family gating both ways, every family rule without the variable, every safety line present for no / chat-only / every family, removed duplicates absent, first plan at most 70% / 62% of v1.3.15, the stage-id note once per data block, the decomposer rendering a notes rule for a notes capability); the other `tests/prompts` files assert the v1.3.16 wording and pin removed text to v1.3.15.
+
+**Live smoke** (local vLLM Qwen3-32B-AWQ only, by the owner's instruction no hosted model; tier 0 and tier B, dev split, 1 run each, concurrency 4, single_shot, retrieval off so every family rule is shown): LIVE_RESULT_PLACEHOLDER
+
 ## 8. Known Limitations
 
 - `data.select` cannot express "the one whose log mentions X" (that needs reading each item: `foreach` plus a second selection, or staged planning).
@@ -271,3 +307,4 @@ Scope agreed with the owner for a short budget: the consistency test, the router
 | 1.2 | 2026-12-15 | Phase 1 built (7.1): `data.select`, `text.format`, selection file handles, structured `docker.ps` / `files.list` items, saved-text grounding for notes and documents, prompt v1.3.15; live before/after on AIRouter |
 | 1.3 | 2026-12-15 | Phase 3 built (7.2): one read-only stage before asking for a file choice or result text, probe allow-list, first stages exempt from coverage gaps (ISS-0338) |
 | 1.4 | 2026-12-15 | Phase 5 partly built (7.3): registry consistency test with a shrink-only known-gaps list (321 -> 259 entries), router parameter contract, files 1.2.7, files_server 1.1.10, files_android 1.2.7, camera_android 1.0.9, phone 1.0.3; native and Android rebuilds listed as not verified (ISS-0339) |
+| 1.5 | 2026-12-15 | Phase 4 partly built (7.4): prompt v1.3.16 (5,884 -> 3,936 tokens for a first plan with every family shown, about 2,300-3,450 with retrieval), duplicates and code-enforced rules cut, family rules rendered per shown family (`families`); core rewrite and whole-plan schema deferred |

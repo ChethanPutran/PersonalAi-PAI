@@ -7,7 +7,7 @@ import posixpath
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -228,6 +228,13 @@ _MIN_NAMED_SEGMENT = 2  # a one-letter folder or file name would match ordinary 
 # parameter; typing it would change the manifest structure and need a new schemaVersion): the user must choose this value
 # (which camera lens). Its `default` only applies at run time; at plan time a missing value is a question.
 ASK_IF_UNSPECIFIED_KEY = "askIfUnspecified"
+
+
+def capability_families(capabilities: Iterable[str]) -> list[str]:
+    """The families of the capabilities shown to the planner: the part of each id before the first dot (`files` for
+    `files.list`, `llm_reason` for `llm_reason`). The planner prompt renders a family's rules only for these, so a
+    rule about a capability the model cannot see costs no tokens (PAI-ORCH-034 phase 4)."""
+    return sorted({cid.split(".", 1)[0] for cid in capabilities if cid})
 
 
 def _mentions(text: str, word: str) -> bool:
@@ -1276,6 +1283,7 @@ class GoalDecomposer(Lifecycle):
             expand=bool(context.get(EXPAND_CONTEXT_KEY)),
             expand_max_tasks=int(context.get(EXPAND_MAX_TASKS_CONTEXT_KEY) or 0),
             source_device=(context.get("source_device_id") or context.get("device_id")),
+            families=capability_families(capabilities),
         )
         return rendered, template
 

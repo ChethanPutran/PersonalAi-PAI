@@ -27,7 +27,7 @@ def test_the_folders_section_is_present_only_with_a_block_and_tells_the_model_to
     on = _get().render(folders_block="- MobilePhone: downloads = /storage/emulated/0/Download (allowed)", **BASE)
     assert "## FOLDERS (system-verified, trusted)" in on
     assert "<<<BEGIN_FOLDERS>>>" in on and "/storage/emulated/0/Download" in on
-    assert "NEVER invent an" in on and "never write `/` for it" in on
+    assert "NEVER invent an absolute path" in on and "`root` is never `/`" in on
     assert "ON THE DEVICE THAT RUNS THE STEP" in on
     for off in (_get().render(**BASE), _get().render(folders_block="", **BASE)):
         assert "FOLDERS" not in off and "BEGIN_FOLDERS" not in off

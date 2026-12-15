@@ -23,7 +23,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.3.15"
+    assert t.version == "v1.3.16"
     assert "USING ONE TASK'S RESULT" not in t.render(**BASE)  # variable missing: off
     assert "USING ONE TASK'S RESULT" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -31,7 +31,7 @@ def test_reference_rules_appear_only_when_the_feature_is_on():
     assert (
         "shell commands, input control, file transfers" in on
         and "camera.capture" in on
-        and "never put text into a parameter" in on.lower()
+        and "never takes text from a result" in on
     )
 
 
@@ -49,22 +49,23 @@ def test_the_reference_section_tells_the_planner_to_use_the_result_line():
 
 def test_v126_rules_for_inline_references_path_parameters_and_sending_a_created_file():
     on = _get().render(task_references=True, **BASE)
-    assert "WHOLE value of a parameter" in on and "never inside a string" in on
-    assert "It NEVER takes other text" in on and "files.list" in on and "`chat.ask`" in on
-    assert "`files.write` it at a path written" in on and "`artifact.create`" in on
+    assert "the WHOLE value as" in on and "never inside a string" in on
+    assert "It NEVER takes other text" in on and "files.list" in on and '"chat.ask"' in on
+    assert "`files.write` the file at a path you write" in on and "`artifact.create`" in on
     off = _get().render(task_references=False, **BASE)
-    assert "NEVER takes other text" not in off and "WHOLE value of a parameter" not in off
+    assert "NEVER takes other text" not in off and "the WHOLE value as" not in off
 
 
 def test_v130_has_the_three_questions_the_mistakes_and_the_choose_by_arguments_advice():
-    on = _get().render(task_references=True, **BASE)
+    # v1.3.16 dropped the three questions and the mistakes list (duplicates of rules and checker messages): kept on v1.3.15
+    on = _get("v1.3.15").render(task_references=True, **BASE)
     assert "Before you write a `$ref`, answer three questions" in on and "WHAT does the parameter hold" in on
     assert "`content_2`" in on and "inside a list" in on  # several results into one text
     assert "`sort`" in on and "`files.grep`" in on and "`agent.start`" in on  # choose by arguments, else ask
     assert "`notifications.send`" in on and "never `schedule.create`" in on  # tell the user it arrived
     assert "Mistakes seen in real plans" in on and "files.search" not in on  # renamed to document.search
     assert "never a reference to the transfer" in on
-    off = _get().render(task_references=False, **BASE)
+    off = _get("v1.3.15").render(task_references=False, **BASE)
     assert "three questions" not in off and "Mistakes seen" not in off
 
 
@@ -80,12 +81,12 @@ def test_v130_shows_grep_choosing_its_own_files():
 
 def test_v130_allows_one_entry_of_a_listing_as_a_file():
     on = _get().render(task_references=True, **BASE)
-    assert '"/entries/0"' in on and "ONE ENTRY of a `files.list`" in on
+    assert "`/entries/0`" in on and "ONE entry of a `files.list`" in on
 
 
 def test_the_prompt_teaches_all_entries_of_a_listing_for_read_many():
     on = _get().render(task_references=True, **BASE)
-    assert '"path": "/entries/*"' in on and "files.read_many" in on
+    assert "`/entries/*`" in on and "files.read_many" in on
     assert "/entries/*" not in _get().render(task_references=False, **BASE)
 
 
@@ -119,9 +120,11 @@ def test_v135_stage_sections_appear_only_when_asked_and_the_old_text_is_unchange
     assert _get("v1.3.4").render(task_references=True, **BASE) == _get("v1.3.5").render(
         task_references=True, **BASE
     )  # off = exactly the previous text
-    assert "Never make up an id" in base and "Never make up an id" not in _get("v1.3.5").render(
+    v1315 = _get("v1.3.15").render(task_references=True, **BASE)
+    assert "Never make up an id" in v1315 and "Never make up an id" not in _get("v1.3.5").render(
         task_references=True, **BASE
     )
+    assert "Never make up an id" not in base  # v1.3.16: the schedule.delete description says it
 
 
 def test_v1_3_14_names_notes_fitting_references_and_capture_sends():
