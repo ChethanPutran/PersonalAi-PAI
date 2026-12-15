@@ -4,7 +4,7 @@
 |---|---|
 | ID | ADR-0004 |
 | Date | 2026-12-11 |
-| Status | **Proposed** (the owner has not yet chosen the values; defaults are the recommended ones) |
+| Status | **Proposed** (the owner has not yet chosen the values; defaults are the recommended ones). 2026-12-15: the three phase A keys are built with these defaults (`foreach_max_items`, `foreach_max_concurrency`, `foreach_max_per_plan`; PAI-ORCH-034 7.5); `foreach_batch_max_risk` waits for phase B |
 | Related modules | [foreach_fan_out](../01_orchestration/dag_planner/foreach_fan_out.md) |
 | Evidence | `design_docs/01_orchestration/dag_planner/task_references_design.md` sections 27.7 and 27.10, and the closing paragraph of section 29 |
 

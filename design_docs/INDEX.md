@@ -53,12 +53,12 @@
 | PAI-ORCH-003 | [Task Graph Design (planning)](01_orchestration/dag_planner/task_graph_design.md) | Approved | Implemented |
 | PAI-ORCH-004 | [Dependency Resolution and DAG Execution](01_orchestration/dag_planner/dependency_resolution.md) | Approved | Implemented |
 | PAI-ORCH-005 | [Task Output Transfer (task references)](01_orchestration/dag_planner/task_output_transfer.md) | Approved | Implemented behind `orchestrator.task_references` |
-| PAI-ORCH-006 | [Fan-out and Aggregation (`foreach`)](01_orchestration/dag_planner/foreach_fan_out.md) | Proposed | **Not Started** |
+| PAI-ORCH-006 | [Fan-out and Aggregation (`foreach`)](01_orchestration/dag_planner/foreach_fan_out.md) | Phase A approved; B to D proposed | Phase A built behind `orchestration.task_foreach` (read-only steps that never ask, `collect`, caps, gaps reported, taint passed on); B to D not started |
 | PAI-ORCH-007 | [Task Lifecycle (TaskManager)](01_orchestration/execution_engine/task_lifecycle.md) | Approved | Implemented |
 | PAI-ORCH-008 | [Execution Records and Provenance](01_orchestration/execution_engine/execution_records_and_provenance.md) | Proposed | **Not Started** |
 | PAI-ORCH-009 | [Large Value Spilling](01_orchestration/execution_engine/large_value_spilling.md) | Proposed | **Not Started** |
 | PAI-ORCH-010 | [Scheduled Actions](01_orchestration/task_scheduler/scheduled_actions.md) | Approved | Implemented |
-| PAI-ORCH-011 | [Task-to-task references (long-form design)](01_orchestration/dag_planner/task_references_design.md) | Approved for phases 0 to 3 and the `*` projection | Implemented behind `orchestrator.task_references` |
+| PAI-ORCH-011 | [Task-to-task references (long-form design)](01_orchestration/dag_planner/task_references_design.md) | Approved for phases 0 to 3 and the `*` projection; `foreach` step A approved | Implemented behind `orchestrator.task_references`; `foreach` step A built (section 33); sections 1 to 31 restored (ISS-0342) |
 | PAI-ORCH-012 | [Typed Dataflow and Artifact Management System (proposal)](01_orchestration/dag_planner/typed_dataflow_proposal.md) | Partially accepted | Only the accepted parts are planned |
 | PAI-ORCH-013 | [Shell-style script planner (future work)](01_orchestration/dag_planner/shell_script_planner_design.md) | Proposed | Not Started |
 | PAI-ORCH-014 | [Orchestration Test Traceability](01_orchestration/test_traceability.md) | Approved | n/a |
@@ -70,7 +70,7 @@
 | PAI-ORCH-020 | [Plan Persistence](01_orchestration/execution_engine/plan_persistence.md) | Approved | Implemented (record, interrupted sweep, read API) |
 | PAI-ORCH-032 | [Invented Capability Ids](01_orchestration/dag_planner/invented_capability_ids.md) | Approved | Implemented (constraint flag off) |
 | PAI-ORCH-033 | [Graded Live Planner Tiers](01_orchestration/dag_planner/plan_tiers_live.md) | Approved | Implemented (live model, baseline v1.3.11; first fix round v1.3.14; held-out split and paraphrases) |
-| PAI-ORCH-034 | [Data-Dependent Plans](01_orchestration/dag_planner/data_dependent_plans.md) | Approved | Phases 1 and 3 built (`data.select`, `text.format`, structured `docker.ps` / `files.list` items, prompt v1.3.15; one read-only stage before asking); phase 5 partly built (plugin contract registry test, router parameter contract, manifest/Python fixes; native and Android rebuilds deferred); phase 4 partly built (prompt v1.3.16: duplicates and code-enforced rules cut, family rules per shown family); `foreach` phase A, the core prompt rewrite and the whole-plan schema not started |
+| PAI-ORCH-034 | [Data-Dependent Plans](01_orchestration/dag_planner/data_dependent_plans.md) | Approved | Phases 1 and 3 built (`data.select`, `text.format`, structured `docker.ps` / `files.list` items, prompt v1.3.15; one read-only stage before asking); phase 5 partly built (plugin contract registry test, router parameter contract, manifest/Python fixes; native and Android rebuilds deferred); phase 4 partly built (prompt v1.3.16: duplicates and code-enforced rules cut, family rules per shown family); phase 2 built (`foreach` phase A, `collect`, prompt v1.3.17); the core prompt rewrite and the whole-plan schema not started |
 | PAI-ORCH-035 | [Goal Checks](01_orchestration/dag_planner/goal_checks.md) | Draft | Not started: requirement checklist, outcome check, retry without replanning |
 | PAI-ORCH-030 | [Plan-Level Scenario Tests](01_orchestration/dag_planner/plan_scenarios_live.md) | Approved | Implemented (live model) |
 | PAI-ORCH-022 | [Replanning After a Failure](01_orchestration/dag_planner/replan_on_failure.md) | Approved | Implemented, off by default (verified against fakes) |
