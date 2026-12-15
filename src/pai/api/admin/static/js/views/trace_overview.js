@@ -1,0 +1,158 @@
+// Traces "Overview": renders buildOverview() (trace_overview_model.js) as one readable page: route and planner, the plan's
+// tasks, every tool call with its input and output, every model call, and memory reads/writes. Rows open their span in
+// the tree (`onOpen(traceId, nodeId)`); a linked trace opens with `onOpenTrace(traceId)`. Long values start collapsed with
+// their size; JSON is pretty-printed with pretty.js. Not a route of its own: traces.js mounts it.
+import { h } from '../dom.js';
+import { statusChip, btn } from '../ui.js';
+import { jsonTree, prettyText } from '../pretty.js';
+import { fmtMs, fmtCost, fmtTokens } from '../format.js';
+import { STATUS_CHIP, valueSize, isLongValue, memoryByOp, offeredFamilies } from '../trace_overview_model.js';
+
+const STATUS_LABEL = { awaiting_confirmation: 'awaiting approval' };
+const chip = (status) => statusChip(STATUS_CHIP[status] || 'neutral', STATUS_LABEL[status] || status);
+const kb = (chars) => (chars >= 1024 ? `${(chars / 1024).toFixed(1)} KB` : `${chars} chars`);
+const shortId = (id) => (id && id.length > 12 ? `${id.slice(0, 8)}…` : id || '—');
+const dash = (v) => (v == null || v === '' ? '—' : v);
+
+/** A value (any JSON or text) as a pretty tree; long ones collapsed behind a summary that says how big they are. */
+function valueBlock(title, value, { cls = '', open = null } = {}) {
+  if (value == null || (typeof value === 'object' && !Array.isArray(value) && !Object.keys(value).length)) {
+    return h('div', { class: 'ov-value ov-empty' }, h('span', { class: 'ov-value-title' }, title), h('span', { class: 'faint' }, ' none recorded'));
+  }
+  const long = open == null ? isLongValue(value) : !open;
+  const body = () => h('div', { class: `code jt-wrap ov-code ${cls}` }, typeof value === 'string' && prettyText(value) === value ? h('pre', { class: 'jt-str jt-multi' }, value) : jsonTree(value));
+  const details = h('details', { class: 'ov-value' }, h('summary', {}, h('span', { class: 'ov-value-title' }, title), h('span', { class: 'faint' }, ` · ${kb(valueSize(value))}`)));
+  // Built when first opened: a trace can hold dozens of large prompts.
+  let built = false;
+  details.addEventListener('toggle', () => { if (details.open && !built) { built = true; details.append(body()); } });
+  if (!long) { details.open = true; built = true; details.append(body()); }
+  return details;
+}
+
+/** A clickable row/card: Enter or Space opens it too. */
+function clickable(el, open) {
+  if (!open) return el;
+  el.classList.add('clickable'); el.tabIndex = 0;
+  el.addEventListener('click', (e) => { if (e.target.closest('details, summary, button, a')) return; open(); });
+  el.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); open(); } });
+  return el;
+}
+
+const section = (id, title, count, ...body) => h('section', { class: 'ov-section', id, 'aria-label': title },
+  h('div', { class: 'section-title' }, title, count == null ? '' : ` (${count})`), ...body);
+const empty = (text) => h('div', { class: 'faint ov-none' }, text);
+
+function totalsStrip(t, links, onOpenTrace) {
+  const c = (cls, label, value) => h('span', { class: `stat-chip ${cls}` }, label, ' ', h('b', {}, value));
+  return h('div', { class: 'ov-totals' },
+    c('tool', 'Tool calls', `${t.tools}${t.toolsFailed ? ` · ${t.toolsFailed} not ok` : ''}${t.toolsWaiting ? ` · ${t.toolsWaiting} waiting` : ''}`),
+    c('llm', 'LLM calls', `${t.llmCalls} · ${fmtTokens(t.tokens)} tok${t.llmMs ? ` · ${fmtMs(t.llmMs)}` : ''}`),
+    c('cost', 'Cost', `${fmtCost(t.costUsd)}${t.unpricedCalls ? ` (+${t.unpricedCalls} unpriced)` : ''}`),
+    c('', 'Memory', `${t.memoryReads} recall · ${t.memoryWrites} write${t.quarantined ? ` · ${t.quarantined} quarantined` : ''}`),
+    c('', 'Tasks', `${t.tasks}${t.stages ? ` · ${t.stages} stage` : ''}${t.replans ? ` · ${t.replans} replan` : ''}`),
+    links.length ? h('span', { class: 'ov-links' }, 'Linked traces: ', links.map((l) => {
+      const b = btn(l.label, { size: 'sm', variant: 'ghost', ic: 'chevron', title: `${l.relation.replace(/_/g, ' ')} · ${l.traceId}${l.status ? ` · ${l.status}` : ''}` });
+      b.addEventListener('click', () => onOpenTrace(l.traceId));
+      return b;
+    })) : null);
+}
+
+function routeSection(ov, onOpen) {
+  const r = ov.route;
+  const rows = [];
+  if (r) {
+    rows.push(clickable(h('div', { class: 'ov-kv' }, h('b', {}, 'Route '), r.route ? h('code', {}, r.route) : '—', r.how ? h('span', { class: 'faint' }, ` decided by ${r.how}`) : null,
+      r.fastChatPath ? h('span', { class: 'hl-good' }, ' · fast chat path (no planner call)') : null,
+      r.strategy ? [h('b', { class: 'ov-gap' }, 'Strategy '), h('code', {}, r.strategy)] : null, r.strategyChosenBy ? h('span', { class: 'faint' }, ` (${r.strategyChosenBy}${r.strategyReason ? `: ${r.strategyReason}` : ''})`) : null,
+      r.hierarchicalFallback ? h('span', { class: 'hl-warn' }, ` · outline fallback: ${r.hierarchicalFallback}`) : null,
+      r.superseded ? h('span', { class: 'hl-warn' }, ' · superseded by a newer message') : null), () => onOpen(ov.route.traceId, r.nodeId)));
+  }
+  for (const p of ov.planner) {
+    const fams = offeredFamilies(p.offered);
+    rows.push(clickable(h('div', { class: 'ov-planner' },
+      h('div', { class: 'ov-kv' }, h('b', {}, `Planner · ${p.scope}${p.isRetry ? ' (retry)' : ''}${p.via ? ` · ${p.via}` : ''} `),
+        p.promptId ? h('code', {}, `${p.promptId} ${p.promptVersion || ''}`.trim()) : h('span', { class: 'faint' }, 'prompt not recorded'),
+        h('span', { class: 'faint' }, ` · ${p.taskCount ?? '?'} task(s)${p.llmMs != null ? ` · model ${fmtMs(p.llmMs)}` : ''}${p.valid === false ? ' · plan INVALID' : ''}`),
+        p.error ? h('span', { class: 'err-text' }, ` ${p.error}`) : null),
+      h('div', { class: 'ov-kv' }, h('b', {}, 'Shown '), `${p.offeredCount}${p.ofCount && p.ofCount !== p.offeredCount ? ` of ${p.ofCount}` : ''} capabilities`,
+        h('span', { class: 'faint' }, p.offeredFrom === 'retrieval' ? ` (retrieval: ${p.retrieval || '?'}${p.retrievalBy ? ` by ${p.retrievalBy}` : ''})` : ' (all available)'),
+        p.hiddenFamilies.length ? [h('b', { class: 'ov-gap' }, 'Left out '), h('span', { class: 'mono' }, p.hiddenFamilies.join(', '))] : null),
+      fams.length ? h('details', { class: 'ov-value' }, h('summary', {}, h('span', { class: 'ov-value-title' }, 'Capabilities shown'), h('span', { class: 'faint' }, ` · ${p.offeredCount}`)),
+        h('div', { class: 'ov-families' }, fams.map((g) => h('div', {}, h('b', {}, g.family), ' ', h('span', { class: 'mono faint' }, g.ids.map((id) => id.slice(g.family.length + 1)).join(', ')))))) : null,
+      valueBlock('Plan produced', p.plan, { open: false }),
+      p.response != null ? valueBlock('Planner response (raw)', p.response, { open: false }) : null), () => onOpen(p.traceId, p.nodeId)));
+  }
+  return section('ov-route', 'Route and planner', null, rows.length ? rows : empty('No route decision or planner call in this trace (slash command, direct action or an older trace).'));
+}
+
+function tasksSection(ov, onOpen) {
+  if (!ov.tasks.length) return section('ov-tasks', 'Tasks', 0, empty('No plan recorded.'));
+  return section('ov-tasks', 'Tasks', ov.totals.tasks, ov.tasks.map((g) => h('div', { class: 'ov-group' },
+    clickable(h('div', { class: 'ov-group-head' }, h('b', {}, g.label), g.planId ? h('code', {}, ` ${g.planId}`) : null, g.via ? h('span', { class: 'faint' }, ` · ${g.via}`) : null,
+      g.failedSteps.length ? h('span', { class: 'faint' }, ` · replaces ${g.failedSteps.join(', ')}`) : null, g.outcome ? h('span', { class: 'hl-warn' }, ` · ${g.outcome}`) : null,
+      g.error ? h('span', { class: 'err-text' }, ` ${g.error}`) : null,
+      g.verificationIssues.length ? h('span', { class: 'hl-warn' }, ` · ${g.verificationIssues.length} verification issue(s)`) : null), (g.planNodeId || g.scopeNodeId) ? () => onOpen(g.traceId, g.scopeNodeId || g.planNodeId) : null),
+    h('table', { class: 'data ov-table' },
+      h('thead', {}, h('tr', {}, ['#', 'Step', 'Capability', 'Depends on', 'Status', 'Time', 'Error'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, g.tasks.map((t, i) => clickable(h('tr', { title: t.plannedId && t.plannedId !== t.id ? `planned as ${t.plannedId}` : '' },
+        h('td', { class: 'num faint' }, String(i + 1)), h('td', {}, h('code', {}, t.id), t.tainted ? h('span', { class: 'hl-warn', title: 'reads untrusted data: asks again' }, ' tainted') : null),
+        h('td', { class: 'mono' }, t.capability), h('td', { class: 'mono faint' }, t.dependsOn.length ? t.dependsOn.join(', ') : '—'),
+        h('td', {}, chip(t.status)), h('td', { class: 'num' }, t.durationMs == null ? '—' : fmtMs(t.durationMs)),
+        h('td', { class: 'err-text', title: t.error || '' }, t.error || '')), t.nodeId ? () => onOpen(t.traceId, t.nodeId) : null)))))));
+}
+
+function toolsSection(ov, onOpen) {
+  if (!ov.tools.length) return section('ov-tools', 'Tool calls', 0, empty('No tool was called.'));
+  return section('ov-tools', 'Tool calls', ov.tools.length, ov.tools.map((t) => clickable(h('div', { class: `ov-call ov-${STATUS_CHIP[t.status] || 'neutral'}` },
+    h('div', { class: 'ov-call-head' }, chip(t.status), h('b', { class: 'mono' }, t.capability), t.taskId ? h('code', { class: 'faint' }, t.taskId) : null,
+      h('span', { class: 'faint' }, `plugin ${dash(t.plugin)} · device `), h('code', { title: t.deviceId || '' }, shortId(t.deviceId)),
+      t.executorId ? h('span', { class: 'faint' }, ` · executor ${t.executorId}`) : null, t.attempts > 1 ? h('span', { class: 'hl-warn' }, ` · ${t.attempts} attempts`) : null,
+      h('span', { class: 'faint ov-right' }, [t.via || (t.scope !== 'initial' ? t.scope : ''), t.durationMs == null ? '' : fmtMs(t.durationMs)].filter(Boolean).join(' · '))),
+    t.authorization && t.authorization.effect && String(t.authorization.effect).toLowerCase() !== 'allow' ? h('div', { class: 'hl-warn' }, `Authorization: ${t.authorization.effect}${t.authorization.reason ? ` (${t.authorization.reason})` : ''}`) : null,
+    t.confirmation ? h('div', { class: 'faint' }, `Approval: ${t.confirmation.outcome || '?'}${t.confirmation.reason ? ` · ${t.confirmation.reason}` : ''}${t.confirmation.waitMs != null ? ` · waited ${fmtMs(t.confirmation.waitMs)}` : ''}`) : null,
+    h('div', { class: 'ov-io' }, valueBlock('Input', t.input),
+      t.error ? valueBlock('Error', t.error, { cls: 'err', open: true }) : null,
+      t.error && t.output == null ? null : valueBlock('Output', t.output)),
+    t.outputDescriptor && t.output == null ? h('div', { class: 'faint' }, `Output not stored (${t.outputDescriptor.kind || 'value'}, ${t.outputDescriptor.size ?? '?'} bytes)`) : null),
+  () => onOpen(t.traceId, t.nodeId))));
+}
+
+function llmSection(ov, onOpen) {
+  if (!ov.llm.length) return section('ov-llm', 'LLM calls', 0, empty('No model was called.'));
+  return section('ov-llm', 'LLM calls', ov.llm.length, ov.llm.map((c) => clickable(h('div', { class: 'ov-call' },
+    h('div', { class: 'ov-call-head' }, c.error ? chip('failed') : null, h('b', {}, c.purpose || 'model call'), c.route ? h('span', { class: 'faint' }, ` route ${c.route}`) : null,
+      h('code', {}, `${dash(c.provider)}/${dash(c.model)}`),
+      h('span', { class: 'mono' }, `${fmtTokens(c.promptTokens)} in · ${fmtTokens(c.completionTokens)} out`), h('span', { class: 'mono' }, c.costUsd == null ? 'cost —' : fmtCost(c.costUsd)),
+      h('span', { class: 'faint' }, [c.durationMs == null ? null : fmtMs(c.durationMs), c.ttftMs == null ? null : `ttft ${fmtMs(c.ttftMs)}`, c.finishReason ? `finish ${c.finishReason}` : null,
+        c.retries ? `${c.retries} retr${c.retries === 1 ? 'y' : 'ies'}` : null].filter(Boolean).join(' · ')),
+      h('span', { class: 'faint ov-right' }, [c.via, c.scope !== 'initial' ? c.scope : null].filter(Boolean).join(' · '))),
+    c.error ? h('div', { class: 'err-text' }, c.error) : null,
+    h('div', { class: 'ov-io' }, valueBlock('Prompt', c.prompt, { cls: 'prompt', open: false }), valueBlock('Response', c.response, { cls: 'response', open: false }))),
+  () => onOpen(c.traceId, c.nodeId))));
+}
+
+function memoryTable(rows, onOpen, kind) {
+  if (!rows.length) return empty(kind === 'read' ? 'No memory was read.' : 'Nothing was written to memory.');
+  return h('table', { class: 'data ov-table' },
+    h('thead', {}, h('tr', {}, ['Operation', 'Store', kind === 'read' ? 'Found' : 'Written', 'Detail', 'Time', ''].map((x) => h('th', {}, x)))),
+    h('tbody', {}, rows.map((m) => clickable(h('tr', {},
+      h('td', { class: `mono${m.nested ? ' ov-nested' : ''}` }, m.name), h('td', {}, m.store),
+      h('td', { class: 'num' }, m.count == null ? '—' : String(m.count)),
+      h('td', { class: 'faint' }, [m.detail, m.caller ? `from ${m.caller}` : null, m.wasUpdate ? 'updated' : null, m.via].filter(Boolean).join(' · ')),
+      h('td', { class: 'num' }, m.durationMs == null ? '—' : fmtMs(m.durationMs)),
+      h('td', {}, m.error ? h('span', { class: 'err-text', title: m.error }, m.error) : m.quarantined ? h('span', { class: 'hl-warn', title: 'MemoryGuard kept it out of memory' }, 'quarantined') : '')), () => onOpen(m.traceId, m.nodeId)))));
+}
+
+function memorySection(ov, onOpen) {
+  const { reads, writes } = memoryByOp(ov.memory);
+  return section('ov-memory', 'Memory', null,
+    h('div', { class: 'faint' }, `Reads (${reads.length})`), memoryTable(reads, onOpen, 'read'),
+    h('div', { class: 'faint' }, `Writes (${writes.length})`), memoryTable(writes, onOpen, 'write'));
+}
+
+/** Fill `container` with the overview. */
+export function renderOverview(container, ov, { onOpen, onOpenTrace, chainNote = null }) {
+  const parts = [totalsStrip(ov.totals, ov.links, onOpenTrace), chainNote && h('div', { class: 'faint' }, chainNote),
+    routeSection(ov, onOpen), tasksSection(ov, onOpen), toolsSection(ov, onOpen), llmSection(ov, onOpen), memorySection(ov, onOpen)];
+  container.append(...parts.filter(Boolean));
+}

@@ -13,6 +13,7 @@ from fastapi.responses import Response, StreamingResponse
 
 from pai.api.dependencies import get_current_admin
 from pai.observability import get_tracer
+from pai.observability.chain import TraceChain, build_chain
 
 if TYPE_CHECKING:
     from pai.causal.graph import CausalGraph
@@ -183,6 +184,18 @@ async def get_full_value(trace_id: str, ref: str) -> dict[str, Any]:
     if text is None:
         raise HTTPException(404, "full value not available (older than this trace's stored data)")
     return {"trace_id": trace_id, "ref": ref, "text": text, "length": len(text)}
+
+
+@router.get("/{trace_id}/chain", dependencies=[Depends(get_current_admin)])
+async def get_trace_chain(trace_id: str) -> TraceChain:
+    """The traces linked to this one (an agent's tool calls, an agent run the request started, the agent run a tool
+    call belongs to), with their stored events, for the Traces overview. Read-only; bounded (pai.observability.chain)."""
+    tracer = get_tracer()
+    if tracer.store is None:
+        raise HTTPException(503, "tracing disabled")
+    if tracer.store.get_summary(trace_id) is None:
+        raise HTTPException(404, f"trace '{trace_id}' not found")
+    return build_chain(tracer.store, trace_id)
 
 
 def _graph_of(trace_id: str) -> CausalGraph:

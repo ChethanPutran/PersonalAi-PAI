@@ -33,6 +33,7 @@ carries cost on LLM events.
 | [admin_ai_assistant.md](admin_ai_assistant.md) (PAI-OBS-005) | admin Ask AI | Approved (as built) | Implemented (Verified, 27 passed) |
 | [code_review.md](code_review.md) (PAI-OBS-008) | overnight model review of a codebase (dev-only, admin tab + CLI) | Approved (as built) | Implemented (Verified) |
 | [trace_diagnostics.md](trace_diagnostics.md) (PAI-OBS-007) | tool-result modes, repeat warning, failure fields, code references for admin_ai | Approved (as built) | Implemented (Verified) |
+| [trace_overview.md](trace_overview.md) (PAI-OBS-009) | admin Traces Overview tab: tool/model calls, memory, tasks, planner input; linked traces (`/system/traces/{id}/chain`) | Approved (as built) | Implemented (Verified) |
 | [logging_and_health.md](logging_and_health.md) (PAI-OBS-006) | Loguru, resource monitor, system stats, health | Approved (as built) | Partially Implemented (not covered by tests run here) |
 
 ## Related ADRs
@@ -75,3 +76,4 @@ per-component span coverage listed in TRACING.md section 6 (not checked span by 
 | 2026-12-11 | 0.1 | Module map created |
 | 2026-12-11 | 1.0 | Audit: sources read, tests run, six documents written |
 | 2026-12-11 | 1.1 | Added trace_diagnostics.md (PAI-OBS-007); tracing, redaction and admin_ai docs updated |
+| 2026-12-15 | 1.2 | Added trace_overview.md (PAI-OBS-009) |

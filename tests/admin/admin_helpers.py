@@ -460,3 +460,122 @@ def seed_traces(store) -> list[str]:
         ),
     ]
     return ids
+
+
+def seed_overview_traces(tracer) -> list[str]:
+    """Record, through the real tracer, a request shaped like the runtime writes it (route, strategy, planner with
+    memory recall and a model call, a plan with a device step that worked, a denied one, one waiting for approval and a
+    timeout, a replan, the reply, memory writes) and an agent run whose tool call has its own linked trace. For the
+    Traces overview (screenshots, manual checks); no provider or device is needed. Returns the trace ids."""
+    import uuid as _u
+
+    plan = {
+        "id": "plan_demo1",
+        "goal": "List my logs, then summarise the newest",
+        "tasks": [
+            {"id": "t1", "capability": "files.list", "parameters": {"path": "/data/pai/logs"}, "depends_on": []},
+            {"id": "t2", "capability": "shell.exec", "parameters": {"command": "rm -rf /data/pai/logs"}, "depends_on": ["t1"]},
+            {"id": "t3", "capability": "notes.create", "parameters": {"title": "Logs"}, "depends_on": ["t1"]},
+            {"id": "t4", "capability": "web.search", "parameters": {"query": "log rotation"}, "depends_on": []},
+            {"id": "t5", "capability": "chat.reply", "parameters": {}, "depends_on": ["t1", "t2", "t3", "t4"]},
+        ],
+    }
+    fixed = {"id": "plan_demo2", "tasks": [{"id": "t4b", "capability": "web.search", "parameters": {"query": "logrotate"}, "depends_on": []}]}
+    rid = f"demo_{_u.uuid4().hex[:12]}"
+    llm = {"provider": "airouter", "duration_ms": 900.0, "cost_source": "configured"}
+
+    def model_call(*, model: str, prompt: str, route: str, response: str, **usage) -> None:
+        # Providers write the request, then the response (pai.llm.provider._trace_llm): two events, one call.
+        tracer.log_llm_call(provider="airouter", model=model, prompt=prompt, route=route)
+        tracer.log_llm_call(model=model, prompt=prompt, route=route, response=response, **usage, **llm)
+    with tracer.start_trace("orchestrator.run", trace_id=rid, attributes={"user_id": "demo", "goal": plan["goal"]}):
+        with tracer.span("orchestrator.strategy") as sp:
+            sp.set_attribute("strategy", "single_shot")
+        with tracer.span("orchestrator.route") as route:
+            with tracer.span("router.generate_request", route="chat"):
+                model_call(model="haiku", prompt="CHAT or ACT? List my logs", response="ACT", prompt_tokens=190,
+                                    completion_tokens=1, total_tokens=191, cost_usd=0.00002, route="chat", extra={"ttft_ms": 210, "finish_reason": "stop"})
+            route.set_attribute("route", "act")
+            route.set_attribute("how", "llm")
+        with tracer.span("orchestrator.planner", goal=plan["goal"]) as planner:
+            with tracer.span("planner.create_plan_internal") as pci:
+                with tracer.span("decomposer.decompose") as dec:
+                    with tracer.span("memory.recall") as rec:
+                        for name, attr, n in (("short_term.get_recent", "returned", 2), ("long_term.get_relevant", "result_count", 1),
+                                              ("episodic.search_text", "result_count", 0), ("vector_store.search", "result_count", 3)):
+                            with tracer.span(name) as s:
+                                s.set_attribute(attr, n)
+                        rec.set_attribute("counts", {"short_term": 2, "episodic": 0, "semantic": 3, "long_term": 1, "procedural": 0})
+                    with tracer.span("router.generate_request", route="planner"):
+                        model_call(model="sonnet", prompt="You are the planning component...\n" + "CAPABILITIES ...\n" * 200,
+                                            response='[{"id": "t1", "capability": "files.list"}]', prompt_tokens=3608, completion_tokens=70,
+                                            total_tokens=3678, cost_usd=0.0079, route="planner", extra={"ttft_ms": 640, "finish_reason": "stop"})
+                    for k, v in {"prompt.id": "planning.goal_decomposition", "prompt.version": "v1.3.12", "retrieval": "ranked", "retrieval_by": "keywords",
+                                 "retrieval_shown_ids": ["files.list", "files.read", "shell.exec", "notes.create", "web.search", "chat.reply"],
+                                 "retrieval_of": 93, "retrieval_hidden_families": ["maps", "docker", "git"], "task_count": 5, "llm_ms": 2084}.items():
+                        dec.set_attribute(k, v)
+                pci.set_attribute("plan", plan)
+            planner.set_attribute("plan_id", plan["id"])
+        with tracer.span("orchestrator.execute_plan", plan_id=plan["id"]):
+            with tracer.span("dag.task:files.list", task_id="t1", capability="files.list") as dag:
+                with tracer.span("task_runner.run:files.list", task_id="t1", capability="files.list", parameters={"path": "/data/pai/logs"}) as run:
+                    run.set_attribute("plugin_id", "files_server")
+                    run.set_attribute("device_id", "dev-server-01")
+                    with tracer.span("task_runner.authorize") as a:
+                        a.set_attribute("effect", "allow")
+                    with tracer.span("executor.device.execute_task", capability="files.list", device_id="dev-server-01", plugin_id="files_server") as ex:
+                        out = {"entries": ["app.log", "worker.log", "access.log"]}
+                        tracer.log_tool_call(capability="files.list", plugin="files_server", device_id="dev-server-01", parameters={"path": "/data/pai/logs"})
+                        tracer.log_tool_call(capability="files.list", plugin="files_server", device_id="dev-server-01", result=out, duration_ms=48)
+                        ex.set_attribute("result", {"success": True, "error": None, "executor_id": "device", "device_id": "dev-server-01", "output": out})
+                dag.set_attribute("result", {"success": True, "output": out})
+            with tracer.span("dag.task:shell.exec", task_id="t2", capability="shell.exec") as dag:
+                with tracer.span("task_runner.run:shell.exec", task_id="t2", capability="shell.exec", parameters={"command": "rm -rf /data/pai/logs"}) as run:
+                    with tracer.span("task_runner.authorize") as a:
+                        a.set_attribute("effect", "deny")
+                        a.set_attribute("reason", "command not on the whitelist")
+                    run.set_error("PermissionError: Authorization denied: command not on the whitelist")
+                dag.set_error("PermissionError: Authorization denied: command not on the whitelist")
+            with tracer.span("dag.task:notes.create", task_id="t3", capability="notes.create"):
+                with tracer.span("task_runner.run:notes.create", task_id="t3", capability="notes.create", parameters={"title": "Logs"}):
+                    with tracer.span("task.confirm", reason="Creates a note") as c:
+                        c.set_attribute("outcome", "waiting")
+            with tracer.span("dag.task:web.search", task_id="t4", capability="web.search") as dag:
+                with tracer.span("task_runner.run:web.search", task_id="t4", capability="web.search", parameters={"query": "log rotation"}):
+                    with tracer.span("executor.device.execute_task", capability="web.search", device_id="dev-phone") as ex:
+                        ex.set_error("timeout")
+                        ex.set_attribute("cancel_sent_on_timeout", True)
+                        ex.set_attribute("result", {"success": False, "error": "Device dev-phone did not respond in 30s", "output": None})
+        with tracer.span("orchestrator.replan", plan_id=plan["id"], attempt=1, failed_steps=["t4"]):
+            with tracer.span("planner.create_plan_internal") as pci:
+                pci.set_attribute("plan", fixed)
+            with tracer.span("dag.task:web.search", task_id="r1_t4b", capability="web.search", tainted_inputs=["stage_results"]):
+                with tracer.span("task_runner.run:web.search", task_id="r1_t4b", capability="web.search", parameters={"query": "logrotate"}):
+                    with tracer.span("executor.builtin.execute_task", capability="web.search", parameters={"query": "logrotate"}) as ex:
+                        ex.set_attribute("result", {"results": [{"title": "logrotate(8)", "url": "https://example.org/logrotate"}]})
+        with tracer.span("orchestrator.chat_reply"):
+            model_call(model="haiku", prompt="You are a warm assistant...\nRESULTS: ...", response="You have 3 logs. I could not delete them.",
+                                prompt_tokens=900, completion_tokens=40, total_tokens=940, route="chat", extra={"ttft_ms": 300, "finish_reason": "stop"})
+        with tracer.span("orchestrator.store_interaction"):
+            with tracer.span("memory.remember_interaction") as rem:
+                for name in ("short_term.add", "episodic.add", "vector_store.add_document"):
+                    with tracer.span(name) as s:
+                        s.set_attribute("record_id", _u.uuid4().hex[:8])
+                rem.set_attribute("quarantined", False)
+                rem.set_attribute("episode_id", "ep-demo")
+
+    run_id = _u.uuid4().hex[:8]
+    agent_trace = f"agent_{run_id}"
+    call_id = f"{run_id}:1:{_u.uuid4().hex[:8]}"
+    with tracer.start_trace("agent.run", trace_id=agent_trace, attributes={"user_id": "demo", "agent_id": run_id}):
+        with tracer.span("agent.model_call", agent_id=run_id, step=1):
+            model_call(model="sonnet", prompt="You are an agent. Tools: files.list ...", response='{"tool": "files.list", "args": {"path": "/tmp/pai"}}',
+                                prompt_tokens=1200, completion_tokens=30, total_tokens=1230, cost_usd=0.004, route="agent")
+        with tracer.span("agent.tool_call", agent_id=run_id, step=1, tool="files.list", call_id=call_id):
+            with tracer.start_trace("orchestrator.execute_action", trace_id=call_id, attributes={"user_id": "demo", "capability": "files.list", "device_id": "dev-server-01"}):
+                with tracer.span("action.authorize", capability="files.list"):
+                    pass
+                with tracer.span("action.submit_task"):
+                    with tracer.span("executor.device.execute_task", capability="files.list", device_id="dev-server-01", plugin_id="files_server", parameters={"path": "/tmp/pai"}) as ex:
+                        ex.set_attribute("result", {"success": True, "output": {"entries": ["notes.txt"]}})
+    return [rid, agent_trace, call_id]
