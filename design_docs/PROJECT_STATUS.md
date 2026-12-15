@@ -23,7 +23,7 @@ The audit itself changed no source. Three features were built afterwards and are
 | 04 Communication | [README](04_communication/README.md) | 469 + 96 device channel + 5 NATS passed |
 | 05 Memory and context | [README](05_memory_and_context/README.md) | 69 passed |
 | 06 Executors | [README](06_executors/README.md) | covered by the 04 run |
-| 07 Observability | [README](07_observability/README.md) | observability 53, causal 56, admin AI 27 passed |
+| 07 Observability | [README](07_observability/README.md) | observability 53, causal 56, admin AI 27 passed; trace chain test isolated from the process-wide tracer 2026-12-15 (ISS-0353) |
 | 08 Security | [README](08_security/README.md) | 153 passed, 2 skipped |
 | 09 API and server | [README](09_api_and_server/README.md) | 297 passed, 1 failed (missing `asyncpg` in venv); node 134 of 140 reported passed |
 | 10 LLM, voice, media | [README](10_llm_and_voice/README.md) | 265 passed (fakes, no live providers) |

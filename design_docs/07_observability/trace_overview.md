@@ -116,6 +116,7 @@ the linked trace, the parent run is listed, no console errors.
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-15 | 1.0 | Initial document | Admin asked for one page instead of clicking through spans |
+| 2026-12-15 | 1.1 | Fix ISS-0353: the chain route test installs its own tracer store (it read whatever process-wide tracer an earlier test left, `None` in the full CI run). Proof: `tests/admin` + `tests/server` in one process pass | CI "backend tests (main)" failed since #437 |
 
 ## 12. References
 
