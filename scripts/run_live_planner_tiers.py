@@ -4,6 +4,8 @@ and print a table per tier (PAI-ORCH-031 section 8).
 
     PAI_LIVE_LLM_URL=http://<host>:8001/v1 PAI_LIVE_LLM_API_KEY=... \\
       .venv/bin/python scripts/run_live_planner_tiers.py                   # all tiers, single_shot, 5 runs each
+    PAI_LIVE_LLM_PROVIDER=airouter PAI_LIVE_LLM_API_KEY=... ...            # hosted gateway: alibaba/qwen3.7-flash,
+                                                                          # PAI_LIVE_LLM_MODEL, PAI_LIVE_LLM_REASONING
     ... --strategy all --tier tierB --runs 3                               # every implemented strategy, side by side
     ... --strategy staged --concurrency 6                                  # one strategy
     ... --only staged_ --only replan_                                     # scenarios whose id contains a word
@@ -155,6 +157,8 @@ def to_json(
         "version": RESULT_FILE_VERSION,
         "when": datetime.now(UTC).isoformat(timespec="seconds"),
         "model": harness.LLM_MODEL,
+        "provider": harness.LLM_PROVIDER,
+        "reasoning": harness.LLM_REASONING or None,
         "prompt_version": prompt_version(),
         "runs": args.runs,
         "concurrency": {
@@ -236,6 +240,9 @@ async def main(args: argparse.Namespace) -> int:
     start = args.concurrency
     controller = None
     source = None
+    if args.throttle_from_metrics and harness.LLM_PROVIDER != "local":
+        print("--throttle-from-metrics reads a vLLM /metrics page: needs PAI_LIVE_LLM_PROVIDER=local", file=sys.stderr)
+        return 2
     if args.throttle_from_metrics:
         controller = ConcurrencyController(args.min_concurrency, args.max_concurrency, start)
         start = controller.limit

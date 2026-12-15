@@ -448,7 +448,7 @@ Things that bit before, so they do not come back:
 
 ## Live planner tests (a real model)
 
-- `tests/planning/live/` builds the real planner stack (prompt, decomposer, verifier, manifests) and calls a real model. They are deselected by default (`-m 'not live_llm'`); run them on purpose: `PAI_LIVE_LLM_URL=http://<host>:8001/v1 PAI_LIVE_LLM_API_KEY="$(grep '^LLM_API_KEY=' .env | cut -d= -f2-)" .venv/bin/python -m pytest tests/planning/live -m live_llm -q -o addopts=""`. The key is read from the environment only. `PAI_LIVE_PROMPT_VERSION=v1.3.6` plans with an older prompt to compare. A real model is stochastic: one failure is a sample, not a verdict; rerun and compare versions before changing a prompt. State of play: `design_docs/ISSUES.md` ISS-0247 / ISS-0248.
+- `tests/planning/live/` builds the real planner stack (prompt, decomposer, verifier, manifests) and calls a real model. They are deselected by default (`-m 'not live_llm'`); run them on purpose: `PAI_LIVE_LLM_URL=http://<host>:8001/v1 PAI_LIVE_LLM_API_KEY="$(grep '^LLM_API_KEY=' .env | cut -d= -f2-)" .venv/bin/python -m pytest tests/planning/live -m live_llm -q -o addopts=""`. The key is read from the environment only. `PAI_LIVE_PROMPT_VERSION=v1.3.6` plans with an older prompt to compare. `PAI_LIVE_LLM_PROVIDER=airouter` plans through the hosted gateway instead (model `alibaba/qwen3.7-flash`, reasoning `low`; `PAI_LIVE_LLM_MODEL` / `PAI_LIVE_LLM_REASONING` override; the key is still `PAI_LIVE_LLM_API_KEY`). A real model is stochastic: one failure is a sample, not a verdict; rerun and compare versions before changing a prompt. State of play: `design_docs/ISSUES.md` ISS-0247 / ISS-0248.
 
 ## Capability retrieval (what the planner is shown)
 

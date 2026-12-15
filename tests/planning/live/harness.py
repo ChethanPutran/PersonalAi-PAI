@@ -19,6 +19,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 
 from pai.common.enums.task import TaskType
+from pai.config.model_registry import load_registry
 from pai.config.models.llm import LLMProviderConfig
 from pai.config.models.prompts import PromptRegistryConfig, PromptsGuardConfig
 from pai.devices.models import DeviceStatus
@@ -37,9 +38,21 @@ ROOT = Path(__file__).resolve().parents[3]
 USER_ID = "live-user"
 SESSION_ID = "live-session"
 
-LLM_URL = os.environ.get("PAI_LIVE_LLM_URL", "http://127.0.0.1:8001/v1")
-LLM_MODEL = os.environ.get("PAI_LIVE_LLM_MODEL", "Qwen/Qwen3-32B-AWQ")
+# Which provider plans: "local" (a vLLM / Ollama server, the default) or "airouter" (the hosted gateway the deployed
+# server uses, config/config.yaml llm_provider). The provider decides what is sent with each request: local gets
+# vLLM's `enable_thinking` switch, airouter gets `reasoning_effort` (only a value models.yaml lists for the model).
+LLM_PROVIDER = os.environ.get("PAI_LIVE_LLM_PROVIDER", "local").strip().lower()
+AIROUTER_URL = "https://api.airouter.in/v1"  # the provider's own default (config/config.yaml comment)
+LLM_URL = os.environ.get("PAI_LIVE_LLM_URL") or (
+    AIROUTER_URL if LLM_PROVIDER == "airouter" else "http://127.0.0.1:8001/v1"
+)
+LLM_MODEL = os.environ.get("PAI_LIVE_LLM_MODEL") or (
+    "alibaba/qwen3.7-flash" if LLM_PROVIDER == "airouter" else "Qwen/Qwen3-32B-AWQ"
+)
 LLM_KEY = os.environ.get("PAI_LIVE_LLM_API_KEY") or None  # only from the environment, never from a file
+# The planner's reasoning level. airouter: `llm_reasoning.planner` of config/config.yaml ("low"). local: none, so the
+# vLLM baselines stay comparable (thinking off, LLMProviderConfig.thinking). "" sends nothing.
+LLM_REASONING = os.environ.get("PAI_LIVE_LLM_REASONING", "low" if LLM_PROVIDER == "airouter" else "").strip().lower()
 
 # The dev stack's devices and what is installed + enabled on each (as in the failing trace e3db6e91).
 LAPTOP = "31eeec7e-e46c-4454-976f-b285f94afd5f"
@@ -85,7 +98,7 @@ def turn(role: str, content: str) -> NS:
 def llm_reachable(timeout: float = 2.0) -> bool:
     u = urllib.parse.urlparse(LLM_URL)
     try:
-        with socket.create_connection((u.hostname, u.port or 80), timeout=timeout):
+        with socket.create_connection((u.hostname, u.port or (443 if u.scheme == "https" else 80)), timeout=timeout):
             return True
     except OSError:
         return False
@@ -165,7 +178,7 @@ async def build_planner(
     """The real planner stack. ``retrieval``: "off" shows the model every capability (the default of these tests);
     "keywords" or "hybrid" show only what fits the goal, as the deployed server does with ``capability_retrieval``."""
     cfg = LLMProviderConfig(
-        provider="local",
+        provider=LLM_PROVIDER,
         base_url=LLM_URL,
         model_name=LLM_MODEL,
         temperature=0.2,
@@ -177,6 +190,12 @@ async def build_planner(
     llm = LLMRouter(default_config=cfg)
     llm.register_route("planner", llm.default_route.provider, LLM_MODEL)
     llm.register_route("chat", llm.default_route.provider, LLM_MODEL)  # the capability selector's route
+    # The deployed server's reasoning levels (app_context: llm_reasoning + models.yaml): the planner thinks a little,
+    # the selector does not. A level the model does not list is not sent (the router checks models.yaml).
+    llm.set_reasoning(
+        {"planner": LLM_REASONING, "chat": "none"} if LLM_REASONING else {},
+        load_registry(ROOT / "config" / "models.yaml").reasoning_support(),
+    )
     router = await build_router(tmp, devices, user_plugins)
     planner = Planner(
         event_bus=None,
