@@ -15,6 +15,7 @@ only (no nesting, no string templating).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -117,6 +118,25 @@ def find_refs(parameters: Mapping[str, Any]) -> dict[str, TaskRef]:
     if len(refs) > MAX_REFS_PER_TASK:
         raise RefError("reference_invalid", f"at most {MAX_REFS_PER_TASK} references per task")
     return refs
+
+
+def quoted_reference_parameters(parameters: Mapping[str, Any]) -> list[str]:
+    """Parameters whose value is a reference written as TEXT (`"{\\"$ref\\": ...}"`, a quoted string).
+
+    Such a value is not a reference: it would run as those characters (saved into a note, written into a file) and it
+    reads no task, so taint never sees the data it stands for (live tiers, b_search_and_save_links)."""
+    out: list[str] = []
+    for key, value in (parameters or {}).items():
+        text = value.strip() if isinstance(value, str) else ""
+        if not (text.startswith("{") and REF_KEY in text):
+            continue
+        try:
+            decoded = json.loads(text)
+        except ValueError:
+            continue
+        if is_ref(decoded):
+            out.append(key)
+    return out
 
 
 def server_file_to_transfer(capability: str | None, param: str, producer: str | None, pointer: str) -> bool:

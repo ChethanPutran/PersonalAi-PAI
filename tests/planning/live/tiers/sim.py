@@ -5,16 +5,35 @@
 as it would on a real run) and returns result entries shaped like the orchestrator's (`spec_id`, `capability`,
 `success`, `output`, `stage`, `failure_class`, `error`), ready for `stage_digest` and `replan_decision`.
 A step without a canned output gets one built from the capability's declared result shape (`catalog.synthesize`).
+The pure-code built-ins (`data.select`, `text.format`) really run on their resolved parameters, so a selection that
+finds nothing, or a template that cannot be filled, fails here as it would on a real run.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from pai.dataops.format import FORMAT_ID, format_text, format_values
+from pai.dataops.select import SELECT_ID, select_items
 from pai.planning.references import RefError, resolve_parameters
 from tests.planning.live import harness
 from tests.planning.live.tiers import catalog
 from tests.planning.live.tiers.spec import Code, Failing, Failure, Graph
+
+
+def _pure(capability: str | None, params: dict[str, Any]) -> Any:
+    """The real result of a pure-code built-in, or None for any other capability. Raises ValueError like the step."""
+    if capability == SELECT_ID:
+        return select_items(
+            params.get("items"),
+            where=params.get("where"),
+            sort_by=params.get("sort_by"),
+            order=params.get("order"),
+            first=params.get("first"),
+        ).model_dump()
+    if capability == FORMAT_ID:
+        return format_text(params.get("template"), format_values(params), max_chars=params.get("max_chars")).model_dump()
+    return None
 
 
 def _order(graph: Graph) -> list:
@@ -68,7 +87,7 @@ def run_plan(
             results.append({**entry, "success": False, "status": "skipped", "error": "a step it needs failed"})
             continue
         try:
-            resolve_parameters(task.parameters or {}, produced)
+            resolved, _ = resolve_parameters(task.parameters or {}, produced)
         except RefError as exc:
             problems.append(Failure(Code.SIM_REF_UNRESOLVED, f"{task.id} ({task.capability}): {exc}"))
             broken.add(task.id)
@@ -89,7 +108,17 @@ def run_plan(
                 }
             )
             continue
-        output = outputs.get(task.capability)
+        try:
+            output = _pure(task.capability, resolved)
+        except ValueError as exc:
+            problems.append(Failure(Code.SIM_STEP_INVALID, f"{task.id} ({task.capability}): {exc}"))
+            broken.add(task.id)
+            results.append(
+                {**entry, "success": False, "status": "failed", "failure_class": "invalid_input", "error": str(exc)}
+            )
+            continue
+        if output is None:
+            output = outputs.get(task.capability)
         if output is None:
             info = known.get(task.capability or "")
             output = catalog.synthesize(info.output if info else None)

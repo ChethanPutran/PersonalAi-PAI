@@ -1,0 +1,392 @@
+{
+  "schemaVersion": 2,
+  "id": "docker_server",
+  "name": "Docker (server)",
+  "version": "1.0.2",
+  "type": "python",
+  "author": "PAI",
+  "license": "MIT",
+  "description": "See and restart Docker containers on this server: list, logs, inspect, stats, start, stop and restart.",
+  "runtime": {
+    "kind": "server",
+    "nativeModule": "pai.docker.server",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/docker_server_plugin.py",
+      "entrypoint": "create_plugin"
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "server"
+  ],
+  "permissions": [
+    "process",
+    "server"
+  ],
+  "capabilities": [
+    {
+      "id": "docker.ps",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": false,
+      "description": "The containers on this server: name, image, state, status and ports (all=true includes stopped ones). `containers` holds one object per container (name, image, state such as running or exited, status such as \"Exited (1) 3 hours ago\", ports, created), so a later step can pick one by field, e.g. the one that exited.",
+      "permissions": [
+        "server"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string",
+            "description": "Only containers whose name contains this."
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "entries": {
+            "type": "string",
+            "description": "one line per container: name, image, state, status, ports separated by tabs"
+          },
+          "containers": {
+            "type": "array",
+            "description": "one object per container, in the same order as the lines of entries",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "container name"
+                },
+                "image": {
+                  "type": "string",
+                  "description": "image the container runs"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "docker's state: created, running, paused, restarting, exited, dead"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "docker's status text, e.g. Up 2 hours or Exited (1) 3 hours ago"
+                },
+                "ports": {
+                  "type": "string",
+                  "description": "published ports as docker writes them (empty when none)"
+                },
+                "created": {
+                  "type": "string",
+                  "description": "when the container was created: ISO-8601 UTC (2026-12-01T10:30:00Z), or docker's text if it could not be read"
+                }
+              },
+              "required": [
+                "name",
+                "image",
+                "state",
+                "status",
+                "ports",
+                "created"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "docker.logs",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": true,
+      "description": "The last lines of a container's log (tail, default 100, at most 2000), optionally only the last 30m, 2h or 1d. Secrets are blanked.",
+      "permissions": [
+        "server"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container": {
+            "type": "string",
+            "description": "Container name or id."
+          },
+          "tail": {
+            "type": "integer",
+            "default": 100
+          },
+          "since": {
+            "type": "string",
+            "description": "30m, 2h or 1d"
+          }
+        },
+        "required": [
+          "container"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "container": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "confirmationReason": "PAI wants to read the logs of a container on this server. Logs can contain private data. Please confirm."
+    },
+    {
+      "id": "docker.inspect",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": true,
+      "description": "A container's image, state, restarts, health, ports, mounts and the NAMES of its environment variables (never the values).",
+      "permissions": [
+        "server"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container": {
+            "type": "string",
+            "description": "Container name or id."
+          }
+        },
+        "required": [
+          "container"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "container": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "restart_count": {
+            "type": "integer"
+          },
+          "restart_policy": {
+            "type": "string"
+          },
+          "health": {
+            "type": "string"
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mounts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "env_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "confirmationReason": "PAI wants to read the configuration of a container on this server. Please confirm."
+    },
+    {
+      "id": "docker.stats",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": false,
+      "description": "CPU and memory use of the running containers (or one).",
+      "permissions": [
+        "server"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container": {
+            "type": "string",
+            "description": "Container name or id."
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "entries": {
+            "type": "string",
+            "description": "one line per container: name, cpu, memory, memory percent, network separated by tabs"
+          }
+        }
+      }
+    },
+    {
+      "id": "docker.start",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "requireConfirmation": true,
+      "description": "Start one stopped container. Always asks first.",
+      "permissions": [
+        "process"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container": {
+            "type": "string",
+            "description": "Container name or id."
+          }
+        },
+        "required": [
+          "container"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "container": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        }
+      },
+      "confirmationReason": "PAI wants to start a container on this server. Please confirm."
+    },
+    {
+      "id": "docker.stop",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Stop one running container. Always asks first.",
+      "permissions": [
+        "process"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container": {
+            "type": "string",
+            "description": "Container name or id."
+          }
+        },
+        "required": [
+          "container"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "container": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        }
+      },
+      "confirmationReason": "PAI wants to stop a container on this server. Running work in it will end. Please confirm."
+    },
+    {
+      "id": "docker.restart",
+      "taskType": "one_shot",
+      "timeoutSeconds": 90,
+      "requireConfirmation": true,
+      "description": "Restart one container. Always asks first.",
+      "permissions": [
+        "process"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "container": {
+            "type": "string",
+            "description": "Container name or id."
+          }
+        },
+        "required": [
+          "container"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "container": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        }
+      },
+      "confirmationReason": "PAI wants to restart a container on this server. Running work in it will be interrupted. Please confirm."
+    }
+  ],
+  "changelog": {
+    "summary": "docker.ps also returns `containers`: one object per container (name, image, state, status, ports, created) so a later step can filter or sort them by field. `entries` and `count` are unchanged.",
+    "features": [
+      "docker.ps returns `containers` (structured rows, same order as `entries`)"
+    ],
+    "fixes": [
+      "a docker value with a tab or line break can no longer split a row of docker.ps entries; a JSON line that is not an object is skipped instead of failing"
+    ],
+    "breaking": []
+  }
+}

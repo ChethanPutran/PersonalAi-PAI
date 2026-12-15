@@ -1,4 +1,5 @@
-"""When plugins that offer one capability declare different result shapes, the planner is shown none."""
+"""When plugins that offer one capability declare different result shapes, the planner is shown only the part they
+all agree on (open where they differ), or nothing when they agree on nothing."""
 
 import asyncio
 from types import SimpleNamespace
@@ -47,3 +48,27 @@ def test_plugins_that_disagree_on_the_result_shape_declare_none():
 def test_plugins_that_agree_keep_the_shape():
     assert describe({"files": LIST, "files_server": LIST})["output"] == LIST
     assert describe({"files": STR})["output"] == STR
+
+
+ITEMS = {
+    "type": "array",
+    "items": {"type": "object", "properties": {"name": {"type": "string"}, "size": {"type": "integer"}}},
+}
+
+
+def test_plugins_that_partly_agree_share_the_common_fields_and_stay_open():
+    """files 1.2.6 (entries = text) and files_server 1.1.9 (entries = names) both declare `items`: the planner is shown
+    `items` (so a data.select over it is checked), and `entries`, where they differ, is left open (not refused)."""
+    native = {"type": "object", "properties": {"entries": {"type": "string"}, "items": ITEMS, "path": {"type": "string"}}}
+    server = {
+        "type": "object",
+        "properties": {
+            "entries": {"type": "array", "items": {"type": "string", "description": "a name"}},
+            "items": {**ITEMS, "description": "other words"},
+            "path": {"type": "string"},
+            "details": {"type": "string"},
+        },
+    }
+    out = describe({"files": native, "files_server": server})["output"]
+    assert set(out["properties"]) == {"items", "path"} and out["additionalProperties"] is True
+    assert out["properties"]["items"]["items"]["properties"]["size"] == {"type": "integer"}

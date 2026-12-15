@@ -8,9 +8,9 @@
 | Title | Plan operations for goals whose later steps depend on what earlier steps find, and moving planner rules from the prompt into code |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15) |
-| Implementation status | Not Started |
+| Implementation status | Phase 1 built (2026-12-15); phases 2 to 5 not started |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -160,13 +160,47 @@ Families in order of planner impact: `files` (desktop, Android, server), `camera
 
 | Phase | Content | Depends on | Status |
 |---|---|---|---|
-| 1 | `data.select`, `text.format`, `_ungrounded_content` grounding, structured `docker.ps` and `files.list` items, prompt version, offline tests | the code-side fix PR (C5, C6) merged | Not Started |
+| 1 | `data.select`, `text.format`, `_ungrounded_content` grounding, structured `docker.ps` and `files.list` items, prompt version, offline tests | the code-side fix PR (C5, C6) merged | Built (7.1), PR open |
 | 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Not Started |
 | 3 | Staged before asking (4.5) | phase 1 | Not Started |
 | 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Not Started |
 | 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Not Started |
 
 Each phase is one PR with its live before/after on the affected scenarios, then the full tier run at the end of phase 4, before the model comparison.
+
+### 7.1 Phase 1 as built (2026-12-15)
+
+**Built.**
+
+- `pai/dataops/` (family `data_ops`, LOW risk, no confirmation, no model): `data.select` (`items` = a `$ref` to a list; `where` at most 4 ANDed clauses, ten fixed operators; `sort_by` / `order` / `first` 1..50; numbers and ISO times compare by type, text case-insensitively; an uncomparable value is left out and counted in `skipped`; result `{items, count, matched, first, skipped}`, `matched` added so a plan can tell "nothing matched" from "first was 0") and `text.format` (`{name}` placeholders only; result `{text, chars, truncated, truncated_values}`). Both declare `output=`; the handlers' results are validated with `jsonschema` in `tests/dataops`.
+- Plan-time checks (`planning/data_ops.py`, called from `GoalDecomposer._normalize_tasks`): field names against the producer's declared item fields (refused with the real names); `/entries` of `files.list` refused for field selection with the pointer to `/items`; an `eq`/`ne` value a declared `enum` field can never hold refused (`kind eq "pdf"`, measured below); placeholders vs values (unknown and unused refused, objects refused, at least one `$ref`).
+- File handles (`planning/artifacts.py`, `dag_scheduler.py`): `/first/name`, `/items/N/name` (`/items/*/name` for `files.read_many`) of a `data.select` over a `files.list` is a file on the listing device for a FILE parameter only, and the scheduler checks at run time that the name is one the listing itself returned (a forged name is refused). A placeholder written inside a path (`/logs/{first/name}`) is refused at plan time.
+- Taint is a pass-through (`taint.PASS_THROUGH_OUTPUT_IDS`, `output_tainted`): the result is untrusted when any input read by `$ref` is.
+- Grounding: a `$ref` to `text.format` / `text.render_list` `/text` is grounded content (d_reachability_report shape tested). While measuring, the text-saving check was found to cover only `files.write` / `artifact.create`: it now covers `notes.create|update` body and `document.create|write` content (`CONTENT_PARAMETERS`), text an earlier step should produce is re-planned once with the fix and then asked about, and a `$ref` written as a quoted string is refused (ISS-0337).
+- Router: when the plugins offering one id declare different output shapes, the planner is now shown the part they agree on (`output_shapes.common_shape`) instead of nothing; this is what made `files.list` `/items` visible with the native and server plugins both connected (a stop-gap until the contracts of 4.7).
+- Plugins (new versions; released ones untouched; old fields kept): docker_server 1.0.2 (`containers` [{name, image, state, status, ports, created}]), files_server 1.1.9 and native files 1.2.6 Linux (`items` [{name, kind, size, modified}]). Android `files_android` was NOT rebuilt (no Android SDK on the build host): ISS-0335.
+- Prompt `goal_decomposition` v1.3.15: two short rules with one example each (`data.select`, `text.format`).
+
+`text.format` also covers part of ISS-0327 (several results in one text): up to 8 whole references, each a placeholder; a list of references inside one parameter is still not supported.
+
+**Deviations from section 4.** `text.format` values are top-level parameters named after the placeholders (a reference must be a whole top-level value, `references.find_refs`); a `values` object written by the model is flattened. A selection taken from an earlier STAGE's output is not a file handle (stage outputs cross through model text).
+
+**Live before/after** (hosted AIRouter, `alibaba/qwen3.7-flash`, reasoning low, single_shot, 8 runs per scenario; before = origin/main 2cf268aa with prompt v1.3.14, after = this branch with v1.3.15; no timeouts or unavailable runs in either; runs that hit the shared key's HTTP 429 limit were discarded and rerun, never counted. Local Qwen3-32B results gathered earlier were not used):
+
+| Scenario | Before | After |
+|---|---|---|
+| d_reachability_report | 0/8 | 8/8 |
+| d_exited_container_logs | 3/8 | 8/8 |
+| b_search_and_save_links | 1/8 | 8/8 |
+| d_web_hours_note | 7/8 | 8/8 |
+| b_newest_log_summary, c_staged_largest_logs, d_biggest_log_tail, d_newest_pdf_hash | 8/8 each | 8/8 each |
+| d_every_big_log_head (needs `foreach`, phase 2) | 0/8 | 0/8 |
+| d_incident_chain (needs `foreach` / fan-in) | 0/8 | 0/8 |
+| **Total** | **43/80 (53.8%)** | **64/80 (80.0%)** |
+
+Planner calls per run 1.57 before, 1.60 after; input tokens per run 16,690 before, 17,985 after (prompt v1.3.15 is longer). An intermediate after-run, before the path-placeholder and enum checks, scored 61/80: its failures were `/logs/{first/name}` paths (c_staged_largest_logs 6/8) and `kind eq "pdf"`, which those two checks now refuse. A first after-run on the local vLLM model exposed the `/entries` vs `/items` confusion that the router `common_shape` change fixed.
+
+**Not measured:** tier 0 and tier B in full on this branch (stopped for the shared AIRouter budget); the reference for them is the shared origin/main baseline (`ar-base-qwen37flash-20261215T033147`, tier 0 98%, tier B 86%). Tiers C and D in full, and Android.
 
 ## 8. Known Limitations
 
@@ -180,3 +214,4 @@ Each phase is one PR with its live before/after on the affected scenarios, then 
 |---|---|---|
 | 1.0 | 2026-12-15 | Written from the failing plans of the first full strategy comparison; adopts PAI-ORCH-006 phase A; approved by the owner for build |
 | 1.1 | 2026-12-15 | Added plugin contracts (4.7, phase 5) from a measurement of all plugin manifests; approved by the owner |
+| 1.2 | 2026-12-15 | Phase 1 built (7.1): `data.select`, `text.format`, selection file handles, structured `docker.ps` / `files.list` items, saved-text grounding for notes and documents, prompt v1.3.15; live before/after on AIRouter |

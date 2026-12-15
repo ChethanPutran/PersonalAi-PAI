@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pai.agent.builtins import PLUGIN as AGENT
 from pai.api.admin.test_capabilities import PLUGIN as ADMIN_TEST
+from pai.dataops.builtins import PLUGIN as DATA_OPS
 from pai.documents.builtins import PLUGIN as DOCUMENT
 from pai.maps.plugin import PLUGIN as MAPS
 from pai.notes.plugin import PLUGIN as NOTES
@@ -25,6 +26,7 @@ ALL_BUILTIN_PLUGINS: list[BuiltinPlugin] = [
     DEVICE,
     TEXT,
     TEXT_RENDER,
+    DATA_OPS,
     ASSIST,
     AGENT,
     WATCH,

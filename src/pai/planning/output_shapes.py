@@ -160,3 +160,66 @@ def describe_shape(schema: dict[str, Any] | None, depth: int = 0) -> str:
     if kind == "array" and isinstance(schema.get("items"), dict):
         return "[" + (describe_shape(schema["items"], depth + 1) if depth < _MAX_DEPTH else "...") + "]"
     return str(kind)
+
+
+def common_shape(shapes: list[dict[str, Any] | None]) -> dict[str, Any] | None:
+    """The part of several declared result shapes that ALL of them agree on (None = nothing in common, or one is
+    undeclared).
+
+    Several plugins can offer one capability (files.list: a desktop plugin and a server plugin) and each describes its
+    own result. Where they agree (same field, same type, recursively) the plan can be checked and the planner shown
+    the field; where they differ the field is left out and the object is marked open (`additionalProperties`), so a
+    reference into it is not checked while planning and is checked against the real result at run time. Descriptions
+    are not compared (the first one is kept); an enum is kept only when identical."""
+    typed = [s for s in shapes if isinstance(s, dict)]
+    if not typed or len(typed) != len(shapes):
+        return None
+    return _common(typed)
+
+
+def _common(shapes: list[dict[str, Any]]) -> dict[str, Any] | None:
+    kinds = {s.get("type") for s in shapes}
+    if len(kinds) != 1:
+        return None
+    kind = next(iter(kinds))
+    first = shapes[0]
+    out: dict[str, Any] = {"type": kind} if kind else {}
+    if "description" in first:
+        out["description"] = first["description"]
+    if kind == "object":
+        props_all: list[dict[str, Any]] = [
+            s["properties"] if isinstance(s.get("properties"), dict) else {} for s in shapes
+        ]
+        keys = [k for k in props_all[0] if all(k in p for p in props_all[1:])]
+        props: dict[str, Any] = {}
+        for key in keys:
+            merged = common_shape([p[key] for p in props_all])
+            if merged is not None:
+                props[key] = merged
+        if not props:
+            return None
+        out["properties"] = props
+        dropped = any(set(p) - set(props) for p in props_all)
+        if dropped or any(s.get("additionalProperties") is True for s in shapes):
+            out["additionalProperties"] = True
+        required = [
+            r
+            for r in (first.get("required") or [])
+            if r in props and all(r in (s.get("required") or []) for s in shapes)
+        ]
+        if required:
+            out["required"] = required
+        return out
+    if kind == "array":
+        items = (
+            common_shape([s.get("items") for s in shapes])
+            if all(isinstance(s.get("items"), dict) for s in shapes)
+            else None
+        )
+        if items is not None:
+            out["items"] = items
+        return out
+    enums = [s.get("enum") for s in shapes]
+    if enums[0] is not None and all(e == enums[0] for e in enums):
+        out["enum"] = enums[0]
+    return out

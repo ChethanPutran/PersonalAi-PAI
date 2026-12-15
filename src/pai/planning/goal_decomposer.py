@@ -39,15 +39,34 @@ from pai.memory.manager import MemoryManager, _looks_like_retry
 from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.orchestration.capability_router import CapabilityRouter
-from pai.planning.artifacts import file_reference_problem, is_file_handle_reference
+from pai.planning.artifacts import (
+    SELECTORS,
+    file_reference_problem,
+    is_file_handle_reference,
+    templated_path_problem,
+)
 from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
+from pai.planning.data_ops import (
+    accepts_named_values,
+    selected_file_problem,
+    selection_output_shape,
+)
+from pai.planning.data_ops import normalize_parameters as normalize_data_op_parameters
+from pai.planning.data_ops import plan_problem as data_op_problem
 from pai.planning.device_hint import KINDS, device_named_by_name, device_named_in, devices_of_kind_named
 from pai.planning.did_you_mean import did_you_mean
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.plan_schema import capability_enum_schema
-from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
+from pai.planning.references import (
+    EXPECTED_TYPES_KEY,
+    RefError,
+    TaskRef,
+    find_refs,
+    quoted_reference_parameters,
+    ref_denied,
+)
 from pai.planning.staging import (
     CONTINUE_CAPABILITY_ID,
     EXPAND_CONTEXT_KEY,
@@ -144,6 +163,8 @@ class ParameterIssue(BaseModel):
     value: Any = None
     options: list[str] = Field(default_factory=list)
     description: str = ""
+    # Text to save that should have been an earlier step's output (`_ungrounded_content`): fixable by re-planning.
+    from_results: bool = False
 
     def question(self) -> str:
         label = self.parameter.replace("_", " ")
@@ -270,7 +291,19 @@ def _target_named(
 # conversation actually contain, or be something the user asked to be composed ("write a poem into poem.txt"). Anything
 # else is the model making up what the file says: trace 034f5ea2 saved "I have generated a summary" in place of the
 # summary that an earlier request produced. The plan becomes a question instead.
-CONTENT_PARAMETERS = {"files.write": "content", "artifact.create": "content"}
+# Every capability that keeps text the user will later read back as their OWN data (a file, a note, a document), so
+# invented text there is worse than in a reply: it looks like something a step found (live tiers: a note "of the links
+# the search found" written at plan time, before any search ran).
+CONTENT_PARAMETERS = {
+    "files.write": "content",
+    "artifact.create": "content",
+    "notes.create": "body",
+    "notes.update": "body",
+    "document.create": "content",
+    "document.write": "content",
+}
+# The correction note when such text should have come from an earlier step: one re-plan with it, then a question.
+INVENTED_RESULT_TEXT = "writes text that an earlier step is meant to produce"
 _COMPOSE_WORDING = re.compile(r"\b(write|compose|draft|generate|create|make|type|put|add|list|note|jot)\b", re.I)
 # Documents a person asks the assistant to AUTHOR (not to report on): their text is the model's own work even when
 # earlier steps looked something up ("if mine is older, create a checklist of upgrade steps"), unlike a summary of
@@ -898,6 +931,9 @@ class GoalDecomposer(Lifecycle):
                 ) or self._ungrounded_content(tasks, goal, history_block)
                 if ungrounded:
                     span.set_attribute("ungrounded_destructive", [(i.capability, i.parameter) for i in ungrounded])
+                    told = any(INVENTED_RESULT_TEXT in str(f) for f in context.get("plan_feedback") or ())
+                    if all(i.from_results for i in ungrounded) and not told:
+                        raise PlanValidationError(self._invented_result_feedback(ungrounded[0]))
                     return [self._clarification_task(ungrounded)]
                 unseen = missing_from((t.capability for t in tasks), shown)
                 if unseen:
@@ -1498,6 +1534,19 @@ class GoalDecomposer(Lifecycle):
             params_in = dict(params_raw) if isinstance(params_raw, dict) else {}
             if capability in CHAT_CAPABILITY_IDS:
                 params_in.pop("intent", None)  # retired parameter: the capability says what it is
+            params_in = normalize_data_op_parameters(capability, params_in)
+            quoted = quoted_reference_parameters(params_in) if capability not in CHAT_CAPABILITY_IDS else []
+            if quoted:
+                raise ValueError(
+                    f"Task {task_id}: {quoted[0]!r} is a reference written as TEXT (a quoted string): it would be used as "
+                    'those characters and reads nothing. Give the JSON object itself, as the whole value: {"$ref": '
+                    '{"task": "<id>", "path": "/..."}}. A list result (such as /results) does not fill a text '
+                    "parameter: turn it into text with text.render_list or text.format and reference its /text."
+                )
+            for pname, pvalue in params_in.items():
+                why = templated_path_problem(capability, pname, pvalue)
+                if why:
+                    raise ValueError(f"Task {task_id}: {why}")
 
             # The reply step is handed every earlier result anyway, and a reference can never fill a chat parameter.
             # A model that writes one (e.g. `text: {"$ref": ...}`) means "tell the user this": keep the order, drop the
@@ -1515,16 +1564,33 @@ class GoalDecomposer(Lifecycle):
             # References to an earlier task's output are set aside: they have no value yet, so the schema
             # checks below run on the other parameters, and a referenced one counts as given.
             refs = GoalDecomposer._task_references(task_id, capability, params_in, schema, allow_references)
-            for param, r in refs.items():
+            earlier = {t.id: t for t in tasks}
+
+            def producer_of(step: str, _earlier: dict[str, TaskSpec] = earlier) -> str | None:
                 # (an earlier STAGE's step is named s<stage>_<id>: its capability comes from the hand-over, stage_refs.py)
-                producer = next((t.capability for t in tasks if t.id == r.task), None) or (prior_tasks or {}).get(
-                    r.task
+                hit = _earlier.get(step)
+                return hit.capability if hit is not None else (prior_tasks or {}).get(step)
+
+            def shape_of(step: str, _earlier: dict[str, TaskSpec] = earlier) -> dict[str, Any] | None:
+                # A data.select's result has the shape of the items it selects from (planning/data_ops.py).
+                hit = _earlier.get(step)
+                if hit is not None and hit.capability in SELECTORS:
+                    return selection_output_shape(hit.parameters, producer_of, shape_of)
+                cap = producer_of(step)
+                return (available.get(cap) or {}).get("output") if cap else None
+
+            for param, r in refs.items():
+                producer = producer_of(r.task)
+                producer_task = earlier.get(r.task)
+                why = (
+                    selected_file_problem(producer_task.parameters, producer_of, capability, param, r.pointer)
+                    if producer in SELECTORS and producer_task is not None
+                    else file_reference_problem(producer, capability, param, r.pointer)
                 )
-                why = file_reference_problem(producer, capability, param, r.pointer)
                 if why:
                     raise ValueError(f"Task {task_id}: {why}")
                 # A producer that declares its result shape: the path must exist there and its type must fit.
-                shape = (available.get(producer) or {}).get("output") if producer else None
+                shape = shape_of(r.task)
                 want = ((schema.get("properties") or {}).get(param) or {}).get("type")
                 why = (
                     None
@@ -1533,6 +1599,9 @@ class GoalDecomposer(Lifecycle):
                 )
                 if why:
                     raise ValueError(f"Task {task_id}: {param!r} reads {r.task}: {why}")
+            why = data_op_problem(capability, params_in, producer_of, shape_of)
+            if why:
+                raise ValueError(f"Task {task_id} ({capability}): {why}")
             val_schema = GoalDecomposer._schema_without(schema, set(refs))
             params_in = {k: v for k, v in params_in.items() if k not in refs}
             params = GoalDecomposer._coerce_params(params_in, val_schema)
@@ -1667,7 +1736,7 @@ class GoalDecomposer(Lifecycle):
             raise ValueError(f"Task {task_id}: task references are not enabled; write the value in the plan")
         props = (schema.get("properties") if isinstance(schema, dict) else None) or {}
         for param, ref in refs.items():
-            if props and param not in props:
+            if props and param not in props and not accepts_named_values(capability):
                 raise ValueError(f"{capability}: unknown parameter {param!r} cannot hold a reference")
             why = ref_denied(capability, param, lenient_server_file=True)
             if why:
@@ -1856,9 +1925,20 @@ class GoalDecomposer(Lifecycle):
                         parameter=param,
                         reason="missing",
                         description="the text to save; I do not have it. Say it, or tell me which earlier result to save",
+                        from_results=has_upstream_work(t),
                     )
                 )
         return out
+
+    @staticmethod
+    def _invented_result_feedback(issue: ParameterIssue) -> str:
+        """The correction note for text written at plan time that an earlier step should produce."""
+        return (
+            f"Task {issue.task_id} ({issue.capability}) {INVENTED_RESULT_TEXT}, before that step has run: "
+            f"`{issue.parameter}` must not be written by you. Give it as a reference to that step's result, "
+            'the whole value {"$ref": {"task": "<id>", "path": "/..."}}; for a list result (search results, links, '
+            "files) add a text.render_list or text.format step and reference its /text."
+        )
 
     @staticmethod
     def _clarification_task(issues: list[ParameterIssue]) -> TaskSpec:

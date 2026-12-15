@@ -114,3 +114,66 @@ def test_a_failure_is_ok_false_with_a_code_and_a_message_for_every_capability(bo
         out = box(cap, **params)
         assert out["ok"] is False and out["error"] == out["error"].lower() and out["message"], (cap, out)
     assert not Path("/etc/pai_must_not_exist").exists() and not Path("/etc/pai_dir").exists()
+
+
+# ------------------------------------------------------------------------------------------- files.list items
+
+
+def _aligned(out: dict) -> list[dict]:
+    """``items`` must be ``entries`` (same names, same order) and the ``details`` lines, as typed objects."""
+    items = fits("files.list", out)["items"]
+    assert [i["name"] for i in items] == out["entries"]
+    assert len(items) == out["count"] == len(out["details"].splitlines())
+    for item, line in zip(items, out["details"].splitlines(), strict=True):
+        assert line.split("\t") == [item["name"], item["kind"], str(item["size"]), item["modified"]]
+        assert isinstance(item["size"], int) and not isinstance(item["size"], bool)
+        assert item["kind"] in ("file", "dir") and item["modified"].endswith("Z") and "T" in item["modified"]
+    return items
+
+
+def test_list_items_are_declared_as_typed_objects() -> None:
+    spec = SCHEMAS["files.list"]["properties"]["items"]
+    assert spec["type"] == "array" and spec["items"]["type"] == "object"
+    props = spec["items"]["properties"]
+    assert {k: v["type"] for k, v in props.items()} == {
+        "name": "string",
+        "kind": "string",
+        "size": "integer",
+        "modified": "string",
+    }
+    assert {"entries", "details"} <= set(SCHEMAS["files.list"]["properties"])  # the old fields stay
+
+
+def test_list_items_follow_entries_for_sort_limit_recursive_and_pattern(box) -> None:
+    import os
+
+    root = box.root
+    for name, size, mtime in (("a.log", 10, 300), ("b.log", 300, 100), ("c.txt", 50, 200), ("d.log", 100, 400)):
+        f = root / name
+        f.write_text("x" * size)
+        os.utime(f, (mtime, mtime))
+    (root / "sub").mkdir()
+    (root / "sub" / "deep.log").write_text("y" * 7)
+    p = str(root)
+    plain = _aligned(box("files.list", path=p))
+    assert [i["name"] for i in plain] == ["a.log", "b.log", "c.txt", "d.log", "sub"]
+    assert plain[0] == {"name": "a.log", "kind": "file", "size": 10, "modified": "1970-01-01T00:05:00Z"}
+    assert plain[-1]["kind"] == "dir" and plain[-1]["size"] == 0
+    biggest = _aligned(box("files.list", path=p, sort="size", limit=2, type="file"))
+    assert [(i["name"], i["size"]) for i in biggest] == [("b.log", 300), ("d.log", 100)]
+    newest = _aligned(box("files.list", path=p, sort="modified", order="desc", pattern="*.LOG"))
+    assert [i["name"] for i in newest] == ["d.log", "a.log", "b.log"]
+    deep = _aligned(box("files.list", path=p, recursive=True))
+    assert str(root / "sub" / "deep.log") in [i["name"] for i in deep]  # recursive names are paths, as in entries
+    assert _aligned(box("files.list", path=p, limit=1))[0]["name"] == "a.log"
+    assert _aligned(box("files.list", path=p, pattern="*.none")) == []
+
+
+def test_list_items_keep_odd_names_exactly_and_the_folder_rules_still_apply(box) -> None:
+    odd = "we ird ü [1].log"
+    (box.root / odd).write_text("z")
+    items = _aligned(box("files.list", path=str(box.root)))
+    assert items[0]["name"] == odd
+    for bad in ("/etc", str(box.root / ".." / ".."), "/root/.ssh"):
+        out = box("files.list", path=bad)
+        assert out["ok"] is False and "items" not in out, (bad, out)

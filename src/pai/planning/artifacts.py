@@ -44,6 +44,16 @@ SERVER_DEVICE = "self"
 LIST_PRODUCERS: dict[str, str] = {
     "files.list": "/entries",
 }
+#: the structured form of the same listing (PAI-ORCH-034 4.4): `items: [{name, kind, size, modified}]`, where each
+#: `name` is exactly an entry name. Native Linux desktops (files 1.2.6) give `entries` as text and `items` as the list.
+LIST_ITEMS_POINTER = "/items"
+
+#: capabilities that return items picked out of their `items` input UNCHANGED (data.select, design PAI-ORCH-034 4.1).
+#: A selected entry of a listing is still a file on the device that listed it: the scheduler accepts it only after
+#: checking that the name really is one of that listing's names (never model text), and only for a file parameter.
+SELECTORS = frozenset({"data.select"})
+_SELECTED_ONE = re.compile(r"^/(?:first|items/(\d+))(/name)?$")
+_SELECTED_ALL = re.compile(r"^/items/\*(/name)?$")
 #: wording the planner looks for to give this mistake ONE targeted retry, then ask the user (see planner.create_plan).
 LISTING_AS_FILES = "cannot take the listing"
 _ENTRY = re.compile(r"^/entries/(\d+)$")
@@ -145,6 +155,28 @@ def is_path_like_param(capability: str | None, param: str) -> bool:
     """A parameter whose NAME says it holds a path (`destination`, `source`, `file` ...), unless the capability belongs
     to a family where those names mean something else (`maps.*`). Declared file parameters are checked separately."""
     return param in PATH_LIKE_PARAMETERS and not (capability or "").startswith(NON_PATH_FAMILIES)
+
+
+# A result pointer or entry written INSIDE a path ("/data/logs/{first/name}", ".../{entry}"): a path is never filled
+# from text, so the step would read a file literally named that (live tiers c_staged_largest_logs after data.select).
+_PATH_PLACEHOLDER = re.compile(
+    r"\{\s*(?:[\w.\-]*/[\w./\-]*|entry|entries|name|first|item|items|file|filename|path|result)\s*\}", re.I
+)
+TEMPLATED_PATH = "writes a placeholder inside a path"
+
+
+def templated_path_problem(capability: str | None, param: str, value: Any) -> str | None:
+    """Why a path-like parameter written as a template is refused, or None (the value has no placeholder)."""
+    if not (is_path_like_param(capability, param) or is_file_param(capability, param)) or not isinstance(value, str):
+        return None
+    hit = _PATH_PLACEHOLDER.search(value)
+    if hit is None:
+        return None
+    return (
+        f"{param!r} {TEMPLATED_PATH} ({hit.group(0)!r}): nothing fills it, so the step would look for a file named "
+        'exactly that. A file an earlier step chose is the WHOLE value: {"$ref": {"task": "<data.select id>", "path": '
+        '"/first/name"}} (or a files.list entry), never text around it.'
+    )
 
 
 def is_file_param(capability: str | None, param: str) -> bool:
@@ -251,7 +283,10 @@ def file_from_output(capability: str, output: Any, device_id: str | None, task: 
         if (
             isinstance(base, str)
             and base.startswith("/")
-            and isinstance(output.get(LIST_PRODUCERS[capability].lstrip("/")), list)
+            and (
+                isinstance(output.get(LIST_PRODUCERS[capability].lstrip("/")), list)
+                or isinstance(output.get(LIST_ITEMS_POINTER.lstrip("/")), list)
+            )
         ):
             return FileHandle(
                 task=task,
@@ -289,7 +324,11 @@ def listing_entry_handle(handle: FileHandle, output: Any, pointer: str) -> FileH
     idx = int(m.group(1))
     if not isinstance(entries, list) or idx >= len(entries) or not isinstance(entries[idx], str) or not entries[idx]:
         return None
-    name = entries[idx]
+    return _entry_file(handle, entries[idx])
+
+
+def _entry_file(handle: FileHandle, name: str) -> FileHandle | None:
+    """The file a listed name stands for, on the device that listed it (a relative name never leaves the folder)."""
     path = posixpath.normpath(name if name.startswith("/") else posixpath.join(handle.path, name))
     if not name.startswith("/") and not (path == handle.path or path.startswith(handle.path.rstrip("/") + "/")):
         return None  # a relative name never leaves the listed folder
@@ -301,6 +340,122 @@ def listing_entry_handle(handle: FileHandle, output: Any, pointer: str) -> FileH
         name=posixpath.basename(path) or "file",
         media_type=mimetypes.guess_type(path)[0] or "application/octet-stream",
     )
+
+
+def listing_names(output: Any) -> set[str]:
+    """Every name a listing returned: its `entries` (when a list of names) and the `name` of each of its `items`."""
+    output = _unwrap(output)
+    if not isinstance(output, Mapping):
+        return set()
+    names: set[str] = set()
+    entries = output.get("entries")
+    if isinstance(entries, list):
+        names |= {e for e in entries if isinstance(e, str) and e}
+    items = output.get(LIST_ITEMS_POINTER.lstrip("/"))
+    if isinstance(items, list):
+        names |= {i["name"] for i in items if isinstance(i, Mapping) and isinstance(i.get("name"), str) and i["name"]}
+    return names
+
+
+def _selected_name(selection_output: Any, pointer: str) -> str | None:
+    """The listed name a selection pointer reaches (`/first/name`, `/items/2`, ...), or None for anything else."""
+    m = _SELECTED_ONE.match(pointer or "")
+    if not m:
+        return None
+    selection_output = _unwrap(selection_output)
+    if not isinstance(selection_output, Mapping):
+        return None
+    if m.group(1) is None:
+        item = selection_output.get("first")
+    else:
+        items = selection_output.get("items")
+        idx = int(m.group(1))
+        item = items[idx] if isinstance(items, list) and idx < len(items) else None
+    if m.group(2):  # /name of an object item
+        item = item.get("name") if isinstance(item, Mapping) else None
+    return item if isinstance(item, str) and item else None
+
+
+def selected_entry_handle(
+    listing: FileHandle, listing_output: Any, selection_output: Any, pointer: str
+) -> FileHandle | None:
+    """The file one selected entry of a listing points at (`/first/name` of a data.select over a files.list), or None.
+
+    The name must be one the listing itself returned: selection never rewrites a value, and checking it here means no
+    text from anywhere else (a model, a page) can become a file handle even if a selector misbehaved."""
+    if listing.capability not in LIST_PRODUCERS:
+        return None
+    name = _selected_name(selection_output, pointer)
+    if name is None or name not in listing_names(listing_output):
+        return None
+    return _entry_file(listing, name)
+
+
+def selected_entry_handles(
+    listing: FileHandle, listing_output: Any, selection_output: Any, pointer: str
+) -> list[Any] | None:
+    """Every selected entry as a file (`/items/*/name`), all or nothing, at most MAX_LISTED_FILES."""
+    m = _SELECTED_ALL.match(pointer or "")
+    selection_output = _unwrap(selection_output)
+    if listing.capability not in LIST_PRODUCERS or not m or not isinstance(selection_output, Mapping):
+        return None
+    items = selection_output.get("items")
+    if not isinstance(items, list) or not items or len(items) > MAX_LISTED_FILES:
+        return None
+    suffix = "/name" if m.group(1) else ""
+    handles = [
+        selected_entry_handle(listing, listing_output, selection_output, f"/items/{i}{suffix}")
+        for i in range(len(items))
+    ]
+    return None if any(h is None for h in handles) else handles
+
+
+def selection_listing_pointer(source_pointer: str, pointer: str) -> str | None:
+    """The listing pointer a reference to a selection of that listing stands for, or None when it names no entry.
+
+    `source_pointer` is what the selection read (`/entries`: plain names; `/items`: objects with a `name`). `/first`
+    or `/items/N` of names, `/first/name` or `/items/N/name` of objects, is one entry (`/entries/N`); `/items/*`
+    (`/items/*/name`) is every selected entry (`/entries/*`)."""
+    wants_name = source_pointer == LIST_ITEMS_POINTER
+    if source_pointer not in (LIST_PRODUCERS["files.list"], LIST_ITEMS_POINTER):
+        return None
+    one = _SELECTED_ONE.match(pointer or "")
+    if one and bool(one.group(2)) == wants_name:
+        return f"/entries/{one.group(1) or 0}"
+    every = _SELECTED_ALL.match(pointer or "")
+    if every and bool(every.group(1)) == wants_name:
+        return "/entries/*"
+    return None
+
+
+def selected_reference_problem(
+    source: str | None, source_pointer: str, consumer: str, param: str, pointer: str
+) -> str | None:
+    """Plan-time check of a reference to a data.select whose `items` came from `source` at `source_pointer`.
+
+    A selection of a listing is checked as the listing would be (one selected name = one entry); anything else read
+    from a selection is plain text, which a file or path parameter refuses."""
+    if source in LIST_PRODUCERS:
+        as_listing = selection_listing_pointer(source_pointer, pointer)
+        if as_listing is not None:
+            return file_reference_problem(source, consumer, param, as_listing)
+        if (is_file_param(consumer, param) or is_path_like_param(consumer, param)) and source_pointer in (
+            LIST_PRODUCERS[source],
+            LIST_ITEMS_POINTER,
+        ):
+            if source_pointer == LIST_ITEMS_POINTER:
+                return (
+                    f"{param!r} of {consumer} names a file: from a data.select over the /items of a {source} it takes "
+                    f'ONE selected name, exactly {{"$ref": {{"task": "<id>", "path": "/first/name"}}}} (or '
+                    f"/items/N/name), not {pointer!r}"
+                )
+            return (
+                f"{param!r} of {consumer} names a file: the data.select reads the /entries of a {source}, which are "
+                'plain names, so a selected one is {"$ref": {"task": "<id>", "path": "/first"}} (or /items/N), not '
+                f"{pointer!r}; to filter or sort by name, size or modified, give the data.select /items as its "
+                "source and read /first/name"
+            )
+    return file_reference_problem("data.select", consumer, param, pointer)
 
 
 def listing_entry_handles(handle: FileHandle, output: Any) -> list[Any] | None:
@@ -327,12 +482,14 @@ __all__ = [
     "FILE_LIST_REFS_KEY",
     "FILE_PARAMETERS",
     "FILE_REFS_KEY",
+    "LIST_ITEMS_POINTER",
     "LIST_PRODUCERS",
     "MAX_LISTED_FILES",
     "NON_PATH_FAMILIES",
     "PATH_LIKE_PARAMETERS",
     "PRODUCERS",
     "REF_KEY",
+    "SELECTORS",
     "SERVER_DEVICE",
     "SERVER_PRODUCERS",
     "FileHandle",
@@ -344,7 +501,12 @@ __all__ = [
     "is_path_like_param",
     "listing_entry_handle",
     "listing_entry_handles",
+    "listing_names",
     "load_manifest",
     "register_file_params",
     "reset",
+    "selected_entry_handle",
+    "selected_entry_handles",
+    "selected_reference_problem",
+    "selection_listing_pointer",
 ]

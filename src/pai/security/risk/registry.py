@@ -80,6 +80,8 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "memory.search": RiskLevel.LOW,
     "calc.eval": RiskLevel.LOW,
     "text.render_list": RiskLevel.LOW,
+    "data.select": RiskLevel.LOW,  # pure code: picks items out of an earlier result (PAI-ORCH-034)
+    "text.format": RiskLevel.LOW,  # pure code: fills a fixed template with earlier results
     "time.now": RiskLevel.LOW,
     "plan.continue": RiskLevel.LOW,
     "time.convert": RiskLevel.LOW,
