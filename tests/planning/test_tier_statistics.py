@@ -113,9 +113,9 @@ def test_adaptive_runs_extra_only_where_the_rule_says_and_reports_how_many(monke
     )  # fmt: skip
     original = runner.run_once
 
-    async def run_once(pool, s, run=0, strategy="single_shot"):
+    async def run_once(pool, s, run=0, strategy="single_shot", paraphrases=0):
         planner.current = strategy
-        return await original(pool, s, run, strategy)
+        return await original(pool, s, run, strategy, paraphrases)
 
     monkeypatch.setattr(runner, "run_once", run_once)
     scenarios = [scenario("steady"), scenario("split"), scenario("edge")]

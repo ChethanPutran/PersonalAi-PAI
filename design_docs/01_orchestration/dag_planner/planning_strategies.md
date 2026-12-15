@@ -287,6 +287,7 @@ A safe failure is a rejected plan, a question to the user, or a plain reply that
 2. The cheapest option inside 3 points of the best measured pass rate on the same scenarios wins ("just enough model"). A ceiling model (the strongest in `config/models.yaml`) is run first: if it does not clear a scenario, the cause is the prompt, the checker or the scenario, and a bigger model is not the fix.
 3. `auto` routes by goal: the cheapest strategy and model that meets the tier target for that goal class (per-class results are in the comparison output).
 4. Every result is recorded with the prompt version, model, strategy, concurrency, run count, timeouts and the date; a number without these is not evidence.
+5. Every result reports DEV and HELD-OUT side by side with their intervals ([plan_tiers_live.md](plan_tiers_live.md) section 5e: frozen split, `--split`). A change (prompt, code, model, strategy) is kept only if the held-out pass rate does not drop; a dev gain with a held-out loss is overfitting and is reverted. Fixes are found on `--split dev` only: nobody reads held-out failing plans. Wording robustness is measured with `--paraphrases 3` (original vs paraphrased per tier, the wording-sensitive scenarios); a change that helps the original wording and hurts the paraphrases is tuned to the words, not the goal.
 
 **Where this stops being exact.** The scenarios are our guess at real goals and are scored by structural checks, so 100% means 100% of the scenarios, not of user goals. Real planning traces from use should set the mix of tiers to optimise for; real goals are likely easier than tiers C and D, which would move the best trade-off toward the cheaper model.
 
@@ -308,6 +309,7 @@ A safe failure is a rejected plan, a question to the user, or a plain reply that
 | 0.3 | 2026-12-14 | Phase 1 built: strategy interface, registry, `single_shot` and `staged` wrappers, setting, alias, live reload, dev override, trace attributes (section 10.1) |
 | 0.4 | 2026-12-14 | Phase 2 built: strategy comparison in the tier runner (section 10.2) |
 | 0.5 | 2026-12-14 | Phase 3 built: the `hierarchical` strategy (section 10.3) and its first live numbers (section 11.4) |
+| 0.6 | 2026-12-15 | Section 11.5 method: every result reports dev and held-out; a change is kept only if held-out does not drop; paraphrased goals for wording robustness |
 
 ## 14. References
 

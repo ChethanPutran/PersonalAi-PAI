@@ -17,10 +17,13 @@ from tests.planning.live.tiers.pool import PlannerPool
 from tests.planning.live.tiers.registry import ALL
 from tests.planning.live.tiers.runner import run_scenario
 from tests.planning.live.tiers.spec import DEFAULT_RUNS, PASS_RATE
+from tests.planning.live.tiers.split import SPLIT, Split
 
 pytestmark = pytest.mark.live_llm
 
 RUNS = int(os.environ.get("PAI_LIVE_RUNS", DEFAULT_RUNS))
+#: held-out failing plans are not shown (tiers/split.py: nobody fixes the planner by reading them) unless this is "1"
+SHOW_HELDOUT_PLANS = os.environ.get("PAI_LIVE_SHOW_HELDOUT_PLANS") == "1"
 
 
 @pytest_asyncio.fixture(scope="module")
@@ -41,6 +44,8 @@ async def test_scenario_passes_in_most_runs(pool, scenario):
     if result.pass_rate < PASS_RATE:
         sample = next((o for o in result.outcomes if not o.passed), None)
         reasons = ", ".join(f"{code} x{n}" for code, n in result.reasons().most_common())
+        if SPLIT.get(scenario.id) is Split.HELDOUT and not SHOW_HELDOUT_PLANS:
+            pytest.fail(f"[{scenario.id}] held-out: {result.pass_rate:.0%} of {RUNS} runs pass: {reasons}")
         pytest.fail(
             f"[{scenario.id}] {result.pass_rate:.0%} of {RUNS} runs pass (need {PASS_RATE:.0%}): {reasons}\n"
             f"goal: {scenario.goal}\n"
