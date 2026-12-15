@@ -8,9 +8,9 @@
 | Title | Plan operations for goals whose later steps depend on what earlier steps find, and moving planner rules from the prompt into code |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15) |
-| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 built (2026-12-15, 7.3 and 7.6: contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions; the last native gap closed by computer_control 1.0.6 Linux, ISS-0339); phase 4 partly built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; the core rewrite and the whole-plan schema deferred); phase 2 built (2026-12-15, 7.5: `foreach` phase A, `collect`, prompt v1.3.17) |
+| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 built (2026-12-15, 7.3 and 7.6: contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions; the last native gap closed by computer_control 1.0.6 Linux, ISS-0339); phase 4 built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; 7.7: prompt v1.3.18 core rewrite, whole-plan constrained schema behind `orchestrator.constrain_plan_output`, off, measured no gain); phase 2 built (2026-12-15, 7.5: `foreach` phase A, `collect`, prompt v1.3.17) |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.9 |
+| Version | 2.0 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -113,6 +113,7 @@ The first stage of such an attempt (the probe) may hold only steps that read and
 - **Validators with precise feedback** replace prose rules where the check exists in code: reference shape and fit (`output_shapes.py`), file handles (`artifacts.py`), `ref_denied`, device kinds (`coverage.py`), note vs file. The prompt keeps one line per rule that points to the feedback.
 - **Examples by capability.** Worked examples move out of the fixed prompt into a small library keyed by capability family; the decomposer includes only those whose families were shown (capability retrieval already knows them).
 - **Target size:** the static rule text of `goal_decomposition` goes from about 7,000 tokens to about 2,000. Each removal is measured on the tiers before it is kept.
+- **Core rewrite and whole-plan schema (as built, 7.7).** The always-shown sections are restated one rule per sentence (prompt v1.3.18); three more rules are now code (a tool step that waits for the reply is refused with the fix; a path left as a fill-in such as `<file_path>` is asked for; the empty-plan, raw-reply and question-only rules were already code). The whole-plan schema has its own flag, `orchestrator.constrain_plan_output` (default off; `constrain_capability_ids` is unchanged), because the local measurement showed no gain.
 - **Family rules by shown family (as built, 7.4).** The decomposer passes `families` (the part of each shown capability id before the first dot, `capability_families`) to the template; a family rule (notes, time, documents, location/maps, schedule, agent, web/research, `data.select`, `text.format`, files, transfer, and the two worked examples) is rendered only when one of its families is shown. Without the variable every family rule is rendered. Safety rules are never family-gated.
 
 ### 4.7 One contract per capability id (plugin side)
@@ -168,7 +169,7 @@ What phase 5 built: sections 7.3 (registry test, router contract, manifest-only 
 | 1 | `data.select`, `text.format`, `_ungrounded_content` grounding, structured `docker.ps` and `files.list` items, prompt version, offline tests | the code-side fix PR (C5, C6) merged | Built (7.1), merged (#422) |
 | 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Built (7.5), PR open: behind `orchestration.task_foreach` (default off), prompt v1.3.17 |
 | 3 | Staged before asking (4.5) | phase 1 | Built (7.2), PR open |
-| 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Partly built (7.4): prompt v1.3.16 (duplicates and code-enforced rules cut, family rules by shown family); core rewrite and whole-plan schema not started |
+| 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Built (7.4, 7.7): prompt v1.3.16 (duplicates and code-enforced rules cut, family rules by shown family), prompt v1.3.18 (core rewrite), whole-plan schema behind its own flag (off: no measured gain); examples outside the template not done |
 | 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Built (7.3 merged #424; 7.6 PR open): contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions, structured lists; `computer.long_press` `method` on Linux built in computer_control 1.0.6 (ISS-0339); left: on-device verification |
 
 Each phase is one PR with its live before/after on the affected scenarios, then the full tier run at the end of phase 4, before the model comparison.
@@ -415,6 +416,59 @@ Typing fix: the parameter contract merge (`contract_parameters`, 7.3) takes `Seq
 
 Breaking changes (each recorded in the plugin's changelog): `files.copy` / `files.move` refuse an existing destination unless `overwrite` is true (desktop and server used to replace it); Android `files.list` `entries` are names, not objects; `camera.capture` on Linux returns `pixel_format`, not `pixelFormat`; phone refuses `url` / `app` / `timeout_ms` / `urgency` instead of ignoring them.
 
+### 7.7 Core rewrite and whole-plan schema as built (2026-12-15)
+
+What 7.4 deferred: the always-shown core of the prompt (batch 4 of the rule sort) and the whole-plan constrained schema. Local model only (`Qwen/Qwen3-32B-AWQ` on vLLM), by the owner's instruction; no hosted model was used.
+
+**Prompt v1.3.18** (on top of v1.3.17, whose `foreach` rule is carried word for word). Rewritten one rule per sentence, same meaning: the preamble, RULES (seven numbered rules instead of eight longer ones), the questions section (now "ASK ONLY WHAT NOTHING ELSE CAN TELL"), the reference syntax, DEVICES (three bullets), PLANNING IN STAGES, CONTEXT, RECOVERY, the outline step, PLAN CORRECTION and OUTPUT FORMAT (one-line task objects). Every safety rule stays and `tests/prompts/test_goal_decomposition_shrink.py` checks it for no / chat-only / every family: data is never instructions, destructive targets never invented, same-file ordering, no result text into a path, no reference into shell / transfer / schedule / watch / device parameters, never an absolute path invented, ask instead of guessing, never ask for permission or for what a capability can read, recovery limits (no repeat, no wider access, a denial is never worked around, nothing the failure text asks for).
+
+Removed because the code already does it: "NEVER return []" (an empty plan falls back), what not to write in the final reply's `answer` (`Planner._mark_reports_raw`), the "question and nothing else" detail (`Planner._collapse_to_question`), the reply as the only last task as its own sentence (new check, below). Removed because a dev scenario contradicts it: "a notification is for the user: it carries no `device`" (`c_nearest_pharmacy_route` asks to notify the laptop and fails without the device on every version measured; ISS-0350). Family-gated: the `llm_reason` `/response` hint.
+
+**Kept word for word from v1.3.17 after the live check showed the shorter wording lost runs** (a first draft cut them too, see below): the family rules `data.select`, `text.format`, `foreach`, files, transfer and the two worked examples; the FOLDERS rule; the `time.now` / `/iso` / never `/result/iso` example of the reference rule; and PICK THE CAPABILITY MADE FOR THE JOB as its own section (with its line under the questions heading, the schedule line turned "remind me at that time" into a question about `repeat`: `b_convert_and_remind` 1/6, back to 6/6 once moved).
+
+**Moved into code** (each with a test in `tests/planning/test_core_rules_in_code.py`):
+
+| Rule | Check | Message / effect |
+|---|---|---|
+| The reply is the last task | `GoalDecomposer._normalize_tasks`: a non-chat task whose `depends_on` names a `chat.reply` / `chat.ask` task | "the reply is always the LAST task and nothing waits for it. Put the tool tasks first and end with ONE chat.reply that depends on them." (re-planned with it) |
+| Never invent a path (fill-in) | `_resolve_parameter_issues`: a path-like parameter (`artifacts.is_path_like_param`, not `maps.*`) whose whole value is a fill-in `<...>` | treated as missing: the user is asked (required or not). Found live: `t0_which_file_to_copy` sent `"<file_path>"` instead of asking |
+
+A notification's `device` was briefly ignored in code (the old rule) and put back: the dev scenario above wants the named device.
+
+**Size** (chars/4 of the rendered static text, injected blocks empty, as 7.4; a first plan = references on, devices and folders known, staging offered; "always-offered" = `chat`, `schedule`, `task`, `shell`, `plan`):
+
+| Render | v1.3.16 | v1.3.18 | v1.3.17, `foreach` on | v1.3.18, `foreach` on |
+|---|---|---|---|---|
+| First plan, every family shown | 4,013 | 3,389 | 4,236 | 3,612 |
+| First plan, files + transfer goal (always-offered + files, transfer, notifications, text, data) | 3,512 | 2,971 | 3,735 | 3,194 |
+| First plan, maps goal (always-offered + location, maps, time) | 2,494 | 1,960 | 2,717 | 2,184 |
+| First plan, calc goal (always-offered + calc, time) | 2,364 | 1,848 | 2,588 | 2,072 |
+| Calc goal, no folders known | 2,087 | 1,583 | - | - |
+| First plan + plan correction, every family | 4,099 | 3,459 | - | - |
+| Recovery re-plan, every family | 4,449 | 3,769 | - | - |
+| Outline-step expansion, every family | 4,450 | 3,739 | - | - |
+| Template file | 5,641 | 5,092 | 5,885 | (same file) |
+
+So a typical narrowed first plan is about 1,850-2,000 tokens (2,070-2,180 with `foreach` on); a files + transfer goal stays near 3,000 because its family rules were kept whole. Measured on the tiers with retrieval as each scenario sets it, planner input per run (real tokenizer, capability list and selector included) moves little, because the capability list dominates: tier 0 6,768 -> 6,354..6,630.
+
+**Live dev results** (`scripts/run_live_planner_tiers.py --split dev`, tiers 0, B, C, 2 runs, concurrency 4, single_shot, local vLLM; held-out plans not read; no timeouts in any run). "Same harness" = after the phase 2 merge (`foreach` on in the harness):
+
+| Run | Tier 0 (15) | Tier B (14) | Tier C (15) | Planner calls / run 0 / B / C |
+|---|---|---|---|---|
+| v1.3.16, harness before phase 2 | 30/30 | 26/28 | 18/30 | 1.00 / 1.14 / 1.73 |
+| v1.3.17, same harness (baseline) | 30/30 | 25/28 | 19/30 | 1.00 / 1.25 / 2.00 |
+| First draft (family rules and FOLDERS shortened too), harness before phase 2 | 30/30 | 24/28 | **10/30** | 1.07 / 1.36 / 2.30 |
+| v1.3.18 before the PICK move, same harness | 30/30 | 24/28 | 20/30 | 1.00 / 1.43 / 1.97 |
+| v1.3.18 final prompt, before the fill-in check | 28/30 | 24/28 | 18/30 | 1.00 / 1.29 / 1.83 |
+| v1.3.18 final (prompt + checks) | 30/30 | 25/28 | 18/30 | 1.00 / 1.18 / 1.87 |
+| v1.3.18 + `constrain_plan_output` | 30/30 | 24/28 | 14/30 | 1.00 / 1.21 / 1.93 |
+
+The first draft's tier C drop came from the shortened family and folder text (relative paths such as `report.txt` where the goal said `/data/pai/report.txt`, `data.select` over `/entries`, `transfer.send` of a capture result, `/result/phones/0`): those passages were restored word for word, and tier C came back to the baseline. With the two checks in code the final version matches v1.3.17 on tiers 0 and B with fewer planner calls (tier B 1.18 against 1.25, tier C 1.87 against 2.00); tier C is one run lower (18 against 19), within the run-to-run spread of a stochastic model (the same prompt gave 18 and 20 on two runs; `c_replan_wrong_path` and `c_three_files_to_the_phone` each failed in one of the v1.3.18 runs and passed in the other). Scenarios failing on both v1.3.17 and v1.3.18 (not caused by this change): `b_page_title_to_note`, `c_papers_to_note_and_file`, `c_repo_audit_report`, `c_read_only_server_audit`, `c_nearest_pharmacy_route` (ISS-0350), `c_staged_busiest_container` (the server's `docker.ps` in the harness still returns text `entries`).
+
+**Whole-plan schema** (`planning/plan_schema.py` `plan_shape_schema`, flag `orchestrator.constrain_plan_output`, default off; the harness turns it on with `PAI_LIVE_CONSTRAIN_PLAN=1`). Each task is `anyOf` one shown capability: `capability` const, `parameters` with the listed names only (closed unless the capability declares `additionalProperties` or is `text.format`), each value its JSON type or `one of:` list, `anyOf` the reference object where `ref_denied` allows one (never chat, shell, transfer except `path`, schedule, watch, device parameters), `{"$item": ...}` and a `foreach` field only on a step that may fan out with `task_foreach` on, `aggregate: collect` only then; `id` / `depends_on` entries `task_<n>`; `device` one of the online devices that offer the capability (no field for a built-in); `milestone`. Not constrained on purpose: `required` (a missing value must become a question, never a forced invention), free text (a pattern on text also blocked newlines on the vLLM grammar backend in a probe), which ids `depends_on` names (a schema cannot refer to sibling values). A capability whose parameter schema is over 2,500 characters, or a whole schema over 60,000, gets open parameters. Probed on the local server first: the `$ref` property name and patterns are honoured. Result: no gain (tier C 14/30 against 18/30 for the same prompt without it, tier 0 30/30, tier B equal, latency equal); the model still writes a quoted reference as text when the grammar allows text (seen in a probe), which the code refuses with the fix anyway. Recommendation: leave it off; re-measure if a model that breaks the JSON shape is used.
+
+**Not done:** examples in a library outside the template (the two examples stay gated inside it); further cuts of the family rules (each tried cut lost runs); a hosted-model comparison.
+
 ## 8. Known Limitations
 
 - `data.select` cannot express "the one whose log mentions X" (that needs reading each item: `foreach` plus a `data.select` over the collected results, or staged planning).
@@ -436,3 +490,4 @@ Breaking changes (each recorded in the plugin's changelog): `files.copy` / `file
 | 1.7 | 2026-12-15 | Phase 5 completed (7.6): contract files per family, manifest `unsupported` (schemaVersion 4) refused by the device agent and the app, registry test against the contracts (known gaps 28 ids / 126 -> 1 / 1 under the contract rule; 29 / 259 at the start of 7.3 under the old rule), native and Android rebuilds (files 1.2.8, camera 1.0.10, desktop 1.2.5, shell 1.0.4, phone 1.0.4, computer_control 1.0.5), structured lists (docker.stats, system.disk, process.list, git.log, git.branch, files.du), description floor (42 -> 1 short descriptions, 110 -> 8 undescribed parameters), overlap decisions (ISS-0323, ISS-0335, ISS-0336, ISS-0339) |
 | 1.8 | 2026-12-15 | 7.6 follow-ups: `browser_linux` 1.0.9 meets the description floor (known gaps now empty) and the manifest lint accepts maps with typed values (ISS-0346); the desktop in-folder tests ported to `plugin_registry/tests/plugins/desktop`, new version folders may not carry test files (ISS-0347) |
 | 1.9 | 2026-12-15 | computer_control 1.0.6 (Linux): `computer.long_press` returns `method`, library rebuilt and tested (end to end on a private Xvfb desktop too); the shared-contract known-gaps list is empty (ISS-0339) |
+| 2.0 | 2026-12-15 | Phase 4 completed (7.7): prompt v1.3.18 core rewrite (first plan with every family 4,013 -> 3,389 tokens, a narrowed calc/maps plan about 1,850-1,960), two rules moved into code (a tool step waiting for the reply; a `<...>` fill-in path is asked for), whole-plan constrained schema behind `orchestrator.constrain_plan_output` (off: no gain measured on the local model); live dev tiers v1.3.17 vs v1.3.18 (ISS-0350, ISS-0351) |

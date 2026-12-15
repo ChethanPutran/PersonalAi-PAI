@@ -3,7 +3,7 @@ fixes the plan the way the old rule asked or refuses it with a message that says
 
 import pytest
 
-from pai.planning.goal_decomposer import GoalDecomposer
+from pai.planning.goal_decomposer import ClarificationNeeded, GoalDecomposer
 
 P = {"type": "object", "properties": {"title": {"type": "string"}, "message": {"type": "string"}}}
 CAPS = {
@@ -43,3 +43,41 @@ def test_a_tool_step_that_waits_for_the_reply_is_refused_with_the_fix():
 def test_a_reply_that_waits_for_the_tools_is_fine():
     plan = [_task(1, "notes.create"), _task(2, "chat.reply", ["task_1"])]
     assert [t.id for t in GoalDecomposer._normalize_tasks(plan, CAPS)] == ["task_1", "task_2"]
+
+
+def test_a_path_left_as_a_fill_in_is_asked_for_never_run():
+    # Live tier t0_which_file_to_copy ("Copy the file to my laptop"): the plan sent "<file_path>" instead of asking.
+    caps = {
+        "transfer.send": {
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}, "to_device": {"type": "string"}},
+                "required": ["path", "to_device"],
+            }
+        },
+        "files.copy": {
+            "parameters": {
+                "type": "object",
+                "properties": {"source": {"type": "string"}, "destination": {"type": "string"}},
+                "required": ["source"],
+            }
+        },
+        "maps.get_directions": {
+            "parameters": {"type": "object", "properties": {"destination": {"type": "string"}}, "required": []}
+        },
+    }
+    plan = [
+        {"id": "task_1", "capability": "transfer.send", "parameters": {"path": "<file_path>", "to_device": "laptop"}}
+    ]
+    with pytest.raises(ClarificationNeeded) as asked:
+        GoalDecomposer._normalize_tasks(plan, caps)
+    assert [i.parameter for i in asked.value.issues] == ["path"]
+    optional = [{"id": "t", "capability": "files.copy", "parameters": {"source": "/a.txt", "destination": "<folder>"}}]
+    with pytest.raises(ClarificationNeeded) as asked:
+        GoalDecomposer._normalize_tasks(optional, caps)
+    assert [i.parameter for i in asked.value.issues] == ["destination"]
+    # a real path, and a maps "destination" (a place, not a path), are left alone
+    ok = [{"id": "t", "capability": "files.copy", "parameters": {"source": "/a.txt", "destination": "/tmp/<b>/x"}}]
+    assert GoalDecomposer._normalize_tasks(ok, caps)[0].parameters["destination"] == "/tmp/<b>/x"
+    place = [{"id": "t", "capability": "maps.get_directions", "parameters": {"destination": "<home>"}}]
+    assert GoalDecomposer._normalize_tasks(place, caps)[0].parameters["destination"] == "<home>"

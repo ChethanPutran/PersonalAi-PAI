@@ -201,6 +201,9 @@ class DestructiveTarget:
 
 # Text that asks to replace what a file holds. Without it a files.write is "save something new" (its path may be chosen,
 # trace-tested by the tiers), with it the path names what will be destroyed.
+# A whole path value the model left as a fill-in ("<file_path>", "<the file>"): nobody stated it, so it is a missing
+# value (asked), never a path to run with (live tier t0_which_file_to_copy wrote one instead of asking).
+_PLACEHOLDER_VALUE = re.compile(r"^\s*<[^<>{}\n]{1,80}>\s*$")
 _OVERWRITE_WORDING = re.compile(r"\b(?:overwrit\w*|replac\w*|rewrit\w*|truncat\w*|clobber\w*|wipe)\b", re.I)
 
 # Parameters of destructive capabilities that must come from the user, never from the model: a delete or move that names
@@ -1898,6 +1901,23 @@ class GoalDecomposer(Lifecycle):
 
         def _blank(key: str) -> bool:
             return key not in out or (isinstance(out[key], str) and not out[key].strip())
+
+        # A path left as a fill-in is a value nobody stated, required or not: it is asked for, never run with.
+        for key, value in list(out.items()):
+            if isinstance(value, str) and is_path_like_param(capability, key) and _PLACEHOLDER_VALUE.match(value):
+                del out[key]
+                if key not in required:
+                    declared: dict[str, Any] = props[key] if isinstance(props.get(key), dict) else {}
+                    issues.append(
+                        ParameterIssue(
+                            task_id=task_id,
+                            capability=capability,
+                            parameter=key,
+                            reason="missing",
+                            options=_options(declared),
+                            description=str(declared.get("description") or "")[:120],
+                        )
+                    )
 
         asked: set[str] = set()
         for key, spec in props.items():
