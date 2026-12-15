@@ -6,6 +6,7 @@ import html
 import re
 from typing import Any
 
+from pai.common.provider import ProviderFailure
 from pai.maps.geo import MapsError, Point, haversine_m, point
 
 from .base import MapsProvider, Place, Route, Step
@@ -26,6 +27,19 @@ _TYPE = {
 }
 
 
+#: Google's answer statuses -> failure kind (anything else is a reply we cannot use)
+_STATUS_FAILURE = {
+    "OVER_QUERY_LIMIT": ProviderFailure.RATE_LIMITED,
+    "OVER_DAILY_LIMIT": ProviderFailure.RATE_LIMITED,
+    "REQUEST_DENIED": ProviderFailure.AUTH,
+    "INVALID_REQUEST": ProviderFailure.BAD_REQUEST,
+    "MAX_WAYPOINTS_EXCEEDED": ProviderFailure.BAD_REQUEST,
+    "MAX_ROUTE_LENGTH_EXCEEDED": ProviderFailure.BAD_REQUEST,
+    "UNKNOWN_ERROR": ProviderFailure.SERVER_ERROR,
+}
+_PLACE_ID = re.compile(r"[A-Za-z0-9_-]{10,}")
+
+
 def _loc(r: dict[str, Any]) -> Point:
     g = (r.get("geometry") or {}).get("location") or {}
     return point(g["lat"], g["lng"])
@@ -38,7 +52,8 @@ def _status(d: dict[str, Any]) -> bool:
     if s == "ZERO_RESULTS":
         return False
     raise MapsError(
-        f"Google Maps refused the request ({str(s)[:30]}). Check the API key and that the needed APIs are enabled."
+        f"Google Maps refused the request ({str(s)[:30]}). Check the API key and that the needed APIs are enabled.",
+        failure=_STATUS_FAILURE.get(str(s), ProviderFailure.BAD_REPLY),
     )
 
 
@@ -65,6 +80,9 @@ def _place(r: dict[str, Any]) -> Place:
 class Google(MapsProvider):
     name = "google"
     needs_key = True
+
+    def owns_place_id(self, place_id: str) -> bool:
+        return _PLACE_ID.fullmatch(place_id.strip()) is not None
 
     async def _get(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
         r = await self._request(

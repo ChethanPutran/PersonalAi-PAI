@@ -9,9 +9,9 @@
 | Module | [12 Built-in plugins](README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/maps` 12 tests passed 2026-12-11 (offline) |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
-| Related | [provider_contract](provider_contract.md), [web_search](web_search.md), [builtin_switching_and_text](builtin_switching_and_text.md) |
+| Created / Updated | 2026-12-11 / 2026-12-15 |
+| Version | 1.1 |
+| Related | [provider_auto_failover](provider_auto_failover.md) (PAI-BIP-010), [provider_contract](provider_contract.md), [web_search](web_search.md), [builtin_switching_and_text](builtin_switching_and_text.md) |
 | Implementation references | `src/pai/maps/` (`plugin.py`, `service.py`, `geo.py`, `providers/base.py`, `providers/osm.py`, `providers/google.py`), `src/pai/config/models/maps.py` |
 
 ## 2. Problem
@@ -44,6 +44,14 @@ compass); a straight-line `calculate_distance` gives a rough duration from fixed
 Travel times are "typical, no live traffic" and say so. `get_static_map` returns an OpenStreetMap link, no image. Directions cap
 steps at 80. `calculate_eta` takes the server's configured timezone for naive departure times.
 
+**Auto mode** (PAI-BIP-010, `maps.provider: auto`): every provider is built (readiness for the admin); the operations run
+through a `ProviderChain` over `maps.auto_order` (null = `[osm]`, the free default; `auto_cooldown_seconds` 120). A provider
+failure (429, 5xx, timeout, unreachable, key refused, unreadable reply, operation not offered) fails over to the next READY
+provider; "not found" and a bad request do not. Results name `provider` and, after a failover, `providers_tried`. In auto,
+place ids are `osm:node/1` / `google:ChIJ...`; `get_place_details` takes them with or without the prefix and always asks the
+issuer (no failover). Trips geocode and route on ONE provider (restarted on the next when any step fails). A named provider
+behaves as before. Details: [provider_auto_failover](provider_auto_failover.md) section 10.
+
 Place names, addresses and step text are untrusted map data: every result carries a note saying so.
 
 ## 4. Status with evidence
@@ -58,8 +66,11 @@ Output shapes are validated against the real service in `tests/maps/test_maps.py
 - First geocoding match wins silently for ambiguous names (it is reported back, not asked about).
 - No place-detail fields beyond what each provider returns (opening hours/phone only "when known").
 - Not run against live services.
+- Auto-mode circuits are per process (each backend process learns a provider is down on its own).
 
 ## 6. Tests
+
+`tests/maps/test_maps_auto.py` (16): auto mode failover per failure kind, no failover on 400 or an empty answer, keyless provider skipped, free default order, place ids routed to their issuer, directions on one provider, circuit, `provider.chain` span, named mode unchanged, readiness, probe.
 
 `tests/maps/test_maps.py` (12): enum/geometry, OSM geocode and reverse, directions with addresses/coordinates/alternatives, walking and cycling endpoints, ETA, Overpass nearby never injects, place search and details id validation, Google mapping and key needed, errors never leak the key, reconfigure, user-gated built-ins, output shapes.
 
@@ -68,3 +79,4 @@ Output shapes are validated against the real service in `tests/maps/test_maps.py
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-15 | 1.1 | `provider: auto`, readiness, provider-prefixed place ids | PAI-BIP-010 |

@@ -229,7 +229,7 @@
 | PAI-BIP-007 | [Service provider contract](12_builtin_plugins/provider_contract.md) | Approved | Verified |
 | PAI-BIP-008 | [Built-in plugin switching and the `text` family](12_builtin_plugins/builtin_switching_and_text.md) | Approved | Verified |
 | PAI-BIP-009 | [Built-in plugin layout and one contract format](12_builtin_plugins/builtin_layout.md) | Approved | Implemented |
-| PAI-BIP-010 | [Provider auto mode and failover](12_builtin_plugins/provider_auto_failover.md) | Draft | Not started: readiness of every provider, `auto` with an ordered fallback, circuit breaker |
+| PAI-BIP-010 | [Provider auto mode and failover](12_builtin_plugins/provider_auto_failover.md) | Approved | Implemented 2026-12-15 (phases A to C): readiness of every provider, `auto` with an ordered fallback, circuit breaker, admin probe; phase D (generation/OCR/voice) not started |
 
 ### 13 Frontend
 | ID | Document | Design status | Implementation status |

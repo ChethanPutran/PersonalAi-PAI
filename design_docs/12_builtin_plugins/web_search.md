@@ -9,9 +9,9 @@
 | Module | [12 Built-in plugins](README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/websearch` 44 tests passed 2026-12-11 (offline; no live provider called) |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
-| Related | [provider_contract](provider_contract.md), [builtin_switching_and_text](builtin_switching_and_text.md), [capability routing](../01_orchestration/capability_routing.md), [configuration_system](../00_project_foundation/configuration_system.md) |
+| Created / Updated | 2026-12-11 / 2026-12-15 |
+| Version | 1.1 |
+| Related | [provider_auto_failover](provider_auto_failover.md) (PAI-BIP-010), [provider_contract](provider_contract.md), [builtin_switching_and_text](builtin_switching_and_text.md), [capability routing](../01_orchestration/capability_routing.md), [configuration_system](../00_project_foundation/configuration_system.md) |
 | Implementation references | `src/pai/websearch/` (`plugin.py`, `service.py`, `fetch.py`, `research.py`, `providers/base.py`, `providers/impl.py`), `src/pai/config/models/web_search.py`, `src/pai/config/reload.py` (`_reload_web_search`), `src/pai/app_context.py:456` |
 
 ## 2. Problem
@@ -25,7 +25,7 @@ URL turn the backend into a proxy for internal addresses.
 (arXiv), `research.search_scholar` (Semantic Scholar), `web.get_page_metadata`, `web.resolve_url`. All carry `plugin_id=web_search`
 and `requires_user_enable` (stamped by `BuiltinPlugin`), so only users who turned the plugin on are offered them.
 
-**Providers** (`providers/impl.py`), one active at a time via `web_search.provider` (`WebSearchConfig`):
+**Providers** (`providers/impl.py`), one active at a time via `web_search.provider` (`WebSearchConfig`), or several with `auto`:
 
 | Name | Key | Kinds |
 |---|---|---|
@@ -36,7 +36,15 @@ and `requires_user_enable` (stamped by `BuiltinPlugin`), so only users who turne
 | `serper` | `WEB_SEARCH__SERPER_API_KEY` | web, news, images, videos, places |
 | `serpapi` | `WEB_SEARCH__SERPAPI_API_KEY` | web, news, images, videos, places |
 
-A kind a provider cannot do fails with a message naming the providers that can (`service.py:35-38`). Keys come from
+**Auto mode** (PAI-BIP-010, `web_search.provider: auto`): `web.search*` run through a `ProviderChain` over
+`web_search.auto_order` (null = `[duckduckgo, searxng]`: free only; searxng is skipped until `searxng_url` is set;
+`auto_cooldown_seconds` 120). Providers that cannot search the kind, lack a key or URL, or are cooling down are skipped without
+a call; a provider failure fails over, "no results" and a 400/404/422 do not. Results name `provider` and, after a failover,
+`providers_tried`. Research search and the page reader are not providers and are unchanged. Every provider's readiness is
+listed at `GET /admin/providers`; the admin may probe one (`POST /admin/providers/web_search/<name>/probe`, query "weather",
+limit 1). Details: [provider_auto_failover](provider_auto_failover.md) section 10.
+
+With a named provider, a kind it cannot do fails with a message naming the providers that can (`service.py`). Keys come from
 `SecretSettings` (`.env`), never YAML. `SearchProvider` extends the [provider contract](provider_contract.md); errors are
 `SearchError(ProviderError)` with user-safe text. Traces record the host only, not the URL (`base.py:74`).
 
@@ -80,6 +88,8 @@ README: 111 passed, 4 skipped across the module. `tests/websearch/test_web_searc
 
 ## 6. Tests
 
+`tests/websearch/test_web_search_auto.py` (9): failover, a rejected key cooling the provider down, kinds only some providers offer, nothing able, empty answer and 422 not failed over, the free default order and URL readiness, named mode unchanged, probe.
+
 `tests/websearch/test_web_search.py` (44 tests): provider mapping per kind, DuckDuckGo HTML parsing, missing key and HTTP error wording, reconfigure, arXiv and Semantic Scholar (arXiv refuses entity definitions), refused private URLs (parametrised), redirect hops each checked, too many redirects and size cap, all nine capabilities with the two URL readers asking first, output shapes.
 
 ## 7. Change history
@@ -87,3 +97,4 @@ README: 111 passed, 4 skipped across the module. `tests/websearch/test_web_searc
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-15 | 1.1 | `provider: auto`, readiness of every provider, admin probe | PAI-BIP-010 |

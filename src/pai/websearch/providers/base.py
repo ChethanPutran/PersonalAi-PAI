@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from pai.common.provider import ProviderError, ServiceProvider
+from pai.common.provider import ProviderError, ProviderFailure, ServiceProvider
 from pai.observability.outbound import host_of
 from pai.observability.tracer import get_tracer
 
@@ -39,6 +39,7 @@ class SearchProvider(ServiceProvider):
     name = ""
     needs_key = False
     kind = "search"
+    family = "web_search"
     env_group = "WEB_SEARCH"
     error_class = SearchError
     kinds: frozenset[str] = frozenset({"web"})  # what this provider can search; a subclass lists more
@@ -67,16 +68,22 @@ class SearchProvider(ServiceProvider):
     async def _search(self, query: str, limit: int, kind: str) -> list[SearchResult]:
         self.check()
         if kind not in self.kinds:
-            raise SearchError(f"The '{self.name}' provider cannot search {kind}.")
+            raise SearchError(f"The '{self.name}' provider cannot search {kind}.", failure=ProviderFailure.UNSUPPORTED)
         try:
             results: list[SearchResult] = (await getattr(self, f"_{kind}")(query, limit))[:limit]
             return results
         except SearchError:
             raise
         except httpx.HTTPError as exc:
-            raise SearchError(self.describe_http_error(exc)) from None
+            raise self.http_error(exc) from None
         except (ValueError, KeyError, TypeError, AttributeError):
-            raise SearchError(f"The '{self.name}' provider returned a reply that could not be read.") from None
+            raise SearchError(
+                f"The '{self.name}' provider returned a reply that could not be read.",
+                failure=ProviderFailure.BAD_REPLY,
+            ) from None
+
+    def operations(self) -> frozenset[str]:
+        return self.kinds
 
     async def _request(self, method: str, url: str, **kw: Any) -> httpx.Response:
         # host only: the URL carries the query and sometimes the key

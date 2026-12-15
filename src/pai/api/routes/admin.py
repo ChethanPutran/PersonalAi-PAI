@@ -41,6 +41,7 @@ from pai.api.admin.service import AdminError, AdminService
 from pai.api.dependencies import get_current_admin
 from pai.app_context import PAIAppContext, get_app_context
 from pai.common.enums.llm import LLMModel
+from pai.common.provider import ProbeRateLimitedError, ProbeResult
 from pai.llm.cost import current_user
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.llm.provider import wire_capture
@@ -513,12 +514,19 @@ async def held_artifacts(
     }
 
 
+#: families whose providers are `ServiceProvider`s with readiness, auto mode and probes (PAI-BIP-010)
+PROVIDER_FAMILIES = ("web_search", "maps")
+
+
 @router.get("/providers")
 async def service_providers(
     admin_id: str = Depends(get_current_admin), context: PAIAppContext = Depends(get_app_context)
 ) -> dict[str, Any]:
-    """The active provider behind each external-service family (web search, maps, voice, generation): configured or not. Never calls the
-    service and never returns a key."""
+    """External-service providers, never calling a service and never returning a key (the .env variable NAME only).
+
+    `providers`: the active provider behind each family (web search, maps, voice, generation): configured or not.
+    `families`: for web search and maps, EVERY provider with its readiness, circuit state, last failure and last probe,
+    and the family's mode (`auto` with its order, or the named provider)."""
     out = []
     for family, service in (("web_search", context.web_search), ("maps", context.maps)):
         provider = getattr(service, "provider", None)
@@ -531,7 +539,57 @@ async def service_providers(
         health = getattr(service, "health", None)
         if health is not None:
             out.extend({"family": family, **h.as_dict()} for h in health())
-    return {"providers": out}
+    families = []
+    for family in PROVIDER_FAMILIES:
+        service = getattr(context, family, None)
+        if service is None or not hasattr(service, "readiness"):
+            continue
+        mode = service.mode()
+        last_probes = getattr(getattr(service, "probes", None), "last", {})
+        rows = []
+        for ready in service.readiness():
+            probe = last_probes.get(ready.provider)
+            rows.append(
+                {
+                    **ready.model_dump(mode="json"),
+                    "in_use": ready.provider in mode["order"],
+                    "last_probe": probe.model_dump(mode="json") if probe is not None else None,
+                }
+            )
+        families.append({"family": family, **mode, "providers": rows})
+    return {"providers": out, "families": families}
+
+
+@router.post("/providers/{family}/{provider}/probe")
+async def probe_provider(
+    family: str,
+    provider: str,
+    admin_id: str = Depends(get_current_admin),
+    context: PAIAppContext = Depends(get_app_context),
+) -> ProbeResult:
+    """ONE minimal real call to one provider, started by the admin (never automatic): maps geocodes a fixed public
+    place, search sends a fixed neutral query with limit 1. Rate limited to one per provider per minute, audited. The
+    result is shown next to readiness and never changes it (only real request failures open a circuit)."""
+    service = getattr(context, family, None) if family in PROVIDER_FAMILIES else None
+    if service is None or provider not in getattr(service, "providers", {}):
+        raise HTTPException(status_code=404, detail="no such provider")
+    try:
+        result: ProbeResult = await service.probe(provider)
+    except ProbeRateLimitedError as exc:
+        if context.admin is not None:
+            context.admin.audit(admin_id, "provider_probe", family=family, provider=provider, outcome="rate_limited")
+        raise HTTPException(
+            status_code=429, detail=str(exc), headers={"Retry-After": str(exc.retry_after_seconds)}
+        ) from exc
+    if context.admin is not None:
+        context.admin.audit(
+            admin_id,
+            "provider_probe",
+            family=family,
+            provider=provider,
+            outcome="ok" if result.ok else (result.failure or "failed"),
+        )
+    return result
 
 
 @router.get("/database")

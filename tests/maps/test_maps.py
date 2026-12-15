@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from pai.config.models.maps import MapsConfig, MapsProviderName
+from pai.config.models.maps import MAPS_PROVIDERS, MapsConfig
 from pai.maps import geo
 from pai.maps.geo import MapsError
 from pai.maps.handlers import build_maps_capabilities as _raw_build_maps_capabilities
@@ -93,7 +93,7 @@ OSRM = {
 
 
 def test_two_providers_match_the_config_enum_and_geo_math():
-    assert set(PROVIDERS) == {p.value for p in MapsProviderName}
+    assert set(PROVIDERS) == {p.value for p in MAPS_PROVIDERS}  # every real provider (auto is a mode, not one)
     assert geo.haversine_m(geo.point(0, 0), geo.point(0, 1)) == pytest.approx(111_195, rel=1e-3)
     assert geo.compass(geo.bearing_deg(geo.point(0, 0), geo.point(1, 0))) == "N"
     assert geo.check_mode("bike") == "cycling" and geo.human_duration(5400) == "1 h 30 min"

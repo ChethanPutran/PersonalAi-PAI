@@ -7,10 +7,10 @@
 | Document ID | PAI-BIP-010 |
 | Title | An `auto` provider setting for built-in families with several providers: check which providers are configured, try them in order, and fail over when one fails for a provider reason |
 | Module | [12 Built-in plugins](README.md) |
-| Status | Draft (for owner review) |
-| Implementation status | Not started |
+| Status | Approved (as built, phases A to C) |
+| Implementation status | Implemented 2026-12-15 (phases A, B, C; branch feat/plugins-provider-auto-mode). Phase D not started |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 0.1 |
+| Version | 1.0 |
 | Related | [provider_contract](provider_contract.md) (PAI-BIP-007, `ServiceProvider`), [web_search](web_search.md) (PAI-BIP-001), [maps](maps.md), [builtin_layout](builtin_layout.md) (PAI-BIP-009), settings editor and reload (CLAUDE.md "Settings editor and reload") |
 | Implementation references (where it lands) | `src/pai/common/provider.py` (new `ProviderChain`, `Readiness`, failure kinds), `src/pai/maps/service.py` and `maps/providers/`, `src/pai/websearch/service.py` and `websearch/providers/`, `src/pai/config/models/maps.py`, `config/models/web_search*.py` (provider enums gain `auto`, new `auto_order`), `src/pai/config/reload.py` (maps and web_search groups), `src/pai/api/routes/admin.py` (`GET /admin/providers`), admin Settings and Resources views |
 
@@ -160,9 +160,9 @@ Bounds: at most `len(auto_order)` attempts and a total time budget of `2 x timeo
 
 | Phase | Content | Status |
 |---|---|---|
-| A | `Readiness` for every provider of maps and web_search; `GET /admin/providers` lists all of them; Settings shows readiness badges | Not Started |
-| B | `ProviderChain`, failure kinds, `auto` + `auto_order` + cooldown settings, circuit breaker, results/trace tagging, `place_id` routing and single-provider multi-step operations | Not Started |
-| C | Admin probe route and Resources card | Not Started |
+| A | `Readiness` for every provider of maps and web_search; `GET /admin/providers` lists all of them; Settings shows readiness badges | Implemented 2026-12-15 |
+| B | `ProviderChain`, failure kinds, `auto` + `auto_order` + cooldown settings, circuit breaker, results/trace tagging, `place_id` routing and single-provider multi-step operations | Implemented 2026-12-15 |
+| C | Admin probe route and Resources card | Implemented 2026-12-15 |
 | D (later) | Generation, OCR and voice providers adopt `ServiceProvider` and the chain (generation already chooses a provider per kind) | Not Started |
 
 Phase A is useful alone (the admin sees which providers would work) and has no behaviour change. Builds after the current planner phases; it touches `maps` and `websearch` packages that PAI-BIP-009 also moves, so it is done after (or together with) that layout change.
@@ -173,14 +173,79 @@ Phase A is useful alone (the admin sees which providers would work) and has no b
 - Readiness from configuration cannot know a key is revoked or a quota used up until a real call (or a probe) fails.
 - Results from different providers differ in coverage and wording; `auto` makes the answer depend on which provider was up.
 
-## 9. Open Decisions (for the owner)
+## 9. Decisions (were open in v0.1; the owner chose the draft's defaults, 2026-12-15)
 
-1. Should `auto` be allowed to use a paid provider only AFTER the free ones (cost first), or in the admin's order (quality first)? This draft uses the admin's order, with a free-only default.
-2. Should an empty answer ("no results") fail over to the next provider? This draft says no (it is a valid answer and failing over spends quota); a per-family switch could allow it for search.
-3. Should users be told in the reply when a fallback provider answered, or only the trace and admin?
+1. Should `auto` be allowed to use a paid provider only AFTER the free ones (cost first), or in the admin's order (quality first)? **Decided:** the admin's order (quality first), with a free-only default.
+2. Should an empty answer ("no results") fail over to the next provider? **Decided:** no; a valid empty answer is returned as is. No per-family switch was built.
+3. Should users be told in the reply when a fallback provider answered, or only the trace and admin? **Decided:** the result and the trace name the provider that answered (`provider`, `providers_tried`), and the reply may mention it (no prompt change: the reply step sees the result).
 
-## 10. Change History
+## 10. As built (phases A to C, 2026-12-15)
+
+**Contract** (`src/pai/common/provider.py`, see [provider_contract](provider_contract.md)):
+- `ProviderFailure` (StrEnum): `unreachable`, `timeout`, `server_error`, `rate_limited`, `auth`, `not_configured`, `unsupported`,
+  `bad_reply`, `bad_request`. `ProviderError(message, failure=...)`; `fails_over` is true for every kind but `bad_request`; an
+  error with no kind (e.g. "Could not find 'x'", "That place was not found", input validation) is a request error and never
+  fails over. `classify_http_error`: 429 and 402 = `rate_limited`, 401/403 = `auth`, 408 = `timeout`, 5xx = `server_error`, other
+  4xx = `bad_request`; httpx timeouts = `timeout`, decoding errors = `bad_reply`, any other transport error = `unreachable`.
+- Where kinds are set: `ServiceProvider.check()` (missing key: `not_configured`), `http_error()` (used by `MapsProvider._request`
+  and `SearchProvider._search`), the "cannot do / cannot search" paths (`unsupported`), the "could not be read" paths
+  (`bad_reply`), SearXNG without `searxng_url` (`not_configured`), Google status codes (`OVER_QUERY_LIMIT` /
+  `OVER_DAILY_LIMIT` = `rate_limited`, `REQUEST_DENIED` = `auth`, `INVALID_REQUEST` / `MAX_*` = `bad_request`, `UNKNOWN_ERROR` =
+  `server_error`, anything else `bad_reply`), OSRM codes (`Invalid*`, `NoSegment`, `TooBig` = `bad_request`, other non-Ok
+  `bad_reply`), an OSM place id of the wrong shape (`bad_request`).
+- `Readiness` (Pydantic, frozen) and `ReadinessState` as in 4.2, plus `last_failure_kind`, `circuit` (`CircuitState`: closed / open
+  / half_open) and `cooling_until`. `ServiceProvider.readiness(operation=None)` checks the key, then `url_settings()` (OSM's
+  three URLs, SearXNG's `searxng_url`, which is in `required_urls`) for an http(s) scheme, then the operation; details never
+  contain a key value or a URL.
+- `ProviderChain[P]`: `run(operation, fn, needs=...)` (fn is the WHOLE operation on one provider) and `run_on(name, ...)` (pinned,
+  no failover). Bounds: each provider at most once per operation; budget `CHAIN_BUDGET_TIMEOUTS` (2) x `timeout_seconds`, each
+  attempt cut by `asyncio.wait_for` at the remaining budget. Circuit: 3 circuit failures (`unreachable`, `timeout`,
+  `server_error`, `rate_limited`, `auth`, `bad_reply`) within 60 s, or one `rate_limited` / `auth`, open it for
+  `auto_cooldown_seconds`; then ONE half-open trial (concurrent requests keep skipping it); an answer (a result or a
+  non-failover error) closes it. Configuration failures (`not_configured`, `unsupported`) never count. Span `provider.chain`
+  (`family`, `operation`, `order`, `tried`, `skipped`, `answered_by`, `stopped_on`, `total_ms`; `pinned` for `run_on`).
+- `auto_readiness_warning`, `ProviderProbes` (rate limit `PROBE_MIN_INTERVAL_SECONDS` = 60 per provider, last result per
+  provider, in memory), `ProbeResult`, `ProbeRateLimitedError`.
+
+**Settings** (`config/models/maps.py`, `web_search.py`, shared `config/models/provider_order.py`): `MapsProviderName.AUTO`,
+`SearchProviderName.AUTO`; `auto_order: list[...] | None = None` (null = `MAPS_FREE_ORDER` = `[osm]`,
+`SEARCH_FREE_ORDER` = `[duckduckgo, searxng]`; an explicit list must have one entry or more, real providers only, no
+duplicates); `auto_cooldown_seconds: float = 120` (5 to 3600). Both reload live through the existing `maps` / `web_search`
+groups (a reload builds a new chain: circuits reset; probes and their rate limit survive). The schema marks `provider` with
+`x-provider-family` and `auto_order` with `x-ordered` + an items enum without `auto`. `config/config.yaml` documents both keys.
+
+**Services**: every provider is built at start and on reload (`build_providers`, no network). Named mode: `self.provider` runs
+every operation exactly as before (no chain, ids unprefixed, `providers_tried` never added). Auto mode: `MapsService._run` /
+`WebSearchService.search` call `chain.run` with the operations the call needs (`geocode` only when a location is text; `route`
+for trips; the search `kind`). Results carry `provider` (who answered) and, after a failover, `providers_tried`
+(`[{provider, failure, message}]`). Maps place ids in auto are `<provider>:<id>`; `get_place_details` accepts the id with or
+without the prefix (an unprefixed id goes to the first provider whose `owns_place_id` matches: OSM `node|way|relation/N`,
+Google `[A-Za-z0-9_-]{10,}`), runs it with `run_on` and never fails over; in named mode a prefix naming the active provider is
+stripped and another provider's prefix is refused (`bad_request`, "search again"). Directions, route options, ETA, distance
+and map view geocode and route inside ONE provider attempt, so a failure anywhere restarts the whole operation on the next.
+
+**Admin**: `GET /admin/providers` keeps `providers` (active provider per family, as before) and adds `families`: per family the
+mode (`auto` with `order`, or `named` with `active`) and EVERY provider's readiness plus `in_use` and `last_probe`; never a key
+(the `.env` variable name only). `POST /admin/providers/{family}/{provider}/probe` (admin router; families `web_search`,
+`maps`; unknown = 404): maps geocodes `PROBE_PLACE` ("Eiffel Tower, Paris"), search sends `PROBE_QUERY` ("weather", limit 1);
+429 with `Retry-After` within a minute; every attempt is audited (`provider_probe`, outcome ok / failure kind /
+rate_limited); the result never changes readiness or a circuit. `PUT/GET /system/settings` return `warnings`
+(`provider_settings_warnings`): `provider: auto` with no READY provider in the order is saved but warned. Admin panel:
+Settings shows readiness chips under each family's `provider`, `auto_order` as a ranked list (Up / Down / Remove, add from the
+rest, each with its readiness chip) and the warnings; Resources has a Providers card (mode, readiness, circuit, last failure,
+last probe, a Probe button behind a confirmation). Pure helpers in `static/js/providers_model.js`.
+
+**Tests**: `tests/common/test_provider_chain.py` (31), `tests/maps/test_maps_auto.py` (16), `tests/websearch/test_web_search_auto.py`
+(9), `tests/config/test_provider_auto_settings.py` (12), `tests/server/test_provider_admin_api.py` (3),
+`tests/admin/js/providers_model.test.mjs` (4) and one case in `tests/admin/js/settings_schema.test.mjs`. Every provider talks to
+an `httpx.MockTransport`; no test reaches a real service.
+
+**Not built / differences from the draft**: the trace Overview (PAI-OBS-009) does not give `provider.chain` its own row yet (the
+span is stored and visible in the span tree); circuits are per process (8). Phase D unchanged.
+
+## 11. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-15 | Draft: auto mode, readiness, failover rules, circuit breaker, provider-specific ids |
+| 1.0 | 2026-12-15 | Phases A to C built with the section 9 defaults; "As built" section 10 |
