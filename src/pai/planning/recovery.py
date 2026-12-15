@@ -169,8 +169,8 @@ def _rename_refs(value: Any, mapping: Mapping[str, str]) -> Any:
 
 
 def rename_tasks(tasks: list[TaskSpec], prefix: str) -> list[TaskSpec]:
-    """The replacement plan numbers its steps task_1.. again; prefix every id (``r1_task_1``) and rewrite ``depends_on``
-    and every ``$ref`` that names one of them, so results of the two plans can never be confused."""
+    """The replacement plan numbers its steps task_1.. again; prefix every id (``r1_task_1``) and rewrite ``depends_on``,
+    every ``$ref`` and every ``foreach`` source that names one of them, so results of the two plans can never be confused."""
     import dataclasses
 
     mapping = {t.id: f"{prefix}{t.id}" for t in tasks}
@@ -180,6 +180,11 @@ def rename_tasks(tasks: list[TaskSpec], prefix: str) -> list[TaskSpec]:
             id=mapping[t.id],
             depends_on=[mapping.get(d, d) for d in t.depends_on],
             parameters=_rename_refs(t.parameters or {}, mapping),
+            foreach=(
+                t.foreach.model_copy(update={"task": mapping.get(t.foreach.task, t.foreach.task)})
+                if t.foreach is not None
+                else None
+            ),
         )
         for t in tasks
     ]

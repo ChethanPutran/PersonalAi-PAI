@@ -306,6 +306,7 @@ class TaskOrchestrator(Manager):
                     timeout_seconds=orchestrator_config.capability_selector_timeout_seconds,
                 )
             decomposer.task_references = orchestrator_config.task_references
+            decomposer.task_foreach = orchestrator_config.task_foreach
             decomposer.staged_planning = (
                 orchestrator_config.effective_planning_strategy() is PlanningStrategyName.STAGED
             )
@@ -313,8 +314,11 @@ class TaskOrchestrator(Manager):
         verifier = getattr(self.planner, "verifier", None)
         if verifier is not None:
             verifier.task_references = orchestrator_config.task_references
+            verifier.task_foreach = orchestrator_config.task_foreach
         if self.dag_scheduler is not None:
             self.dag_scheduler.task_references = orchestrator_config.task_references
+            # a fan-out's items are references to the list: no fan-out without task references
+            self.dag_scheduler.task_foreach = orchestrator_config.task_foreach and orchestrator_config.task_references
             self.dag_scheduler.resource_locks = orchestrator_config.resource_locks
             self.dag_scheduler.taint_tracking = orchestrator_config.task_reference_taint
         self.plan_lessons = orchestrator_config.plan_lessons

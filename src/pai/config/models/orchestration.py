@@ -55,6 +55,11 @@ class OrchestratorConfig(BaseModel):
     # planning/references.py and docs/task-references-design.md). Inline values only (text, json, numbers, lists);
     # never into shell/input/transfer/agent/schedule/watch capabilities or device-choosing parameters. Off by default.
     task_references: bool = Field(default=False)
+    # With task_references on: a task may run once per item of an earlier task's list (`foreach`, `$item`, results
+    # read with `"aggregate": "collect"`; planning/foreach.py, design PAI-ORCH-006 phase A). Only read-only
+    # capabilities that never ask first can fan out; the caps are security settings (security.authorization.foreach_*).
+    # Off by default; restart to apply.
+    task_foreach: bool = Field(default=False)
     # Resource-aware routing (design_docs/01_orchestration/resource_aware_routing.md). "shadow": when two or more devices
     # could run a capability, score them from their reported CPU/memory/battery/network and RECORD what the scorer would
     # pick next to the router's pick (trace + GET /system/routing/shadow); routing itself is never changed. "on": the same,

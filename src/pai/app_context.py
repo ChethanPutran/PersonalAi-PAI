@@ -364,6 +364,13 @@ def create_app_context(config: Config) -> PAIAppContext:
     )
 
     orchestrator.session_summarizer = session_summarizer
+    # Fan-out caps are security settings (ADR-0004): the planner, the verifier and the scheduler check the same ones.
+    from pai.planning.foreach import ForeachLimits
+
+    foreach_limits = ForeachLimits.from_config(config.security.authorization)
+    dag_scheduler.foreach_limits = foreach_limits
+    planning_engine.goal_decomposer.foreach_limits = foreach_limits
+    planning_engine.verifier.foreach_limits = foreach_limits
 
     async def _tell_user_task_reconciled(task: Any) -> None:
         """A step reported as failed ("may have run") really completed: say so in its chat session."""
