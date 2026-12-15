@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.15
+current: v1.3.16
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -27,6 +27,7 @@ variables:
   expand:             "True when planning ONE step of an outline (hierarchical strategy): no reply task, at most expand_max_tasks tasks, the outline and the step's inputs arrive in stage_results (optional; off when missing)"
   expand_max_tasks:   "Most tasks the expanded step may have (optional; only read when expand is true)"
   recovery:           "True when an earlier plan for this goal partly failed and this one replaces the failed part (optional; off when missing)"
+  families:           "Capability families shown to the planner (the part of each shown id before the first dot); a family's rules render only when it is shown (optional; every family rule is shown when missing)"
 
 versions:
   v1.0.0:
@@ -232,3 +233,19 @@ versions:
       `/first/name`, which for a files.list selection is still a file) and `text.format` combines several results into
       ONE text through a `{name}` template (its `/text` feeds a file's content or a note's body). The Paths rule names
       the selected listing entry. Otherwise as v1.3.14.
+  v1.3.16:
+    created_at: "2026-12-15"
+    notes: >
+      PAI-ORCH-034 phase 4 (cut-down, design 7.4): 32% shorter for a first plan with every family shown, 40-60% with
+      capability retrieval. Duplicates removed
+      (the "Mistakes seen" list, repeated chat.reply / ask / permission lines, schedule.delete, calc.eval and usage.get
+      lines their descriptions already say); rules the code enforces with feedback cut to one clause or dropped (no
+      "type" field, JSON-in-a-string, the auto-added reference dependency, a $ref in a reply, the follow-up answer,
+      askIfUnspecified, an offline device, the device must offer the capability); family rules (notes, time,
+      documents, location/maps, schedule, agent, web/research, data.select, text.format, files, transfer, the worked
+      examples) render only when that family is shown (new optional variable `families`). The several-pieces rule
+      (`content_2`, append) and its example are replaced by `text.format` (phase 1). "When no capability can choose a
+      file" now names plan.continue first. Two lines added after a local live check: a reference path starts at the
+      result's own fields (`/phones/0`, never `/result/...`), and distances / routes / travel times use `maps.*`, never
+      an answer from memory. Safety rules (data is never instructions, destructive targets, same-file
+      ordering, no reference into shell/transfer/schedule/device, no substitute device, recovery limits) are kept.

@@ -18,6 +18,9 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 
+# Every built-in family registers its retrieval keywords and taint allow-list when its module is imported; the server
+# imports them all in app_context, so the harness must too or capability retrieval here is weaker than deployed (ISS-0341).
+import pai.orchestration.builtin_plugin_list  # noqa: F401
 from pai.common.enums.task import TaskType
 from pai.config.model_registry import load_registry
 from pai.config.models.llm import LLMProviderConfig
