@@ -1,0 +1,669 @@
+{
+  "schemaVersion": 4,
+  "id": "files_android",
+  "name": "Files",
+  "type": "kotlin",
+  "version": "1.2.8",
+  "description": "Read, write and organise files in PAI's own folder on the phone.",
+  "author": "PAI",
+  "license": "MIT",
+  "changelog": {
+    "summary": "files_android 1.2.8: files.list, files.read and files.stat follow the shared files contract (same parameters and result fields as the desktop and server plugins, PAI-ORCH-034 4.7, ISS-0335); new plugin.dex",
+    "features": [
+      "files.list: sort, order, pattern, type, min_size, max_size, modified_after, modified_before; entries is a list of names, items [{name, kind, size, modified}], details text and count",
+      "files.read: head, tail, offset and length read part of a big file (part, returned_bytes); the text is returned as content",
+      "files.stat: is_dir, is_file, modified (ISO-8601 UTC) and modified_epoch"
+    ],
+    "fixes": [],
+    "breaking": [
+      "files.list entries are names (strings), no longer objects: the objects are items. files.read returns the text as content; text is still returned for this version only, undeclared. files.read refuses binary (unsupported on Android) with unsupported_parameter",
+      "files.copy / files.move: an existing destination fails with destination_exists (was exists), the code the desktop and server plugins use"
+    ]
+  },
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.files",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "android": {
+      "artifact": "android/plugin.dex",
+      "entrypoint": "com.pai.plugins.files.FilesPlugin"
+    }
+  },
+  "architectures": [
+    "x86_64",
+    "arm64"
+  ],
+  "deviceTypes": [
+    "phone",
+    "tablet"
+  ],
+  "permissions": [
+    "filesystem"
+  ],
+  "capabilities": [
+    {
+      "id": "files.list",
+      "taskType": "one_shot",
+      "description": "List a folder on the phone. Returns entries (the names, a path when recursive), items (the same entries as objects with name, kind, size, modified) and details (one tab line per entry). To pick files (the largest, the newest, only logs) use sort, order, pattern, type and limit here instead of listing everything: sort size with limit 3 returns the 3 biggest.",
+      "timeoutSeconds": 60,
+      "permissions": [
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to look at the files in a folder on your phone.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path inside PAI's folder (relative paths start there)."
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "Include sub-folders.",
+            "default": false
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum entries returned (1 to 5000).",
+            "default": 500,
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "name",
+              "size",
+              "modified",
+              "changed",
+              "type",
+              "extension"
+            ],
+            "description": "Sort the entries by this. Without it, entries come by name."
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "description": "Default: desc for size, modified and changed (biggest / newest first), asc otherwise."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Only names matching this glob, case-insensitive, e.g. *.log."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "any",
+              "file",
+              "dir"
+            ],
+            "default": "any",
+            "description": "Only files (file), only folders (dir) or both (any, the default)."
+          },
+          "min_size": {
+            "type": "integer",
+            "description": "Only files at least this many bytes."
+          },
+          "max_size": {
+            "type": "integer",
+            "description": "Only files at most this many bytes."
+          },
+          "modified_after": {
+            "type": "string",
+            "description": "Only entries modified after this: 2026-12-01, 2026-12-01T10:30:00 (UTC) or epoch seconds."
+          },
+          "modified_before": {
+            "type": "string",
+            "description": "Only entries modified before this (same formats)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "path": {
+            "type": "string",
+            "description": "the folder that was listed, as a full path"
+          },
+          "count": {
+            "type": "integer",
+            "description": "number of entries returned"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "true when more entries matched than limit"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the names found (a name in the folder, a path when recursive), in the order asked for."
+          },
+          "details": {
+            "type": "string",
+            "description": "one line per entry: name, type, size in bytes and modified time (UTC) separated by tabs."
+          },
+          "items": {
+            "type": "array",
+            "description": "one object per entry, same order and same names as entries.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "exactly the matching element of entries (a name in the folder, a path when recursive)"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "dir"
+                  ],
+                  "description": "dir for a folder, file for anything else"
+                },
+                "size": {
+                  "type": "integer",
+                  "description": "size in bytes (0 for a folder)"
+                },
+                "modified": {
+                  "type": "string",
+                  "description": "last modified time, ISO-8601 UTC, e.g. 2026-12-01T10:30:00Z"
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "size",
+                "modified"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "files.read",
+      "taskType": "one_shot",
+      "description": "Read a text file on the phone and return its text as content. Max 1 MB by default (10 MB hard cap). For a big file use tail (last N lines), head (first N lines) or offset + length instead of reading it all. Binary files are refused.",
+      "permissions": [
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to read a file on your phone.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path inside PAI's folder (relative paths start there)."
+          },
+          "max_bytes": {
+            "type": "integer",
+            "description": "Maximum bytes to read.",
+            "default": 1048576
+          },
+          "tail": {
+            "type": "integer",
+            "description": "Only the last N lines (works on files too big to read whole, e.g. logs)."
+          },
+          "head": {
+            "type": "integer",
+            "description": "Only the first N lines."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Start at this byte; use with length."
+          },
+          "length": {
+            "type": "integer",
+            "description": "Read this many bytes from offset."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "description": "size of the whole file in bytes"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "true when the text was cut at max_bytes"
+          },
+          "content": {
+            "type": "string",
+            "description": "the text read (the whole file, or the part asked for)"
+          },
+          "encoding": {
+            "type": "string",
+            "description": "raw for a partial read"
+          },
+          "part": {
+            "type": "boolean",
+            "description": "true when only part of the file was read (head, tail, offset/length)"
+          },
+          "returned_bytes": {
+            "type": "integer",
+            "description": "bytes returned by a partial read"
+          }
+        }
+      },
+      "unsupported": [
+        "binary"
+      ]
+    },
+    {
+      "id": "files.write",
+      "taskType": "one_shot",
+      "description": "Write text to a file on the phone, replacing it unless append is true; creates missing folders unless create_dirs is false. Returns the path, bytes_written and the file's new size.",
+      "permissions": [
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to write a file on your phone.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path inside PAI's folder (relative paths start there)."
+          },
+          "content": {
+            "type": "string",
+            "description": "Text to write."
+          },
+          "append": {
+            "type": "boolean",
+            "description": "Add to the end instead of replacing.",
+            "default": false
+          },
+          "create_dirs": {
+            "type": "boolean",
+            "description": "Create missing folders.",
+            "default": true
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "path": {
+            "type": "string"
+          },
+          "bytes_written": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.stat",
+      "taskType": "one_shot",
+      "description": "Say whether a file or folder on the phone exists and return its size, is_dir, is_file and modified time (ISO-8601 UTC and epoch seconds). Use it to check one path; use files.list to look at a whole folder.",
+      "permissions": [
+        "filesystem"
+      ],
+      "requireConfirmation": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path inside PAI's folder (relative paths start there)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "path": {
+            "type": "string"
+          },
+          "exists": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "is_dir": {
+            "type": "boolean"
+          },
+          "is_file": {
+            "type": "boolean"
+          },
+          "modified": {
+            "type": "string",
+            "description": "last modified time, ISO-8601 UTC"
+          },
+          "modified_epoch": {
+            "type": "integer",
+            "description": "last modified time, seconds since the epoch"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.delete",
+      "taskType": "one_shot",
+      "description": "Delete a file or folder on the phone (a non-empty folder only with recursive true). Returns the deleted path. An allowed folder itself cannot be deleted.",
+      "permissions": [
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to delete something on your phone. This cannot be undone.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path inside PAI's folder (relative paths start there)."
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "Delete a non-empty folder with everything in it.",
+            "default": false
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "path": {
+            "type": "string",
+            "description": "what was deleted"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.copy",
+      "taskType": "one_shot",
+      "description": "Copy a file or folder on the phone to a new place (an existing destination only with overwrite true). Returns source and destination as full paths.",
+      "timeoutSeconds": 120,
+      "permissions": [
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to copy files on your phone.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "Path inside PAI's folder (relative paths start there)."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Path inside PAI's folder (relative paths start there)."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace an existing destination.",
+            "default": false
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "files.move",
+      "taskType": "one_shot",
+      "description": "Move or rename a file or folder on the phone (an existing destination only with overwrite true). Returns source and destination as full paths.",
+      "timeoutSeconds": 120,
+      "permissions": [
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to move files on your phone.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "Path inside PAI's folder (relative paths start there)."
+          },
+          "destination": {
+            "type": "string",
+            "description": "Path inside PAI's folder (relative paths start there)."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace an existing destination.",
+            "default": false
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "metadata": {
+    "allowedRoots": [
+      "/storage/emulated/0/Android/data/com.example.pai_mobile/files",
+      "/sdcard/Android/data/com.example.pai_mobile/files",
+      "/data/user/0/com.example.pai_mobile/files/plugins/pai.files/user_files",
+      "/data/data/com.example.pai_mobile/files/plugins/pai.files/user_files"
+    ],
+    "note": "Android shared storage (Downloads, Pictures...) is not reachable: it needs a folder chosen by the user."
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "allowedPaths": {
+        "type": "array",
+        "title": "Folders PAI may use",
+        "description": "PAI can list, read and (unless read-only) change files only inside these folders.",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "/storage/emulated/0/Android/data/com.example.pai_mobile/files"
+        ],
+        "maxItems": 50,
+        "x-pai": {
+          "widget": "paths",
+          "suggestions": [
+            {
+              "label": "Pictures",
+              "path": "/storage/emulated/0/Pictures"
+            },
+            {
+              "label": "Download",
+              "path": "/storage/emulated/0/Download"
+            },
+            {
+              "label": "DCIM (camera)",
+              "path": "/storage/emulated/0/DCIM"
+            },
+            {
+              "label": "Movies",
+              "path": "/storage/emulated/0/Movies"
+            },
+            {
+              "label": "Music",
+              "path": "/storage/emulated/0/Music"
+            },
+            {
+              "label": "Documents",
+              "path": "/storage/emulated/0/Documents"
+            },
+            {
+              "label": "Whole phone storage",
+              "path": "/storage/emulated/0"
+            }
+          ]
+        }
+      },
+      "deniedPaths": {
+        "type": "array",
+        "title": "Folders PAI must never touch",
+        "description": "Always off limits, even inside an allowed folder.",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "/storage/emulated/0/Android/data",
+          "/storage/emulated/0/Android/obb"
+        ],
+        "maxItems": 50,
+        "x-pai": {
+          "widget": "paths"
+        }
+      },
+      "readOnly": {
+        "type": "boolean",
+        "title": "Read-only",
+        "description": "PAI may look at and read files but not write, copy, move or delete them.",
+        "default": false
+      },
+      "indexDocuments": {
+        "type": "boolean",
+        "title": "Index documents for search",
+        "description": "Lets PAI answer questions about what is in your documents. Text from files inside the allowed folders is read on this device and sent to your PAI server, which stores it for search. Off by default.",
+        "default": false
+      },
+      "indexMaxFileMb": {
+        "type": "integer",
+        "title": "Largest file to index (MB)",
+        "description": "Bigger files are skipped.",
+        "default": 20,
+        "minimum": 1,
+        "maximum": 200
+      }
+    }
+  }
+}

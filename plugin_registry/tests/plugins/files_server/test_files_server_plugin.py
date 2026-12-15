@@ -384,7 +384,10 @@ def test_mkdir_hash_diff_du_and_stat_extras(box):
     (box.root / "sub").mkdir()
     (box.root / "sub" / "f").write_text("x" * 100)
     du = box("files.du", path=str(box.root))
-    assert du["total_bytes"] >= 100 and du["entries"].splitlines()[0].startswith("sub\tdir\t100\t1")
+    assert du["total_bytes"] >= 100 and du["details"].splitlines()[0].startswith("sub\tdir\t100\t1")
+    # 1.1.11 (shared contract): entries is a list of names, items the same children as objects, biggest first.
+    assert du["entries"][0] == "sub" and du["items"][0] == {"name": "sub", "kind": "dir", "size": 100}
+    assert [i["name"] for i in du["items"]] == du["entries"]
     st = box("files.stat", path=str(a))
     assert st["media_type"] == "text/plain" and st["mode"].startswith("0o") and st["modified"].endswith("Z")
 
@@ -463,3 +466,27 @@ def test_grep_can_choose_the_biggest_or_newest_files_in_one_call(box):
     assert box("files.grep", path=p, pattern="ERROR", glob="*.log", max_files=1)["files_scanned"] == 1
     assert box("files.grep", path=p, pattern="ERROR", sort="colour")["error"] == "bad_parameter"
     assert box("files.grep", path=p, pattern="ERROR", max_files="many")["error"] == "bad_parameter"
+
+
+def test_overwrite_and_create_dirs_follow_the_shared_contract(box):
+    """1.1.11 (PAI-ORCH-034 4.7): an existing destination is replaced only with overwrite true (as on Android), and
+    create_dirs false refuses a missing parent folder."""
+    a, b = box.root / "a.txt", box.root / "b.txt"
+    a.write_text("new")
+    b.write_text("old")
+    for cap in ("files.copy", "files.move"):
+        refused = box(cap, source=str(a), destination=str(b))
+        assert refused["ok"] is False and refused["error"] == "destination_exists" and "overwrite" in refused["message"]
+        assert b.read_text() == "old" and a.exists()
+    assert box("files.copy", source=str(a), destination=str(b), overwrite=True)["ok"] and b.read_text() == "new"
+    a.write_text("newer")
+    assert box("files.move", source=str(a), destination=str(b), overwrite=True)["ok"] and b.read_text() == "newer"
+    assert not a.exists()
+    missing = box.root / "no" / "such" / "f.txt"
+    refused = box("files.write", path=str(missing), content="x", create_dirs=False)
+    assert refused["error"] == "parent_missing" and not missing.parent.exists()
+    assert box("files.write", path=str(missing), content="x")["ok"] and missing.read_text() == "x"
+    # The checks never widen the allowed folders: an outside destination is still refused first.
+    outside = box.root.parent / "outside.txt"
+    assert box("files.copy", source=str(b), destination=str(outside), overwrite=True)["ok"] is False
+    assert not outside.exists()

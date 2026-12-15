@@ -9,7 +9,7 @@
     "author", "license", "type", "runtime", "capabilities"
   ],
   "properties": {
-    "schemaVersion": { "type": "integer", "minimum": 1, "maximum": 3 },
+    "schemaVersion": { "type": "integer", "minimum": 1, "maximum": 4 },
     "id":            { "type": "string", "minLength": 1, "pattern": "^[a-z][a-z0-9._-]*$" },
     "name":          { "type": "string", "minLength": 1 },
     "version":       { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
@@ -130,6 +130,7 @@
         "minMemoryMb":         { "type": "integer", "minimum": 1, "maximum": 1048576 },
         "undoHint":            { "type": "string", "minLength": 1, "maxLength": 300 },
         "resources":           { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/resourceUse" } },
+        "unsupported":         { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1 } },
         "controls":            { "$ref": "#/$defs/controls" },
         "taskType":            { "type": "string", "enum": ["one_shot", "long_running", "stream"] },
         "timeoutSeconds":      { "type": "number", "exclusiveMinimum": 0, "maximum": 3600 },

@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 #: plugin must declare it.
 NATIVE_ABI_VERSION = 2
 NATIVE_ABI_MANIFEST_SCHEMA = 3
+#: The manifest schemaVersion from which a capability may list ``unsupported`` parameters (PAI-ORCH-034 4.7).
+UNSUPPORTED_PARAMETERS_MANIFEST_SCHEMA = 4
 
 
 class PluginManifest(BaseModel):
@@ -88,6 +90,15 @@ class PluginManifest(BaseModel):
             for name, spec in self.platforms.items():
                 if spec.abiVersion != NATIVE_ABI_VERSION:
                     raise ValueError(f"native plugin {self.id!r}: platforms.{name}.abiVersion must be {NATIVE_ABI_VERSION}")
+
+        # `unsupported` is a structure older readers do not know: they would accept the parameter and ignore the list.
+        if self.schemaVersion < UNSUPPORTED_PARAMETERS_MANIFEST_SCHEMA:
+            listing = sorted(c.id for c in self.capabilities if c.unsupported)
+            if listing:
+                raise ValueError(
+                    f"capabilities {listing} list unsupported parameters: that needs schemaVersion "
+                    f"{UNSUPPORTED_PARAMETERS_MANIFEST_SCHEMA} or newer"
+                )
 
         # duplicate capability ids
         ids = [c.id for c in self.capabilities]

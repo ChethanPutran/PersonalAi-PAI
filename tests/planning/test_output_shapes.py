@@ -185,8 +185,9 @@ def test_the_shipped_plugins_declare_shapes_that_the_planner_can_check(plugin, c
         assert output_reference_problem(shape, bad) is not None
 
 
-def test_the_android_files_plugin_reads_text_not_content():
-    # The two Files plugins differ here (android: `text`, server/linux: `content`); each declares what it returns.
+def test_the_android_files_plugin_reads_content_like_the_others():
+    # files 1.2.8 android follows the shared files contract (PAI-ORCH-034 4.7): `content`, as on the server and the
+    # desktop (it still returns `text` for one version, undeclared, so a plan cannot pick the old name).
     android = Path("plugin_registry/plugins/files")
     versions = [
         p for p in android.iterdir() if (p / "android" / "manifest.json").exists()
@@ -194,14 +195,14 @@ def test_the_android_files_plugin_reads_text_not_content():
     newest = sorted(versions, key=lambda p: tuple(int(x) for x in p.name.split(".")))[-1]
     droid = PluginManifest.model_validate(json.loads((newest / "android" / "manifest.json").read_text()))
     shape = droid.capability_schemas["files.read"]["output"]
-    assert output_reference_problem(shape, "/text", "string") is None
-    assert output_reference_problem(shape, "/content") is not None
+    assert output_reference_problem(shape, "/content", "string") is None
+    assert output_reference_problem(shape, "/text") is not None
 
 
 @pytest.mark.parametrize(
     "plugin,capability,field",
     [
-        ("desktop", "clipboard.read", "/content"),
+        ("desktop", "clipboard.read", "/text"),
         ("shell", "shell.exec", "/stdout"),
         ("screen", "screen.capture", "/path"),
         ("computer_control", "computer.observe", "/observation_id"),

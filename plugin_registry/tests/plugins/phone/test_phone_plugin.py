@@ -116,3 +116,22 @@ def test_every_result_declares_the_failure_fields_the_code_builds(cap: str) -> N
     props = PLUGIN.capability(cap)["outputSchema"]["properties"]
     assert {"error", "message"} <= set(props) and {"error", "message"} <= PLUGIN.result_keys
     assert not {"error", "message"} & set(PLUGIN.capability(cap)["outputSchema"].get("required", []))
+
+
+def test_contract_parameters_the_phone_does_not_take_are_declared_unsupported_and_refused() -> None:
+    """PAI-ORCH-034 4.7 (1.0.4): the same names in the manifest's ``unsupported`` and in ``PhoneRules.UNSUPPORTED``."""
+    expected = {"app.launch": ["url"], "app.open": ["app"], "notifications.send": ["timeout_ms", "urgency"]}
+    assert PLUGIN.manifest["schemaVersion"] >= 4
+    for cap, names in expected.items():
+        assert PLUGIN.capability(cap)["unsupported"] == names
+        for name in names:
+            assert name not in PLUGIN.capability(cap)["parameters"]["properties"]
+            assert f'"{name}"' in PLUGIN.source
+    assert (
+        "unsupported_parameter" in PLUGIN.failure_codes
+        and "PhoneRules.unsupportedIn(capability, params)" in PLUGIN.source
+    )
+    assert "count" in PLUGIN.capability("app.list")["outputSchema"]["properties"]
+    assert "length" in PLUGIN.capability("clipboard.read")["outputSchema"]["properties"]
+    for cap in PLUGIN.manifest["capabilities"]:
+        assert len(cap["description"]) >= 60, cap["id"]

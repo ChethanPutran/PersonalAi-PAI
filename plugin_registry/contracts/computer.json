@@ -1,0 +1,322 @@
+{
+  "family": "computer",
+  "capabilities": {
+    "computer.apps.foreground": {
+      "parameters": {},
+      "outputs": {
+        "error": "string",
+        "hint": "string",
+        "id": "string",
+        "message": "string",
+        "name": "string",
+        "ok": "boolean",
+        "title": "string"
+      },
+      "always": [
+        "error",
+        "id",
+        "message",
+        "name",
+        "ok",
+        "title"
+      ]
+    },
+    "computer.apps.launch": {
+      "parameters": {
+        "id": "string",
+        "name": "string"
+      },
+      "outputs": {
+        "error": "string",
+        "hint": "string",
+        "launched": "object",
+        "launched.id": "string",
+        "launched.name": "string",
+        "message": "string",
+        "ok": "boolean"
+      },
+      "always": [
+        "error",
+        "launched",
+        "launched.id",
+        "launched.name",
+        "message",
+        "ok"
+      ]
+    },
+    "computer.apps.list": {
+      "parameters": {
+        "query": "string"
+      },
+      "outputs": {
+        "apps": "array",
+        "apps.[].id": "string",
+        "apps.[].name": "string",
+        "count": "integer",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean"
+      },
+      "always": [
+        "apps",
+        "apps.[].id",
+        "apps.[].name",
+        "count",
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "computer.click": {
+      "parameters": {
+        "button": "string",
+        "count": "integer",
+        "element_id": "string",
+        "observation_id": "string",
+        "x": "number",
+        "y": "number"
+      },
+      "outputs": {
+        "action": "string",
+        "button": "string",
+        "count": "integer",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "method": "string",
+        "ok": "boolean",
+        "target": "object",
+        "target.id": "string",
+        "target.x": "integer",
+        "target.y": "integer"
+      },
+      "always": [
+        "error",
+        "message",
+        "method",
+        "ok",
+        "target",
+        "target.x",
+        "target.y"
+      ]
+    },
+    "computer.key": {
+      "parameters": {
+        "keys": "string"
+      },
+      "outputs": {
+        "error": "string",
+        "hint": "string",
+        "keys": "string",
+        "message": "string",
+        "ok": "boolean"
+      },
+      "always": [
+        "error",
+        "keys",
+        "message",
+        "ok"
+      ]
+    },
+    "computer.long_press": {
+      "parameters": {
+        "duration_ms": "integer",
+        "element_id": "string",
+        "observation_id": "string",
+        "x": "number",
+        "y": "number"
+      },
+      "outputs": {
+        "duration_ms": "integer",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "method": "string",
+        "ok": "boolean",
+        "target": "object",
+        "target.id": "string",
+        "target.x": "integer",
+        "target.y": "integer"
+      },
+      "always": [
+        "error",
+        "message",
+        "method",
+        "ok",
+        "target",
+        "target.x",
+        "target.y"
+      ]
+    },
+    "computer.observe": {
+      "parameters": {
+        "include_screenshot": "boolean",
+        "include_tree": "boolean",
+        "max_depth": "integer",
+        "max_nodes": "integer"
+      },
+      "outputs": {
+        "app": "object",
+        "app.id": "string",
+        "app.name": "string",
+        "app.title": "string",
+        "detail": "string",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "node_count": "integer",
+        "observation_id": "string",
+        "ok": "boolean",
+        "screen": "object",
+        "screen.height": "integer",
+        "screen.width": "integer",
+        "screenshot": "object",
+        "screenshot.height": "integer",
+        "screenshot.image": "object",
+        "screenshot.image.blob": "string",
+        "screenshot.image.mime_type": "string",
+        "screenshot.image.path": "string",
+        "screenshot.image.sha256": "string",
+        "screenshot.image.size": "integer",
+        "screenshot.width": "integer",
+        "screenshot_error": "string",
+        "tree": "array",
+        "tree.[].bounds": "array",
+        "tree.[].children": "array",
+        "tree.[].clickable": "boolean",
+        "tree.[].editable": "boolean",
+        "tree.[].enabled": "boolean",
+        "tree.[].focused": "boolean",
+        "tree.[].id": "string",
+        "tree.[].name": "string",
+        "tree.[].role": "string",
+        "tree.[].scrollable": "boolean",
+        "tree.[].text": "string",
+        "truncated": "boolean"
+      },
+      "always": [
+        "app",
+        "app.id",
+        "app.name",
+        "app.title",
+        "error",
+        "message",
+        "observation_id",
+        "ok",
+        "screen",
+        "screen.height",
+        "screen.width",
+        "truncated"
+      ]
+    },
+    "computer.scroll": {
+      "parameters": {
+        "amount": "integer",
+        "direction": "string",
+        "element_id": "string",
+        "observation_id": "string",
+        "x": "number",
+        "y": "number"
+      },
+      "outputs": {
+        "amount": "integer",
+        "direction": "string",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean"
+      },
+      "always": [
+        "amount",
+        "direction",
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "computer.status": {
+      "parameters": {},
+      "outputs": {
+        "error": "string",
+        "features": "object",
+        "features.input": "boolean",
+        "features.ocr": "boolean",
+        "features.screenshot": "boolean",
+        "features.tree": "boolean",
+        "hint": "string",
+        "how_to_fix": "string",
+        "input_backend": "string",
+        "message": "string",
+        "missing": "array",
+        "ok": "boolean",
+        "platform": "string",
+        "ready": "boolean",
+        "session": "string"
+      },
+      "always": [
+        "error",
+        "features",
+        "how_to_fix",
+        "message",
+        "missing",
+        "ok",
+        "platform",
+        "ready"
+      ]
+    },
+    "computer.swipe": {
+      "parameters": {
+        "duration_ms": "integer",
+        "from": "object",
+        "to": "object"
+      },
+      "outputs": {
+        "error": "string",
+        "from": "object",
+        "from.x": "integer",
+        "from.y": "integer",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "to": "object",
+        "to.x": "integer",
+        "to.y": "integer"
+      },
+      "always": [
+        "error",
+        "from",
+        "message",
+        "ok",
+        "to"
+      ]
+    },
+    "computer.type": {
+      "parameters": {
+        "clear_first": "boolean",
+        "element_id": "string",
+        "observation_id": "string",
+        "text": "string"
+      },
+      "outputs": {
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "method": "string",
+        "ok": "boolean",
+        "target": "object",
+        "target.id": "string",
+        "target.x": "integer",
+        "target.y": "integer",
+        "typed": "integer"
+      },
+      "always": [
+        "error",
+        "message",
+        "method",
+        "ok",
+        "typed"
+      ]
+    }
+  }
+}

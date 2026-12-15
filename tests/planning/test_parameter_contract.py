@@ -89,7 +89,9 @@ def test_files_read_on_the_desktop_phone_and_server_agree_on_max_bytes():
     assert "maxBytes" not in out["properties"]
     assert out["properties"]["path"].get("description", "").find(ONLY_WITH) == -1
     assert ONLY_WITH not in out["properties"]["max_bytes"].get("description", "")
-    assert out["properties"]["binary"]["description"].endswith(f"{ONLY_WITH} files_server")
+    # files 1.2.8 declares binary too (its library already returned a binary file as a blob); Android lists it as
+    # unsupported (files 1.2.8 android, PAI-ORCH-034 4.7).
+    assert out["properties"]["binary"]["description"].endswith(f"{ONLY_WITH} files, files_server)")
     assert out["required"] == ["path"]
 
 

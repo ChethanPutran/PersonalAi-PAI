@@ -35,7 +35,9 @@ def box(tmp_path):
 
 
 def names(out):
-    return [line.split("\t")[0] for line in out["entries"].splitlines()]
+    # entries is the list of names (1.2.8); details keeps the tab lines, whose first field is the same name
+    assert out["entries"] == [line.split("\t")[0] for line in out["details"].splitlines()]
+    return out["entries"]
 
 
 def logfile(box, name, lines):
@@ -74,7 +76,7 @@ def test_list_sorts_filters_and_reports_time(box):
     assert names(box("files.list", path=p, modified_after="1970-01-01T00:05:00", type="file")) == ["a.log", "d.log"]
     assert box("files.list", path=p, sort="colour")["error"] == "bad_parameter"
     assert box("files.list", path=p, modified_after="last tuesday")["error"] == "bad_parameter"
-    assert box("files.list", path=p, sort="name")["entries"].splitlines()[0].split("\t")[3].endswith("Z")
+    assert box("files.list", path=p, sort="name")["details"].splitlines()[0].split("\t")[3].endswith("Z")
     assert names(box("files.list", path=p, limit=2)) == ["a.log", "b.log"]  # by name, stops at the limit
 
 
@@ -133,7 +135,7 @@ def test_mkdir_hash_diff_du_and_stat_extras(box):
     (box.root / "sub").mkdir()
     (box.root / "sub" / "f").write_text("x" * 100)
     du = box("files.du", path=str(box.root))
-    assert int(du["total_bytes"]) >= 100 and any(ln.startswith("sub\tdir\t100\t1") for ln in du["entries"].splitlines())
+    assert int(du["total_bytes"]) >= 100 and any(ln.startswith("sub\tdir\t100\t1") for ln in du["details"].splitlines())
     st = box("files.stat", path=str(a))
     assert st["media_type"] == "text/plain" and st["mode"].startswith("0o") and st["modified"].endswith("Z")
 
@@ -230,7 +232,7 @@ def test_every_capability_that_asks_first_says_why_and_declares_the_filesystem_p
             assert cap.get("confirmationReason", "").strip(), f"{cap['id']} asks first without saying why"
 
 
-# Every capability of the newest manifest (1.2.7 renamed only files.read's maxBytes; the library is unchanged).
+# Every capability of the newest manifest.
 CAPABILITIES = [
     "files.list", "files.read", "files.write", "files.stat", "files.delete", "files.copy", "files.move",
     "files.grep", "files.mkdir", "files.hash", "files.diff", "files.du", "files.archive", "files.extract",

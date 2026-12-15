@@ -29,7 +29,6 @@ LEGACY_CAPABILITIES: dict[str, frozenset[str]] = {}
 
 #: Parameter names that predate the rule (plugin id -> "capability:parameter").
 LEGACY_PARAMETERS: dict[str, frozenset[str]] = {
-    "camera_linux": frozenset({"camera.capture:outputPath", "camera.record:durationMs", "camera.record:outputPath"}),
     "input": frozenset(
         {
             "keyboard.type:delayMs",
@@ -42,7 +41,6 @@ LEGACY_PARAMETERS: dict[str, frozenset[str]] = {
         }
     ),
     "screen": frozenset({"screen.capture:outputPath"}),
-    "shell": frozenset({"shell.exec:timeoutSec"}),
 }
 
 

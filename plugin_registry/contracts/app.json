@@ -1,0 +1,81 @@
+{
+  "family": "app",
+  "capabilities": {
+    "app.launch": {
+      "parameters": {
+        "app": "string",
+        "url": "string"
+      },
+      "outputs": {
+        "app": "string",
+        "closable": "boolean",
+        "error": "string",
+        "hint": "string",
+        "launched": "object",
+        "launched.id": "string",
+        "launched.name": "string",
+        "message": "string",
+        "ok": "boolean",
+        "tool": "string",
+        "url": "string"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "app.list": {
+      "parameters": {
+        "limit": "integer",
+        "query": "string"
+      },
+      "outputs": {
+        "apps": "array",
+        "apps.[].app": "string",
+        "apps.[].handle": "string",
+        "apps.[].id": "string",
+        "apps.[].name": "string",
+        "apps.[].pid": "integer",
+        "apps.[].status": "string",
+        "count": "integer",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean"
+      },
+      "always": [
+        "apps",
+        "apps.[].id",
+        "apps.[].name",
+        "count",
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "app.open": {
+      "parameters": {
+        "app": "string",
+        "url": "string"
+      },
+      "outputs": {
+        "app": "string",
+        "closable": "boolean",
+        "error": "string",
+        "handle": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "opened": "string",
+        "pid": "integer",
+        "status": "string"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    }
+  }
+}

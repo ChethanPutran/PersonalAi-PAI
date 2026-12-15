@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Sequence
 from typing import Any
 
 #: Words added to a parameter's description when only some of the plugins offering the capability declare it.
@@ -38,16 +39,16 @@ def _type_of(spec: object) -> object:
     return spec.get("type") if isinstance(spec, dict) else None
 
 
-def contract_parameters(offers: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+def contract_parameters(offers: Sequence[tuple[str, object]]) -> dict[str, Any]:
     """One parameter schema for a capability from ``[(plugin_id, parameters schema), ...]``.
 
     Identical declarations (the usual case, and a single plugin) are returned unchanged. ``plugin_id`` labels the
-    plugins in the ``only with`` note; the same plugin listed twice (two devices, one version) counts once.
+    plugins in the ``only with`` note; the same plugin listed twice (two devices, one version) counts once. A schema
+    that is not an object (a manifest without ``parameters``) counts as an empty one.
     """
     distinct: dict[str, tuple[set[str], dict[str, Any]]] = {}
-    for plugin_id, schema in offers:
-        if not isinstance(schema, dict):
-            schema = {}
+    for plugin_id, offered in offers:
+        schema: dict[str, Any] = offered if isinstance(offered, dict) else {}
         distinct.setdefault(json.dumps(schema, sort_keys=True, default=str), (set(), schema))[0].add(plugin_id)
     if len(distinct) <= 1:
         return next(iter(distinct.values()))[1] if distinct else {}

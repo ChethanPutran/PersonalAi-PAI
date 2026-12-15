@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 #: Newest manifest ``schemaVersion`` this agent can read (written by ``pai-sync-versions --write``).
-MANIFEST_SCHEMA_MAX = 3
+MANIFEST_SCHEMA_MAX = 4
 
 
 class ManifestSchemaError(RuntimeError):

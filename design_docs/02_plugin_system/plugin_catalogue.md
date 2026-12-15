@@ -70,7 +70,7 @@ Source: manifests read 2026-12-11. "Confirm" = capabilities with `requireConfirm
 | `shell`, `shell_server` | `shell.exec` | commandPrefix precondition, asks every time; see [shell_plugins.md](shell_plugins.md) |
 | `system_server` | `system.info|cpu|memory|disk`, `process.list|kill`, `network.check`, `service.status` | `process.list`, `process.kill`, `network.check` ask first; `process.kill` bound to one pid (CLAUDE.md) |
 
-Capability ids shared by several plugins (alternative targets of the same capability): `files.*` (3 plugins), `shell.exec` (2), `clipboard.read|write`, `audio.volume`, `media.control`, `notifications.send`, `app.list|launch|open` (`desktop` and `phone`), `computer.*` (2), `camera.capture|record` (2).
+Capability ids shared by several plugins (alternative targets of the same capability): `files.*` (3 plugins), `shell.exec` (2), `clipboard.read|write`, `audio.volume`, `media.control`, `notifications.send`, `app.list|launch|open` (`desktop` and `phone`), `computer.*` (2), `camera.capture|record` (2). Each has ONE contract (`plugin_registry/contracts/<family>.json`, PAI-ORCH-034 4.7) that every platform implements or lists as `unsupported`; `plugin_registry/tests/registry/test_registry_shared_contracts.py` holds them to it.
 
 ### 3.3 Test coverage
 

@@ -533,6 +533,35 @@ def pick_adapter(artifact: Path, blob_store: BlobStore | None = None) -> PluginA
 # ============================================================================
 
 
+#: Error code of a call that uses a parameter the plugin's manifest lists as ``unsupported`` (PAI-ORCH-034 4.7).
+UNSUPPORTED_PARAMETER = "unsupported_parameter"
+
+
+def unsupported_parameters(manifest: dict[str, Any], capability: str, parameters: dict[str, Any]) -> list[str]:
+    """The parameters of this call that the plugin declares it does not accept (its capability's ``unsupported`` list).
+
+    A shared capability (``files.read`` on a laptop, a phone and a server) has one contract; a platform that cannot honour
+    one of its parameters lists it instead of silently ignoring it, so the call is refused with a clear error rather than
+    run without the option the plan asked for.
+    """
+    for cap in manifest.get("capabilities") or []:
+        if isinstance(cap, dict) and cap.get("id") == capability:
+            listed = cap.get("unsupported") or []
+            return sorted(name for name in parameters if name in listed)
+    return []
+
+
+def unsupported_parameter_failure(plugin_id: str, capability: str, names: list[str]) -> dict[str, Any]:
+    """The failure result for :func:`unsupported_parameters` (the shape every plugin failure has)."""
+    return {
+        "ok": False,
+        "error": UNSUPPORTED_PARAMETER,
+        "message": f"{capability} on this device ({plugin_id}) does not support: {', '.join(names)}.",
+        "hint": "Leave these parameters out, or run the step on a device whose plugin supports them.",
+        "unsupported": names,
+    }
+
+
 @dataclass
 class InstalledPlugin:
     """A plugin that has been installed on this device.
@@ -810,6 +839,9 @@ class DevicePluginManager:
             raise RuntimeError(f"Plugin '{plugin.id}' is not running")
         if plugin.adapter is None:
             raise RuntimeError(f"Plugin '{plugin.id}' has no adapter")
+        refused = unsupported_parameters(plugin.manifest, capability, parameters)
+        if refused:
+            return unsupported_parameter_failure(plugin.id, capability, refused)
         return await plugin.adapter.invoke(capability, parameters)
 
     # -------- internal --------

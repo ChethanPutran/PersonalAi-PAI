@@ -1,0 +1,49 @@
+{
+  "family": "clipboard",
+  "capabilities": {
+    "clipboard.read": {
+      "parameters": {},
+      "outputs": {
+        "error": "string",
+        "exit_code": "integer",
+        "has_text": "boolean",
+        "hint": "string",
+        "length": "integer",
+        "message": "string",
+        "ok": "boolean",
+        "stderr": "string",
+        "text": "string",
+        "truncated": "boolean"
+      },
+      "always": [
+        "error",
+        "has_text",
+        "length",
+        "message",
+        "ok",
+        "text"
+      ]
+    },
+    "clipboard.write": {
+      "parameters": {
+        "text": "string"
+      },
+      "outputs": {
+        "bytes_written": "integer",
+        "error": "string",
+        "exit_code": "integer",
+        "hint": "string",
+        "length": "integer",
+        "message": "string",
+        "ok": "boolean",
+        "stderr": "string"
+      },
+      "always": [
+        "error",
+        "length",
+        "message",
+        "ok"
+      ]
+    }
+  }
+}

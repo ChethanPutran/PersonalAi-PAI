@@ -107,3 +107,26 @@ def test_launching_an_app_never_launches_a_guess() -> None:
 def test_the_key_names_the_manifest_offers_are_parsed_by_the_code() -> None:
     assert PLUGIN.capability("computer.key")["parameters"]["required"] == ["keys"]
     assert "Keys.parse" in PLUGIN.source
+
+
+def test_results_use_the_shared_contract_names_and_keep_the_old_ones_for_one_version() -> None:
+    """PAI-ORCH-034 4.7 (1.0.5): method / keys / amount / typed / count are declared; via / key / steps / typed_length
+    are still built (``Results.kt``) for one version but no longer declared."""
+    declared = {cap: set(PLUGIN.capability(cap)["outputSchema"]["properties"]) for cap in CAPABILITIES}
+    assert {"method", "target"} <= declared["computer.click"] and "via" not in declared["computer.click"]
+    assert "method" in declared["computer.long_press"] and "via" not in declared["computer.long_press"]
+    assert "keys" in declared["computer.key"] and "key" not in declared["computer.key"]
+    assert "amount" in declared["computer.scroll"] and "steps" not in declared["computer.scroll"]
+    assert {"typed", "method"} <= declared["computer.type"] and "typed_length" not in declared["computer.type"]
+    assert "count" in declared["computer.apps.list"]
+    assert all({"error", "message"} <= fields for fields in declared.values())
+    assert {"via", "key", "steps", "typed_length"} <= PLUGIN.result_keys
+    for cap in ("computer.long_press", "computer.scroll", "computer.type"):
+        assert "observation_id" in PLUGIN.capability(cap)["parameters"]["properties"], cap
+
+
+@pytest.mark.parametrize("cap", CAPABILITIES)
+def test_the_description_floor(cap: str) -> None:
+    spec = PLUGIN.capability(cap)
+    assert len(spec["description"]) >= 60
+    assert all(p.get("description") for p in spec["parameters"].get("properties", {}).values())

@@ -73,7 +73,16 @@ LOGS_DU = {
     "total_bytes": 21700420,
     "files": 5,
     "folders": 0,
-    "entries": "app.log\tfile\t9100000\t1\ndb.log\tfile\t7400000\t1\nworker.log\tfile\t5200000\t1\naudit.log\tfile\t300\t1\nold.log\tfile\t120\t1",
+    # files_server 1.1.11+ (PAI-ORCH-034 4.4): entries is a list of names, details the old text, items the objects.
+    "entries": ["app.log", "db.log", "worker.log", "audit.log", "old.log"],
+    "details": "app.log\tfile\t9100000\t1\ndb.log\tfile\t7400000\t1\nworker.log\tfile\t5200000\t1\naudit.log\tfile\t300\t1\nold.log\tfile\t120\t1",
+    "items": [
+        {"name": "app.log", "kind": "file", "size": 9100000},
+        {"name": "db.log", "kind": "file", "size": 7400000},
+        {"name": "worker.log", "kind": "file", "size": 5200000},
+        {"name": "audit.log", "kind": "file", "size": 300},
+        {"name": "old.log", "kind": "file", "size": 120},
+    ],
 }
 
 TIERC: tuple[Scenario, ...] = (

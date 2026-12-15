@@ -46,3 +46,4 @@ Partially Implemented. `shell_server` Verified: `plugin_registry/tests/plugins/s
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
+| 2026-12-15 | 1.1 | One `shell.exec` contract (`plugin_registry/contracts/shell.json`): `shell` 1.0.4 (library rebuilt) declares `timeout_sec` (`timeoutSec` still accepted) and `cwd` (inside `PAI_SHELL_CWD_ROOTS`, already supported by the library); `shell_server` 1.0.2 returns and declares `timed_out`, `command`, `cwd`, `error`, `message`, `hint`. Both descriptions name docker.* / git.* / files.* as the better choice for those jobs (overlap decision) | PAI-ORCH-034 7.6, ISS-0339 |

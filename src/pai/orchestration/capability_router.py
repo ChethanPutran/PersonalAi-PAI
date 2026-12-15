@@ -423,7 +423,7 @@ class CapabilityRouter(Manager):
                 # Parameters likewise: one contract for the id (`contract_parameters`), not the first target's
                 # names, with what only some plugins accept marked as such (PAI-ORCH-034 section 4.7).
                 shapes: dict[str, Any] = {}
-                parameter_offers: list[tuple[str, dict[str, Any]]] = []
+                parameter_offers: list[tuple[str, object]] = []
                 for target in targets:
                     m = self.plugin_manager.get_manifest(target["plugin_id"], target.get("plugin_version"))
                     if m and cap_id in m.capability_schemas:

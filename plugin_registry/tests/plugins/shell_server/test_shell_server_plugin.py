@@ -10,7 +10,7 @@ import pytest
 
 PLUGIN = (
     Path(__file__).resolve().parents[3]
-    / "plugins/shell_server/1.0.1/linux/artifact/shell_server_plugin.py"
+    / "plugins/shell_server/1.0.2/linux/artifact/shell_server_plugin.py"
 )
 spec = importlib.util.spec_from_file_location("shell_server_under_test", PLUGIN)
 SH = importlib.util.module_from_spec(spec)
@@ -83,3 +83,12 @@ def test_the_manifest_whitelist_matches_the_code():
     assert m["id"] == "shell_server" and m["deviceTypes"] == ["server"] and m["permissions"] == ["shell"]
     assert set(m["metadata"]["allowedPrefixes"]) == set(SH.DEFAULT_WHITELIST)
     assert m["capabilities"][0]["requireConfirmation"] is True
+
+
+def test_the_result_follows_the_shared_shell_contract(tmp_path):
+    """shell.exec 1.0.2 (PAI-ORCH-034 4.7): timed_out, command and cwd on every run, as the desktop plugin returns."""
+    out = call(command="ls", timeout_sec=5)
+    assert out["ok"] and out["timed_out"] is False and out["command"] == "ls" and out["cwd"] == str(tmp_path)
+    assert out["exit_code"] == 0 and isinstance(out["stdout"], str) and isinstance(out["stderr"], str)
+    # The older camelCase name is still read.
+    assert call(command="ls", timeoutSec=5)["ok"]

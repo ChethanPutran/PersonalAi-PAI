@@ -1,0 +1,25 @@
+{
+  "family": "media",
+  "capabilities": {
+    "media.control": {
+      "parameters": {
+        "action": "string"
+      },
+      "outputs": {
+        "action": "string",
+        "allowed": "array",
+        "error": "string",
+        "exit_code": "integer",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "stdout": "string"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    }
+  }
+}

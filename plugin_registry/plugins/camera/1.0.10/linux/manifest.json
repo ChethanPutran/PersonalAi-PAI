@@ -1,0 +1,372 @@
+{
+  "schemaVersion": 4,
+  "id": "camera_linux",
+  "name": "Camera",
+  "type": "native",
+  "version": "1.0.10",
+  "description": "Capture photos and record video using the device camera.",
+  "author": "PAI",
+  "license": "MIT",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.camera",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_camera.so",
+      "entrypoint": "pai_plugin_module_create",
+      "abiVersion": 2
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [
+    "camera",
+    "microphone",
+    "filesystem"
+  ],
+  "metadata": {
+    "allowedRoots": [
+      "~/Pictures",
+      "~/Videos",
+      "~/Desktop",
+      "/tmp/pai",
+      "/data/pai"
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "camera.capture",
+      "taskType": "one_shot",
+      "timeoutSeconds": 30,
+      "description": "Take one still photo (JPEG) with this desktop's webcam and save it to output_path. Returns path, width, height, size_bytes, lens and mime. For a few live frames without saving use camera.stream.",
+      "permissions": [
+        "camera",
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "Capturing photos can be sensitive. Please confirm that you want to take a photo.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "lens": {
+            "type": "string",
+            "enum": [
+              "front",
+              "back"
+            ],
+            "default": "back",
+            "description": "Which camera to use. A desktop webcam has one lens, so this is only echoed back as lens."
+          },
+          "output_path": {
+            "type": "string",
+            "description": "Where to save the photo; must name a file (the owner's folder rules decide which folders are allowed). The older name outputPath is still accepted for one version. Default: a PAI_<time>.jpg file."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "jpeg"
+            ],
+            "default": "jpeg",
+            "description": "Image format: jpeg (the only one)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "pixel_format": {
+            "type": "string",
+            "description": "the camera's pixel format, e.g. MJPG or YUYV"
+          },
+          "lens": {
+            "type": "string",
+            "description": "the lens asked for (a desktop webcam has one)"
+          },
+          "mime": {
+            "type": "string",
+            "description": "image/jpeg"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "unsupported": [
+        "max_dimension",
+        "save_to_gallery"
+      ]
+    },
+    {
+      "id": "camera.record",
+      "taskType": "long_running",
+      "description": "Record a short video (MP4, video only) with this desktop's webcam for duration_ms and save it to output_path. Returns path, duration_ms, size_bytes, width, height, resolution and mime. For a still photo use camera.capture.",
+      "requireConfirmation": true,
+      "confirmationReason": "Recording video can be sensitive. Please confirm that you want to record a video.",
+      "permissions": [
+        "camera",
+        "microphone",
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "duration_ms": {
+            "type": "integer",
+            "default": 5000,
+            "minimum": 1000,
+            "maximum": 60000,
+            "description": "How long to record, 1000-60000 ms (default 5000). The older name durationMs is still accepted for one version."
+          },
+          "output_path": {
+            "type": "string",
+            "description": "Where to save the video; must name a file (the owner's folder rules decide which folders are allowed). The older name outputPath is still accepted for one version. Default: a PAI_<time>.mp4 file."
+          },
+          "audio": {
+            "type": "boolean",
+            "default": true,
+            "description": "Ask for sound too. This build records video only: has_audio is false and a warning says so."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "size_bytes": {
+            "type": "integer"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "framerate": {
+            "type": "integer"
+          },
+          "has_audio": {
+            "type": "boolean"
+          },
+          "warning": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer",
+            "description": "video width in pixels"
+          },
+          "height": {
+            "type": "integer",
+            "description": "video height in pixels"
+          },
+          "mime": {
+            "type": "string",
+            "description": "video/mp4"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "unsupported": [
+        "lens",
+        "save_to_gallery"
+      ]
+    },
+    {
+      "id": "camera.stream",
+      "taskType": "one_shot",
+      "description": "Open the camera once and return a short live preview: up to 4 JPEG frames taken interval_ms apart, each returned as a blob (nothing is saved to the folders). Repeat the call for a longer preview.",
+      "requireConfirmation": true,
+      "confirmationReason": "Streaming camera feed can be sensitive. Please confirm that you want to open a live preview.",
+      "permissions": [
+        "camera"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "frames": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "default": 3,
+            "description": "How many frames (1-4)"
+          },
+          "interval_ms": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 2000,
+            "default": 500,
+            "description": "Pause between frames, ms"
+          },
+          "device": {
+            "type": "string",
+            "pattern": "^/dev/video[0-9]{1,3}$",
+            "description": "A camera node; default: the first capture device"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "pixelFormat": {
+            "type": "string"
+          },
+          "interval_ms": {
+            "type": "integer"
+          },
+          "frame_count": {
+            "type": "integer"
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "size_bytes": {
+                  "type": "integer"
+                },
+                "image": {
+                  "type": "object",
+                  "properties": {
+                    "blob": {
+                      "type": "string"
+                    },
+                    "mime_type": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "blob",
+                    "mime_type",
+                    "size",
+                    "sha256",
+                    "path"
+                  ],
+                  "description": "A stored binary result (ABI v2 blob): the file is on THIS device, move it with the transfer service"
+                }
+              },
+              "required": [
+                "index",
+                "size_bytes",
+                "image"
+              ]
+            }
+          },
+          "warning": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      },
+      "timeoutSeconds": 30
+    }
+  ],
+  "changelog": {
+    "summary": "camera (Linux) 1.0.10: output_path / duration_ms and the shared camera.* result fields (old names still accepted)",
+    "features": [
+      "camera.capture returns pixel_format, lens and mime; camera.record returns width, height and mime (PAI-ORCH-034 4.7)",
+      "max_dimension, save_to_gallery (capture) and lens, save_to_gallery (record) are listed as unsupported on Linux"
+    ],
+    "fixes": [
+      "Parameters renamed to the snake_case names the Android camera uses: outputPath -> output_path, durationMs -> duration_ms; the old names are accepted for one version",
+      "camera.capture refuses a lens other than front or back before the camera opens"
+    ],
+    "breaking": [
+      "camera.capture returns pixel_format instead of pixelFormat (no alias: the result shape stays closed, so a plan's reference to a field the camera does not return is refused while planning)"
+    ]
+  }
+}
