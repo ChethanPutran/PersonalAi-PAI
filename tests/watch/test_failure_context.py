@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-import pai.watch.builtins as builtins_module
-from pai.watch.builtins import build_watch_capabilities
+import pai.watch.handlers as builtins_module
+from pai.watch.handlers import build_watch_capabilities
 from pai.watch.models import LogTarget, ProcessTarget, WatchSpec
 from pai.watch.service import apply_report, clean_context, summarize
 from tests.watch.test_watch_service import SPEC, T0, make, rec_for

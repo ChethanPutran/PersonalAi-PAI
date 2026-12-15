@@ -1,7 +1,7 @@
 """PAI agent runtime: long-running ReAct agents the system can spawn on demand and talk to live.
 
 See README.md. Entry points: :class:`AgentRuntime` (spawn / message / pause / cancel / events)
-and :func:`pai.agent.builtins.build_agent_capabilities` (so the planner can start agents).
+and :func:`pai.agent.handlers.build_agent_capabilities` (so the planner can start agents).
 """
 
 from pai.agent.errors import AgentError, AgentLimitError, AgentNotFound, AgentSpawnError, AgentStateError

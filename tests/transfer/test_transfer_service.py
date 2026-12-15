@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from pai.api.routes import transfers as routes
 from pai.security.consent.binding import BindingMode, ParamBinding, binding_allowed
-from pai.transfer.builtins import build_transfer_capabilities
+from pai.transfer.handlers import build_transfer_capabilities
 from pai.transfer.service import TransferError, TransferService
 
 T0 = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)

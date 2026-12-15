@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from agent_fakes import FakeSource, ScriptedLLM, act, fin, finished, make_runtime, until
 
-from pai.agent.builtins import build_agent_capabilities
 from pai.agent.errors import AgentLimitError, AgentNotFound, AgentSpawnError, AgentStateError
+from pai.agent.handlers import build_agent_capabilities
 from pai.agent.models import AgentEventKind, AgentSpec, AgentState
 from pai.agent.runtime import AgentRuntime, RuntimeLimits
 

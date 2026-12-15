@@ -3,9 +3,9 @@ import pytest
 
 from pai.config.models.web_search import SearchProviderName, WebSearchConfig
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
+from pai.websearch.handlers import build_web_search_capabilities as _raw_build_web_search_capabilities
 from pai.websearch.plugin import PLUGIN as _P_web
 from pai.websearch.plugin import WEB_SEARCH_PLUGIN_ID, web_search_plugin_info
-from pai.websearch.plugin import build_web_search_capabilities as _raw_build_web_search_capabilities
 from pai.websearch.providers.base import SearchError
 from pai.websearch.providers.impl import PROVIDERS
 from pai.websearch.service import WebSearchService, build_provider

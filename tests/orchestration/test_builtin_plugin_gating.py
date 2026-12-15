@@ -4,22 +4,22 @@ from types import SimpleNamespace
 
 import pytest
 
-from pai.agent.builtins import PLUGIN as _P_agent
-from pai.agent.builtins import build_agent_capabilities as _raw_build_agent_capabilities
+from pai.agent.handlers import build_agent_capabilities as _raw_build_agent_capabilities
+from pai.agent.plugin import PLUGIN as _P_agent
 from pai.agent.plugin import agent_plugin_info
-from pai.documents.builtins import DOCUMENTS_CAPABILITIES, documents_plugin_info
-from pai.documents.builtins import PLUGIN as _P_doc
-from pai.documents.builtins import build_document_capabilities as _raw_build_document_capabilities
+from pai.documents.handlers import build_document_capabilities as _raw_build_document_capabilities
+from pai.documents.plugin import DOCUMENTS_CAPABILITIES, documents_plugin_info
+from pai.documents.plugin import PLUGIN as _P_doc
+from pai.maps.handlers import build_maps_capabilities as _raw_build_maps_capabilities
 from pai.maps.plugin import PLUGIN as _P_maps
-from pai.maps.plugin import build_maps_capabilities as _raw_build_maps_capabilities
 from pai.maps.plugin import maps_plugin_info
+from pai.notes.handlers import build_notes_capabilities as _raw_build_notes_capabilities
 from pai.notes.plugin import NOTES_CAPABILITIES, notes_plugin_info
 from pai.notes.plugin import PLUGIN as _P_notes
-from pai.notes.plugin import build_notes_capabilities as _raw_build_notes_capabilities
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.orchestration.capability_router import CapabilityRouter
+from pai.websearch.handlers import build_web_search_capabilities as _raw_build_web_search_capabilities
 from pai.websearch.plugin import PLUGIN as _P_web
-from pai.websearch.plugin import build_web_search_capabilities as _raw_build_web_search_capabilities
 from pai.websearch.plugin import web_search_plugin_info
 
 

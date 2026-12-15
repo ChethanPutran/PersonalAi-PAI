@@ -14,7 +14,7 @@
 | Version | 1.0 |
 | Related Documents | [agent_tools_and_safety.md](agent_tools_and_safety.md), [computer_control_contract.md](computer_control_contract.md), [usage_limits_and_cost_tracking.md](../10_llm_and_voice/usage_limits_and_cost_tracking.md), `src/pai/agent/README.md` (linked, not copied) |
 | Related ADRs | none yet |
-| Implementation References | `src/pai/agent/runtime.py`, `loop.py`, `run.py`, `models.py`, `events.py`, `store.py`, `protocol.py`, `builtins.py`, `plugin.py`, `src/pai/api/routes/agents.py`, `src/pai/app_context.py:333-348`, `prompts/agent/react/` (current v1.2.0), table `agent_runs` |
+| Implementation References | `src/pai/agent/runtime.py`, `loop.py`, `run.py`, `models.py`, `events.py`, `store.py`, `protocol.py`, `handlers.py`, `plugin.py`, `src/pai/api/routes/agents.py`, `src/pai/app_context.py:333-348`, `prompts/agent/react/` (current v1.2.0), table `agent_runs` |
 
 ## 2. Problem Statement
 
@@ -26,7 +26,7 @@ survive a restart and cannot run away.
 ### 3.1 Spawning and supervision
 
 - Entry points: `POST /agents` (403 `agent_plugin_disabled` unless the user enabled the built-in `agent` plugin; `tools: []` or `["auto"]` lets `suggest_tools` choose) and the
-  planner-facing built-ins `agent.start|message|status|cancel|list` (`agent/builtins.py`, family `agent`, user-switched, `agent_plugin_info()`).
+  planner-facing built-ins `agent.start|message|status|cancel|list` (`agent/handlers.py`, declared in `agent/plugin.py`, family `agent`, user-switched, `agent_plugin_info()`).
 - `AgentRuntime.spawn`: reads the user's live capabilities (`CapabilitySource.describe`), resolves the requested tool names/globs (`resolve_tool_patterns`), builds a `ToolRegistry`
   of `CapabilityTool`s, enforces limits with no `await` between check and insert (`RuntimeLimits`: **3 per user, 20 total**, 100 finished kept, 1 h TTL, 30 days saved), persists, and starts
   one asyncio task `_supervise` per agent. `_supervise` sets `current_user` so the agent's LLM calls count as the user's usage, opens a trace `agent.run`, maps `UsageLimitExceeded` to

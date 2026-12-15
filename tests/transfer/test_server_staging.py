@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from pai.transfer.artifacts import ArtifactError, ArtifactStore
-from pai.transfer.builtins import build_transfer_capabilities
+from pai.transfer.handlers import build_transfer_capabilities
 from pai.transfer.service import SERVER, TransferError, TransferService
 
 USER, DATA = "u1", b"photo-bytes" * 1000

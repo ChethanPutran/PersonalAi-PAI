@@ -14,7 +14,7 @@
 | Version | 1.0 |
 | Related Documents | [llm_router_and_providers.md](llm_router_and_providers.md) (guarded call, `ImagePart`), [model_registry_and_pricing.md](model_registry_and_pricing.md), `src/pai/vision/README.md` (linked, not copied), [computer_control_contract.md](../11_agents_and_automation/computer_control_contract.md) |
 | Related ADRs | none yet |
-| Implementation References | `src/pai/vision/builtins.py`, `src/pai/vision/images.py`, `src/pai/llm/models.py` (`ImagePart`, `IMAGE_TYPES`, `MAX_IMAGE_BYTES`), `provider._oa_message`, Gemini inline parts, `src/pai/llm/guarded_call.py` |
+| Implementation References | `src/pai/vision/plugin.py`, `src/pai/vision/handlers.py`, `src/pai/vision/images.py`, `src/pai/llm/models.py` (`ImagePart`, `IMAGE_TYPES`, `MAX_IMAGE_BYTES`), `provider._oa_message`, Gemini inline parts, `src/pai/llm/guarded_call.py` |
 
 ## 2. Problem Statement
 
@@ -23,7 +23,7 @@ without letting the picture's text steer the assistant and without sending pixel
 
 ## 3. Current Implementation
 
-- `image.describe` (`vision/builtins.py`): parameters `image` (a file parameter, `x-pai-kind: file`) and optional `question` (cut to 1000 characters). Offered only
+- `image.describe` (`vision/handlers.py`, declared in `vision/plugin.py`): parameters `image` (a file parameter, `x-pai-kind: file`) and optional `question` (cut to 1000 characters). Offered only
   when both the LLM router and the `ArtifactStore` exist (`build_vision_capabilities` returns `[]` otherwise); registered as `BuiltinPlugin(id="vision", prefixes=("image.",))`.
 - Input handling: the artifact is fetched with `artifacts.get(user_id, id)` (owner-checked; another user's or an unknown id surfaces as `ValueError`), size
   must be at most `MAX_IMAGE_BYTES` (5 MiB), and the type is **sniffed from the bytes** (`images.sniff_image_type`: PNG, JPEG, GIF, WebP), never from a name.

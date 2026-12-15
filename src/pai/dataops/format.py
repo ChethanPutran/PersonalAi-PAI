@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from pai.textlist.render import render_list
+from pai.dataops.render import render_list
 
 FORMAT_ID = "text.format"
 DEFAULT_MAX_CHARS = 8_000

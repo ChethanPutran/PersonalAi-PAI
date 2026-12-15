@@ -11,7 +11,7 @@ pytest.importorskip("pypdf")
 pytest.importorskip("docx")
 
 from pai.config.models.ocr import OcrConfig
-from pai.documents.builtins import build_document_capabilities
+from pai.documents.handlers import build_document_capabilities
 from pai.documents.index import DocumentIndex
 from pai.documents.service import DocumentService
 from pai.documents.uploads import DocumentUploads

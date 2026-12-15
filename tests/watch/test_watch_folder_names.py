@@ -4,7 +4,7 @@ import pytest
 
 from pai.files import resolve_path
 from pai.security.scopes.filesystem import known_folders_from
-from pai.watch.builtins import build_watch_capabilities
+from pai.watch.handlers import build_watch_capabilities
 from pai.watch.service import MemoryWatchStore, WatchService
 from tests.watch.test_watch_service import Clock, Devices, Notifier
 

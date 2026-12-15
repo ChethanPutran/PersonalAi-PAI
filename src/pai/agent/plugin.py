@@ -1,4 +1,5 @@
-"""The `agent` plugin: provided by the backend itself, enabled per user.
+"""The `agent` plugin, declared: its catalog entry (the user switch) and capability family (handlers in
+`pai.agent.handlers`). Provided by the backend itself, enabled per user.
 
 There is nothing to install: the agent runtime (``pai.agent``) runs in the backend. What the user controls is
 whether the assistant may start and steer agents for them (``agent.start`` ...) and whether ``POST /agents``
@@ -7,6 +8,8 @@ works. Turn it on in Settings or Plugins like any other plugin; it shows as buil
 
 from __future__ import annotations
 
+from pai.agent.handlers import build_agent_capabilities
+from pai.orchestration.builtin_plugins import BuiltinPlugin
 from pai.plugins.manifest_enums import PluginLanguage, RuntimeKind
 from pai.plugins.manifest_info import PluginInfo
 from pai.plugins.manifest_models import PluginRuntime
@@ -35,3 +38,13 @@ def agent_plugin_info() -> PluginInfo:
         requiresConfirmation=False,
         builtin=True,
     )
+
+
+PLUGIN = BuiltinPlugin(
+    id="agent",
+    title="Agents",
+    requires=("agent_runtime",),
+    info=agent_plugin_info,
+    keywords="agent background autonomous long running monitor watch keep working",
+    build=lambda deps: build_agent_capabilities(deps["agent_runtime"]),
+)

@@ -217,7 +217,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
 
     # ---------------------------------------------------------------------------------------------- summarize
     async def _summarize(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
-        from pai.text.builtins import summarize_text
+        from pai.text.handlers import summarize_text
 
         rec, path = _locate(params, user_id)
         fmt = F.format_for(rec["ext"])

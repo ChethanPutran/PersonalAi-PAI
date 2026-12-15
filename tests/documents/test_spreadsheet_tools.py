@@ -12,7 +12,7 @@ import pytest
 openpyxl = pytest.importorskip("openpyxl")
 
 from pai.documents import tables as T
-from pai.documents.builtins import build_document_capabilities
+from pai.documents.handlers import build_document_capabilities
 from pai.documents.uploads import DocumentUploads, UploadError, extract_pages
 
 TODAY = date(2026, 12, 9)

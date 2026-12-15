@@ -49,7 +49,7 @@ Whether a given model obeys a spoofed line was not tested (no live model); the s
 | Item | Result |
 |---|---|
 | ISS-0077 ReDoS | CONFIRMED and worse than reported. The `_CATASTROPHIC` regex (`watch/models.py:32`, mirrored in `device/.../checks.py:19`) rejects `(a+)+$`, `(a*)*b`, `(\w+\s?)*$`, but ACCEPTS `(a\|aa)+$`, `(a\|a?)+$` and a nested letter-class pattern of the form `^((c)+.)+X(c)+$` (0.01 s on the short input tried, so its cost was not measured). `(a\|a?)+$` against 24 `a` plus `!` took **11.05 s** (exponential: about 2x per added character). Run inside `asyncio.to_thread`, the whole event loop stalled **11.63 s** (CPython's `re` holds the GIL), so a hostile pattern or log line freezes the device agent (heartbeats and every other watch), not only one thread |
-| ISS-0081 | CONFIRMED by reading: `trusted_output=("watch.",)` (`watch/builtins.py:130`) and `clean_sample` keeps log-derived `matched`/`progress`/`detail` strings (`service.py:92-94`) |
+| ISS-0081 | CONFIRMED by reading: `trusted_output=("watch.",)` (`watch/builtins.py:130` at the time; now `watch/plugin.py`) and `clean_sample` keeps log-derived `matched`/`progress`/`detail` strings (`service.py:92-94`) |
 | Fix hint | Use `re` with a match time limit (the `regex` package `timeout=`), run patterns in a child process, or accept only a safe subset (literal, `.*`, character classes with bounded repeats) |
 
 ## 8. Findings

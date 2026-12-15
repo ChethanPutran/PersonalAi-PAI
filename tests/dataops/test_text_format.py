@@ -5,8 +5,8 @@ import asyncio
 import jsonschema
 import pytest
 
-from pai.dataops.builtins import FORMAT_OUTPUT, build_dataops_capabilities
 from pai.dataops.format import HARD_MAX_CHARS, MAX_VALUE_CHARS, format_text, format_values
+from pai.dataops.handlers import FORMAT_OUTPUT, build_dataops_capabilities
 
 
 def test_one_line_per_host_from_three_results():

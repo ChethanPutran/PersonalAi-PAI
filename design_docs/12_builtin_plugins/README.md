@@ -12,7 +12,9 @@
 Capabilities the BACKEND itself provides, with nothing to install on a device. Each family is a `BuiltinPlugin` declaration
 (`src/pai/orchestration/builtin_plugins.py`, documented in [capability routing](../01_orchestration/capability_routing.md): not
 repeated here). Families that declare `info=` are **switched per user and off by default**; the router only offers their
-capabilities to users who enabled them. This module covers the families `web_search`, `maps`, `notes`, `documents` (with OCR
+capabilities to users who enabled them. Every service family has the same layout (PAI-BIP-009): `plugin.py` declares it,
+`handlers.py` holds the capabilities, `README.md` describes it; `builtin_manifest` describes any family in the device-plugin
+manifest format. This module covers the families `web_search`, `maps`, `notes`, `documents` (with OCR
 and `document.generate_*`), `text`, and the provider contract they share.
 
 ## Packages
@@ -24,6 +26,7 @@ and `document.generate_*`), `text`, and the provider contract they share.
 | `src/pai/notes/` | ten `notes.*` capabilities; database or file store; `/notes` REST routes | yes (`notes`) |
 | `src/pai/documents/` | format registry, spreadsheet tools, uploads, index, `document.ask`, OCR, chat attachments | yes (`documents`; the `BuiltinPlugin` id is `document`) |
 | `src/pai/text/` | `text.summarize` | no (offered whenever a model router exists) |
+| `src/pai/dataops/` | the pure-code tools `data.select`, `text.format`, `text.render_list` (`pai/textlist` re-exports it for one release) | no (always offered) |
 | `src/pai/common/provider.py` | `ServiceProvider` / `ProviderError` / `ProviderHealth` | n/a |
 
 ## Documents
@@ -38,7 +41,7 @@ and `document.generate_*`), `text`, and the provider contract they share.
 | [document_ocr_and_ask](document_ocr_and_ask.md) | PAI-BIP-006 | Approved (as built) | Partially verified (OCR tests skipped here) |
 | [provider_contract](provider_contract.md) | PAI-BIP-007 | Approved (as built) | Verified |
 | [builtin_switching_and_text](builtin_switching_and_text.md) | PAI-BIP-008 | Approved (as built) | Verified |
-| [builtin_layout](builtin_layout.md) | PAI-BIP-009 | Approved | Not started (after PAI-ORCH-034 phases 2, 4, 5) |
+| [builtin_layout](builtin_layout.md) | PAI-BIP-009 | Approved | Implemented 2026-12-15 (contract gaps listed, shrink-only) |
 | [provider_auto_failover](provider_auto_failover.md) | PAI-BIP-010 | Draft | Not started |
 
 "Verified" means I ran the named tests myself on 2026-12-11. See each document.

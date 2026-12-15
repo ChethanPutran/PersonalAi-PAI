@@ -1,1 +1,2 @@
-"""Text rendering of lists (text.render_list): turn an earlier task's list result into plain text, in code."""
+"""Deprecated package (PAI-BIP-009): `text.render_list` moved into `pai.dataops` (`render`, `handlers`, `plugin`).
+These modules only re-export for one release and are removed in the next cleanup."""
