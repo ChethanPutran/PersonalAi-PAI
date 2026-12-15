@@ -53,6 +53,15 @@ from pai.orchestration.execution_context import (
 from pai.orchestration.fast_route import FastRouter, TurnRoute
 from pai.orchestration.hierarchical_flow import HierarchicalFlow, HierarchicalStart
 from pai.orchestration.idempotency import IdempotencyPolicy, IdempotencyRegistry
+from pai.orchestration.outcome_check import (
+    OutcomeReport,
+    OutputContract,
+    check_outcome,
+    failure_classes_of,
+    is_tool_entry,
+    render_outcome_block,
+)
+from pai.orchestration.outcome_check import trace_view as outcome_trace_view
 from pai.orchestration.pending_question import PendingQuestions, resume_goal
 from pai.orchestration.result_block import fit_json
 from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
@@ -147,6 +156,13 @@ def _raw_answer_block(raw: str) -> str:
     from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
 
     return BOUNDARY_ESCAPE_RE.sub(BOUNDARY_REPLACEMENT, (raw or "").strip()[:4000])
+
+
+def _escape_block(text: str) -> str:
+    """Boundary tokens escaped (the outcome lines are built by code from ids and codes; this is defence in depth)."""
+    from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
+
+    return BOUNDARY_ESCAPE_RE.sub(BOUNDARY_REPLACEMENT, text or "")
 
 
 def _steps_block(prior_results: list[Any]) -> str:
@@ -343,6 +359,9 @@ class TaskOrchestrator(Manager):
         self.staged_max_stages = orchestrator_config.staged_planning_max_stages
         self.replan_on_failure = orchestrator_config.replan_on_failure
         self.replan_max_attempts = orchestrator_config.replan_max_attempts
+        self.outcome_check_enabled = orchestrator_config.outcome_check
+        self.retry_without_replan = orchestrator_config.retry_without_replan
+        self.retry_window_minutes = orchestrator_config.retry_window_minutes
         self.auto_resume_interrupted = orchestrator_config.auto_resume_interrupted
         self.auto_resume_max_age_minutes = orchestrator_config.auto_resume_max_age_minutes
         self.auto_resume_max_per_start = orchestrator_config.auto_resume_max_per_start
@@ -1245,6 +1264,20 @@ class TaskOrchestrator(Manager):
                 if result is None
                 else {"completed": list(result.get("completed") or []), "failed": list(result.get("failed") or [])}
             )
+            if outcome is not None and result is not None:
+                # What "try again" decides from (PAI-ORCH-035 4.3): the class of each failed step, and the outcome check.
+                classes = failure_classes_of(result.get("results") or [])
+                if classes:
+                    outcome["failure_classes"] = classes
+                if result.get("goal_met"):
+                    outcome["goal_met"] = result["goal_met"]
+                    not_done = [
+                        v.get("reason")
+                        for v in (result.get("outcome_check") or {}).get("verdicts") or []
+                        if isinstance(v, dict) and v.get("verdict") == "not_done"
+                    ]
+                    if not_done:
+                        outcome["not_done"] = not_done
             await self.plan_repo.set_status(self._get_id(plan), status, outcome)
         except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
             logger.warning("Could not close the record of plan {}: {}", self._get_id(plan), exc)
@@ -1446,6 +1479,71 @@ class TaskOrchestrator(Manager):
                 await db.commit()
         except Exception as exc:  # noqa: BLE001
             logger.warning("Could not store the reply of auto-resumed plan {}: {}", job.plan.id, exc)
+
+    async def _output_contracts(self, user_id: str, capabilities: set[str]) -> dict[str, OutputContract]:
+        """What each capability declares about its result (shape, and side effects where a manifest says), for the
+        outcome check. Unknown or unreadable = no contract (its steps stay ``unchecked``)."""
+        shapes: dict[str, Any] = {}
+        router = getattr(self, "capability_router", None)
+        if router is not None and capabilities:
+            try:
+                entries = await router.describe_capabilities_with_schema(user_id)
+                shapes = {c: (entries.get(c) or {}).get("output") for c in capabilities}
+            except Exception as exc:  # noqa: BLE001 - boundary: the check degrades to "unchecked", the request goes on
+                logger.warning("outcome check: capability contracts unavailable: {}", exc)
+        side_effects = self._declared_side_effects(capabilities)
+        return {
+            c: OutputContract(
+                output=shapes.get(c) if isinstance(shapes.get(c), dict) else None, side_effects=side_effects.get(c)
+            )
+            for c in capabilities
+        }
+
+    def _declared_side_effects(self, capabilities: set[str]) -> dict[str, str]:
+        """capability id -> the ``sideEffects`` a known manifest declares for it (only for ``capabilities``)."""
+        out: dict[str, str] = {}
+        pm = getattr(self, "plugin_manager", None)
+        if pm is None or not capabilities:
+            return out
+        try:
+            catalog = list(pm.get_catalog())
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("outcome check: plugin catalog unreadable: {}", exc)
+            return out
+        for info in catalog:
+            try:
+                manifest = pm.get_manifest(info.id)
+                for cap in getattr(manifest, "capabilities", None) or []:
+                    declared = getattr(cap, "sideEffects", None)
+                    if cap.id in capabilities and declared and cap.id not in out:
+                        out[cap.id] = str(declared)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("outcome check: manifest of {} unreadable: {}", getattr(info, "id", "?"), exc)
+        return out
+
+    async def _check_outcome(
+        self, plan: Any, all_results: list[dict[str, Any]], context: ExecutionContext
+    ) -> OutcomeReport | None:
+        """Run the outcome check on the request's results; record it on the plan and in the trace. Bookkeeping: a
+        failure here is logged and the request goes on as if the check were off."""
+        tracer = get_tracer()
+        async with tracer.span("orchestrator.outcome_check", plan_id=self._get_id(plan)) as span:
+            try:
+                caps = {str(r.get("capability")) for r in all_results if is_tool_entry(r)}
+                contracts = await self._output_contracts(context.user_id, caps) if caps else {}
+                report = check_outcome(all_results, contracts)
+            except Exception as exc:  # noqa: BLE001 - boundary: never fails the request
+                logger.warning("outcome check of plan {} failed: {}", self._get_id(plan), exc)
+                span.set_error(f"outcome_check_failed: {exc}")
+                return None
+            span.set_attribute("by", "code")
+            span.set_attribute("implicit", report.implicit)
+            span.set_attribute("goal_met", report.goal_met.value)
+            span.set_attribute("verdicts", outcome_trace_view(report))
+            span.set_attribute("not_done", [v.requirement for v in report.not_done()])
+            if isinstance(getattr(plan, "metadata", None), dict):
+                plan.metadata["outcome"] = {"goal_met": report.goal_met.value, "verdicts": outcome_trace_view(report)}
+            return report
 
     async def _replan_failed_steps(
         self,
@@ -1730,6 +1828,24 @@ class TaskOrchestrator(Manager):
                 replanned = True
                 ran_specs.extend(new_specs)
 
+        # ---------- Phase 1c: outcome check (PAI-ORCH-035 phase A): did what ran do what was asked? ----------
+        # After the LAST stage only (a stage that is continued is not the end of the request) and never for a plan that
+        # asks the user a question (nothing was meant to be done yet). It only changes what the reply is told.
+        outcome: OutcomeReport | None = None
+        asks_user = any(self._to_dict(t).get("capability") == CHAT_ASK_CAPABILITY_ID for t in chat_tasks)
+        provisional = {
+            "status": "failed" if all_failed else "completed",
+            "results": all_results,
+            "completed": all_completed,
+            "failed": all_failed,
+        }
+        if (
+            getattr(self, "outcome_check_enabled", False)
+            and not asks_user
+            and not self._request_strategy().wants_next_stage(task_specs, provisional, stage=stage)
+        ):
+            outcome = await self._check_outcome(plan, all_results, context)
+
         # ---------- Phase 2: chat task (always runs last) ----------
         for chat_task in chat_tasks:
             self._emit(
@@ -1755,10 +1871,11 @@ class TaskOrchestrator(Manager):
                     self._pending().remember(
                         context.user_id, context.session_id, getattr(plan, "goal", "") or "", reply
                     )
-                elif answer and not raw and not all_failed and not replanned:
+                elif answer and not raw and not all_failed and not replanned and not (outcome and outcome.needs_report):
                     # chat.reply, raw=false: the planner's answer IS the reply, no model call. When tools ran it was
-                    # written before them, so it is used only if every one succeeded; after a failure or a skip it
-                    # cannot say what happened and the reply is composed from the real results.
+                    # written before them, so it is used only if every one succeeded (and the outcome check found
+                    # nothing not done or empty); otherwise it cannot say what happened and the reply is composed from
+                    # the real results.
                     reply = await self._say_directly(answer=answer, context=context, reply_sink=reply_sink)
                 else:
                     reply = await self._chat_reply(
@@ -1768,6 +1885,7 @@ class TaskOrchestrator(Manager):
                         prior_results=all_results,
                         reply_sink=reply_sink,
                         raw_answer=answer if (raw or tools_ran) else "",
+                        **({"outcome_block": render_outcome_block(outcome)} if outcome is not None else {}),
                     )
                 all_results.append(
                     {
@@ -1819,6 +1937,9 @@ class TaskOrchestrator(Manager):
             ],
         }
 
+        if outcome is not None:
+            result["goal_met"] = outcome.goal_met.value
+            result["outcome_check"] = outcome.model_dump(mode="json")
         if not self._request_strategy().wants_next_stage(task_specs, result, stage=stage):
             # (a stage that is about to be continued is not the end of the request: no plan.completed yet)
             await self._publish(
@@ -2119,6 +2240,7 @@ class TaskOrchestrator(Manager):
         prior_results: list[dict[str, Any]],
         reply_sink: ReplySink | None = None,
         raw_answer: str = "",
+        outcome_block: str = "",
     ) -> str:
         """Generate a natural-language reply via the LLM (streamed).
 
@@ -2284,6 +2406,7 @@ class TaskOrchestrator(Manager):
                     clarify_options="",
                     user_profile_block=str((context.user_preferences or {}).get("profile_block") or ""),
                     attachments_block=insp.attachments_block,  # boundary tokens escaped by the guard
+                    outcome_block=_escape_block(outcome_block),  # code-built verdict lines (outcome_check)
                 )
 
             prompt = _render_reply(inspection)

@@ -131,6 +131,18 @@ class OrchestratorConfig(BaseModel):
     # (planning/recovery.py). Never for a permission denial, a timeout or a transient error. Off by default.
     replan_on_failure: bool = Field(default=False)
     replan_max_attempts: int = Field(default=1, ge=1, le=3)
+    # After the last stage, check every step's result against its declared contract before the reply is written
+    # (orchestration/outcome_check.py, PAI-ORCH-035 phase A): a step that completed but changed nothing (0 bytes written)
+    # is reported as not done, an empty search as "nothing found", and `goal_met` goes on plan.completed. Code only, no
+    # model call; the reply prompt changes only when something is not done or found nothing. It never re-runs anything.
+    outcome_check: bool = Field(default=True)
+    # "try again" right after a request that failed for a reason that was not the plan's (a timeout, a lost device, a
+    # rate limit...) reruns the SAME plan: completed steps are reused, only the failed and unrun ones run again, each
+    # authorized and confirmed as new (orchestration/retry_request.py, PAI-ORCH-035 phase B). A plan that was the problem
+    # is planned again; a permission denial is only explained until the user says yes. Off by default.
+    retry_without_replan: bool = Field(default=False)
+    # How old (minutes since it ended) the failed request of the same chat session may be for "try again" to rerun it.
+    retry_window_minutes: int = Field(default=60, ge=1, le=1440)
     # After a restart, resume plans the restart interrupted without waiting for the user (PAI-ORCH-025 5.3). Only plans of
     # a typed/tapped request that were interrupted once, are younger than auto_resume_max_age_minutes, whose user is under
     # their usage limit and that have no remaining step declared `irreversible`. Approvals are NOT carried over: every
