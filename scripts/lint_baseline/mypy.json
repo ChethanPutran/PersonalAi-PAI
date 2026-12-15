@@ -305,7 +305,6 @@
  },
  "src/pai/orchestration/orchestrator.py": {
   "assignment": 1,
-  "misc": 1,
   "no-any-return": 2,
   "union-attr": 3
  },

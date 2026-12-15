@@ -59,6 +59,18 @@ class PlanRepository:
             await session.commit()
             return bool(cast("CursorResult[Any]", res).rowcount)
 
+    async def claim_failed(self, plan_id: str) -> bool:
+        """Move a ``failed`` plan to ``superseded``: a "try again" rerun replaces it (PAI-ORCH-035 4.3). Conditional, so
+        two retries cannot both rerun it; False when it is no longer ``failed``. Its outcome is kept."""
+        async with self.session_factory() as session:
+            res = await session.execute(
+                update(PlanModel)
+                .where(PlanModel.id == plan_id, PlanModel.status == "failed")
+                .values(status="superseded", updated_at=datetime.now(UTC))
+            )
+            await session.commit()
+            return bool(cast("CursorResult[Any]", res).rowcount)
+
     async def get(self, plan_id: str, *, user_id: str | None = None) -> dict[str, Any] | None:
         async with self.session_factory() as session:
             row = await session.get(PlanModel, plan_id)

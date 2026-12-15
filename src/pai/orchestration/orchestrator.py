@@ -62,8 +62,24 @@ from pai.orchestration.outcome_check import (
     render_outcome_block,
 )
 from pai.orchestration.outcome_check import trace_view as outcome_trace_view
-from pai.orchestration.pending_question import PendingQuestions, resume_goal
+from pai.orchestration.pending_question import Pending, PendingQuestions, resume_goal
 from pai.orchestration.result_block import fit_json
+from pai.orchestration.retry_request import (
+    RETRY_KIND,
+    RetryChoice,
+    RetryDecision,
+    RetryOffers,
+    RetryReason,
+    RetryTurn,
+    decide,
+    explanation,
+    find_target,
+    is_retry_message,
+    is_retry_yes,
+    replan_note,
+    rerunnable,
+    unsafe_timeouts,
+)
 from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
 from pai.orchestration.state_snapshot import capture_state_snapshot
 from pai.orchestration.streaming import ChatDeltaEvent, ChatReplyDoneEvent, ReplySink
@@ -126,6 +142,7 @@ if TYPE_CHECKING:
     from pai.llm.limits import UsageGuard
 
 _MAX_CANCEL_REQUESTS = 1000  # remembered cancel flags; the oldest are dropped
+RETRY_SCAN_LIMIT = 50  # newest plan records read to find the request "try again" refers to
 
 # at module level
 _RETRY_PATTERNS = [
@@ -362,6 +379,7 @@ class TaskOrchestrator(Manager):
         self.outcome_check_enabled = orchestrator_config.outcome_check
         self.retry_without_replan = orchestrator_config.retry_without_replan
         self.retry_window_minutes = orchestrator_config.retry_window_minutes
+        self._retry_offer_store: RetryOffers | None = None  # explanations waiting for the user's yes
         self.auto_resume_interrupted = orchestrator_config.auto_resume_interrupted
         self.auto_resume_max_age_minutes = orchestrator_config.auto_resume_max_age_minutes
         self.auto_resume_max_per_start = orchestrator_config.auto_resume_max_per_start
@@ -824,9 +842,17 @@ class TaskOrchestrator(Manager):
                     strategy_span.set_attribute("chosen_by", pinned[1].chosen_by.value)
                     strategy_span.set_attribute("reason", pinned[1].reason)
 
+            # ---- "try again" (PAI-ORCH-035 phase B): rerun the same plan, plan it again, or explain first ----
+            retry_turn = await self._retry_turn(goal, execution_context)
+            if retry_turn is not None and retry_turn.planning_goal:
+                planning_goal = retry_turn.planning_goal
+
             # ---- Route: plain conversation skips the planner LLM call ----
             async with tracer.span("orchestrator.route") as route_span:
-                route, route_how = await self.fast_router.decide(planning_goal)
+                if retry_turn is not None and retry_turn.planning_goal is None:
+                    route, route_how = TurnRoute.ACT, "retry"  # nothing to classify: a rerun or an explanation
+                else:
+                    route, route_how = await self.fast_router.decide(planning_goal)
                 route_span.set_attribute("route", route.value)
                 route_span.set_attribute("how", route_how)
 
@@ -837,7 +863,15 @@ class TaskOrchestrator(Manager):
                 goal=goal[:200],
             ) as planner_span:
                 planner_span.set_attribute("strategy", strategy.name.value)
-                if route is TurnRoute.CHAT:
+                if retry_turn is not None and retry_turn.plan is not None:
+                    plan = retry_turn.plan  # the same plan again: no planner call
+                    planner_span.set_attribute("retry", retry_turn.choice.decision.value)
+                elif retry_turn is not None and retry_turn.explain:
+                    plan = self.planner.chat_only_plan(goal, planning_context)
+                    plan.tasks[0].parameters["answer"] = retry_turn.explain  # said as written, no model call
+                    plan.metadata["retry_explained"] = retry_turn.parent_plan_id
+                    planner_span.set_attribute("retry", retry_turn.choice.decision.value)
+                elif route is TurnRoute.CHAT:
                     plan = self.planner.chat_only_plan(planning_goal, planning_context)
                     planner_span.set_attribute("fast_chat_path", True)
                 elif isinstance(strategy, HierarchicalStrategy):
@@ -935,13 +969,23 @@ class TaskOrchestrator(Manager):
                 task_count=len(task_specs),
                 tasks=[task_spec_view(t) for t in task_specs],
             ) as exec_span:
+                rerun = retry_turn is not None and retry_turn.plan is not None
                 result = await self._execute_plan(
                     plan=plan,
                     task_specs=task_specs,
                     context=execution_context,
                     reply_sink=reply_sink,
                     allow_replan=hier is None,  # an outline re-expands a failed step itself
+                    # a rerun reuses what completed steps already produced: they are never sent again
+                    prior_outputs=retry_turn.prior if rerun and retry_turn is not None else None,
                 )
+                if rerun and retry_turn is not None:
+                    result = {
+                        **result,
+                        "retry_of": retry_turn.parent_plan_id,
+                        "reused": sorted(retry_turn.prior),
+                        "adopted": sorted(retry_turn.adopted),
+                    }
                 stage = 1
                 if hier is not None:
                     plan, task_specs, result = await self._hier.drive(
@@ -1140,22 +1184,7 @@ class TaskOrchestrator(Manager):
             raise PlanResumeError("not_resumable", "The steps of this plan were not kept, so it cannot be resumed.")
         specs = [spec_from_record(t) for t in row["tasks"]]
         rows = await repo.list_for_goal(row["goal_id"], user_id=user_id)
-        found = await attempts.latest_completed_outputs(
-            request_ids_of(rows, row["goal_id"]), user_id=user_id, stage=row["stage"]
-        )
-        prior = {sid: v for sid, v in found.items() if sid in {s.id for s in specs}}
-        # A step an earlier run still owns (recovery re-queued it after the restart, or it finished, or recovery refused to
-        # re-send it) is joined, never sent again under this run's new idempotency key.
-        adopted: dict[str, str] = {}
-        adopt = getattr(self.task_manager, "adoptable_tasks", None)
-        if callable(adopt):
-            adopted = await adopt(
-                request_ids_of(rows, row["goal_id"]),
-                [s.id for s in specs if s.id not in prior],
-                stage=row["stage"],
-                user_id=user_id,
-                session_id=row["session_id"],
-            )
+        prior, adopted = await self._carried_state(row, rows, specs, attempts=attempts, user_id=user_id)
         if not await repo.set_status(plan_id, "superseded", {"resumed": True}):
             raise PlanResumeError("already_taken", "This plan was just resumed or changed by another request.")
         plan = Plan(
@@ -1180,6 +1209,152 @@ class TaskOrchestrator(Manager):
             adopted_tasks=dict(adopted),
         )
         return ResumeJob(row=row, plan=plan, specs=specs, prior=prior, context=context, adopted=adopted)
+
+    async def _carried_state(
+        self,
+        row: dict[str, Any],
+        rows: list[dict[str, Any]],
+        specs: list[TaskSpec],
+        *,
+        attempts: Any,
+        user_id: str,
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+        """What a resume or a retry carries over from earlier runs of the goal: the stored output of every step that
+        completed (``prior``), and the runtime task of every other step an earlier run still owns (``adopted``: recovery
+        re-queued it after a restart, it finished, or recovery refused to re-send it), which is joined, never sent again
+        under the new run's idempotency key (ISS-0269). ``attempts`` is the task-attempt repository."""
+        request_ids = request_ids_of(rows, row["goal_id"])
+        found = await attempts.latest_completed_outputs(request_ids, user_id=user_id, stage=row["stage"])
+        prior = {sid: v for sid, v in found.items() if sid in {s.id for s in specs}}
+        adopted: dict[str, str] = {}
+        adopt = getattr(self.task_manager, "adoptable_tasks", None)
+        if callable(adopt):
+            adopted = await adopt(
+                request_ids,
+                [s.id for s in specs if s.id not in prior],
+                stage=row["stage"],
+                user_id=user_id,
+                session_id=row["session_id"],
+            )
+        return prior, adopted
+
+    # =============================================================
+    # "TRY AGAIN" (PAI-ORCH-035 phase B)
+    # =============================================================
+
+    def _retry_offers(self) -> RetryOffers:
+        """The explanations waiting for a yes (created on first use, so an orchestrator built without __init__ works)."""
+        offers = getattr(self, "_retry_offer_store", None)
+        if offers is None:
+            offers = RetryOffers(ttl_seconds=getattr(self, "retry_window_minutes", 60) * 60.0)
+            self._retry_offer_store = offers
+        return offers
+
+    async def _retry_turn(self, goal: str, context: ExecutionContext) -> RetryTurn | None:
+        """What a "try again" message turns this request into, or None (not a retry, nothing to retry, switch off):
+        the request is then planned as today. Decided in code from the stored plan record (retry_request.py); never a
+        model call, and never an approval: a rerun runs under this request's fresh id with ``pre_approved`` False."""
+        if not getattr(self, "retry_without_replan", False) or context.agent_id or self.plan_repo is None:
+            return None
+        offer = self._retry_offers().take(context.user_id, context.session_id)  # any message consumes the offer
+        said_yes = offer is not None and is_retry_yes(goal)
+        if not said_yes and not is_retry_message(goal):
+            return None
+        tracer = get_tracer()
+        async with tracer.span("orchestrator.retry", said_yes=said_yes) as span:
+            try:
+                turn = await self._decide_retry(goal, context, offer.plan_id if said_yes and offer else None)
+            except Exception as exc:  # noqa: BLE001 - boundary: "try again" then goes the old way (planned)
+                logger.warning("try again: could not decide, planning as usual: {}", exc)
+                span.set_error(f"retry_failed: {exc}")
+                return None
+            if turn is None:
+                span.set_attribute("decision", "none")
+                return None
+            span.set_attribute("decision", turn.choice.decision.value)
+            span.set_attribute("reason", turn.choice.reason.value)
+            span.set_attribute("parent_plan_id", turn.parent_plan_id)
+            if turn.choice.steps:
+                span.set_attribute("steps", turn.choice.steps)
+            if turn.plan is not None:
+                span.set_attribute("plan_id", turn.plan.id)
+                span.set_attribute("reused", sorted(turn.prior))
+                span.set_attribute("adopted", sorted(turn.adopted))
+            return turn
+
+    async def _decide_retry(self, goal: str, context: ExecutionContext, yes_plan_id: str | None) -> RetryTurn | None:
+        repo = self.plan_repo
+        if repo is None:
+            return None
+        if yes_plan_id is not None:
+            row = await repo.get(yes_plan_id, user_id=context.user_id)
+            if row is None or row.get("status") != "failed" or row.get("session_id") != context.session_id:
+                return None
+            return await self._rerun_turn(goal, row, RetryChoice(RetryDecision.RERUN, RetryReason.USER_SAID_YES), context)
+        rows = await repo.list_recent(context.user_id, limit=RETRY_SCAN_LIMIT)
+        row = find_target(
+            rows, session_id=context.session_id, now=datetime.now(UTC), window_minutes=self.retry_window_minutes
+        )
+        if row is None:
+            return None
+        row = dict(row)
+        outcome = row.get("outcome") or {}
+        classes = outcome.get("failure_classes") or {}
+        unsafe = unsafe_timeouts(
+            classes, row.get("tasks") or [], self._irreversible_capabilities() | self._builtin_manual_capabilities()
+        )
+        choice = decide(classes, not_done=outcome.get("not_done") or [], unsafe_steps=unsafe)
+        if choice is None:  # failed, but no class was recorded (an older record): the plan is not trusted
+            choice = RetryChoice(RetryDecision.REPLAN, RetryReason.UNKNOWN_FAILURE)
+        if choice.decision is RetryDecision.RERUN:
+            return await self._rerun_turn(goal, row, choice, context)
+        if choice.decision is RetryDecision.REPLAN:
+            return self._replan_turn(goal, row, choice)
+        # denied / ask first: say what happened and wait for an explicit yes (a denial is never worked around)
+        self._retry_offers().remember(context.user_id, context.session_id, row["id"], choice.decision)
+        caps = {str(t.get("id")): str(t.get("capability")) for t in row.get("tasks") or [] if isinstance(t, dict)}
+        return RetryTurn(choice=choice, parent_plan_id=row["id"], explain=explanation(choice, caps))
+
+    @staticmethod
+    def _replan_turn(goal: str, row: dict[str, Any], choice: RetryChoice) -> RetryTurn:
+        """Plan the request again, told what happened (capability ids and failure codes only, as the correction of a
+        failed run is: ``pending_question.resume_goal``)."""
+        original, happened = replan_note(str(row.get("goal") or ""), row)
+        pending = Pending(goal=original, question="", at=time.monotonic(), failed=happened)
+        return RetryTurn(choice=choice, parent_plan_id=row["id"], planning_goal=resume_goal(pending, goal))
+
+    async def _rerun_turn(
+        self, goal: str, row: dict[str, Any], choice: RetryChoice, context: ExecutionContext
+    ) -> RetryTurn | None:
+        """Claim the failed plan and build its rerun: version N+1 of the same goal (``kind: retry``), the outputs of its
+        completed steps carried over, steps an earlier run still owns joined. A plan that cannot be rerun as one plan
+        (staged, replaced, an outline, nothing recorded) is planned again instead. None = another request claimed it."""
+        repo = self.plan_repo
+        if repo is None:
+            return None
+        attempts = getattr(self.task_manager, "attempt_repo", None)
+        goal_rows = await repo.list_for_goal(row["goal_id"], user_id=context.user_id)
+        if attempts is None or not rerunnable(goal_rows):
+            return self._replan_turn(goal, row, RetryChoice(RetryDecision.REPLAN, RetryReason.NOT_RERUNNABLE))
+        specs = [spec_from_record(t) for t in row["tasks"]]
+        prior, adopted = await self._carried_state(row, goal_rows, specs, attempts=attempts, user_id=context.user_id)
+        if not await repo.claim_failed(row["id"]):
+            return None
+        plan = Plan(
+            goal=row["goal"],
+            tasks=specs,
+            metadata={
+                "goal_id": row["goal_id"],
+                "parent_plan_id": row["id"],
+                "kind": RETRY_KIND,
+                "version": int(row.get("version") or 1) + 1,
+                "retry_reason": choice.reason.value,
+            },
+        )
+        # Trusted server code only: join what an earlier run still owns. pre_approved stays False: every step that runs
+        # is authorized and confirmed like a new request; nothing approved for the failed run carries over.
+        context.adopted_tasks = dict(adopted)
+        return RetryTurn(choice=choice, parent_plan_id=row["id"], plan=plan, prior=prior, adopted=adopted)
 
     async def run_resume(self, job: ResumeJob) -> dict[str, Any]:
         """Run a claimed resume: the steps that did not complete run through the normal path; the others are reused.
@@ -1259,7 +1434,7 @@ class TaskOrchestrator(Manager):
         if self.plan_repo is None:
             return
         try:
-            outcome = (
+            outcome: dict[str, Any] | None = (
                 None
                 if result is None
                 else {"completed": list(result.get("completed") or []), "failed": list(result.get("failed") or [])}
@@ -1914,7 +2089,7 @@ class TaskOrchestrator(Manager):
         status = "failed" if all_failed else "completed"
         self._explain_failures(all_results)
         undo = self._add_undo_hints(all_results)
-        result = {
+        result: dict[str, Any] = {
             "request_id": context.request_id,
             "plan_id": self._get_id(plan),
             "status": status,
