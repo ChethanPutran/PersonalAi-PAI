@@ -54,7 +54,14 @@ from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.plan_schema import capability_enum_schema
-from pai.planning.references import EXPECTED_TYPES_KEY, RefError, TaskRef, find_refs, ref_denied
+from pai.planning.references import (
+    EXPECTED_TYPES_KEY,
+    RefError,
+    TaskRef,
+    find_refs,
+    quoted_reference_parameters,
+    ref_denied,
+)
 from pai.planning.staging import (
     CONTINUE_CAPABILITY_ID,
     EXPAND_CONTEXT_KEY,
@@ -151,6 +158,8 @@ class ParameterIssue(BaseModel):
     value: Any = None
     options: list[str] = Field(default_factory=list)
     description: str = ""
+    # Text to save that should have been an earlier step's output (`_ungrounded_content`): fixable by re-planning.
+    from_results: bool = False
 
     def question(self) -> str:
         label = self.parameter.replace("_", " ")
@@ -277,7 +286,19 @@ def _target_named(
 # conversation actually contain, or be something the user asked to be composed ("write a poem into poem.txt"). Anything
 # else is the model making up what the file says: trace 034f5ea2 saved "I have generated a summary" in place of the
 # summary that an earlier request produced. The plan becomes a question instead.
-CONTENT_PARAMETERS = {"files.write": "content", "artifact.create": "content"}
+# Every capability that keeps text the user will later read back as their OWN data (a file, a note, a document), so
+# invented text there is worse than in a reply: it looks like something a step found (live tiers: a note "of the links
+# the search found" written at plan time, before any search ran).
+CONTENT_PARAMETERS = {
+    "files.write": "content",
+    "artifact.create": "content",
+    "notes.create": "body",
+    "notes.update": "body",
+    "document.create": "content",
+    "document.write": "content",
+}
+# The correction note when such text should have come from an earlier step: one re-plan with it, then a question.
+INVENTED_RESULT_TEXT = "writes text that an earlier step is meant to produce"
 _COMPOSE_WORDING = re.compile(r"\b(write|compose|draft|generate|create|make|type|put|add|list|note|jot)\b", re.I)
 # Documents a person asks the assistant to AUTHOR (not to report on): their text is the model's own work even when
 # earlier steps looked something up ("if mine is older, create a checklist of upgrade steps"), unlike a summary of
@@ -905,6 +926,9 @@ class GoalDecomposer(Lifecycle):
                 ) or self._ungrounded_content(tasks, goal, history_block)
                 if ungrounded:
                     span.set_attribute("ungrounded_destructive", [(i.capability, i.parameter) for i in ungrounded])
+                    told = any(INVENTED_RESULT_TEXT in str(f) for f in context.get("plan_feedback") or ())
+                    if all(i.from_results for i in ungrounded) and not told:
+                        raise PlanValidationError(self._invented_result_feedback(ungrounded[0]))
                     return [self._clarification_task(ungrounded)]
                 unseen = missing_from((t.capability for t in tasks), shown)
                 if unseen:
@@ -1506,6 +1530,14 @@ class GoalDecomposer(Lifecycle):
             if capability in CHAT_CAPABILITY_IDS:
                 params_in.pop("intent", None)  # retired parameter: the capability says what it is
             params_in = normalize_data_op_parameters(capability, params_in)
+            quoted = quoted_reference_parameters(params_in) if capability not in CHAT_CAPABILITY_IDS else []
+            if quoted:
+                raise ValueError(
+                    f"Task {task_id}: {quoted[0]!r} is a reference written as TEXT (a quoted string): it would be used as "
+                    'those characters and reads nothing. Give the JSON object itself, as the whole value: {"$ref": '
+                    '{"task": "<id>", "path": "/..."}}. A list result (such as /results) does not fill a text '
+                    "parameter: turn it into text with text.render_list or text.format and reference its /text."
+                )
 
             # The reply step is handed every earlier result anyway, and a reference can never fill a chat parameter.
             # A model that writes one (e.g. `text: {"$ref": ...}`) means "tell the user this": keep the order, drop the
@@ -1884,9 +1916,20 @@ class GoalDecomposer(Lifecycle):
                         parameter=param,
                         reason="missing",
                         description="the text to save; I do not have it. Say it, or tell me which earlier result to save",
+                        from_results=has_upstream_work(t),
                     )
                 )
         return out
+
+    @staticmethod
+    def _invented_result_feedback(issue: ParameterIssue) -> str:
+        """The correction note for text written at plan time that an earlier step should produce."""
+        return (
+            f"Task {issue.task_id} ({issue.capability}) {INVENTED_RESULT_TEXT}, before that step has run: "
+            f"`{issue.parameter}` must not be written by you. Give it as a reference to that step's result, "
+            'the whole value {"$ref": {"task": "<id>", "path": "/..."}}; for a list result (search results, links, '
+            "files) add a text.render_list or text.format step and reference its /text."
+        )
 
     @staticmethod
     def _clarification_task(issues: list[ParameterIssue]) -> TaskSpec:
