@@ -157,6 +157,28 @@ def is_path_like_param(capability: str | None, param: str) -> bool:
     return param in PATH_LIKE_PARAMETERS and not (capability or "").startswith(NON_PATH_FAMILIES)
 
 
+# A result pointer or entry written INSIDE a path ("/data/logs/{first/name}", ".../{entry}"): a path is never filled
+# from text, so the step would read a file literally named that (live tiers c_staged_largest_logs after data.select).
+_PATH_PLACEHOLDER = re.compile(
+    r"\{\s*(?:[\w.\-]*/[\w./\-]*|entry|entries|name|first|item|items|file|filename|path|result)\s*\}", re.I
+)
+TEMPLATED_PATH = "writes a placeholder inside a path"
+
+
+def templated_path_problem(capability: str | None, param: str, value: Any) -> str | None:
+    """Why a path-like parameter written as a template is refused, or None (the value has no placeholder)."""
+    if not (is_path_like_param(capability, param) or is_file_param(capability, param)) or not isinstance(value, str):
+        return None
+    hit = _PATH_PLACEHOLDER.search(value)
+    if hit is None:
+        return None
+    return (
+        f"{param!r} {TEMPLATED_PATH} ({hit.group(0)!r}): nothing fills it, so the step would look for a file named "
+        'exactly that. A file an earlier step chose is the WHOLE value: {"$ref": {"task": "<data.select id>", "path": '
+        '"/first/name"}} (or a files.list entry), never text around it.'
+    )
+
+
 def is_file_param(capability: str | None, param: str) -> bool:
     cap = capability or ""
     return param in FILE_PARAMETERS.get(cap, ()) or param in _declared.get(cap, ())

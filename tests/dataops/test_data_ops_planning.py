@@ -317,3 +317,14 @@ def test_a_value_that_chooses_a_device_still_cannot_be_a_reference():
             step("t1", "network.check", host="github.com"),
             step("t2", "text.format", template="{device}", device=ref("t1", "/host")),
         )
+
+
+def test_a_selected_name_written_inside_a_path_is_refused_with_the_reference_to_use():
+    """Live c_staged_largest_logs: `/data/pai/logs/{first/name}` would read a file literally named that."""
+    select = step("t2", "data.select", items=ref("t1", "/items"), sort_by="size", order="desc", first=1)
+    for path in ("/data/pai/logs/{first/name}", "/data/pai/logs/{entry}", "/x/{ items/0/name }"):
+        with pytest.raises(ValueError, match=r"placeholder inside a path.*/first/name"):
+            plan(LIST, select, step("t3", "files.read", path=path))
+    # a real path with braces that are not a placeholder, and the reference itself, are fine
+    assert plan(LIST, step("t3", "files.read", path="/home/amy/notes {2026}.txt"))
+    assert plan(LIST, select, step("t3", "files.read", path=ref("t2", "/first/name")))

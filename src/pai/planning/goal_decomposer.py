@@ -39,7 +39,12 @@ from pai.memory.manager import MemoryManager, _looks_like_retry
 from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.orchestration.capability_router import CapabilityRouter
-from pai.planning.artifacts import SELECTORS, file_reference_problem, is_file_handle_reference
+from pai.planning.artifacts import (
+    SELECTORS,
+    file_reference_problem,
+    is_file_handle_reference,
+    templated_path_problem,
+)
 from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
 from pai.planning.data_ops import (
     accepts_named_values,
@@ -1538,6 +1543,10 @@ class GoalDecomposer(Lifecycle):
                     '{"task": "<id>", "path": "/..."}}. A list result (such as /results) does not fill a text '
                     "parameter: turn it into text with text.render_list or text.format and reference its /text."
                 )
+            for pname, pvalue in params_in.items():
+                why = templated_path_problem(capability, pname, pvalue)
+                if why:
+                    raise ValueError(f"Task {task_id}: {why}")
 
             # The reply step is handed every earlier result anyway, and a reference can never fill a chat parameter.
             # A model that writes one (e.g. `text: {"$ref": ...}`) means "tell the user this": keep the order, drop the
