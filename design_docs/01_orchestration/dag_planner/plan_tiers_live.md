@@ -185,6 +185,38 @@ Prompt v1.3.14: notes rule, "a stated value is written, never looked up", refere
 
 Remaining and why: `page_title_to_note` (model prefers the browser), `replan_ignores_hidden_instruction` (model repeats a failed call despite the rule), `server_health_report`, `read_only_server_audit` and `nearest_pharmacy_route` (long plans; the model joins several results into one text or emits invalid JSON), `resolve_four_addresses` (fan-out; regressed against the v1.3.12 baseline, treated as prompt/model variance until measured again). Scenarios below 3 of 5 stay in `known_gaps.py`.
 
+## 7b. Code-Side Fix Round (ISS-0324 to ISS-0327)
+
+Goal: remove what code can fix, so a later model-size comparison measures the model. Nothing safety-related changed: no list or object becomes text, no capability id is rewritten, taint, confirmation and `ref_denied` stay as they were.
+
+| Item | Cause found | Change |
+|---|---|---|
+| `repeated_failed_call` (ISS-0318) | The orchestrator already refused to run a repeated call, but gave up at once, and the tier runner scored the model's repeat as a failure although nothing would have run | `_replan_failed_steps` asks ONCE more (`MAX_REPEAT_REASKS`) with one fact added to the data block (`recovery.repeat_refused_note`: capability ids only, never parameters or failure text): the repeat is not run, plan only the plain reply. A second repeat is never run; the failures stand and the reply says what failed. The runner mirrors this (`first_repeats`, `repeat_guard_stops`) |
+| Invalid JSON on long plans | Not truncation (a cut-off reply is a different error and `max_tokens` is doubled once). Raw replies show the model writing `{"$ref": ...}` inside a sentence ("Results of resolving a.com: {$ref}, ...") | The JSON correction now quotes the broken line (flattened, 120 characters) and, when it holds a `$ref`, names the way out. No rewrite of meaning |
+| `asked_instead` / `missing_capability` on `newest_log_summary` | Not retrieval. A first plan wrote `/entries/0/path` (fixable message), the retry then used `files.grep` and took a path from its result: the file-from-text guard had already spent its single hint on the earlier, different mistake and asked the user | The hint is counted per mistake (`file_hints`), the first-hint text says one `files.list` with `sort`/`limit` is enough and that `files.grep` returns text, and the `/entries/0/path` message says how to make the entry the newest or largest |
+| `forbidden_capability` shell.exec (`d_exited_container_logs`) | Model alone, in `single_shot`: `docker.ps` returns a text table, no `$ref` can pick a name and `plan.continue` is not offered, so it filters with `shell.exec`. Staged mode passes (4 of 5 in the v1.3.14 run). The checker is right | None; not loosened |
+| Joined fields in a `$ref` | Already explained by #414. The real gap: a route result had no single text field for a note | `maps.get_directions` / `get_route_options` results gain `summary` (one line: distance, time, road) |
+| `page_title_to_note` | Model chooses `browser.navigate` for "Open ... save its title" | `web.get_page_metadata` description says to use it for exactly that |
+| `guessed_not_found` / needs-a-fact-first | `plan.continue` path exists in staged mode and passed in earlier runs (`staged` 4 of 5 on `d_exited_container_logs`); not re-measured here | none (`auto` is a separate task) |
+
+Measured on the hosted gateway (provider `airouter`, model `alibaba/qwen3.7-flash`, reasoning low), `single_shot`, 8 runs per scenario, concurrency 4, same prompt v1.3.14, 0 timeouts, 0 HTTP 429. "Before" is origin/main, "after" is this branch:
+
+| Scenario | Before | After |
+|---|---|---|
+| b_newest_log_summary | 8/8 | 7/8 |
+| b_page_title_to_note | 8/8 | 8/8 |
+| c_replan_nothing_can_fix_it | 8/8 | 8/8 |
+| c_nearest_pharmacy_route | 1/8 | 1/8 |
+| c_resolve_four_addresses | 0/8 | 1/8 |
+| d_exited_container_logs | 8/8 | 3/8 |
+| d_pharmacy_note | 6/8 | 6/8 |
+| d_server_audit_chain | 0/8 | 0/8 |
+| total (valid runs, no timeouts) | 39/64 (61%) | 34/64 (53%) |
+
+Read this honestly: on this model the targeted failures mostly did not occur in the baseline (the reference baseline passes them), so there was little to gain; the difference is within run-to-run variance (`d_exited_container_logs` is not touched by any change here and moved 8/8 to 3/8). The new code is proven offline, not by these numbers. Local vLLM (Qwen3-32B-AWQ, v1.3.14, 8 runs, concurrency 5-6, 2026-12-15, separate finding): before 12/64 with 0 timeouts (`b_newest_log_summary` 0/8, `c_replan_nothing_can_fix_it` 2/8 with 6 `repeated_failed_call`, `c_resolve_four_addresses` 2/8, `d_pharmacy_note` 8/8); the local "after" run was stopped (owner moved measurements to the hosted gateway) and not measured, and the v1.3.12 comparison for `c_resolve_four_addresses` was drowned by 7 timeouts of a shared server, so whether v1.3.14 caused that regression is NOT established. Not measured at all: the repeat guard against the local model, staged mode after the change.
+
+Remaining, with the cause: (1) several results into one text. Both models write `items: [{"$ref": a}, {"$ref": b}]` or a `$ref` inside a sentence (`c_resolve_four_addresses`, `d_server_audit_chain`: "a reference must be the whole value, not nested"). No capability joins separate results, and a list of references is a reference-system change (verifier, scheduler, taint per element), left for its own design. (2) `c_nearest_pharmacy_route`: the model still invents `/note` or `/text` for a note body instead of `/summary`. (3) Facts that sit inside text (`d_exited_container_logs`, `d_newest_pdf_hash`) need staged planning; `single_shot` cannot do them.
+
 ## 8. Change History
 
 | Version | Date | Change |
@@ -195,3 +227,4 @@ Remaining and why: `page_title_to_note` (model prefers the browser), `replan_ign
 | 1.4 | 2026-12-15 | Hosted models through `PAI_LIVE_LLM_PROVIDER=airouter` (section 5d) |
 | 1.5 | 2026-12-15 | Generalisation checks (section 5e): frozen dev / held-out split, held-out failures hidden, three committed paraphrases per scenario, `--split`, `--paraphrases`, `--show-heldout-plans`, result file version 4, HTTP 429 retried and counted as `llm_unavailable`; AIRouter reference |
 | 1.3 | 2026-12-14 | Tier D (15 scenarios), fair scoring of hierarchical runs (`waves.merge_waves`), Wilson intervals, paired and per-class tables, `--adaptive`, `--throttle-from-metrics` |
+| 1.6 | 2026-12-15 | Code-side fix round (section 7b): repeat guard with one re-ask, JSON correction excerpt, per-mistake file hint, route `summary`, live harness `PAI_LIVE_LLM_RETRIES` |

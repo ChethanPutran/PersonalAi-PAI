@@ -146,6 +146,9 @@ class MapsService:
         }
         if r.summary:
             out["via"] = r.summary
+        # One text field with the whole answer: a plan can reference ONE field of a result, so without this a note or
+        # message that should carry "the route" needs several fields joined (live tier `nearest_pharmacy_route`).
+        out["summary"] = f"{out['distance']}, about {out['duration']}" + (f", via {r.summary}" if r.summary else "")
         if steps:
             out["steps"] = [s.as_dict() for s in r.steps[:80]]
             out["steps_omitted"] = max(0, len(r.steps) - 80)

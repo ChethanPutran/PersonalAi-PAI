@@ -297,6 +297,29 @@ def test_a_path_taken_from_a_listing_is_hinted_once_then_the_user_is_asked():
     assert [x.capability for x in plan.tasks] == ["chat.ask"] and plan.metadata["asked"] == "file_choice"
 
 
+def test_an_earlier_different_correction_does_not_use_up_the_hint_for_a_path_from_text():
+    """Live tier `newest_log_summary`: a bad `/entries/0/path`, then a path taken from a search result. The second
+    mistake is a new one, so it gets its own hint; only a repeat of it ends in the question."""
+    from pai.planning.goal_decomposer import PlanValidationError
+
+    errors = [
+        "Task task_2: 'path' of files.read reads '/entries/0/path', but each entry of a files.list is just a file name",
+        "Task task_3: 'path' names a file, so it takes a file from an earlier task (x), not text",
+        "Task task_3: 'path' names a file, so it takes a file from an earlier task (x), not text",
+    ]
+
+    class D(_Decomposer):
+        async def decompose(self, goal, context=None, *, _show_all=False):
+            self.calls.append({"feedback": (context or {}).get("plan_feedback"), "show_all": _show_all})
+            raise PlanValidationError(errors[len(self.calls) - 1])
+
+    dec = D()
+    plan = asyncio.run(_planner_with_verifier(dec, _unknown_cap).create_plan("newest log", {"user_id": "u"}))
+    assert len(dec.calls) == 3
+    assert "ONE ENTRY" in dec.calls[2]["feedback"][0] and "no second listing" in dec.calls[2]["feedback"][0]
+    assert plan.metadata["asked"] == "file_choice"
+
+
 def test_a_whole_listing_as_paths_is_corrected_with_the_message_itself_then_the_user_is_asked():
     """Trace 6faad075: files.read_many paths = /entries. The retry hint is the targeted message, not 'ask the user'."""
     from pai.planning.artifacts import file_reference_problem

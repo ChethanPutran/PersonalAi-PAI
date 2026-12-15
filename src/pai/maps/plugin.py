@@ -79,6 +79,10 @@ _ROUTE_OUT = {
         "duration_s": {"type": "number"},
         "distance": {"type": "string"},
         "duration": {"type": "string"},
+        "summary": {
+            "type": "string",
+            "description": "the route in one line (distance, time, road): the field to put in a note or message",
+        },
     },
 }
 

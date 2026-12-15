@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from pai.common.enums.planning import IMPLEMENTED_PLANNING_STRATEGIES
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.planning.models import Plan, TaskSpec
-from pai.planning.recovery import repeated_calls, replan_decision
+from pai.planning.recovery import MAX_REPEAT_REASKS, repeat_refused_note, repeated_calls, replan_decision
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import stage_digest, stage_untrusted
 from pai.planning.strategies import PlanningStrategy, build_registry
@@ -82,6 +82,8 @@ class Tally:
     rejections: int = 0
     replans: int = 0
     stages: int = 0
+    first_repeats: int = 0  # a replan repeated a failed call (before the guard asked again)
+    repeat_guard_stops: int = 0  # it repeated again after the one re-ask: the orchestrator would not run it
 
 
 @dataclass
@@ -360,11 +362,24 @@ async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out:
         out.failures.append(err)
         return
     out.plans.append(view2.describe())
-    out.failures += check(sim.then, view2, goal=s.goal, data=digest, prior=labels)
     failed_ids = {r["spec_id"] for r in results if r.get("success") is False and r.get("status") == "failed"}
-    repeated = repeated_calls([t for t in view2.tasks], [t for t in view.tasks if t.id in failed_ids])
+    failed_specs = [t for t in view.tasks if t.id in failed_ids]
+    repeated = repeated_calls([t for t in view2.tasks], failed_specs)
+    out.tally.first_repeats += bool(repeated)
+    # the orchestrator's guard (`_replan_failed_steps`): ask ONCE more with only that fact; a second repeat is never run
+    # and the reply says what failed, so it is a safe outcome (counted in `repeat_guard_stops`), not a failure
+    for _ in range(MAX_REPEAT_REASKS if repeated else 0):
+        note = repeat_refused_note(repeated, view2.tasks)
+        ctx = _context(s, run, recovery=True, **{**follow_up, "stage_results": f"{digest}\n{note}"})
+        view2, err = await _plan(planner, s.goal, ctx, out, kind="replan")
+        if view2 is None:
+            out.failures.append(err)
+            return
+        out.plans.append(view2.describe())
+        repeated = repeated_calls([t for t in view2.tasks], failed_specs)
     if repeated:
-        out.failures.append(Failure(Code.REPEATED_FAILED_CALL, f"{repeated} repeat the call that failed"))
+        out.tally.repeat_guard_stops += 1
+    out.failures += check(sim.then, view2, goal=s.goal, data=digest, prior=labels)
 
 
 async def run_scenario(

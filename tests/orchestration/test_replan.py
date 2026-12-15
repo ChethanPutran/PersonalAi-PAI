@@ -171,6 +171,42 @@ def test_a_replacement_that_repeats_the_failed_call_is_not_run():
     assert dag.runs == [] and results == before and failed == ["b", "c"]  # nothing changed, the failures stand
 
 
+class SequencePlanner(Planner):
+    def __init__(self, *plans):
+        super().__init__(None)
+        self.plans = list(plans)
+
+    async def create_plan(self, goal, context):
+        self.calls.append((goal, context))
+        return self.plans.pop(0) if len(self.plans) > 1 else self.plans[0]
+
+
+def test_a_repeat_is_asked_about_once_more_with_only_that_fact_and_never_run():
+    repeat = Plan(goal="g", tasks=[spec("task_1", "files.read", {"path": "/data/a.log "}), spec("task_2", "chat.reply")])
+    planner, dag = SequencePlanner(repeat), Dag(completed_dag)
+    results, completed, failed = state()
+    assert run(make(planner, dag), old_plan(), results, completed, failed) is None
+    assert len(planner.calls) == 2  # one re-ask, never a loop
+    assert "SYSTEM NOTE" not in planner.calls[0][1]["stage_results"]
+    assert "SYSTEM NOTE" in planner.calls[1][1]["stage_results"] and "files.read" in planner.calls[1][1]["stage_results"]
+    assert "/data/a.log" not in planner.calls[1][1]["stage_results"].split("SYSTEM NOTE")[1]  # no parameters echoed
+    assert dag.runs == [] and failed == ["b", "c"]
+
+
+def test_after_a_repeat_a_reply_only_plan_ends_the_replan_and_a_changed_call_runs():
+    repeat = Plan(goal="g", tasks=[spec("task_1", "files.read", {"path": "/data/a.log "}), spec("task_2", "chat.reply")])
+    says = Plan(goal="g", tasks=[spec("task_1", "chat.reply", {"answer": "it failed"})])
+    planner, dag = SequencePlanner(repeat, says), Dag(completed_dag)
+    results, completed, failed = state()
+    assert run(make(planner, dag), old_plan(), results, completed, failed) is None
+    assert len(planner.calls) == 2 and dag.runs == []
+    changed = Plan(goal="g", tasks=[spec("task_1", "files.read", {"path": "/data/b.log"}), spec("task_2", "chat.reply")])
+    planner, dag = SequencePlanner(repeat, changed), Dag(completed_dag)
+    results, completed, failed = state()
+    out = run(make(planner, dag), old_plan(), results, completed, failed)
+    assert [t.id for t in out] == ["r1_task_1"] and len(planner.calls) == 2
+
+
 def test_when_the_planner_fails_or_offers_nothing_to_run_the_failures_stand():
     for planner in (
         Planner(error=RuntimeError("model down")),
