@@ -134,6 +134,16 @@ def build_model(raw: dict[str, Any]) -> PluginManifest:
         ) from exc
 
 
+def _is_typed_map(p: CapabilityParameter) -> bool:
+    """True for an object whose keys are free but whose values have a declared type (``additionalProperties: {type}``).
+
+    Such a parameter (browser ``fill_form.fields``: CSS selector -> text) has a known shape even without ``properties``:
+    a caller knows every value's type and the description says what the keys are (ISS-0346).
+    """
+    values = (p.model_extra or {}).get("additionalProperties")
+    return isinstance(values, dict) and isinstance(values.get("type"), str)
+
+
 def lint_manifest(m: PluginManifest) -> list[str]:
     """Non-fatal style/quality suggestions. Returns human-readable warnings."""
     warnings: list[str] = []
@@ -144,7 +154,7 @@ def lint_manifest(m: PluginManifest) -> list[str]:
                 f"capability {name!r}: array parameter {p.type!r} has no "
                 f"'items' schema — LLM callers will not know the element shape"
             )
-        if p.type == "object" and not p.properties:
+        if p.type == "object" and not p.properties and not _is_typed_map(p):
             warnings.append(f"capability {name!r}: object parameter has no 'properties' — callers will guess the shape")
         for child_name, child in (p.properties or {}).items():
             _walk(f"{name}.{child_name}", child)

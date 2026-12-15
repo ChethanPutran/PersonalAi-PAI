@@ -29,7 +29,7 @@ and (d) publish exactly the bytes the server serves.
 ### 3.2 `pai-check-plugin-versions`
 
 - `check_manifests` (no git): for each `<registry>/<id>/<X.Y.Z>/<platform>/manifest.json`: folder is `X.Y.Z`; manifest `id` is the folder or `<folder>_<platform>`; manifest `version` equals the folder; `schemaVersion` inside the range; `minPaiVersion`/`minAppVersion` not newer than this repository's runtime/app.
-- `check_released` (git, against `base_ref` via `merge-base`): any added/modified/deleted file in a version folder that exists on the base is `released-version-immutable` (untracked files count); a whole released version removed is flagged; a new version must be higher than every existing one; an update to an existing plugin needs `changelog.summary` in every platform manifest. Switchable off in `pyproject.toml`.
+- `check_released` (git, against `base_ref` via `merge-base`): any added/modified/deleted file in a version folder that exists on the base is `released-version-immutable` (untracked files count); a whole released version removed is flagged; a new version must be higher than every existing one; an update to an existing plugin needs `changelog.summary` in every platform manifest. Switchable off in `pyproject.toml`. A new version folder may not hold a pytest file (`test_*.py`, rule `no-tests-in-version-folder`, `VERSION_FOLDER_TEST_GLOB`): no CI job runs tests there, so they rot (ISS-0347); tests go under `plugin_registry/tests/plugins/<id>/`. Released folders that already ship one (`computer_control`, `desktop`, `input`, `screen`) are left as they are.
 - Ran 2026-12-11: `pai-check-plugin-versions --no-git` -> "plugin versions OK: 62 manifest(s)"; with git -> "released versions unchanged vs origin/main".
 - Policy in practice: the owner has decided released versions may be edited in place during development (project memory note, 2026-11-27), whereas CLAUDE.md still states immutability as the rule. The check is still active; edits to a released folder on a branch will fail CI until either a version is bumped or the check is relaxed. This is a documented contradiction between CLAUDE.md and the working agreement, not a code defect.
 
@@ -47,7 +47,7 @@ and (d) publish exactly the bytes the server serves.
 
 ### 3.5 `scripts/bump_plugin.py`
 
-`bump-plugin <folder> patch|minor|major|X.Y.Z --summary "..."` (`pai.plugins.bump`, stdlib only, also `python scripts/bump_plugin.py`; default `--registry plugin_registry/plugins`) copies the highest version folder (all platforms) to the new version, sets `version` and `changelog.summary` in every `<platform>/manifest.json`, leaves the old version untouched, and supports `--list`, `--dry-run`, `--delete-old`, `--commit`, `--reload-backend`. `--summary` is required (the release policy needs a changelog on every update). Tests: `plugin_registry/tests/registry/test_registry_tooling.py`.
+`bump-plugin <folder> patch|minor|major|X.Y.Z --summary "..."` (`pai.plugins.bump`, stdlib only, also `python scripts/bump_plugin.py`; default `--registry plugin_registry/plugins`) copies the highest version folder (all platforms) to the new version, sets `version` and `changelog.summary` in every `<platform>/manifest.json`, leaves the old version untouched, does not copy the old version's `test_*.py` files (ISS-0347; fixtures and helpers are copied), and supports `--list`, `--dry-run`, `--delete-old`, `--commit`, `--reload-backend`. `--summary` is required (the release policy needs a changelog on every update). Tests: `plugin_registry/tests/registry/test_registry_tooling.py`.
 
 ## 4. Implementation status
 
@@ -68,6 +68,7 @@ Partially Implemented. Verified (2026-12-11): `tests/plugins/test_version_policy
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
 | 2026-12-14 | 1.1 | `bump-plugin` rewritten for `<folder>/<version>/<platform>/`, moved into the package; tests moved to `plugin_registry/tests` | ISS-0033, ISS-0069 |
+| 2026-12-15 | 1.2 | Rule `no-tests-in-version-folder`; `bump-plugin` leaves pytest files behind; the desktop in-folder tests moved to `plugin_registry/tests/plugins/desktop` | ISS-0347 |
 
 ## Registry tests are standalone; a structure change needs a new `schemaVersion` (2026-12-14)
 
