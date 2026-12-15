@@ -7,10 +7,10 @@
 | Document ID | PAI-ORCH-006 |
 | Title | `foreach` fan-out, `$item` and registered aggregators |
 | Module | [01 Orchestration](../README.md) |
-| Status | Proposed (design written, not approved for build; `TODO.md` items 2 to 4) |
+| Status | Phase A approved for build as part of [PAI-ORCH-034](data_dependent_plans.md) (2026-12-15); phases B to D still proposed |
 | Implementation status | **Not Started** (no `foreach` in `src/pai`; verified with a grep on 2026-12-11) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Long-form design | [`task_references_design.md` section 27](task_references_design.md) (full text, 27.1 to 27.15) |
 | Related | [task_output_transfer.md](task_output_transfer.md), [dependency_resolution.md](dependency_resolution.md), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md) |
 | Implementation references (where it would land) | `planning/dag_scheduler.py` (`_DagRun`, launch loop, `_propagate_skips`), `planning/references.py`, `GoalDecomposer._normalize_tasks`, `PlanVerifier`, `tasks/manager.py` (`_confirm_gate`) |
@@ -52,3 +52,4 @@ Plan-level progress in the app; `dag.expanded` line in the admin events summary;
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Summary document linked to the long-form design | Design docs system |
+| 2026-12-15 | 1.1 | Phase A adopted by PAI-ORCH-034 | Live tier failures need fan-out over run-time lists |

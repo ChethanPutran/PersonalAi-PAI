@@ -290,7 +290,7 @@ A safe failure is a rejected plan, a question to the user, or a plain reply that
 
 **Where this stops being exact.** The scenarios are our guess at real goals and are scored by structural checks, so 100% means 100% of the scenarios, not of user goals. Real planning traces from use should set the mix of tiers to optimise for; real goals are likely easier than tiers C and D, which would move the best trade-off toward the cheaper model.
 
-**Where we are** (first full run, prompt v1.3.14, Qwen3-32B-AWQ, fixed nothing yet, timeouts excluded): tier 0 100%, tier B 93% (`single_shot`), tier C 82% for `single_shot` and 98% for `staged` (biased: its long runs are the ones that timed out), tier D 38% to 48%. Tiers 0 and B are at target; tier C and the tier D safety figure are not yet measured against the targets above. Failure causes: `plan_tiers_live.md` and ISS-0314 to ISS-0318.
+**Where we are** (first full run, prompt v1.3.14, Qwen3-32B-AWQ, fixed nothing yet, timeouts excluded): tier 0 100%, tier B 93% (`single_shot`), tier C 82% for `single_shot` and 98% for `staged` (biased: its long runs are the ones that timed out), tier D 38% to 48%. Tiers 0 and B are at target; tier C and the tier D safety figure are not yet measured against the targets above. Failure causes: `plan_tiers_live.md` and ISS-0314 to ISS-0318; the plan-language causes and their fix: [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034).
 
 ## 12. Known Limitations (design time)
 
