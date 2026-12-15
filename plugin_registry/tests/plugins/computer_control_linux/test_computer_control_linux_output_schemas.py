@@ -163,7 +163,7 @@ def test_every_input_capability_succeeds_against_the_mock_portal_with_real_types
     click = fits("computer.click", call(s, "computer.click", x=400, y=300, count=2, button="right"))
     assert click["method"] == "pointer" and click["count"] == 2 and click["target"] == {"x": 400, "y": 300}
     press = fits("computer.long_press", call(s, "computer.long_press", x=50, y=60, duration_ms=120))
-    assert press["duration_ms"] == 120 and press["target"] == {"x": 50, "y": 60}
+    assert press["method"] == "pointer" and press["duration_ms"] == 120 and press["target"] == {"x": 50, "y": 60}
     typed = fits("computer.type", call(s, "computer.type", text="héllo"))
     assert typed["method"] == "keyboard" and typed["typed"] == 5
     assert fits("computer.key", call(s, "computer.key", keys="ctrl+shift+t"))["keys"] == "ctrl+shift+t"
@@ -268,8 +268,8 @@ def test_the_capability_meets_the_description_floor(cap: str) -> None:
 
 
 def test_the_1_0_5_library_is_the_1_0_4_library() -> None:
-    """A manifest-only bump: the shipped library must not change without its source (computer.long_press still lacks
-    `method`, which needs a rebuild on a host with libatspi2.0-dev and libxtst-dev; ISS-0339)."""
+    """A manifest-only bump: the shipped library must not change without its source (computer.long_press gained
+    `method` only in 1.0.6, the first rebuild on a host with libatspi2.0-dev and libxtst-dev; ISS-0339)."""
     folder = REGISTRY / "computer_control"
     old = (folder / "1.0.4" / "linux" / "artifact").glob("*.so")
     new = {p.name: p.read_bytes() for p in (folder / "1.0.5" / "linux" / "artifact").glob("*.so")}

@@ -8,9 +8,9 @@
 | Title | Plan operations for goals whose later steps depend on what earlier steps find, and moving planner rules from the prompt into code |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15) |
-| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 built (2026-12-15, 7.3 and 7.6: contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions; one native gap left, ISS-0339); phase 4 partly built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; the core rewrite and the whole-plan schema deferred); phase 2 built (2026-12-15, 7.5: `foreach` phase A, `collect`, prompt v1.3.17) |
+| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 built (2026-12-15, 7.3 and 7.6: contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions; the last native gap closed by computer_control 1.0.6 Linux, ISS-0339); phase 4 partly built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; the core rewrite and the whole-plan schema deferred); phase 2 built (2026-12-15, 7.5: `foreach` phase A, `collect`, prompt v1.3.17) |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.8 |
+| Version | 1.9 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -169,7 +169,7 @@ What phase 5 built: sections 7.3 (registry test, router contract, manifest-only 
 | 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Built (7.5), PR open: behind `orchestration.task_foreach` (default off), prompt v1.3.17 |
 | 3 | Staged before asking (4.5) | phase 1 | Built (7.2), PR open |
 | 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Partly built (7.4): prompt v1.3.16 (duplicates and code-enforced rules cut, family rules by shown family); core rewrite and whole-plan schema not started |
-| 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Built (7.3 merged #424; 7.6 PR open): contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions, structured lists; left: `computer.long_press` `method` on Linux (ISS-0339) and on-device verification |
+| 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Built (7.3 merged #424; 7.6 PR open): contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions, structured lists; `computer.long_press` `method` on Linux built in computer_control 1.0.6 (ISS-0339); left: on-device verification |
 
 Each phase is one PR with its live before/after on the affected scenarios, then the full tier run at the end of phase 4, before the model comparison.
 
@@ -354,6 +354,7 @@ Everything 7.3 left, on a host that has the toolchains: CMake + g++ for the nati
 | Start, old pairwise rule (origin/main, 7.3) | 29 | 259 |
 | Start, contract rule, same manifests | 28 | 126 |
 | **End, contract rule** (the asserted list) | **1** | **1** (`computer.long_press` `output:method`) |
+| After computer_control 1.0.6 (Linux), contract rule | **0** | **0** (the file is `{}`) |
 | End, old pairwise rule (reported only: optional fields one platform cannot fill still differ) | 28 | 127 |
 
 **New plugin versions** (released ones untouched; every version has tests that name each capability):
@@ -371,6 +372,7 @@ Everything 7.3 left, on a host that has the toolchains: CMake + g++ for the nati
 | `shell_server` | 1.0.2 | `timed_out`, `command`, `cwd` on every run; error/message/hint declared | tested |
 | `computer_control_android` | 1.0.5 | contract names (old ones still returned one version), `error`/`message` declared, `observation_id` accepted on long_press/scroll/type | `plugin.dex` rebuilt; 14 JVM tests |
 | `computer_control_linux` | 1.0.5 | descriptions only | library byte-identical to 1.0.4 (tested); `long_press` `method` NOT built |
+| `computer_control_linux` | 1.0.6 | `computer.long_press` returns `method` (`pointer`: Linux has no long-click accessibility action, so a press is always pointer events; the same word `computer.click` uses for that path, Android says `gesture` / `action`) | library rebuilt once libatspi2.0-dev and libxtst-dev were installed; tested against the real library (mock portal, C ABI) and end to end on a private Xvfb + AT-SPI desktop with a GTK app (XTEST press, hold, release); `e2e_driver.py` brought up to the native ABI v2 typed results |
 | `docker_server` | 1.0.3 | `docker.stats` `containers` objects (4.4) | tested |
 | `system_server` | 1.0.2 | `system.disk` `disks`, `process.list` `processes` objects (4.4) | tested |
 | `git_server` | 1.0.3 | `git.log` `commits`, `git.branch` `branches` objects (4.4) | tested |
@@ -402,7 +404,7 @@ Everything 7.3 left, on a host that has the toolchains: CMake + g++ for the nati
 
 | What | Why |
 |---|---|
-| `computer.long_press` `method` on Linux (the one remaining known gap) | the library build needs libatspi2.0-dev and libxtst-dev, not installed on the build host (no sudo); the manifest-only 1.0.5 ships the unchanged 1.0.4 library |
+| `computer.long_press` on a real Linux desktop session (GNOME/KDE, Wayland portal dialog, an app reacting to the hold) | built in 1.0.6 and tested on a private Xvfb desktop and against a mock portal only; no real user session on the build host |
 | Android plugins on a device | built and checked by JVM unit tests and `kotlin_kit` (manifest vs Kotlin source) only |
 | `camera_linux` success path with a real camera | no `/dev/video*` on the build host |
 | Router output shapes | unchanged (`common_shape`, the part the targets agree on): optional contract fields one platform cannot fill are not shown to the planner |
@@ -433,3 +435,4 @@ Breaking changes (each recorded in the plugin's changelog): `files.copy` / `file
 | 1.6 | 2026-12-15 | Phase 2 built (7.5): `foreach` phase A with `collect`, caps as security settings, failed items reported, taint passed on, fail-closed item gate, prompt v1.3.17; long-form section 27 restored (ISS-0342) |
 | 1.7 | 2026-12-15 | Phase 5 completed (7.6): contract files per family, manifest `unsupported` (schemaVersion 4) refused by the device agent and the app, registry test against the contracts (known gaps 28 ids / 126 -> 1 / 1 under the contract rule; 29 / 259 at the start of 7.3 under the old rule), native and Android rebuilds (files 1.2.8, camera 1.0.10, desktop 1.2.5, shell 1.0.4, phone 1.0.4, computer_control 1.0.5), structured lists (docker.stats, system.disk, process.list, git.log, git.branch, files.du), description floor (42 -> 1 short descriptions, 110 -> 8 undescribed parameters), overlap decisions (ISS-0323, ISS-0335, ISS-0336, ISS-0339) |
 | 1.8 | 2026-12-15 | 7.6 follow-ups: `browser_linux` 1.0.9 meets the description floor (known gaps now empty) and the manifest lint accepts maps with typed values (ISS-0346); the desktop in-folder tests ported to `plugin_registry/tests/plugins/desktop`, new version folders may not carry test files (ISS-0347) |
+| 1.9 | 2026-12-15 | computer_control 1.0.6 (Linux): `computer.long_press` returns `method`, library rebuilt and tested (end to end on a private Xvfb desktop too); the shared-contract known-gaps list is empty (ISS-0339) |
