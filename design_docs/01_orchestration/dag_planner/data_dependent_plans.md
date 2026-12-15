@@ -8,9 +8,9 @@
 | Title | Plan operations for goals whose later steps depend on what earlier steps find, and moving planner rules from the prompt into code |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15) |
-| Implementation status | Phase 1 built (2026-12-15); phases 2 to 5 not started |
+| Implementation status | Phases 1 and 3 built (2026-12-15); phases 2, 4 and 5 not started |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -105,6 +105,8 @@ A released plugin version is immutable, so each change is a new plugin version (
 
 When `Planner.create_plan` is about to replace a plan with a question because a value can only come from a result (`_ask_for_paths`, and `_ungrounded_content` when an upstream step does real work), and the strategy allows `plan.continue` (staged, or `auto` later), it plans once more with the instruction to end the first stage with `plan.continue` instead of guessing. Only if that also fails does the user get the question. Stage two keeps every staged-planning rule (stage results are data; untrusted stage results taint every task of stage two). This is the rule `auto` will use to pick `staged` (PAI-ORCH-031 4.4).
 
+The first stage of such an attempt (the probe) may hold only steps that read and never ask first: an allow-list of read-only capabilities (`planning/stage_first.py` `PROBE_CAPABILITY_IDS`), each below HIGH in the static risk registry and declaring no confirmation. A probe plan with any other step, or with no finding step, is not run: the user gets the question. Questions that no read-only step can answer stay questions: a destructive target the user did not name (`_ungrounded_destructive`), a device kind that is not connected (`missing_device_kind`), a named device that cannot do the step (`DeviceCannotDo`), and a parameter only the user can choose (`ClarificationNeeded`). As built: 7.2.
+
 ### 4.6 Rules from the prompt into code
 
 - **Constrained output.** Extend `planning/plan_schema.py` from capability ids to the whole plan shape (task object, `$ref` object, `after` ids, `device`), sent as `response_format` to the `local` provider only (as today); invalid JSON becomes impossible there. The flag stays `orchestrator.constrain_capability_ids`, renamed in config with an alias (`constrain_plan_output`).
@@ -160,9 +162,9 @@ Families in order of planner impact: `files` (desktop, Android, server), `camera
 
 | Phase | Content | Depends on | Status |
 |---|---|---|---|
-| 1 | `data.select`, `text.format`, `_ungrounded_content` grounding, structured `docker.ps` and `files.list` items, prompt version, offline tests | the code-side fix PR (C5, C6) merged | Built (7.1), PR open |
+| 1 | `data.select`, `text.format`, `_ungrounded_content` grounding, structured `docker.ps` and `files.list` items, prompt version, offline tests | the code-side fix PR (C5, C6) merged | Built (7.1), merged (#422) |
 | 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Not Started |
-| 3 | Staged before asking (4.5) | phase 1 | Not Started |
+| 3 | Staged before asking (4.5) | phase 1 | Built (7.2), PR open |
 | 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Not Started |
 | 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Not Started |
 
@@ -202,6 +204,25 @@ Planner calls per run 1.57 before, 1.60 after; input tokens per run 16,690 befor
 
 **Not measured:** tier 0 and tier B in full on this branch (stopped for the shared AIRouter budget); the reference for them is the shared origin/main baseline (`ar-base-qwen37flash-20261215T033147`, tier 0 98%, tier B 86%). Tiers C and D in full, and Android.
 
+### 7.2 Phase 3 as built (2026-12-15)
+
+**Built.**
+
+- `planning/stage_first.py` (pure, no I/O): the stage-first note (`stage_first_feedback`, recognised in later feedback by `STAGE_FIRST_MARK`), the probe allow-list `PROBE_CAPABILITY_IDS` (read-only `files.*`, `system.*`, `service.status`, `git.*` readers, `docker.ps|stats`, `web.search`, `web.search_news`, `research.search_papers|scholar`, and the pure-code `data.select`, `text.format`, `text.render_list`, `time.*`, `calc.eval`, `device|task|schedule.list`) and `probe_problems` (a step outside the list, HIGH/CRITICAL in the static registry, or declaring `requires_confirmation` on this user's devices). `staging.continue_offered` is the one rule for "may this planner call offer `plan.continue`" (the strategy's context key, else the decomposer flag; never in the last allowed stage); the decomposer uses it too.
+- **Paths that now stage instead of asking** (only while `plan.continue` is offered, i.e. the `staged` strategy and a stage left; `single_shot` and `hierarchical` are unchanged):
+  - `Planner.create_plan`, a file that only a listing can choose (`FILE_FROM_TEXT` / `LISTING_AS_FILES` after its one hint, or after the re-plan budget): instead of `_ask_for_paths`, ONE more planner call with the rejection plus the stage-first note.
+  - `GoalDecomposer.decompose`, text an earlier step should produce (`_ungrounded_content`, `from_results`) still written by the model after its one correction: it raises `StageFirstSuggested` (a `PlanValidationError` carrying its own `chat.ask` step) instead of returning the question; the Planner makes the one attempt.
+- `Planner._settle_stage_first` decides the attempt: a valid plan ending with `plan.continue` whose every step passes `probe_problems` (and that has at least one finding step) is kept (`plan.metadata["stage_first"] = "staged"`); a valid complete plan is kept (`"planned_whole"`); a plan that is only a question from the decomposer is kept as that question; anything else (invalid, a step that writes / sends / runs / asks first, a rule broken again) becomes the question the attempt replaced, with the same `asked` metadata as before (`file_choice`, `content`). The attempt does not count against `MAX_REPLANS` but there is exactly one per request, and the verifier and coverage re-plans (4b, 5) do not run after it, so a request costs at most one more planner call than before.
+- Trace: `stage_first` on `planner.create_plan_internal` (`trying: file_choice|content`, `staged`, `planned_whole`, `asked: <why>`, `asked_by_planner`).
+- Found while building it (ISS-0338): `coverage_issues` reported a first stage that ends with `plan.continue` as missing the save / notify the NEXT stage plans, and the verifier then rejected it (or the coverage re-plan dropped the stage). A plan ending with `plan.continue` is now exempt from `coverage_issues` (the next stage's plan is checked in its turn), and from `device_issues` only when every step of it is a probe step (a first stage that acts must still run where the user said).
+- No prompt change: the note travels in `plan_feedback` and the prompt's staged-planning section (v1.3.15) already says how to end with `plan.continue`.
+
+**Safety.** Unchanged rules, enforced in code: nothing that asks first or changes anything runs in the probe stage (allow-list + static risk + declared confirmation, checked before the plan is returned); stage results reach the next planner call as the bounded, escaped `stage_results` data block and, when untrusted (files, web: everything not on the taint allow-list), taint every task of the next stage (once-only approval, no remembered grant); a probe step that fails or is denied ends the request with a reply from what ran (`staging.should_continue` needs a completed stage), never a work-around; a destructive target, a missing device kind, a device that cannot do the step and a user's choice are still asked.
+
+**Tests.** `tests/planning/test_stage_first.py` (rules, both paths, every failed-attempt case, a reader that asks first on the user's devices, the decomposer side with a scripted model, coverage / device exemptions).
+
+**Live smoke** (AIRouter, `alibaba/qwen3.7-flash`, `--strategy staged --split dev`, 2 runs each, about $0.003): d_newest_pdf_hash 2/2 (staged); b_newest_log_summary 0/2, failing in the same way in both runs: the FIRST planner call already chose `files.list` + `plan.continue` by itself (1 planner call, no correction, so phase 3 did not run) and the tier checks the first stage for a `files.read`. Neither run reached the stage-first path; its behaviour is covered offline only. Tiers not re-run in full.
+
 ## 8. Known Limitations
 
 - `data.select` cannot express "the one whose log mentions X" (that needs reading each item: `foreach` plus a second selection, or staged planning).
@@ -215,3 +236,4 @@ Planner calls per run 1.57 before, 1.60 after; input tokens per run 16,690 befor
 | 1.0 | 2026-12-15 | Written from the failing plans of the first full strategy comparison; adopts PAI-ORCH-006 phase A; approved by the owner for build |
 | 1.1 | 2026-12-15 | Added plugin contracts (4.7, phase 5) from a measurement of all plugin manifests; approved by the owner |
 | 1.2 | 2026-12-15 | Phase 1 built (7.1): `data.select`, `text.format`, selection file handles, structured `docker.ps` / `files.list` items, saved-text grounding for notes and documents, prompt v1.3.15; live before/after on AIRouter |
+| 1.3 | 2026-12-15 | Phase 3 built (7.2): one read-only stage before asking for a file choice or result text, probe allow-list, first stages exempt from coverage gaps (ISS-0338) |

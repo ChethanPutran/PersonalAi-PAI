@@ -35,9 +35,21 @@ MAX_DIGEST_CHARS = 6000  # the whole digest
 MAX_ENTRIES = 20
 
 
+DEFAULT_MAX_STAGES = 2
+
+
 def has_continue(tasks: Iterable[Any]) -> bool:
     """True when a plan ends by asking to be continued."""
     return any(getattr(t, "capability", None) == CONTINUE_CAPABILITY_ID for t in tasks)
+
+
+def continue_offered(context: Mapping[str, Any], default: bool) -> bool:
+    """May this planner call offer `plan.continue`? The request's strategy says so in the context
+    (`OFFER_CONTINUE_CONTEXT_KEY`); without it (a direct caller) ``default`` (the decomposer's own flag) decides. Never in
+    the last allowed stage: a stage left over is what makes another stage possible."""
+    stated = context.get(OFFER_CONTINUE_CONTEXT_KEY)
+    offered = default if stated is None else bool(stated)
+    return offered and int(context.get("stage") or 1) < int(context.get("max_stages") or DEFAULT_MAX_STAGES)
 
 
 def should_continue(tasks: Iterable[Any], result: Mapping[str, Any], *, stage: int, max_stages: int) -> bool:
