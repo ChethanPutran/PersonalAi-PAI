@@ -71,6 +71,7 @@
 | PAI-ORCH-032 | [Invented Capability Ids](01_orchestration/dag_planner/invented_capability_ids.md) | Approved | Implemented (constraint flag off) |
 | PAI-ORCH-033 | [Graded Live Planner Tiers](01_orchestration/dag_planner/plan_tiers_live.md) | Approved | Implemented (live model, baseline v1.3.11; first fix round v1.3.14; held-out split and paraphrases) |
 | PAI-ORCH-034 | [Data-Dependent Plans](01_orchestration/dag_planner/data_dependent_plans.md) | Approved | Phases 1 and 3 built (`data.select`, `text.format`, structured `docker.ps` / `files.list` items, prompt v1.3.15; one read-only stage before asking); phase 5 partly built (plugin contract registry test, router parameter contract, manifest/Python fixes; native and Android rebuilds deferred); `foreach` phase A, rules into code not started |
+| PAI-ORCH-035 | [Goal Checks](01_orchestration/dag_planner/goal_checks.md) | Draft | Not started: requirement checklist, outcome check, retry without replanning |
 | PAI-ORCH-030 | [Plan-Level Scenario Tests](01_orchestration/dag_planner/plan_scenarios_live.md) | Approved | Implemented (live model) |
 | PAI-ORCH-022 | [Replanning After a Failure](01_orchestration/dag_planner/replan_on_failure.md) | Approved | Implemented, off by default (verified against fakes) |
 | PAI-ORCH-024 | [Cancelling a Whole Request](01_orchestration/dag_planner/cancel_request.md) | Approved | Implemented |

@@ -46,6 +46,7 @@ Authorization lives in security; this module calls it.
 | [dag_planner/cancel_request.md](dag_planner/cancel_request.md) | Cancel a whole running request: pending never start, running stop, nothing further is planned | Approved | Implemented |
 | [dag_planner/invented_capability_ids.md](dag_planner/invented_capability_ids.md) | Nearest-id feedback and schema-constrained capability ids when the model invents one | Approved | Implemented (constraint flag off) |
 | [dag_planner/data_dependent_plans.md](dag_planner/data_dependent_plans.md) | `data.select`, `text.format`, `foreach` phase A, structured list outputs, staged before asking, planner rules moved into code | Approved | Phase 1 built |
+| [dag_planner/goal_checks.md](dag_planner/goal_checks.md) | Requirement checklist before running, outcome check after running, "try again" reruns the same plan when the plan was not at fault | Draft | Not started |
 | [dag_planner/resource_locking.md](dag_planner/resource_locking.md) | Order parallel steps that touch the same file (resource keys from the manifest, implicit edges) | Approved | Implemented (flag off) |
 | [skills.md](skills.md) | User- and PAI-provided skill files offered to the planner: built-in, forks, lint, selection, no authority | Proposed | Not started |
 | [execution_engine/failure_classification.md](execution_engine/failure_classification.md) | Failure class, recovery action and retry decision (`classify_failure`) | Approved | Implemented |
