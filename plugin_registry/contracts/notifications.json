@@ -1,0 +1,30 @@
+{
+  "family": "notifications",
+  "capabilities": {
+    "notifications.send": {
+      "parameters": {
+        "message": "string",
+        "timeout_ms": "integer",
+        "title": "string",
+        "urgency": "string"
+      },
+      "outputs": {
+        "allowed": "array",
+        "error": "string",
+        "exit_code": "integer",
+        "hint": "string",
+        "id": "integer",
+        "message": "string",
+        "ok": "boolean",
+        "stderr": "string",
+        "tool": "string",
+        "urgency": "string"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    }
+  }
+}

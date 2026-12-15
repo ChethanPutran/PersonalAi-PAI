@@ -14,7 +14,7 @@ Layers of validation (all raise `pydantic.ValidationError`):
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -278,6 +278,21 @@ class CapabilitySpec(BaseModel):
     # Empty = unconstrained.
     resources: list[ResourceUse] = Field(default_factory=list, max_length=8)
     parameters: ParametersSchema = Field(default_factory=ParametersSchema)
+    # Parameters of this capability's shared contract (``plugin_registry/contracts/<family>.json``) that THIS plugin does
+    # not accept, instead of silently leaving them out or renaming them (PAI-ORCH-034 4.7). The device answers a call that
+    # uses one with ``unsupported_parameter``; the planner sees the parameter marked as not available everywhere.
+    # A name here must not also be declared in ``parameters``. Needs manifest schemaVersion 4.
+    unsupported: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list, max_length=32)
+
+    @model_validator(mode="after")
+    def _check_unsupported(self) -> CapabilitySpec:
+        names = set(self.parameters.properties)
+        both = sorted(names.intersection(self.unsupported))
+        if both:
+            raise ValueError(f"capability {self.id}: {both} are both declared and listed as unsupported")
+        if len(set(self.unsupported)) != len(self.unsupported):
+            raise ValueError(f"capability {self.id}: unsupported lists a name twice")
+        return self
 
     @model_validator(mode="after")
     def _check_resources(self) -> CapabilitySpec:

@@ -22,7 +22,7 @@ RUNTIME_VERSION = "1.0.0"
 
 #: Oldest / newest manifest ``schemaVersion`` this backend understands.
 MANIFEST_SCHEMA_MIN = 1
-MANIFEST_SCHEMA_MAX = 3
+MANIFEST_SCHEMA_MAX = 4
 
 #: Oldest client app the backend still talks to (older apps are told to upgrade).
 MIN_SUPPORTED_APP_VERSION = "1.0.0"

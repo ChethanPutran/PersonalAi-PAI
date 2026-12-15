@@ -283,6 +283,16 @@ class PluginService {
       };
     }
 
+    // A parameter the plugin lists as unsupported is refused before the native module is called.
+    final refused = capabilityDefinition.unsupportedIn(params);
+    if (refused.isNotEmpty) {
+      return {
+        'capability': capability,
+        'plugin_id': plugin.id,
+        ...capabilityDefinition.unsupportedFailure(plugin.id, refused),
+      };
+    }
+
     // Resolve the native module from the owning plugin.
     final nativeModule = plugin.info.runtimeSpec.nativeModule;
 

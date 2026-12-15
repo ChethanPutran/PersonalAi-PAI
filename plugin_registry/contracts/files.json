@@ -1,0 +1,385 @@
+{
+  "family": "files",
+  "capabilities": {
+    "files.archive": {
+      "parameters": {
+        "destination": "string",
+        "format": "string",
+        "source": "string"
+      },
+      "outputs": {
+        "destination": "string",
+        "error": "string",
+        "files": "integer",
+        "format": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "size": "integer",
+        "source": "string"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "files.copy": {
+      "parameters": {
+        "destination": "string",
+        "overwrite": "boolean",
+        "source": "string"
+      },
+      "outputs": {
+        "destination": "string",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "source": "string"
+      },
+      "always": [
+        "destination",
+        "error",
+        "message",
+        "ok",
+        "source"
+      ]
+    },
+    "files.delete": {
+      "parameters": {
+        "path": "string",
+        "recursive": "boolean"
+      },
+      "outputs": {
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "path": "string"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok",
+        "path"
+      ]
+    },
+    "files.diff": {
+      "parameters": {
+        "other": "string",
+        "path": "string"
+      },
+      "outputs": {
+        "diff": "string",
+        "diff_truncated": "boolean",
+        "error": "string",
+        "hint": "string",
+        "identical": "boolean",
+        "message": "string",
+        "ok": "boolean",
+        "other_size": "integer",
+        "size": "integer"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "files.du": {
+      "parameters": {
+        "path": "string",
+        "top": "integer"
+      },
+      "outputs": {
+        "details": "string",
+        "entries": "array",
+        "error": "string",
+        "files": "integer",
+        "folders": "integer",
+        "hint": "string",
+        "items": "array",
+        "items.[].kind": "string",
+        "items.[].name": "string",
+        "items.[].size": "integer",
+        "message": "string",
+        "ok": "boolean",
+        "path": "string",
+        "total_bytes": "integer",
+        "truncated": "boolean"
+      },
+      "always": [
+        "details",
+        "entries",
+        "error",
+        "items",
+        "items.[].name",
+        "items.[].size",
+        "message",
+        "ok",
+        "path",
+        "total_bytes"
+      ]
+    },
+    "files.extract": {
+      "parameters": {
+        "destination": "string",
+        "source": "string"
+      },
+      "outputs": {
+        "bytes": "integer",
+        "error": "string",
+        "extracted": "integer",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "skipped": "integer",
+        "skipped_names": "array"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "files.grep": {
+      "parameters": {
+        "context": "integer",
+        "glob": "string",
+        "ignore_case": "boolean",
+        "max_files": "integer",
+        "max_matches": "integer",
+        "order": "string",
+        "path": "string",
+        "pattern": "string",
+        "regex": "boolean",
+        "sort": "string"
+      },
+      "outputs": {
+        "error": "string",
+        "files_scanned": "integer",
+        "files_skipped": "integer",
+        "files_with_matches": "integer",
+        "hint": "string",
+        "matches": "integer",
+        "message": "string",
+        "ok": "boolean",
+        "path": "string",
+        "searched": "string",
+        "text": "string",
+        "truncated": "boolean"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "files.hash": {
+      "parameters": {
+        "algorithm": "string",
+        "path": "string"
+      },
+      "outputs": {
+        "algorithm": "string",
+        "error": "string",
+        "hash": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "path": "string",
+        "size": "integer"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "files.list": {
+      "parameters": {
+        "limit": "integer",
+        "max_size": "integer",
+        "min_size": "integer",
+        "modified_after": "string",
+        "modified_before": "string",
+        "order": "string",
+        "path": "string",
+        "pattern": "string",
+        "recursive": "boolean",
+        "sort": "string",
+        "type": "string"
+      },
+      "outputs": {
+        "count": "integer",
+        "details": "string",
+        "entries": "array",
+        "error": "string",
+        "hint": "string",
+        "items": "array",
+        "items.[].kind": "string",
+        "items.[].modified": "string",
+        "items.[].name": "string",
+        "items.[].size": "integer",
+        "message": "string",
+        "ok": "boolean",
+        "path": "string",
+        "truncated": "boolean"
+      },
+      "always": [
+        "count",
+        "details",
+        "entries",
+        "error",
+        "items",
+        "items.[].kind",
+        "items.[].modified",
+        "items.[].name",
+        "items.[].size",
+        "message",
+        "ok",
+        "path",
+        "truncated"
+      ]
+    },
+    "files.mkdir": {
+      "parameters": {
+        "parents": "boolean",
+        "path": "string"
+      },
+      "outputs": {
+        "created": "boolean",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "path": "string"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "files.move": {
+      "parameters": {
+        "destination": "string",
+        "overwrite": "boolean",
+        "source": "string"
+      },
+      "outputs": {
+        "destination": "string",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "source": "string"
+      },
+      "always": [
+        "destination",
+        "error",
+        "message",
+        "ok",
+        "source"
+      ]
+    },
+    "files.read": {
+      "parameters": {
+        "binary": "boolean",
+        "head": "integer",
+        "length": "integer",
+        "max_bytes": "integer",
+        "offset": "integer",
+        "path": "string",
+        "tail": "integer"
+      },
+      "outputs": {
+        "blob": "object",
+        "blob.blob": "string",
+        "blob.mime_type": "string",
+        "blob.path": "string",
+        "blob.sha256": "string",
+        "blob.size": "integer",
+        "content": "string",
+        "encoding": "string",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "part": "boolean",
+        "path": "string",
+        "returned_bytes": "integer",
+        "size": "integer",
+        "truncated": "boolean"
+      },
+      "always": [
+        "content",
+        "error",
+        "message",
+        "ok",
+        "path",
+        "size",
+        "truncated"
+      ]
+    },
+    "files.stat": {
+      "parameters": {
+        "path": "string"
+      },
+      "outputs": {
+        "changed_epoch": "integer",
+        "error": "string",
+        "exists": "boolean",
+        "hint": "string",
+        "is_dir": "boolean",
+        "is_file": "boolean",
+        "media_type": "string",
+        "message": "string",
+        "mode": "string",
+        "modified": "string",
+        "modified_epoch": "integer",
+        "ok": "boolean",
+        "owner_uid": "integer",
+        "path": "string",
+        "size": "integer"
+      },
+      "always": [
+        "error",
+        "exists",
+        "is_dir",
+        "is_file",
+        "message",
+        "modified",
+        "modified_epoch",
+        "ok",
+        "path",
+        "size"
+      ]
+    },
+    "files.write": {
+      "parameters": {
+        "append": "boolean",
+        "content": "string",
+        "create_dirs": "boolean",
+        "path": "string"
+      },
+      "outputs": {
+        "bytes_written": "integer",
+        "error": "string",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "path": "string",
+        "size": "integer"
+      },
+      "always": [
+        "bytes_written",
+        "error",
+        "message",
+        "ok",
+        "path"
+      ]
+    }
+  }
+}

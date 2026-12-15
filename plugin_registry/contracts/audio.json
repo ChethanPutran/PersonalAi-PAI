@@ -1,0 +1,32 @@
+{
+  "family": "audio",
+  "capabilities": {
+    "audio.volume": {
+      "parameters": {
+        "action": "string",
+        "level": "integer",
+        "stream": "string"
+      },
+      "outputs": {
+        "action": "string",
+        "allowed": "array",
+        "error": "string",
+        "exit_code": "integer",
+        "hint": "string",
+        "level": "integer",
+        "message": "string",
+        "muted": "boolean",
+        "ok": "boolean",
+        "stderr": "string",
+        "stream": "string",
+        "tool": "string",
+        "volume": "string"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    }
+  }
+}

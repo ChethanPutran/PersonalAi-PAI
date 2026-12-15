@@ -5,7 +5,7 @@ const String kAppVersion = '1.0.1-dev.2';
 
 /// The newest plugin-manifest `schemaVersion` this app understands. Written by `pai-sync-versions` from
 /// `[tool.pai.versions]`; a plugin whose manifest is newer is shown as "needs a newer app" and never installed.
-const int kManifestSchemaMax = 3;
+const int kManifestSchemaMax = 4;
 
 /// Parsed `major.minor.patch` (extra segments ignored; `+build` / `-pre` suffixes stripped).
 List<int>? _parts(String? v) {

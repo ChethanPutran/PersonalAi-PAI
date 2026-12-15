@@ -28,6 +28,13 @@ class CapabilityDispatcher {
   }
 
   Future<Map<String, dynamic>> invoke({required String capability, required Map<String, dynamic> parameters}) async {
+    // A parameter the plugin lists as unsupported is refused here, before the plugin is loaded or called.
+    final owner = registry.resolveCapability(capability);
+    final refused = owner?.capability.unsupportedIn(parameters) ?? const <String>[];
+    if (owner != null && refused.isNotEmpty) {
+      return owner.capability.unsupportedFailure(owner.plugin.id, refused);
+    }
+
     final info = await _resolve(capability);
 
     if (!await runtime.isModuleAvailable(info.nativeModule)) {

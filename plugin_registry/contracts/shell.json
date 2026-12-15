@@ -1,0 +1,34 @@
+{
+  "family": "shell",
+  "capabilities": {
+    "shell.exec": {
+      "parameters": {
+        "command": "string",
+        "cwd": "string",
+        "timeout_sec": "integer"
+      },
+      "outputs": {
+        "command": "string",
+        "cwd": "string",
+        "error": "string",
+        "exit_code": "integer",
+        "hint": "string",
+        "message": "string",
+        "ok": "boolean",
+        "stderr": "string",
+        "stdout": "string",
+        "timed_out": "boolean"
+      },
+      "always": [
+        "command",
+        "error",
+        "exit_code",
+        "message",
+        "ok",
+        "stderr",
+        "stdout",
+        "timed_out"
+      ]
+    }
+  }
+}

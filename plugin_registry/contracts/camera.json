@@ -1,0 +1,88 @@
+{
+  "family": "camera",
+  "capabilities": {
+    "camera.capture": {
+      "parameters": {
+        "format": "string",
+        "lens": "string",
+        "max_dimension": "integer",
+        "output_path": "string",
+        "save_to_gallery": "boolean"
+      },
+      "outputs": {
+        "device": "string",
+        "error": "string",
+        "gallery_error": "string",
+        "gallery_location": "string",
+        "gallery_message": "string",
+        "gallery_saved": "boolean",
+        "gallery_uri": "string",
+        "height": "integer",
+        "hint": "string",
+        "lens": "string",
+        "message": "string",
+        "mime": "string",
+        "ok": "boolean",
+        "path": "string",
+        "pixel_format": "string",
+        "size_bytes": "integer",
+        "width": "integer"
+      },
+      "always": [
+        "error",
+        "height",
+        "lens",
+        "message",
+        "mime",
+        "ok",
+        "path",
+        "size_bytes",
+        "width"
+      ]
+    },
+    "camera.record": {
+      "parameters": {
+        "audio": "boolean",
+        "duration_ms": "integer",
+        "lens": "string",
+        "output_path": "string",
+        "save_to_gallery": "boolean"
+      },
+      "outputs": {
+        "device": "string",
+        "duration_ms": "integer",
+        "error": "string",
+        "framerate": "integer",
+        "gallery_error": "string",
+        "gallery_location": "string",
+        "gallery_message": "string",
+        "gallery_saved": "boolean",
+        "gallery_uri": "string",
+        "has_audio": "boolean",
+        "height": "integer",
+        "hint": "string",
+        "lens": "string",
+        "message": "string",
+        "mime": "string",
+        "ok": "boolean",
+        "path": "string",
+        "resolution": "string",
+        "size_bytes": "integer",
+        "warning": "string",
+        "width": "integer"
+      },
+      "always": [
+        "duration_ms",
+        "error",
+        "has_audio",
+        "height",
+        "message",
+        "mime",
+        "ok",
+        "path",
+        "size_bytes",
+        "width"
+      ]
+    }
+  }
+}
