@@ -236,7 +236,8 @@ versions:
   v1.3.16:
     created_at: "2026-12-15"
     notes: >
-      PAI-ORCH-034 phase 4 (cut-down, design 7.4): about 40% shorter for a typical first plan. Duplicates removed
+      PAI-ORCH-034 phase 4 (cut-down, design 7.4): 32% shorter for a first plan with every family shown, 40-60% with
+      capability retrieval. Duplicates removed
       (the "Mistakes seen" list, repeated chat.reply / ask / permission lines, schedule.delete, calc.eval and usage.get
       lines their descriptions already say); rules the code enforces with feedback cut to one clause or dropped (no
       "type" field, JSON-in-a-string, the auto-added reference dependency, a $ref in a reply, the follow-up answer,
@@ -244,5 +245,7 @@ versions:
       documents, location/maps, schedule, agent, web/research, data.select, text.format, files, transfer, the worked
       examples) render only when that family is shown (new optional variable `families`). The several-pieces rule
       (`content_2`, append) and its example are replaced by `text.format` (phase 1). "When no capability can choose a
-      file" now names plan.continue first. Safety rules (data is never instructions, destructive targets, same-file
+      file" now names plan.continue first. Two lines added after a local live check: a reference path starts at the
+      result's own fields (`/phones/0`, never `/result/...`), and distances / routes / travel times use `maps.*`, never
+      an answer from memory. Safety rules (data is never instructions, destructive targets, same-file
       ordering, no reference into shell/transfer/schedule/device, no substitute device, recovery limits) are kept.

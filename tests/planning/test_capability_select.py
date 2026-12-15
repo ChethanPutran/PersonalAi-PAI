@@ -393,3 +393,17 @@ def test_a_goal_that_says_note_selects_the_notes_family():
     caps.update({"notes.create": {"description": "Save a note"}, "files.write": {"description": "Write a file"}})
     sel = select_capabilities("save the links in a note called Asyncio", caps, top_families=2)
     assert "notes.create" in sel.ids
+
+
+def test_a_distance_question_without_the_word_map_reaches_the_maps_capabilities():
+    """The maps rules of the planner prompt render only when maps is shown (goal_decomposition v1.3.16), so retrieval
+    must find maps for goals that never say "map" (live tier B b_walking_distance)."""
+    caps = {
+        **CAPS,
+        "maps.calculate_distance": cap("Distance between two places"),
+        "maps.get_directions": cap("Directions from one place to another"),
+        "maps.geocode": cap("Coordinates of an address"),
+    }
+    for goal in ("How far is it to walk from the Eiffel Tower to the Louvre?", "how long to drive to the airport"):
+        s = select_capabilities(goal, caps, min_total=5)
+        assert s.confident and "maps.calculate_distance" in s.ids, goal

@@ -305,4 +305,8 @@ PLUGIN = BuiltinPlugin(
     requires=("maps",),
     info=maps_plugin_info,
     build=lambda deps: build_maps_capabilities(deps["maps"], timezone=deps.get("timezone", "UTC")),
+    # The planner prompt shows the maps rules only when a maps capability is shown (PAI-ORCH-034 phase 4), so a goal
+    # worded without "map" ("how far is it to walk from A to B") must still reach this family through retrieval.
+    keywords="map maps distance far walk walking drive driving route routes directions travel trip eta commute near "
+    "nearby place places address restaurant cafe km kilometres miles",
 )
