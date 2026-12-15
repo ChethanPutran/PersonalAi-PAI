@@ -1,5 +1,5 @@
 id: chat.reply
-current: v1.7.0
+current: v1.8.0
 description: >
   Conversational reply. Now uses spotlighted boundaries around all
   user-controlled blocks so injection attempts in memory, history, or
@@ -21,6 +21,7 @@ variables:
   raw_answer_block:    "Raw notes the planner gave the reply step (chat.reply raw=true); empty -> omitted"
   steps_block:         "One line per step the system ran (capability: status); empty -> \"(none)\""
   user_profile_block:  "What the user told PAI about themselves (name, interests, style ...; empty -> omitted)"
+  outcome_block:       "Outcome-check lines (NOT DONE / NOTHING FOUND), built by code from step ids, capability ids and reason codes; empty -> omitted"
 
 versions:
   v1.0.0:
@@ -102,3 +103,12 @@ versions:
       reply says it did not happen. Turns with no tool results now also forbid claiming an action. Other sections are
       byte-identical to v1.6.0. Also `raw_answer_block` (empty -> omitted): the planner's raw notes for the reply,
       shown as boundary-wrapped data (chat.reply with raw=true).
+
+  v1.8.0:
+    created_at: "2026-12-15"
+    notes: >
+      Adds `outcome_block` and a GOAL CHECK rule (PAI-ORCH-035 phase A, orchestration/outcome_check.py). A step can
+      report "completed" without doing its part (0 bytes written, a tool answering ok=false) and a search can return
+      nothing: the outcome check marks those NOT DONE / NOTHING FOUND and the reply must say so, never claim them done
+      and never invent content for an empty result. The block is built by code (ids, closed reason codes, numbers) and
+      is empty when every requirement was met or could not be checked: the prompt then renders byte-identical to v1.7.0.
