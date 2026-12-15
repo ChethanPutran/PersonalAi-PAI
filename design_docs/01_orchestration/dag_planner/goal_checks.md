@@ -7,10 +7,10 @@
 | Document ID | PAI-ORCH-035 |
 | Title | Check a plan against what the user asked before it runs, check the result against it after it ran, and make "try again" rerun the same plan when the plan was not the problem |
 | Module | [01 Orchestration](../README.md) |
-| Status | Draft (for owner review) |
-| Implementation status | Not started |
+| Status | Approved (owner, 2026-12-15, with the section 9 defaults) |
+| Implementation status | Phases A and B built (2026-12-15, section 10): the outcome check (code evidence, on by default: `orchestration.outcome_check`) and "try again" that reruns the same plan (`orchestration.retry_without_replan`, off by default). Phases C (requirement checklist) and D (model judge) not started |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 0.1 |
+| Version | 0.2 |
 | Related | [plan_checks.md](plan_checks.md) (PAI-ORCH-017, the verifier), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [staged_planning.md](staged_planning.md) (PAI-ORCH-018), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020, resume), [planning_strategies.md](planning_strategies.md) (targets and budget, 11.5), [task_references_design.md](task_references_design.md) (taint) |
 | Implementation references (where it lands) | new `pai/planning/requirements.py`, `planning/coverage.py`, `planning/planner.py` (`create_plan`), new `pai/orchestration/outcome_check.py`, `orchestration/orchestrator.py` (`_execute_plan`, reply composition), `pai/tasks/failure.py` (`FailureClass`), new `pai/orchestration/retry_request.py`, `orchestration/fast_route.py`, `TaskOrchestrator.prepare_resume` / `run_resume`, `prompts/chat/reply`, new prompt `prompts/planning/requirements` |
 
@@ -151,8 +151,8 @@ The outcome check never re-runs, re-plans or approves anything. It changes only 
 
 | Phase | Content | Depends on | Status |
 |---|---|---|---|
-| A | Outcome check, code evidence only (4.2 without the judge), reply wording, `goal_met`, trace | PAI-ORCH-034 phase 5 (output contracts) | Not Started |
-| B | "Try again" (4.3): recognition, decision table, rerun through resume | A (uses `not_done`) | Not Started |
+| A | Outcome check, code evidence only (4.2 without the judge), reply wording, `goal_met`, trace | PAI-ORCH-034 phase 5 (output contracts) | Done 2026-12-15 (section 10.1) |
+| B | "Try again" (4.3): recognition, decision table, rerun through resume | A (uses `not_done`) | Done 2026-12-15, off by default (section 10.2) |
 | C | Requirement checklist (4.1): single-part rule, parallel small call, `covers`, mapping checks, carried to A | A | Not Started |
 | D | Outcome judge behind `outcome_check_judge`, measured on the local model | A, C | Not Started |
 
@@ -164,15 +164,68 @@ A comes first because it is pure code, cheap, and removes the worst user-facing 
 - The single-part rule is language- and wording-dependent; when in doubt it treats a goal as multi-part, which costs a small call, never correctness.
 - A checklist can be wrong in the same way the planner is (both read the same goal); mapping catches disagreement between them, not a shared misreading.
 - A rerun after `DEVICE_LOST` on a device the user named waits for that device; it does not offer another one by itself.
+- As built (section 10): without a checklist (phase C) every tool step is its own requirement, so most successful requests are `goal_met: unknown` (a step whose contract declares no effect or content field stays `unchecked`); `goal_met: false` does not change the request's `status` (a completed plan whose write wrote 0 bytes is still `completed`, with `goal_met: false`).
+- As built: only a single-stage plan is rerun; a staged request, a replacement plan (PAI-ORCH-022) or a hierarchical outline is planned again. Retry phrases are English only. The offer that waits for "yes" is in memory (lost on restart: "try again" then explains again).
 
 ## 9. Open Decisions (for the owner)
 
-1. Should a `not_done` requirement ever trigger an automatic second attempt (within the request) instead of only a report? This design says no.
-2. Should "try again" after a `PERMISSION` denial rerun the plan directly (asking again for the denied step), or only explain? This design explains and waits for an explicit "yes, ask me again".
-3. Retry window default (60 minutes) and whether a retry may cross chat sessions.
+1. Should a `not_done` requirement ever trigger an automatic second attempt (within the request) instead of only a report? This design says no. **Decided 2026-12-15 (owner): no; it is only reported.**
+2. Should "try again" after a `PERMISSION` denial rerun the plan directly (asking again for the denied step), or only explain? This design explains and waits for an explicit "yes, ask me again". **Decided 2026-12-15 (owner): explain and wait for an explicit yes.**
+3. Retry window default (60 minutes) and whether a retry may cross chat sessions. **Decided 2026-12-15 (owner): 60 minutes (`orchestration.retry_window_minutes`), within one chat session only.**
 
-## 10. Change History
+## 10. As Built (phases A and B, 2026-12-15)
+
+### 10.1 Outcome check (phase A)
+
+- Code: `pai/orchestration/outcome_check.py` (pure), `pai/planning/requirements.py` (`RequirementKind`, `Requirement`; phase C fills the checklist), wiring in `TaskOrchestrator._execute_plan_body` (Phase 1c, after the replan phase and before the reply) and `_check_outcome` / `_output_contracts`.
+- When: after the LAST stage only (a stage that will be continued, or a wave of a hierarchical outline, is not checked) and never for a plan that asks a question (`chat.ask`). Without a checklist every tool step with a result is an implicit requirement (`s<stage>_<id>` for later stages); `chat.*`, `plan.continue` and the `plan.replan` note are not.
+- Contracts: the declared result shape from `CapabilityRouter.describe_capabilities_with_schema` (manifest `outputSchema`, built-in `output=`, the common shape when several plugins offer the id) and a manifest's `sideEffects` when one declares it. A device envelope (`{"ok", "data"}`) is unwrapped as references do. A field counts only when the declared shape has it WITH that type.
+- Evidence table as implemented (first match wins):
+
+| Situation | Verdict |
+|---|---|
+| status `skipped` / `cancelled` | `not_done` (`skipped` / `cancelled`) |
+| failed (`success: false` or status `failed`): class `permission` | `not_done: denied` (with the class) |
+| failed, any other class | `not_done: failed` (with the class) |
+| completed, but the output (or its envelope) says `ok: false` | `not_done: reported_failure` |
+| CHANGE step (`sideEffects` reversible / irreversible, or an effect field declared): integer `bytes_written` / `written` / `notes_changed` > 0, boolean `created` / `saved` / `sent` / `deleted` / `written` / `updated` true, else a non-empty string `id` / `path` / `doc_id` / `note_id` / `artifact_id` / `name` | `done` |
+| CHANGE step with that count 0 or that flag false | `not_done: empty_effect` (note `bytes_written = 0`) |
+| READ / FIND step: every declared array present is empty (else every declared `content` / `text` / `body` / `summary` / `answer` is blank; or a declared string / array result is empty) | `done_empty` |
+| `data.select` (FIND) with a non-empty selection | `done`, with `skipped = N` / `truncated = true` / `dropped = N` kept as the note |
+| anything else completed | `unchecked` |
+
+  With a checklist (phase C) a requirement covered by several steps is `not_done` if any is, else `done_empty` if any is, else `done` if all are, else `unchecked`; uncovered = `not_done: not_planned`.
+- `goal_met`: `false` if any requirement is `not_done`; `unknown` if nothing was checked or anything is `unchecked`; else `true`. It is on the request result and the `plan.completed` / `plan.failed` payload (`"true" | "false" | "unknown"`), with the verdicts in `result["outcome_check"]`.
+- Reply: `chat.reply` v1.8.0 adds `outcome_block` and a GOAL CHECK rule. The block holds one line per `not_done` (with a fixed phrase per reason, the failure class, the numeric note) and per `done_empty` ("NOTHING FOUND"); it is built from step ids, capability ids, closed codes and numbers only, and boundary tokens are escaped anyway. It is EMPTY when nothing is `not_done` or `done_empty`, and the prompt then renders byte-identical to v1.7.0 (test). The planner's pre-written answer (`chat.reply` `answer`, said without a model call) is no longer used when the block is not empty: it was written before the steps ran.
+- Recorded: `plan.metadata["outcome"]` (`goal_met`, verdicts), span `orchestrator.outcome_check` (`by: code`, `implicit`, `goal_met`, `verdicts`, `not_done`), the plan record's `outcome` (`goal_met`, `not_done` reasons, and `failure_classes` step -> class for every plan that had a failed step, whatever the switch: phase B decides from it). Outputs are never copied into the trace by the check.
+- Default ON (`orchestration.outcome_check: true`): it is code only (no model call; the one extra read is the capability list the reply step reads anyway), it never runs, re-plans or approves anything, and the reply prompt is unchanged unless a step was not done or found nothing, which is exactly the case where the old reply could claim success. Off restores the old behaviour exactly (test).
+- Tests: `tests/orchestration/test_outcome_check.py` (every evidence row, goal_met, the block, failure classes, wiring: reply block, pre-written answer not used, `plan.completed` payload, plan record, switch off, questions not checked, nothing re-run), `tests/prompts/test_chat_reply_prompt.py` (v1.8.0 = v1.7.0 without lines; the boundary-wrapped GOAL CHECK).
+
+### 10.2 "Try again" (phase B)
+
+- Code: `pai/orchestration/retry_request.py` (pure: recognition, target, decision table, explanation, the yes offer), `TaskOrchestrator._retry_turn` / `_decide_retry` / `_rerun_turn` / `_replan_turn`, `_carried_state` (shared with `prepare_resume`), `PlanRepository.claim_failed`. Switch `orchestration.retry_without_replan` (default off), window `orchestration.retry_window_minutes` (60).
+- Recognition, in code before the fast router: the whole message (punctuation and case ignored, `please` / `can you` / `could you` / `ok` around it allowed, at most 40 characters) is one of "try again", "try it/that again", "retry (it/that)", "do it/that again", "again", "one more time", "redo (it)", "run it again", "go again". Anything more ("try again with my laptop") is a new request planned as today (test).
+- Target: the user's own plan records (`list_recent`), newest first; in the SAME chat session; turns whose plan has only `chat.*` steps (conversation, or a retry explanation) are skipped. The newest acting plan must have ended `failed` or with `goal_met: "false"`, not be running, and have ended at most the window ago; a newer success means "try again" is an ordinary message.
+- Decision table as implemented (`decide`, failure classes from the plan record's `outcome.failure_classes`):
+
+| Failed steps' classes (and outcome) | Decision |
+|---|---|
+| any `permission` (whatever else failed) | `denied`: a code-written reply names the step's capability, says trying again asks again and nothing is approved in advance, and waits for an explicit yes |
+| any `invalid_input` / `missing_dependency` / `verification_failed` / `plan_error` / `unknown` (or an unrecognised class) | `replan` (`plan_failure` / `unknown_failure`) |
+| a `not_done` reason `empty_effect` / `reported_failure` / `not_planned` | `replan` (`not_done`) |
+| any `timeout` of a step that is not safe to repeat (its spec `retryable: false`, a capability a manifest declares `irreversible`, or a built-in that asks first) | `ask_first`: explain (it may already have happened), wait for an explicit yes |
+| otherwise all transient / network / rate_limit / external_service / executor_unavailable / device_lost / resource_exhausted, or a safe `timeout` | `rerun` (`not_the_plan` / `timeout_safe`) |
+| failed but no class recorded (an older record) | `replan` |
+
+- The explicit yes: after a `denied` / `ask_first` explanation the next message of that session consumes the offer; only "yes", "yes please", "go ahead", "yes go ahead", "ok go ahead", "yes ask me again", "yes try (it) again", "yes run it again", "yes do it again", "yes retry" rerun it (still only while it is `failed`); any other message drops the offer and is planned as usual. Offers are in memory, per (user, session), and expire with the window.
+- Rerun (resume machinery, PAI-ORCH-020): only a single-stage plan (every record of the goal stage 1 and `initial` / `resume` / `retry`, no outline); otherwise, or without an attempt store, it is planned again (`not_rerunnable`). `claim_failed` moves the failed plan to `superseded` atomically (two retries cannot both run it), the new plan is version N+1 of the same goal (`kind: retry`, `parent_plan_id`, `retry_reason`), the outputs of completed steps come from `task_attempts` (`prior_outputs`: a completed side-effect step is never sent again), steps an earlier run still owns are joined (`adopted_tasks`, ISS-0269), and it runs under the "try again" message's own fresh request id with `pre_approved=False`: every step that runs is authorized and confirmed as a new request (tainted carried outputs still force once-only approval). No planner call. The reply is composed for the original goal. Result: `retry_of`, `reused`, `adopted`.
+- Plan again: the stored goal plus a code-built note of what happened (capability ids, failure classes, not-done codes; never tool output) through the same text the correction of a failed run uses (`pending_question.resume_goal`); the old plan is not claimed.
+- Trace: span `orchestrator.retry` (`said_yes`, `decision`, `reason`, `parent_plan_id`, `steps`, and for a rerun `plan_id`, `reused`, `adopted`); `orchestrator.route` has `how: retry`; the planner span has `retry: <decision>`.
+- Tests: `tests/orchestration/test_retry_request.py` (recognition, every decision row, target rules, single-stage rule, and whole requests against the real plan and attempt stores and the real DAG scheduler: only the failed step is sent, under the new request id and not pre-approved, the old plan superseded and the new one `retry` version 2; denied and ask-first explained and rerun only after yes; another message drops the offer; a plan failure and a goal not met are planned again with the note; "try again with ..." is new; another user or session is never retried; staged requests are planned again; switch off = as before).
+
+## 11. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-15 | Draft: requirement checklist, outcome check, retry without replanning |
+| 0.2 | 2026-12-15 | Approved with the section 9 defaults; phases A (outcome check, `chat.reply` v1.8.0, `goal_met`) and B ("try again" reruns the same plan, behind `orchestration.retry_without_replan`) built; section 10 records them as built (ISS-0354) |
