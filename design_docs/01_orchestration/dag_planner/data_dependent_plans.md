@@ -8,9 +8,9 @@
 | Title | Plan operations for goals whose later steps depend on what earlier steps find, and moving planner rules from the prompt into code |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15) |
-| Implementation status | Not Started |
+| Implementation status | Phase 1 built (2026-12-15); phases 2 to 5 not started |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -160,7 +160,7 @@ Families in order of planner impact: `files` (desktop, Android, server), `camera
 
 | Phase | Content | Depends on | Status |
 |---|---|---|---|
-| 1 | `data.select`, `text.format`, `_ungrounded_content` grounding, structured `docker.ps` and `files.list` items, prompt version, offline tests | the code-side fix PR (C5, C6) merged | Not Started |
+| 1 | `data.select`, `text.format`, `_ungrounded_content` grounding, structured `docker.ps` and `files.list` items, prompt version, offline tests | the code-side fix PR (C5, C6) merged | Built (7.1), PR open |
 | 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Not Started |
 | 3 | Staged before asking (4.5) | phase 1 | Not Started |
 | 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Not Started |
