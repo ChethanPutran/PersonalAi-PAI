@@ -106,6 +106,10 @@ try {
   await tab('traces'); await check('traces: list renders', `document.querySelectorAll('#trace-list .trace-row').length >= 4`);
   await chrome.eval(`document.querySelectorAll('#trace-list .trace-row')[3].click()`);
   await check('traces: header + stats + tree', `!!${q('#trace-header h2')} && !${q('#trace-stats')}.classList.contains('hidden') && document.querySelectorAll('#tree-container .tree-row').length >= 3`);
+  await check('traces: opens on the overview', `!${q('#trace-overview')}.classList.contains('hidden') && !!${q('#ov-tools')} && !!${q('#ov-llm')} && !!${q('#ov-memory')}`, 4000);
+  await chrome.sleep(300); await snap('10a-traces-overview');
+  await chrome.eval(`${q('#trace-view-spans')}.click()`);
+  await check('traces: the Spans tab shows the tree again', `${q('#trace-overview')}.classList.contains('hidden') && !${q('.trace-body')}.classList.contains('hidden')`, 2000);
   await chrome.eval(`${q('#btn-expand-all')}.click()`); await chrome.sleep(300);
   await chrome.eval(`(() => { const r = [...document.querySelectorAll('#tree-container .tree-row')].find(x => x.querySelector('.k-llm')); if (r) r.click(); })()`);
   await check('traces: LLM node shows prompt/response/tokens', `!!${q('#trace-detail-pane .usage-grid')} && !!${q('#trace-detail-pane pre.prompt')} && !!${q('#trace-detail-pane pre.response')}`, 4000); await chrome.sleep(400); await snap('10-traces');

@@ -13,6 +13,8 @@ import { barChart, lineChart } from '../charts.js';
 import { llmCallsFromEvents, speechStepsFromEvents, callLabel, cumulative, totalsOf } from '../usage_data.js';
 import { diagnosisRows } from '../diagnosis.js';
 import { highlightRows, repeatSummary, retrievalSummary, shownGroups } from '../span_highlights.js';
+import { buildOverview } from '../trace_overview_model.js';
+import { renderOverview } from './trace_overview.js';
 import { buildFlatTree, kindFamily, visibleRows, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, planVsReality } from '../trace_tree.js';
 
 const KIND_ICON = { trace: 'play', span: 'bolt', llm: 'chat', tool: 'wrench', error: 'xcircle', log: 'dot' };
@@ -23,6 +25,7 @@ const iconFor = (node, fam) => NAME_ICON[node.name] || KIND_ICON[fam];
 const famOf = (node) => (NAME_ICON[node.name] ? 'voice' : kindFamily(node.kind === 'span.start' ? 'span.start' : node.kind));
 const LS_ASIDE = 'pai_admin_traces_aside_w';
 const LS_DETAIL = 'pai_admin_traces_detail_w';
+const LS_VIEW = 'pai.traces.view';
 
 function lsGet(k) { try { return parseInt(localStorage.getItem(k), 10); } catch { return NaN; } }
 function lsSet(k, v) { try { localStorage.setItem(k, String(v)); } catch { /* ignore */ } }
@@ -101,8 +104,17 @@ export async function mount(container, ctx) {
   } });
   usageBtn.id = 'btn-trace-usage';
   const planPanel = h('div', { class: 'plan-table hidden', id: 'trace-plan', 'aria-label': 'Plan versus what happened' });
-  const detailPanel = h('div', { class: 'card traces-detail' }, head, stats, whyPanel, planPanel,
-    h('div', { class: 'trace-body' }, h('div', { class: 'tree-pane' }, h('div', { class: 'tree-toolbar' }, tSearch, expandBtn, collapseBtn, usageBtn), tree), sp2, detail, usagePanel));
+  // Overview (what the request did, one page) or Spans (the tree and its detail pane). Remembered per browser.
+  let view = 'overview';
+  try { view = localStorage.getItem(LS_VIEW) === 'spans' ? 'spans' : 'overview'; } catch { /* storage blocked: overview */ }
+  let chain = { forId: null, linked: [], truncated: false, failed: false };
+  const overviewPanel = h('div', { class: 'trace-overview hidden', id: 'trace-overview', role: 'tabpanel', 'aria-label': 'Overview of this request' });
+  const viewTab = (id, label, title) => h('button', { class: 'tab', type: 'button', role: 'tab', id: `trace-view-${id}`, title, 'aria-selected': String(view === id), onclick: () => setView(id) }, label);
+  const viewTabs = h('div', { class: 'tabs trace-views hidden', role: 'tablist', 'aria-label': 'Trace view' },
+    viewTab('overview', 'Overview', 'Tool calls, model calls, memory, tasks and what the planner saw, on one page'),
+    viewTab('spans', 'Spans', 'The span tree and the detail of each span'));
+  const traceBody = h('div', { class: 'trace-body' }, h('div', { class: 'tree-pane' }, h('div', { class: 'tree-toolbar' }, tSearch, expandBtn, collapseBtn, usageBtn), tree), sp2, detail, usagePanel);
+  const detailPanel = h('div', { class: 'card traces-detail' }, head, stats, whyPanel, viewTabs, overviewPanel, planPanel, traceBody);
   container.append(h('div', { class: 'traces', id: 'view-traces-root' }, listPanel, sp1, detailPanel));
   const unsplit = [
     splitter(sp1, listPanel, LS_ASIDE, { min: 220, max: () => Math.max(300, window.innerWidth - 420), invert: false }),
@@ -152,14 +164,15 @@ export async function mount(container, ctx) {
     selectedTraceId = id; selectedNodeId = null;
     list.querySelectorAll('.trace-row').forEach((r) => r.setAttribute('aria-selected', String(r.dataset.id === id)));
     clear(head); head.append(h('div', { class: 'faint', role: 'status' }, 'Loading trace…')); clear(whyPanel); whyPanel.classList.add('hidden');
-    stats.classList.add('hidden'); usagePanel.classList.add('hidden'); planPanel.classList.add('hidden');
+    stats.classList.add('hidden'); usagePanel.classList.add('hidden'); planPanel.classList.add('hidden'); viewTabs.classList.add('hidden'); clear(overviewPanel);
     clear(tree); tree.append(h('div', { class: 'empty-inline' }, 'Loading…'));
     clear(detail); detail.append(h('div', { class: 'placeholder' }, 'Select a node in the tree'));
     try {
       await fetchTrace(id);
       if (!alive || selectedTraceId !== id) return;
       expanded = defaultExpanded(flat);
-      renderHead(); renderStats(); renderPlan(); renderUsage(); renderTree();
+      renderHead(); renderStats(); renderPlan(); renderUsage(); renderTree(); applyView();
+      loadChain(id);
     } catch (e) { clear(head); head.append(h('div', { class: 'err-text', role: 'alert' }, e.message)); }
   }
   function scheduleTraceRefresh() {
@@ -167,7 +180,7 @@ export async function mount(container, ctx) {
     traceTimer = setTimeout(async () => {
       const id = selectedTraceId; if (!id) return;
       const keep = new Set(expanded); const sel = selectedNodeId;
-      try { await fetchTrace(id); if (!alive || id !== selectedTraceId) return; expanded = keep; renderHead(); renderStats(); renderPlan(); renderUsage(); renderTree(); if (sel) preserveScroll(detail, () => renderDetail(sel)); } catch { /* next event retries */ }
+      try { await fetchTrace(id); if (!alive || id !== selectedTraceId) return; expanded = keep; renderHead(); renderStats(); renderPlan(); renderUsage(); renderTree(); if (sel) preserveScroll(detail, () => renderDetail(sel)); loadChain(id); } catch { /* next event retries */ }
     }, 300);
   }
 
@@ -213,6 +226,54 @@ export async function mount(container, ctx) {
         (() => { const b = btn('Complete graph', { ic: 'dags', size: 'sm', variant: 'ghost', title: 'Open the complete causal graph of this request in the Graph tab' }); b.id = 'btn-trace-graph'; b.addEventListener('click', () => ctx.navigate(`graph/${summary.trace_id}`)); return b; })(),
         (() => { const b = btn('Download', { ic: 'code', size: 'sm', variant: 'ghost', title: 'Download this trace as JSON (full values included)' }); b.id = 'btn-trace-download'; b.addEventListener('click', () => downloadTrace(b)); return b; })()));
   }
+  // ---------------------------------------------------------------- overview
+  function setView(v) {
+    view = v;
+    try { localStorage.setItem(LS_VIEW, v); } catch { /* ignore */ }
+    applyView();
+  }
+  function applyView() {
+    const ov = view === 'overview';
+    viewTabs.classList.remove('hidden');
+    viewTabs.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.id === `trace-view-${view}`)));
+    overviewPanel.classList.toggle('hidden', !ov);
+    traceBody.classList.toggle('hidden', ov);
+    if (ov) planPanel.classList.add('hidden'); else renderPlan();
+    if (ov) renderOverviewPanel();
+  }
+  // Linked traces (an agent's tool calls, the agent run a request started, the run a tool call belongs to) come from
+  // GET /system/traces/{id}/chain; the overview shows the trace alone until they arrive, or if they cannot be loaded.
+  async function loadChain(id) {
+    try {
+      const data = await api('GET', `/system/traces/${encodeURIComponent(id)}/chain`);
+      if (!alive || id !== selectedTraceId) return;
+      chain = { forId: id, linked: data.linked || [], truncated: !!data.truncated, failed: false };
+    } catch {
+      if (!alive || id !== selectedTraceId) return;
+      chain = { forId: id, linked: [], truncated: false, failed: true };
+    }
+    if (view === 'overview') renderOverviewPanel();
+  }
+  function renderOverviewPanel() {
+    if (!summary) return;
+    const linked = chain.forId === selectedTraceId ? chain.linked : [];
+    const ov = buildOverview(events, { traceId: selectedTraceId, linked });
+    const note = chain.forId !== selectedTraceId ? 'Looking for linked traces…'
+      : chain.failed ? 'Linked traces could not be loaded: showing this trace alone.'
+        : chain.truncated ? 'Only the first linked traces are included.' : null;
+    preserveScroll(overviewPanel, () => { clear(overviewPanel); renderOverview(overviewPanel, ov, { onOpen: openSpan, onOpenTrace: (tid) => selectTrace(tid), chainNote: note }); });
+  }
+  // A row of the overview opens its span in the tree (in its own trace when it came from a linked one).
+  async function openSpan(traceId, nodeId) {
+    if (traceId && traceId !== selectedTraceId) await selectTrace(traceId);
+    if (!flat.some((e) => e.node.id === nodeId)) return;
+    const parentOf = new Map(flat.map((e) => [e.node.id, e.node.parentId]));
+    for (let p = parentOf.get(nodeId); p; p = parentOf.get(p)) expanded.add(p);
+    setView('spans');
+    selectNode(nodeId);
+    tree.querySelector(`.tree-row[data-id="${CSS.escape(nodeId)}"]`)?.scrollIntoView({ block: 'center' });
+  }
+
   function renderStats() {
     const st = traceStats(events);
     const chip = (cls, label, value) => h('span', { class: `stat-chip ${cls}` }, label, ' ', h('b', {}, value));
@@ -231,7 +292,7 @@ export async function mount(container, ctx) {
   function renderPlan() {
     const pv = planVsReality(flat);
     clear(planPanel);
-    if (!pv || !pv.rows.length) { planPanel.classList.add('hidden'); return; }
+    if (!pv || !pv.rows.length || view === 'overview') { planPanel.classList.add('hidden'); return; }
     planPanel.classList.remove('hidden');
     const fmtParams = (p) => { const t = JSON.stringify(p); return t.length > 60 ? `${t.slice(0, 57)}…` : t; };
     put(planPanel, h('div', { class: 'section-title' }, `Plan ${pv.planId || ''} — ${pv.rows.length} step${pv.rows.length === 1 ? '' : 's'}`),

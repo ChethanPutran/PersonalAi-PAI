@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 os.environ.setdefault("PAI_ADMIN_EMAILS", "admin@example.com")
 
 import uvicorn
-from admin_helpers import isolated_config, seed_traces
+from admin_helpers import isolated_config, seed_overview_traces, seed_traces
 
 from pai.server.factory import create_application
 
@@ -42,6 +42,7 @@ def main() -> None:
             from pai.observability.tracer import get_tracer
 
             seed_traces(get_tracer().store)
+            seed_overview_traces(get_tracer())
         print(f"READY {a.port}", flush=True)
 
     server.startup = startup
