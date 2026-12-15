@@ -189,7 +189,7 @@ class PlanVerifier(Lifecycle):
                 producer_task = by_id.get(ref.task)
                 why = (
                     selected_file_problem(
-                        producer_task.parameters, capability_of, task.capability, param, ref.pointer
+                        producer_task.parameters, capability_of, task.capability or "", param, ref.pointer
                     )
                     if producer in SELECTORS and producer_task is not None
                     else file_reference_problem(producer, task.capability, param, ref.pointer)

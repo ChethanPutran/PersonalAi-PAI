@@ -744,8 +744,9 @@ class DAGScheduler(Lifecycle):
                 continue
             listing_id = selections.get(ref.task)
             listing = handles.get(listing_id) if listing_id else None
+            listing_output = outputs.get(listing_id) if listing_id else None
             if listing is not None and is_array_file_param(spec.capability, param):
-                many = selected_entry_handles(listing, outputs.get(listing_id), outputs.get(ref.task), ref.pointer)
+                many = selected_entry_handles(listing, listing_output, outputs.get(ref.task), ref.pointer)
                 if many is None:
                     raise RefError(
                         "reference_unresolved",
@@ -755,7 +756,7 @@ class DAGScheduler(Lifecycle):
                 file_lists[param] = many
                 continue
             if listing is not None and is_file_param(spec.capability, param):
-                one = selected_entry_handle(listing, outputs.get(listing_id), outputs.get(ref.task), ref.pointer)
+                one = selected_entry_handle(listing, listing_output, outputs.get(ref.task), ref.pointer)
                 if one is None:
                     raise RefError(
                         "reference_unresolved",

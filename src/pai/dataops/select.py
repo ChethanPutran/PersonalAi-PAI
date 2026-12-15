@@ -130,7 +130,13 @@ def _matches(item: object, clause: _Clause) -> bool:
     want = clause.value
     if clause.op in _ORDERING:
         a, b = _ordered(have, want)
-        return {SelectOp.GT: a > b, SelectOp.GE: a >= b, SelectOp.LT: a < b, SelectOp.LE: a <= b}[clause.op]
+        if clause.op is SelectOp.GT:
+            return bool(a > b)
+        if clause.op is SelectOp.GE:
+            return bool(a >= b)
+        if clause.op is SelectOp.LT:
+            return bool(a < b)
+        return bool(a <= b)
     if clause.op in (SelectOp.EQ, SelectOp.NE):
         try:
             a, b = _ordered(have, want)
