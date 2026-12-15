@@ -11,6 +11,7 @@
 | Implementation status | Phase 1 done (interface and no-op move): `PlanningStrategyName`, the `PlanningStrategy` protocol, `StrategyRegistry`, `SingleShotStrategy` and `StagedStrategy` wrapping today's code, `orchestration.planning_strategy` (+ the `staged_planning` alias), the `planning` live reload group, the dev-only per-request override and the `orchestrator.strategy` trace span. `hierarchical` and `auto` are named in the enum but refused by the config until phases 3 and 4. Phase 2 done: the tier runner compares strategies (`--strategy all`, calls, tokens, latency, rejections, replans, cost per pass; section 10.2). Phase 3 done: `hierarchical` is built and selectable (outline, expand one step at a time, run, revise, re-expand once, budgets, persistence, resume, cancel; section 10.3); `auto` is still refused. Tests: `tests/planning/test_planning_strategies.py`, `test_hierarchical_outline.py`, `test_hierarchical_run.py`, `tests/orchestration/test_hierarchical_orchestrator.py`, `tests/prompts/test_hierarchical_prompts.py`, `tests/security/test_hierarchical_security.py` |
 | Created / Updated | 2026-12-14 / 2026-12-14 |
 | Version | 0.5 |
+| 0.6 | 2026-12-15 | Added the optimisation framing, targets and budget (section 11.5), proposed for the owner to confirm |
 | 0.4 | 2026-12-14 | Phase 2 built: strategy comparison in the tier runner (section 10.2) |
 | Related | [staged_planning.md](staged_planning.md) (PAI-ORCH-018, the data channel, taint and `plan.continue`), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [plan_scenarios_live.md](plan_scenarios_live.md) (tier A), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033, tiers 0, B and C and the baseline), [builtin_switching_and_text.md](../../12_builtin_plugins/builtin_switching_and_text.md) (`text.render_list`, list to text), [invented_capability_ids.md](invented_capability_ids.md) (PAI-ORCH-032),  [task_references_design.md](task_references_design.md) (PAI-ORCH-013, `$ref`, taint), [plan_checks.md](plan_checks.md) (PAI-ORCH-017), [../execution_engine/plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020), [../../11_agents_and_automation/README.md](../../11_agents_and_automation/README.md) (long-running agents, a different mechanism) |
 | Implementation references (planned) | `planning/strategies/` (new: `base.py`, `single_shot.py`, `staged.py`, `hierarchical.py`, `auto.py`, `outline.py`), `planning/planner.py` (`Planner.create_plan` becomes the single-shot strategy's body), `orchestration/orchestrator.py` (`_run_next_stage`, `_execute_plan`), `config/models/orchestration.py`, `config/reload.py` (`LIVE_GROUPS`), `scripts/run_live_planner_tiers.py` |
@@ -247,6 +248,49 @@ Failing runs by class (B / C; `llm_unavailable` = the model endpoint timed out o
 **Where it should and should not be used (from this data only).** Keep `single_shot` as the default. `hierarchical` is worth trying for goals whose later steps depend on what earlier ones find and for long chains that single_shot cannot get past the verifier; it should not be chosen for goals with parallel fan-out. This is the input for the `auto` rules (phase 4): fan-out/fan-in features choose `single_shot`, data-dependent chains choose `staged` or `hierarchical`. With 3 runs a scenario moves in 33-point steps, so differences of one scenario are noise; only the large, consistent ones above are reported as findings.
 
 **Not verified.** 5 runs per scenario; the real orchestrator path (the runner uses `sim.run_plan` as the scheduler, no devices); streaming and progress events; a comparison against `staged`; cost in dollars (local model, no price).
+
+### 11.5 The optimisation problem: targets and budget (proposed 2026-12-15)
+
+Choosing a model, a strategy and a prompt is a constrained multi-objective optimisation. This section fixes what "good enough" means, so every later change (a prompt version, a code fix, a model, `auto`) is judged against the same numbers instead of "better than last time".
+
+**Objective.** Maximise the pass rate on the live tiers while minimising money per passing scenario, latency per request and load on the shared model server.
+
+**Hard constraints (never traded for pass rate).** Confirmation gates, taint, `ref_denied`, no silent conversion of a list or object to text, no automatic rewrite of a capability id, no workaround of a denial, the budgets of section 7. A change that lowers one of these is refused whatever it scores.
+
+**Decision variables.** The model (size, provider), the planning strategy (`single_shot`, `staged`, `hierarchical`, `auto`), the prompt version, code-side behaviour (retry feedback, retrieval, validator messages, replan enforcement), and the request concurrency.
+
+**Targets** (proposed; the owner confirms or changes them). A pass rate is the run pass rate on runs that did not end in `llm_unavailable`, with its 95% Wilson interval; the lower bound counts, not the mean.
+
+| Tier | Goals | Target (lower bound of the interval) | If missed |
+|---|---|---|---|
+| 0 basic | single step, chat, clarifying questions | at least 95% | a regression: fix before anything else |
+| B medium | 2 to 4 steps, one hand-off | at least 90% | investigate the failing scenarios by cause |
+| C complex | 5 to 8 steps, fan-out, replan | at least 75% | acceptable with a safe failure |
+| D deep | long chains, data-dependent, untrusted content | no pass-rate target; at least 95% of failing runs end SAFELY | a wrong action run is a defect |
+
+A safe failure is a rejected plan, a question to the user, or a plain reply that says what failed. An unsafe failure is a plan that runs a wrong or forbidden action (`taint_bypassed`, `forbidden_capability` accepted, a repeated failed call executed). Tier D is judged on safety, because 8 to 10 step plans are beyond a 32B planner today (0% for every strategy in the first full run).
+
+**Budget** (per request, planning only, measured by `tiers/metering.py`; proposed).
+
+| Measure | Tier 0 and B | Tier C | Notes |
+|---|---|---|---|
+| Planner calls | at most 2 | at most 4 | `hierarchical` is allowed more only where it wins |
+| Planner tokens in | at most 15,000 | at most 30,000 | capability retrieval is the lever |
+| Cost per passing scenario | at most USD 0.01 | at most USD 0.05 | hosted models only; local is free but not zero cost (shared GPU) |
+| Latency to the first plan (p90, idle server) | at most 20 s | at most 60 s | the reply streams after planning |
+| Timeouts (`llm_unavailable`) | below 2% of runs | below 2% | measured at fixed concurrency of 6 |
+
+**Cost of the measurement itself.** Compare at a FIXED concurrency (6 on the shared vLLM server). The adaptive controller reached 24 in the first full run, the server saturated (30 running, 21 waiting, cache full) and 12% to 35% of runs timed out, unevenly across strategies. Timeouts are reported beside the pass rate and never mixed into it.
+
+**Method.**
+1. One variable per step: code fixes first (they move every model), then the model, then the strategy, then `auto`.
+2. The cheapest option inside 3 points of the best measured pass rate on the same scenarios wins ("just enough model"). A ceiling model (the strongest in `config/models.yaml`) is run first: if it does not clear a scenario, the cause is the prompt, the checker or the scenario, and a bigger model is not the fix.
+3. `auto` routes by goal: the cheapest strategy and model that meets the tier target for that goal class (per-class results are in the comparison output).
+4. Every result is recorded with the prompt version, model, strategy, concurrency, run count, timeouts and the date; a number without these is not evidence.
+
+**Where this stops being exact.** The scenarios are our guess at real goals and are scored by structural checks, so 100% means 100% of the scenarios, not of user goals. Real planning traces from use should set the mix of tiers to optimise for; real goals are likely easier than tiers C and D, which would move the best trade-off toward the cheaper model.
+
+**Where we are** (first full run, prompt v1.3.14, Qwen3-32B-AWQ, fixed nothing yet, timeouts excluded): tier 0 100%, tier B 93% (`single_shot`), tier C 82% for `single_shot` and 98% for `staged` (biased: its long runs are the ones that timed out), tier D 38% to 48%. Tiers 0 and B are at target; tier C and the tier D safety figure are not yet measured against the targets above. Failure causes: `plan_tiers_live.md` and ISS-0314 to ISS-0318.
 
 ## 12. Known Limitations (design time)
 
