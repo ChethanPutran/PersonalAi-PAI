@@ -10,7 +10,7 @@
 | Status | Approved (owner, 2026-12-15) |
 | Implementation status | Not Started |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -40,6 +40,7 @@ A larger model does not fix C1 to C4: the plan it would need cannot be written.
 ### Non-Goals
 
 - No expression language in plans: no planner-written code, JSONPath filters or arithmetic (ADR-0003 applies to every operation here).
+- Plugin contracts change capability shapes only, never their risk level, permissions or confirmation.
 - No change to confirmation, taint, `ref_denied`, bound parameters or remote-access rules.
 - No `auto` strategy here (PAI-ORCH-031 phase 4), though section 4.5 is the rule `auto` will use.
 
@@ -111,6 +112,33 @@ When `Planner.create_plan` is about to replace a plan with a question because a 
 - **Examples by capability.** Worked examples move out of the fixed prompt into a small library keyed by capability family; the decomposer includes only those whose families were shown (capability retrieval already knows them).
 - **Target size:** the static rule text of `goal_decomposition` goes from about 7,000 tokens to about 2,000. Each removal is measured on the tiers before it is kept.
 
+### 4.7 One contract per capability id (plugin side)
+
+The plan language changes above only help if what the planner is told about a capability is true on the device that runs it. Today it often is not. Measured on origin/main (2026-12-15, the newest version of each plugin and platform, 20 platform manifests, 80 device capability ids):
+
+| Finding | Count | Examples |
+|---|---|---|
+| Ids offered by more than one plugin or platform | 49 | `files.*` (desktop, Android, server), `camera.*`, `clipboard.*`, `app.*`, `notifications.send`, `computer.*`, `shell.exec` |
+| ... whose `outputSchema` differs between platforms | 36 | `files.list` `entries`: one string on the Linux desktop, a list of names on the server, different again on Android |
+| ... whose parameter NAMES differ | 17 | `camera.capture` `output_path` (Android) vs `outputPath` (Linux; the snake_case rename of ISS-0312 covered Android only); `clipboard.write` `content` (desktop) vs `text` (phone); `app.launch` `app` vs `id`/`name`; `files.list` 11 parameters on desktop and server, 3 on Android |
+| List results declared as ONE string | 6 | `docker.ps`, `docker.stats`, `files.list` (desktop), `files.du`, `system.disk`, `process.list` (`entries`) |
+| Capability descriptions under 60 characters | 22 of 80 | `camera.capture` (19), `clipboard.write` (23) |
+| Parameters without a description | 74 of 188 | |
+| Overlapping capabilities for one job | several families | `input.*` / `mouse.*` / `keyboard.*` vs `computer.*`; `files.read` vs `files.read_many`; `browser.navigate` vs `web.get_page_metadata` (`b_page_title_to_note` 0 of 10); `shell.exec` vs `docker.*` / `git.*` |
+
+**How the planner sees this today** (`CapabilityRouter.describe_capabilities_with_schema`): the PARAMETERS shown are those of the first target's manifest, so a plan written from the laptop's names can be routed to the phone with the wrong names; when the targets declare different OUTPUT shapes the planner is shown none (deliberately, so it cannot trust a wrong one), so `$ref` paths go unchecked and the model guesses (`/entries/0/name`, `/entries/*` in the failing plans). The live tiers have a laptop, a phone and a server, so almost every files, camera and clipboard goal meets this. Recorded as ISS-0323.
+
+**Design.**
+
+1. **A contract per capability id.** One canonical parameter set and one output schema per id, written once (a contract file per family, as `src/pai/agent/COMPUTER_CONTROL.md` already is for `computer.*`), that every platform implements. A platform that cannot honour a parameter declares it in an explicit `unsupported` list in its manifest (the device then rejects it with a clear error), instead of omitting it or renaming it. Output fields a platform cannot fill are optional in the contract, never a different type.
+2. **A registry test** (`plugin_registry/tests/registry/`, standalone like the others) fails when two manifests offer the same id with different parameter names, types or output schemas, outside the contract's `unsupported` list. Existing differences are listed in a known-gaps file that may only shrink (the ratchet pattern of `scripts/lint_baseline/`).
+3. **Router.** Once an id is uniform, `describe_capabilities_with_schema` shows the contract (the same for every target) and its output shape; per-target `unsupported` parameters are shown as "not on <device kind>". Until then the current behaviour stays (no output shape when they differ).
+4. **Descriptions.** A minimum per capability: what it does, what it returns, when to use it instead of its nearest overlap ("for a page title use `web.get_page_metadata`; `browser.navigate` opens a page for interaction"), and a description for every parameter. Checked by a registry test (length floor and every parameter described), the same standard `tests/orchestration/test_builtin_quality.py` already holds built-ins to.
+5. **Overlaps.** For each overlapping pair: keep one capability per job; the other is either deprecated (still served for one plugin version, hidden from the planner) or its description states exactly when it is the right one. Removing a capability from the planner is checked against the live tiers first.
+6. **Compatibility.** Every change is a new plugin version (released versions are immutable). Renamed parameters keep the old name as an alias for one version (the `LegacyNames.kt` pattern of ISS-0312). Native (C++) and Android builds are part of the same phase; a platform whose build cannot be verified here is listed as not verified, never assumed.
+
+Families in order of planner impact: `files` (desktop, Android, server), `camera`, `docker` and `system` (list outputs), `clipboard` / `app` / `notifications` / `audio` (desktop vs phone), `computer` (already has a contract: check the manifests follow it), `shell`.
+
 ## 5. Safety and Security
 
 | Rule | How it holds |
@@ -136,7 +164,7 @@ When `Planner.create_plan` is about to replace a plan with a question because a 
 | 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Not Started |
 | 3 | Staged before asking (4.5) | phase 1 | Not Started |
 | 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Not Started |
-| 5 | Remaining list-producing capabilities get structured items (4.4) | phase 1 | Not Started |
+| 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Not Started |
 
 Each phase is one PR with its live before/after on the affected scenarios, then the full tier run at the end of phase 4, before the model comparison.
 
@@ -151,3 +179,4 @@ Each phase is one PR with its live before/after on the affected scenarios, then 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-15 | Written from the failing plans of the first full strategy comparison; adopts PAI-ORCH-006 phase A; approved by the owner for build |
+| 1.1 | 2026-12-15 | Added plugin contracts (4.7, phase 5) from a measurement of all plugin manifests; approved by the owner |
