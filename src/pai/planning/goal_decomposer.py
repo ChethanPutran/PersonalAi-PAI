@@ -93,8 +93,6 @@ from pai.utils.structured import parse_structured
 CHAT_CAPABILITY_ID = "chat.reply"
 CHAT_ASK_CAPABILITY_ID = "chat.ask"
 CHAT_CAPABILITY_IDS = (CHAT_CAPABILITY_ID, CHAT_ASK_CAPABILITY_ID)
-# Capabilities that reach the user rather than act on a device: a `device` the plan writes for them is ignored.
-_USER_FACING_PREFIXES = ("notifications.",)
 
 _CHAT_TARGETS = [
     {
@@ -1159,11 +1157,6 @@ class GoalDecomposer(Lifecycle):
             return None
         if capability.startswith("chat."):
             return None  # a reply is written on the server, never device work (ISS-0248)
-        if capability.startswith(_USER_FACING_PREFIXES):
-            # A notification is for the USER, wherever they are: a device the model wrote (often copied from the other
-            # steps' "on my laptop") is not where it must go. The system picks, as for an unnamed device.
-            logger.debug("Task {}: device {!r} ignored for {} (it goes to the user)", task_id, wanted, capability)
-            return None
         if not isinstance(wanted, str):
             raise ValueError(f"Task {task_id}: 'device' must be a device name from the DEVICES list")
         name = " ".join(wanted.split())
@@ -1328,6 +1321,7 @@ class GoalDecomposer(Lifecycle):
                 shown,
                 self._constrained_ids(shown, offer_continue),
                 allow_references=self.task_references,
+                allow_foreach=self.task_references and self.task_foreach,
                 devices=devices or [],
             )
         elif self.constrain_capability_ids:

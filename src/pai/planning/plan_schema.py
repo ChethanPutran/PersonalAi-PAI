@@ -10,6 +10,8 @@ cannot happen. Two levels, each behind its own switch:
   task is one of the shown capabilities with its own parameter object (listed names only, JSON types, ``one of:``
   values), a parameter that may take an earlier result accepts the ``{"$ref": {"task", "path"}}`` object, ids and
   ``depends_on`` entries are ``task_<n>``, and ``device`` is one of the online devices that offer the capability.
+  With ``foreach`` on (PAI-ORCH-006 phase A), a step that may fan out takes a ``foreach`` field and ``{"$item": ...}``
+  values, and a reference may carry ``"aggregate": "collect"``; which step really fans out is still checked in code.
 
 What the schema deliberately does NOT constrain (the code decides, with a message the model can act on):
 ``required`` parameters (a missing value is a question for the user, never a value the grammar forces the model to
@@ -24,7 +26,7 @@ import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from pai.planning.references import MAX_POINTER_LEN, REF_KEY, ref_denied
+from pai.planning.references import ITEM_KEY, MAX_POINTER_LEN, REF_KEY, Aggregator, ref_denied
 
 # The id shape the prompt's OUTPUT FORMAT shows. Later code renames steps (recovery `r<N>_`, stages `s<N>_`).
 TASK_ID_PATTERN = "^task_[0-9]{1,3}$"
@@ -57,6 +59,35 @@ REF_VALUE_SCHEMA: dict[str, Any] = {
     "required": [REF_KEY],
     "additionalProperties": False,
 }
+
+
+def _ref_schema(allow_aggregate: bool) -> dict[str, Any]:
+    if not allow_aggregate:
+        return REF_VALUE_SCHEMA
+    body = dict(REF_VALUE_SCHEMA["properties"][REF_KEY])
+    body["properties"] = {**body["properties"], "aggregate": {"enum": [a.value for a in Aggregator]}}
+    return {**REF_VALUE_SCHEMA, "properties": {REF_KEY: body}}
+
+
+def _item_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {ITEM_KEY: {"type": "string", "maxLength": MAX_POINTER_LEN, "pattern": POINTER_PATTERN}},
+        "required": [ITEM_KEY],
+        "additionalProperties": False,
+    }
+
+
+def _foreach_field_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "task": {"type": "string", "pattern": TASK_ID_PATTERN},
+            "path": {"type": "string", "maxLength": MAX_POINTER_LEN, "pattern": POINTER_PATTERN},
+        },
+        "required": ["task"],
+        "additionalProperties": False,
+    }
 
 
 def capability_enum_schema(capability_ids: Iterable[str]) -> dict[str, Any]:
@@ -97,7 +128,9 @@ def _closed(properties: dict[str, Any]) -> dict[str, Any]:
     return {"type": "object", "properties": properties, "additionalProperties": False}
 
 
-def parameters_schema(capability: str, declared: Any, allow_references: bool) -> dict[str, Any]:
+def parameters_schema(
+    capability: str, declared: Any, allow_references: bool, allow_foreach: bool = False
+) -> dict[str, Any]:
     """The parameter object of one capability: its listed names with their types and values, a reference object where
     one is allowed (never into the families and parameters `ref_denied` names), no other name unless the capability
     itself takes extra ones (`additionalProperties`, or `text.format`'s placeholder values)."""
@@ -108,18 +141,28 @@ def parameters_schema(capability: str, declared: Any, allow_references: bool) ->
     props = declared.get("properties")
     if not isinstance(props, dict) or not props:
         return {"type": "object"} if declared.get("additionalProperties", True) else _closed({})
+    fans_out = allow_references and allow_foreach and _may_fan_out(capability)
     out: dict[str, Any] = {}
     for name, spec in props.items():
         value = _value_schema(spec)
         if allow_references and ref_denied(capability, str(name), lenient_server_file=True) is None:
-            value = {"anyOf": [value, REF_VALUE_SCHEMA]} if value else {}
+            options = [value, _ref_schema(allow_foreach), *([_item_schema()] if fans_out else [])]
+            value = {"anyOf": options} if value else {}
         out[str(name)] = value
     if declared.get("additionalProperties") or capability in NAMED_VALUE_CAPABILITIES:
         return {"type": "object", "properties": out}
     return _closed(out)
 
 
-def _task_schema(capability: str, parameters: dict[str, Any], devices: list[str]) -> dict[str, Any]:
+def _may_fan_out(capability: str) -> bool:
+    from pai.planning.foreach import FOREACH_CAPABILITY_IDS
+
+    return capability in FOREACH_CAPABILITY_IDS
+
+
+def _task_schema(
+    capability: str, parameters: dict[str, Any], devices: list[str], foreach: bool = False
+) -> dict[str, Any]:
     props: dict[str, Any] = {
         "id": {"type": "string", "pattern": TASK_ID_PATTERN},
         "name": {"type": "string", "maxLength": _LABEL_MAX},
@@ -130,6 +173,8 @@ def _task_schema(capability: str, parameters: dict[str, Any], devices: list[str]
     }
     if devices:
         props["device"] = {"enum": devices}
+    if foreach:
+        props["foreach"] = _foreach_field_schema()
     return {
         "type": "object",
         "properties": props,
@@ -150,6 +195,7 @@ def plan_shape_schema(
     capability_ids: Iterable[str],
     *,
     allow_references: bool,
+    allow_foreach: bool = False,
     devices: Iterable[Mapping[str, Any]] = (),
     max_parameter_schema_chars: int = MAX_PARAMETER_SCHEMA_CHARS,
     max_schema_chars: int = MAX_SCHEMA_CHARS,
@@ -166,10 +212,11 @@ def plan_shape_schema(
             entry = shown.get(cap)
             params: dict[str, Any] = {"type": "object"}
             if not open_parameters and isinstance(entry, dict):
-                params = parameters_schema(cap, entry.get("parameters"), allow_references)
+                params = parameters_schema(cap, entry.get("parameters"), allow_references, allow_foreach)
                 if len(json.dumps(params)) > max_parameter_schema_chars:
                     params = {"type": "object"}
-            variants.append(_task_schema(cap, params, _device_names(entry, online)))
+            foreach = allow_references and allow_foreach and _may_fan_out(cap)
+            variants.append(_task_schema(cap, params, _device_names(entry, online), foreach))
         return {"type": "array", "minItems": 1, "items": {"anyOf": variants}}
 
     schema = build(open_parameters=False)

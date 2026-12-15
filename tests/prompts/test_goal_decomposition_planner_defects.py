@@ -25,9 +25,9 @@ def _get(version=None):
 
 def test_the_current_version_has_the_capability_choice_and_no_ask_rules():
     text = _get().render(**BASE)
-    assert _get().version == "v1.3.17"
-    # v1.3.17: the capability choice is rule 3 ("the capability made for the job"), the no-ask rules sit with questions
-    assert "the capability made for the job, not a shell command" in text
+    assert _get().version == "v1.3.18"
+    # v1.3.18: the capability choice is rule 4 ("the capability made for the job"), the no-ask rules sit with questions
+    assert "When a listed capability exists for the job, use it, not a shell command" in text
     # v1.3.16: calc.eval and usage.get lines dropped (their descriptions say the same); time.now stays (family rule)
     assert "`calc.eval` (never `shell.exec`" not in text and "`time.now`" in text
     assert "for what a\n  capability can find out" in text
@@ -42,7 +42,7 @@ def test_the_reference_rules_name_lists_authored_text_and_the_transfer_limit():
     text = _get().render(task_references=True, **BASE)
     assert "A LIST result" in text and "/results/0/title" in text
     assert "Text YOU author" in text
-    assert "A file only a listing can find" in text and "`plan.continue` if offered" in text
+    assert "a listing entry can never be" in text and "`plan.continue` is offered" in text
 
 
 def test_without_references_the_reference_rules_stay_out():

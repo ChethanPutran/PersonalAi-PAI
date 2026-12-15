@@ -28,7 +28,7 @@ def test_the_folders_section_is_present_only_with_a_block_and_tells_the_model_to
     assert "## FOLDERS (system-verified, trusted)" in on
     assert "<<<BEGIN_FOLDERS>>>" in on and "/storage/emulated/0/Download" in on
     assert "NEVER invent an absolute path" in on and "`root` is never `/`" in on
-    assert "on the device that runs the step" in on  # v1.3.17 wording
+    assert "ON THE DEVICE THAT RUNS THE STEP" in on
     for off in (_get().render(**BASE), _get().render(folders_block="", **BASE)):
         assert "FOLDERS" not in off and "BEGIN_FOLDERS" not in off
 

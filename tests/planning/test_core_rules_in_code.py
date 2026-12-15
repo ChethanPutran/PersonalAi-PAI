@@ -27,14 +27,7 @@ def _task(i, cap, deps=(), **extra):
     }
 
 
-def test_a_notification_ignores_the_device_the_plan_wrote():
-    # Old prompt rule: "A notification is for the user: it carries no `device`." The laptop offers no notifications, so
-    # honouring the field would have turned into a "that device cannot do it" question.
-    tasks = GoalDecomposer._normalize_tasks([_task(1, "notifications.send", device="laptop")], CAPS, devices=DEVICES)
-    assert tasks[0].preferred_device is None
-
-
-def test_other_steps_still_honour_and_check_the_device():
+def test_a_named_device_is_honoured_and_checked():
     tasks = GoalDecomposer._normalize_tasks([_task(1, "files.stat", device="laptop")], CAPS, devices=DEVICES)
     assert tasks[0].preferred_device == "d1"
     with pytest.raises(ValueError, match="no online device named 'tablet'"):

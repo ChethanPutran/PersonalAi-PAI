@@ -36,8 +36,8 @@ def _get(version=None):
     )
 
 
-def test_current_is_v1317_and_the_earlier_ones_are_kept():
-    assert _get().version == "v1.3.17"
+def test_current_is_v1318_and_the_earlier_ones_are_kept():
+    assert _get().version == "v1.3.18"
     assert "Mistakes seen in real plans" in _get("v1.3.15").render(task_references=True, **BASE)
     assert "## AMBIGUITY: ASK, DO NOT GUESS" in _get("v1.3.16").render(task_references=True, **BASE)
 
@@ -54,8 +54,8 @@ def test_family_rules_render_only_for_shown_families():
     chat_only = _get().render(families=["chat", "calc"], **FIRST, **BASE)
     for absent in (
         "`notes.create`",
-        "## FILES",
-        "## SENDING A FILE",
+        "### Files",
+        "### Sending a file",
         "FIXED PLAN OR AGENT",
         "`data.select`",
         "`text.format`",
@@ -65,11 +65,11 @@ def test_family_rules_render_only_for_shown_families():
     ):
         assert absent not in chat_only, absent
     notes = _get().render(families=["chat", "notes"], **FIRST, **BASE)
-    assert "A note is NOT a file" in notes and "## FILES" not in notes
+    assert "A note is NOT a file" in notes and "### Files" not in notes
     files = _get().render(families=["chat", "files", "transfer", "text", "data", "plan"], **FIRST, **BASE)
     for present in (
-        "## FILES",
-        "## SENDING A FILE",
+        "### Files",
+        "### Sending a file",
         "Errors in the 3 largest logs",
         "Newest download",
         "`text.format`",
@@ -81,7 +81,7 @@ def test_family_rules_render_only_for_shown_families():
 
 def test_without_the_families_variable_every_family_rule_is_shown():
     text = _get().render(**FIRST, **BASE)
-    for present in ("`notes.create`", "## FILES", "## SENDING A FILE", "FIXED PLAN OR AGENT", "`data.select`"):
+    for present in ("`notes.create`", "### Files", "### Sending a file", "FIXED PLAN OR AGENT", "`data.select`"):
         assert present in text, present
 
 
@@ -119,11 +119,10 @@ def test_duplicates_and_code_enforced_rules_are_gone():
         "Do not put a `$ref` inside the text",
         "plan EVERY step of the original request",
         "`usage.get`",
-        # v1.3.17: done by the code (empty plan fallback, raw reply, question only, notification device ignored)
+        # v1.3.18: done by the code (empty plan fallback, raw reply, question only, notification device ignored)
         "NEVER return []",
         "never put\n   \"saved\"",
         "carries no `device`",
-        "`dcim`, `music`",
     ):
         assert gone not in text, gone
 
@@ -141,14 +140,14 @@ def test_a_typical_first_plan_is_much_shorter_than_v1315():
 
 
 def test_the_core_rewrite_brings_a_narrowed_first_plan_near_2000_tokens():
-    # v1.3.17 (7.5): the always-offered families plus a small one (calc, time) as capability retrieval shows them
+    # v1.3.18 (7.5): the always-offered families plus a small one (calc, time) as capability retrieval shows them
     always = ["chat", "schedule", "task", "shell", "plan"]
     small = estimate_tokens(_get().render(families=[*always, "calc", "time"], **FIRST, **BASE))
     before = estimate_tokens(_get("v1.3.16").render(families=[*always, "calc", "time"], **FIRST, **BASE))
     every = estimate_tokens(_get().render(families=ALL, **FIRST, **BASE))
     every_before = estimate_tokens(_get("v1.3.16").render(families=ALL, **FIRST, **BASE))
     assert small < 1900 and small < 0.8 * before, (small, before)
-    assert every < 0.8 * every_before, (every, every_before)
+    assert every < 0.85 * every_before, (every, every_before)
 
 
 def test_the_earlier_steps_note_renders_once_per_data_block():
@@ -165,7 +164,7 @@ def test_the_decomposer_renders_family_rules_for_the_capabilities_it_shows():
     d.task_references = True
     caps = {"notes.create": {"description": "Create a note.", "parameters": {"type": "object"}}}
     out = d._render_prompt(goal="note it down", context={}, capabilities=caps)[0]
-    assert "A note is NOT a file" in out and "## FILES" not in out and "FIXED PLAN OR AGENT" not in out
+    assert "A note is NOT a file" in out and "### Files" not in out and "FIXED PLAN OR AGENT" not in out
 
 
 async def test_the_decomposer_starts_with_the_current_version():

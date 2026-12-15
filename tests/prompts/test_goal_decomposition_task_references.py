@@ -23,7 +23,7 @@ def _get(version=None):
 
 def test_reference_rules_appear_only_when_the_feature_is_on():
     t = _get()
-    assert t.version == "v1.3.17"
+    assert t.version == "v1.3.18"
     assert "PASSING A RESULT ON" not in t.render(**BASE)  # variable missing: off
     assert "PASSING A RESULT ON" not in t.render(task_references=False, **BASE)
     on = t.render(task_references=True, **BASE)
@@ -49,11 +49,11 @@ def test_the_reference_section_tells_the_planner_to_use_the_result_line():
 
 def test_v126_rules_for_inline_references_path_parameters_and_sending_a_created_file():
     on = _get().render(task_references=True, **BASE)
-    assert "Write it as the WHOLE value" in on and "never inside a string" in on
-    assert "Never other text from a result" in on and "files.list" in on and '"chat.ask"' in on
+    assert "write it as the WHOLE value" in on and "never inside a string" in on
+    assert "It NEVER takes other text" in on and "files.list" in on and '"chat.ask"' in on
     assert "`files.write` the file at a path you write" in on and "`artifact.create`" in on
     off = _get().render(task_references=False, **BASE)
-    assert "Never other text from a result" not in off and "the WHOLE value" not in off
+    assert "NEVER takes other text" not in off and "the WHOLE value" not in off
 
 
 def test_v130_has_the_three_questions_the_mistakes_and_the_choose_by_arguments_advice():

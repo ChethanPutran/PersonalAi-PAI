@@ -238,3 +238,15 @@ async def test_the_planner_request_carries_the_whole_plan_schema_only_with_the_f
     d.constrain_plan_output, d.constrain_capability_ids = False, True  # the older, id-only constraint still works
     await d.decompose("what time is it", {"user_id": "u"})
     assert "enum" in requests[2].json_schema["items"]["properties"]["capability"]
+
+
+def test_foreach_fields_fit_only_when_foreach_is_on_and_only_on_a_step_that_may_fan_out():
+    on = plan_shape_schema(CAPS, IDS, allow_references=True, allow_foreach=True, devices=[LAPTOP, PHONE])
+    fan = _task(2, "files.list", {"path": {"$item": "/name"}}, ["task_1"], foreach={"task": "task_1", "path": "/items"})
+    _ok([fan], on)
+    _bad([fan])  # foreach off: neither the field nor the item value fits
+    _bad([_task(2, "notes.create", {"title": {"$item": "/name"}}, foreach={"task": "task_1"})], on)  # not a reader
+    collect = {"$ref": {"task": "task_2", "path": "/content", "aggregate": "collect"}}
+    _ok([_task(3, "notes.create", {"title": "t", "body": collect})], on)
+    _bad([_task(3, "notes.create", {"title": "t", "body": collect})])
+    _bad([_task(3, "notes.create", {"title": "t", "body": {"$ref": {"task": "task_2", "aggregate": "sum"}}})], on)
