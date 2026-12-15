@@ -7,6 +7,7 @@ import { get, post, api } from '../api.js';
 import { btn, busy, toast, confirmDialog, errorState, pageHead, callout, skeletonRows } from '../ui.js';
 import { modelPicker, describe } from '../model_picker.js';
 import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, providerPreset, readView, writeView, sectionIcon, isVisible, controllingPaths } from '../settings_model.js';
+import { readinessChip, readinessByProvider, moveItem, toggleOrdered } from '../providers_model.js';
 
 const RISKY = ['security.', 'api.', 'admin.', 'database.', 'redis.'];
 
@@ -18,6 +19,7 @@ export async function mount(container, ctx) {
   let section = null; let query = ''; let lastReload = null;
   let suggestions = [];                                            // model ids from models.yaml, offered by the open-enum (model) fields
   let models = [];                                                 // the full registry rows (price, context, capabilities) behind the model picker
+  let providers = null;                                            // GET /admin/providers: readiness of every maps / web search provider
 
   const page = h('div', { class: 'page settings-page' });
   container.append(page);
@@ -36,6 +38,7 @@ export async function mount(container, ctx) {
     try {
       snap = await get('/system/settings');
       try { models = (await get('/system/models')).llm || []; suggestions = models.map((m) => m.name); } catch { models = []; suggestions = []; }     // optional
+      try { providers = await get('/admin/providers'); } catch { providers = null; }                                                             // optional: readiness badges
       tree = fieldsOf(snap.schema, snap.secret_paths);
       fields = new Map(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
       controlPaths = controllingPaths(tree.flatMap((s) => s.children));
@@ -163,6 +166,7 @@ export async function mount(container, ctx) {
       return h('label', { class: 'switch', for: id }, h('input', { type: 'checkbox', id, checked: Boolean(cur), onchange: (e) => onValue(e.target.checked) }), h('span', { class: 'knob' }),
         h('span', { class: 'switch-label' }, Boolean(cur) ? 'on' : 'off'));
     }
+    if (f.kind === 'multi' && f.ordered) return orderedControl(f, id, cur, onValue);
     if (f.kind === 'multi') {
       const chosen = new Set((toInput(f, cur) || []).map(String));
       return h('div', { class: 'multi', id }, f.options.map((o) => h('label', { class: 'check' },
@@ -179,6 +183,32 @@ export async function mount(container, ctx) {
       if (f.max !== undefined) attrs.max = String(f.max);
     } else attrs.type = 'text';
     return h('input', attrs);
+  }
+
+  /** One provider's readiness as a chip (state, the safe detail as tooltip); nothing when readiness is not known. */
+  function readinessBadge(family, name) {
+    if (!providers || !family) return null;
+    const row = readinessByProvider(providers, family)[name];
+    if (!row) return null;
+    const c = readinessChip(row);
+    return h('span', { class: `chip ${c.cls}`, title: c.title }, c.label);
+  }
+
+  /** `auto_order`: the chosen providers as a ranked list (move up / down, remove), then the others to add. */
+  function orderedControl(f, id, cur, onValue) {
+    const chosen = (toInput(f, cur) || []).map(String);
+    const change = (next) => { onValue(next); renderBody(); };
+    const others = f.options.map(String).filter((o) => !chosen.includes(o));
+    return h('div', { class: 'ordered', id },
+      chosen.length ? h('ol', { class: 'ordered-list' }, chosen.map((o, i) => h('li', { class: 'ordered-item' },
+        h('b', {}, o), readinessBadge(f.providerFamily, o),
+        h('span', { class: 'ordered-actions' },
+          btn('Up', { size: 'sm', title: `Try ${o} earlier`, disabled: i === 0, onclick: () => change(moveItem(chosen, i, -1)) }),
+          btn('Down', { size: 'sm', title: `Try ${o} later`, disabled: i === chosen.length - 1, onclick: () => change(moveItem(chosen, i, 1)) }),
+          btn('Remove', { size: 'sm', ic: 'close', title: `Do not use ${o}`, onclick: () => change(toggleOrdered(chosen, o, false)) })))))
+        : h('div', { class: 'faint' }, 'Not set: the free providers are used, in their default order.'),
+      others.length ? h('div', { class: 'multi' }, others.map((o) => h('label', { class: 'check' },
+        h('input', { type: 'checkbox', checked: false, onchange: () => change(toggleOrdered(chosen, o, true)) }), o, readinessBadge(f.providerFamily, o)))) : null);
   }
 
   const rows = new Map();                                          // path -> { root, meta }
@@ -200,6 +230,9 @@ export async function mount(container, ctx) {
         f.min !== undefined || f.max !== undefined ? h('span', { class: 'faint' }, ` · range ${f.min ?? '…'} to ${f.max ?? '…'}`) : null),
       actions.length ? h('div', { class: 'set-actions' }, actions) : null,
       errs.map((m) => h('div', { class: 'set-err', role: 'alert' }, m)),
+      (snap?.warnings || []).filter((w) => w.path === f.path).map((w) => h('div', { class: 'set-warn', role: 'status' }, w.message)),
+      f.providerFamily && !f.ordered && providers ? h('div', { class: 'set-readiness' }, h('span', { class: 'faint' }, 'Provider readiness: '),
+        (f.options || []).filter((o) => o !== 'auto').map((o) => h('span', { class: 'set-readiness-item' }, String(o), readinessBadge(f.providerFamily, String(o))))) : null,
       h('div', { class: 'set-badges' }, badges));
   }
 
@@ -312,6 +345,7 @@ export async function mount(container, ctx) {
 
   function renderBanner() {
     clear(banner);
+    for (const w of snap?.warnings || []) banner.append(callout('warn', h('div', {}, h('b', {}, `${w.path}: `), w.message)));
     const pend = snap?.pending || [];
     if (pend.length) banner.append(callout('info', h('div', {}, h('b', {}, `${pend.length} saved setting${pend.length === 1 ? '' : 's'} not running yet. `),
       'Use Reload system to apply the ones that can change live (models, prices, voice, credits, history). The rest apply on the next restart. ',

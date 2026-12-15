@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Mapping
 from datetime import UTC
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -195,6 +196,33 @@ class SettingsChange(BaseModel):
 _settings_lock = asyncio.Lock()
 
 
+def provider_settings_warnings(context: Any, settings: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Warnings (not errors: the value is saved) for families set to ``provider: auto`` whose order has no READY
+    provider: every request would fail until a key or URL is set (PAI-BIP-010). Reads configuration only."""
+    from pai.common.provider import auto_readiness_warning
+    from pai.config.models.maps import MapsConfig, MapsProviderName
+    from pai.config.models.web_search import SearchProviderName, WebSearchConfig
+
+    warnings: list[dict[str, str]] = []
+    families: tuple[tuple[str, type[MapsConfig] | type[WebSearchConfig], str], ...] = (
+        ("maps", MapsConfig, MapsProviderName.AUTO.value),
+        ("web_search", WebSearchConfig, SearchProviderName.AUTO.value),
+    )
+    for family, model, auto in families:
+        service = getattr(context, family, None)
+        section = settings.get(family)
+        if service is None or not isinstance(section, Mapping) or str(section.get("provider")) != auto:
+            continue
+        try:
+            cfg = model.model_validate(section)
+        except ValidationError:
+            continue  # an invalid section is reported as an error by the validation itself
+        message = auto_readiness_warning(family, service.readiness_preview(cfg))
+        if message:
+            warnings.append({"path": f"{family}.auto_order", "message": message})
+    return warnings
+
+
 def _settings_state(context: PAIAppContext) -> dict[str, Any]:
     from pai.config import settings_admin as S
     from pai.config.app import Config
@@ -203,6 +231,7 @@ def _settings_state(context: PAIAppContext) -> dict[str, Any]:
     overrides = S.load_yaml_dict(context.settings_overrides_path)
     out = S.snapshot(Config, context.running_settings, base, overrides)
     out["overrides_file"] = context.settings_overrides_path
+    out["warnings"] = provider_settings_warnings(context, S.deep_merge(out["base"], out["overrides"]))
     return out
 
 

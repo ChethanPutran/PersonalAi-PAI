@@ -1,10 +1,11 @@
 import { h, s, clear, morph } from '../dom.js';
 import { icon } from '../icons.js';
-import { get } from '../api.js';
-import { sparkline, skeletonRows, errorState, pageHead, btn, modal } from '../ui.js';
+import { get, post } from '../api.js';
+import { sparkline, skeletonRows, errorState, pageHead, btn, modal, confirmDialog, toast } from '../ui.js';
 import { fmtDuration, fmtNumber } from '../format.js';
 import { resourceGroups, fmtBytes } from '../resources_model.js';
 import { every } from '../poll.js';
+import { providerRows, modeText } from '../providers_model.js';
 
 const MAX_POINTS = 60;
 const STATUS_ORDER = ['running', 'queued', 'initialized', 'created', 'pending', 'paused', 'retrying', 'completed', 'failed', 'cancelled'];
@@ -40,7 +41,7 @@ function lineChart(series, { width = 640, height = 160, pad = 28 } = {}) {
 
 export async function mount(container, ctx) {
   const hist = { rss: [], tasks: [], active: [], cpu: [] };
-  let sys = null; let db = null; let voice = null;
+  let sys = null; let db = null; let voice = null; let providers = null;
   const page = h('div', { class: 'page' });
   container.append(page);
   let timer = null; let alive = true;
@@ -53,9 +54,9 @@ export async function mount(container, ctx) {
 
   async function load(force = false) {
     try {
-      const [o, sy, dbh, vo] = await Promise.all([get('/admin/overview'), get('/admin/system').catch(() => null), get('/admin/database').catch(() => null), get('/admin/voice').catch(() => null)]);
+      const [o, sy, dbh, vo, pv] = await Promise.all([get('/admin/overview'), get('/admin/system').catch(() => null), get('/admin/database').catch(() => null), get('/admin/voice').catch(() => null), get('/admin/providers').catch(() => null)]);
       if (!alive) return;
-      sys = sy; db = dbh; voice = vo;
+      sys = sy; db = dbh; voice = vo; providers = pv;
       withRemoteLlm(sy);
       if (sy?.cpu?.percent != null) { hist.cpu.push(sy.cpu.percent); if (hist.cpu.length > MAX_POINTS) hist.cpu.shift(); }
       const push = (arr, v) => { arr.push(v); if (arr.length > MAX_POINTS) arr.shift(); };
@@ -221,6 +222,39 @@ export async function mount(container, ctx) {
         h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))]))));
   }
 
+  /** One real call to one provider, only when the admin asks (it may spend quota and sends a fixed query outside). */
+  async function probe(family, name, button) {
+    const ok = await confirmDialog({ title: `Probe ${name}?`, confirmLabel: 'Probe',
+      message: `Makes ONE real call to the '${name}' ${family} provider (a fixed public place or a neutral query). It may count against its quota. At most one probe per provider per minute; the result does not change readiness.` });
+    if (!ok) return;
+    button.disabled = true;
+    try {
+      const r = await post(`/admin/providers/${encodeURIComponent(family)}/${encodeURIComponent(name)}/probe`);
+      toast(r.ok ? `${name} answered in ${r.latency_ms} ms` : `${name}: ${r.message}`, r.ok ? 'success' : 'error');
+      load(true);
+    } catch (e) { toast(e.message || 'Probe failed', 'error'); }
+    finally { button.disabled = false; }
+  }
+
+  /** Maps and web search providers: readiness of every one, circuit, last failure and last probe (PAI-BIP-010). */
+  function providersCard() {
+    const fams = providers?.families || [];
+    if (!fams.length) return null;
+    const th = (x) => h('th', { scope: 'col' }, x);
+    return h('div', { class: 'card', id: 'providers-card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Providers'), h('span', { class: 'sub' }, 'from configuration; no call is made unless you probe')),
+      h('div', { class: 'card-body' }, fams.map((f) => h('div', { class: 'provider-family' },
+        h('h3', { class: 'kv-title' }, `${f.family} · ${modeText(f)}`),
+        h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+          h('thead', {}, h('tr', {}, th('Provider'), th('Readiness'), th('Last failure'), th('Last probe'), th(''))),
+          h('tbody', {}, providerRows(f).map((r) => {
+            const b = btn('Probe', { size: 'sm', ic: 'activity', title: `One real call to ${r.provider}`, onclick: (e) => probe(f.family, r.provider, e.currentTarget) });
+            return h('tr', {}, h('td', {}, h('b', {}, r.provider), r.inUse ? h('span', { class: 'chip info' }, 'in use') : null),
+              h('td', {}, h('span', { class: `chip ${r.chip.cls}`, title: r.chip.title }, r.chip.label), r.circuit ? h('span', { class: 'chip paused' }, `circuit ${r.circuit}`) : null,
+                r.chip.title ? h('div', { class: 'faint' }, r.chip.title) : null),
+              h('td', {}, r.lastFailure || '—'), h('td', {}, r.probe || '—'), h('td', {}, b));
+          }))))))));
+  }
+
   function llmCard() {
     const l = sys?.llm_server;
     if (!l) return null;
@@ -279,7 +313,7 @@ export async function mount(container, ctx) {
         ...resourceGroups(o.resources).map((g) => h('div', { class: 'kv-group' }, h('h3', { class: 'kv-title' }, g.title),
           h('dl', { class: 'kv' }, g.rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))))));
 
-    fresh.append(stats, ...[databaseCard(), voiceCard(), healthCard()].filter(Boolean), h('div', { class: 'grid two' }, chart, dist), h('div', { class: 'grid two' }, [componentsCard(), llmCard()].filter(Boolean)), h('div', { class: 'grid two' }, [gpuCard()].filter(Boolean)), h('div', { class: 'grid two' }, comps, vit));
+    fresh.append(stats, ...[databaseCard(), voiceCard(), providersCard(), healthCard()].filter(Boolean), h('div', { class: 'grid two' }, chart, dist), h('div', { class: 'grid two' }, [componentsCard(), llmCard()].filter(Boolean)), h('div', { class: 'grid two' }, [gpuCard()].filter(Boolean)), h('div', { class: 'grid two' }, comps, vit));
     morph(body, fresh);
     refreshDetail();
   }

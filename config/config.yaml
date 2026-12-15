@@ -570,9 +570,13 @@ watch:
 # WEB SEARCH (built-in plugin; each user must enable it in Settings > Plugins)
 # ============================================================
 web_search:
-  # duckduckgo (no key) | searxng (needs searxng_url) | brave | tavily | serper | serpapi
+  # duckduckgo (no key) | searxng (needs searxng_url) | brave | tavily | serper | serpapi | auto
   # Keys go in .env: WEB_SEARCH__BRAVE_API_KEY, WEB_SEARCH__TAVILY_API_KEY, WEB_SEARCH__SERPER_API_KEY, WEB_SEARCH__SERPAPI_API_KEY
+  # auto: try auto_order (only READY providers) and fail over on a provider failure (unreachable, timeout, 5xx, 429,
+  # key rejected, unreadable reply, kind not offered). "No results" and a bad request are answers, never failed over.
   provider: duckduckgo
+  auto_order: null              # e.g. [brave, tavily, duckduckgo]; null = free providers only (duckduckgo, searxng)
+  auto_cooldown_seconds: 120    # how long a provider that keeps failing (or answered 429) is skipped
   max_results: 5
   timeout_seconds: 10
   safe_search: true
@@ -591,8 +595,12 @@ notes:
 # MAPS (built-in plugin; each user must enable it in Settings > Plugins)
 # ============================================================
 maps:
-  # osm (no key: Nominatim + Overpass + OSRM) | google (key in .env: MAPS__GOOGLE_API_KEY). Switch without a restart.
+  # osm (no key: Nominatim + Overpass + OSRM) | google (key in .env: MAPS__GOOGLE_API_KEY) | auto. Switch without a restart.
+  # auto: try auto_order (only READY providers) and fail over on a provider failure; a place id goes back to the
+  # provider that gave it, and directions are computed on ONE provider (restarted on the next if any step fails).
   provider: osm
+  auto_order: null              # e.g. [google, osm]; null = free providers only (osm)
+  auto_cooldown_seconds: 120    # how long a provider that keeps failing (or answered 429) is skipped
   max_results: 5
   max_radius_m: 10000
   timeout_seconds: 15

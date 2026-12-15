@@ -2,7 +2,16 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from .provider_order import (
+    DEFAULT_COOLDOWN_SECONDS,
+    MAX_COOLDOWN_SECONDS,
+    MIN_COOLDOWN_SECONDS,
+    check_auto_order,
+    order_field_schema,
+    provider_field_schema,
+)
 
 
 class SearchProviderName(StrEnum):
@@ -12,15 +21,41 @@ class SearchProviderName(StrEnum):
     TAVILY = "tavily"  # WEB_SEARCH__TAVILY_API_KEY
     SERPER = "serper"  # WEB_SEARCH__SERPER_API_KEY
     SERPAPI = "serpapi"  # WEB_SEARCH__SERPAPI_API_KEY
+    AUTO = "auto"  # try auto_order, failing over to the next ready provider (PAI-BIP-010)
+
+
+#: the real providers (every member but AUTO)
+SEARCH_PROVIDERS: tuple[SearchProviderName, ...] = tuple(
+    p for p in SearchProviderName if p is not SearchProviderName.AUTO
+)
+#: ``auto`` with no auto_order: free providers only (searxng is skipped until searxng_url is set), never a paid one
+SEARCH_FREE_ORDER: tuple[SearchProviderName, ...] = (SearchProviderName.DUCKDUCKGO, SearchProviderName.SEARXNG)
 
 
 class WebSearchConfig(BaseModel):
-    # Which provider answers `web.search`. Switch it in Settings; it applies to the running server (reload).
-    provider: SearchProviderName = SearchProviderName.DUCKDUCKGO
+    # Which provider answers `web.search` (auto = auto_order with failover). Switch it in Settings; it applies to the
+    # running server (reload).
+    provider: SearchProviderName = Field(
+        default=SearchProviderName.DUCKDUCKGO, json_schema_extra=provider_field_schema("web_search")
+    )
+    # Only with provider: auto. Tried in this order; only READY providers are used. Unset = free providers only.
+    auto_order: list[SearchProviderName] | None = Field(
+        default=None, json_schema_extra=order_field_schema("web_search", [p.value for p in SEARCH_PROVIDERS])
+    )
+    # How long a provider that keeps failing (or answered 429 / refused the key) is skipped in auto mode.
+    auto_cooldown_seconds: float = Field(
+        default=DEFAULT_COOLDOWN_SECONDS, ge=MIN_COOLDOWN_SECONDS, le=MAX_COOLDOWN_SECONDS
+    )
     max_results: int = Field(default=5, ge=1, le=20)
     timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     safe_search: bool = True
-    searxng_url: str | None = None  # e.g. http://localhost:8080 (only for provider: searxng)
+    searxng_url: str | None = None  # e.g. http://localhost:8080 (for provider searxng, also inside auto)
+
+    _check_order = field_validator("auto_order")(check_auto_order)
+
+    def effective_auto_order(self) -> list[str]:
+        """The providers ``auto`` tries, in order: ``auto_order``, else the free default."""
+        return [p.value for p in (self.auto_order or SEARCH_FREE_ORDER)]
 
 
 class NotesStorage(StrEnum):

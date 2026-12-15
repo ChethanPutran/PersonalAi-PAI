@@ -177,3 +177,20 @@ test('voice engines are grouped per provider and shown only for the selected one
   assert.equal(all.find((f) => f.path === 'voice.speech_to_text.airouter.cost_per_minute_usd').label, 'Cost per minute (USD)');
   assert.equal(all.find((f) => f.path === 'voice.text_to_speech.openai.api_base').label, 'API base');
 });
+
+test('auto_order is a ranked multi of real providers only, with readiness for the family (PAI-BIP-010)', needsSchema, () => {
+  const tree = fieldsOf(real.schema, real.secret_paths);
+  const byPath = Object.fromEntries(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
+  for (const [family, some] of [['maps', 'osm'], ['web_search', 'duckduckgo']]) {
+    const order = byPath[`${family}.auto_order`];
+    assert.equal(order.kind, 'multi');
+    assert.equal(order.ordered, true);
+    assert.equal(order.providerFamily, family);
+    assert.ok(order.options.includes(some) && !order.options.includes('auto'));
+    assert.deepEqual(parseInput(order, [some]), [some]);
+    assert.equal(parseInput(order, []), null);                         // nothing chosen = unset: the free default order
+    assert.throws(() => parseInput(order, ['auto']), /not allowed/);
+    assert.equal(byPath[`${family}.provider`].providerFamily, family);
+    assert.ok(byPath[`${family}.provider`].options.includes('auto'));
+  }
+});

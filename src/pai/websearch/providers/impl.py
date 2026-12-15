@@ -7,6 +7,8 @@ import re
 from typing import Any, ClassVar
 from urllib.parse import parse_qs, unquote, urlparse
 
+from pai.common.provider import ProviderFailure
+
 from .base import SearchError, SearchProvider, SearchResult
 
 R = SearchResult
@@ -57,9 +59,17 @@ class SearXNG(SearchProvider):
         "places": "map",
     }
 
+    required_urls = frozenset({"searxng_url"})
+
+    def url_settings(self) -> dict[str, str | None]:
+        return {"searxng_url": self.base_url}
+
     def check(self) -> None:
         if not self.base_url:
-            raise SearchError("The 'searxng' provider needs web_search.searxng_url (your SearXNG address) in Settings.")
+            raise SearchError(
+                "The 'searxng' provider needs web_search.searxng_url (your SearXNG address) in Settings.",
+                failure=ProviderFailure.NOT_CONFIGURED,
+            )
 
     async def _kind(self, kind: str, query: str) -> list[dict[str, Any]]:
         r = await self._request(

@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from pai.config.models.web_search import SearchProviderName, WebSearchConfig
+from pai.config.models.web_search import SEARCH_PROVIDERS, WebSearchConfig
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.websearch.handlers import build_web_search_capabilities as _raw_build_web_search_capabilities
 from pai.websearch.plugin import PLUGIN as _P_web
@@ -17,7 +17,7 @@ def build_web_search_capabilities(*a, **k):
 
 
 def test_six_providers_match_the_config_enum():
-    assert set(PROVIDERS) == {p.value for p in SearchProviderName} and len(PROVIDERS) == 6
+    assert set(PROVIDERS) == {p.value for p in SEARCH_PROVIDERS} and len(PROVIDERS) == 6  # auto is a mode
 
 
 def _client(handler):

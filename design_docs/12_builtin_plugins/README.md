@@ -42,7 +42,7 @@ and `document.generate_*`), `text`, and the provider contract they share.
 | [provider_contract](provider_contract.md) | PAI-BIP-007 | Approved (as built) | Verified |
 | [builtin_switching_and_text](builtin_switching_and_text.md) | PAI-BIP-008 | Approved (as built) | Verified |
 | [builtin_layout](builtin_layout.md) | PAI-BIP-009 | Approved | Implemented 2026-12-15 (contract gaps listed, shrink-only) |
-| [provider_auto_failover](provider_auto_failover.md) | PAI-BIP-010 | Draft | Not started |
+| [provider_auto_failover](provider_auto_failover.md) | PAI-BIP-010 | Approved (as built) | Implemented 2026-12-15 (phases A to C; D later) |
 
 "Verified" means I ran the named tests myself on 2026-12-11. See each document.
 

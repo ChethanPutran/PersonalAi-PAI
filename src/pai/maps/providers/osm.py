@@ -9,6 +9,7 @@ import re
 import time
 from typing import Any
 
+from pai.common.provider import ProviderFailure
 from pai.maps.geo import MapsError, Point, haversine_m, point
 
 from .base import MapsProvider, Place, Route, Step
@@ -60,6 +61,20 @@ CATEGORIES: dict[str, str] = {
     "train_station": "railway=station",
 }
 _SAFE = re.compile(r"^[a-z0-9_]{1,40}$")
+_OSM_ID = re.compile(r"(node|way|relation)/(\d{1,15})")
+#: OSRM answer codes that mean "this input", not "the server": another provider would refuse it too
+_OSRM_INPUT_CODES = frozenset(
+    {
+        "InvalidUrl",
+        "InvalidService",
+        "InvalidVersion",
+        "InvalidOptions",
+        "InvalidQuery",
+        "InvalidValue",
+        "NoSegment",
+        "TooBig",
+    }
+)
 
 
 def category_tag(category: str) -> str:
@@ -109,6 +124,12 @@ def _place(item: dict[str, Any]) -> Place:
 
 class OSM(MapsProvider):
     name = "osm"
+
+    def url_settings(self) -> dict[str, str | None]:
+        return {f"{k}_url": self.urls.get(k) for k in ("nominatim", "overpass", "osrm")}
+
+    def owns_place_id(self, place_id: str) -> bool:
+        return _OSM_ID.fullmatch(place_id.strip()) is not None
 
     def _nominatim(self) -> str:
         return (self.urls.get("nominatim") or NOMINATIM).rstrip("/")
@@ -185,10 +206,11 @@ class OSM(MapsProvider):
         return out[:limit]
 
     async def _details(self, place_id: str) -> Place | None:
-        m = re.fullmatch(r"(node|way|relation)/(\d{1,15})", place_id.strip())
+        m = _OSM_ID.fullmatch(place_id.strip())
         if not m:
             raise MapsError(
-                "place id must look like node/123, way/123 or relation/123 (as returned by the place searches)."
+                "place id must look like node/123, way/123 or relation/123 (as returned by the place searches).",
+                failure=ProviderFailure.BAD_REQUEST,
             )
         data = await self._nom("lookup", {"osm_ids": m.group(1)[0].upper() + m.group(2), "extratags": 1})
         if not data:
@@ -218,7 +240,11 @@ class OSM(MapsProvider):
         if d.get("code") == "NoRoute" or not d.get("routes"):
             return []
         if d.get("code") != "Ok":
-            raise MapsError(f"The routing service could not plan this trip ({str(d.get('code'))[:30]}).")
+            code = str(d.get("code"))
+            raise MapsError(
+                f"The routing service could not plan this trip ({code[:30]}).",
+                failure=ProviderFailure.BAD_REQUEST if code in _OSRM_INPUT_CODES else ProviderFailure.BAD_REPLY,
+            )
         return [
             Route(
                 float(x["distance"]),

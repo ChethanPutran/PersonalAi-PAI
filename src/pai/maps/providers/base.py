@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from pai.common.provider import ServiceProvider
+from pai.common.provider import ProviderFailure, ServiceProvider
 from pai.maps.geo import MapsError, Point
 from pai.observability.outbound import host_of
 from pai.observability.tracer import get_tracer
@@ -65,6 +65,7 @@ class MapsProvider(ServiceProvider):
     name = ""
     needs_key = False
     kind = "maps"
+    family = "maps"
     env_group = "MAPS"
     error_class = MapsError
     caps: frozenset[str] = frozenset({"geocode", "reverse", "search", "nearby", "details", "route"})
@@ -98,7 +99,14 @@ class MapsProvider(ServiceProvider):
                 resp.raise_for_status()
                 return resp
         except httpx.HTTPError as exc:
-            raise MapsError(self.describe_http_error(exc)) from None
+            raise self.http_error(exc) from None
+
+    def operations(self) -> frozenset[str]:
+        return self.caps
+
+    def owns_place_id(self, place_id: str) -> bool:
+        """True when ``place_id`` (without a provider prefix) looks like one of this provider's ids."""
+        return False
 
     async def call(self, op: str, *a: Any, **kw: Any) -> Any:
         async with get_tracer().span("maps.call", provider=self.name, operation=op):
@@ -107,10 +115,13 @@ class MapsProvider(ServiceProvider):
     async def _call(self, op: str, *a: Any, **kw: Any) -> Any:
         self.check()
         if op not in self.caps:
-            raise MapsError(f"The '{self.name}' maps provider cannot do '{op}'.")
+            raise MapsError(f"The '{self.name}' maps provider cannot do '{op}'.", failure=ProviderFailure.UNSUPPORTED)
         try:
             return await getattr(self, f"_{op}")(*a, **kw)
         except MapsError:
             raise
         except (ValueError, KeyError, TypeError, AttributeError, IndexError):
-            raise MapsError(f"The '{self.name}' maps provider returned a reply that could not be read.") from None
+            raise MapsError(
+                f"The '{self.name}' maps provider returned a reply that could not be read.",
+                failure=ProviderFailure.BAD_REPLY,
+            ) from None

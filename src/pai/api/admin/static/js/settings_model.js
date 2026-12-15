@@ -1,7 +1,7 @@
 // Pure model behind the Settings page (no DOM): turn the server's JSON Schema into form fields and back.
 //
 //   fieldsOf(schema, secretPaths) -> [{ key, label, description, children: [group | field] }]   one entry per section
-//   field:  { path, label, description, kind, options?, default?, nullable, min?, max?, secret }
+//   field:  { path, label, description, kind, options?, default?, nullable, min?, max?, secret, ordered?, providerFamily? }
 //   kinds:  bool | int | number | string | enum (dropdown) | combo (free text with suggestions) | multi (several enum values) | list | json | secret
 //
 // Everything the server accepts is rendered: enums as dropdowns, booleans as switches, bounded numbers with their range.
@@ -91,6 +91,8 @@ function build(schema, node, path, secrets, depth) {
   const f = { path, label, description, kind, nullable, secret: false, default: n.default, visibleWhen };
   if (options) f.options = options;
   if (n['x-preview']) f.preview = n['x-preview'];        // a "Play sample" button next to the control (voices)
+  if (n['x-provider-family']) f.providerFamily = n['x-provider-family'];   // show each provider's readiness (PAI-BIP-010)
+  if (n['x-ordered']) f.ordered = true;                  // a multi whose ORDER matters (auto_order): edited as a ranked list
   if (itemKind) f.itemKind = itemKind;
   if (kind === 'int' || kind === 'number') {
     const lo = n.minimum ?? (n.exclusiveMinimum !== undefined ? n.exclusiveMinimum : undefined);
@@ -173,6 +175,7 @@ export function parseInput(field, raw) {
       const arr = Array.isArray(raw) ? raw : [];
       const bad = arr.filter((v) => !field.options.map(String).includes(String(v)));
       if (bad.length) fail(`not allowed: ${bad.join(', ')}`);
+      if (field.ordered && field.nullable && !arr.length) return null;     // nothing chosen = unset (the family's default)
       return arr;
     }
     case 'list': {
