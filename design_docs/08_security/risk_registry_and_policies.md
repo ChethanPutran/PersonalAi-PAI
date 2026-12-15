@@ -11,7 +11,7 @@
 | Implementation status | Implemented (with one unreachable deny list) |
 | Owner | Security module (no named owner) |
 | Created / Updated | 2026-12-11 / 2026-12-15 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related Documents | [authorization_pipeline.md](authorization_pipeline.md), [consent_and_approval_binding.md](consent_and_approval_binding.md), [permissions_and_scopes.md](permissions_and_scopes.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/security/risk/registry.py`, `risk/classifier.py`, `policies/` (`combining.py`, `evaluator.py`, `repository.py`, `rules.py`, `builtin/*`), `config/models/security.py` |
@@ -116,6 +116,7 @@ Decide whether `BLOCKED` should be wired to real capability ids (for example mat
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-15 | 1.1 | Explicit MEDIUM entries for 40 built-ins at their derived level, snapshot test `test_builtin_risk_entries.py` | ISS-0352 |
+| 2026-12-15 | 1.2 | Explicit MEDIUM entries for the 17 `maps` / `web_search` built-ins (`maps.*`, `web.search*`, `research.search_*`) at their derived level; every built-in now has an entry | ISS-0352 closed |
 
 ## 12. References
 
