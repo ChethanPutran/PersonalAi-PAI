@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/websearch` 44 tests passed 2026-12-11 (offline; no live provider called) |
 | Created / Updated | 2026-12-11 / 2026-12-15 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related | [provider_auto_failover](provider_auto_failover.md) (PAI-BIP-010), [provider_contract](provider_contract.md), [builtin_switching_and_text](builtin_switching_and_text.md), [capability routing](../01_orchestration/capability_routing.md), [configuration_system](../00_project_foundation/configuration_system.md) |
 | Implementation references | `src/pai/websearch/` (`plugin.py`, `service.py`, `fetch.py`, `research.py`, `providers/base.py`, `providers/impl.py`), `src/pai/config/models/web_search.py`, `src/pai/config/reload.py` (`_reload_web_search`), `src/pai/app_context.py:456` |
 
@@ -98,3 +98,4 @@ README: 111 passed, 4 skipped across the module. `tests/websearch/test_web_searc
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-15 | 1.1 | `provider: auto`, readiness of every provider, admin probe | PAI-BIP-010 |
+| 2026-12-15 | 1.2 | `limit` described on every search; news/images/videos descriptions name the fields providers really add | ISS-0352 |

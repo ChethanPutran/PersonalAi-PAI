@@ -51,6 +51,58 @@
     },
     "reason": "a row is either a list of values in column order or an object {column: value} (sheet_write accepts both), so a row has no single type."
   },
+  "maps.calculate_distance": {
+    "at": {
+      "parameters.properties.destination": "untyped-value",
+      "parameters.properties.origin": "untyped-value"
+    },
+    "reason": "each of origin and destination is a {lat, lng} object or an address / place name as text (MapsService.resolve accepts both, the text is geocoded), so it has no single type; typing it would refuse one of the two forms, including a whole location.get result or one place of a search passed by $ref."
+  },
+  "maps.calculate_eta": {
+    "at": {
+      "parameters.properties.destination": "untyped-value",
+      "parameters.properties.origin": "untyped-value"
+    },
+    "reason": "each of origin and destination is a {lat, lng} object or an address / place name as text (MapsService.resolve accepts both, the text is geocoded), so it has no single type; typing it would refuse one of the two forms, including a whole location.get result or one place of a search passed by $ref."
+  },
+  "maps.get_directions": {
+    "at": {
+      "parameters.properties.destination": "untyped-value",
+      "parameters.properties.origin": "untyped-value"
+    },
+    "reason": "each of origin and destination is a {lat, lng} object or an address / place name as text (MapsService.resolve accepts both, the text is geocoded), so it has no single type; typing it would refuse one of the two forms, including a whole location.get result or one place of a search passed by $ref."
+  },
+  "maps.get_route_options": {
+    "at": {
+      "parameters.properties.destination": "untyped-value",
+      "parameters.properties.origin": "untyped-value"
+    },
+    "reason": "each of origin and destination is a {lat, lng} object or an address / place name as text (MapsService.resolve accepts both, the text is geocoded), so it has no single type; typing it would refuse one of the two forms, including a whole location.get result or one place of a search passed by $ref."
+  },
+  "maps.get_static_map": {
+    "at": {
+      "parameters.properties.location": "untyped-value"
+    },
+    "reason": "location is a {lat, lng} object or an address / place name as text (MapsService.resolve accepts both, the text is geocoded), so it has no single type; typing it would refuse one of the two forms, including a whole location.get result or one place of a search passed by $ref."
+  },
+  "maps.reverse_geocode": {
+    "at": {
+      "outputSchema.properties.place": "untyped-value"
+    },
+    "reason": "place is the nearest place (an object) or null when no address is known at the coordinates; the format has no nullable type."
+  },
+  "maps.search_nearby": {
+    "at": {
+      "parameters.properties.location": "untyped-value"
+    },
+    "reason": "location is a {lat, lng} object or an address / place name as text (MapsService.resolve accepts both, the text is geocoded), so it has no single type; typing it would refuse one of the two forms, including a whole location.get result or one place of a search passed by $ref."
+  },
+  "maps.search_places": {
+    "at": {
+      "parameters.properties.near": "untyped-value"
+    },
+    "reason": "near (optional) is a {lat, lng} object or an address / place name as text (MapsService.resolve accepts both, the text is geocoded), so it has no single type; typing it would refuse one of the two forms, including a whole location.get result or one place of a search passed by $ref."
+  },
   "text.render_list": {
     "at": {
       "parameters.properties.items": "open-array"

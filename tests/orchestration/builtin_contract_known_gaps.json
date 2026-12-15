@@ -1,87 +1,56 @@
 {
   "maps": {
     "maps.calculate_distance": [
-      "manifest",
-      "parameter:by_route",
       "risk"
     ],
     "maps.calculate_eta": [
-      "manifest",
-      "parameter:departure",
       "risk"
     ],
     "maps.geocode": [
-      "parameter:address",
-      "parameter:limit",
       "risk"
     ],
     "maps.get_directions": [
-      "manifest",
       "risk"
     ],
     "maps.get_place_details": [
-      "parameter:place_id",
       "risk"
     ],
     "maps.get_route_options": [
-      "manifest",
       "risk"
     ],
     "maps.get_static_map": [
-      "manifest",
-      "parameter:zoom",
       "risk"
     ],
     "maps.reverse_geocode": [
-      "description",
-      "manifest",
-      "parameter:lat",
-      "parameter:lng",
       "risk"
     ],
     "maps.search_nearby": [
-      "manifest",
-      "parameter:category",
-      "parameter:limit",
       "risk"
     ],
     "maps.search_places": [
-      "manifest",
-      "parameter:limit",
-      "parameter:query",
       "risk"
     ]
   },
   "web_search": {
     "research.search_papers": [
-      "parameter:limit",
       "risk"
     ],
     "research.search_scholar": [
-      "parameter:limit",
       "risk"
     ],
     "web.search": [
-      "parameter:limit",
       "risk"
     ],
     "web.search_images": [
-      "description",
-      "parameter:limit",
       "risk"
     ],
     "web.search_news": [
-      "description",
-      "parameter:limit",
       "risk"
     ],
     "web.search_places": [
-      "parameter:limit",
       "risk"
     ],
     "web.search_videos": [
-      "description",
-      "parameter:limit",
       "risk"
     ]
   }

@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/maps` 12 tests passed 2026-12-11 (offline) |
 | Created / Updated | 2026-12-11 / 2026-12-15 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related | [provider_auto_failover](provider_auto_failover.md) (PAI-BIP-010), [provider_contract](provider_contract.md), [web_search](web_search.md), [builtin_switching_and_text](builtin_switching_and_text.md) |
 | Implementation references | `src/pai/maps/` (`plugin.py`, `service.py`, `geo.py`, `providers/base.py`, `providers/osm.py`, `providers/google.py`), `src/pai/config/models/maps.py` |
 
@@ -80,3 +80,4 @@ Output shapes are validated against the real service in `tests/maps/test_maps.py
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-15 | 1.1 | `provider: auto`, readiness, provider-prefixed place ids | PAI-BIP-010 |
+| 2026-12-15 | 1.2 | Every parameter described, `reverse_geocode` description lengthened; the `{lat, lng}`-or-text place parameters and the nullable `reverse_geocode` `place` recorded as manifest exceptions | ISS-0352 |
