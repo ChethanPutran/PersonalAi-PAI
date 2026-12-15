@@ -1,0 +1,298 @@
+{
+  "schemaVersion": 2,
+  "id": "browser_linux",
+  "name": "Browser",
+  "version": "1.0.9",
+  "type": "python",
+  "author": "PAI",
+  "license": "MIT",
+  "description": "Browse web, fill forms, automate bookings.",
+  "runtime": {
+    "kind": "server",
+    "nativeModule": "pai.browser.server"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/browser_plugin.py",
+      "entrypoint": "create_plugin"
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "dependencies": [
+    "playwright>=1.48,<2.0",
+    "httpx>=0.27,<1.0"
+  ],
+  "postInstall": [
+    [
+      "python",
+      "-m",
+      "playwright",
+      "install",
+      "chromium"
+    ]
+  ],
+  "deviceTypes": [
+    "server"
+  ],
+  "capabilities": [
+    {
+      "id": "browser.navigate",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "description": "Open one URL in a headless Chromium browser (the page's scripts run) and return the final URL after redirects, the HTTP status, the page title and the visible text of the page body (first 20000 characters). A page the site answers with an HTTP error (403, 404, 429, 5xx) is a failure (ok false, with the status, an error code, a message and whether a retry can help), not text to read. Use it for pages that need a real browser (scripts, cookies of an earlier visit); for a page's title and links alone web.get_page_metadata is lighter.",
+      "requireConfirmation": true,
+      "confirmationReason": "Navigating to arbitrary URLs can be dangerous. Please confirm that you want to open this URL.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The full address to open, with its scheme (https://...)."
+          },
+          "wait_until": {
+            "type": "string",
+            "enum": [
+              "load",
+              "domcontentloaded",
+              "networkidle"
+            ],
+            "default": "domcontentloaded",
+            "description": "When the page counts as loaded before its text is read: domcontentloaded (the HTML is parsed, default), load (images and other resources too) or networkidle (no network traffic for a moment; for pages that fill in with scripts). The page has 30 seconds either way."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "true when the page loaded; false on an HTTP error or a missing parameter"
+          },
+          "url": {
+            "type": "string",
+            "description": "the address the browser ended on, after redirects"
+          },
+          "status": {
+            "type": "integer",
+            "description": "the HTTP status of the page"
+          },
+          "title": {
+            "type": "string",
+            "description": "the page title"
+          },
+          "text": {
+            "type": "string",
+            "description": "the visible text of the page body, at most 20000 characters; absent on a failure"
+          },
+          "error": {
+            "type": "string",
+            "description": "on a failure: rate_limited, access_denied, page_not_found, site_error, http_error or missing_required_param"
+          },
+          "message": {
+            "type": "string",
+            "description": "on a failure: what went wrong, in plain words"
+          },
+          "hint": {
+            "type": "string",
+            "description": "on some failures: what to do instead"
+          },
+          "retryable": {
+            "type": "boolean",
+            "description": "on an HTTP failure: true for a server error (5xx), where asking again later can help"
+          }
+        }
+      }
+    },
+    {
+      "id": "browser.fill_form",
+      "taskType": "one_shot",
+      "timeoutSeconds": 90,
+      "description": "Open a page, type a value into each form field named by a CSS selector, then optionally click a submit button and take a full-page screenshot. Returns the URL, title and visible text of the page after submitting (first 20000 characters), whether the URL changed, what the click did and the fields that could not be filled (each field gets 5 seconds; one bad selector does not stop the others). Use browser.book for a flow of several pages.",
+      "requireConfirmation": true,
+      "confirmationReason": "Filling forms can be dangerous. Please confirm that you want to fill this form.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The full address of the page that holds the form (https://...)."
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "description": "the text to type into the field this key selects"
+            },
+            "description": "The values to type: an object mapping a CSS selector of each input field (for example \"#email\" or \"input[name=q]\") to the text to type into it, e.g. {\"#email\": \"me@example.com\"}. Each field is cleared and filled in the order given; a value is typed as text."
+          },
+          "submit_selector": {
+            "type": "string",
+            "description": "CSS selector of the button to click after filling (for example \"button[type=submit]\"). Leave it out to fill without submitting."
+          },
+          "screenshot": {
+            "type": "boolean",
+            "default": false,
+            "description": "true to save a full-page PNG screenshot of the result on the device and return its path; default false."
+          }
+        },
+        "required": [
+          "url",
+          "fields"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "true when the page opened (check fill_errors and submit for what happened on it)"
+          },
+          "url": {
+            "type": "string",
+            "description": "the address the browser ended on"
+          },
+          "url_changed": {
+            "type": "boolean",
+            "description": "true when the final address differs from the url given"
+          },
+          "title": {
+            "type": "string",
+            "description": "the title of the page after filling and submitting"
+          },
+          "text": {
+            "type": "string",
+            "description": "the visible text of the page after filling and submitting, at most 20000 characters"
+          },
+          "screenshot": {
+            "type": "string",
+            "description": "path of the PNG screenshot on the device; null when screenshot was not asked"
+          },
+          "fill_errors": {
+            "type": "object",
+            "description": "selector -> error text for each field that could not be filled; null when every field was filled"
+          },
+          "submit": {
+            "type": "object",
+            "description": "clicked, navigated (a new page loaded), url_before and url_after; null when no submit_selector was given"
+          },
+          "error": {
+            "type": "string",
+            "description": "on a failure: missing_required_param"
+          },
+          "message": {
+            "type": "string",
+            "description": "on a failure: what went wrong, in plain words"
+          }
+        }
+      }
+    },
+    {
+      "id": "browser.book",
+      "taskType": "one_shot",
+      "timeoutSeconds": 300,
+      "description": "Run a scripted multi-step flow in one browser session, for example a booking: open start_url, then perform each step in order (navigate to a URL, fill a field, click and wait for the page to settle, choose a select option, wait some milliseconds, take a screenshot). Returns the final URL, the visible text of the last page (first 20000 characters) and the screenshot paths. A failing step stops the flow. Use browser.fill_form for a single form.",
+      "requireConfirmation": true,
+      "confirmationReason": "Booking services can be risky. Please confirm that you want to proceed with this booking.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "start_url": {
+            "type": "string",
+            "description": "The full address of the first page of the flow (https://...)."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "navigate",
+                    "fill",
+                    "click",
+                    "select",
+                    "wait",
+                    "screenshot"
+                  ],
+                  "description": "what this step does"
+                },
+                "selector": {
+                  "type": "string",
+                  "description": "CSS selector of the element to fill, click or select (fill, click, select)"
+                },
+                "value": {
+                  "type": "string",
+                  "description": "the text to type (fill) or the option value to choose (select)"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "the address to open (navigate)"
+                },
+                "ms": {
+                  "type": "integer",
+                  "default": 500,
+                  "description": "how long to wait in milliseconds (wait; default 500, at most 60000)"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "description": "The steps, run in order. Each has an action and the fields it needs: navigate (url), fill (selector, value), click (selector), select (selector, value: the option to choose), wait (ms) or screenshot (nothing else)."
+          }
+        },
+        "required": [
+          "start_url",
+          "steps"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "true when every step ran"
+          },
+          "url": {
+            "type": "string",
+            "description": "the address the browser ended on"
+          },
+          "screenshots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "paths of the PNG screenshots on the device, in step order; null when no step took one"
+          },
+          "text": {
+            "type": "string",
+            "description": "the visible text of the last page, at most 20000 characters"
+          },
+          "error": {
+            "type": "string",
+            "description": "on a failure: missing_required_param or bad_parameter (an unknown step action)"
+          },
+          "message": {
+            "type": "string",
+            "description": "on a failure: what went wrong, in plain words"
+          }
+        }
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "Every capability and parameter described for the planner; fill_form fields documented as a map of CSS selector to text; result fields that can be null or failure-only declared as such. The plugin code is unchanged from 1.0.8.",
+    "features": [],
+    "fixes": [
+      "browser.fill_form said only 'Fill fields and optionally submit a form.' and 8 parameters had no description (ISS-0346).",
+      "The result descriptions now match the code: screenshot, fill_errors and submit (fill_form) and screenshots (book) are null, not absent, when unused; navigate failures carry error, message, hint and retryable."
+    ],
+    "breaking": []
+  }
+}

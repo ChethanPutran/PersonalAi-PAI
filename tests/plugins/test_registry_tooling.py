@@ -85,6 +85,19 @@ def test_bump_updates_the_manifest_of_every_platform(registry: Path) -> None:
     assert {json.loads(m.read_text())["version"] for m in manifests} == {new_dirs[0].name}
 
 
+def test_bump_leaves_the_old_versions_test_files_behind(registry: Path) -> None:
+    """ISS-0347: a pytest file inside a version folder is run by no CI job; the new version must not inherit it."""
+    from pai.plugins.versioning import VERSION_FOLDER_TEST_GLOB
+
+    old = _newest(registry / "computer_control")
+    assert list(old.rglob(VERSION_FOLDER_TEST_GLOB)), "the copied 1.0.2 still ships its old test file"
+    assert bump.main(["computer_control", "patch", "--summary", "Fix.", "--registry", str(registry)]) == 0
+    new = _newest(registry / "computer_control")
+    assert new != old and not list(new.rglob(VERSION_FOLDER_TEST_GLOB))
+    assert (new / "linux" / "tests" / "e2e_driver.py").is_file()  # helpers and fixtures are kept
+    assert VERSION_FOLDER_TEST_GLOB == f"{bump.VERSION_FOLDER_TEST_PREFIX}*{bump.VERSION_FOLDER_TEST_SUFFIX}"
+
+
 def test_a_changelog_summary_is_required(registry: Path, capsys: pytest.CaptureFixture[str]) -> None:
     before = _tree(registry)
     assert bump.main(["files_server", "patch", "--registry", str(registry)]) == 1
@@ -170,6 +183,19 @@ def test_a_baselined_finding_passes_but_a_new_one_fails(tmp_path: Path) -> None:
     assert validate_main(["--lint-baseline", str(base), str(tmp_path)]) == 0
     base.write_text("[]")
     assert validate_main(["--lint-baseline", str(base), str(tmp_path)]) == 1
+
+
+def test_a_map_with_typed_values_is_a_declared_shape_but_an_untyped_one_is_not(tmp_path: Path) -> None:
+    """ISS-0346: ``additionalProperties: {type}`` (selector -> text) tells callers the shape; a bare object does not."""
+    path = _bad_lint_manifest(tmp_path)
+    raw = json.loads(path.read_text())
+    opts = raw["capabilities"][0]["parameters"]["properties"]["opts"]
+    opts["additionalProperties"] = {"type": "string"}
+    path.write_text(json.dumps(raw))
+    assert validate_main([str(tmp_path)]) == 0
+    opts["additionalProperties"] = True
+    path.write_text(json.dumps(raw))
+    assert validate_main([str(tmp_path)]) == 1
 
 
 def test_a_schema_error_still_fails(tmp_path: Path) -> None:

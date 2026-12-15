@@ -37,6 +37,9 @@ from packaging.version import InvalidVersion, Version
 
 _MIN_REGISTRY_PARTS = 3  # <plugin_id>/<version>/<file...>
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+# A pytest file inside a version folder: no CI job runs it, so it rots unseen (ISS-0347). Old released versions keep
+# theirs (immutable); a NEW version may not carry one, and `bump-plugin` leaves them out of the copy.
+VERSION_FOLDER_TEST_GLOB = "test_*.py"
 
 
 # ═══════════════════════════════════════════════════════════════════ policy (pyproject.toml)
@@ -572,6 +575,15 @@ def check_released(policy: Policy, root: Path, base_ref: str | None = None) -> l
                 out.append(
                     Violation(
                         "new-version-higher", where, f"new version {ver} is not higher than existing {highest} of {pid}"
+                    )
+                )
+            for stale in sorted((root / where).rglob(VERSION_FOLDER_TEST_GLOB)):
+                out.append(
+                    Violation(
+                        "no-tests-in-version-folder",
+                        stale.relative_to(root).as_posix(),
+                        f"{pid} {ver} carries a test file inside its version folder, where no CI job runs it (ISS-0347). "
+                        f"Put the tests in {policy.tests_dir.rstrip('/')}/<plugin id>/ and leave this file out.",
                     )
                 )
             if old and policy.require_changelog_on_update:

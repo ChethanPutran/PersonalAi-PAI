@@ -10,7 +10,7 @@
 | Status | Approved (owner, 2026-12-15) |
 | Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 built (2026-12-15, 7.3 and 7.6: contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions; one native gap left, ISS-0339); phase 4 partly built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; the core rewrite and the whole-plan schema deferred); phase 2 built (2026-12-15, 7.5: `foreach` phase A, `collect`, prompt v1.3.17) |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.7 |
+| Version | 1.8 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -384,6 +384,7 @@ Everything 7.3 left, on a host that has the toolchains: CMake + g++ for the nati
 |---|---|---|---|
 | Before (origin/main) | 42 of 123 | 110 of 310 | 78, in 15 manifests |
 | After | 1 of 123 | 8 of 335 | 3, all `browser_linux` (ISS-0346) |
+| Follow-up (`browser_linux` 1.0.9, ISS-0346) | 0 | 0 | none: `description_floor_known_gaps.json` is empty |
 
 **Overlap decisions (4.7 item 5).** No capability was removed or hidden: that needs the live tiers first, which this phase did not run. Each overlap is resolved in the descriptions instead:
 
@@ -391,7 +392,7 @@ Everything 7.3 left, on a host that has the toolchains: CMake + g++ for the nati
 |---|---|
 | `input.*` / `mouse.*` / `keyboard.*` vs `computer.*` | Keep both. `computer.*` (element targets from `computer.observe`, verified) is the agent's way to operate an app; `keyboard.type` / `keyboard.key` / `mouse.click` (input 1.0.3) say so, and `computer.click` / `type` / `key` (computer_control 1.0.5, both platforms) say they are preferred over mouse/keyboard. |
 | `files.read` vs `files.read_many` | Keep both; `files.read` (files_server 1.1.11) points to `files.read_many` for several whole files, `files.read_many` already says when `files.read` is better. The desktop and Android offer no `read_many`. |
-| `browser.navigate` vs `web.get_page_metadata` | Keep both; `web.get_page_metadata` already says "use a browser capability only to click, type or see the page". The browser side was not reworded: a description-only `browser` version is refused by the manifest lint (`browser.fill_form.fields` is a free-form map without `properties`, baselined only for released versions; ISS-0346). |
+| `browser.navigate` vs `web.get_page_metadata` | Keep both; `web.get_page_metadata` already says "use a browser capability only to click, type or see the page". The browser side was not reworded here: a description-only `browser` version was refused by the manifest lint (`browser.fill_form.fields` is a map without `properties`; ISS-0346). Follow-up: the lint accepts a map with typed values and `browser.navigate` (1.0.9) now says when `web.get_page_metadata` is lighter. |
 | `shell.exec` vs `docker.*` / `git.*` / `files.*` | Keep; both `shell.exec` descriptions name the specific families as the better choice (structured results, ask less often). |
 | `app.list` desktop vs phone | Same fields now, different meaning (desktop: the apps PAI opened; phone: launchable apps); each description says which. |
 
@@ -406,7 +407,7 @@ Everything 7.3 left, on a host that has the toolchains: CMake + g++ for the nati
 | `camera_linux` success path with a real camera | no `/dev/video*` on the build host |
 | Router output shapes | unchanged (`common_shape`, the part the targets agree on): optional contract fields one platform cannot fill are not shown to the planner |
 | `src/pai/planning/artifacts.py` feedback text still tells the planner to give a capture step `outputPath` | out of this phase's files (planner code); both names are accepted by every camera plugin (ISS-0345) |
-| `desktop/<version>/linux/tests/test_desktop_1_2_0.py` (a test file inside the version folder) | fails 64 of 122 on 1.2.4 and 1.2.5 alike (it expects the old text-only results); not run by CI, not changed (ISS-0347) |
+| `desktop/<version>/linux/tests/test_desktop_1_2_0.py` (a test file inside the version folder) | fails 64 of 122 on 1.2.4 and 1.2.5 alike (it expects the old text-only results); not run by CI, not changed here. Follow-up: ported to `plugin_registry/tests/plugins/desktop/test_desktop_native_behaviour.py` (122 pass) and new version folders may no longer carry test files (ISS-0347) |
 
 Typing fix: the parameter contract merge (`contract_parameters`, 7.3) takes `Sequence[tuple[str, object]]`, since a manifest may give no parameter object; the two mypy findings #424 left on origin/main are gone (ISS-0348).
 
@@ -431,3 +432,4 @@ Breaking changes (each recorded in the plugin's changelog): `files.copy` / `file
 | 1.5 | 2026-12-15 | Phase 4 partly built (7.4): prompt v1.3.16 (5,884 -> 4,003 tokens for a first plan with every family shown, about 2,350-3,500 with retrieval), maps retrieval keywords, live harness imports the built-in families (ISS-0341), duplicates and code-enforced rules cut, family rules rendered per shown family (`families`); core rewrite and whole-plan schema deferred |
 | 1.6 | 2026-12-15 | Phase 2 built (7.5): `foreach` phase A with `collect`, caps as security settings, failed items reported, taint passed on, fail-closed item gate, prompt v1.3.17; long-form section 27 restored (ISS-0342) |
 | 1.7 | 2026-12-15 | Phase 5 completed (7.6): contract files per family, manifest `unsupported` (schemaVersion 4) refused by the device agent and the app, registry test against the contracts (known gaps 28 ids / 126 -> 1 / 1 under the contract rule; 29 / 259 at the start of 7.3 under the old rule), native and Android rebuilds (files 1.2.8, camera 1.0.10, desktop 1.2.5, shell 1.0.4, phone 1.0.4, computer_control 1.0.5), structured lists (docker.stats, system.disk, process.list, git.log, git.branch, files.du), description floor (42 -> 1 short descriptions, 110 -> 8 undescribed parameters), overlap decisions (ISS-0323, ISS-0335, ISS-0336, ISS-0339) |
+| 1.8 | 2026-12-15 | 7.6 follow-ups: `browser_linux` 1.0.9 meets the description floor (known gaps now empty) and the manifest lint accepts maps with typed values (ISS-0346); the desktop in-folder tests ported to `plugin_registry/tests/plugins/desktop`, new version folders may not carry test files (ISS-0347) |

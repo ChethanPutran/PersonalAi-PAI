@@ -478,3 +478,28 @@ def test_old_tests_that_were_not_touched_do_not_count(repo):
     _tests_on(repo)
     put(repo, "foo", "1.0.1", m=_manifest_with_capabilities("foo", "1.0.1", "foo.read", changelog={"summary": "x"}))
     assert rules(check(repo)) == {"new-version-needs-tests"}
+
+
+# ── a new version carries no test file inside its folder (ISS-0347) ─────────
+
+
+def test_a_new_version_with_a_test_file_in_its_folder_is_refused(repo):
+    d = put(repo, "foo", "1.0.1", m=manifest("foo", "1.0.1", changelog={"summary": "x"}))
+    (d / "tests").mkdir()
+    (d / "tests" / "test_foo_1_0_0.py").write_text("def test_x():\n    pass\n")
+    (d / "tests" / "page.html").write_text("<p>fixture</p>")  # a fixture file is fine
+    v = check(repo)
+    assert rules(v) == {"no-tests-in-version-folder"}
+    assert v[0].path.endswith("1.0.1/linux/tests/test_foo_1_0_0.py") and "plugin_registry/tests/plugins" in v[0].message
+
+
+def test_a_test_file_already_in_a_released_version_is_left_alone(repo):
+    d = repo / "plugin_registry/plugins/foo/1.0.0/linux"
+    (d / "tests").mkdir()
+    (d / "tests" / "test_foo_1_0_0.py").write_text("def test_x():\n    pass\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "an old release that shipped a test file")
+    git(repo, "checkout", "-q", "main")
+    git(repo, "merge", "-q", "--ff-only", "feature")
+    git(repo, "checkout", "-q", "-b", "feature2")
+    assert check(repo) == []

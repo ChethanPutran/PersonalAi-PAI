@@ -30,6 +30,9 @@ SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 DEFAULT_REGISTRY = "plugin_registry/plugins"
 MANIFEST_NAME = "manifest.json"
 HTTP_ERROR = 400  # first HTTP status that means the reload failed
+# Mirrors ``pai.plugins.versioning.VERSION_FOLDER_TEST_GLOB`` (this module stays standard-library only): pytest files
+# inside a version folder are never run by CI and rot (ISS-0347), so a new version does not inherit them.
+VERSION_FOLDER_TEST_PREFIX, VERSION_FOLDER_TEST_SUFFIX = "test_", ".py"
 
 
 class BumpError(Exception):
@@ -68,13 +71,20 @@ def platform_manifests(version_dir: Path) -> list[Path]:
     return sorted(version_dir.glob(f"*/{MANIFEST_NAME}"))
 
 
+def _version_folder_tests(_directory: str, names: list[str]) -> set[str]:
+    """The ``copytree`` ignore hook: the pytest files of the old version (tests live in ``plugin_registry/tests``)."""
+    return {n for n in names if n.startswith(VERSION_FOLDER_TEST_PREFIX) and n.endswith(VERSION_FOLDER_TEST_SUFFIX)}
+
+
 def apply_bump(plugin_dir: Path, new_version: str, summary: str) -> Path:
-    """Copy the highest version folder to ``new_version`` and rewrite its manifests. Returns the new folder."""
+    """Copy the highest version folder (without its pytest files) to ``new_version`` and rewrite its manifests.
+
+    Returns the new folder."""
     _, current_dir = find_current(plugin_dir)
     if not platform_manifests(current_dir):
         raise BumpError(f"no <platform>/{MANIFEST_NAME} under {current_dir}")
     new_dir = plugin_dir / new_version
-    shutil.copytree(current_dir, new_dir)
+    shutil.copytree(current_dir, new_dir, ignore=_version_folder_tests)
     try:
         for manifest_path in platform_manifests(new_dir):
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

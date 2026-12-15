@@ -1,7 +1,8 @@
 """ISS-0028: every parameter the browser_linux manifest declares is read by the code (the manifest was camelCase and
 the plugin snake_case: book returned missing_required_param, submit never clicked). Since 1.0.8 the manifest is
 snake_case too (``browser.fill_form``, ``wait_until``, ``submit_selector``, ``start_url``); the old camelCase names
-are still accepted and tested below."""
+are still accepted and tested below. The tests load the newest version (1.0.9 describes every capability and parameter,
+ISS-0346; its artifact is the 1.0.8 code unchanged)."""
 
 import asyncio
 import importlib.util
@@ -9,7 +10,9 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-PLUGIN = Path(__file__).resolve().parents[3] / "plugins" / "browser" / "1.0.8" / "linux"
+from registry_kit import latest_version
+
+PLUGIN = Path(__file__).resolve().parents[3] / "plugins" / "browser" / latest_version("browser", "linux") / "linux"
 MANIFEST = json.loads((PLUGIN / "manifest.json").read_text())
 
 
@@ -163,3 +166,31 @@ def test_missing_required_names_are_reported_by_their_manifest_name(tmp_path):
 def test_snake_case_still_works(tmp_path):
     page = Page()
     assert run(plugin(page, tmp_path), "browser.book", {"start_url": "https://x.test/", "steps": []})["ok"]
+
+
+def test_fill_form_fields_is_a_map_of_selector_to_text_as_the_code_reads_it(tmp_path):
+    """ISS-0346: ``fields`` is declared as the map the code iterates (``.items()``: selector -> value, typed as text)."""
+    fields = caps()["browser.fill_form"]["fields"]
+    assert fields["type"] == "object" and fields["additionalProperties"]["type"] == "string"
+    assert "selector" in fields["description"].lower()
+    page = Page()
+    out = run(plugin(page, tmp_path), "browser.fill_form", {"url": "https://x.test/", "fields": {"#a": "x", "#b": 7}})
+    fills = [c[1][:2] for c in page.calls if c[0] == "fill"]
+    assert out["ok"] and fills == [("#a", "x"), ("#b", "7")] and out["fill_errors"] is None
+
+
+def test_unused_result_fields_are_null_as_the_manifest_now_says(tmp_path):
+    out = run(plugin(Page(), tmp_path), "browser.fill_form", {"url": "https://x.test/", "fields": {}})
+    assert out["screenshot"] is None and out["submit"] is None and out["fill_errors"] is None
+    described = {c["id"]: c["outputSchema"]["properties"] for c in MANIFEST["capabilities"]}
+    for name in ("screenshot", "submit", "fill_errors"):
+        assert "null" in described["browser.fill_form"][name]["description"], name
+    out = run(plugin(Page(), tmp_path), "browser.book", {"start_url": "https://x.test/", "steps": []})
+    assert out["screenshots"] is None and "null" in described["browser.book"]["screenshots"]["description"]
+
+
+def test_every_capability_and_parameter_is_described_for_the_planner() -> None:
+    for cap in MANIFEST["capabilities"]:
+        assert len(cap["description"]) >= 60, cap["id"]
+        for name, spec in cap["parameters"]["properties"].items():
+            assert spec.get("description"), (cap["id"], name)
