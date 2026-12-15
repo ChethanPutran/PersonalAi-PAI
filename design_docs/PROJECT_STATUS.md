@@ -69,6 +69,7 @@ Built from the architecture assessment of the planning engine (plan, run, verify
 
 | Feature | Doc | State | Not yet verified |
 |---|---|---|---|
+| Code-side planner fixes (repeat guard, file hint, JSON note, route summary) | [plan_tiers_live 7b](01_orchestration/dag_planner/plan_tiers_live.md) | Implemented (2026-12-15) | No measurable live gain on qwen3.7-flash (34/64 vs 39/64, noise); repeat guard not measured live; several-results-into-one-text open (ISS-0327) |
 | Correctness fixes: stage-two task keys, cancel on timeout, fail on disconnect, atomic idempotent create, stale-write guard, `ServerExecutor` retries, dead code removed, parameter validation, duplicate ids, overlapping runs (ISS-0226 to ISS-0234) | [task_lifecycle](01_orchestration/execution_engine/task_lifecycle.md), [device_executor_protocol](06_executors/device_executor_protocol.md) | Merged | Against a live device fleet |
 | Failure classification (class, recovery action, `may_have_run`, backoff, jitter) | [PAI-ORCH-019](01_orchestration/execution_engine/failure_classification.md) | Merged | Message heuristics on real device errors |
 | Plan persistence, interrupted-plan sweep, `GET /plans`, resume (`POST /plans/{id}/resume`) | [PAI-ORCH-020](01_orchestration/execution_engine/plan_persistence.md) | Merged | A real restart under load |
