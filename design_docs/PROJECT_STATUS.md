@@ -87,7 +87,7 @@ Measured live and decided (2026-12-12, Qwen3-32B-AWQ): staged planning stays OFF
 Deliberately NOT built: receding-horizon (MPC-style) planning, HTN method libraries, automatic resume at startup (a step with an unknown outcome must not re-run unattended), `$ref` across staged-planning stages, milestones in the staged output, a heartbeat lease for a task running on a device that stays connected but silent (the call's own timeout covers it). The decision points and reasons are in the design docs' "Known limitations".
 
 ## Not started (designs exist)
-`foreach` fan-out ([PAI-ORCH-006](01_orchestration/dag_planner/foreach_fan_out.md)); attempt ids and the read-back of stored outputs ([PAI-ORCH-008](01_orchestration/execution_engine/execution_records_and_provenance.md)); large value spilling ([PAI-ORCH-009](01_orchestration/execution_engine/large_value_spilling.md)). Conditional edges deferred.
+Data-dependent plans ([PAI-ORCH-034](01_orchestration/dag_planner/data_dependent_plans.md): `data.select`, `text.format`, structured list outputs, staged before asking, rules into code; approved 2026-12-15) with `foreach` fan-out phase A ([PAI-ORCH-006](01_orchestration/dag_planner/foreach_fan_out.md)); attempt ids and the read-back of stored outputs ([PAI-ORCH-008](01_orchestration/execution_engine/execution_records_and_provenance.md)); large value spilling ([PAI-ORCH-009](01_orchestration/execution_engine/large_value_spilling.md)). Conditional edges deferred.
 
 ## Highest-severity findings (16 High, 60 Medium, 122 Low in ISSUES.md after the deep audit)
 - ISS-0028 `browser_linux` manifest parameter names do not match the plugin code (end-to-end not run).
