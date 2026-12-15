@@ -146,3 +146,14 @@ def test_a_user_who_declines_makes_input_start_fail_in_the_declared_shape(rig) -
     assert out["ok"] is False and out["_error"] == "input_denied" and "declined" in out["hint"]
     fits("input.start", out)
     assert fits("input.status", r.call("input.status"))["active"] is False
+
+
+@pytest.mark.parametrize("cap", ALL_CAPABILITIES)
+def test_the_capability_meets_the_description_floor(cap: str) -> None:
+    """1.0.3 (PAI-ORCH-034 4.7): at least 60 characters, every parameter described, and the keyboard/mouse actions an
+    agent might use to operate an app point to computer.* (which targets observed elements)."""
+    spec = next(c for c in latest_manifest("input")["capabilities"] if c["id"] == cap)
+    assert len(spec["description"]) >= 60
+    assert all(p.get("description") for p in (spec["parameters"].get("properties") or {}).values())
+    if cap in ("keyboard.type", "keyboard.key", "mouse.click"):
+        assert "computer.*" in spec["description"]

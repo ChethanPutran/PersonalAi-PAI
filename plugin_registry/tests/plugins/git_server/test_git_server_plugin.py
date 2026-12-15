@@ -56,6 +56,9 @@ def test_git_reads_status_log_diff_show_and_branches(repo):
     assert st["ok"] and st["branch"].startswith("main") and st["clean"] is False and st["changed"] == 2
     log = call(GIT, "git.log", path=str(repo), limit=5)
     assert log["count"] == 2 and "second commit" in log["text"].splitlines()[0]
+    # 1.0.3: the same commits as objects, newest first (PAI-ORCH-034 4.4).
+    assert [c["subject"] for c in log["commits"]] == ["second commit", "first commit"]
+    assert all(set(c) == {"hash", "author", "date", "subject"} and c["hash"] for c in log["commits"])
     assert call(GIT, "git.log", path=str(repo), grep="first")["count"] == 1
     assert call(GIT, "git.log", path=str(repo), file="a.txt")["count"] == 2
     diff = call(GIT, "git.diff", path=str(repo))
@@ -64,7 +67,9 @@ def test_git_reads_status_log_diff_show_and_branches(repo):
     assert call(GIT, "git.diff", path=str(repo), ref="HEAD~1", ref2="HEAD")["ok"]
     show = call(GIT, "git.show", path=str(repo))
     assert "second commit" in show["text"] and "a.txt" in show["text"]
-    assert "main" in call(GIT, "git.branch", path=str(repo))["text"]
+    branch = call(GIT, "git.branch", path=str(repo))
+    assert "main" in branch["text"]
+    assert branch["branches"] == [{"name": "main", "current": True, "commit": branch["branches"][0]["commit"]}]
 
 
 @needs_git

@@ -57,3 +57,11 @@ def test_contacts_get_reports_a_missing_id_and_an_unknown_contact_with_stable_co
 def test_the_plugin_cannot_create_change_or_delete_a_contact() -> None:
     forbidden = ("ContentProviderOperation", ".insert(", ".update(", ".delete(", "WRITE_CONTACTS")
     assert not [word for word in forbidden if word in PLUGIN.source]
+
+
+@pytest.mark.parametrize("cap", ["contacts.search", "contacts.get"])
+def test_the_capability_meets_the_description_floor(cap: str) -> None:
+    """1.0.3 (PAI-ORCH-034 4.7): at least 60 characters saying what it returns, every parameter described."""
+    spec = PLUGIN.capability(cap)
+    assert len(spec["description"]) >= 60
+    assert all(p.get("description") for p in (spec["parameters"].get("properties") or {}).values())

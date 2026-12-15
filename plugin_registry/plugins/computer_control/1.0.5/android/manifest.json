@@ -1,0 +1,847 @@
+{
+  "schemaVersion": 1,
+  "id": "computer_control_android",
+  "name": "Computer control",
+  "type": "kotlin",
+  "version": "1.0.5",
+  "description": "Let the assistant look at the screen and tap, type, scroll and open apps on this phone, through Android's Accessibility Service (which you switch on yourself).",
+  "author": "PAI",
+  "license": "MIT",
+  "changelog": {
+    "summary": "computer_control_android 1.0.5: results follow the shared computer contract (method, keys, amount, typed, count; error and message declared), observation_id accepted on long_press, scroll and type (PAI-ORCH-034 4.7); new plugin.dex",
+    "features": [
+      "click / long_press return method, key returns keys, scroll returns amount, type returns typed and method, apps.list returns count",
+      "Every result declares error and message (failures already returned them); observe declares app id/name/title, the tree node fields and screenshot_error; status declares how_to_fix and the features flags",
+      "observation_id is declared on long_press, scroll and type (the code already checked it for any element_id)",
+      "Descriptions say what each capability returns and when to prefer it"
+    ],
+    "fixes": [],
+    "breaking": [
+      "None for one version: via, key, steps, typed_length and field_length are still returned (undeclared) and will be dropped in the next version"
+    ]
+  },
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.computer_control",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "android": {
+      "artifact": "android/plugin.dex",
+      "entrypoint": "com.pai.plugins.computercontrol.ComputerControlPlugin"
+    }
+  },
+  "architectures": [
+    "x86_64",
+    "arm64"
+  ],
+  "deviceTypes": [
+    "phone",
+    "tablet"
+  ],
+  "permissions": [
+    "screen",
+    "input"
+  ],
+  "capabilities": [
+    {
+      "id": "computer.status",
+      "taskType": "one_shot",
+      "description": "Say whether computer control is ready on this phone: ready, what is missing (the accessibility service) and how_to_fix it, and which features (tree, screenshot, input) work. Call it before the other computer.* actions.",
+      "timeoutSeconds": 10,
+      "requireConfirmation": false,
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "features": {
+            "type": "object",
+            "properties": {
+              "tree": {
+                "type": "boolean"
+              },
+              "screenshot": {
+                "type": "boolean"
+              },
+              "ocr": {
+                "type": "boolean"
+              },
+              "input": {
+                "type": "boolean"
+              }
+            }
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "how_to_fix": {
+            "type": "string",
+            "description": "what the user must switch on, present when ready is false"
+          }
+        }
+      }
+    },
+    {
+      "id": "computer.observe",
+      "taskType": "one_shot",
+      "description": "Look at the screen: the app in front, the accessibility tree (buttons, text, fields with ids, bounds and states) and optionally a screenshot. Call this before acting and again after each action.",
+      "timeoutSeconds": 30,
+      "permissions": [
+        "screen"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to read what is on your phone screen. Please confirm.",
+      "risk": "medium",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "include_tree": {
+            "type": "boolean",
+            "description": "Return the accessibility tree.",
+            "default": true
+          },
+          "include_screenshot": {
+            "type": "boolean",
+            "description": "Also return a screenshot (PNG, base64).",
+            "default": false
+          },
+          "max_nodes": {
+            "type": "integer",
+            "description": "Maximum nodes in the tree.",
+            "default": 150,
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "max_depth": {
+            "type": "integer",
+            "description": "Maximum depth of the tree.",
+            "default": 12,
+            "minimum": 1,
+            "maximum": 40
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "observation_id": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "screen": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              }
+            }
+          },
+          "app": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "package name"
+              },
+              "name": {
+                "type": "string",
+                "description": "app label"
+              },
+              "title": {
+                "type": "string",
+                "description": "window title"
+              }
+            }
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "tree": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "focused": {
+                  "type": "boolean"
+                },
+                "clickable": {
+                  "type": "boolean"
+                },
+                "scrollable": {
+                  "type": "boolean"
+                },
+                "editable": {
+                  "type": "boolean"
+                },
+                "bounds": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "x, y, width, height in screen pixels"
+                },
+                "children": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "description": "accessibility tree; null when include_tree is false"
+          },
+          "screenshot_error": {
+            "type": "string",
+            "description": "why no screenshot was taken, when one was asked for"
+          }
+        }
+      }
+    },
+    {
+      "id": "computer.click",
+      "taskType": "one_shot",
+      "description": "Tap an element of the last computer.observe (element_id) or a point (x, y); count 2 is a double tap. Returns the target hit and the method used. Prefer this over input.*/mouse.*: it targets elements of the last computer.observe and reports what it hit.",
+      "timeoutSeconds": 20,
+      "permissions": [
+        "input"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to control your phone screen (tap, type or swipe for you). Please confirm.",
+      "risk": "high",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "element_id": {
+            "type": "string",
+            "description": "Element id from the latest computer.observe."
+          },
+          "x": {
+            "type": "number",
+            "description": "Screen x in pixels of the latest observation."
+          },
+          "y": {
+            "type": "number",
+            "description": "Screen y in pixels."
+          },
+          "button": {
+            "type": "string",
+            "description": "Only left exists on a phone; use long_press for a context menu.",
+            "enum": [
+              "left"
+            ],
+            "default": "left"
+          },
+          "count": {
+            "type": "integer",
+            "description": "1 or 2.",
+            "default": 1,
+            "minimum": 1,
+            "maximum": 2
+          },
+          "observation_id": {
+            "type": "string",
+            "description": "Optional: the observation the id came from."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "the element_id that was hit (absent for a point)"
+              },
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            }
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "method": {
+            "type": "string",
+            "description": "action (the app's own accessibility action) or gesture (a simulated finger)"
+          }
+        }
+      }
+    },
+    {
+      "id": "computer.long_press",
+      "taskType": "one_shot",
+      "description": "Press and hold an element of the last computer.observe (element_id) or a point (x, y), e.g. for a context menu. Returns the target hit and the method used (action or gesture).",
+      "timeoutSeconds": 20,
+      "permissions": [
+        "input"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to control your phone screen (tap, type or swipe for you). Please confirm.",
+      "risk": "high",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "element_id": {
+            "type": "string",
+            "description": "Element id from the latest computer.observe."
+          },
+          "x": {
+            "type": "number",
+            "description": "Screen x in pixels of the latest observation."
+          },
+          "y": {
+            "type": "number",
+            "description": "Screen y in pixels."
+          },
+          "duration_ms": {
+            "type": "integer",
+            "description": "How long to hold.",
+            "default": 600,
+            "minimum": 50,
+            "maximum": 5000
+          },
+          "observation_id": {
+            "type": "string",
+            "description": "the observation_id of the computer.observe result the element_id comes from; a stale id is refused"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "target": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "the element_id that was hit (absent for a point)"
+              },
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            }
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "method": {
+            "type": "string",
+            "description": "action (the app's own accessibility action) or gesture (a simulated finger)"
+          }
+        }
+      }
+    },
+    {
+      "id": "computer.type",
+      "taskType": "one_shot",
+      "description": "Type text into a text field (never a password field). Without element_id it uses the focused field: tap the field first. Returns how many characters were typed. Prefer this over keyboard.*: it targets elements of the last computer.observe and reports what it hit.",
+      "timeoutSeconds": 20,
+      "permissions": [
+        "input"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to control your phone screen (tap, type or swipe for you). Please confirm.",
+      "risk": "high",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text to type."
+          },
+          "element_id": {
+            "type": "string",
+            "description": "Element id from the latest computer.observe."
+          },
+          "clear_first": {
+            "type": "boolean",
+            "description": "Replace the field's content.",
+            "default": false
+          },
+          "observation_id": {
+            "type": "string",
+            "description": "the observation_id of the computer.observe result the element_id comes from; a stale id is refused"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "typed": {
+            "type": "integer",
+            "description": "characters typed"
+          },
+          "method": {
+            "type": "string",
+            "description": "set_text"
+          }
+        }
+      }
+    },
+    {
+      "id": "computer.key",
+      "taskType": "one_shot",
+      "description": "Press a navigation key: BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, ENTER or DELETE. Returns the key performed as keys. Prefer this over keyboard.*: it is the phone's own global action.",
+      "timeoutSeconds": 20,
+      "permissions": [
+        "input"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to control your phone screen (tap, type or swipe for you). Please confirm.",
+      "risk": "high",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "string",
+            "description": "The key.",
+            "enum": [
+              "BACK",
+              "HOME",
+              "RECENTS",
+              "NOTIFICATIONS",
+              "QUICK_SETTINGS",
+              "ENTER",
+              "DELETE"
+            ]
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "keys": {
+            "type": "string",
+            "description": "the global action performed, e.g. BACK"
+          }
+        }
+      }
+    },
+    {
+      "id": "computer.scroll",
+      "taskType": "one_shot",
+      "description": "Scroll the screen, or the element (element_id) or point (x, y) given, up, down, left or right by amount steps. Returns the direction and amount scrolled; observe again to see the new content.",
+      "timeoutSeconds": 30,
+      "permissions": [
+        "input"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to control your phone screen (tap, type or swipe for you). Please confirm.",
+      "risk": "high",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "description": "Which way the content moves into view.",
+            "enum": [
+              "up",
+              "down",
+              "left",
+              "right"
+            ]
+          },
+          "amount": {
+            "type": "integer",
+            "description": "How many steps.",
+            "default": 3,
+            "minimum": 1,
+            "maximum": 10
+          },
+          "element_id": {
+            "type": "string",
+            "description": "Element id from the latest computer.observe."
+          },
+          "x": {
+            "type": "number",
+            "description": "Screen x in pixels of the latest observation."
+          },
+          "y": {
+            "type": "number",
+            "description": "Screen y in pixels."
+          },
+          "observation_id": {
+            "type": "string",
+            "description": "the observation_id of the computer.observe result the element_id comes from; a stale id is refused"
+          }
+        },
+        "required": [
+          "direction"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "scroll steps performed"
+          }
+        }
+      }
+    },
+    {
+      "id": "computer.swipe",
+      "taskType": "one_shot",
+      "description": "Drag a finger from one point to another (from and to as {x, y} in screen pixels) over duration_ms. Returns the clamped from and to points. Use computer.scroll for plain scrolling.",
+      "timeoutSeconds": 20,
+      "permissions": [
+        "input"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to control your phone screen (tap, type or swipe for you). Please confirm.",
+      "risk": "high",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "x"
+              },
+              "y": {
+                "type": "number",
+                "description": "y"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "start point {x, y} in screen pixels"
+          },
+          "to": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "description": "x"
+              },
+              "y": {
+                "type": "number",
+                "description": "y"
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "description": "end point {x, y} in screen pixels"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "description": "How long the swipe takes.",
+            "default": 300,
+            "minimum": 50,
+            "maximum": 3000
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            }
+          },
+          "to": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "integer"
+              },
+              "y": {
+                "type": "integer"
+              }
+            }
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          }
+        }
+      }
+    },
+    {
+      "id": "computer.apps.list",
+      "taskType": "one_shot",
+      "description": "List the apps on the phone that can be opened, optionally filtered by name (query). Returns apps with id (package) and name, and count. Use the name with computer.apps.launch.",
+      "requireConfirmation": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Part of the app name."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "count": {
+            "type": "integer",
+            "description": "number of apps returned"
+          }
+        }
+      }
+    },
+    {
+      "id": "computer.apps.launch",
+      "taskType": "one_shot",
+      "description": "Open an installed app on the phone by name (or package id), matched the way a person says it, never guessed. Returns the launched app's id and name.",
+      "timeoutSeconds": 20,
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to open an app on your phone. Please confirm.",
+      "risk": "medium",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "App name."
+          },
+          "id": {
+            "type": "string",
+            "description": "Android package name (alternative to name)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "launched": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          }
+        }
+      }
+    },
+    {
+      "id": "computer.apps.foreground",
+      "taskType": "one_shot",
+      "description": "Say which app is in front on the phone: its package id, name and window title. Cheaper than computer.observe when only the app matters.",
+      "timeoutSeconds": 10,
+      "requireConfirmation": false,
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          }
+        }
+      }
+    }
+  ]
+}

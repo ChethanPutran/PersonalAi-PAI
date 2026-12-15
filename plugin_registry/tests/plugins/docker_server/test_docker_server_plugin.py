@@ -4,7 +4,8 @@ import asyncio
 import json
 import subprocess
 
-from registry_kit import load_artifact
+import pytest
+from registry_kit import latest_manifest, load_artifact
 
 DOCKER = load_artifact("docker_server", "docker_server_plugin")
 
@@ -80,7 +81,12 @@ def test_docker_reads_and_changes_one_container_at_a_time(monkeypatch):
     assert "hunter2" not in logs["text"] and "password=***" in logs["text"] and ["--since", "30m"] == d.calls[-1][-3:-1]
     assert call(DOCKER, "docker.restart", container="web") == {"ok": True, "container": "web", "action": "restart"}
     assert d.calls[-1] == ["restart", "web"]
-    assert call(DOCKER, "docker.stats")["count"] == 1
+    stats = call(DOCKER, "docker.stats")
+    assert stats["count"] == 1
+    # 1.0.3: the same rows as objects (PAI-ORCH-034 4.4); percentages are numbers.
+    assert stats["containers"] == [
+        {"name": "web", "memory": "10MiB", "network": "1kB", "cpu_percent": 1.0, "memory_percent": 1.0}
+    ]
 
 
 def test_docker_refuses_bad_names_and_reports_why_it_failed(monkeypatch):
@@ -95,3 +101,14 @@ def test_docker_refuses_bad_names_and_reports_why_it_failed(monkeypatch):
     assert call(DOCKER, "docker.ps")["error"] == "permission_denied"
     monkeypatch.setattr(DOCKER.shutil, "which", lambda _: None)
     assert call(DOCKER, "docker.ps")["error"] == "docker_not_available"
+
+
+@pytest.mark.parametrize(
+    "cap",
+    ["docker.ps", "docker.logs", "docker.inspect", "docker.stats", "docker.start", "docker.stop", "docker.restart"],
+)
+def test_the_capability_meets_the_description_floor(cap):
+    """1.0.3 (PAI-ORCH-034 4.7): at least 60 characters, every parameter described."""
+    spec = next(c for c in latest_manifest("docker_server")["capabilities"] if c["id"] == cap)
+    assert len(spec["description"]) >= 60
+    assert all(p.get("description") for p in (spec["parameters"].get("properties") or {}).values())

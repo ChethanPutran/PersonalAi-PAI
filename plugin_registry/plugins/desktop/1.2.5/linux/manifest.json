@@ -1,0 +1,823 @@
+{
+  "schemaVersion": 4,
+  "id": "desktop",
+  "name": "Desktop",
+  "version": "1.2.5",
+  "description": "Desktop conveniences: clipboard, audio, volume, media, notifications, and opening, listing and closing apps.",
+  "author": "PAI",
+  "license": "MIT",
+  "type": "native",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.desktop",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_desktop.so",
+      "entrypoint": "pai_plugin_module_create",
+      "abiVersion": 2
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [
+    "clipboard",
+    "notifications",
+    "network",
+    "filesystem"
+  ],
+  "capabilities": [
+    {
+      "id": "clipboard.read",
+      "requireConfirmation": true,
+      "confirmationReason": "Reading clipboard contents can be sensitive. Please confirm that you want to read the clipboard.",
+      "description": "Read the text on this desktop's clipboard. Returns text, has_text and length (an empty clipboard is ok with has_text false). To put text on the clipboard use clipboard.write.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "the clipboard text (empty when the clipboard holds no text)"
+          },
+          "has_text": {
+            "type": "boolean",
+            "description": "true when the clipboard holds text"
+          },
+          "length": {
+            "type": "integer"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "stderr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "clipboard.write",
+      "requireConfirmation": true,
+      "confirmationReason": "Writing to the clipboard can be sensitive. Please confirm that you want to write to the clipboard.",
+      "description": "Put text on this desktop's clipboard, replacing what was there. Returns length (characters written, in bytes). To read the clipboard use clipboard.read.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text to put on the clipboard. The older name content is still accepted for one version."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "length": {
+            "type": "integer",
+            "description": "bytes put on the clipboard"
+          },
+          "bytes_written": {
+            "type": "integer"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "stderr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "audio.play",
+      "requireConfirmation": false,
+      "description": "Play an audio file on this desktop (path) or a stream (url) in the background and return at once with the tool used. To speak text aloud use audio.speak.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "An http(s) address of the audio to play (give url or path)."
+          },
+          "path": {
+            "type": "string",
+            "description": "A local audio file on this desktop (give url or path)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "permissions": [
+        "filesystem"
+      ]
+    },
+    {
+      "id": "audio.speak",
+      "requireConfirmation": false,
+      "description": "Speak text aloud on this desktop with the system text-to-speech engine. Returns the tool used and the text length. To play an audio file use audio.play.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text to speak."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "length": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "max": {
+            "type": "integer"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "stderr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "media.control",
+      "requireConfirmation": false,
+      "description": "Control media playback via playerctl (play/pause/next/previous/stop/status).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "play",
+              "pause",
+              "play-pause",
+              "stop",
+              "next",
+              "previous",
+              "status"
+            ],
+            "description": "What to do with the playing media: play, pause, play-pause, stop, next, previous or status."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "notifications.read",
+      "requireConfirmation": true,
+      "confirmationReason": "Reading desktop notifications can be sensitive. Please confirm that you want to read the notifications.",
+      "description": "List recent desktop notifications. Requires the dunst notification daemon; other desktops return 'not_supported'.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "notifications": {
+            "type": "object",
+            "description": "the daemon's history object (dunstctl), or {text} when it printed something else"
+          },
+          "format": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "notifications.dismiss",
+      "requireConfirmation": true,
+      "confirmationReason": "Dismissing desktop notifications can be sensitive. Please confirm that you want to dismiss the notifications.",
+      "description": "Dismiss all desktop notifications. Requires the dunst notification daemon; other desktops return an error.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "notifications.send",
+      "requireConfirmation": false,
+      "description": "Show a notification on this desktop (title and message). Returns the tool used and the urgency. It does not wait for the user; to read existing notifications use notifications.read.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Notification title."
+          },
+          "message": {
+            "type": "string",
+            "description": "Notification body text."
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "critical"
+            ],
+            "default": "normal",
+            "description": "low, normal or critical (critical stays until dismissed on most desktops)."
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 600000,
+            "description": "How long to show it, in milliseconds (0-600000; 0 = the desktop's default)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "urgency": {
+            "type": "string"
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "stderr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "audio.volume",
+      "requireConfirmation": false,
+      "description": "Get, set, mute or unmute the default audio output volume of this desktop. Returns level (percent) and muted.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "get",
+              "set",
+              "mute",
+              "unmute"
+            ],
+            "default": "get",
+            "description": "get (default), set (needs level), mute or unmute."
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Volume percent; required when action is 'set'."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "volume": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "stderr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      },
+      "unsupported": [
+        "stream"
+      ]
+    },
+    {
+      "id": "app.launch",
+      "description": "Launch a desktop app or open a file/URL. To open a local file use url with file:// scheme (e.g. 'file:///home/user/image.jpg'). To launch an app by name use the app field. Fire-and-forget: an app started this way can NOT be closed later. Use app.open if the user may ask to close it.",
+      "requireConfirmation": true,
+      "confirmationReason": "Launching applications or opening URLs can be sensitive. Please confirm that you want to proceed.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "Application name to launch (e.g., 'firefox', 'eog', 'spotify'). Do NOT include file arguments here — use the url field for files."
+          },
+          "url": {
+            "type": "string",
+            "description": "URL or local file to open with the default handler. For local files use file:// scheme, e.g. 'file:///home/chethan/Pictures/image.jpg'. For web URLs use https://."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "closable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "app.open",
+      "requireConfirmation": true,
+      "confirmationReason": "Opening an application, file or link can be sensitive. Please confirm that you want to proceed.",
+      "description": "Open an app, a local file (url with file:// or an absolute path) or a web link, in a way PAI keeps track of so it can be closed later with app.close. Pass app (name or id, e.g. 'calculator'), url, or both (open that file in that app). Returns a handle. If the app was already running and just took the request, closable is false and it cannot be closed by PAI.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "Application name or desktop id, e.g. 'calculator' or 'org.gnome.Calculator'."
+          },
+          "url": {
+            "type": "string",
+            "description": "File (file:// URL or absolute path) or web link to open. With no app, the default application is used."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer"
+          },
+          "closable": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "app.close",
+      "requireConfirmation": true,
+      "risk": "high",
+      "confirmationReason": "Closing an application can lose unsaved work. Please confirm that you want to close it.",
+      "description": "Close an app that PAI opened with app.open. Identify it by handle (from app.open / app.list) or by app name; with neither, closes the only open app. Only apps opened with app.open can be closed, never other apps or ones started with app.launch. Graceful first; force=true kills an app that will not exit.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Handle returned by app.open."
+          },
+          "app": {
+            "type": "string",
+            "description": "Name of an app PAI opened, e.g. 'calculator'."
+          },
+          "force": {
+            "type": "boolean",
+            "default": false,
+            "description": "Kill the app if it does not exit gracefully."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "still_running": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "app": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "forced": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    },
+    {
+      "id": "app.list",
+      "requireConfirmation": false,
+      "description": "List the apps PAI has open on this desktop and can close with app.close: id (the handle), name, pid and what each was opened with. Filter with query and limit.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Only apps whose name contains this text (case-insensitive)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 500,
+            "description": "At most this many apps (1-500)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "the handle to pass to app.close"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "the app's name"
+                },
+                "handle": {
+                  "type": "string"
+                },
+                "app": {
+                  "type": "string"
+                },
+                "pid": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "desktop 1.2.5: clipboard text / length, app.list id / name / query / limit; shared clipboard and app contract names",
+    "features": [
+      "clipboard.read returns text and has_text; clipboard.write takes text and returns length (PAI-ORCH-034 4.7)",
+      "app.list items carry id and name; app.list takes query (part of the name) and limit",
+      "audio.volume lists stream as unsupported (the phone's per-stream volume does not exist here)"
+    ],
+    "fixes": [
+      "clipboard.write's parameter content is now text, the phone's name; content is accepted for one version and clipboard.read still returns content for one version",
+      "Every capability description says what it returns; every parameter is described"
+    ]
+  }
+}

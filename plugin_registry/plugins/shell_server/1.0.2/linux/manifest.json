@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 2,
+  "type": "python",
+  "author": "PAI",
+  "license": "MIT",
+  "runtime": {
+    "kind": "server",
+    "nativeModule": "pai.shell.server",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/shell_server_plugin.py",
+      "entrypoint": "create_plugin"
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "server"
+  ],
+  "id": "shell_server",
+  "name": "Shell (server)",
+  "version": "1.0.2",
+  "description": "Run a whitelisted command on this server (no shell: arguments are executed directly).",
+  "permissions": [
+    "shell"
+  ],
+  "metadata": {
+    "allowedPrefixes": [
+      "ls",
+      "pwd",
+      "whoami",
+      "date",
+      "uptime",
+      "hostname",
+      "uname",
+      "df",
+      "du",
+      "free",
+      "ps",
+      "vmstat",
+      "iostat",
+      "cat",
+      "head",
+      "tail",
+      "wc",
+      "grep",
+      "find",
+      "stat",
+      "file",
+      "echo",
+      "git status",
+      "git log",
+      "git diff",
+      "git branch",
+      "git show",
+      "systemctl status",
+      "systemctl list-units",
+      "docker ps",
+      "docker images",
+      "docker logs"
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "shell.exec",
+      "description": "Run one whitelisted command on this server without a shell and return its exit_code, stdout and stderr. Shell metacharacters (; & | > < $ `) are refused; read-only by default (ls, cat, grep, find, df, ps, git status, docker ps ...), PAI_SHELL_WHITELIST on the device replaces the list. For containers prefer docker.*, for repositories git.*, for files files.*: they return structured results and ask less often.",
+      "permissions": [
+        "shell"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "Executing shell commands can be dangerous. Please confirm that you want to run this command.",
+      "precondition": {
+        "type": "commandPrefix",
+        "field": "command",
+        "allowedPrefixesRef": "metadata.allowed_prefixes"
+      },
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command to run, e.g. 'ls -la /tmp'"
+          },
+          "timeout_sec": {
+            "type": "integer",
+            "default": 30,
+            "description": "Hard timeout in seconds (1-300)"
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Working folder; must be inside the device's allowed shell folders (default: the agent's home)."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some refusals"
+          },
+          "exit_code": {
+            "type": "integer",
+            "description": "the command's exit status, once it ran"
+          },
+          "stdout": {
+            "type": "string",
+            "description": "standard output, cut at the size limit, secrets blanked"
+          },
+          "stderr": {
+            "type": "string",
+            "description": "standard error, cut at the size limit, secrets blanked"
+          },
+          "timed_out": {
+            "type": "boolean",
+            "description": "true when the command was stopped at timeout_sec"
+          },
+          "command": {
+            "type": "string",
+            "description": "the command that ran (secrets blanked)"
+          },
+          "cwd": {
+            "type": "string",
+            "description": "the folder it ran in"
+          }
+        },
+        "description": "exit_code, stdout, stderr, timed_out, command and cwd are present once the command ran; ok is false for a non-zero exit, a timeout (error timeout) or a refusal (error command_not_whitelisted ...)"
+      },
+      "taskType": "one_shot",
+      "timeoutSeconds": 300
+    }
+  ],
+  "changelog": {
+    "summary": "shell.exec follows the shared shell contract: the result always says timed_out, the command and the folder it ran in, and error/message/hint are declared (PAI-ORCH-034 4.7)."
+  }
+}

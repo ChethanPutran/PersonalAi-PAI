@@ -28,6 +28,9 @@ def test_system_numbers_are_sane():
     assert info["ok"] and info["hostname"] and info["uptime_seconds"] > 0
     disk = call(SYS, "system.disk", path="/")
     assert disk["ok"] and disk["count"] == 1 and len(disk["entries"].split("\t")) == 6
+    # 1.0.2: the same disks as objects (PAI-ORCH-034 4.4).
+    (only,) = disk["disks"]
+    assert only["mount"] == "/" and only["total_gb"] > 0 and 0 <= only["used_percent"] <= 100
     assert call(SYS, "system.disk", path="relative")["error"] == "bad_parameter"
     assert call(SYS, "system.disk", path="/definitely/not/here")["error"] == "file_not_found"
 
@@ -42,6 +45,10 @@ def test_process_list_finds_this_process_and_blanks_secrets(tmp_path):
         assert out["ok"] and out["count"] >= 1
         line = next(ln for ln in out["entries"].splitlines() if ln.startswith(f"{secret.pid}\t"))
         assert "hunter2" not in line and "abc123def" not in line and "***" in line
+        # 1.0.2: the same processes as objects, secrets blanked there too (PAI-ORCH-034 4.4).
+        proc = next(p for p in out["processes"] if p["pid"] == secret.pid)
+        assert "hunter2" not in proc["command"] and "***" in proc["command"] and isinstance(proc["memory_mb"], float)
+        assert [p["pid"] for p in out["processes"]] == [int(ln.split("\t")[0]) for ln in out["entries"].splitlines()]
         assert call(SYS, "process.list", sort="colour")["error"] == "bad_parameter"
         assert call(SYS, "process.list", sort="pid", limit=1)["count"] == 1
     finally:

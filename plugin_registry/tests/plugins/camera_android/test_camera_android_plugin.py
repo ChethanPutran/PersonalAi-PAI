@@ -104,3 +104,11 @@ def test_every_result_declares_the_failure_fields_the_code_builds(cap: str) -> N
     """Since 1.0.9 (PAI-ORCH-034 phase 5), as the Linux camera plugin declares them."""
     props = PLUGIN.capability(cap)["outputSchema"]["properties"]
     assert {"error", "message"} <= set(props) and {"error", "message"} <= PLUGIN.result_keys
+
+
+@pytest.mark.parametrize("cap", ["camera.capture", "camera.record"])
+def test_the_capability_meets_the_description_floor(cap: str) -> None:
+    """1.0.10 (PAI-ORCH-034 4.7, manifest only, plugin.dex unchanged): at least 60 characters, every parameter described."""
+    spec = PLUGIN.capability(cap)
+    assert len(spec["description"]) >= 60
+    assert all(p.get("description") for p in (spec["parameters"].get("properties") or {}).values())

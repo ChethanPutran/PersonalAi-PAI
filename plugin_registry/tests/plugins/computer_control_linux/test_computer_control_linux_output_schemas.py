@@ -239,3 +239,38 @@ def test_nothing_acts_without_the_users_consent(desk, cap, params) -> None:
     r = fits(cap, call(desk.start(consent=False), cap, **params))
     assert r["ok"] is False and r["_error"] == "input_not_consented" and r["message"] and r["hint"]
     assert not desk.marker.exists()
+
+
+COMPUTER_CAPABILITIES = [
+    "computer.status",
+    "computer.observe",
+    "computer.click",
+    "computer.long_press",
+    "computer.type",
+    "computer.key",
+    "computer.scroll",
+    "computer.swipe",
+    "computer.apps.list",
+    "computer.apps.launch",
+    "computer.apps.foreground",
+]
+
+
+@pytest.mark.parametrize("cap", COMPUTER_CAPABILITIES)
+def test_the_capability_meets_the_description_floor(cap: str) -> None:
+    """1.0.5 (PAI-ORCH-034 4.7, manifest only: the library is byte-identical to 1.0.4): at least 60 characters, every
+    parameter described, and the actions an agent uses to operate an app say they are preferred over mouse/keyboard."""
+    spec = next(c for c in latest_manifest("computer_control")["capabilities"] if c["id"] == cap)
+    assert len(spec["description"]) >= 60
+    assert all(p.get("description") for p in (spec["parameters"].get("properties") or {}).values())
+    if cap in ("computer.click", "computer.type", "computer.key"):
+        assert "mouse" in spec["description"] and "keyboard" in spec["description"]
+
+
+def test_the_1_0_5_library_is_the_1_0_4_library() -> None:
+    """A manifest-only bump: the shipped library must not change without its source (computer.long_press still lacks
+    `method`, which needs a rebuild on a host with libatspi2.0-dev and libxtst-dev; ISS-0339)."""
+    folder = REGISTRY / "computer_control"
+    old = (folder / "1.0.4" / "linux" / "artifact").glob("*.so")
+    new = {p.name: p.read_bytes() for p in (folder / "1.0.5" / "linux" / "artifact").glob("*.so")}
+    assert new and {p.name: p.read_bytes() for p in old} == new

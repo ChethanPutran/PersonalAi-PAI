@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 3,
+  "id": "shell",
+  "name": "Shell",
+  "version": "1.0.4",
+  "description": "Execute whitelisted shell commands on the host.",
+  "author": "PAI",
+  "license": "MIT",
+  "type": "native",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.shell",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_shell.so",
+      "entrypoint": "pai_plugin_module_create",
+      "abiVersion": 2
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [
+    "shell"
+  ],
+  "metadata": {
+    "allowedPrefixes": [
+      "ls",
+      "pwd",
+      "whoami",
+      "date",
+      "uptime",
+      "hostname",
+      "uname",
+      "df",
+      "du",
+      "free",
+      "ps",
+      "top",
+      "htop",
+      "iostat",
+      "vmstat",
+      "cat",
+      "head",
+      "tail",
+      "wc",
+      "grep",
+      "find",
+      "stat",
+      "file",
+      "git status",
+      "git log",
+      "git diff",
+      "git branch",
+      "git show",
+      "systemctl status",
+      "systemctl list-units",
+      "docker ps",
+      "docker images",
+      "docker logs",
+      "echo",
+      "cp",
+      "mv",
+      "mkdir",
+      "xdg-open",
+      "eog",
+      "eom",
+      "xviewer",
+      "display",
+      "feh",
+      "gpicview",
+      "gthumb"
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "shell.exec",
+      "description": "Run one whitelisted command on this desktop without a shell and return its exit_code, stdout and stderr (ok is false on a non-zero exit, a timeout or a refusal). Shell metacharacters (; & | > < $ `) are refused; PAI_SHELL_WHITELIST on the device replaces the allowed prefixes. For containers prefer docker.*, for repositories git.*, for files files.*: they return structured results and ask less often.",
+      "permissions": [
+        "shell"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "Executing shell commands can be dangerous. Please confirm that you want to run this command.",
+      "precondition": {
+        "type": "commandPrefix",
+        "field": "command",
+        "allowedPrefixesRef": "metadata.allowed_prefixes"
+      },
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command to run, e.g. 'ls -la /tmp'"
+          },
+          "timeout_sec": {
+            "type": "integer",
+            "default": 30,
+            "description": "Hard timeout in seconds (1-300). The older name timeoutSec is still accepted for one version."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Working folder; must be inside the device's allowed shell folders (PAI_SHELL_CWD_ROOTS, default: the user's home). Default: the home folder."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timed_out": {
+            "type": "boolean"
+          },
+          "command": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true,
+        "description": "exit_code, stdout and stderr are present once the command ran; ok is false for a non-zero exit, a timeout (timed_out true, error timeout) or a refusal (error command_not_whitelisted ...)"
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "shell 1.0.4: timeout_sec and cwd declared as the shared shell.exec contract names (timeoutSec still accepted)",
+    "features": [
+      "shell.exec declares cwd (the library already ran the command in a folder inside PAI_SHELL_CWD_ROOTS)"
+    ],
+    "fixes": [
+      "timeoutSec renamed timeout_sec, the name shell_server uses (PAI-ORCH-034 4.7); timeoutSec stays accepted as an alias for one version"
+    ]
+  }
+}

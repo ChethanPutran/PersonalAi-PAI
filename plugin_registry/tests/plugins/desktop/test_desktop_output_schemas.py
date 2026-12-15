@@ -117,9 +117,30 @@ def test_the_manifest_declares_a_schema_for_exactly_the_capabilities_tested_here
 
 def test_clipboard_read_and_write_fit_their_schemas(make) -> None:
     p = make("xclip")
-    r = fits("clipboard.write", p.call("clipboard.write", content="héllo"))
-    assert r["ok"] is True and r["bytes_written"] == len("héllo".encode())
-    assert fits("clipboard.read", p.call("clipboard.read"))["content"] == "héllo"
+    r = fits("clipboard.write", p.call("clipboard.write", text="héllo"))
+    assert r["ok"] is True and r["length"] == r["bytes_written"] == len("héllo".encode())
+    read = fits("clipboard.read", p.call("clipboard.read"))
+    assert read["text"] == "héllo" and read["has_text"] is True and read["length"] == len("héllo".encode())
+    assert read["content"] == "héllo"  # the 1.2.4 name, returned (undeclared) for one more version
+
+
+def test_clipboard_write_still_accepts_the_old_name_content_and_text_wins(make) -> None:
+    p = make("xclip")
+    assert fits("clipboard.write", p.call("clipboard.write", content="old"))["ok"] is True
+    assert fits("clipboard.read", p.call("clipboard.read"))["text"] == "old"
+    fits("clipboard.write", p.call("clipboard.write", text="new", content="ignored"))
+    assert fits("clipboard.read", p.call("clipboard.read"))["text"] == "new"
+    missing = fits("clipboard.write", p.call("clipboard.write"))
+    assert missing["ok"] is False and missing["_error"].startswith("missing_required_param")
+    bad = p.call("clipboard.write", text=5)
+    assert bad["ok"] is False and bad["_error"] == "bad_parameter"
+
+
+def test_an_empty_clipboard_is_ok_with_has_text_false(make) -> None:
+    p = make()
+    p.script("xclip", 'case "$*" in *-o*) exit 0;; esac')
+    r = fits("clipboard.read", p.call("clipboard.read"))
+    assert r["ok"] is True and r["text"] == "" and r["has_text"] is False and r["length"] == 0
 
 
 def test_audio_play_audio_speak_and_volume_fit_their_schemas(make, tmp_path) -> None:
@@ -158,6 +179,18 @@ def test_app_launch_open_list_and_close_fit_their_schemas(make) -> None:
     assert opened["closable"] is True and opened["handle"].startswith("open-") and opened["pid"] > 1
     listing = fits("app.list", p.call("app.list"))
     assert listing["count"] == 1 and listing["apps"][0]["handle"] == opened["handle"]
+    # the shared app.list item fields: id (the handle) and name (the app)
+    assert listing["apps"][0]["id"] == opened["handle"] and listing["apps"][0]["name"] == "fakeapp"
+    assert fits("app.list", p.call("app.list", query="FAKE"))["count"] == 1
+    assert fits("app.list", p.call("app.list", query="other"))["apps"] == []
+    p.script("otherapp", "exec /bin/sleep 120")
+    fits("app.open", p.call("app.open", app="otherapp"))
+    assert fits("app.list", p.call("app.list"))["count"] == 2
+    assert fits("app.list", p.call("app.list", limit=1))["count"] == 1
+    for bad in ({"limit": 0}, {"limit": 501}, {"limit": "2"}, {"query": 5}):
+        r = p.call("app.list", **bad)
+        assert r["ok"] is False and r["_error"] == "bad_parameter" and r["message"], bad
+    fits("app.close", p.call("app.close", app="otherapp"))
     closed = fits("app.close", p.call("app.close", handle=opened["handle"]))
     assert closed["closed"] == [opened["handle"]] and closed["count"] == 1 and closed["app"] == "fakeapp"
     gone = fits("app.close", p.call("app.close", handle=opened["handle"]))
@@ -181,7 +214,7 @@ def test_every_capability_fails_cleanly_on_hostile_or_missing_input(make, tmp_pa
     p = make()  # no tool installed at all
     hostile = {
         "clipboard.read": {},
-        "clipboard.write": {"content": "x"},
+        "clipboard.write": {"text": "x"},
         "audio.play": {"url": "--script=evil"},
         "audio.speak": {"text": "x" * 40000},
         "media.control": {"action": "rm -rf /"},
@@ -203,3 +236,14 @@ def test_every_capability_fails_cleanly_on_hostile_or_missing_input(make, tmp_pa
         assert r.get("message"), f"{cap} failed without a message (ISS-0304): {r}"
         assert not conforms(SCHEMAS[cap], {k: v for k, v in r.items() if k != "_error"}), cap
     assert fits("app.list", p.call("app.list"))["apps"] == []
+
+
+def test_the_manifest_meets_the_shared_contract_names_and_the_description_floor() -> None:
+    caps = {c["id"]: c for c in latest_manifest("desktop")["capabilities"]}
+    assert list(caps["clipboard.write"]["parameters"]["properties"]) == ["text"]
+    assert {"text", "has_text", "length"} <= set(caps["clipboard.read"]["outputSchema"]["properties"])
+    assert "content" not in caps["clipboard.read"]["outputSchema"]["properties"]
+    assert caps["audio.volume"]["unsupported"] == ["stream"]
+    for cid, cap in caps.items():
+        assert len(cap["description"]) >= 60, cid
+        assert all(spec.get("description") for spec in cap["parameters"].get("properties", {}).values()), cid
