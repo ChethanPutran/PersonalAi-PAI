@@ -202,7 +202,7 @@ Built: steps of ONE plan that touch the same file are ordered behind `orchestrat
 ## Planner safety checks (follow-ups of ISS-0331..ISS-0333, `design_docs/01_orchestration/dag_planner/plan_checks.md`)
 - [ ] Mark `askIfUnspecified: true` on Android `camera.record` `lens` (needs `camera` 1.0.9 android) and decide for the Linux camera's `lens` (a laptop usually has one camera, so probably not).
 - [ ] Prompt shrink batch: drop prompt rules RULE-04b, ASK-02's marker clause, ASK-06 and DEV-05 to one clause each now that code enforces them (removal order in the prompt rule sort, batch 0 done).
-- [ ] The FILE_FROM_TEXT retry hint in `Planner.create_plan` still says "agent.start ... otherwise ask" without `plan.continue` (prompt rule PATH-05); left alone while the retry loop was being changed on another branch.
+- [ ] Planner retry hints (left to the branch changing `planner.py` file hints): `REFERENCE_DENIED_HINT` says "save it with files.write at a path you write", which for a file only a listing can find invites an invented path (prompt rule MIS-04); the FILE_FROM_TEXT hint in `Planner.create_plan` says "agent.start ... otherwise ask" without `plan.continue` (prompt rule PATH-05). Both should name `plan.continue` when it is offered.
 
 ## Restart handling: three features today, merge and split later (PAI-ORCH-025, `design_docs/01_orchestration/execution_engine/durable_state.md` section 4a)
 Today there are three pieces for "a request was running when the server stopped": **task recovery** (`TaskManager.recover_unfinished`, automatic, per task), **plan resume** (`POST /plans/{id}/resume`, manual, per plan; it joins tasks recovery already owns since ISS-0269) and **auto-resume** (designed, flag off). They overlap on purpose for now.
