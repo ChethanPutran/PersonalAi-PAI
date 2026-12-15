@@ -8,9 +8,9 @@
 | Title | Plan operations for goals whose later steps depend on what earlier steps find, and moving planner rules from the prompt into code |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15) |
-| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 partly built (2026-12-15, 7.3: registry test, router contract, manifest/Python fixes; native and Android rebuilds deferred); phase 4 partly built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; the core rewrite and the whole-plan schema deferred); phase 2 built (2026-12-15, 7.5: `foreach` phase A, `collect`, prompt v1.3.17) |
+| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 built (2026-12-15, 7.3 and 7.6: contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions; one native gap left, ISS-0339); phase 4 partly built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; the core rewrite and the whole-plan schema deferred); phase 2 built (2026-12-15, 7.5: `foreach` phase A, `collect`, prompt v1.3.17) |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.6 |
+| Version | 1.7 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -142,7 +142,7 @@ The plan language changes above only help if what the planner is told about a ca
 
 Families in order of planner impact: `files` (desktop, Android, server), `camera`, `docker` and `system` (list outputs), `clipboard` / `app` / `notifications` / `audio` (desktop vs phone), `computer` (already has a contract: check the manifests follow it), `shell`.
 
-What phase 5 actually built, and what it left for a host that can rebuild native and Android plugins: section 7.3.
+What phase 5 built: sections 7.3 (registry test, router contract, manifest-only fixes) and 7.6 (contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions).
 
 ## 5. Safety and Security
 
@@ -169,7 +169,7 @@ What phase 5 actually built, and what it left for a host that can rebuild native
 | 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Built (7.5), PR open: behind `orchestration.task_foreach` (default off), prompt v1.3.17 |
 | 3 | Staged before asking (4.5) | phase 1 | Built (7.2), PR open |
 | 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Partly built (7.4): prompt v1.3.16 (duplicates and code-enforced rules cut, family rules by shown family); core rewrite and whole-plan schema not started |
-| 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Partly built (7.3), PR open: registry test, router contract, manifest/Python fixes; native and Android rebuilds, `unsupported` lists, contract files, description floor and overlaps not started |
+| 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Built (7.3 merged #424; 7.6 PR open): contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions, structured lists; left: `computer.long_press` `method` on Linux (ISS-0339) and on-device verification |
 
 Each phase is one PR with its live before/after on the affected scenarios, then the full tier run at the end of phase 4, before the model comparison.
 
@@ -339,6 +339,77 @@ Design: [foreach_fan_out.md](foreach_fan_out.md) section 4 (summary) and [task_r
 
 No regression on the three phase 1 scenarios (8/8 each on AIRouter before, 7.1). The failing dev plans held no `foreach`. Not measured: the held-out target, tiers 0 to C, hosted models.
 
+### 7.6 Phase 5 completed (2026-12-15)
+
+Everything 7.3 left, on a host that has the toolchains: CMake + g++ for the native plugins (`plugin_registry/shared/build_linux.sh <plugin>@<version>`), the Android SDK (`/data2/chethan/tools/android-sdk`, build-tools 34.0.0, android-35) with the offline Gradle 8.7 cache for the Kotlin plugins (the steps of `scripts/build_plugin.sh`: `assembleRelease testReleaseUnitTest`, `classes.jar` -> `d8 --min-api 24`), and Flutter for the app. Offline tests only; no live run.
+
+**Contracts (4.7 item 1).** `plugin_registry/contracts/<family>.json` (`app`, `audio`, `camera`, `clipboard`, `computer`, `files`, `media`, `notifications`, `shell`), one entry per shared capability id (36 ids): `parameters` (name -> JSON type), `outputs` (result path `items.[].name` -> type) and `always` (the result fields every platform declares; the rest are optional: a platform that cannot fill one leaves it out of its manifest, never declares another type). Canonical names where platforms disagreed: `output_path`, `duration_ms`, `timeout_sec`, clipboard `text`, `pixel_format`, files.read `content`, files.stat `is_dir`/`is_file`/`modified`/`modified_epoch`, files.list/du `entries` (names) + `items` + `details`, computer `keys`/`method`/`amount`/`typed`. The computer contract is the machine-checked form of `src/pai/agent/COMPUTER_CONTROL.md`.
+
+**`unsupported` (4.7 item 1).** A capability may list contract parameters it does not accept (`CapabilitySpec.unsupported`, `manifest.schema.json`, manifest `schemaVersion` 4, `manifest_schema_max` 4 synced by `pai-sync-versions`; a name both declared and listed, or the list below schemaVersion 4, is refused). The device agent (`pai_device.plugins.unsupported_parameters`, Python and native plugins on server devices) and the app (`PluginCapability.unsupportedIn`, `CapabilityDispatcher.invoke`, `PluginService.invoke`: native Linux and Android plugins) refuse a call that uses one with `unsupported_parameter` (message names them, hint: leave them out or use another device) before the plugin runs. Used by: camera_linux (capture `max_dimension`, `save_to_gallery`; record `lens`, `save_to_gallery`), desktop `audio.volume` `stream`, files_android `files.read` `binary`, phone (`app.launch` `url`, `app.open` `app`, `notifications.send` `timeout_ms`, `urgency`). The planner sees such a parameter as `(only with <plugin ids>)` (7.3's `parameter_contract.py`, unchanged; it already says the same).
+
+**Registry test, new rule (4.7 item 2).** `test_registry_shared_contracts.py` now compares each plugin with the contract of the id (parameters declared or `unsupported`, same types, none outside the contract; result fields inside the contract with its types, every `always` field declared), requires a contract for every shared id and checks the contract files and `unsupported` lists. The known-gaps file was regenerated under this rule.
+
+| Known gaps | ids | entries |
+|---|---|---|
+| Start, old pairwise rule (origin/main, 7.3) | 29 | 259 |
+| Start, contract rule, same manifests | 28 | 126 |
+| **End, contract rule** (the asserted list) | **1** | **1** (`computer.long_press` `output:method`) |
+| End, old pairwise rule (reported only: optional fields one platform cannot fill still differ) | 28 | 127 |
+
+**New plugin versions** (released ones untouched; every version has tests that name each capability):
+
+| Plugin | Version | Change | Build / verification |
+|---|---|---|---|
+| `files` (Linux) | 1.2.8 | `files.list` / `files.du` `entries` = list of names, old text in `details`, `items`; `overwrite` (copy/move), `create_dirs` (write); `binary` declared (the library already returned blobs); ISS-0336 wording | library rebuilt; real library tested (`tests/plugins/files`, 25) |
+| `files_android` | 1.2.8 | the list filters, `entries` names + `items` + `details` + `count` (ISS-0335); `files.read` `content` (+ head/tail/offset/length; `text` still returned one version), `binary` unsupported; `files.stat` contract fields; `destination_exists` | `plugin.dex` rebuilt; 27 JVM tests; `kotlin_kit` |
+| `files_server` | 1.1.11 | `overwrite`, `create_dirs`, `files.du` lists, every parameter described, ISS-0336 wording | tested (66) |
+| `camera_linux` | 1.0.10 | `output_path`, `duration_ms` (old names accepted), `pixel_format` (no alias: the result shape stays closed), `lens`, `mime`, record `width`/`height`/`mime`, `unsupported` | library rebuilt; tested against the real library without a camera (no `/dev/video*`): success results checked against samples and the source |
+| `camera_android` | 1.0.10 | descriptions only | `plugin.dex` unchanged from 1.0.9 (20 JVM tests on the same source) |
+| `desktop` | 1.2.5 | `clipboard.write` `text` (`content` accepted), `length`; `clipboard.read` `text`, `has_text` (`content` still returned); `app.list` `id`, `name`, `query`, `limit`; `audio.volume` `stream` unsupported | library rebuilt; real library tested |
+| `phone` | 1.0.4 | `app.list` `count`, `clipboard.read` `length`, `unsupported` lists (refused in the plugin as well) | `plugin.dex` rebuilt; 8 JVM tests |
+| `shell` (Linux) | 1.0.4 | `timeout_sec` (`timeoutSec` accepted), `cwd` declared (already supported) | library rebuilt; tested |
+| `shell_server` | 1.0.2 | `timed_out`, `command`, `cwd` on every run; error/message/hint declared | tested |
+| `computer_control_android` | 1.0.5 | contract names (old ones still returned one version), `error`/`message` declared, `observation_id` accepted on long_press/scroll/type | `plugin.dex` rebuilt; 14 JVM tests |
+| `computer_control_linux` | 1.0.5 | descriptions only | library byte-identical to 1.0.4 (tested); `long_press` `method` NOT built |
+| `docker_server` | 1.0.3 | `docker.stats` `containers` objects (4.4) | tested |
+| `system_server` | 1.0.2 | `system.disk` `disks`, `process.list` `processes` objects (4.4) | tested |
+| `git_server` | 1.0.3 | `git.log` `commits`, `git.branch` `branches` objects (4.4) | tested |
+| `contacts`, `input` | 1.0.3, 1.0.3 | descriptions only (input: keyboard/mouse point to `computer.*`) | artifacts unchanged |
+
+**Structured lists (4.4).** Every list-producing capability now returns a real list next to the kept text: `files.list` and `files.du` on all platforms, `docker.stats`, `system.disk`, `process.list`, `git.log`, `git.branch` (plus `docker.ps` from phase 1). `docker.logs`, `git.diff` / `git.show` / `git.status` and `files.grep` stay text (they are text, not lists of records).
+
+**Description floor (4.7 item 4).** `plugin_registry/tests/registry/test_registry_description_floor.py`: every capability description of the newest version of each plugin/platform has at least 60 characters and every top-level parameter a description; shrink-only `description_floor_known_gaps.json`.
+
+| Description floor | Short descriptions | Undescribed parameters | Capabilities with a gap |
+|---|---|---|---|
+| Before (origin/main) | 42 of 123 | 110 of 310 | 78, in 15 manifests |
+| After | 1 of 123 | 8 of 335 | 3, all `browser_linux` (ISS-0346) |
+
+**Overlap decisions (4.7 item 5).** No capability was removed or hidden: that needs the live tiers first, which this phase did not run. Each overlap is resolved in the descriptions instead:
+
+| Overlap | Decision |
+|---|---|
+| `input.*` / `mouse.*` / `keyboard.*` vs `computer.*` | Keep both. `computer.*` (element targets from `computer.observe`, verified) is the agent's way to operate an app; `keyboard.type` / `keyboard.key` / `mouse.click` (input 1.0.3) say so, and `computer.click` / `type` / `key` (computer_control 1.0.5, both platforms) say they are preferred over mouse/keyboard. |
+| `files.read` vs `files.read_many` | Keep both; `files.read` (files_server 1.1.11) points to `files.read_many` for several whole files, `files.read_many` already says when `files.read` is better. The desktop and Android offer no `read_many`. |
+| `browser.navigate` vs `web.get_page_metadata` | Keep both; `web.get_page_metadata` already says "use a browser capability only to click, type or see the page". The browser side was not reworded: a description-only `browser` version is refused by the manifest lint (`browser.fill_form.fields` is a free-form map without `properties`, baselined only for released versions; ISS-0346). |
+| `shell.exec` vs `docker.*` / `git.*` / `files.*` | Keep; both `shell.exec` descriptions name the specific families as the better choice (structured results, ask less often). |
+| `app.list` desktop vs phone | Same fields now, different meaning (desktop: the apps PAI opened; phone: launchable apps); each description says which. |
+
+**Flutter Linux host (item 3 of the task list).** `frontend/linux` and `frontend/lib` pass parameters and results through unchanged (`dynamic_loader.cc` dumps the params object to the library; `plugin_command_router.dart` and the dispatcher do no per-capability handling), so no parameter or result handling needed aligning; the only change is the `unsupported` refusal above (`frontend/test/plugins/unsupported_parameters_test.dart`).
+
+**Not verified / not done.**
+
+| What | Why |
+|---|---|
+| `computer.long_press` `method` on Linux (the one remaining known gap) | the library build needs libatspi2.0-dev and libxtst-dev, not installed on the build host (no sudo); the manifest-only 1.0.5 ships the unchanged 1.0.4 library |
+| Android plugins on a device | built and checked by JVM unit tests and `kotlin_kit` (manifest vs Kotlin source) only |
+| `camera_linux` success path with a real camera | no `/dev/video*` on the build host |
+| Router output shapes | unchanged (`common_shape`, the part the targets agree on): optional contract fields one platform cannot fill are not shown to the planner |
+| `src/pai/planning/artifacts.py` feedback text still tells the planner to give a capture step `outputPath` | out of this phase's files (planner code); both names are accepted by every camera plugin (ISS-0345) |
+| `desktop/<version>/linux/tests/test_desktop_1_2_0.py` (a test file inside the version folder) | fails 64 of 122 on 1.2.4 and 1.2.5 alike (it expects the old text-only results); not run by CI, not changed (ISS-0347) |
+
+Breaking changes (each recorded in the plugin's changelog): `files.copy` / `files.move` refuse an existing destination unless `overwrite` is true (desktop and server used to replace it); Android `files.list` `entries` are names, not objects; `camera.capture` on Linux returns `pixel_format`, not `pixelFormat`; phone refuses `url` / `app` / `timeout_ms` / `urgency` instead of ignoring them.
+
 ## 8. Known Limitations
 
 - `data.select` cannot express "the one whose log mentions X" (that needs reading each item: `foreach` plus a `data.select` over the collected results, or staged planning).
@@ -357,3 +428,4 @@ No regression on the three phase 1 scenarios (8/8 each on AIRouter before, 7.1).
 | 1.4 | 2026-12-15 | Phase 5 partly built (7.3): registry consistency test with a shrink-only known-gaps list (321 -> 259 entries), router parameter contract, files 1.2.7, files_server 1.1.10, files_android 1.2.7, camera_android 1.0.9, phone 1.0.3; native and Android rebuilds listed as not verified (ISS-0339) |
 | 1.5 | 2026-12-15 | Phase 4 partly built (7.4): prompt v1.3.16 (5,884 -> 4,003 tokens for a first plan with every family shown, about 2,350-3,500 with retrieval), maps retrieval keywords, live harness imports the built-in families (ISS-0341), duplicates and code-enforced rules cut, family rules rendered per shown family (`families`); core rewrite and whole-plan schema deferred |
 | 1.6 | 2026-12-15 | Phase 2 built (7.5): `foreach` phase A with `collect`, caps as security settings, failed items reported, taint passed on, fail-closed item gate, prompt v1.3.17; long-form section 27 restored (ISS-0342) |
+| 1.7 | 2026-12-15 | Phase 5 completed (7.6): contract files per family, manifest `unsupported` (schemaVersion 4) refused by the device agent and the app, registry test against the contracts (known gaps 28 ids / 126 -> 1 / 1 under the contract rule; 29 / 259 at the start of 7.3 under the old rule), native and Android rebuilds (files 1.2.8, camera 1.0.10, desktop 1.2.5, shell 1.0.4, phone 1.0.4, computer_control 1.0.5), structured lists (docker.stats, system.disk, process.list, git.log, git.branch, files.du), description floor (42 -> 1 short descriptions, 110 -> 8 undescribed parameters), overlap decisions (ISS-0323, ISS-0335, ISS-0336, ISS-0339) |
