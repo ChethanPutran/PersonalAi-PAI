@@ -36,7 +36,8 @@ MANIFEST = latest_manifest("desktop")
 _STUB = """#!/bin/sh
 LOG="$STUB_LOG"; N="{name}"
 T="$LOG/$N.args.$$"; : > "$T"
-for a in "$@"; do /usr/bin/printf '%s\\n' "$a" >> "$T"; done
+# The shell's own printf: the CI runner's /usr/bin/printf printed a lone "--" argument as an empty line.
+for a in "$@"; do printf '%s\\n' "$a" >> "$T"; done
 /bin/mv "$T" "$LOG/$N.args"        # atomic: a reader never sees a half-written file
 {body}
 RC="$(/usr/bin/printenv STUB_RC_{var})"
@@ -545,7 +546,7 @@ def _fake_app(p: Plugin, name: str = "fakeapp") -> None:
     """A long-lived app: logs its args, then becomes ``sleep``."""
     p.add_script(
         name,
-        f"""/usr/bin/printf '%s\\n' "$@" > "$STUB_LOG/{name}.argv"
+        f"""printf '%s\\n' "$@" > "$STUB_LOG/{name}.argv"
 exec /bin/sleep 120""",
     )
 
