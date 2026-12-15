@@ -144,6 +144,24 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "watch.status": RiskLevel.MEDIUM,
     "watch.list": RiskLevel.MEDIUM,
     "watch.stop": RiskLevel.MEDIUM,
+    # maps / web_search (ISS-0352, last part): outside services the server calls; place and page text is untrusted data.
+    "maps.geocode": RiskLevel.MEDIUM,  # sends an address to the maps provider
+    "maps.reverse_geocode": RiskLevel.MEDIUM,  # sends a position to the maps provider
+    "maps.search_places": RiskLevel.MEDIUM,
+    "maps.search_nearby": RiskLevel.MEDIUM,
+    "maps.get_place_details": RiskLevel.MEDIUM,
+    "maps.get_directions": RiskLevel.MEDIUM,
+    "maps.get_route_options": RiskLevel.MEDIUM,
+    "maps.calculate_eta": RiskLevel.MEDIUM,
+    "maps.calculate_distance": RiskLevel.MEDIUM,
+    "maps.get_static_map": RiskLevel.MEDIUM,  # returns a link only, no image fetched
+    "web.search": RiskLevel.MEDIUM,  # sends the query to the search provider
+    "web.search_news": RiskLevel.MEDIUM,
+    "web.search_images": RiskLevel.MEDIUM,
+    "web.search_videos": RiskLevel.MEDIUM,
+    "web.search_places": RiskLevel.MEDIUM,
+    "research.search_papers": RiskLevel.MEDIUM,
+    "research.search_scholar": RiskLevel.MEDIUM,
     # Network
     "network.request": RiskLevel.MEDIUM,
     # Device
