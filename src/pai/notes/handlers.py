@@ -282,20 +282,20 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
         return {"type": "object", "properties": props, "required": list(req)}
 
     nid = {"type": "string", "description": "Note id from notes.list, or the note's exact title."}
+    title = {"type": "string", "description": "The note's title, at most 200 characters."}
+    body = {"type": "string", "description": "The note's text (plain or Markdown), up to the server's per-note limit."}
+    tags = {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Tags, stored lower case (each cut to 40 characters, at most 20 kept).",
+    }
     caps = [
         BuiltinCapability(
             "notes.create",
             "Save text as a NOTE in the user's own notes (title, body, optional tags). Use it whenever the goal says to save, "
             'write, put or keep something "in a note" or "as a note called X": the title is the name given, the body '
             "is the text. A note is not a file: never use files.write or document.create for it.",
-            obj(
-                {
-                    "title": {"type": "string"},
-                    "body": {"type": "string"},
-                    "tags": {"type": "array", "items": {"type": "string"}},
-                },
-                ["title"],
-            ),
+            obj({"title": title, "body": body, "tags": tags}, ["title"]),
             _create,
         ),
         BuiltinCapability(
@@ -303,31 +303,39 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
             "List or search the user's notes (newest first). `query` matches title, text and tags.",
             obj(
                 {
-                    "query": {"type": "string"},
-                    "tag": {"type": "string"},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+                    "query": {
+                        "type": "string",
+                        "description": "Only notes whose title, text or a tag contains this (case ignored).",
+                    },
+                    "tag": {"type": "string", "description": "Only notes carrying exactly this tag."},
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "description": "Most notes to return (1 to 50, default 20).",
+                    },
                 }
             ),
             _list,
         ),
-        BuiltinCapability("notes.get", "Read one note in full.", obj({"id": nid}, ["id"]), _get),
+        BuiltinCapability(
+            "notes.get",
+            "Read one of the user's notes in full (by id or exact title): title, body, tags, linked note ids and "
+            "the creation and last-change times.",
+            obj({"id": nid}, ["id"]),
+            _get,
+        ),
         BuiltinCapability(
             "notes.update",
-            "Change the title, text or tags of a note.",
-            obj(
-                {
-                    "id": nid,
-                    "title": {"type": "string"},
-                    "body": {"type": "string"},
-                    "tags": {"type": "array", "items": {"type": "string"}},
-                },
-                ["id"],
-            ),
+            "Change the title, text and/or tags of one note (by id or exact title). Only the fields given change; "
+            "a given field REPLACES the old value. Returns the whole note.",
+            obj({"id": nid, "title": title, "body": body, "tags": tags}, ["id"]),
             _update,
         ),
         BuiltinCapability(
             "notes.delete",
-            "Delete a note for good.",
+            "Delete one of the user's notes for good (by id or exact title) and drop the links other notes had to "
+            "it. Cannot be undone; the user is asked first.",
             obj({"id": nid}, ["id"]),
             _delete,
             requires_confirmation=True,
@@ -336,17 +344,32 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
         BuiltinCapability(
             "notes.search",
             "Search the user's notes by words (ranked: title, tags, then text) and return snippets.",
-            obj({"query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, ["query"]),
+            obj(
+                {
+                    "query": {
+                        "type": "string",
+                        "description": "Words to look for (the first 8 count; case ignored).",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "description": "Most results to return, best score first (1 to 50, default 10).",
+                    },
+                },
+                ["query"],
+            ),
             _search,
         ),
         BuiltinCapability(
             "notes.tag",
-            "Add and/or remove tags on one note.",
+            "Add and/or remove tags on one note (by id or exact title), keeping its other tags; tags are lower case. "
+            "Returns the note's id and its tags afterwards.",
             obj(
                 {
                     "id": nid,
-                    "add": {"type": "array", "items": {"type": "string"}},
-                    "remove": {"type": "array", "items": {"type": "string"}},
+                    "add": {"type": "array", "items": {"type": "string"}, "description": "Tags to add."},
+                    "remove": {"type": "array", "items": {"type": "string"}, "description": "Tags to take off."},
                 },
                 ["id"],
             ),
@@ -354,12 +377,18 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
         ),
         BuiltinCapability(
             "notes.link",
-            "Link two related notes (two-way) or remove the link.",
+            "Link two of the user's related notes both ways, or remove that link. A note cannot link to itself and "
+            "has at most 50 links.",
             obj(
                 {
                     "id": nid,
                     "to": {"type": "string", "description": "Id of the other note."},
-                    "action": {"type": "string", "enum": ["link", "unlink"], "default": "link"},
+                    "action": {
+                        "type": "string",
+                        "enum": ["link", "unlink"],
+                        "default": "link",
+                        "description": "'link' (default) adds the two-way link, 'unlink' removes it.",
+                    },
                 },
                 ["id", "to"],
             ),
@@ -370,9 +399,17 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
             "Tidy tags across all notes: list_tags (with counts), rename_tag, merge_tags or delete_tag.",
             obj(
                 {
-                    "action": {"type": "string", "enum": ["list_tags", "rename_tag", "merge_tags", "delete_tag"]},
-                    "tag": {"type": "string"},
-                    "tags": {"type": "array", "items": {"type": "string"}},
+                    "action": {
+                        "type": "string",
+                        "enum": ["list_tags", "rename_tag", "merge_tags", "delete_tag"],
+                        "description": "What to do; list_tags (the default) changes nothing.",
+                    },
+                    "tag": {"type": "string", "description": "The one tag to rename or delete (or use 'tags')."},
+                    "tags": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "The tags to merge into 'to' (or to rename/delete); wins over 'tag'.",
+                    },
                     "to": {"type": "string", "description": "The new tag (rename_tag, merge_tags)."},
                 }
             ),
@@ -385,9 +422,18 @@ def build_notes_capabilities(store: NoteStore, *, max_chars: int = 20_000) -> li
             "Export notes (chosen ids, one tag, or all) as Markdown or JSON text.",
             obj(
                 {
-                    "ids": {"type": "array", "items": {"type": "string"}},
-                    "tag": {"type": "string"},
-                    "format": {"type": "string", "enum": ["markdown", "json"], "default": "markdown"},
+                    "ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Note ids to export (at most 200); omit to export by tag or all notes.",
+                    },
+                    "tag": {"type": "string", "description": "Export only the notes with this tag (when no ids)."},
+                    "format": {
+                        "type": "string",
+                        "enum": ["markdown", "json"],
+                        "default": "markdown",
+                        "description": "markdown (default) or json. The text is cut at 200,000 characters.",
+                    },
                 }
             ),
             _export,

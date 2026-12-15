@@ -266,6 +266,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
 
     row_schema = {
         "type": "array",
+        "description": "Rows of a table, matched to the columns (at most the format's row limit).",
         "items": {
             "description": "A row: a list of values in column order, or an object {column: value}. "
             "Amounts as numbers, dates as YYYY-MM-DD."
@@ -276,13 +277,27 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
         "items": {"type": "string"},
         "description": 'Column names, e.g. ["Date", "Category", "Description", "Amount"].',
     }
+    sheet_pick = {
+        "type": "string",
+        "description": "Sheet to use in an Excel file (name, case ignored); default the first.",
+    }
     types = ", ".join(F.supported_types())
     caps = [
         BuiltinCapability(
             "document.list",
             "List the user's documents kept in PAI (id, name, type, size, upload time, indexed). Use it to find "
             "the file the user means, then pass its id or name to the other document tools.",
-            {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 200}}},
+            {
+                "type": "object",
+                "properties": {
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200,
+                        "description": "Most documents to list (1 to 200, default 100); `total` gives the full count.",
+                    }
+                },
+            },
             _list,
         ),
         BuiltinCapability(
@@ -300,7 +315,10 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
                         "description": "File name with extension, e.g. 'spending.xlsx' or 'plan.docx'.",
                     },
                     "content": {"type": "string", "description": "The text of the document."},
-                    "title": {"type": "string"},
+                    "title": {
+                        "type": "string",
+                        "description": "Word (.docx) only: a title heading at the top (cut to 200 characters).",
+                    },
                     "columns": cols,
                     "rows": row_schema,
                     "sheet": {"type": "string", "description": "Sheet name for Excel (default Sheet1)."},
@@ -317,12 +335,29 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
             "(heading, level, page, text): use that to reason about or summarize a long document.",
             ref(
                 {
-                    "structure": {"type": "boolean"},
-                    "offset": {"type": "integer", "minimum": 0},
-                    "max_chars": {"type": "integer", "minimum": 1, "maximum": F.MAX_READ_CHARS},
-                    "sheet": {"type": "string"},
-                    "max_rows": {"type": "integer", "minimum": 1, "maximum": 500},
-                    "pages": {"type": "string"},
+                    "structure": {
+                        "type": "boolean",
+                        "description": "Text, Word or PDF: return an outline plus sections instead of plain text.",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Text, Word or PDF: character to start at (default 0); read on with the next part.",
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": F.MAX_READ_CHARS,
+                        "description": "Most characters of text to return (default 6000, at most 20000).",
+                    },
+                    "sheet": sheet_pick,
+                    "max_rows": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500,
+                        "description": "Excel or CSV: most rows to return (default 50, at most 500).",
+                    },
+                    "pages": {"type": "string", "description": "PDF only: pages to read, like '1-3' or '2,5'."},
                 }
             ),
             _read,
@@ -334,13 +369,28 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
             "'replace_text' changes every `find` to `replace_with` (text and Word). The earlier content is kept for one step back.",
             ref(
                 {
-                    "mode": {"type": "string", "enum": ["append", "replace", "replace_text"], "default": "append"},
-                    "content": {"type": "string"},
+                    "mode": {
+                        "type": "string",
+                        "enum": ["append", "replace", "replace_text"],
+                        "default": "append",
+                        "description": "append (default) adds at the end, replace swaps the whole text, replace_text "
+                        "changes every `find`.",
+                    },
+                    "content": {
+                        "type": "string",
+                        "description": "Text to add (append) or the new whole text (replace); text and Word only.",
+                    },
                     "rows": row_schema,
                     "columns": cols,
-                    "sheet": {"type": "string"},
-                    "find": {"type": "string"},
-                    "replace_with": {"type": "string"},
+                    "sheet": {
+                        "type": "string",
+                        "description": "Excel only: the sheet to append rows to (name, case ignored); default the first.",
+                    },
+                    "find": {
+                        "type": "string",
+                        "description": "replace_text: the exact text to find (every occurrence).",
+                    },
+                    "replace_with": {"type": "string", "description": "replace_text: the text put in place of `find`."},
                 }
             ),
             _write,
@@ -354,7 +404,16 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
         BuiltinCapability(
             "document.extract_tables",
             "Get the tables of an Excel, CSV or Word document as rows and columns.",
-            ref({"max_rows": {"type": "integer", "minimum": 1, "maximum": 500}}),
+            ref(
+                {
+                    "max_rows": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 500,
+                        "description": "Most rows per table (default 100, at most 500).",
+                    }
+                }
+            ),
             _tables,
         ),
         BuiltinCapability(
@@ -367,6 +426,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
                 {
                     "filters": {
                         "type": "array",
+                        "description": "Conditions every counted row must meet, each {column, op, value}; none = all rows.",
                         "items": {
                             "type": "object",
                             "properties": {
@@ -377,9 +437,14 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
                             "required": ["column", "op"],
                         },
                     },
-                    "group_by": {"type": "array", "items": {"type": "string"}},
+                    "group_by": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Columns to group the matching rows by; each group reports its row count.",
+                    },
                     "aggregate": {
                         "type": "array",
+                        "description": "Figures per group (or for all rows), each {column, fn}; fn defaults to sum.",
                         "items": {
                             "type": "object",
                             "properties": {
@@ -392,8 +457,13 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
                         "type": "string",
                         "description": "Column or aggregate label to sort groups by; prefix '-' for descending.",
                     },
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 200},
-                    "sheet": {"type": "string"},
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200,
+                        "description": "Most rows or groups to return (default 50, at most 200).",
+                    },
+                    "sheet": sheet_pick,
                 }
             ),
             _query,
@@ -411,7 +481,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
                             "type": "string",
                             "description": "What to focus on (default: a concise summary).",
                         },
-                        "sheet": {"type": "string"},
+                        "sheet": sheet_pick,
                     }
                 ),
                 _summarize,

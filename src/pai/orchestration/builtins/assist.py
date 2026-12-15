@@ -345,7 +345,17 @@ def build_assist_capabilities(
         BuiltinCapability(
             id="account.activity",
             description="Recent plugin installs and removals requested on the user's devices, newest first, and how they went.",
-            parameters=obj({"limit": {"type": "integer", "default": 10, "minimum": 1, "maximum": 50}}),
+            parameters=obj(
+                {
+                    "limit": {
+                        "type": "integer",
+                        "default": 10,
+                        "minimum": 1,
+                        "maximum": 50,
+                        "description": "Most operations to return, newest first (1 to 50, default 10).",
+                    }
+                }
+            ),
             output=_ACTIVITY,
             handler=_activity,
         ),
@@ -356,7 +366,16 @@ def build_assist_capabilities(
                 "and how much is left). Use for 'how much of my AI budget have I used'. "
                 "scope='server' shows the whole server's usage and credits instead (admin only)."
             ),
-            parameters=obj({"scope": {"type": "string", "enum": ["you", "server"], "default": "you"}}),
+            parameters=obj(
+                {
+                    "scope": {
+                        "type": "string",
+                        "enum": ["you", "server"],
+                        "default": "you",
+                        "description": "'you' (default): the caller's own month; 'server': every account's totals, admin only.",
+                    }
+                }
+            ),
             output=_USAGE,
             handler=_usage,
         ),
@@ -366,7 +385,14 @@ def build_assist_capabilities(
                 "Why one of the user's own earlier requests failed (the latest failed one unless trace_id is given). "
                 "Deterministic analysis of what was recorded; says so when the record does not explain it."
             ),
-            parameters=obj({"trace_id": {"type": "string"}}),
+            parameters=obj(
+                {
+                    "trace_id": {
+                        "type": "string",
+                        "description": "Id of the request to explain; omit for the latest failed one of the user's.",
+                    }
+                }
+            ),
             output=_DIAGNOSIS,
             handler=_diagnose,
         ),
@@ -377,7 +403,16 @@ def build_assist_capabilities(
                 "I tell you about X'."
             ),
             parameters=obj(
-                {"query": {"type": "string"}, "limit": {"type": "integer", "default": 8, "minimum": 1, "maximum": 20}},
+                {
+                    "query": {"type": "string", "description": "What to look for in the user's memory (required)."},
+                    "limit": {
+                        "type": "integer",
+                        "default": 8,
+                        "minimum": 1,
+                        "maximum": 20,
+                        "description": "Most remembered items to return (1 to 20, default 8).",
+                    },
+                },
                 ["query"],
             ),
             output=_MEMORY,
@@ -390,7 +425,15 @@ def build_assist_capabilities(
                 "Use it for every sum, percentage (GST, tip, discount, interest) and conversion: never a shell "
                 "command and never a guess."
             ),
-            parameters=obj({"expression": {"type": "string"}}, ["expression"]),
+            parameters=obj(
+                {
+                    "expression": {
+                        "type": "string",
+                        "description": "Arithmetic or a unit conversion ('5 km to miles'), at most 200 characters.",
+                    }
+                },
+                ["expression"],
+            ),
             output=_CALC_RESULT,
             handler=_calc,
         ),
@@ -418,8 +461,11 @@ def build_assist_capabilities(
             parameters=obj(
                 {
                     "time": {"type": "string", "description": "15:00 or 3:00 pm"},
-                    "from_timezone": {"type": "string"},
-                    "to_timezone": {"type": "string"},
+                    "from_timezone": {
+                        "type": "string",
+                        "description": "IANA zone the time is given in, e.g. Europe/London.",
+                    },
+                    "to_timezone": {"type": "string", "description": "IANA zone to show it in, e.g. Asia/Tokyo."},
                 },
                 ["time", "from_timezone", "to_timezone"],
             ),

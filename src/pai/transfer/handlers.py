@@ -143,7 +143,12 @@ def build_transfer_capabilities(
         except TransferError as exc:
             raise ValueError(str(exc)) from exc
 
-    tid = {"transfer_id": {"type": "string"}}
+    tid = {
+        "transfer_id": {
+            "type": "string",
+            "description": "The transfer's id, as transfer.send or transfer.status returned it.",
+        }
+    }
     return [
         BuiltinCapability(
             id="transfer.send",
@@ -208,7 +213,10 @@ def build_transfer_capabilities(
         ),
         BuiltinCapability(
             id="transfer.cancel",
-            description="Cancel a file transfer that is still in progress.",
+            description=(
+                "Cancel one of the user's file transfers that is still in progress; the relayed copy on the server is "
+                "deleted. A finished transfer is left as it is. Returns the transfer's view."
+            ),
             parameters={"type": "object", "properties": tid, "required": ["transfer_id"]},
             output=_TRANSFER,
             handler=_cancel,

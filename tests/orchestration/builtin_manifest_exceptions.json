@@ -1,0 +1,85 @@
+{
+  "_about": "Built-in schemas the device manifest format cannot express, kept as they are ON PURPOSE (ISS-0352, option B: the format is not extended). The format allows exactly one `type` per field and requires `items` on every array. `at` maps every place in the generated manifest the format rejects to its construct, one of: untyped-value (a field whose value is one of several JSON types, so it has no single `type`), open-array (an array whose items have no single shape, so it has no `items`). test_builtin_contract.py checks `at` is exactly the set of rejected places and that each construct matches the rejection (a missing `type` / a missing `items`). Declaring a type or items here would not be a description change: the planner reads these schemas (the `result:` line from planning/output_shapes.describe_shape) and checks every $ref path and type against them, so an undeclared value is accepted for any parameter today and a declared one would be refused for some.",
+  "agent.status": {
+    "at": {
+      "outputSchema.properties.recent_events": "open-array"
+    },
+    "reason": "recent_events are the agent's event log entries (AgentEvent.wire): seq, ts and kind plus fields that differ per kind (state, thought, action, observation, message, question, user, final, error), so there is no one item shape."
+  },
+  "calc.eval": {
+    "at": {
+      "outputSchema.properties.result": "untyped-value"
+    },
+    "reason": "the code always returns a number here (an int or a float, also for a unit conversion, whose unit is in `unit`), but the field is left untyped on purpose: a typed number could no longer be passed by $ref into a text parameter (output_shapes refuses number -> string), which plans can do today."
+  },
+  "data.select": {
+    "at": {
+      "outputSchema.properties.first": "untyped-value",
+      "outputSchema.properties.items": "open-array",
+      "parameters.properties.items": "open-array",
+      "parameters.properties.where.items.properties.value": "untyped-value"
+    },
+    "reason": "data.select takes ANY list result by $ref (objects or plain values) and returns its items unchanged, so `items` and `first` (an item, or null when nothing matched) take the producer's shape; a `where` value is a literal that is text, a number or true/false."
+  },
+  "document.create": {
+    "at": {
+      "parameters.properties.rows.items": "untyped-value"
+    },
+    "reason": "a row is either a list of values in column order or an object {column: value} (sheet_write accepts both), so a row has no single type."
+  },
+  "document.extract_tables": {
+    "at": {
+      "outputSchema.properties.tables": "open-array"
+    },
+    "reason": "each table holds rows of cells that are text, numbers, dates or empty (mixed per column), which the format cannot type; declaring only the outer object would also start refusing $ref paths into tables that are accepted today."
+  },
+  "document.index": {
+    "at": {
+      "outputSchema.properties.documents": "open-array"
+    },
+    "reason": "the per-document result is {id, name, status, chunks} plus error only when indexing failed; the shape is left open as declared so the $ref paths the planner may use today are unchanged (declaring it is an output change, not part of this fix)."
+  },
+  "document.query_table": {
+    "at": {
+      "parameters.properties.filters.items.properties.value": "untyped-value"
+    },
+    "reason": "a filter value is text or a number for eq/ne/gt/..., a list for in and between ([from, to]) and 'this_month'/'YYYY-MM' for month (tables.validate_filters), so it has no single type."
+  },
+  "document.write": {
+    "at": {
+      "parameters.properties.rows.items": "untyped-value"
+    },
+    "reason": "a row is either a list of values in column order or an object {column: value} (sheet_write accepts both), so a row has no single type."
+  },
+  "text.render_list": {
+    "at": {
+      "parameters.properties.items": "open-array"
+    },
+    "reason": "items is any list result taken by $ref: plain values or objects whose fields depend on the producing capability (render.py handles both), so there is no one item shape."
+  },
+  "transfer.cancel": {
+    "at": {
+      "outputSchema.properties.saved_as": "untyped-value"
+    },
+    "reason": "saved_as is null until the file has arrived, then the path on the destination or the server-held file id (text); the format has no nullable type."
+  },
+  "transfer.send": {
+    "at": {
+      "outputSchema.properties.saved_as": "untyped-value"
+    },
+    "reason": "saved_as is null until the file has arrived, then the path on the destination or the server-held file id (text); the format has no nullable type."
+  },
+  "transfer.stage": {
+    "at": {
+      "outputSchema.properties.saved_as": "untyped-value"
+    },
+    "reason": "saved_as is null until the file has arrived, then the server-held file id (text); the format has no nullable type."
+  },
+  "transfer.status": {
+    "at": {
+      "outputSchema.properties.saved_as": "untyped-value",
+      "outputSchema.properties.transfers.items.properties.saved_as": "untyped-value"
+    },
+    "reason": "saved_as (of the transfer, and of each one listed) is null until the file has arrived, then the path on the destination or the server-held file id (text); the format has no nullable type."
+  }
+}

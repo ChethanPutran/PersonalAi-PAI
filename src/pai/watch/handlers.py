@@ -147,6 +147,10 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
                     "device": {"type": "string", "description": "Device name or id where the job runs."},
                     "process": {
                         "type": "object",
+                        "description": (
+                            "The process to watch: its pid, program name or part of its command line (at least "
+                            "one). Give this and/or 'log'."
+                        ),
                         "properties": {
                             "pid": {"type": "integer"},
                             "name": {"type": "string"},
@@ -155,6 +159,10 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
                     },
                     "log": {
                         "type": "object",
+                        "description": (
+                            "The log file to read on the device: absolute path (or ~), done/error regexes (each "
+                            "list capped), an optional progress regex and a stall alert (30 s to 7 days)."
+                        ),
                         "properties": {
                             "path": {"type": "string", "description": "Absolute path of the log file."},
                             "done_patterns": {
@@ -178,9 +186,21 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
                         },
                         "required": ["path"],
                     },
-                    "interval_seconds": {"type": "integer", "default": 30},
-                    "notify_stall": {"type": "boolean", "default": True},
-                    "expires_after_hours": {"type": "integer", "default": 72},
+                    "interval_seconds": {
+                        "type": "integer",
+                        "default": 30,
+                        "description": "How often the device checks, in seconds (5 to 3600, default 30).",
+                    },
+                    "notify_stall": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "Notify when the job looks stuck (default true).",
+                    },
+                    "expires_after_hours": {
+                        "type": "integer",
+                        "default": 72,
+                        "description": "Stop watching after this many hours (1 to 720, default 72).",
+                    },
                 },
             },
             output=_view,
@@ -199,14 +219,28 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
         ),
         BuiltinCapability(
             id="watch.list",
-            description="List the user's watches (active and recently finished).",
-            parameters={"type": "object", "properties": {"active_only": {"type": "boolean"}}},
+            description=(
+                "List the user's watches, newest first, active and finished: id, name, device, status, condition, "
+                "a one-line summary, progress and timings."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "active_only": {
+                        "type": "boolean",
+                        "description": "Only watches still running (default false: finished ones too).",
+                    }
+                },
+            },
             output=_views,
             handler=_list,
         ),
         BuiltinCapability(
             id="watch.stop",
-            description="Stop watching a job.",
+            description=(
+                "Stop watching a job (by watch id or name): the device stops checking it and no more notifications "
+                "come. The job itself keeps running; returns the watch as it ends."
+            ),
             parameters={"type": "object", "properties": watch_id, "required": ["watch_id"]},
             output=_view,
             handler=_stop,

@@ -54,7 +54,10 @@ def build_task_capabilities(task_manager: TaskManager) -> list[BuiltinCapability
     return [
         BuiltinCapability(
             id="task.list",
-            description="List the user's existing tasks (past and current).",
+            description=(
+                "List the user's tasks, past and current, newest first: id, title, status, capability and creation "
+                "time (ISO 8601). Filter by status or list every task."
+            ),
             parameters={
                 "type": "object",
                 "properties": {
@@ -63,7 +66,11 @@ def build_task_capabilities(task_manager: TaskManager) -> list[BuiltinCapability
                         "enum": [s.value for s in TaskStatus],
                         "description": "Only tasks in this state. Leave it out to list every task.",
                     },
-                    "limit": {"type": "integer", "default": 50},
+                    "limit": {
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Most tasks to return, newest first (default 50).",
+                    },
                 },
             },
             output={"type": "object", "properties": {"tasks": {"type": "array", "items": _TASK_ROW}}},
@@ -71,10 +78,15 @@ def build_task_capabilities(task_manager: TaskManager) -> list[BuiltinCapability
         ),
         BuiltinCapability(
             id="task.get",
-            description="Get details of a specific task by id.",
+            description=(
+                "Get every stored detail of one of the user's own tasks by its id: name, status, capability, "
+                "parameters, result and error. Someone else's or an unknown id is reported as not found."
+            ),
             parameters={
                 "type": "object",
-                "properties": {"task_id": {"type": "string"}},
+                "properties": {
+                    "task_id": {"type": "string", "description": "The task's id (from task.list or a plan's result)."}
+                },
                 "required": ["task_id"],
             },
             output={

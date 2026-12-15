@@ -121,7 +121,10 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
                         "items": {"type": "string"},
                         "description": "Capability ids or prefix globs the agent may use.",
                     },
-                    "name": {"type": "string"},
+                    "name": {
+                        "type": "string",
+                        "description": "Optional short label (at most 80 characters) to refer to the agent by later.",
+                    },
                     "max_steps": {"type": "integer", "description": "Step budget (default 25, max 100)."},
                     "device_id": {"type": "string", "description": "Preferred device for the agent's actions."},
                 },
@@ -144,7 +147,13 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
             description="Send a message to a running agent (answer its question or change its course).",
             parameters={
                 "type": "object",
-                "properties": {**agent_id, "text": {"type": "string"}},
+                "properties": {
+                    **agent_id,
+                    "text": {
+                        "type": "string",
+                        "description": "The message, delivered to the agent as the user's words.",
+                    },
+                },
                 "required": ["agent_id", "text"],
             },
             output={"type": "object", "properties": {"delivered": {"type": "boolean"}}},
@@ -152,10 +161,20 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
         ),
         BuiltinCapability(
             id="agent.status",
-            description="Show an agent's state, progress and most recent events.",
+            description=(
+                "Show one of the user's agents: its state, goal, steps taken, result or error, any question it is "
+                "waiting on, and its most recent events (oldest first)."
+            ),
             parameters={
                 "type": "object",
-                "properties": {**agent_id, "events": {"type": "integer", "default": 10}},
+                "properties": {
+                    **agent_id,
+                    "events": {
+                        "type": "integer",
+                        "default": 10,
+                        "description": "How many of the latest events to include (default 10).",
+                    },
+                },
                 "required": ["agent_id"],
             },
             output={
@@ -173,15 +192,32 @@ def build_agent_capabilities(runtime: AgentRuntime) -> list[BuiltinCapability]:
         ),
         BuiltinCapability(
             id="agent.cancel",
-            description="Stop a running agent.",
+            description=(
+                "Stop one of the user's running agents by id or name; returns its id and the state it ended in "
+                "(cancelled, or already finished)."
+            ),
             parameters={"type": "object", "properties": agent_id, "required": ["agent_id"]},
             output={"type": "object", "properties": {"agent_id": _s, "state": _s}},
             handler=_cancel,
         ),
         BuiltinCapability(
             id="agent.list",
-            description="List the user's agents (running and recently finished).",
-            parameters={"type": "object", "properties": {"state": {"type": "string"}}},
+            description=(
+                "List the user's agents, running and recently finished: id, name, goal, state, steps taken and "
+                "creation time. Optionally only those in one state."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "state": {
+                        "type": "string",
+                        "description": (
+                            "Only agents in this state: pending, running, waiting_user, paused, completed, failed or "
+                            "cancelled. Omit for all."
+                        ),
+                    }
+                },
+            },
             output={
                 "type": "object",
                 "properties": {"agents": {"type": "array", "items": {"type": "object", "properties": _info}}},

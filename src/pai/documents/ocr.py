@@ -355,7 +355,11 @@ def build_ocr_tools(service: Any, cfg: OcrConfig, *, llm: Any = None, guard: Any
                         "type": "string",
                         "description": "Save the text as this new document (.txt, .md or .docx).",
                     },
-                    "max_chars": {"type": "integer", "minimum": 500},
+                    "max_chars": {
+                        "type": "integer",
+                        "minimum": 500,
+                        "description": "Most characters of recognised text to return (default 12000, at most 20000).",
+                    },
                 },
                 "required": [],
             },

@@ -27,22 +27,39 @@ MAX_STREAM_FRAMES = 200
 
 
 class SleepParams(BaseModel):
-    seconds: float = Field(default=5.0, ge=0.0, le=MAX_SLEEP_SECONDS)
-    label: str = Field(default="", max_length=80)
+    seconds: float = Field(
+        default=5.0, ge=0.0, le=MAX_SLEEP_SECONDS, description="How long to sleep, in seconds (0 to 600, default 5)."
+    )
+    label: str = Field(default="", max_length=80, description="Free text returned with the result (at most 80 chars).")
 
 
 class EchoParams(BaseModel):
-    message: str = Field(default="hello", max_length=2000)
+    message: str = Field(
+        default="hello", max_length=2000, description="Text returned unchanged as `echo` (at most 2000 characters)."
+    )
 
 
 class FailParams(BaseModel):
-    after_seconds: float = Field(default=1.0, ge=0.0, le=MAX_SLEEP_SECONDS)
-    message: str = Field(default="admin.test.fail: failing on purpose", max_length=500)
+    after_seconds: float = Field(
+        default=1.0, ge=0.0, le=MAX_SLEEP_SECONDS, description="Seconds to wait before failing (0 to 600, default 1)."
+    )
+    message: str = Field(
+        default="admin.test.fail: failing on purpose",
+        max_length=500,
+        description="The error message the task fails with (at most 500 characters).",
+    )
 
 
 class StreamParams(BaseModel):
-    frames: int = Field(default=10, ge=1, le=MAX_STREAM_FRAMES)
-    interval_ms: int = Field(default=300, ge=10, le=10_000)
+    frames: int = Field(
+        default=10, ge=1, le=MAX_STREAM_FRAMES, description="How many stream frames to emit (1 to 200, default 10)."
+    )
+    interval_ms: int = Field(
+        default=300,
+        ge=10,
+        le=10_000,
+        description="Pause before each frame, in milliseconds (10 to 10000, default 300).",
+    )
 
 
 class SleepResult(BaseModel):
@@ -115,14 +132,14 @@ def build_admin_test_capabilities(task_manager: Any) -> list[BuiltinCapability]:
         ),  # runs for N seconds: no deadline
         BuiltinCapability(
             "admin.test.echo",
-            "TEST: return the given message immediately.",
+            "TEST: return the given message immediately as `echo`, with no device and no delay (admin test helper).",
             _schema(EchoParams),
             _echo,
             output=_schema(EchoResult),
         ),
         BuiltinCapability(
             "admin.test.fail",
-            "TEST: fail with an error after N seconds.",
+            "TEST: wait `after_seconds`, then fail with `message` as the error, to try failure handling (admin only).",
             _schema(FailParams),
             _fail,
             output={"type": "object"},

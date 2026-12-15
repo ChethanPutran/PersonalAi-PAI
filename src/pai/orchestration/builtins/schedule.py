@@ -258,11 +258,21 @@ def build_schedule_capabilities(
             parameters={
                 "type": "object",
                 "properties": {
-                    "title": {"type": "string"},
-                    "body": {"type": "string"},
+                    "title": {
+                        "type": "string",
+                        "description": "Name of the schedule; a reminder shows it as the notification title.",
+                    },
+                    "body": {
+                        "type": "string",
+                        "description": "Reminder text shown under the title (reminders only; ignored for an action).",
+                    },
                     "repeat": {
                         "type": "string",
                         "enum": ["one_shot", "interval", "cron"],
+                        "description": (
+                            "one_shot fires once (needs 'when' or 'after_seconds'), interval every "
+                            "'interval_seconds', cron on the 'cron' expression."
+                        ),
                     },
                     "when": {
                         "type": "string",
@@ -272,12 +282,31 @@ def build_schedule_capabilities(
                         "type": "number",
                         "description": "Delay from now in seconds (for 'in/after N ...').",
                     },
-                    "cron": {"type": "string"},
-                    "interval_seconds": {"type": "integer"},
-                    "timezone": {"type": "string", "default": "UTC"},
-                    "target_device_id": {"type": "string"},
-                    "capability": {"type": "string"},
-                    "parameters": {"type": "object"},
+                    "cron": {
+                        "type": "string",
+                        "description": "Five-field cron 'min hour dom month dow', read in 'timezone' (repeat=cron only).",
+                    },
+                    "interval_seconds": {
+                        "type": "integer",
+                        "description": "Seconds between runs (repeat=interval only; required there).",
+                    },
+                    "timezone": {
+                        "type": "string",
+                        "default": "UTC",
+                        "description": "IANA zone (e.g. Europe/Berlin) for 'cron' and for a 'when' without offset.",
+                    },
+                    "target_device_id": {
+                        "type": "string",
+                        "description": "Device to run the action on; omit to let the server choose a capable device.",
+                    },
+                    "capability": {
+                        "type": "string",
+                        "description": "Capability id to run on schedule; omit for a plain reminder notification.",
+                    },
+                    "parameters": {
+                        "type": "object",
+                        "description": "Parameters of 'capability' (an object); a reminder uses title/body instead.",
+                    },
                 },
                 "required": ["title", "repeat"],
             },
@@ -299,7 +328,10 @@ def build_schedule_capabilities(
         ),
         BuiltinCapability(
             id="schedule.list",
-            description="List the user's existing reminders/schedules.",
+            description=(
+                "List all of the user's reminders and scheduled actions: id, title, kind (one_shot, interval, cron), "
+                "whether it is enabled, the next fire time (ISO 8601, UTC) and the cron expression."
+            ),
             parameters={"type": "object", "properties": {}},
             output={
                 "type": "object",
@@ -330,7 +362,12 @@ def build_schedule_capabilities(
             ),
             parameters={
                 "type": "object",
-                "properties": {"schedule_id": {"type": "string"}},
+                "properties": {
+                    "schedule_id": {
+                        "type": "string",
+                        "description": "The schedule's id, or its exact title when the id is not known.",
+                    }
+                },
                 "required": ["schedule_id"],
             },
             output={"type": "object", "properties": {"deleted": {"type": "string"}}},
