@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented (Verified: `tests/planning`) |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-15 |
+| Version | 1.1 |
 | Related | [task_graph_design.md](task_graph_design.md), [task_references_design.md](task_references_design.md), [dependency_resolution.md](dependency_resolution.md) |
 | Implementation references | `src/pai/planning/{coverage,planner,goal_decomposer,artifacts}.py`; PRs #207 and #209 |
 
@@ -32,7 +32,9 @@ The local planner model (Qwen3-32B) breaks prompt rules that already exist: one 
 
 All run in `Planner.create_plan` (`planner.py`); a gap triggers one re-plan (`MAX_REPLANS = 2` in total for validation, verifier and coverage corrections together).
 - **Notify limit** (`coverage.py`): `CoverageRule.needs_offered` and a narrow `notify` rule; "notify me" is only demanded when a notification capability is offered to this user (`coverage_issues(goal, tasks, offered=None)`). `unmet_requests` lists what the plan cannot do; `_add_reply_notes` appends "Not done: ..." to the closing `chat.reply` (`raw: true`).
-- **Device parameters**: `device_param_issues` checks `to_device` / `from_device` name a real device, with a kind check for "to my phone". `missing_device_kind`: if no device of the named kind is connected, the planner returns a question plan (`_ask_device_kind`, `metadata.asked = device_kind`) instead of guessing.
+- **Device parameters**: `device_param_issues` checks `to_device` / `from_device` name a real device, with a kind check for "to my phone" (send/notify wording only, `_SEND_TARGET`: every named target kind is allowed, ISS-0317). `missing_device_kind`: if no device of a kind the goal names is connected and the plan runs any tool step, the planner returns a question plan (`_ask_device_kind`, `metadata.asked = device_kind`) instead of substituting another device. Since 2026-12-15 (ISS-0333, prompt rules DEV-03/DEV-05) the named kinds are the send/notify targets PLUS the places the work happens or is done with (`_WORK_TARGET`: "on/in/at/from/with/using/via/through my|the <kind>", "my <kind>'s ..."), except when the kind word is followed by something the user owns rather than a device doing the work ("my phone number", "phone bill", "charger", "case" ...). `device_param_issues` still uses the send targets only, so "from my server" never makes a server an allowed `to_device`.
+- **Destructive targets never invented** (`GoalDecomposer._ungrounded_destructive`, `DESTRUCTIVE_PARAMETERS`; prompt rule ASK-06; ISS-0331): the plan becomes ONE `chat.ask` ("What path should I use for files.copy? (the exact path of the place to copy it to; I will not guess it)") when a target the user never named would be destroyed or misplaced. Table, from the file plugins' own behaviour (`files`, `files_server`, `files_android`): `files.delete` `path` and `files.move` `source` (REMOVED: the exact path must appear in the goal or recent conversation), `files.copy` / `files.move` `destination` and `files.write` `path` (DESTINATION; `files.write` only when the goal has overwrite wording, `overwrite|replace|rewrite|truncate|clobber|wipe`, and never with `append: true`). A DESTINATION is grounded by its exact path, by its own name (a folder "to backup", a new name "as b.txt"), or, when it keeps the source's file name, by a folder the goal names (its path, its name, or a folder word such as "my Downloads" resolved on the user's devices). A `$ref` is always grounded. `files.archive` / `files.extract` are not listed: they refuse an existing destination. A plain "save it to a file" never asks.
+- **A value the user must choose** (`_resolve_parameter_issues`, prompt rule ASK-02; ISS-0332): a parameter whose schema says `askIfUnspecified: true` (an open keyword the parameter schema already accepts; typing it in `manifest_models` / `manifest.schema.json` would change the manifest structure and need a new `schemaVersion`, so it is read as a plain key) that the plan leaves out is a question with its `enum` as options, even when it has a `default` (the default stays the plugin's run-time fallback). A resumed request (`pending_question.resume_goal`) that holds that exact question and an answer naming ONE option fills it, so the same question is not asked twice. Marked today: Android `camera` `camera.capture` `lens` (since 1.0.3).
 - **Live devices only**: `GoalDecomposer._online_devices` requires a live connection (`DeviceManager.is_connected`), not just a registered device.
 - **Redundant listing**: `redundant_listing_issues` flags a repeated `files.list` of the same place.
 - **File parameters** (`artifacts.file_reference_problem`): a listing gives one entry at a time (`/entries/N`). Any other reference into a `files.list` for a file or path-like parameter (`/entries`, `/entries/*`, `/details`) now gets a message (`LISTING_AS_FILES`) that says what works: one entry at a time, or ONE `files.grep` with `glob`, `sort`, `max_files`, otherwise written paths. The planner retries once with that text, then asks the user (`chat.ask`, `asked: file_choice`), as it already did for a path taken from text.
@@ -46,6 +48,7 @@ Not done: the planner's 36 to 46 s latency on this model (ISS-0204); a unit-leve
 ## 9. Testing and Validation
 
 `.venv/bin/python -m pytest tests/planning tests/prompts -q`
+- `test_planning_safety_checks.py`: destructive targets in both directions (invented destination asks; a named path, folder, folder word on the device, new name or `$ref` passes; plain saves never ask), `askIfUnspecified` (asks, keeps a stated value, uses a resumed answer, no loop, unmarked defaults unchanged), named device kinds (asks for "on my phone" / "my server's" with none online; never for "my phone number"; multi-target sends), every live tier goal against the full fleet (no question) and with the phone offline (`b_phone_photo_to_laptop` asks), and the `resource_locks` default.
 - `test_plan_checks_trace_194f5523.py` (10): notify limit, device parameters, kind check, question plan, redundant listing, live-connection device list, "Not done" note.
 - `test_plan_coverage.py`: one targeted retry then ask for a whole-listing reference; one hint then ask for text paths.
 - `test_task_references_files.py`: hint names `files.grep` and `/entries/0`; one entry still accepted.
@@ -54,11 +57,15 @@ Not done: the planner's 36 to 46 s latency on this model (ISS-0204); a unit-leve
 
 - The checks cover the mistakes seen in real traces (194f5523, 6faad075, fdd8b216), not every possible one.
 - A check can only reject; if the model repeats the mistake the user is asked and the request waits for them.
+- `askIfUnspecified` catches a value the plan LEFT OUT; a model that writes the default itself ("lens": "back") without the user saying so is not detected. Only Android `camera.capture` `lens` is marked: `camera.record` `lens` (Android) and the Linux camera's `lens` are follow-ups (each needs a new plugin version).
+- Destructive targets: a stage-two or recovery plan that deletes a path found by stage one still asks (the path is in the stage data, not the goal); `notes.delete`/`document.write` targets are ids/names that do not resolve when invented and are not in the table.
+- Named device kinds: the wording list is English and fixed; "this phone" or a kind named without a preposition ("phone: take a photo") is not recognised and leaves the router's choice.
 
 ## 11. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-15 | 1.1 | Destructive destinations/overwrite targets, `askIfUnspecified`, named device kinds for any goal (prompt-only rules ASK-06, ASK-02, DEV-03/DEV-05 now checked in code) | ISS-0331, ISS-0332, ISS-0333 |
 | 2026-12-11 | 1.0 | Initial document | Record the planner checks added after traces 194f5523 and 6faad075 |
 
 ## 12. References
