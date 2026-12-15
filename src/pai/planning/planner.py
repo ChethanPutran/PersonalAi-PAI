@@ -192,6 +192,7 @@ class Planner(Lifecycle):
 
             replans = 0  # model calls spent correcting a plan; capped at MAX_REPLANS in total
             asked = False
+            file_hints = 0  # corrections spent on a path-from-text mistake (one hint, then the question)
             feedback: list[str] = []
             corrections: list[str] = []  # every checker message that led to a re-plan (pitfalls, see lessons.py)
             while True:
@@ -220,12 +221,15 @@ class Planner(Lifecycle):
                 except PlanValidationError as exc:
                     # The model broke a rule (wrong capability for a parameter, a reference inside text, broken JSON ...):
                     # tell it what and plan again. After MAX_REPLANS corrections the last failure is raised as it is.
-                    if replans >= MAX_REPLANS:
+                    is_file_choice = FILE_FROM_TEXT in str(exc) or LISTING_AS_FILES in str(exc)
+                    if replans >= MAX_REPLANS and not is_file_choice:
                         raise
-                    if FILE_FROM_TEXT in str(exc) or LISTING_AS_FILES in str(exc):
+                    if is_file_choice:
                         # A path cannot come from a listing's text. Saying the same thing again does not change the
-                        # model's mind (trace fdd8b216: three identical rejections, 75 s): one hint, then ask the user.
-                        if replans >= 1:
+                        # model's mind (trace fdd8b216: three identical rejections, 75 s): one hint for THIS mistake,
+                        # then ask the user. An earlier, different correction (a bad `/entries/0/path`) does not use up
+                        # that hint: the live tier ran `newest_log_summary` into the question 8 of 8 times that way.
+                        if file_hints >= 1 or replans >= MAX_REPLANS:
                             span.set_attribute("file_choice_asked", True)
                             plan, verification, asked = (
                                 self._ask_for_paths(goal, context),
@@ -234,6 +238,7 @@ class Planner(Lifecycle):
                             )
                             break
                         replans += 1
+                        file_hints += 1
                         if LISTING_AS_FILES in str(exc):
                             feedback = [
                                 str(exc)
@@ -241,10 +246,11 @@ class Planner(Lifecycle):
                         else:
                             feedback = [
                                 f"{exc} Text from a result (files.du, files.grep, files.read ...) can never be a path. "
-                                "A file that depends on what a folder holds ('the 3 largest', 'every log') is ONE ENTRY "
-                                'of a files.list ({"$ref": {"task": "<id>", "path": "/entries/0"}}; its `sort`, `order`, '
-                                "`limit` and `pattern` choose which), or use ONE files.grep with glob, sort and "
-                                "max_files. Only when no capability can choose: use agent.start when it is available, "
+                                "A file that depends on what a folder holds ('the newest', 'the 3 largest', 'every log') is ONE ENTRY "
+                                'of ONE files.list ({"$ref": {"task": "<id>", "path": "/entries/0"}}; its `sort`, `order`, '
+                                "`limit` and `pattern` choose which; no second listing or search is needed), or use ONE "
+                                "files.grep with glob, sort and max_files to search inside files (its result is text, "
+                                "not a list of files). Only when no capability can choose: use agent.start when it is available, "
                                 "otherwise ask the user for the exact paths with chat.ask."
                             ]
                         corrections += feedback

@@ -199,7 +199,8 @@ def build_web_search_capabilities(service: Any) -> list[BuiltinCapability]:
         ),
         cap(
             "web.get_page_metadata",
-            "Read a web page's title, description, canonical link, author, language and date WITHOUT opening a browser.",
+            "Read a web page's title, description, canonical link, author, language and date WITHOUT opening a browser. "
+            "Use it for 'open this page and get/save its title or description'; use a browser capability only to click, type or see the page.",
             url_param,
             _meta,
             _PAGE_OUT,

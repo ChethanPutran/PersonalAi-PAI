@@ -229,6 +229,31 @@ PLANNER_ROOM_TOKENS = 2000  # tokens a plan needs to be written; a shrink after 
 MANIFEST_ASKS_KEY = "manifest_asks"
 
 
+BROKEN_LINE_EXCERPT_CHARS = 120  # enough to see a `$ref` written inside a string, short enough to stay a hint
+
+
+def _broken_line_excerpt(text: str, lineno: int) -> str:
+    """The model's own line the JSON parser stopped at, for the correction note (the position alone does not say what
+    is wrong on a long plan). The model wrote it, so it is quoted, flattened and cut; empty when there is no such line."""
+    lines = text.splitlines()
+    if not 1 <= lineno <= len(lines):
+        return ""
+    line = " ".join(lines[lineno - 1].split())[:BROKEN_LINE_EXCERPT_CHARS]
+    return f": {line!r}" if line else ""
+
+
+def _inline_ref_hint(text: str, lineno: int) -> str:
+    """When the broken line holds a `$ref` inside a longer string (the usual cause on long fan-out plans: four results
+    written into one text), say what to do instead. Nothing is rewritten: the model must plan it again."""
+    lines = text.splitlines()
+    if not 1 <= lineno <= len(lines) or '"$ref"' not in lines[lineno - 1]:
+        return ""
+    return (
+        " To put several results into one text, give each value to its own step or parameter, or turn a list result "
+        "into text with text.render_list; never write a reference inside a sentence."
+    )
+
+
 class GoalDecomposer(Lifecycle):
     def __init__(
         self,
@@ -1207,9 +1232,10 @@ class GoalDecomposer(Lifecycle):
         except json.JSONDecodeError as exc:
             # Becomes the planner's correction note, so say what usually causes it, not just the parser's position.
             raise PlanValidationError(
-                f"The reply was not valid JSON ({exc.msg} at line {exc.lineno}). Reply with ONLY one JSON array. A "
+                f"The reply was not valid JSON ({exc.msg} at line {exc.lineno}{_broken_line_excerpt(text, exc.lineno)}). "
+                "Reply with ONLY one JSON array. A "
                 '{"$ref": ...} must be the WHOLE value of a parameter, never written inside a string or mixed with '
-                "other text; quotes inside a string must be escaped."
+                "other text; quotes inside a string must be escaped." + _inline_ref_hint(text, exc.lineno)
             ) from exc
         if not isinstance(parsed, list):
             raise ValueError("Planner response must be a JSON array")

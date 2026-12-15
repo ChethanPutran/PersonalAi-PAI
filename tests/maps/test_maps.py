@@ -119,6 +119,7 @@ async def test_directions_with_addresses_and_coordinates_and_alternatives():
     s = svc({"/search": [NOM], "/route/v1/driving/": OSRM})
     d = await s.directions("Bengaluru", {"lat": 13.0, "lng": 77.7})
     assert d["distance"] == "12.3 km" and d["duration"] == "25 min" and d["origin"]["address"].startswith("Bengaluru")
+    assert d["summary"].startswith("12.3 km, about 25 min")  # one text field a note can reference
     assert (
         d["steps"][0]["instruction"] == "Head north onto MG Road"
         and d["steps"][1]["instruction"] == "Turn left onto Outer Ring Road"

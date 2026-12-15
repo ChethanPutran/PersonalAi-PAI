@@ -182,6 +182,19 @@ def test_broken_json_becomes_a_correction_that_says_what_to_fix():
     assert "not valid JSON" in msg and "WHOLE value of a parameter" in msg and "line 1" in msg
 
 
+def test_the_json_correction_quotes_the_broken_line_cut_short():
+    long_line = '    "content": "' + "x" * 300 + ' {"$ref": 1}",'
+    text = '[\n  {"id": "a"},\n' + long_line + "\n]"
+    with pytest.raises(PlanValidationError) as e:
+        GoalDecomposer._parse_response(text)
+    msg = str(e.value)
+    assert "at line 3: '\"content\": \"xxx" in msg and len(msg) < 800  # the line, flattened and bounded
+    assert "text.render_list" in msg  # the broken line holds a reference inside a string
+    with pytest.raises(PlanValidationError) as e:
+        GoalDecomposer._parse_response("[1, 2")  # a cut-off reply: the parser's line may not exist in the text
+    assert "not valid JSON" in str(e.value)
+
+
 def test_decompose_wraps_any_validation_failure_as_plan_validation_error():
     assert issubclass(PlanValidationError, ValueError)
     with pytest.raises(PlanValidationError):

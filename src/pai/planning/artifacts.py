@@ -186,7 +186,8 @@ def file_reference_problem(producer: str | None, consumer: str, param: str, poin
         return (
             f"{param!r} of {consumer} reads {pointer!r}, but each entry of a {producer} is just a file name (text) with "
             f'no fields: write exactly {{"$ref": {{"task": "<id>", "path": "/entries/{n}"}}}}, the entry itself, with no '
-            "field name after it"
+            "field name after it. To make that entry the newest or the largest file, give the SAME listing `sort` "
+            '("modified" or "size"), `pattern` (e.g. "*.log") and `limit` 1: its first entry is then the one you want'
         )
     if producer in LIST_PRODUCERS and (is_file_param(consumer, param) or is_path_like_param(consumer, param)):
         # The whole listing (or `*`, a details line ...) as a file parameter: the model's usual mistake is

@@ -101,6 +101,22 @@ def repeated_calls(new_tasks: Iterable[TaskSpec], failed_specs: Iterable[TaskSpe
     ]
 
 
+MAX_REPEAT_REASKS = 1  # one more question after a repeated call, never a loop (ISS-0318)
+
+
+def repeat_refused_note(repeated_ids: Iterable[str], new_tasks: Iterable[TaskSpec]) -> str:
+    """One fact for the planner after it repeated a failed call: the call is not run again and what is left is a plain
+    reply. Built from capability ids and step ids only (never parameters or failure text), so it carries nothing an
+    outsider wrote. It is appended to the stage digest, which the prompt already presents as DATA."""
+    wanted = set(repeated_ids)
+    caps = sorted({str(t.capability) for t in new_tasks if t.id in wanted})
+    return (
+        f"- SYSTEM NOTE: your replacement planned {', '.join(caps) or 'a call'} with the same parameters as a step that "
+        "already failed. The system never runs a repeated call. Nothing in the failures above names a value to change, "
+        "so plan ONLY the plain reply that says what failed."
+    )
+
+
 def carried_after_failure(result: Mapping[str, Any], failed: list[dict[str, Any]]) -> dict[str, Any]:
     """What the replacement run carries so the final reply can speak about ALL of it: the steps that worked (their
     results) plus one note saying which steps were replaced and why. The failed results themselves are not carried:

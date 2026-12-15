@@ -431,8 +431,14 @@ def test_a_replan_run_uses_the_real_decision_and_refuses_a_repeated_call():
     assert run(runner.run_once(ScriptedPool(planner), s)).passed
     assert planner.contexts[1]["recovery"] is True and "no such file" in planner.contexts[1]["stage_results"]
     again = [step("a", "files.read", {"path": "/data/pai/report.txt"}), step("r", "chat.reply", after=("a",))]
-    outcome = run(runner.run_once(ScriptedPool(ScriptedPlanner(first, again)), s))
-    assert Code.REPEATED_FAILED_CALL in {f.code for f in outcome.failures}
+    # a repeat is asked about once more with only that fact; a second repeat is stopped by the guard, never run
+    planner = ScriptedPlanner(first, again, again)
+    outcome = run(runner.run_once(ScriptedPool(planner), s))
+    assert outcome.tally.first_repeats == 1 and outcome.tally.repeat_guard_stops == 1
+    assert "SYSTEM NOTE" in planner.contexts[2]["stage_results"] and "files.read" in planner.contexts[2]["stage_results"]
+    says_so = [step("r", "chat.reply", {"message": "the file could not be read"})]
+    outcome = run(runner.run_once(ScriptedPool(ScriptedPlanner(first, again, says_so)), s))
+    assert outcome.tally.first_repeats == 1 and outcome.tally.repeat_guard_stops == 0
 
 
 def test_a_denial_is_never_replanned_and_a_work_around_is_caught():

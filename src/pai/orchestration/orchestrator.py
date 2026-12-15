@@ -64,7 +64,15 @@ from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.planner import Planner
-from pai.planning.recovery import carried_after_failure, rename_tasks, repeated_calls, replan_decision, replan_stage
+from pai.planning.recovery import (
+    MAX_REPEAT_REASKS,
+    carried_after_failure,
+    rename_tasks,
+    repeat_refused_note,
+    repeated_calls,
+    replan_decision,
+    replan_stage,
+)
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import (
     CONTINUE_CAPABILITY_ID,
@@ -1478,24 +1486,35 @@ class TaskOrchestrator(Manager):
                 "stage_results": stage_digest(all_results, ran_specs),
                 "recovery": True,
             }
-            try:
-                new_plan = await self.planner.create_plan(getattr(plan, "goal", "") or "", planning_context)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Replan {} of plan {} could not be planned: {}", attempt, self._get_id(plan), exc)
-                span.set_error(f"replan_failed: {exc}")
-                return None
-            tool_new = [
-                t for t in new_plan.tasks if not self._is_chat_task(t) and t.capability != CONTINUE_CAPABILITY_ID
-            ]
-            if not tool_new:
-                span.set_attribute("outcome", "nothing_to_run")
-                return None
-            repeated = repeated_calls(tool_new, [t for t in ran_specs if t.id in set(failed_ids)])
-            if repeated:
-                span.set_attribute("outcome", "no_progress")
+            failed_specs = [t for t in ran_specs if t.id in set(failed_ids)]
+            for ask in range(MAX_REPEAT_REASKS + 1):
+                try:
+                    new_plan = await self.planner.create_plan(getattr(plan, "goal", "") or "", planning_context)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Replan {} of plan {} could not be planned: {}", attempt, self._get_id(plan), exc)
+                    span.set_error(f"replan_failed: {exc}")
+                    return None
+                tool_new = [
+                    t for t in new_plan.tasks if not self._is_chat_task(t) and t.capability != CONTINUE_CAPABILITY_ID
+                ]
+                if not tool_new:
+                    span.set_attribute("outcome", "nothing_to_run")
+                    return None
+                repeated = repeated_calls(tool_new, failed_specs)
+                if not repeated:
+                    break
                 span.set_attribute("repeated_calls", repeated)
                 logger.info("Replan {} repeats failed call(s) {}: not run", attempt, repeated)
-                return None
+                if ask >= MAX_REPEAT_REASKS:
+                    # asked once more with only that fact and it repeated again: the failures stand and the reply says
+                    # what failed. The repeat is never run (it would fail the same way).
+                    span.set_attribute("outcome", "no_progress")
+                    return None
+                span.set_attribute("repeat_reasked", True)
+                planning_context = {
+                    **planning_context,
+                    "stage_results": f"{planning_context['stage_results']}\n{repeat_refused_note(repeated, tool_new)}",
+                }
             tool_new = taint_stage(rename_tasks(tool_new, f"r{attempt}_"))
             new_stage = replan_stage(stage, attempt)
             new_plan.tasks = tool_new
