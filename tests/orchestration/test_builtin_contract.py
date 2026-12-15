@@ -15,6 +15,11 @@ Gaps per capability (``builtin_contract_known_gaps.json``: family -> capability 
   level the family chose);
 * ``manifest``: a parameter or result schema the device manifest format cannot express (a field without ``type``, an
   array without ``items`` ...), so the family's manifest does not validate yet.
+
+A schema kept untyped ON PURPOSE is not a gap but a documented exception (``builtin_manifest_exceptions.json``,
+ISS-0352 option B: the manifest format is not extended): each entry names every rejected place with its construct
+(``untyped-value``, ``open-array``) and a reason. The family's manifest is then checked without those capabilities, and
+an exception that no longer fails, or fails somewhere else, fails here.
 """
 
 from __future__ import annotations
@@ -41,6 +46,9 @@ from pai.security.risk.registry import CAPABILITY_RISK_REGISTRY, DEFAULT_RISK
 
 REPO = Path(__file__).resolve().parents[2]
 KNOWN_GAPS = Path(__file__).with_name("builtin_contract_known_gaps.json")
+MANIFEST_EXCEPTIONS_FILE = Path(__file__).with_name("builtin_manifest_exceptions.json")
+#: construct -> the manifest-schema rejection that names it (a field without ``type`` / an array without ``items``)
+CONSTRUCTS = {"untyped-value": "'type' is a required property", "open-array": "'items' is a required property"}
 MANIFEST_SCHEMA = json.loads((REPO / "src/pai/plugins/manifest.schema.json").read_text(encoding="utf-8"))
 CONTRACTS = REPO / "plugin_registry/contracts"
 #: The registry's floor (plugin_registry/tests/registry/test_registry_description_floor.py MIN_DESCRIPTION).
@@ -81,6 +89,23 @@ def _schema_errors(data: dict[str, Any]) -> list[str]:
     return [e.message for e in jsonschema.Draft202012Validator(MANIFEST_SCHEMA).iter_errors(data)]
 
 
+def _rejections(plugin: BuiltinPlugin, cap: BuiltinCapability) -> dict[str, str]:
+    """Where one capability's generated manifest entry breaks the format (path under the capability -> message)."""
+    data = builtin_manifest_data(plugin, [cap])
+    return {
+        ".".join(str(p) for p in list(e.absolute_path)[2:]): e.message
+        for e in jsonschema.Draft202012Validator(MANIFEST_SCHEMA).iter_errors(data)
+    }
+
+
+def _manifest_exceptions() -> dict[str, dict[str, Any]]:
+    raw = json.loads(MANIFEST_EXCEPTIONS_FILE.read_text(encoding="utf-8"))
+    return {k: v for k, v in raw.items() if not k.startswith("_")}
+
+
+MANIFEST_EXCEPTIONS = _manifest_exceptions()
+
+
 def _fits_the_manifest_format(plugin: BuiltinPlugin, cap: BuiltinCapability) -> bool:
     try:
         builtin_manifest(plugin, [cap])
@@ -100,7 +125,7 @@ def capability_gaps(plugin: BuiltinPlugin, cap: BuiltinCapability) -> list[str]:
         found.append("output")
     if cap.id not in CAPABILITY_RISK_REGISTRY:
         found.append("risk")
-    if not _fits_the_manifest_format(plugin, cap):
+    if cap.id not in MANIFEST_EXCEPTIONS and not _fits_the_manifest_format(plugin, cap):
         found.append("manifest")
     return sorted(found)
 
@@ -155,12 +180,18 @@ def test_the_known_gaps_file_is_sorted_and_has_no_empty_entries() -> None:
         assert all(items and items == sorted(items) for items in caps.values())
 
 
-FITTING = sorted(pid for pid in BUILT if not any("manifest" in g for g in CURRENT.get(pid, {}).values()))
+FITTING = sorted(
+    pid
+    for pid in BUILT
+    if not any("manifest" in g for g in CURRENT.get(pid, {}).values())
+    and any(c.id not in MANIFEST_EXCEPTIONS for c in BUILT[pid])
+)
 
 
 @pytest.mark.parametrize("pid", FITTING)
 def test_a_family_whose_schemas_fit_has_a_valid_manifest(pid: str) -> None:
-    plugin, caps = PLUGINS[pid], BUILT[pid]
+    """Checked without its documented exceptions: the rest of the family must fit the format."""
+    plugin, caps = PLUGINS[pid], [c for c in BUILT[pid] if c.id not in MANIFEST_EXCEPTIONS]
     manifest = builtin_manifest(plugin, caps)
     assert not _schema_errors(builtin_manifest_data(plugin, caps))
     assert manifest.id == pid and manifest.capability_names == [c.id for c in caps]
@@ -170,6 +201,25 @@ def test_a_family_whose_schemas_fit_has_a_valid_manifest(pid: str) -> None:
 
 def test_the_core_families_and_a_service_family_fit_the_manifest_format() -> None:
     assert {"schedule", "task", "device", "text", "notes"} <= set(FITTING)
+
+
+def test_every_manifest_exception_names_exactly_where_and_why_the_format_rejects_it() -> None:
+    """An exception is a reasoned decision, not a parking place: exact places, a known construct, a real reason."""
+    caps = {c.id: (PLUGINS[pid], c) for pid, cs in BUILT.items() for c in cs}
+    for cid, entry in MANIFEST_EXCEPTIONS.items():
+        assert set(entry) == {"at", "reason"}, cid
+        assert cid in caps, f"{cid} is not a built-in capability: remove it from {MANIFEST_EXCEPTIONS_FILE.name}"
+        assert len(str(entry["reason"]).strip()) >= MIN_DESCRIPTION, cid
+        rejected = _rejections(*caps[cid])
+        assert rejected, f"{cid} fits the manifest format now: remove it from {MANIFEST_EXCEPTIONS_FILE.name}"
+        assert set(entry["at"]) == set(rejected), (cid, sorted(rejected))
+        for path, construct in entry["at"].items():
+            assert CONSTRUCTS.get(construct) == rejected[path], (cid, path, construct, rejected[path])
+
+
+def test_a_manifest_exception_is_not_also_a_known_gap() -> None:
+    known = {cid for caps in _known().values() for cid, items in caps.items() if "manifest" in items}
+    assert not known & set(MANIFEST_EXCEPTIONS)
 
 
 def test_a_schema_the_format_cannot_express_is_a_typed_error() -> None:

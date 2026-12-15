@@ -266,13 +266,27 @@ def build_ai_tools(service: Any, *, llm: Any, guard: Any, generation: Any) -> li
             _index,
             timeout=60,
         ),
-        cap("document.unindex", "Remove one document from the search index (the file stays).", ref(), _unindex),
+        cap(
+            "document.unindex",
+            "Remove one of the user's documents (id or name) from the search index so document.ask no longer finds "
+            "it; the file itself is kept. Returns its id, name and new status.",
+            ref(),
+            _unindex,
+        ),
         cap(
             "document.ask",
             "Answer a question from the user's INDEXED documents, with the file and page each fact comes from. "
             "Use for 'what does my contract say about ...'. Give doc_id/name to look in one document only.",
             ref(
-                {"question": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 10}},
+                {
+                    "question": {"type": "string", "description": "The question to answer, in plain words."},
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10,
+                        "description": "Most excerpts to answer from and cite (1 to 10, default 6).",
+                    },
+                },
                 ["question"],
             ),
             _ask,
@@ -323,7 +337,12 @@ def build_ai_tools(service: Any, *, llm: Any, guard: Any, generation: Any) -> li
                     "type": "object",
                     "properties": {
                         "prompt": {"type": "string", "description": "What happens in the clip."},
-                        "seconds": {"type": "integer", "minimum": 1, "maximum": 60},
+                        "seconds": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 60,
+                            "description": "Clip length in seconds; the server's default and cap apply (4 and 12 unless set).",
+                        },
                         "size": {"type": "string", "description": "e.g. 1280x720"},
                         "name": out_name,
                     },
