@@ -28,7 +28,7 @@ The audit itself changed no source. Three features were built afterwards and are
 | 09 API and server | [README](09_api_and_server/README.md) | 297 passed, 1 failed (missing `asyncpg` in venv); node 134 of 140 reported passed |
 | 10 LLM, voice, media | [README](10_llm_and_voice/README.md) | 265 passed (fakes, no live providers) |
 | 11 Agents and automation | [README](11_agents_and_automation/README.md) | 204 + 20 passed |
-| 12 Built-in plugins | [README](12_builtin_plugins/README.md) | 111 passed, 4 skipped (`openpyxl`, `docx`, `PIL` missing in venv) |
+| 12 Built-in plugins | [README](12_builtin_plugins/README.md) | 111 passed, 4 skipped (`openpyxl`, `docx`, `PIL` missing in venv); layout standardisation [PAI-BIP-009](12_builtin_plugins/builtin_layout.md) approved 2026-12-15, not started (after PAI-ORCH-034 phases 2, 4, 5) |
 | 13 Frontend | [README](13_frontend/README.md) | 206 passed, 2 golden failures; `flutter analyze` 129 infos |
 
 Per-feature design and implementation status is in [INDEX.md](INDEX.md). "Verified" appears only where the auditor ran the tests and named the result.

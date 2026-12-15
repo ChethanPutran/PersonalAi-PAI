@@ -38,6 +38,7 @@ and `document.generate_*`), `text`, and the provider contract they share.
 | [document_ocr_and_ask](document_ocr_and_ask.md) | PAI-BIP-006 | Approved (as built) | Partially verified (OCR tests skipped here) |
 | [provider_contract](provider_contract.md) | PAI-BIP-007 | Approved (as built) | Verified |
 | [builtin_switching_and_text](builtin_switching_and_text.md) | PAI-BIP-008 | Approved (as built) | Verified |
+| [builtin_layout](builtin_layout.md) | PAI-BIP-009 | Approved | Not started (after PAI-ORCH-034 phases 2, 4, 5) |
 
 "Verified" means I ran the named tests myself on 2026-12-11. See each document.
 
