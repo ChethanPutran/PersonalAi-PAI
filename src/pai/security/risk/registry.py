@@ -101,6 +101,49 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "notes.organize": RiskLevel.MEDIUM,  # can rename / retag many notes
     "web.get_page_metadata": RiskLevel.MEDIUM,  # server fetches a URL
     "web.resolve_url": RiskLevel.MEDIUM,
+    # Built-ins that used to read DEFAULT_RISK (ISS-0352): each is written out at exactly the level classify_risk gave
+    # it before (MEDIUM), so the generated manifest shows a level chosen here, not a fallback. Nothing got lower;
+    # tests/security/test_builtin_risk_entries.py holds the levels derived before this list existed.
+    "admin.test.echo": RiskLevel.MEDIUM,  # admin tester only (dev tools)
+    "admin.test.fail": RiskLevel.MEDIUM,
+    "admin.test.sleep": RiskLevel.MEDIUM,
+    "admin.test.stream": RiskLevel.MEDIUM,
+    "agent.start": RiskLevel.MEDIUM,  # an agent acts with the user's own capabilities (each still authorized)
+    "agent.message": RiskLevel.MEDIUM,
+    "agent.status": RiskLevel.MEDIUM,
+    "agent.list": RiskLevel.MEDIUM,
+    "agent.cancel": RiskLevel.MEDIUM,
+    "artifact.create": RiskLevel.MEDIUM,  # a server-held file a later step may copy to a device
+    "artifact.inspect": RiskLevel.MEDIUM,
+    "request.diagnose": RiskLevel.MEDIUM,  # explains the caller's own requests from their traces
+    "document.list": RiskLevel.MEDIUM,  # the user's uploaded documents: reading reveals their contents
+    "document.read": RiskLevel.MEDIUM,
+    "document.parse": RiskLevel.MEDIUM,
+    "document.extract_tables": RiskLevel.MEDIUM,
+    "document.query_table": RiskLevel.MEDIUM,
+    "document.summarize": RiskLevel.MEDIUM,  # sends document text to the model
+    "document.ask": RiskLevel.MEDIUM,
+    "document.ocr": RiskLevel.MEDIUM,
+    "document.index": RiskLevel.MEDIUM,
+    "document.unindex": RiskLevel.MEDIUM,
+    "document.create": RiskLevel.MEDIUM,  # writes a new document (never overwrites)
+    "document.write": RiskLevel.MEDIUM,  # edits a document; the previous version is kept
+    "notes.create": RiskLevel.MEDIUM,  # the user's notes: private data, read and written
+    "notes.update": RiskLevel.MEDIUM,
+    "notes.get": RiskLevel.MEDIUM,
+    "notes.list": RiskLevel.MEDIUM,
+    "notes.search": RiskLevel.MEDIUM,
+    "notes.tag": RiskLevel.MEDIUM,
+    "notes.link": RiskLevel.MEDIUM,
+    "notes.export": RiskLevel.MEDIUM,
+    "task.get": RiskLevel.MEDIUM,
+    "text.summarize": RiskLevel.MEDIUM,  # sends text to the model
+    "transfer.status": RiskLevel.MEDIUM,
+    "transfer.cancel": RiskLevel.MEDIUM,
+    "watch.create": RiskLevel.MEDIUM,  # a device watches a process / log tail and reports back
+    "watch.status": RiskLevel.MEDIUM,
+    "watch.list": RiskLevel.MEDIUM,
+    "watch.stop": RiskLevel.MEDIUM,
     # Network
     "network.request": RiskLevel.MEDIUM,
     # Device

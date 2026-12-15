@@ -10,8 +10,8 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (with one unreachable deny list) |
 | Owner | Security module (no named owner) |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-15 |
+| Version | 1.1 |
 | Related Documents | [authorization_pipeline.md](authorization_pipeline.md), [consent_and_approval_binding.md](consent_and_approval_binding.md), [permissions_and_scopes.md](permissions_and_scopes.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/security/risk/registry.py`, `risk/classifier.py`, `policies/` (`combining.py`, `evaluator.py`, `repository.py`, `rules.py`, `builtin/*`), `config/models/security.py` |
@@ -39,6 +39,15 @@ Risk and hard limits must not be something a manifest, plan or model can talk it
 - `RiskClassifier.classify` (`classifier.py:17-32`): registry by permission name, then by capability id, then the permission declaration's risk,
   else HIGH. Any request whose action is write, execute or control is raised to at least HIGH.
 - `tests/security/test_builtin_safety_consistency.py` requires every asking built-in to have a registry entry.
+- Every built-in outside `maps` and `web_search` has an explicit entry (ISS-0352, 2026-12-15): the 40 that read `DEFAULT_RISK` were
+  written out at exactly that level (all MEDIUM). `tests/security/test_builtin_risk_entries.py` keeps a snapshot of the level
+  `classify_risk` derived for every built-in BEFORE the entries were added and fails when an entry or a derived level differs from it,
+  so an explicit entry can never quietly lower a built-in. The 17 `maps` / `web_search` capabilities still read the default.
+- Effect of the new entries: none on authorization (built-ins carry no manifest permissions, so `RiskClassifier` never sees them, and
+  no device manifest uses these ids) or on planning (`foreach` / `stage_first` already read MEDIUM through `classify_risk`). The one
+  visible difference: `confirmation_info_for` takes max(manifest, registry), so when one of these built-ins asks (for example a
+  tainted `notes.create`) the dialog's risk badge reads MEDIUM instead of LOW; the allowed scopes are the same (LOW and MEDIUM both
+  allow `always`; taint still forces `once`).
 - Risk shown to the user is the max of manifest, registry and pipeline (see PAI-SEC-003).
 
 ### Policies (`policies/repository.py:18-30`), lower priority number runs first, all results combined
@@ -97,6 +106,8 @@ Acceptance: CRITICAL denies even with `approved=True` (`tests/consent/test_scope
 
 ## 10. Known Limitations and Future Work
 
+- `maps` and `web_search` built-ins still have no explicit entry (ISS-0352, left for the change that edits those families).
+
 Decide whether `BLOCKED` should be wired to real capability ids (for example match `req.capability`) or removed.
 
 ## 11. Change History
@@ -104,6 +115,7 @@ Decide whether `BLOCKED` should be wired to real capability ids (for example mat
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-15 | 1.1 | Explicit MEDIUM entries for 40 built-ins at their derived level, snapshot test `test_builtin_risk_entries.py` | ISS-0352 |
 
 ## 12. References
 

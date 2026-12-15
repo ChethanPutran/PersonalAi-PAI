@@ -238,7 +238,8 @@ def test_a_schema_the_format_cannot_express_is_a_typed_error() -> None:
 def test_risk_is_read_from_the_security_registry_never_from_the_family(monkeypatch: pytest.MonkeyPatch) -> None:
     plugin, caps = PLUGINS["text"], BUILT["text"]
     assert not hasattr(caps[0], "risk") and "risk" not in BuiltinPlugin.__dataclass_fields__
-    assert "text.summarize" not in CAPABILITY_RISK_REGISTRY
+    # text.summarize has an explicit entry now (ISS-0352); take it out to see the registry default come through.
+    monkeypatch.delitem(CAPABILITY_RISK_REGISTRY, "text.summarize")
     assert builtin_manifest(plugin, caps).capabilities[0].risk == DEFAULT_RISK
     monkeypatch.setitem(CAPABILITY_RISK_REGISTRY, "text.summarize", RiskLevel.HIGH)
     assert builtin_manifest(plugin, caps).capabilities[0].risk == RiskLevel.HIGH
