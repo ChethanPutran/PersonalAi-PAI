@@ -22,7 +22,12 @@ FILES_LIST_OUT = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"name": _S, "kind": _S, "size": _I, "modified": _S},
+                "properties": {
+                    "name": _S,
+                    "kind": {"type": "string", "enum": ["file", "dir"]},
+                    "size": _I,
+                    "modified": _S,
+                },
             },
         },
     },
@@ -328,3 +333,12 @@ def test_a_selected_name_written_inside_a_path_is_refused_with_the_reference_to_
     # a real path with braces that are not a placeholder, and the reference itself, are fine
     assert plan(LIST, step("t3", "files.read", path="/home/amy/notes {2026}.txt"))
     assert plan(LIST, select, step("t3", "files.read", path=ref("t2", "/first/name")))
+
+
+def test_a_value_a_declared_field_can_never_hold_is_refused():
+    """Live d_newest_pdf_hash: `kind eq "pdf"` (kind is file or dir) selected nothing."""
+    pdf = {"field": "kind", "op": "eq", "value": "pdf"}
+    with pytest.raises(ValueError, match=r"'kind' is always one of file, dir, never 'pdf'.*matches_glob"):
+        plan(LIST, step("t2", "data.select", items=ref("t1", "/items"), where=[pdf]))
+    ok = [{"field": "kind", "op": "eq", "value": "File"}, {"field": "name", "op": "matches_glob", "value": "*.pdf"}]
+    assert plan(LIST, step("t2", "data.select", items=ref("t1", "/items"), where=ok))

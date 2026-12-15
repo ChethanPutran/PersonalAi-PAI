@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from pai.dataops.format import FORMAT_ID, MAX_VALUES, RESERVED_NAMES, placeholders
-from pai.dataops.select import FIELD_NAME, SELECT_ID, parse_clauses
+from pai.dataops.select import FIELD_NAME, SELECT_ID, SelectOp, parse_clauses
 from pai.planning.artifacts import LIST_ITEMS_POINTER, LIST_PRODUCERS, selected_reference_problem
 from pai.planning.output_shapes import resolve_shape
 from pai.planning.references import REF_KEY, TaskRef, is_ref, parse_ref
@@ -88,6 +88,21 @@ def _declared_fields(item: dict[str, Any] | None) -> list[str] | None:
     return list(props)
 
 
+def _enum_problem(item: dict[str, Any] | None, field: str, op: SelectOp, value: object) -> str | None:
+    """An `eq`/`ne` against a value the field can never hold (`kind eq "pdf"` when kind is file or dir): the selection
+    would always be empty (or everything), so it is refused with the values the field does hold."""
+    if op not in (SelectOp.EQ, SelectOp.NE) or not isinstance(value, str):
+        return None
+    prop = ((item or {}).get("properties") or {}).get(field)
+    enum = prop.get("enum") if isinstance(prop, dict) else None
+    if not isinstance(enum, list) or not enum or value.casefold() in {str(v).casefold() for v in enum}:
+        return None
+    return (
+        f"`where` field {field!r} is always one of {', '.join(str(v) for v in enum)}, never {value!r}; match another "
+        'field instead (a file type is its name: {"field": "name", "op": "matches_glob", "value": "*.pdf"})'
+    )
+
+
 def _field_problem(name: str, what: str, fields: list[str] | None, producer: str | None) -> str | None:
     if fields is None or name in fields:
         return None
@@ -135,7 +150,9 @@ def select_problem(
     fields = _declared_fields(item)
     for clause in clauses:
         if clause.field is not None:
-            why = _field_problem(clause.field, "`where` field", fields, producer)
+            why = _field_problem(clause.field, "`where` field", fields, producer) or _enum_problem(
+                item, clause.field, clause.op, clause.value
+            )
             if why:
                 return why
     if isinstance(sort_by, str):
