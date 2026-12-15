@@ -64,7 +64,13 @@ _RESOLVE_OUT = {
 def _q(extra: dict[str, Any] | None = None) -> dict[str, Any]:
     props: dict[str, Any] = {
         "query": {"type": "string", "description": "What to search for."},
-        "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "Most results to return; the default and the upper limit are set by the admin (5 unless "
+            "changed).",
+        },
         **(extra or {}),
     }
     return {"type": "object", "properties": props, "required": ["query"]}
@@ -124,21 +130,23 @@ def build_web_search_capabilities(service: Any) -> list[BuiltinCapability]:
         ),
         cap(
             "web.search_news",
-            "Search recent news articles (title, link, source, date).",
+            "Search recent news articles: title, link and snippet, plus `source` and `published` when the provider "
+            "gives them.",
             _q(),
             kind_handler("news"),
             OUTPUT,
         ),
         cap(
             "web.search_images",
-            "Find images on the web (page link, image link, thumbnail).",
+            "Find images on the web: page title and link, plus `image_url` and `thumbnail` when the provider gives "
+            "them.",
             _q(),
             kind_handler("images"),
             OUTPUT,
         ),
         cap(
             "web.search_videos",
-            "Find videos on the web (link, channel, duration).",
+            "Find videos on the web: title and link, plus `source` (channel), `duration` and `published` when given.",
             _q(),
             kind_handler("videos"),
             OUTPUT,
