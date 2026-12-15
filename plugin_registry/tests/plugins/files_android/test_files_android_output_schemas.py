@@ -32,6 +32,9 @@ CAPABILITIES = {
     "files.copy": ("copy", {"ok", "source", "destination"}),
     "files.move": ("move", {"ok", "source", "destination"}),
 }
+# Every failure is built by FilesPlugin.failure(...): declared on every result since 1.2.7 (PAI-ORCH-034 phase 5, the
+# same fields the desktop and server files plugins declare), so a plan can read /error on any of them.
+FAILURE_KEYS = {"error", "message"}
 
 
 @pytest.fixture(scope="module")
@@ -65,7 +68,8 @@ def test_the_output_schema_is_valid_and_lists_the_keys_the_kotlin_function_retur
     schema = next(c["outputSchema"] for c in manifest["capabilities"] if c["id"] == cap)
     Draft202012Validator.check_schema(schema)
     assert schema["type"] == "object" and set(schema.get("required", [])) <= set(schema["properties"])
-    assert set(schema["properties"]) == success, cap
+    assert set(schema["properties"]) == success | FAILURE_KEYS, cap
+    assert not set(schema.get("required", [])) & FAILURE_KEYS, "failure fields are present only when ok is false"
     # the source builds exactly these keys (list/stat build entries from a helper that adds the rest)
     body = _body(function)
     built = _keys(body) | (_keys(_body("entry")) if cap in {"files.stat"} else set())
@@ -105,6 +109,7 @@ def test_a_sample_success_result_of_each_function_fits_its_schema(manifest) -> N
 def test_every_failure_is_ok_false_with_a_code_and_a_message_and_nothing_throws_across_the_boundary() -> None:
     plugin = (KOTLIN / "FilesPlugin.kt").read_text()
     assert 'mapOf("ok" to false, "error" to code, "message" to message)' in plugin
+    assert FAILURE_KEYS == {"error", "message"}
     for code in ("unknown_capability", "permission_denied", "device_error", "no_context_attached"):
         assert f'failure("{code}"' in plugin, code
     assert "catch (t: Throwable)" in plugin and "catch (e: CancellationException)" in plugin

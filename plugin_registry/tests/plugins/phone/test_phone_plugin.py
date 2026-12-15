@@ -9,8 +9,9 @@ import re
 import pytest
 from kotlin_kit import KotlinPlugin
 
-# `body` / `package` / `app` / `uri` are accepted spellings of `message` / `id` / `url`.
-PLUGIN = KotlinPlugin("phone", "phone", aliases=frozenset({"body", "package", "app", "uri"}))
+# `body` / `uri` are accepted spellings of `message` / `url`; since 1.0.3 app.launch declares `app` (the desktop's
+# name) and the code still accepts the older `name` / `id` / `package` (PAI-ORCH-034 phase 5).
+PLUGIN = KotlinPlugin("phone", "phone", aliases=frozenset({"body", "package", "name", "id", "uri"}))
 CAPABILITIES = [
     "clipboard.read",
     "clipboard.write",
@@ -103,3 +104,15 @@ def test_app_open_only_opens_the_link_kinds_the_manifest_names() -> None:
     assert {"scheme_not_allowed", "no_app_for_link"} <= PLUGIN.failure_codes
     for dangerous in ("intent", "file", "content", "javascript"):
         assert dangerous not in schemes
+
+
+def test_app_launch_takes_app_like_the_desktop_and_still_accepts_the_older_names() -> None:
+    assert set(PLUGIN.capability("app.launch")["parameters"]["properties"]) == {"app"}
+    assert 'p["id"] ?: p["package"] ?: p["name"] ?: p["app"]' in PLUGIN.source
+
+
+@pytest.mark.parametrize("cap", CAPABILITIES)
+def test_every_result_declares_the_failure_fields_the_code_builds(cap: str) -> None:
+    props = PLUGIN.capability(cap)["outputSchema"]["properties"]
+    assert {"error", "message"} <= set(props) and {"error", "message"} <= PLUGIN.result_keys
+    assert not {"error", "message"} & set(PLUGIN.capability(cap)["outputSchema"].get("required", []))

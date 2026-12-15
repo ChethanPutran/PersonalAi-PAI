@@ -34,6 +34,7 @@ from pai.devices.models import DeviceStatus
 from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.planning.output_shapes import common_shape
+from pai.planning.parameter_contract import contract_parameters
 from pai.plugins.manager import PluginManager
 from pai.storage.repositories.device_plugin import NOT_ALLOWED, DevicePluginRepository
 from pai.storage.repositories.plugin import UserPluginRepository
@@ -419,13 +420,22 @@ class CapabilityRouter(Manager):
                 # they declare DIFFERENT result shapes, the plan is shown only the part they all agree on
                 # (`common_shape`, open where they differ): a reference into the rest is then not checked while
                 # planning, and is checked against the real result at run time.
+                # Parameters likewise: one contract for the id (`contract_parameters`), not the first target's
+                # names, with what only some plugins accept marked as such (PAI-ORCH-034 section 4.7).
                 shapes: dict[str, Any] = {}
+                parameter_offers: list[tuple[str, dict[str, Any]]] = []
                 for target in targets:
                     m = self.plugin_manager.get_manifest(target["plugin_id"], target.get("plugin_version"))
                     if m and cap_id in m.capability_schemas:
                         out_shape = m.capability_schemas[cap_id].get("output")
                         shapes[json.dumps(out_shape, sort_keys=True, default=str)] = out_shape
+                        parameter_offers.append((target["plugin_id"], m.capability_schemas[cap_id].get("parameters")))
                 output_shape = schema_entry.get("output") if len(shapes) <= 1 else common_shape(list(shapes.values()))
+                parameters = (
+                    contract_parameters(parameter_offers)
+                    if len(parameter_offers) > 1
+                    else schema_entry.get("parameters", {})
+                )
 
                 plugin_metadata = getattr(plugin, "metadata", None)
 
@@ -443,7 +453,7 @@ class CapabilityRouter(Manager):
                         for k, v in (plugin_metadata or {}).items()
                         if k in {"allowed_prefixes"}  # whitelist which keys pass through
                     },
-                    "parameters": schema_entry.get("parameters", {}),
+                    "parameters": parameters,
                     "output": output_shape,
                     "targets": targets,
                 }

@@ -97,3 +97,10 @@ def test_parameters_are_snake_case_and_the_old_camel_case_names_stay_accepted_as
         "saveToGallery": "save_to_gallery",
     }
     assert "LegacyNames.apply(params)" in PLUGIN.source
+
+
+@pytest.mark.parametrize("cap", ["camera.capture", "camera.record"])
+def test_every_result_declares_the_failure_fields_the_code_builds(cap: str) -> None:
+    """Since 1.0.9 (PAI-ORCH-034 phase 5), as the Linux camera plugin declares them."""
+    props = PLUGIN.capability(cap)["outputSchema"]["properties"]
+    assert {"error", "message"} <= set(props) and {"error", "message"} <= PLUGIN.result_keys

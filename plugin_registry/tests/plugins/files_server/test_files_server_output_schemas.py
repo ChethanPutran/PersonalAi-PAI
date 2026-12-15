@@ -177,3 +177,30 @@ def test_list_items_keep_odd_names_exactly_and_the_folder_rules_still_apply(box)
     for bad in ("/etc", str(box.root / ".." / ".."), "/root/.ssh"):
         out = box("files.list", path=bad)
         assert out["ok"] is False and "items" not in out, (bad, out)
+
+
+# ----------------------------------------------------------- one contract with the desktop plugin (PAI-ORCH-034 phase 5)
+
+
+@pytest.mark.parametrize("cap", ALL_CAPABILITIES)
+def test_every_result_declares_the_failure_fields_and_a_failure_fits_the_schema(box, cap) -> None:
+    props = SCHEMAS[cap]["properties"]
+    assert {"error", "message", "hint"} <= set(props), cap
+    assert not {"error", "message", "hint"} & set(SCHEMAS[cap].get("required", [])), cap
+    fits(cap, box(cap, path="/etc/passwd", paths=["/etc/passwd"], source="/etc", destination="/etc/x", other="/etc/a"))
+
+
+def test_files_mkdir_says_whether_it_created_the_folder(box) -> None:
+    target = box.root / "new" / "sub"
+    first = fits("files.mkdir", box("files.mkdir", path=str(target)))
+    again = fits("files.mkdir", box("files.mkdir", path=str(target)))
+    assert first["created"] is True and again["created"] is False and target.is_dir()
+
+
+def test_files_read_reports_a_partial_read_and_whether_it_was_cut(box) -> None:
+    f = box.root / "big.log"
+    f.write_text("".join(f"line {i}\n" for i in range(200)))
+    whole = fits("files.read", box("files.read", path=str(f), head=2))
+    assert whole["part"] is True and whole["truncated"] is False and whole["returned_bytes"] == len("line 0\nline 1\n")
+    cut = fits("files.read", box("files.read", path=str(f), tail=150, max_bytes=20))
+    assert cut["truncated"] is True and cut["returned_bytes"] == 20 and len(cut["content"]) == 20
