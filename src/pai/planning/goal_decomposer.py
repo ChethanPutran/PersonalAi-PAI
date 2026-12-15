@@ -43,6 +43,8 @@ from pai.planning.artifacts import (
     SELECTORS,
     file_reference_problem,
     is_file_handle_reference,
+    is_file_param,
+    is_path_like_param,
     templated_path_problem,
 )
 from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
@@ -55,14 +57,17 @@ from pai.planning.data_ops import normalize_parameters as normalize_data_op_para
 from pai.planning.data_ops import plan_problem as data_op_problem
 from pai.planning.device_hint import KINDS, device_named_by_name, device_named_in, devices_of_kind_named
 from pai.planning.did_you_mean import did_you_mean
+from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreach
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.plan_schema import capability_enum_schema
 from pai.planning.references import (
     EXPECTED_TYPES_KEY,
+    ITEM_KEY,
     RefError,
     TaskRef,
+    aggregate_problem,
     find_refs,
     quoted_reference_parameters,
     ref_denied,
@@ -420,6 +425,11 @@ def _inline_ref_hint(text: str, lineno: int) -> str:
 
 
 class GoalDecomposer(Lifecycle):
+    #: Set by the orchestrator (orchestration.task_foreach, with task_references): a step may run once per item of an
+    #: earlier step's list (planning/foreach.py). Off: a plan with `foreach` is rejected. Caps set by the app context.
+    task_foreach = False
+    foreach_limits = ForeachLimits()
+
     def __init__(
         self,
         llm: LLMRouter,
@@ -935,6 +945,8 @@ class GoalDecomposer(Lifecycle):
                     raw_tasks,
                     capabilities,
                     allow_references=self.task_references,
+                    allow_foreach=self.task_references and self.task_foreach,
+                    foreach_max_per_plan=self.foreach_limits.max_per_plan,
                     devices=devices,
                     default_device=device_named_by_name(goal, devices) or device_named_in(goal, devices),
                     requester_device=(context.get("source_device_id") or context.get("device_id")),
@@ -1273,6 +1285,8 @@ class GoalDecomposer(Lifecycle):
             chat_capability_id=CHAT_CAPABILITY_ID,
             chat_ask_capability_id=CHAT_ASK_CAPABILITY_ID,
             task_references=self.task_references,
+            task_foreach=self.task_references and self.task_foreach,
+            foreach_max_items=self.foreach_limits.max_items,
             plan_feedback=plan_feedback,
             devices_block=devices_block,
             folders_block=folders_block,
@@ -1508,6 +1522,8 @@ class GoalDecomposer(Lifecycle):
         allow_references: bool = False,
         devices: list[dict[str, str]] | None = None,
         default_device: str | None = None,
+        allow_foreach: bool = False,
+        foreach_max_per_plan: int = 0,
         prior_tasks: dict[str, str] | None = None,
         folders: dict[str, DeviceFolders] | None = None,
         requester_device: str | None = None,
@@ -1608,9 +1624,40 @@ class GoalDecomposer(Lifecycle):
                 cap = producer_of(step)
                 return (available.get(cap) or {}).get("output") if cap else None
 
-            for param, r in refs.items():
+            # `foreach` (planning/foreach.py): each `$item` is checked as the reference it becomes on item 0.
+            foreach, item_refs = plan_foreach(
+                task_id,
+                capability,
+                raw.get("foreach"),
+                params_in,
+                available[capability],
+                enabled=allow_foreach,
+                earlier=earlier,
+                prior=prior_tasks or {},
+                shape_of=shape_of,
+            )
+            for param, r in {**refs, **item_refs}.items():
                 producer = producer_of(r.task)
                 producer_task = earlier.get(r.task)
+                fans_out = producer_task is not None and producer_task.foreach is not None
+                if param in refs and fans_out != (r.aggregate is not None):
+                    raise ValueError(f"Task {task_id}: {aggregate_problem(param, r, fans_out)}")
+                want = ((schema.get("properties") or {}).get(param) or {}).get("type")
+                if r.aggregate is not None:
+                    # Every item's value, as a list: never a file or a path, and the list's type must fit.
+                    if is_file_param(capability, param) or is_path_like_param(capability, param):
+                        raise ValueError(
+                            f"Task {task_id}: {param!r} names one file, but the results of {r.task} are a list"
+                        )
+                    shape = shape_of(r.task)
+                    why = (
+                        output_reference_problem({"type": "array", "items": shape}, f"/*{r.pointer}", want)
+                        if shape
+                        else None
+                    )
+                    if why:
+                        raise ValueError(f"Task {task_id}: {param!r} collects {r.task}: {why}")
+                    continue
                 why = (
                     selected_file_problem(producer_task.parameters, producer_of, capability, param, r.pointer)
                     if producer in SELECTORS and producer_task is not None
@@ -1620,7 +1667,6 @@ class GoalDecomposer(Lifecycle):
                     raise ValueError(f"Task {task_id}: {why}")
                 # A producer that declares its result shape: the path must exist there and its type must fit.
                 shape = shape_of(r.task)
-                want = ((schema.get("properties") or {}).get(param) or {}).get("type")
                 why = (
                     None
                     if is_file_handle_reference(producer, capability, param, r.pointer)
@@ -1631,8 +1677,9 @@ class GoalDecomposer(Lifecycle):
             why = data_op_problem(capability, params_in, producer_of, shape_of)
             if why:
                 raise ValueError(f"Task {task_id} ({capability}): {why}")
-            val_schema = GoalDecomposer._schema_without(schema, set(refs))
-            params_in = {k: v for k, v in params_in.items() if k not in refs}
+            val_schema = GoalDecomposer._schema_without(schema, set(refs) | set(item_refs))
+            items_in = {k: v for k, v in params_in.items() if k in item_refs}
+            params_in = {k: v for k, v in params_in.items() if k not in refs and k not in item_refs}
             params = GoalDecomposer._coerce_params(params_in, val_schema)
 
             # Missing / invalid required-or-enum values are the user's to decide, not ours to
@@ -1649,6 +1696,7 @@ class GoalDecomposer(Lifecycle):
             plugin_metadata = available[capability].get("metadata") or {}
             GoalDecomposer._check_precondition(capability, params, val_schema, plugin_metadata)
             params.update({k: r.to_dict() for k, r in refs.items()})
+            params.update({k: {ITEM_KEY: v[ITEM_KEY] or ""} for k, v in items_in.items()})
 
             # Execution metadata is owned by the capability manifest. Whatever the LLM wrote
             # in "type" / "timeout" is ignored: an adversarial or sloppy plan can neither turn
@@ -1717,6 +1765,16 @@ class GoalDecomposer(Lifecycle):
                         if isinstance(props.get(k), dict) and isinstance(props[k].get("type"), str)
                     }
                 }
+            if foreach is not None:
+                # Wait for the list; each item's parameter type is checked on the real value (as for a reference).
+                if foreach.task not in depends_on and foreach.task not in (prior_tasks or {}):
+                    depends_on.append(foreach.task)
+                types = (spec_kwargs.get("metadata") or {}).get(EXPECTED_TYPES_KEY) or {}
+                spec_kwargs["metadata"] = {
+                    **(spec_kwargs.get("metadata") or {}),
+                    EXPECTED_TYPES_KEY: {**types, **expected_item_types(items_in, schema)},
+                }
+                spec_kwargs["foreach"] = foreach
 
             milestone = " ".join(str(raw.get("milestone") or "").split())[:60]
             if milestone:  # optional label for the part of the goal this step serves
@@ -1742,6 +1800,12 @@ class GoalDecomposer(Lifecycle):
         if issues:
             raise ClarificationNeeded(issues)
 
+        fanouts = [t.id for t in tasks if t.foreach is not None]
+        if len(fanouts) > foreach_max_per_plan and fanouts:
+            raise ValueError(
+                f"At most {foreach_max_per_plan} steps of one plan may run once per item (foreach); this plan has "
+                f"{len(fanouts)} ({', '.join(fanouts)})"
+            )
         task_ids = {t.id for t in tasks}
         for task in tasks:
             for dep in task.depends_on:

@@ -29,6 +29,7 @@ from pai.orchestration.capability_resolver import CapabilityResolution, Capabili
 from pai.orchestration.capability_router import CapabilityTarget
 from pai.orchestration.device_selector import DeviceSelector
 from pai.orchestration.execution_context import ExecutionContext
+from pai.planning.foreach import FOREACH_CHILD_KEY, ForeachErrorCode
 from pai.planning.models import TaskSpec
 from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.security.authorization.context import ScopeContext
@@ -1292,6 +1293,16 @@ class TaskManager(Manager):
         """
         if not task.requires_confirmation:
             return
+
+        # 0. One item of a fan-out (planning/foreach.py, phase A): never one dialog per item. The plan was checked to
+        #    fan out only steps that do not ask; if this one would ask anyway (a grant revoked, a policy changed), the
+        #    item fails closed and the fan-out reports it as a gap. Nothing earlier can approve it on the item's behalf.
+        if (task.metadata or {}).get(FOREACH_CHILD_KEY):
+            span.set_attribute("outcome", ForeachErrorCode.NEEDS_CONFIRMATION.value)
+            raise PermissionError(
+                f"{ForeachErrorCode.NEEDS_CONFIRMATION.value}: {task.capability} needs your approval, and a step "
+                "that runs once per item never asks; run it on its own instead"
+            )
 
         sec = self.authorizer
 

@@ -14,13 +14,18 @@ from pai.orchestration.capability_router import (
 from pai.planning.artifacts import SELECTORS, file_reference_problem
 from pai.planning.coverage import coverage_issues
 from pai.planning.data_ops import selected_file_problem
+from pai.planning.foreach import ForeachLimits, spec_problem
 from pai.planning.models import Plan, TaskSpec
-from pai.planning.references import RefError, find_refs, ref_denied
+from pai.planning.references import RefError, aggregate_problem, find_items, find_refs, ref_denied
 
 
 class PlanVerifier(Lifecycle):
     #: Set by the orchestrator from config (orchestrator.task_references). Off: any reference is an issue.
     task_references = False
+    #: Set by the orchestrator (orchestration.task_foreach): off, a step with `foreach` is an issue.
+    task_foreach = False
+    #: The fan-out caps (security.authorization.foreach_*), set by the app context.
+    foreach_limits = ForeachLimits()
 
     def __init__(self, capability_router: CapabilityRouter) -> None:
         self.capability_router = capability_router
@@ -74,6 +79,7 @@ class PlanVerifier(Lifecycle):
 
             ref_issues = self._validate_references(plan)
             issues.extend(ref_issues)
+            issues.extend(self._validate_foreach(plan))
 
             gap_issues = coverage_issues(plan.goal, plan.tasks)
             issues.extend(gap_issues)
@@ -174,6 +180,9 @@ class PlanVerifier(Lifecycle):
                 issues.append(f"Task {task.id}: task references are not enabled")
                 continue
             for param, ref in refs.items():
+                fans_out = ref.task in by_id and by_id[ref.task].foreach is not None
+                if fans_out != (ref.aggregate is not None):
+                    issues.append(f"Task {task.id}: {aggregate_problem(param, ref, fans_out)}")
                 if ref.task == task.id:
                     issues.append(f"Task {task.id}: {param!r} refers to its own output")
                 elif ref.task in prior and ref.task not in ids:
@@ -196,6 +205,51 @@ class PlanVerifier(Lifecycle):
                 )
                 if why:
                     issues.append(f"Task {task.id}: {why}")
+        return issues
+
+    def _validate_foreach(self, plan: Plan) -> list[str]:
+        """`foreach` steps and `$item` values (planning/foreach.py, phase A), whoever wrote the plan: enabled, a step that
+        may fan out, an earlier step's list it waits for, one level deep, at most `max_per_plan` of them."""
+        issues: list[str] = []
+        by_id = {t.id: t for t in plan.tasks}
+        prior = (plan.context or {}).get("prior_tasks") or {}
+        fanouts = [t for t in plan.tasks if t.foreach is not None]
+        if fanouts and not (self.task_foreach and self.task_references):
+            return [f"Task {t.id}: running a step once per item (foreach) is not enabled" for t in fanouts]
+        if len(fanouts) > self.foreach_limits.max_per_plan:
+            issues.append(
+                f"At most {self.foreach_limits.max_per_plan} steps of one plan may run once per item; this plan has "
+                f"{len(fanouts)}"
+            )
+        for task in plan.tasks:
+            try:
+                items = find_items(task.parameters)
+            except RefError as exc:
+                issues.append(f"Task {task.id}: {exc}")
+                continue
+            source = task.foreach
+            if source is None:
+                if items:
+                    issues.append(f'Task {task.id}: {{"$item": ...}} is only for a step with "foreach"')
+                continue
+            why = spec_problem(task)
+            if why:
+                issues.append(f"Task {task.id}: {why}")
+            if not items:
+                issues.append(f'Task {task.id}: a step with "foreach" takes the item in a parameter ({{"$item": ...}})')
+            for param in items:
+                why = ref_denied(task.capability, param)
+                if why:
+                    issues.append(f"Task {task.id}: {why}")
+            producer = by_id.get(source.task)
+            if source.task == task.id:
+                issues.append(f"Task {task.id}: foreach runs over its own output")
+            elif producer is None and source.task not in prior:
+                issues.append(f"Task {task.id}: foreach names unknown task {source.task}")
+            elif producer is not None and source.task not in task.depends_on:
+                issues.append(f"Task {task.id}: foreach reads {source.task}, which it does not depend on")
+            if producer is not None and producer.foreach is not None:
+                issues.append(f"Task {task.id}: foreach over {source.task}, which itself runs once per item")
         return issues
 
     def _has_cycle(self, plan: Plan) -> bool:

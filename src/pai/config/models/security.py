@@ -94,6 +94,14 @@ class AuthorizationConfig(BaseModel):
     #            "always"). Lets an agent work without a prompt per click, after ONE explicit approval.
     # Camera control is not affected: it stays once-only whatever this says.
     input_grant_scope: Literal["once", "session"] = "once"
+    # Fan-out limits (orchestration.task_foreach; ADR-0004). Security settings, not tuning: a plan may only ask for
+    # LESS. Checked when the plan is made and again on the real list when it runs (a longer list fails, nothing starts).
+    #   foreach_max_items        items one fan-out may run (the list is refused, never cut, when it is longer)
+    #   foreach_max_concurrency  items of one fan-out running at once (inside the run's own step limit)
+    #   foreach_max_per_plan     fan-out steps one plan may hold
+    foreach_max_items: int = Field(default=20, ge=1, le=100)
+    foreach_max_concurrency: int = Field(default=4, ge=1, le=16)
+    foreach_max_per_plan: int = Field(default=2, ge=1, le=8)
     auth_policy: AuthorizationPolicy = Field(default=AuthorizationPolicy.DEFAULT_POLICY)
     rules: list[PolicyRuleConfig] = Field(default_factory=list)
 

@@ -8,7 +8,12 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
 from pai.tasks.models import TaskType
+
+#: Longest JSON Pointer a fan-out may name (the same bound as a reference's path, planning/references.py).
+_MAX_FOREACH_POINTER_LEN = 200
 
 
 def utc_now() -> datetime:
@@ -30,6 +35,29 @@ class PlanTaskStatus(StrEnum):
     PENDING = "pending"
     READY = "ready"
     BLOCKED = "blocked"
+
+
+class ForeachSpec(BaseModel):
+    """A task's `foreach`: run it once per item of the list at `path` in task `task`'s output (design PAI-ORCH-006).
+
+    Written by the planner, so every field is checked; the caps the planner may give only LOWER the security settings
+    (`security.authorization.foreach_*`), never raise them (planning/foreach.py)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    task: str = Field(min_length=1, max_length=120)
+    path: str = ""
+    max_items: int | None = Field(default=None, ge=1)
+    max_concurrency: int | None = Field(default=None, ge=1)
+
+    @field_validator("path")
+    @classmethod
+    def _plain_pointer(cls, value: str) -> str:
+        if value and not value.startswith("/"):
+            raise ValueError(f'path {value!r} must be a JSON Pointer starting with "/"')
+        if len(value) > _MAX_FOREACH_POINTER_LEN or "*" in value.split("/")[1:]:
+            raise ValueError(f"path {value!r} is too long or holds '*': name ONE list")
+        return value
 
 
 @dataclass
@@ -69,6 +97,8 @@ class TaskSpec:
     # Populated from the capability manifest (never from LLM output); the TaskManager
     # re-resolves it authoritatively. False => no automatic retry / re-send.
     retryable: bool = True
+    # Fan-out (planning/foreach.py): run once per item of an earlier task's list. None = an ordinary task.
+    foreach: ForeachSpec | None = None
 
     def __post_init__(self) -> None:
         # The planner often omits these; sensible defaults beat a TypeError mid-plan.
@@ -78,6 +108,12 @@ class TaskSpec:
             self.timeout = 10
 
     def to_dict(self) -> dict[str, Any]:
+        out = self._base_dict()
+        if self.foreach is not None:  # only when set: plans without fan-out keep their stored shape
+            out["foreach"] = self.foreach.model_dump(exclude_none=True)
+        return out
+
+    def _base_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "type": self.type,
@@ -125,6 +161,7 @@ class TaskSpec:
             requires_confirmation=bool(data.get("requires_confirmation", False)),
             confirmation_reason=str(data.get("confirmation_reason", "")),
             retryable=bool(data.get("retryable", True)),
+            foreach=ForeachSpec.model_validate(data["foreach"]) if data.get("foreach") else None,
         )
 
 

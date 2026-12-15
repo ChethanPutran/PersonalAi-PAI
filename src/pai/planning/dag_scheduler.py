@@ -57,19 +57,34 @@ from pai.planning.dag_models import (
     NodeStatus,
     SkippedTask,
 )
+from pai.planning.foreach import (
+    FOREACH_CHILD_KEY,
+    ForeachErrorCode,
+    ForeachItemResult,
+    ForeachLimits,
+    ForeachResult,
+    child_spec,
+    failure_entry,
+    preview,
+    spec_problem,
+)
 from pai.planning.llm_tasks import is_llm_task
 from pai.planning.models import TaskSpec
 from pai.planning.references import (
     EXPECTED_TYPES_KEY,
     RefError,
+    find_items,
     find_refs,
     hide_referenced,
+    item_pointer,
     ref_denied,
+    resolve_in_output,
     resolve_parameters,
     server_file_to_transfer,
 )
 from pai.planning.resources import add_resource_edges
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_tainted, output_untrusted, tainted_inputs
+from pai.tasks.failure import classify_failure
 from pai.tasks.lifecycle import TaskControlError
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import TaskResult
@@ -188,6 +203,8 @@ class _DagRun:
 
 
 _STORED_CACHE_SECONDS = 10.0
+#: The failure class a fan-out item that was cancelled is recorded with.
+_CANCELLED = "cancelled"
 
 
 class DAGScheduler(Lifecycle):
@@ -226,6 +243,10 @@ class DAGScheduler(Lifecycle):
         self.taint_tracking = (
             True  # a value from untrusted content forces a fresh approval (orchestration.task_reference_taint)
         )
+        # Set by the orchestrator (orchestration.task_foreach, needs task_references): a step may run once per item of
+        # an earlier step's list (planning/foreach.py). Off: such a step fails with foreach_disabled.
+        self.task_foreach = False
+        self.foreach_limits = ForeachLimits()  # security.authorization.foreach_*, set by the app context
         logger.debug("DAGScheduler initialized max_concurrency={}", max_concurrency)
 
     async def initialize(self) -> None:
@@ -323,6 +344,8 @@ class DAGScheduler(Lifecycle):
                 raise RuntimeError(f"DAG contains a cycle: {cycle_str}")
 
             routing = self._routing(context)
+            # Steps that run once per item (planning/foreach.py): never launched as one task, read only by `aggregate`.
+            fanouts = frozenset(tid for tid, t in task_map.items() if t.foreach is not None)
 
             # Dependencies only mean something if we wait for results.
             if not wait and any(t.depends_on for t in task_map.values()):
@@ -344,6 +367,7 @@ class DAGScheduler(Lifecycle):
             handles: dict[str, FileHandle] = {}  # spec id -> the file a completed task produced (Phase 2)
             tainted: set[str] = set()  # spec ids whose output may hold text an outsider wrote (planning/taint.py)
             selections: dict[str, str] = {}  # spec id of a data.select over a listing -> spec id of that listing
+            fanout_tainted: set[str] = set()  # fan-out steps at least one of whose items read or made untrusted data
             run = _DagRun(context=context, task_map=task_map)
             skipped, started, results = run.skipped, run.started, run.results
             self._register_run(run)
@@ -362,6 +386,9 @@ class DAGScheduler(Lifecycle):
                         task=task_spec_view(task_spec),
                     ) as task_span:
                         t0 = time.perf_counter()
+                        child_of = (task_spec.metadata or {}).get(FOREACH_CHILD_KEY)
+                        if child_of:
+                            task_span.set_attribute("foreach", child_of)
                         self._emit_model(
                             EventType.DAG_TASK_STARTED,
                             DagTaskStartedEvent(task_id=task_id, capability=task_spec.capability, **routing),
@@ -370,7 +397,7 @@ class DAGScheduler(Lifecycle):
                             ref_params: list[str] = []
                             try:
                                 task_spec, inputs = self._resolve_task_references(
-                                    task_spec, outputs, handles, selections
+                                    task_spec, outputs, handles, selections, fanouts
                                 )
                             except RefError as exc:
                                 task_span.set_attribute("reference_error", exc.code)
@@ -414,6 +441,169 @@ class DAGScheduler(Lifecycle):
                             task_span.set_error(f"{type(exc).__name__}: {exc}")
                             task_span.set_attribute("error_detail", error_view(exc))
                             raise
+
+            async def run_fanout(parent: TaskSpec) -> TaskResult:
+                """Run ``parent`` once per item of its ``foreach`` list (design PAI-ORCH-006 phase A).
+
+                Refusals (flag off, a capability that may not fan out, not a list, longer than the cap) fail the step
+                before any item starts. Otherwise every item runs as an ordinary child step through ``run_one``, at
+                most ``foreach_limits.concurrency_for`` at once; a failed item is a gap in the result, never dropped;
+                the step fails only when every item failed."""
+                source = parent.foreach
+                if source is None:  # pragma: no cover - only fan-out steps are passed here
+                    raise ValueError(f"step {parent.id!r} does not fan out")
+                async with tracer.span(
+                    f"dag.foreach:{parent.id}",
+                    task_id=parent.id,
+                    capability=parent.capability,
+                    source=source.task,
+                    path=source.path,
+                ) as fan_span:
+
+                    def refuse(code: ForeachErrorCode, message: str) -> TaskResult:
+                        fan_span.set_attribute("refused", code.value)
+                        fan_span.set_error(f"{code.value}: {message}")
+                        return TaskResult(
+                            task_id=parent.id, success=False, error=f"{code.value}: {message}", retryable=False
+                        )
+
+                    if not self.task_foreach:
+                        return refuse(ForeachErrorCode.DISABLED, "running a step once per item is turned off")
+                    why = spec_problem(parent)
+                    if why:
+                        return refuse(ForeachErrorCode.NOT_ALLOWED, why)
+                    try:
+                        listed = resolve_in_output(outputs.get(source.task), source.path)
+                    except RefError as exc:
+                        return refuse(ForeachErrorCode.NOT_A_LIST, str(exc))
+                    if not isinstance(listed, list):
+                        return refuse(
+                            ForeachErrorCode.NOT_A_LIST,
+                            f"{source.task}{source.path or ''} is {type(listed).__name__}, not a list",
+                        )
+                    cap = self.foreach_limits.items_for(source)
+                    if len(listed) > cap:
+                        # Never cut silently: a hostile page cannot make the fan-out longer, and a short one is not
+                        # passed off as the whole list.
+                        return refuse(
+                            ForeachErrorCode.TOO_MANY, f"the list has {len(listed)} items; at most {cap} may run"
+                        )
+                    count = len(listed)
+                    concurrency = self.foreach_limits.concurrency_for(source)
+                    fan_span.set_attribute("items", count)
+                    fan_span.set_attribute("cap", cap)
+                    fan_span.set_attribute("concurrency", concurrency)
+                    item_params = find_items(parent.parameters)
+                    children = [child_spec(parent, i, count) for i in range(count)]
+                    items = [
+                        {p: preview(_item_value(listed, i, ptr)) for p, ptr in item_params.items()}
+                        for i in range(count)
+                    ]
+                    for child in children:
+                        run.nodes[child.id] = DagNodeSnapshot(
+                            spec_id=child.id,
+                            capability=child.capability,
+                            task_type=getattr(child.type, "value", str(child.type)),
+                            depends_on=[parent.id],
+                        )
+                        started.add(child.id)
+                    gate = asyncio.Semaphore(concurrency)
+
+                    async def run_child(child: TaskSpec, index: int) -> ForeachItemResult:
+                        """One item. An exception (a refused reference, a denial) propagates to the gather below,
+                        which records it as this item's gap: it never aborts the other items."""
+                        async with gate:
+                            run.mark_running(child.id)
+                            res = await run_one(child)
+                        if res is not None and res.success:
+                            if self.taint_tracking and output_tainted(
+                                child.capability, reads_tainted=any(r.task in tainted for r in _refs_of(child))
+                            ):
+                                fanout_tainted.add(parent.id)
+                            entry = ForeachItemResult(index=index, ok=True, item=items[index], output=res.output)
+                        else:
+                            error = str(getattr(res, "error", None) or "failed")
+                            known = getattr(res, "failure_class", None)
+                            entry = failure_entry(
+                                index,
+                                items[index],
+                                error,
+                                str(known) if known else classify_failure(error).failure_class.value,
+                            )
+                        finish_child(child, entry, getattr(res, "task_id", None))
+                        return entry
+
+                    def finish_child(child: TaskSpec, entry: ForeachItemResult, runtime_id: str | None) -> None:
+                        cancelled = entry.failure_class == _CANCELLED
+                        run.mark_done(
+                            child.id,
+                            NodeStatus.COMPLETED
+                            if entry.ok
+                            else NodeStatus.CANCELLED
+                            if cancelled
+                            else NodeStatus.FAILED,
+                            error=entry.error,
+                            runtime_task_id=runtime_id,
+                        )
+                        self._emit_model(
+                            EventType.DAG_TASK_FINISHED,
+                            DagTaskFinishedEvent(
+                                task_id=child.id,
+                                capability=child.capability,
+                                status="completed" if entry.ok else "failed",
+                                error=entry.error,
+                                **routing,
+                            ),
+                        )
+
+                    futures = [asyncio.create_task(run_child(c, i), name=f"dag:{c.id}") for i, c in enumerate(children)]
+                    run.futures.update({c.id: f for c, f in zip(children, futures, strict=True)})
+                    try:
+                        outcomes = await asyncio.gather(*futures, return_exceptions=True)
+                    except asyncio.CancelledError:
+                        for fut in futures:
+                            fut.cancel()
+                        await asyncio.gather(*futures, return_exceptions=True)
+                        raise
+                    finally:
+                        for child in children:
+                            run.futures.pop(child.id, None)
+                            run.finished.add(child.id)
+                    entries: list[ForeachItemResult] = []
+                    for i, outcome in enumerate(outcomes):
+                        if isinstance(outcome, ForeachItemResult):
+                            entries.append(outcome)
+                            continue
+                        # The item raised (or was cancelled): a gap with its reason, in its place.
+                        if isinstance(outcome, asyncio.CancelledError):
+                            entry = failure_entry(i, items[i], "Task cancelled", _CANCELLED)
+                        elif isinstance(outcome, RefError):
+                            entry = failure_entry(i, items[i], str(outcome), outcome.code)
+                        else:
+                            logger.warning("DAG fan-out item {} raised: {}", children[i].id, outcome)
+                            entry = failure_entry(
+                                i,
+                                items[i],
+                                f"{type(outcome).__name__}: {outcome}",
+                                classify_failure(exc=outcome).failure_class.value,
+                            )
+                        finish_child(children[i], entry, None)
+                        entries.append(entry)
+                    done_ok = sum(1 for e in entries if e.ok)
+                    result = ForeachResult(count=count, ok=done_ok, failed=count - done_ok, results=entries)
+                    fan_span.set_attribute("ok", result.ok)
+                    fan_span.set_attribute("failed", result.failed)
+                    if result.failed:
+                        fan_span.set_attribute(
+                            "failed_items", {e.index: e.failure_class or "failed" for e in entries if not e.ok}
+                        )
+                    if count and not done_ok:
+                        message = f"{ForeachErrorCode.ALL_FAILED.value}: every one of the {count} items failed"
+                        fan_span.set_error(message)
+                        return TaskResult(
+                            task_id=parent.id, success=False, error=message, output=result.model_dump(mode="json")
+                        )
+                    return TaskResult(task_id=parent.id, success=True, output=result.model_dump(mode="json"))
 
             def _unknown_deps(t: TaskSpec) -> list[str]:
                 return [d for d in t.depends_on if d not in task_map and d not in external]
@@ -478,7 +668,8 @@ class DAGScheduler(Lifecycle):
                     ),
                 )
             for tid in reused:  # after the loop above, so every reused listing's handle is already known
-                _note_selection(task_map[tid], handles, selections)
+                if tid not in fanouts:
+                    _note_selection(task_map[tid], handles, selections)
             if self.taint_tracking and reused:
                 # Same rule as for a step that ran (output of an untrusted capability, or read from a tainted step),
                 # applied in dependency order because a reused step may itself have read a reused one.
@@ -516,7 +707,9 @@ class DAGScheduler(Lifecycle):
                         if all(d in completed or d in external for d in t.depends_on):
                             started.add(tid)
                             run.mark_running(tid)
-                            fut = asyncio.create_task(run_one(t), name=f"dag:{tid}")
+                            fut = asyncio.create_task(
+                                run_fanout(t) if tid in fanouts else run_one(t), name=f"dag:{tid}"
+                            )
                             running[fut] = tid
                             run.futures[tid] = fut
                             logger.debug("DAG launching {} (deps={})", tid, t.depends_on)
@@ -564,18 +757,22 @@ class DAGScheduler(Lifecycle):
                             if res.success:
                                 completed.add(tid)
                                 outputs[tid] = res.output
-                                if self.taint_tracking and output_tainted(
-                                    task_map[tid].capability,
-                                    reads_tainted=bool((task_map[tid].metadata or {}).get(TAINTED_INPUTS_KEY))
-                                    or any(r.task in tainted for r in _refs_of(task_map[tid])),
+                                if self.taint_tracking and (
+                                    tid in fanout_tainted
+                                    or output_tainted(
+                                        task_map[tid].capability,
+                                        reads_tainted=bool((task_map[tid].metadata or {}).get(TAINTED_INPUTS_KEY))
+                                        or any(r.task in tainted for r in _refs_of(task_map[tid])),
+                                    )
                                 ):
                                     tainted.add(tid)
-                                fh = file_from_output(
-                                    task_map[tid].capability, res.output, getattr(res, "device_id", None), tid
-                                )
-                                if fh is not None:
-                                    handles[tid] = fh
-                                _note_selection(task_map[tid], handles, selections)
+                                if tid not in fanouts:  # a fan-out's output is its items' results, never a file
+                                    fh = file_from_output(
+                                        task_map[tid].capability, res.output, getattr(res, "device_id", None), tid
+                                    )
+                                    if fh is not None:
+                                        handles[tid] = fh
+                                    _note_selection(task_map[tid], handles, selections)
                                 status = "completed"
                             else:
                                 failed.add(tid)
@@ -692,6 +889,8 @@ class DAGScheduler(Lifecycle):
             targets = [r.task for r in find_refs(spec.parameters).values()]
         except RefError:
             return spec  # reported when the task is about to run
+        if spec.foreach is not None:
+            targets.append(spec.foreach.task)  # the list it runs over
         missing = [t for t in dict.fromkeys(targets) if t not in spec.depends_on and t != spec.id]
         return dataclasses.replace(spec, depends_on=[*spec.depends_on, *missing]) if missing else spec
 
@@ -701,12 +900,15 @@ class DAGScheduler(Lifecycle):
         outputs: dict[str, Any],
         handles: dict[str, FileHandle] | None = None,
         selections: dict[str, str] | None = None,
+        fanouts: frozenset[str] = frozenset(),
     ) -> tuple[TaskSpec, list[dict[str, Any]]]:
         """(spec with real values, input records). A spec without references is returned as it is.
 
         `selections`: spec id of a completed data.select over a listing -> spec id of that listing. A selected name is a
         file on the listing's device for a FILE parameter only, and only once it is checked to be one of the listing's
-        own names (artifacts.selected_entry_handle); for any other parameter it is plain text."""
+        own names (artifacts.selected_entry_handle); for any other parameter it is plain text.
+
+        `fanouts`: spec ids of fan-out steps; a reference to one reads every item's result through its aggregator."""
         handles = handles or {}
         selections = selections or {}
         refs = find_refs(spec.parameters)
@@ -794,7 +996,7 @@ class DAGScheduler(Lifecycle):
             if k not in files and k not in file_lists and not (server_send and k == "path")
         }
         resolved, records = resolve_parameters(
-            rest, outputs, expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY)
+            rest, outputs, expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY), fanouts=fanouts
         )
         metadata = dict(spec.metadata or {})
         if server_send is not None:
@@ -1082,7 +1284,7 @@ class DAGScheduler(Lifecycle):
             if res is None:
                 return CancelOutcome.NOT_FOUND
             return CancelOutcome.CANCELLED_RUNNING if res.cancelled_running else CancelOutcome.NOT_CANCELLABLE
-        if spec_id not in run.task_map:
+        if spec_id not in run.task_map and spec_id not in run.nodes:  # (a fan-out's items are nodes, not plan steps)
             return CancelOutcome.NOT_FOUND
         if spec_id in run.finished or spec_id in run.skipped:
             return CancelOutcome.ALREADY_FINISHED
@@ -1226,6 +1428,14 @@ class DAGScheduler(Lifecycle):
                 if res:
                     return res
         return []
+
+
+def _item_value(listed: list[Any], index: int, pointer: str) -> Any:
+    """The value ``pointer`` names inside item ``index`` (None when it has none: the child's reference then fails)."""
+    try:
+        return resolve_in_output(listed, item_pointer("", index, pointer))
+    except RefError:
+        return None
 
 
 def _note_selection(spec: TaskSpec, handles: dict[str, FileHandle], selections: dict[str, str]) -> None:

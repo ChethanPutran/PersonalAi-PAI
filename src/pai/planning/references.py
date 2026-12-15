@@ -16,9 +16,10 @@ only (no nesting, no string templating).
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
 
 from pai.observability.sensitive import referenced_parameters
@@ -26,6 +27,12 @@ from pai.security.consent.binding import BOUND_PARAMETERS
 from pai.tasks.values import ValueKind, describe_output
 
 REF_KEY = "$ref"
+#: `{"$item": "/pointer"}`: the current item of a `foreach` task (design PAI-ORCH-006, planning/foreach.py).
+ITEM_KEY = "$item"
+#: Where a fan-out step's output keeps one entry per item, in input order (`foreach.ForeachResult.results`).
+FANOUT_RESULTS_KEY = "results"
+#: The value a `collect` slot holds for an item that failed or has no value at the path: the gap stays visible.
+GAP_KEY = "_error"
 MAX_REFS_PER_TASK = 8
 MAX_POINTER_LEN = 200
 MAX_INLINE_BYTES = 64 * 1024
@@ -53,6 +60,12 @@ EXPECTED_TYPES_KEY = "ref_param_types"
 _MAX_REF_SCAN_DEPTH = 8
 
 
+class Aggregator(StrEnum):
+    """How a later task reads the results of a fan-out step (ADR-0003: a fixed code table, never planner logic)."""
+
+    COLLECT = "collect"  # the value at `path` of every item's result, in input order; a failed item is a gap
+
+
 class RefError(ValueError):
     """A reference that is invalid, refused, or could not be resolved. `code` is stable; the message is for people."""
 
@@ -63,11 +76,18 @@ class RefError(ValueError):
 
 @dataclass(frozen=True)
 class TaskRef:
+    """One parsed `$ref`: the producing step, a JSON Pointer into its output and, for a fan-out step, the aggregator."""
+
     task: str
     pointer: str = ""
+    aggregate: Aggregator | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {REF_KEY: {"task": self.task, **({"path": self.pointer} if self.pointer else {})}}
+        """The `$ref` object as a plan writes it."""
+        body: dict[str, Any] = {"task": self.task, **({"path": self.pointer} if self.pointer else {})}
+        if self.aggregate is not None:
+            body["aggregate"] = self.aggregate.value
+        return {REF_KEY: body}
 
 
 def is_ref(value: Any) -> bool:
@@ -79,17 +99,31 @@ def parse_ref(value: Any) -> TaskRef:
     if not isinstance(value, dict) or set(value) != {REF_KEY} or not isinstance(value[REF_KEY], dict):
         raise RefError("reference_invalid", f'a reference is exactly {{"{REF_KEY}": {{"task": ..., "path": ...}}}}')
     body = value[REF_KEY]
-    extra = set(body) - {"task", "path"}
+    extra = set(body) - {"task", "path", "aggregate"}
     task, path = body.get("task"), body.get("path", "")
     if extra or not isinstance(task, str) or not task or not isinstance(path, str):
-        raise RefError("reference_invalid", 'a reference has a "task" id and an optional "path" string only')
+        raise RefError(
+            "reference_invalid", 'a reference has a "task" id, an optional "path" string and an optional "aggregate"'
+        )
+    aggregate = _parse_aggregate(body.get("aggregate"))
     if path and not path.startswith("/"):
         raise RefError("reference_invalid", f'path {path!r} must be a JSON Pointer starting with "/"')
     if len(path) > MAX_POINTER_LEN:
         raise RefError("reference_invalid", "path is too long")
     if sum(1 for t in path.split("/")[1:] if t == WILDCARD) > 1:
         raise RefError("reference_invalid", f'path {path!r} may contain at most one "{WILDCARD}"')
-    return TaskRef(task=task, pointer=path)
+    return TaskRef(task=task, pointer=path, aggregate=aggregate)
+
+
+def _parse_aggregate(value: Any) -> Aggregator | None:
+    """The registered aggregator a reference names (None when it names none); anything else is refused."""
+    if value is None:
+        return None
+    try:
+        return Aggregator(value) if isinstance(value, str) else Aggregator(str(value))
+    except ValueError:
+        known = ", ".join(a.value for a in Aggregator)
+        raise RefError("reference_invalid", f"aggregate {value!r} is not one of: {known}") from None
 
 
 def _contains_ref(value: Any, depth: int = 0) -> bool:
@@ -102,9 +136,56 @@ def _contains_ref(value: Any, depth: int = 0) -> bool:
     return False
 
 
+def _contains_item(value: Any, depth: int = 0) -> bool:
+    if depth > _MAX_REF_SCAN_DEPTH:
+        return False
+    if isinstance(value, dict):
+        return ITEM_KEY in value or any(_contains_item(v, depth + 1) for v in value.values())
+    if isinstance(value, list):
+        return any(_contains_item(v, depth + 1) for v in value)
+    return False
+
+
 def contains_reference(parameters: Any) -> bool:
-    """True when any parameter value (at any depth) holds a reference. For callers that do not support them."""
-    return isinstance(parameters, Mapping) and any(_contains_ref(v) for v in parameters.values())
+    """True when any parameter value (at any depth) holds a reference or a fan-out item. For callers that do not
+    support them (a scheduled action has no plan to read from)."""
+    return isinstance(parameters, Mapping) and any(_contains_ref(v) or _contains_item(v) for v in parameters.values())
+
+
+def is_item(value: Any) -> bool:
+    """True for a `{"$item": ...}` value."""
+    return isinstance(value, dict) and ITEM_KEY in value
+
+
+def parse_item(value: Any) -> str:
+    """`{"$item": "/json/pointer"}` exactly (`""` = the whole item); the pointer into the current item."""
+    if not isinstance(value, dict) or set(value) != {ITEM_KEY}:
+        raise RefError("reference_invalid", f'an item is exactly {{"{ITEM_KEY}": "/pointer"}}')
+    pointer = value[ITEM_KEY]
+    if pointer is None:
+        pointer = ""
+    if not isinstance(pointer, str) or (pointer and not pointer.startswith("/")):
+        raise RefError("reference_invalid", f'{ITEM_KEY} is a JSON Pointer starting with "/" (or "" for the whole item)')
+    if len(pointer) > MAX_POINTER_LEN or WILDCARD in pointer.split("/")[1:]:
+        raise RefError("reference_invalid", f"{ITEM_KEY} {pointer!r} is too long or holds {WILDCARD!r}")
+    return pointer
+
+
+def find_items(parameters: Mapping[str, Any]) -> dict[str, str]:
+    """The `$item` values among a task's top-level parameters: parameter -> pointer into the item. Nested ones are
+    errors (an item is a whole parameter value, like a reference)."""
+    items: dict[str, str] = {}
+    for key, value in (parameters or {}).items():
+        if is_item(value):
+            items[key] = parse_item(value)
+        elif not is_ref(value) and _contains_item(value):
+            raise RefError("reference_invalid", f"parameter {key!r}: an item must be the whole value, not nested")
+    return items
+
+
+def item_pointer(list_pointer: str, index: int, pointer: str) -> str:
+    """The pointer, in the producer's output, of `pointer` inside item `index` of the list at `list_pointer`."""
+    return f"{list_pointer}/{index}{pointer}"
 
 
 def find_refs(parameters: Mapping[str, Any]) -> dict[str, TaskRef]:
@@ -240,11 +321,14 @@ def resolve_parameters(
     outputs: Mapping[str, Any],
     *,
     expected_types: Mapping[str, str] | None = None,
+    fanouts: Collection[str] = (),
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Replace each reference with the value it points to.
 
     `outputs` maps a completed task's SPEC id to its output. Returns (resolved parameters, input records). The records
     say where each value came from and describe it (kind, size, sha256); they never contain the value.
+    `fanouts`: the spec ids of fan-out steps (`foreach`); a reference to one must name an aggregator, and only a
+    reference to one may.
     Raises RefError on anything that is missing, unsupported, too large or of the wrong type.
     """
     refs = find_refs(parameters)
@@ -253,7 +337,13 @@ def resolve_parameters(
     for param, ref in refs.items():
         if ref.task not in outputs:
             raise RefError("reference_unresolved", f"task {ref.task!r} produced no output to use for {param!r}")
-        value = resolve_in_output(outputs[ref.task], ref.pointer)
+        if (ref.task in fanouts) != (ref.aggregate is not None):
+            raise RefError("reference_invalid", aggregate_problem(param, ref, ref.task in fanouts))
+        value = (
+            collect_values(outputs[ref.task], ref.pointer)
+            if ref.aggregate is Aggregator.COLLECT
+            else resolve_in_output(outputs[ref.task], ref.pointer)
+        )
         if value is None or (isinstance(value, (str, list, dict)) and len(value) == 0):
             raise RefError("reference_unresolved", f"the value for {param!r} from {ref.task!r} is empty")
         desc = describe_output(value)
@@ -274,8 +364,42 @@ def resolve_parameters(
                 f"{param!r} needs {want} but {ref.task!r}{ref.pointer} is {desc.kind.value}; nothing is converted automatically",
             )
         resolved[param] = value
-        records.append({"param": param, "from_task": ref.task, "path": ref.pointer, **desc.to_dict()})
+        record = {"param": param, "from_task": ref.task, "path": ref.pointer, **desc.to_dict()}
+        if ref.aggregate is not None:
+            record["aggregate"] = ref.aggregate.value
+        records.append(record)
     return resolved, records
+
+
+def aggregate_problem(param: str, ref: TaskRef, producer_fans_out: bool) -> str:
+    """Why a reference to (or not to) a fan-out step is malformed (the caller knows that it is)."""
+    if producer_fans_out:
+        return (
+            f"{param!r} reads {ref.task!r}, which runs once per item: say how to combine the results with "
+            f'"aggregate": "{Aggregator.COLLECT.value}" (the value at "path" of every item, in order)'
+        )
+    return f'{param!r}: "aggregate" is only for a step that runs once per item (foreach); {ref.task!r} does not'
+
+
+def collect_values(output: Any, pointer: str) -> list[Any]:
+    """`collect`: the value at `pointer` of every item's result of a fan-out step, in input order.
+
+    An item that failed, or whose result has nothing at `pointer`, keeps its place as `{"_error": <code>}`: nothing is
+    dropped or guessed, so a consumer always sees which items are missing."""
+    entries = output.get(FANOUT_RESULTS_KEY) if isinstance(output, Mapping) else None
+    if not isinstance(entries, list):
+        raise RefError("reference_unresolved", "the fan-out step produced no list of results")
+    out: list[Any] = []
+    for entry in entries:
+        if not isinstance(entry, Mapping) or not entry.get("ok"):
+            code = entry.get("failure_class") if isinstance(entry, Mapping) else None
+            out.append({GAP_KEY: str(code or "failed")})
+            continue
+        try:
+            out.append(resolve_in_output(entry.get("output"), pointer))
+        except RefError:
+            out.append({GAP_KEY: "reference_unresolved"})
+    return out
 
 
 @contextmanager

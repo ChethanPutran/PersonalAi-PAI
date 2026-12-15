@@ -8,9 +8,9 @@
 | Title | Plan operations for goals whose later steps depend on what earlier steps find, and moving planner rules from the prompt into code |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15) |
-| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 partly built (2026-12-15, 7.3: registry test, router contract, manifest/Python fixes; native and Android rebuilds deferred); phase 4 partly built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; the core rewrite and the whole-plan schema deferred); phase 2 not started |
+| Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 partly built (2026-12-15, 7.3: registry test, router contract, manifest/Python fixes; native and Android rebuilds deferred); phase 4 partly built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; the core rewrite and the whole-plan schema deferred); phase 2 built (2026-12-15, 7.5: `foreach` phase A, `collect`, prompt v1.3.17) |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.5 |
+| Version | 1.6 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/textlist/` (pattern for a pure-code builtin), new `pai/dataops/`, `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -166,7 +166,7 @@ What phase 5 actually built, and what it left for a host that can rebuild native
 | Phase | Content | Depends on | Status |
 |---|---|---|---|
 | 1 | `data.select`, `text.format`, `_ungrounded_content` grounding, structured `docker.ps` and `files.list` items, prompt version, offline tests | the code-side fix PR (C5, C6) merged | Built (7.1), merged (#422) |
-| 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Not Started |
+| 2 | `foreach` phase A (PAI-ORCH-006), `collect` | phase 1 | Built (7.5), PR open: behind `orchestration.task_foreach` (default off), prompt v1.3.17 |
 | 3 | Staged before asking (4.5) | phase 1 | Built (7.2), PR open |
 | 4 | Rules into code, whole-plan schema, examples by family, prompt shrink (4.6) | phases 1 to 3 | Partly built (7.4): prompt v1.3.16 (duplicates and code-enforced rules cut, family rules by shown family); core rewrite and whole-plan schema not started |
 | 5 | Plugin contracts (4.7): one contract per capability id, registry consistency test with a shrinking known-gaps list, router shows the contract, description floor, overlaps resolved; includes the remaining list-producing capabilities (4.4) | phase 1 merged | Partly built (7.3), PR open: registry test, router contract, manifest/Python fixes; native and Android rebuilds, `unsupported` lists, contract files, description floor and overlaps not started |
@@ -303,9 +303,46 @@ Scope agreed with the owner for a short budget: the lower-risk batches of the pr
 
 `b_convert_and_remind` re-run 3 times on each version afterwards: 3/3 on both. Before the fixes above, the first v1.3.16 smoke (harness without the import) gave tier 0 15/15 and tier B 11/14 against 14/15 and 12/14 for v1.3.15; the 3-run rechecks then showed the two real regressions described above (`b_contact_number_to_laptop` 1/3, `b_walking_distance` 0/3, both 3/3 on v1.3.15), which the fixes removed (`b_contact_number_to_laptop` 3/3; `b_walking_distance` passes in the final run). Tiers C and D, other models and repeated runs are left for the full benchmark.
 
+### 7.5 Phase 2 as built (2026-12-15)
+
+Design: [foreach_fan_out.md](foreach_fan_out.md) section 4 (summary) and [task_references_design.md](task_references_design.md) section 33 (as built against section 27, which was restored for this work: ISS-0342).
+
+**Built.**
+
+- **Plan form** (`planning/models.py`, `planning/references.py`): `TaskSpec.foreach` = `ForeachSpec {task, path, max_items?, max_concurrency?}` (extra keys refused, `path` a plain pointer without `*`), `{"$item": "/pointer"}` as a whole parameter value (`find_items`, `parse_item`), `{"$ref": {..., "aggregate": "collect"}}` (`Aggregator`, the only registered aggregator, ADR-0003). `contains_reference` also finds `$item`, so a scheduled action cannot hold one.
+- **Plan-time checks** (`planning/foreach.py` `plan_foreach`, called from `GoalDecomposer._normalize_tasks`; `PlanVerifier._validate_foreach` and an aggregate rule in `_validate_references` for plans that arrive another way): switch on; capability may fan out (below); the source is an earlier step (or an earlier stage's label) whose declared output at `path` is an array; the step takes at least one `$item`; each `$item` is checked AS the reference it becomes on item 0 (`<path>/0<pointer>`) with every rule a reference to that producer gets (file handles of a `files.list` or a `data.select` over one, declared item fields, parameter types); no fan-out over a fan-out; a reference to a fan-out needs `aggregate`, and only a fan-out may be aggregated; a collected list never fills a file or path parameter and must fit the parameter's type (array); at most `foreach_max_per_plan` fan-outs.
+- **Run** (`DAGScheduler.run_fanout`): refusals before any item starts (`foreach_disabled`, `foreach_not_allowed`, `foreach_not_a_list`, `foreach_too_many`: a longer list is never cut); then each item runs as the child step `<id>#<i>` through `run_one` / `TaskManager.run` (authorization, audit, retries, traces unchanged), at most `concurrency_for` at once inside the run's own limit; each `$item` becomes a `$ref` to the list's producer at the item's own pointer, so a selected listing name is a file on the listing device only after it is checked against the listing's own names. Output `ForeachResult {count, ok, failed, results: [{index, ok, item, output | error, failure_class}]}` in input order: the reply sees every item and every failure; `collect` puts `{"_error": <class>}` where an item failed. The step fails only when every item failed (`foreach_all_failed`). Child nodes appear in the live DAG view under the step; `cancel` accepts one item, and cancelling the step cancels all its items. Spans: `dag.foreach:<id>` (`items`, `cap`, `concurrency`, `ok`, `failed`, `failed_items`), each item's `dag.task` with `foreach = {parent, index, of}`.
+- **Taint**: an item read from untrusted output (a listing, a page) marks the item step (`tainted_inputs`), and a fan-out with any tainted item is tainted, so whatever reads its collected results is too.
+- **Config**: `orchestration.task_foreach` (default off; the scheduler also needs `task_references`); `security.authorization.foreach_max_items` 20, `foreach_max_concurrency` 4, `foreach_max_per_plan` 2 (ADR-0004 defaults; a plan's own values only lower them), applied by the app context to the planner, verifier and scheduler.
+- **Prompt** `goal_decomposition` v1.3.17 = v1.3.16 plus one rule with an inline example in the task-references section, rendered only when `task_foreach` is on (new variables `task_foreach`, `foreach_max_items`) and independent of the shown families. With the switch off it renders exactly v1.3.16 (tested).
+
+**What phase A refuses, and why.**
+
+| Refused | Why |
+|---|---|
+| Any capability outside the read-only probe allow-list (`stage_first.PROBE_CAPABILITY_IDS`), HIGH/CRITICAL in the static registry, in `BOUND_PARAMETERS`, in a `$ref`-denied family, or whose manifest asks | N items of something that asks would be N dialogs, and nothing may approve them in bulk until phase B's batch gate exists; a control-plane step (shell, input, transfer, schedule ...) must only run with values the user can see |
+| An item that would ask at run time anyway (a policy or grant changed after planning) | Fails closed in `TaskManager._confirm_gate` before pre-approval or grants are looked at (`foreach_needs_confirmation`): never a dialog per item, never an approval on the item's behalf |
+| A list longer than the cap | Fails with nothing started; never truncated, so a hostile page cannot lengthen it and a short run is not passed off as the whole list |
+| Fan-out over a fan-out, more than 2 per plan, aggregators other than `collect` | Depth 1 and a code table only (ADR-0003): the verifier must be able to prove the plan |
+| A collected list into a file, path or text parameter | Nothing converts a list silently; text goes through `text.render_list` / `text.format` |
+
+**Tests.** `tests/planning/test_foreach.py` (references, eligibility, planner and verifier refusals, the target scenario as one plan, storage and replan renames, the scheduler: order, file handles on the listing device, gaps, all-failed, concurrency cap, caps only lowered, over the cap with nothing started, empty list, not a list, switch off, run-time eligibility, taint to items and collected result, a forged selection name never a file, live-view nodes, cancelling one item and the whole step, the task-manager gate); `tests/prompts/test_goal_decomposition_foreach.py`.
+
+**Live check** (a sample, not a verdict: local vLLM `Qwen/Qwen3-32B-AWQ` only, no hosted model; `--split dev`, single_shot, 2 runs per scenario, concurrency 3, prompt v1.3.17 with `task_foreach` on in the harness; the local server was shared with another agent's run, so latencies are not comparable). The target scenario `d_every_big_log_head` is in the HELD-OUT split (`tiers/split.py`), so a dev-split check cannot include it and its plans were not read; it is left for the full held-out measurement. Dev scenarios that touch lists:
+
+| Scenario | v1.3.17 |
+|---|---|
+| d_exited_container_logs | 2/2 |
+| d_biggest_log_tail | 2/2 |
+| d_newest_pdf_hash | 2/2 |
+| d_incident_chain | 0/2 (planner error both runs: the model wrote the `files.write` content itself, refused by the saved-text grounding check; not a `foreach` plan) |
+
+No regression on the three phase 1 scenarios (8/8 each on AIRouter before, 7.1). The failing dev plans held no `foreach`. Not measured: the held-out target, tiers 0 to C, hosted models.
+
 ## 8. Known Limitations
 
-- `data.select` cannot express "the one whose log mentions X" (that needs reading each item: `foreach` plus a second selection, or staged planning).
+- `data.select` cannot express "the one whose log mentions X" (that needs reading each item: `foreach` plus a `data.select` over the collected results, or staged planning).
+- `foreach` phase A: only read-only steps that never ask; no batch approval, `concatenate`, `all_or_nothing`, per-item files or `/why` item views (ISS-0343).
 - Goals that turn text into a path (a file named inside another file) stay refused by design; the right outcome is staged planning or a question, and the live scenarios score it so.
 - Older devices keep the old unstructured fields until they install the new plugin versions; a plan on such a device cannot select by item fields and is told so.
 
@@ -319,3 +356,4 @@ Scope agreed with the owner for a short budget: the lower-risk batches of the pr
 | 1.3 | 2026-12-15 | Phase 3 built (7.2): one read-only stage before asking for a file choice or result text, probe allow-list, first stages exempt from coverage gaps (ISS-0338) |
 | 1.4 | 2026-12-15 | Phase 5 partly built (7.3): registry consistency test with a shrink-only known-gaps list (321 -> 259 entries), router parameter contract, files 1.2.7, files_server 1.1.10, files_android 1.2.7, camera_android 1.0.9, phone 1.0.3; native and Android rebuilds listed as not verified (ISS-0339) |
 | 1.5 | 2026-12-15 | Phase 4 partly built (7.4): prompt v1.3.16 (5,884 -> 4,003 tokens for a first plan with every family shown, about 2,350-3,500 with retrieval), maps retrieval keywords, live harness imports the built-in families (ISS-0341), duplicates and code-enforced rules cut, family rules rendered per shown family (`families`); core rewrite and whole-plan schema deferred |
+| 1.6 | 2026-12-15 | Phase 2 built (7.5): `foreach` phase A with `collect`, caps as security settings, failed items reported, taint passed on, fail-closed item gate, prompt v1.3.17; long-form section 27 restored (ISS-0342) |

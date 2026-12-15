@@ -24,7 +24,7 @@ def _val(x: Any) -> Any:
 def task_spec_view(spec: Any) -> dict[str, Any]:
     """One planned step: its id, capability, parameters and edges."""
     try:
-        return {
+        view = {
             "id": getattr(spec, "id", None),
             "capability": getattr(spec, "capability", None),
             "parameters": mask_parameters(
@@ -43,6 +43,10 @@ def task_spec_view(spec: Any) -> dict[str, Any]:
             "confirmation_reason": getattr(spec, "confirmation_reason", "") or None,
             "input": getattr(spec, "input", "") or None,
         }
+        foreach = getattr(spec, "foreach", None)
+        if foreach is not None:  # a step that runs once per item: which list (planning/foreach.py)
+            view["foreach"] = foreach.model_dump(exclude_none=True)
+        return view
     except Exception as exc:  # noqa: BLE001 - defensive  # pragma: no cover
         return {"id": getattr(spec, "id", None), "view_error": f"{type(exc).__name__}: {exc}"}
 

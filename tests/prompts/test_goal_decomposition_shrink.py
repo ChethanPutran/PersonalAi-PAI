@@ -36,7 +36,7 @@ def _get(version=None):
 
 
 def test_current_is_v1316_and_v1315_is_kept():
-    assert _get().version == "v1.3.16"
+    assert _get().version == "v1.3.17"  # v1.3.17 = v1.3.16 + the foreach rule (off here)
     assert "Mistakes seen in real plans" in _get("v1.3.15").render(task_references=True, **BASE)
 
 
