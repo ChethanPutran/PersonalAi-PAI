@@ -164,6 +164,7 @@ def test_only_single_stage_plans_can_be_rerun():
     assert not rerunnable([one, {**one, "stage": 2, "kind": "stage"}])
     assert not rerunnable([one, {**one, "stage": 101, "kind": "replan"}])
     assert not rerunnable([{**one, "extra": {"outline": [1]}}]) and not rerunnable([{**one, "tasks": []}])
+    assert not rerunnable([{**one, "tasks": [{"id": "t"}, {"id": "c", "capability": "plan.continue"}]}])
 
 
 # ------------------------------------------------------------------ the whole request (real plan + attempt stores, real DAG)

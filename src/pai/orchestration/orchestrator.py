@@ -846,6 +846,8 @@ class TaskOrchestrator(Manager):
             retry_turn = await self._retry_turn(goal, execution_context)
             if retry_turn is not None and retry_turn.planning_goal:
                 planning_goal = retry_turn.planning_goal
+            elif retry_turn is not None and retry_turn.plan is not None:
+                planning_goal = retry_turn.plan.goal  # the request being rerun, not the words "try again"
 
             # ---- Route: plain conversation skips the planner LLM call ----
             async with tracer.span("orchestrator.route") as route_span:

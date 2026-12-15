@@ -24,8 +24,8 @@ reading (plan records) and the running (the resume machinery of PAI-ORCH-020).
   or a timeout of a step that is safe to repeat
   ============================================================  =============================================
 
-  A rerun is only possible for a single-stage plan (no ``plan.continue`` stages, no replacement plan, no hierarchical
-  outline): anything else is planned again.
+  A rerun is only possible for a single-stage plan (no ``plan.continue`` marker or later stage, no replacement plan, no
+  hierarchical outline): anything else is planned again.
 * **Rerunning** reuses resume: version N+1 of the same goal (``kind: retry``), completed steps' outputs carried over
   (never re-sent), steps an earlier run still owns joined, a fresh request id and ``pre_approved=False``, so every step
   that runs is authorized and confirmed exactly like a new request.
@@ -43,6 +43,7 @@ from enum import StrEnum
 from typing import Any
 
 from pai.planning.recovery import REPLANNABLE
+from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.tasks.failure import FailureClass
 
 
@@ -226,6 +227,8 @@ def rerunnable(goal_rows: Iterable[Mapping[str, Any]]) -> bool:
         and r.get("kind") in RERUNNABLE_KINDS
         and r.get("tasks")
         and not (r.get("extra") or {}).get("outline")
+        # a first stage that ends with plan.continue needs the planner for what follows it
+        and not any(str((t or {}).get("capability")) == CONTINUE_CAPABILITY_ID for t in r.get("tasks") or [])
         for r in rows
     )
 
