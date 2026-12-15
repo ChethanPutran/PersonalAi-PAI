@@ -1,0 +1,114 @@
+# Built-in Plugin Layout and One Contract Format
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-BIP-009 |
+| Title | One package layout for every built-in family, three groups, and a manifest-shaped description so built-ins pass the same contract checks as device plugins |
+| Module | [12 Built-in plugins](README.md) |
+| Status | Approved (owner, 2026-12-15) |
+| Implementation status | Not started: built after PAI-ORCH-034 phases 2, 4 and 5 are merged (they edit several of these packages) |
+| Created / Updated | 2026-12-15 / 2026-12-15 |
+| Version | 1.0 |
+| Related | [builtin_switching_and_text](builtin_switching_and_text.md) (PAI-BIP-008), [provider_contract](provider_contract.md) (PAI-BIP-007), [data_dependent_plans.md](../01_orchestration/dag_planner/data_dependent_plans.md) (PAI-ORCH-034 section 4.7, plugin contracts), [capability routing](../01_orchestration/capability_routing.md) |
+| Implementation references (where it lands) | `src/pai/orchestration/builtin_plugins.py` (`BuiltinPlugin`), `src/pai/orchestration/builtin_plugin_list.py`, `src/pai/orchestration/builtin_metadata.py`, the family packages listed in section 2, `tests/orchestration/test_builtin_quality.py`, `tests/orchestration/test_builtin_plugins.py`, the registry contract tests of PAI-ORCH-034 phase 5 |
+
+## 2. Problem Statement
+
+Backend capabilities are declared as `BuiltinPlugin` families (`ALL_BUILTIN_PLUGINS`, 17 entries). The mechanism is uniform; the layout around it is not:
+
+| Inconsistency | Today |
+|---|---|
+| Where the declaration lives | `maps/plugin.py`, `notes/plugin.py`, `websearch/plugin.py`; `<family>/builtins.py` everywhere else; `agent` has both (`plugin.py` is its user switch info, `builtins.py` its capabilities) |
+| Where core families live | `schedule`, `tasks`, `devices`, `assist` in `orchestration/builtins/`; every other family is a top-level package |
+| One kind of tool split over three packages | `text.summarize` in `pai/text/`, `text.render_list` in `pai/textlist/`, `text.format` and `data.select` in `pai/dataops/` |
+| An odd location | the admin test capabilities (`ADMIN_TEST`) in `pai/api/admin/test_capabilities.py` |
+| Two contract standards | device plugins are checked by the registry tests (manifest schema, shared contracts, and from PAI-ORCH-034 phase 5 a description floor and the `unsupported` list); built-ins by `test_builtin_quality.py` (description, object schema, `output=`, confirmation reason). The admin and planner read them through different paths |
+
+A new family has no single pattern to copy, and a contract rule added for device plugins does not reach built-ins.
+
+## 3. Goals and Non-Goals
+
+### Goals
+
+- G1. Every built-in family has the same package layout and the same entry point name.
+- G2. Families are grouped by what they are (section 4.1); the small pure-code text and data tools live in one package.
+- G3. Every built-in can be described in the device-plugin manifest format, and the same contract tests run over both.
+- G4. Pure move and rename: no capability id, parameter, output, risk level, switch, route or behaviour changes. `tests/orchestration/test_builtin_plugins.py` (the snapshot of what families register) passes unchanged.
+
+### Non-Goals
+
+- Turning built-ins into device plugins in `plugin_registry`. Plugins there are artifacts that run on a device and the backend never imports them; built-ins are backend subsystems that need the database, the LLM router, cost and usage limits, the security manager, providers and configuration that reloads at run time (`notes` and `documents` have tables, routes and app screens; `maps` and `web_search` have providers and keys; `watch` and `transfer` coordinate devices; `agent` runs long loops). Moving them would need a server device and an API for each of those, for no gain.
+- Changing which families need a user switch, or the switch mechanism (PAI-BIP-008).
+- Moving safety facts (risk levels, bound parameters, families refused as `$ref` targets) into the families: they stay in the security and planning packages on purpose (CLAUDE.md, "Built-in plugin declarations").
+
+## 4. Design
+
+### 4.1 Three groups
+
+| Group | Families | Location |
+|---|---|---|
+| Core system capabilities: part of the orchestrator, always on | `chat.*` (assist), `task.*`, `schedule.*`, `device.*`, `plan.continue` | `pai/orchestration/builtins/` (unchanged) |
+| Pure-code tools: no state, no model, no I/O | `data.select`, `text.format`, `text.render_list` | one package, `pai/dataops/` (`textlist` moves in) |
+| Service families: state, providers, a model, or devices | `maps`, `notes`, `documents`, `web_search`, `watch`, `transfer` (+ `artifact`), `vision`, `agent`, `text` (`text.summarize` calls a model) | their own top-level packages, one layout (4.2) |
+
+The admin test capabilities move to `pai/admin/test_capabilities.py` beside the other admin code that is not a route (or stay where they are if that package does not exist; decided at build time, recorded in section 7).
+
+### 4.2 One package layout for a service family
+
+```
+pai/<family>/
+  plugin.py      # PLUGIN = BuiltinPlugin(...): the ONLY place the family is declared
+  handlers.py    # the capability handlers (what `build(deps)` wires)
+  service.py     # state, providers, storage (only if the family has any)
+  README.md      # what it does, its safety rules, its tests
+```
+
+- `plugin.py` is the one entry point name. Families that use `builtins.py` today rename it to `plugin.py` (handlers move to `handlers.py` when the file holds both). `agent/plugin.py` (switch info) and `agent/builtins.py` (capabilities) merge into one `plugin.py`.
+- Other modules a family needs (providers, formats, geo, ...) stay as they are; the layout fixes only the entry point, the handlers and the README.
+- `builtin_plugin_list.py` imports `PLUGIN` from `pai.<family>.plugin` for every service family.
+- Old import paths keep working for one release through a re-export in the old module (a one-line import with a deprecation comment), so external scripts and the admin Plugin Lab do not break; the re-exports are removed in the next cleanup.
+
+### 4.3 One contract format
+
+A function `builtin_manifest(plugin: BuiltinPlugin) -> PluginManifest` (in `pai/orchestration/builtin_plugins.py`) builds the device-plugin manifest model (`pai/plugins/manifest_models.py`) from a family's registered capabilities: id, version (the backend version), capabilities with `parameters` (their JSON schema), `outputSchema` (from `output=`), risk (read from the security registry, never declared by the family), keywords and `builtin: true`. It is a view, generated at run time; nothing is written to `plugin_registry`.
+
+With it:
+
+- the registry contract tests of PAI-ORCH-034 phase 5 (description floor, every parameter described, output declared, shared-contract consistency where a built-in and a device plugin share a capability family) run over built-ins too, with their own shrink-only known-gaps list;
+- `test_builtin_quality.py` keeps the built-in-only rules (confirmation reason, handler result validated against `output=`);
+- the admin Plugins tab and the planner's capability description can read one format (the admin switch is a follow-up, not part of this design).
+
+## 5. Safety and Security
+
+No capability, risk level, confirmation rule, switch or route changes. Risk in the generated manifest is READ from the security registry; a missing entry fails the build-time test instead of defaulting low. The snapshot test of registered capabilities and `tests/security/test_builtin_safety_consistency.py` must pass unchanged.
+
+## 6. Testing
+
+- `tests/orchestration/test_builtin_plugins.py` (registered capabilities snapshot) unchanged and passing.
+- New: every family in `ALL_BUILTIN_PLUGINS` is imported from `<package>.plugin` (or `orchestration.builtins.*` for the core group); no `builtins.py` declares a `PLUGIN` any more; every service family has a README.
+- New: `builtin_manifest` output validates against `manifest.schema.json` for every family; the phase 5 contract tests run over it.
+- Full backend suite (`scripts/run_tests_parallel.py --only backend`), ratchets, bandit; old import paths still import.
+
+## 7. Implementation Plan
+
+| Step | Content | Status |
+|---|---|---|
+| 1 | Merge `textlist` into `dataops` (keep `pai.textlist` re-exports) | Not Started |
+| 2 | Rename every service family's entry point to `plugin.py`, split handlers where needed, merge `agent`'s two files, add missing READMEs, move admin test capabilities | Not Started |
+| 3 | `builtin_manifest` and the contract tests over built-ins with a known-gaps list | Not Started |
+| 4 | Update CLAUDE.md ("Built-in plugin declarations"), PAI-BIP-008 implementation references, COVERAGE.md for moved packages | Not Started |
+
+Starts after PAI-ORCH-034 phases 2, 4 and 5 are merged; one PR per step or one PR for steps 1 and 2 together.
+
+## 8. Known Limitations
+
+- The re-exports in old modules are temporary and must be removed in a later cleanup.
+- The admin Plugins tab still reads built-ins through its own path until a follow-up switches it to the generated manifest.
+
+## 9. Change History
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0 | 2026-12-15 | Written and approved by the owner; build deferred until PAI-ORCH-034 phases 2, 4 and 5 are merged |
