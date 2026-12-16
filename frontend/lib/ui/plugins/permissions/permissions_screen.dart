@@ -66,29 +66,41 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   }
 
   Future<void> _revoke(ConsentGrant g) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Revoke this permission?'),
-        content: Text(
-          '${g.capability} on ${g.deviceLabel} will ask for your approval again the next time '
-          'it runs.',
-        ),
-        actions: [
-          TextButton(
-            key: const Key('revoke-cancel'),
-            autofocus: true,
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep it'),
-          ),
-          FilledButton(
-            key: const Key('revoke-confirm'),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Revoke'),
-          ),
-        ],
-      ),
-    );
+    final ok = !context.design.brackets
+        ? await showQuietConfirm(
+            context,
+            eyebrow: 'Permissions · Revoke',
+            title: 'Revoke this permission?',
+            message: '${g.capability} on ${g.deviceLabel} will ask for your approval again the next time it runs.',
+            confirmLabel: 'Revoke',
+            cancelLabel: 'Keep it',
+            cancelKey: const Key('revoke-cancel'),
+            confirmKey: const Key('revoke-confirm'),
+            autofocusCancel: true,
+          )
+        : await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Revoke this permission?'),
+              content: Text(
+                '${g.capability} on ${g.deviceLabel} will ask for your approval again the next time '
+                'it runs.',
+              ),
+              actions: [
+                TextButton(
+                  key: const Key('revoke-cancel'),
+                  autofocus: true,
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Keep it'),
+                ),
+                FilledButton(
+                  key: const Key('revoke-confirm'),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Revoke'),
+                ),
+              ],
+            ),
+          );
     if (ok != true || !mounted) return;
 
     // Remove it from the list at once; put it back if the server refuses.

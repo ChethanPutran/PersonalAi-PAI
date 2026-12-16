@@ -6,6 +6,8 @@
 // Each (agent, state) is asked about once per app run, so a dismissed prompt does not nag.
 import 'package:flutter/material.dart';
 
+import '../ui/theme/theme.dart';
+import '../ui/widgets/pai/pai.dart';
 import 'agent_service.dart';
 
 enum RecoveryChoice { keepGoing, stop, later }
@@ -74,6 +76,14 @@ String recoveryMessage(AgentRunInfo a) {
 
 Future<RecoveryChoice?> showAgentRecoveryDialog(BuildContext context, AgentRunInfo a) {
   final paused = a.state == AgentRunState.paused;
+  if (!context.design.brackets) {
+    return showPaiDialog<RecoveryChoice>(
+      context,
+      dismissible: false,
+      maxWidth: 460,
+      builder: (_) => QuietAgentRecovery(agent: a),
+    );
+  }
   return showDialog<RecoveryChoice>(
     context: context,
     barrierDismissible: false,
@@ -96,4 +106,116 @@ Future<RecoveryChoice?> showAgentRecoveryDialog(BuildContext context, AgentRunIn
       ],
     ),
   );
+}
+
+/// Board AgentRecovery / PhoneAgentRecovery: the agent's tile and state, what happened, its goal quoted, how far it
+/// got, the question, then Stop it (red, on the left) / Ask later / Continue; stacked on a phone with Stop it last.
+class QuietAgentRecovery extends StatelessWidget {
+  const QuietAgentRecovery({super.key, required this.agent});
+  final AgentRunInfo agent;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = agent;
+    final pai = context.pai;
+    final d = context.design;
+    final phone = paiIsPhone(context);
+    final paused = a.state == AgentRunState.paused;
+    final what = a.goal.isEmpty ? a.name : a.goal;
+    final (title, lead, question) = switch (a.state) {
+      _ when a.pausedByDeviceLoss => (
+        'Agent recovered',
+        'PAI paused an agent when this device went offline.',
+        'Continue where it left off, or stop it?',
+      ),
+      AgentRunState.waitingUser => ('Agent still running', 'An agent is waiting for your answer.', null),
+      AgentRunState.paused => ('Agent still running', 'An agent is paused.', 'Continue it, or stop it?'),
+      _ => ('Agent still running', 'An agent is still working.', 'Let it keep going, or stop it?'),
+    };
+    final (pill, pillColor) = switch (a.state) {
+      AgentRunState.paused => ('Paused', pai.amber),
+      AgentRunState.waitingUser => ('Needs your answer', pai.amber),
+      _ => ('Working', d.accentText),
+    };
+    final quoted = a.state == AgentRunState.waitingUser ? (a.pendingQuestion ?? what) : what;
+    final meta = [if (a.steps > 0) 'Step ${a.steps}', if (phone) pill.toLowerCase()].join(' · ');
+    final align = phone ? CrossAxisAlignment.center : CrossAxisAlignment.start;
+    final textAlign = phone ? TextAlign.center : TextAlign.start;
+    return PaiDialogBody(
+      key: const Key('agent-recovery'),
+      crossAxisAlignment: align,
+      primary: PaiDialogAction(
+        paused ? 'Continue' : 'Keep going',
+        () => Navigator.of(context).pop(RecoveryChoice.keepGoing),
+        key: const Key('agent-recovery-continue'),
+      ),
+      secondary: PaiDialogAction('Ask later', () => Navigator.of(context).pop(RecoveryChoice.later)),
+      leading: PaiDialogAction(
+        'Stop it',
+        () => Navigator.of(context).pop(RecoveryChoice.stop),
+        key: const Key('agent-recovery-stop'),
+        danger: true,
+      ),
+      children: [
+        if (phone)
+          const PaiTile(PaiGlyphs.agents, color: PaiTileColors.purple, size: 52)
+        else
+          Row(
+            children: [
+              const PaiTile(PaiGlyphs.agents, color: PaiTileColors.purple, size: 36),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: pillColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  pill,
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pillColor),
+                ),
+              ),
+            ],
+          ),
+        SizedBox(height: phone ? 16 : 14),
+        Text(
+          title,
+          textAlign: textAlign,
+          style: TextStyle(fontSize: phone ? 22 : 20, fontWeight: FontWeight.w700, color: pai.strong),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          lead,
+          textAlign: textAlign,
+          style: TextStyle(fontSize: 14.5, height: 1.45, color: pai.muted),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          decoration: BoxDecoration(
+            color: d.grouped,
+            border: Border(left: BorderSide(color: d.accent, width: 3)),
+          ),
+          child: Text(
+            quoted,
+            key: const Key('agent-recovery-goal'),
+            style: TextStyle(fontSize: phone ? 16 : 14.5, height: 1.4, color: pai.strong),
+          ),
+        ),
+        if (meta.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            meta,
+            textAlign: textAlign,
+            style: TextStyle(fontSize: 13, color: pai.muted),
+          ),
+        ],
+        if (question != null && !phone) ...[
+          const SizedBox(height: 12),
+          Text(question, style: TextStyle(fontSize: 14.5, color: pai.muted)),
+        ],
+      ],
+    );
+  }
 }

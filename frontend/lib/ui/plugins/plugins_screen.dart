@@ -232,6 +232,7 @@ class _PluginsScreenState extends State<PluginsScreen> {
       final done = await showPluginInstallDialog(
         context,
         pluginName: plugin.name,
+        plugin: plugin,
         targetName: widget.thisDevice?.name ?? 'this device',
         isThisDevice: true,
         settings: settings,
@@ -294,7 +295,12 @@ class _PluginsScreenState extends State<PluginsScreen> {
   Future<void> _showUpdate(PluginInfo plugin, {String? deviceId, String? deviceName}) async {
     final update = widget.manager.updateFor(plugin.id, deviceId: deviceId);
     if (update == null) return;
-    final go = await showPluginUpdateSheet(context, plugin: plugin, update: update);
+    final go = await showPluginUpdateSheet(
+      context,
+      plugin: plugin,
+      update: update,
+      deviceName: deviceName ?? widget.thisDevice?.name,
+    );
     if (go != true || !mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
@@ -794,6 +800,7 @@ class _PluginsScreenState extends State<PluginsScreen> {
       await showPluginInstallDialog(
         context,
         pluginName: plugin.name,
+        plugin: plugin,
         targetName: device.name,
         isThisDevice: false,
         settings: settings,

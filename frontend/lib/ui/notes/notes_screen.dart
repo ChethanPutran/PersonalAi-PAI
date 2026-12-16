@@ -131,21 +131,30 @@ class _NotesScreenState extends State<NotesScreen> {
   }
 
   Future<void> _delete(NoteView n) async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Delete this note?'),
-        content: Text('"${n.title}" will be deleted for good.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(
-            key: const Key('delete-confirm'),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
+    final sure = !context.design.brackets
+        ? await showQuietConfirm(
+            context,
+            eyebrow: 'Notes · Delete',
+            title: 'Delete this note?',
+            message: '“${n.title}” will be deleted for good.',
+            confirmLabel: 'Delete',
+            confirmKey: const Key('delete-confirm'),
+          )
+        : await showDialog<bool>(
+            context: context,
+            builder: (c) => AlertDialog(
+              title: const Text('Delete this note?'),
+              content: Text('"${n.title}" will be deleted for good.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                FilledButton(
+                  key: const Key('delete-confirm'),
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Text('Delete'),
+                ),
+              ],
+            ),
+          );
     if (sure != true) return;
     try {
       await widget.api.delete(n.id);
