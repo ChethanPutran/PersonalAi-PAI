@@ -8,7 +8,7 @@
 | Title | UI Redesign: Two Looks (Quiet and HUD) |
 | Module | [13 Frontend](README.md) |
 | Status | Approved |
-| Implementation status | Partially Implemented (phase 1: look setting, theme infrastructure, look-aware shared widgets; see section 8) |
+| Implementation status | Partially Implemented (phases 1 and 2: look setting, theme, shared widgets, components, shell, Home, Assistant; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
 | Version | 0.1 |
@@ -84,6 +84,19 @@ and a HUD widget set (`HudPanel`, `HudAppBar`, `HudSectionHeader`, `StatusChip`,
 
 ## 8. Implementation Status
 
+Phase 2 implemented (branch `feat/ui-components-shell-home`, stacked on phase 1):
+- Components in `ui/widgets/pai/`: `FadeSlideIn` (entrance with stagger, off under reduced motion), `PressScale`
+  (press/hover feedback), `PaiComposer` (the request input: one raised surface, send button that lights up when there
+  is text, accent focus ring; HUD keeps its row). `HudIconButton(filled:)` is a solid accent disc in the quiet look.
+  Empty/error states keep their HUD form for now.
+- Shell (quiet): glass bottom bar on phones; on tablets and desktop a scrollable sidebar with the wordmark,
+  destinations grouped Do (top) / Automate / Manage / Developer (`PaiTab.group`), an animated selection pill, sign-out
+  at the bottom; compact (icons + tooltips) on tablets. The HUD rail now scrolls when it does not fit (ISS-0361).
+- Home (quiet): smaller orb, sentence-case headline, the composer as the one prominent element, suggestions that
+  never truncate (a scrolling line on narrow screens), sections entering in a stagger.
+- Assistant (quiet): empty state with suggestions, tinted user bubble / raised assistant bubble without coloured
+  borders, the input inside one raised rounded surface.
+
 Phase 1 implemented (branch `feat/ui-theme-variants`): everything in section 5. With `look: hud` every existing golden
 screen renders pixel-identical to `main` (compared render to render, since the committed goldens are stale for the
 Flutter version used). Screens themselves are not redesigned yet: in the quiet look they inherit the new theme and shared
@@ -94,7 +107,8 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 - Backend: `.venv/bin/python -m pytest tests/server/test_appearance_api.py tests/admin/test_reload.py tests/admin/test_theme_tokens.py -q`
   (setting, default, unknown value, public endpoint, page stamping, live reload, web/app colour parity).
 - App: `flutter test test/appearance test/ui/looks_test.dart` (parsing, service restore/refresh/offline, theme per look,
-  contrast, every main screen built in both looks, dark and light, with no exception).
+  contrast, every main screen built in both looks, dark and light, with no exception; the shell in both looks at phone,
+  tablet and desktop sizes with every destination reachable).
 
 ## 10. Known Limitations and Future Work
 
@@ -107,6 +121,7 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-16 | 0.2 | Phase 2: components, motion primitives, shell, Home, Assistant; rail overflow fixed (ISS-0361). |
 
 ## 12. References
 

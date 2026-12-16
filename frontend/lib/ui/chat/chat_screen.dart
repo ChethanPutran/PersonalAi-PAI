@@ -28,6 +28,7 @@ import '../theme/theme.dart';
 import '../voice/voice_screen.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/markdown/markdown.dart';
+import '../widgets/pai/pai.dart';
 
 class ChatScreen extends StatefulWidget {
   final ChatService service;
@@ -631,7 +632,7 @@ class _ChatScreenState extends State<ChatScreen> {
     // `sessions[i]` — a mismatch that threw on first open. This shows
     // sessions, which is what a chat drawer should list.
     return Drawer(
-      backgroundColor: PaiColors.bg1,
+      backgroundColor: context.design.brackets ? PaiColors.bg1 : context.design.base,
       shape: const RoundedRectangleBorder(),
       child: SafeArea(
         child: Column(
@@ -747,6 +748,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildEmpty(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (!context.design.brackets) return _buildQuietEmpty(context);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(PaiSpacing.xl),
@@ -779,6 +781,53 @@ class _ChatScreenState extends State<ChatScreen> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Quiet look: a small orb, a plain question, and suggestions to start from; entering in a short stagger.
+  Widget _buildQuietEmpty(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(PaiSpacing.xl),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const FadeSlideIn(child: ArcReactorOrb(state: OrbState.idle, size: 72)),
+              const SizedBox(height: PaiSpacing.lg),
+              FadeSlideIn(index: 1, child: Text('How can I help?', style: text.headlineMedium)),
+              const SizedBox(height: PaiSpacing.sm),
+              FadeSlideIn(
+                index: 2,
+                child: Text(
+                  'Type a request, or tap the waveform to talk.',
+                  textAlign: TextAlign.center,
+                  style: text.bodyLarge?.copyWith(color: context.pai.muted),
+                ),
+              ),
+              const SizedBox(height: PaiSpacing.xl),
+              FadeSlideIn(
+                index: 3,
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: PaiSpacing.sm,
+                  runSpacing: 0, // each chip already has a padded (48 px) tap target
+                  children: [
+                    for (final s in _suggestions)
+                      ActionChip(
+                        label: Text(s),
+                        avatar: Icon(Icons.auto_awesome_outlined, size: 16, color: context.design.accent),
+                        onPressed: () => setState(() => controller.text = s),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -865,13 +914,35 @@ class _ChatScreenState extends State<ChatScreen> {
     // `loading` is the only gate — the status service is informational.
     // Blocking send on `statusService.isWorking` would race: the first
     // "planning" event arrives *after* the POST starts.
+    final design = context.design;
+    final quiet = !design.brackets;
+    // Quiet: the field sits borderless inside one raised, rounded surface with its buttons (like Home's composer).
+    final InputDecoration fieldDecoration = quiet
+        ? InputDecoration(
+            hintText: loading ? 'PAI is responding…' : 'Ask PAI…',
+            hintStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(color: context.pai.faint),
+            filled: false,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(horizontal: PaiSpacing.sm, vertical: 14),
+          )
+        : InputDecoration(
+            hintText: loading ? 'PAI is responding…' : 'Ask PAI…',
+            prefixIcon: Icon(Icons.chevron_right, color: scheme.primary),
+          );
     return SafeArea(
       top: false,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.sm, PaiSpacing.sm, PaiSpacing.md),
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: PaiColors.border.withValues(alpha: 0.5))),
-        ),
+        padding: quiet
+            ? const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.xs, PaiSpacing.lg, PaiSpacing.md)
+            : const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.sm, PaiSpacing.sm, PaiSpacing.md),
+        decoration: quiet
+            ? null
+            : BoxDecoration(
+                border: Border(top: BorderSide(color: PaiColors.border.withValues(alpha: 0.5))),
+              ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -887,49 +958,87 @@ class _ChatScreenState extends State<ChatScreen> {
               selected: _commandSel,
               onPick: _pickCommand,
             ),
-            Row(
-              children: [
-                if (_attachments != null)
-                  HudIconButton(
-                    key: const Key('attach-file'),
-                    tooltip: 'Attach a file',
-                    icon: Icons.attach_file,
-                    onPressed: loading ? null : _attachFile,
-                  ),
-                Expanded(
-                  child: TextField(
-                    controller: controller,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                    decoration: InputDecoration(
-                      hintText: loading ? 'PAI is responding…' : 'Ask PAI…',
-                      prefixIcon: Icon(Icons.chevron_right, color: scheme.primary),
+            _QuietInputSurface(
+              enabled: quiet,
+              child: Row(
+                children: [
+                  if (_attachments != null)
+                    HudIconButton(
+                      key: const Key('attach-file'),
+                      tooltip: 'Attach a file',
+                      icon: Icons.attach_file,
+                      onPressed: loading ? null : _attachFile,
                     ),
-                    onSubmitted: (_) => _send(),
-                    enabled: !loading,
+                  Expanded(
+                    child: TextField(
+                      controller: controller,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                      decoration: fieldDecoration,
+                      onSubmitted: (_) => _send(),
+                      enabled: !loading,
+                    ),
                   ),
-                ),
-                if (_dictation.supported) ...[
+                  if (_dictation.supported) ...[
+                    const SizedBox(width: PaiSpacing.sm),
+                    HudIconButton(
+                      key: const Key('dictate'),
+                      tooltip: _dictating ? 'Stop dictating' : 'Dictate',
+                      icon: _dictating ? Icons.stop_circle_outlined : Icons.mic_none,
+                      active: _dictating,
+                      onPressed: loading ? null : _toggleDictation,
+                    ),
+                  ],
                   const SizedBox(width: PaiSpacing.sm),
                   HudIconButton(
-                    key: const Key('dictate'),
-                    tooltip: _dictating ? 'Stop dictating' : 'Dictate',
-                    icon: _dictating ? Icons.stop_circle_outlined : Icons.mic_none,
-                    active: _dictating,
-                    onPressed: loading ? null : _toggleDictation,
+                    tooltip: 'Send',
+                    icon: Icons.arrow_upward_rounded,
+                    filled: true,
+                    active: true,
+                    onPressed: loading || (_attachments?.uploading ?? false) ? null : _send,
                   ),
                 ],
-                const SizedBox(width: PaiSpacing.sm),
-                HudIconButton(
-                  tooltip: 'Send',
-                  icon: Icons.arrow_upward_rounded,
-                  filled: true,
-                  active: true,
-                  onPressed: loading || (_attachments?.uploading ?? false) ? null : _send,
-                ),
-              ],
+              ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The quiet look's input surface: raised, rounded, hairline border that turns accent while the field has focus.
+/// With [enabled] false (HUD look) the child is returned as is.
+class _QuietInputSurface extends StatelessWidget {
+  const _QuietInputSurface({required this.enabled, required this.child});
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    final design = context.design;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: Builder(
+        builder: (context) {
+          final focused = Focus.of(context).hasFocus;
+          return AnimatedContainer(
+            duration: PaiMotion.durationOf(context, PaiMotion.quick),
+            curve: PaiMotion.standard,
+            padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.xs),
+            decoration: BoxDecoration(
+              color: design.raised,
+              borderRadius: BorderRadius.circular(design.sheetRadius),
+              border: Border.all(
+                color: focused ? design.accent.withValues(alpha: 0.65) : design.hairlineStrong,
+                width: focused ? 1.5 : 1,
+              ),
+              boxShadow: design.cardShadow,
+            ),
+            child: child,
+          );
+        },
       ),
     );
   }
@@ -1040,6 +1149,37 @@ class ChatMessageBubble extends StatelessWidget {
     final isUser = message.role == 'user';
     final accent = isUser ? PaiColors.teal : scheme.primary;
     final maxW = (MediaQuery.sizeOf(context).width * 0.82).clamp(0.0, 640.0);
+    final design = context.design;
+    final quiet = !design.brackets;
+    // Quiet: the user's message is a tinted bubble, PAI's sits on the raised surface; no coloured borders or glow.
+    final BoxDecoration bubbleDecoration = quiet
+        ? BoxDecoration(
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(18),
+              topRight: const Radius.circular(18),
+              bottomLeft: Radius.circular(isUser ? 18 : 6),
+              bottomRight: Radius.circular(isUser ? 6 : 18),
+            ),
+            color: isUser ? scheme.primaryContainer : design.raised,
+            border: isUser ? null : Border.all(color: design.hairline),
+          )
+        : BoxDecoration(
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(PaiRadii.md),
+              topRight: const Radius.circular(PaiRadii.md),
+              bottomLeft: Radius.circular(isUser ? PaiRadii.md : 2),
+              bottomRight: Radius.circular(isUser ? 2 : PaiRadii.md),
+            ),
+            color: isUser
+                ? scheme.secondaryContainer.withValues(alpha: 0.55)
+                // Theme-aware: markdown text/code colours come from the palette and must
+                // sit on a matching surface (a fixed dark bubble made light mode unreadable).
+                : (context.pai.dark ? PaiColors.bg2.withValues(alpha: 0.85) : PaiColors.lightSurface),
+            border: Border.all(color: accent.withValues(alpha: isUser ? 0.35 : 0.28)),
+            boxShadow: streaming
+                ? [BoxShadow(color: accent.withValues(alpha: 0.18), blurRadius: 16, spreadRadius: -4)]
+                : null,
+          );
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -1058,30 +1198,19 @@ class ChatMessageBubble extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(isUser ? 'YOU' : 'PAI', style: text.labelSmall?.copyWith(color: accent, letterSpacing: 2.5)),
+                      Text(
+                        quiet ? (isUser ? 'You' : 'PAI') : (isUser ? 'YOU' : 'PAI'),
+                        style: quiet
+                            ? text.labelMedium?.copyWith(color: context.pai.muted, fontWeight: FontWeight.w600)
+                            : text.labelSmall?.copyWith(color: accent, letterSpacing: 2.5),
+                      ),
                       const SizedBox(width: 8),
                       Text(_time(message.createdAt), style: context.pai.mono(size: 11, faint: true)),
                     ],
                   ),
                 ),
                 DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(PaiRadii.md),
-                      topRight: const Radius.circular(PaiRadii.md),
-                      bottomLeft: Radius.circular(isUser ? PaiRadii.md : 2),
-                      bottomRight: Radius.circular(isUser ? 2 : PaiRadii.md),
-                    ),
-                    color: isUser
-                        ? scheme.secondaryContainer.withValues(alpha: 0.55)
-                        // Theme-aware: markdown text/code colours come from the palette and must
-                        // sit on a matching surface (a fixed dark bubble made light mode unreadable).
-                        : (context.pai.dark ? PaiColors.bg2.withValues(alpha: 0.85) : PaiColors.lightSurface),
-                    border: Border.all(color: accent.withValues(alpha: isUser ? 0.35 : 0.28)),
-                    boxShadow: streaming
-                        ? [BoxShadow(color: accent.withValues(alpha: 0.18), blurRadius: 16, spreadRadius: -4)]
-                        : null,
-                  ),
+                  decoration: bubbleDecoration,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                     child: isUser
