@@ -4,6 +4,8 @@ import 'package:pai_mobile/appearance/app_look.dart';
 import 'package:pai_mobile/ui/shell/pai_quiet_shell.dart';
 import 'package:pai_mobile/ui/shell/pai_shell.dart';
 import 'package:pai_mobile/ui/shell/pai_tab.dart';
+import 'package:pai_mobile/ui/theme/theme.dart';
+import 'package:pai_mobile/ui/widgets/hud/hud.dart';
 import 'package:pai_mobile/ui/widgets/pai/pai.dart';
 
 import 'golden_harness.dart';
@@ -45,6 +47,30 @@ class _HostState extends State<_Host> {
 
 void main() {
   setUpAll(loadPaiFonts);
+
+  // The mockups' backgrounds are flat (white / #161618): screens outside the shell (sign-in, Help, pushed pages) must
+  // not show a glow or gradient behind them in the quiet look.
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('the quiet backdrop is the flat window colour, ${mode.name}', (t) async {
+      await pumpHud(
+        t,
+        const HudBackground(child: SizedBox.expand()),
+        mode: mode,
+        look: AppLook.quiet,
+      );
+      final box = t.widget<ColoredBox>(
+        find.descendant(of: find.byType(HudBackground), matching: find.byType(ColoredBox)).first,
+      );
+      final design = t.element(find.byType(HudBackground)).design;
+      expect(box.color, design.base);
+      final gradients = t
+          .widgetList<DecoratedBox>(
+            find.descendant(of: find.byType(HudBackground), matching: find.byType(DecoratedBox)),
+          )
+          .where((b) => b.decoration is BoxDecoration && (b.decoration as BoxDecoration).gradient != null);
+      expect(gradients, isEmpty);
+    });
+  }
 
   test('initials come from the first and last name, "YO" without one', () {
     expect(paiInitials('Sam Rivera'), 'SR');
@@ -198,7 +224,7 @@ void main() {
       await t.pump();
       final page = find.byKey(const Key('more-sheet'));
       expect(find.descendant(of: page, matching: find.text('Your account')), findsOneWidget);
-      for (final heading in ['Automate', 'Files', 'Manage', 'Support', 'Developer']) {
+      for (final heading in ['Automate', 'Files', 'Manage', 'Support']) {
         await t.scrollUntilVisible(find.text(heading), 100, scrollable: find.byType(Scrollable).first);
         expect(find.text(heading), findsOneWidget, reason: heading);
       }

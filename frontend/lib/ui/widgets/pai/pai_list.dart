@@ -102,7 +102,11 @@ class PaiRow extends StatelessWidget {
     this.selected = false,
     this.semanticLabel,
     this.subtitleColor,
+    this.below,
   });
+
+  /// Drawn under the title instead of a text [subtitle] (a progress bar on the phone's Running now).
+  final Widget? below;
 
   final String title;
   final String? subtitle;
@@ -153,6 +157,7 @@ class PaiRow extends StatelessWidget {
                     color: p.strong,
                   ),
                 ),
+                if (below != null) Padding(padding: const EdgeInsets.only(top: 6, bottom: 2), child: below),
                 if (subtitle != null)
                   Text(
                     subtitle!,

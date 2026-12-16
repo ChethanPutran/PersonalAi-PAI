@@ -3,6 +3,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
+import 'chat_quiet.dart' show QuietDropHint;
 
 /// Lets files be dropped anywhere on the chat (desktop and web; a no-op where the platform has no drag and drop).
 /// While files are over it, a hint says where they will go. [enabled] false ignores drops (e.g. while a reply streams).
@@ -33,7 +34,9 @@ class _ChatDropZoneState extends State<ChatDropZone> {
       child: Stack(
         children: [
           widget.child,
-          if (_over)
+          if (_over && !context.design.brackets)
+            const Positioned.fill(left: 8, top: 8, right: 8, bottom: 8, child: IgnorePointer(child: QuietDropHint()))
+          else if (_over)
             Positioned.fill(
               child: IgnorePointer(
                 child: Container(

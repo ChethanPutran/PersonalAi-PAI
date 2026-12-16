@@ -109,16 +109,41 @@ detail on desktop, a drawer or a pushed page on the phone. This branch is the fo
 - Assistant (`ui/chat/chat_quiet.dart`): Chats list (today / earlier, search) beside the conversation on wide screens,
   in a drawer otherwise; header with voice and a More menu (new chat, delete); the user's text in an accent bubble with
   its files above; PAI's reply as plain text beside its mark, with a live plan card of the request's steps; the phone's
-  one-line composer. The HUD chat is unchanged.
+  one-line composer. While a reply is written the send button is **Stop** (both looks, as in the web chat): it cancels
+  the reply stream, which closes the connection, and the server's `/chat/stream` then cancels the run (model call and
+  tasks); the text so far stays, marked "(stopped)", and a stopped request is never re-sent through the plain POST
+  fallback (`test/chat/chat_stop_test.dart`).
+- Backdrop: the quiet look's window background is flat (`design.base`), as in every board; the dark one had an accent
+  glow at the top, visible on every screen outside the shell (sign-in, Help, pushed pages) (ISS-0363).
 - Checked against the boards side by side (`test/ui/quiet_mockup_test.dart` renders Home and Assistant with the
   mockups' sample data at both sizes, light and dark; goldens `test/goldens/quiet_*`).
 
-Differences from the boards that are deliberate (the data or feature does not exist yet): no "Any device" chip (a
-request cannot target a device), no notifications bell, no step progress bar or step count on Home (tasks carry none),
-plan steps are named by capability (`Running shell.exec`: the stream sends no step title), the approval still opens the
-approval dialog instead of the inline card (inline approval comes with the Activity phase), no Stop button while a
-reply streams (the chat API has no cancel), session rows show "N messages · time" (no last-message preview), and the
-account avatar shows initials from the sign-in e-mail (there is no display name yet).
+- Board inventory: every board's visible text, labels and placeholders were listed and checked against the app
+  (SavedPrompts, PhoneSavedPrompts, PhoneMore and ChatDrop included), so nothing on a board is silently missing:
+  - Home toolbar: Saved prompts and a notifications bell (red dot while an approval waits; a panel with "Needs you",
+    today's finished/failed requests and "Open Activity"), built from the tasks the app already loads.
+  - Composer (Home and Assistant): attach (Home hands the draft to the Assistant and opens the file picker), the mic
+    (dictation, or the voice screen where dictation is not available), the device chip, send or Stop. Attached files
+    are chips inside the box (type badge, size, "Uploading..."), "N of 5 files", a placeholder that says what the
+    files are for, and the dashed "Drop files to attach" frame. The chips leave the box as soon as the message is
+    sent; the uploads are deleted after the reply, and put back if sending failed.
+  - Home Running now: "step 2 of 3" with a progress bar and "starts after <step>" from the request's other steps; on
+    the phone the state as a coloured subtitle, the device at the right and a progress bar.
+  - More: counts beside rows ("2 working", "1 active"...), Help and "Developer test" under Support.
+  - Saved prompts (`ui/home/saved_prompts_page.dart`): desktop page with "<- Home", saved prompts whose blanks are
+    `{name}` chips with Delete, beside "Try asking"; phone large-title list with `[name]` blanks, swipe left to
+    delete. The phone opens it from the composer's bookmark while the box is empty (the board has no other way in).
+    The fill-in is a 460 px dialog (counter per blank, "Your request" preview, Use disabled until every blank is
+    filled, "nothing runs until you send it") or a bottom sheet on phones.
+
+Differences from the boards that are deliberate:
+- The device chip lists the devices but only "Any device" can be chosen; PAI still picks the device (owner decision
+  2026-12-16: keep the control, do not send a choice to the server yet).
+- Plan steps are named by capability with no device or duration (`Running shell.exec`) and pending steps are not
+  listed, the approval still opens the approval dialog instead of the inline card, chat rows show "N messages · time"
+  instead of the last message, and a sent file shows no size: the stream and the sessions list do not carry these yet
+  (backend work in progress for this PR series; inline approval comes with the Activity phase).
+- The account avatar shows initials from the sign-in e-mail (there is no display name yet).
 
 Phase 2 (first version) implemented (branch `feat/ui-components-shell-home`, superseded by 2b above):
 
@@ -144,7 +169,9 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 
 - Backend: `.venv/bin/python -m pytest tests/server/test_appearance_api.py tests/admin/test_reload.py tests/admin/test_theme_tokens.py -q`
   (setting, default, unknown value, public endpoint, page stamping, live reload, web/app colour parity).
-- Mockup match: `flutter test test/ui/quiet_mockup_test.dart test/ui/quiet_shell_test.dart` (Home and Assistant at
+- Mockup match: `flutter test test/ui/quiet_mockup_test.dart test/ui/quiet_shell_test.dart test/ui/saved_prompts_page_test.dart
+  test/chat/chat_stop_test.dart test/chat/chat_attach_test.dart` (Home, Assistant and Saved prompts, wired as `app.dart`
+  wires them, at
   1280 x 800 and 390 x 844, light and dark, against goldens; sidebar groups, search, account menu, badge, tablet rail,
   phone tab bar and More page).
 - App: `flutter test test/appearance test/ui/looks_test.dart` (parsing, service restore/refresh/offline, theme per look,
@@ -156,10 +183,10 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 - The app picks up a changed look on its next start, resume or server change, not instantly.
 - Screens still contain HUD-specific inline styles until their phase.
 - The committed goldens predate this Flutter version (they fail on `main` too; 17 of them in `screens_golden_test` and
-  `tasks_goldens_test`, re-checked 2026-12-16 on an unmodified `main`); regenerate them for both looks in phase 5.
+  `tasks_goldens_test` plus 4 in `test/chat/markdown_golden_test.dart`, re-checked 2026-12-16 on an unmodified `main`); regenerate them for both looks in phase 5.
 - The test renderer draws blurred shadows as flat bands, so the quiet goldens show a hard edge under raised cards that
   the running app does not.
-- Phones get an inline approval card, the step titles and a reply Stop button only when the backend provides them.
+- The inline approval card and human step titles wait for the Activity phase and for the stream to send step titles.
 
 ## 11. Change History
 
@@ -168,6 +195,8 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
 | 2026-12-16 | 0.2 | Phase 2: components, motion primitives, shell, Home, Assistant; rail overflow fixed (ISS-0362). |
 | 2026-12-16 | 0.3 | Phase 2b: mockup-matched tokens, icons, building blocks, navigation, Home and Assistant. |
+| 2026-12-16 | 0.4 | Stop button while a reply streams (both looks); flat quiet backdrop (ISS-0363). |
+| 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 
 ## 12. References
 

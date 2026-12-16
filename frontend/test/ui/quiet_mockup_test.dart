@@ -4,6 +4,11 @@ import 'package:pai_mobile/appearance/app_look.dart';
 import 'package:pai_mobile/chat/chat_status_service.dart';
 import 'package:pai_mobile/chat/chat_stream.dart';
 import 'package:pai_mobile/core/api/api_client.dart';
+import 'package:pai_mobile/documents/uploads_api.dart';
+import 'package:pai_mobile/home/plugin_availability.dart';
+import 'package:pai_mobile/home/saved_prompts_controller.dart';
+import 'package:pai_mobile/ui/documents/documents_screen.dart' show PickedUpload;
+import 'package:pai_mobile/ui/home/saved_prompts_page.dart';
 import 'package:pai_mobile/models/chat.dart';
 import 'package:pai_mobile/ui/chat/chat_screen.dart';
 import 'package:pai_mobile/device/repositories/device_repository.dart';
@@ -58,21 +63,33 @@ final _mockDevices = [
 
 List<Task> _mockTasks() {
   final now = testNow;
-  Task task(String id, String title, TaskStatus status, String capability, String device, {bool approval = false}) =>
-      Task(
-        id: id,
-        title: title,
-        status: status,
-        capability: capability,
-        deviceId: device,
-        createdAt: now.subtract(const Duration(minutes: 3)),
-        confirmation: approval ? const ConfirmationRequest(capability: 'files.delete') : null,
-      );
+  Task task(
+    String id,
+    String title,
+    TaskStatus status,
+    String capability,
+    String device, {
+    bool approval = false,
+    String? request,
+    int minutesAgo = 3,
+  }) => Task(
+    id: id,
+    title: title,
+    status: status,
+    capability: capability,
+    deviceId: device,
+    requestId: request,
+    createdAt: now.subtract(Duration(minutes: minutesAgo)),
+    confirmation: approval ? const ConfirmationRequest(capability: 'files.delete') : null,
+  );
+  // "Capture photo" is step 2 of 3 of one request ("step 2 of 3"); "Sync files to laptop" is its step 3 and waits for
+  // it ("starts after the photo").
   return [
     task('t1', 'Delete 4 old backups', TaskStatus.running, 'files.delete', 'desk-linux', approval: true),
-    task('t2', 'Capture photo', TaskStatus.running, 'camera.capture', 'pixel-8'),
+    task('t0', 'Open the camera', TaskStatus.completed, 'camera.open', 'pixel-8', request: 'photo', minutesAgo: 5),
+    task('t2', 'Capture photo', TaskStatus.running, 'camera.capture', 'pixel-8', request: 'photo', minutesAgo: 4),
     task('t3', 'Record voice memo', TaskStatus.paused, 'audio.record', 'pixel-8'),
-    task('t4', 'Sync files to laptop', TaskStatus.queued, 'transfer.send', 'desk-linux'),
+    task('t4', 'Sync files to laptop', TaskStatus.queued, 'transfer.send', 'desk-linux', request: 'photo'),
   ];
 }
 
@@ -133,6 +150,41 @@ class _Status extends ChatStatusService {
   Future<bool> waitUntilConnected({Duration timeout = const Duration(seconds: 2)}) async => true;
 }
 
+/// Uploads always succeed (the chat's attach button and chips need an uploads API, as in the app).
+class _Uploads implements DocumentUploadsApi {
+  @override
+  Future<UploadedDoc> upload(String filename, List<int> bytes) async =>
+      UploadedDoc(id: 'doc_1', filename: filename, size: 248 * 1024, status: 'uploaded');
+
+  @override
+  Future<void> delete(String id) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation i) => throw UnimplementedError(i.memberName.toString());
+}
+
+/// The SavedPrompts board's prompts.
+class _PromptsApi extends ApiClient {
+  _PromptsApi() : super(baseUrl: 'http://test', apiPrefix: '/api/v1');
+
+  @override
+  Future<dynamic> get(String path, {Map<String, String>? query}) async => {
+    'prompts': [
+      {'id': 'p1', 'text': 'Remind me to {task} every {day} at {time}.'},
+      {'id': 'p2', 'text': 'Summarize the news about {topic} from the last week.'},
+      {'id': 'p3', 'text': 'Send the newest photos from {folder} to my laptop.'},
+      {'id': 'p4', 'text': 'How much disk space is left on my server?'},
+    ],
+    'count': 4,
+  };
+}
+
+Future<SavedPromptsController> _savedPrompts() async {
+  final c = SavedPromptsController(api: _PromptsApi());
+  await c.load();
+  return c;
+}
+
 void main() {
   setUpAll(loadPaiFonts);
 
@@ -141,12 +193,25 @@ void main() {
       testWidgets('home, $name, ${mode.name}', (t) async {
         final overview = await _overview();
         addTearDown(overview.dispose);
+        final saved = await _savedPrompts();
+        addTearDown(saved.dispose);
         await pumpHud(
           t,
           _shell(
             overview,
             PaiTab.home,
-            HomeScreen(onSubmit: (_) {}, overview: overview, onOpenAccount: () {}, onOpenTasks: () {}),
+            // Wired as app.dart wires it, so every control of the board is there.
+            HomeScreen(
+              onSubmit: (_) {},
+              overview: overview,
+              onOpenAccount: () {},
+              onOpenTasks: () {},
+              savedPrompts: saved,
+              availability: PluginAvailability(),
+              onAttach: (_) {},
+              onVoice: () {},
+              devices: () => overview.devices,
+            ),
           ),
           size: size,
           mode: mode,
@@ -172,7 +237,14 @@ void main() {
           _shell(
             overview,
             PaiTab.chat,
-            ChatScreen(service: chat, deviceId: 'pixel-8', statusServiceFactory: (api, sid) => _Status(api, sid)),
+            ChatScreen(
+              service: chat,
+              deviceId: 'pixel-8',
+              statusServiceFactory: (api, sid) => _Status(api, sid),
+              uploads: _Uploads(),
+              pickAttachment: () async => PickedUpload('Log retention policy.pdf', [1, 2, 3]),
+              devices: () => overview.devices,
+            ),
           ),
           size: size,
           mode: mode,
@@ -181,6 +253,10 @@ void main() {
         );
         for (var i = 0; i < 5; i++) {
           await t.pump(const Duration(milliseconds: 100));
+        }
+        await t.tap(find.byTooltip('Attach a file').first);
+        for (var i = 0; i < 3; i++) {
+          await t.pump(const Duration(milliseconds: 50));
         }
         await t.enterText(
           find.byKey(const Key('chat-input')),
@@ -203,6 +279,45 @@ void main() {
         expect(t.takeException(), isNull);
         expect(find.byKey(const Key('chat-plan')), findsOneWidget);
         await expectGolden(t, 'quiet_assistant_${name}_${mode.name}');
+      });
+    }
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    for (final (name, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
+      testWidgets('saved prompts, $name, ${mode.name}', (t) async {
+        final overview = await _overview();
+        addTearDown(overview.dispose);
+        final saved = await _savedPrompts();
+        addTearDown(saved.dispose);
+        final page = SavedPromptsPage(controller: saved, onUse: (_) {}, availability: PluginAvailability());
+        // The desktop board shows the page inside the window (sidebar and all); the phone board full screen.
+        await pumpHud(
+          t,
+          name == 'desktop' ? _shell(overview, PaiTab.home, page) : page,
+          size: size,
+          mode: mode,
+          look: AppLook.quiet,
+          now: DateTime(2026, 11, 23, 21, 30),
+        );
+        await t.pump(const Duration(milliseconds: 300));
+        await t.tap(find.byKey(const Key('saved-p1')));
+        for (var i = 0; i < 5; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        await t.enterText(find.byKey(const Key('param-task')), 'drink water');
+        await t.enterText(find.byKey(const Key('param-day')), 'weekday');
+        await t.enterText(find.byKey(const Key('param-time')), '10 am');
+        for (var i = 0; i < 4; i++) {
+          await t.pump(const Duration(milliseconds: 100)); // let the focus borders settle
+        }
+        expect(t.takeException(), isNull);
+        expect(find.text('Fill in the blanks'), findsOneWidget);
+        // The whole window, routes above the page included (expectGolden captures the first route only).
+        await expectLater(
+          find.byType(Overlay).first,
+          matchesGoldenFile('../goldens/quiet_saved_prompts_${name}_${mode.name}.png'),
+        );
       });
     }
   }

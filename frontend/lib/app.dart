@@ -1505,6 +1505,10 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       loadSchedules: _scheduleService!.list,
       live: _taskEventStream,
       deviceRepository: _deviceRepository,
+      countWorkingAgents: () async => (await AgentService(
+        api: api,
+      ).list()).where((a) => a.state == AgentRunState.running || a.state == AgentRunState.waitingUser).length,
+      countActiveWatches: () async => (await HttpWatchApi(api).list()).where((w) => w.status == 'active').length,
     )..start();
     final screens = <PaiTab, Widget>{
       PaiTab.home: HomeScreen(
@@ -1519,6 +1523,12 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         },
         onOpenTasks: () => setState(() => page = PaiTab.tasks.index),
         accountName: auth.email,
+        onAttach: (draft) {
+          _handoff.attach(draft);
+          setState(() => page = PaiTab.chat.index);
+        },
+        onVoice: () => VoiceScreen.open(_navigatorKey.currentContext!, chat: _chatService!, deviceId: deviceId!),
+        devices: () => homeOverview.devices,
         onOpenDevices: () => setState(() => page = PaiTab.devices.index),
         onOpenSchedules: () => setState(() => page = PaiTab.reminders.index),
         availability: PluginAvailability(builtin: _builtinPlugins, manager: _pluginManager),
@@ -1531,6 +1541,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         deviceId: deviceId!,
         uploads: HttpDocumentUploadsApi(api),
         handoff: _handoff,
+        devices: () => homeOverview.devices,
       ),
       PaiTab.tasks: TasksScreen(service: _taskService!, live: _taskEventStream, deviceName: homeOverview.deviceName),
       PaiTab.agents: AgentsScreen(
@@ -1622,7 +1633,26 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
             body: body!,
             destinations: [
               for (final tab in screens.keys)
-                tab == PaiTab.tasks ? tab.destination.withBadge(waiting) : tab.destination,
+                switch (tab) {
+                  PaiTab.tasks => tab.destination.withBadge(waiting),
+                  // The phone's More page shows a status beside these (the mockup's "1 working", "4", "1 active").
+                  PaiTab.agents => tab.destination.withDetail(
+                    (homeOverview.workingAgents ?? 0) > 0 ? '${homeOverview.workingAgents} working' : null,
+                  ),
+                  PaiTab.reminders => tab.destination.withDetail(
+                    homeOverview.enabledSchedules > 0 ? '${homeOverview.enabledSchedules}' : null,
+                  ),
+                  PaiTab.watches => tab.destination.withDetail(
+                    (homeOverview.activeWatches ?? 0) > 0 ? '${homeOverview.activeWatches}' : null,
+                  ),
+                  PaiTab.transfers => tab.destination.withDetail(
+                    (_transferTracker?.activeCount ?? 0) > 0 ? '${_transferTracker!.activeCount} active' : null,
+                  ),
+                  PaiTab.plugins => tab.destination.withDetail(
+                    (_pluginManager?.plugins.isEmpty ?? true) ? null : '${_pluginManager!.plugins.length} plugins',
+                  ),
+                  _ => tab.destination,
+                },
             ],
           );
         },

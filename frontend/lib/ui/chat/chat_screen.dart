@@ -6,6 +6,7 @@ import 'package:pai_mobile/auth/auth_service.dart';
 import 'package:pai_mobile/chat/chat_status_service.dart';
 import 'package:pai_mobile/core/api/api_client.dart';
 import 'package:pai_mobile/models/chat.dart';
+import 'package:pai_mobile/models/device.dart';
 import 'package:pai_mobile/tasks/confirmation_service.dart';
 import 'package:pai_mobile/ui/plugins/permissions/confirmation_dialog.dart';
 
@@ -44,7 +45,11 @@ class ChatScreen extends StatefulWidget {
     this.uploads,
     this.pickAttachment = browseForDocument,
     this.handoff,
+    this.devices,
   });
+
+  /// The user's devices, for the composer's device chip (quiet look). Null hides the chip.
+  final List<DeviceInfo> Function()? devices;
 
   /// Speech-to-text for the mic button. Null uses the device's own recogniser; tests inject a fake.
   final Dictation? dictation;
@@ -84,6 +89,15 @@ class _ChatScreenState extends State<ChatScreen> {
   List<SlashCommand> _commands = kLocalSlashCommands;
   int _commandSel = 0;
   final scrollController = ScrollController();
+
+  /// Stops the reply being written (set while a turn streams; null otherwise).
+  VoidCallback? _stopTurn;
+
+  /// The Stop button: drops the reply stream; the server stops the request when its connection closes.
+  void _stop() => _stopTurn?.call();
+
+  /// The composer's mic: dictation into the box where the device can recognise speech, else the voice conversation.
+  void _speak() => _dictation.supported ? _toggleDictation() : _openVoice();
   final List<ChatMessage> messages = [];
   List<ChatSessionSummary> sessions = [];
   bool loading = false;
@@ -325,6 +339,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final attachmentNames = attached ? [for (final a in attach.items) a.name] : const <String>[];
 
     controller.clear();
+    // The files belong to this message now: off the box at once, uploads deleted after the reply.
+    final sentFiles = attached ? attach.detach() : const <ChatAttachment>[];
     if (!mounted) return;
     setState(() {
       messages.add(
@@ -353,7 +369,7 @@ class _ChatScreenState extends State<ChatScreen> {
       // The reply streams in token-by-token; `_runTurn` falls back to the
       // plain POST /chat if streaming is unavailable.
       await _runTurn(text, attachments: attachmentIds);
-      if (attached) await attach.sent(); // the files were for this message: drop the chips and the uploads
+      if (attached) await attach.discard(sentFiles); // the files were for this message: drop the uploads
 
       // Clear the status bubble now that the reply has arrived. The
       // service also auto-clears after ~800ms if "done" arrives before
@@ -382,6 +398,7 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     } catch (e) {
       _statusService?.clear();
+      if (attached) attach.restore(sentFiles); // not sent: the files go back in the box for another try
       if (!mounted) return;
       setState(() {
         messages.add(
@@ -407,6 +424,15 @@ class _ChatScreenState extends State<ChatScreen> {
   void _onHandoff() {
     final handoff = widget.handoff;
     if (handoff == null || !mounted || loading) return;
+    final attachDraft = handoff.takeAttach();
+    if (attachDraft != null) {
+      if (attachDraft.isNotEmpty) {
+        final draft = controller.text.trim();
+        controller.text = draft.isEmpty ? attachDraft : '$draft\n$attachDraft';
+      }
+      unawaited(_attachFile());
+      return;
+    }
     final sessionId = handoff.takeSession();
     if (sessionId != null) {
       unawaited(_showSession(sessionId).whenComplete(_onHandoff));
@@ -465,13 +491,27 @@ class _ChatScreenState extends State<ChatScreen> {
       });
     }
 
-    try {
-      await for (final ev in widget.service.sendMessageStream(
+    // Read through an iterator so Stop can cancel it: cancelling closes the connection, and the server then stops the
+    // run (the model call and the tasks), as the web chat's Stop does.
+    final events = StreamIterator(
+      widget.service.sendMessageStream(
         deviceId: widget.deviceId,
         message: text,
         idempotencyKey: key,
         attachments: attachments,
-      )) {
+      ),
+    );
+    var stopped = false;
+    void stop() {
+      stopped = true;
+      unawaited(events.cancel());
+    }
+
+    // Rebuild now: the button turns into Stop while the request is still being planned, before any text arrives.
+    if (mounted) setState(() => _stopTurn = stop);
+    try {
+      while (await events.moveNext()) {
+        final ev = events.current;
         switch (ev) {
           case ChatStreamStatus():
             progress.note(ev.stage, ev.message); // the header comes from the status WS; this keeps the full list
@@ -502,10 +542,21 @@ class _ChatScreenState extends State<ChatScreen> {
             throw StateError(ev.message);
         }
       }
+      if (stopped) {
+        flush?.cancel();
+        flush = null;
+        showAssistant(gotAny && buf.isNotEmpty ? '${buf.toString()}\n\n_(stopped)_' : '_(stopped)_');
+        return;
+      }
       if (!gotAny) throw StateError('Empty stream');
     } catch (e) {
       flush?.cancel();
       flush = null;
+      if (stopped) {
+        // Stopped by the user: never re-send the request through the plain POST.
+        showAssistant(buf.isNotEmpty ? '${buf.toString()}\n\n_(stopped)_' : '_(stopped)_');
+        return;
+      }
       if (gotAny) {
         showAssistant('${buf.toString()}\n\n[Connection interrupted: $e]');
         return;
@@ -519,6 +570,7 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       if (res.status != 'superseded') showAssistant(res.message);
     } finally {
+      _stopTurn = null;
       flush?.cancel();
       progress.finish(failed: failedTurn);
       if (!progress.isEmpty) _progressByMessage[msgId] = progress;
@@ -799,17 +851,19 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _buildQuietComposer(BuildContext context) {
     final phone = paiIsPhone(context);
     final canSend = !loading && !(_attachments?.uploading ?? false);
-    final hint = loading ? 'PAI is responding…' : (messages.isEmpty ? 'Ask PAI…' : 'Reply to PAI…');
+    final hint = loading
+        ? 'PAI is responding…'
+        : (_attachments?.isEmpty ?? true)
+        ? (messages.isEmpty ? 'Ask PAI…' : 'Reply to PAI…')
+        : 'Ask about the attached files…';
+    final attach = _attachments;
+    final hasFiles = attach != null && !attach.isEmpty;
+    final chips = hasFiles ? QuietAttachmentChips(items: attach.items, onRemove: attach.remove) : null;
     final extras = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_attachments != null && !_attachments!.isEmpty)
-          AttachmentChips(
-            key: const Key('attachment-chips'),
-            items: _attachments!.items,
-            onRemove: (a) => _attachments!.remove(a),
-          ),
+        if (phone && chips != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: chips),
         SlashCommandMenu(
           key: const Key('slash-menu'),
           commands: _shownCommands,
@@ -832,11 +886,12 @@ class _ChatScreenState extends State<ChatScreen> {
               QuietPhoneComposer(
                 controller: controller,
                 enabled: !loading,
-                hint: loading ? hint : 'Message PAI',
+                hint: loading || hasFiles ? hint : 'Message PAI',
                 onSend: canSend ? _send : null,
                 onAttach: _attachments == null ? null : _attachFile,
-                onDictate: _dictation.supported ? _toggleDictation : null,
+                onDictate: _speak,
                 dictating: _dictating,
+                onStop: _stopTurn == null ? null : _stop,
               ),
             ],
           ),
@@ -859,9 +914,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 sendKey: const Key('chat-send'),
                 hint: hint,
                 minLines: 1,
+                onStop: _stopTurn == null ? null : _stop,
                 onSubmit: () {
                   if (canSend) _send();
                 },
+                header: chips,
                 leading: [
                   if (_attachments != null)
                     PaiIconButton(
@@ -872,16 +929,23 @@ class _ChatScreenState extends State<ChatScreen> {
                       size: 30,
                       round: false,
                     ),
+                  if (hasFiles)
+                    Text(
+                      '${attach.items.length} of $kMaxChatAttachments files',
+                      key: const Key('attachment-count'),
+                      style: TextStyle(fontSize: 12, color: context.pai.muted),
+                    )
+                  else if (widget.devices != null)
+                    PaiDeviceChip(devices: widget.devices!),
                 ],
                 actions: [
-                  if (_dictation.supported)
-                    PaiIconButton(
-                      key: const Key('dictate'),
-                      glyph: _dictating ? PaiGlyphs.stop : PaiGlyphs.mic,
-                      tooltip: _dictating ? 'Stop dictating' : 'Dictate',
-                      onPressed: loading ? null : _toggleDictation,
-                      size: 30,
-                    ),
+                  PaiIconButton(
+                    key: const Key('dictate'),
+                    glyph: _dictating ? PaiGlyphs.stop : PaiGlyphs.mic,
+                    tooltip: _dictating ? 'Stop dictating' : (_dictation.supported ? 'Dictate' : 'Speak'),
+                    onPressed: loading ? null : _speak,
+                    size: 30,
+                  ),
                 ],
               ),
             ],
@@ -1253,13 +1317,23 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                   ],
                   const SizedBox(width: PaiSpacing.sm),
-                  HudIconButton(
-                    tooltip: 'Send',
-                    icon: Icons.arrow_upward_rounded,
-                    filled: true,
-                    active: true,
-                    onPressed: loading || (_attachments?.uploading ?? false) ? null : _send,
-                  ),
+                  if (_stopTurn != null)
+                    HudIconButton(
+                      key: const Key('chat-stop'),
+                      tooltip: 'Stop',
+                      icon: Icons.stop_rounded,
+                      filled: true,
+                      active: true,
+                      onPressed: _stop,
+                    )
+                  else
+                    HudIconButton(
+                      tooltip: 'Send',
+                      icon: Icons.arrow_upward_rounded,
+                      filled: true,
+                      active: true,
+                      onPressed: loading || (_attachments?.uploading ?? false) ? null : _send,
+                    ),
                 ],
               ),
             ),
