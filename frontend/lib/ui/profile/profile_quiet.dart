@@ -37,6 +37,7 @@ enum _QuietSection {
     'What your other devices may do on this one, and every device on your account.',
     PaiGlyphs.laptop,
   ),
+  usage('Usage', 'What your requests to the models cost this month. Starts again on the 1st.', PaiGlyphs.chart),
   appearance('Appearance', 'How this app looks, and what it does in the background.', PaiGlyphs.eye),
   password(
     'Password',
@@ -60,6 +61,7 @@ enum _QuietSection {
     server => PaiTileColors.blue,
     cloud => PaiTileColors.cyan,
     devices => PaiTileColors.green,
+    usage => const Color(0xFFEA580C),
     appearance || password => const Color(0xFF52525B),
   };
 }
@@ -74,6 +76,7 @@ extension _QuietProfile on _ProfileScreenState {
       if (widget.serverSection != null) _QuietSection.server,
       if (widget.cloudServer != null) _QuietSection.cloud,
       _QuietSection.devices,
+      if (widget.account != null) _QuietSection.usage,
     ],
     [_QuietSection.appearance, if (widget.account != null) _QuietSection.password],
   ];
@@ -356,6 +359,8 @@ extension _QuietProfile on _ProfileScreenState {
                 trailing: cloud == null ? 'Not set up' : cloud.status[0].toUpperCase() + cloud.status.substring(1),
               ),
             open(_QuietSection.devices, trailing: '${_devices.length}'),
+            if (widget.account != null)
+              UsageSummaryRow(service: widget.account!, onTap: () => _quietOpen(context, _QuietSection.usage)),
           ],
         ),
         const SizedBox(height: 20),
@@ -439,6 +444,8 @@ extension _QuietProfile on _ProfileScreenState {
         ];
       case _QuietSection.password:
         return [PasswordSection(service: widget.account!)];
+      case _QuietSection.usage:
+        return [UsageSection(service: widget.account!)];
       case _QuietSection.appearance:
         return [
           _pLabel(context, 'Theme'),

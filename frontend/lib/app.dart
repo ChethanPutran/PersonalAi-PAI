@@ -14,6 +14,7 @@ import 'device/known_folders_reporter.dart';
 import 'device/resource_reporter.dart';
 import 'device/resource_sharing.dart';
 import 'terminal/terminal_api.dart';
+import 'ui/devices/add_device_page.dart';
 import 'ui/help/help_screen.dart';
 import 'ui/terminal/open_terminal.dart';
 import 'ui/terminal/terminal_quiet.dart';
@@ -260,8 +261,9 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   void _openDocuments() {
     final context = _navigatorKey.currentContext;
     if (context == null || !context.mounted) return;
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(api: HttpDocumentUploadsApi(api))));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(api: HttpDocumentUploadsApi(api))));
   }
 
   /// "Live log": the user picks a device and a file; nothing else starts a channel.
@@ -1359,6 +1361,13 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     );
   }
 
+  /// "Add a device": how to put PAI on another device, with this server's address (Welcome and Devices).
+  void _openAddDevice() {
+    final context = _navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    unawaited(AddDevicePage.open(context, serverUrl: AppConfig.baseUrl, email: auth.email));
+  }
+
   void _finishWelcome() {
     final userId = auth.userId;
     if (userId != null) unawaited(WelcomeOnce.markShown(userId));
@@ -1661,8 +1670,11 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         onManage: () => setState(() => page = PaiTab.profile.index),
         loadCapabilities: _pluginManager!.capabilitiesOnDevice,
         switches: HttpDeviceSwitchesApi(api),
-        // Adding a device (enrolment, a cloud server) lives in Settings → Devices.
-        onAddDevice: () => setState(() => page = PaiTab.profile.index),
+        // Quiet: the "Add a device" page (install steps, the server address and its QR code). HUD: adding a device
+        // (enrolment, a cloud server) lives in Settings → Devices.
+        onAddDevice: _appearance.look == AppLook.quiet
+            ? _openAddDevice
+            : () => setState(() => page = PaiTab.profile.index),
         onStartCloudServer: _cloudServer == null ? null : () => setState(() => page = PaiTab.profile.index),
         onOpenTerminal: (d) => _openTerminal(onDevice: d.id),
         terminalPage: _terminalApi == null
@@ -1738,7 +1750,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       themeMode: _themeMode,
       // Rebuilt when the overview changes, so Activity's count of requests waiting for approval stays current.
       home: _welcomePending
-          ? WelcomeScreen(serverUrl: AppConfig.baseUrl, onDone: _finishWelcome)
+          ? WelcomeScreen(serverUrl: AppConfig.baseUrl, onDone: _finishWelcome, onAddDevice: _openAddDevice)
           : ListenableBuilder(
               listenable: homeOverview,
               builder: (context, body) {

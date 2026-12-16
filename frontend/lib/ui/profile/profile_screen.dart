@@ -22,6 +22,7 @@ import 'account_sections.dart';
 import 'cloud_server_section.dart';
 import 'password_section.dart';
 import 'server_section.dart';
+import 'usage_section.dart';
 import '../../config/server_address.dart';
 import 'wake_word_section.dart';
 import '../../services/voice/wake/openwakeword_detector.dart';

@@ -46,6 +46,19 @@ class _Api extends ApiClient {
     if (path == '/account/profile') return profile;
     if (path == '/account/personalization') return pers;
     if (path.startsWith('/voice/wake-words')) return {'words': <dynamic>[], 'requests': <dynamic>[]};
+    if (path == '/account/usage') {
+      return {
+        'tracked': true,
+        'used_usd': 3.4,
+        'limit_usd': 10.0,
+        'limit_source': 'account',
+        'exceeded': false,
+        'calls': 120,
+        'unpriced_calls': 0,
+        'period_start': 1796083200,
+        'period_end': 1798761600,
+      };
+    }
     throw ApiException(404, {'detail': 'no fake for $path'});
   }
 

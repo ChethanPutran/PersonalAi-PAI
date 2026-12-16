@@ -33,13 +33,17 @@ abstract final class WelcomeOnce {
 
 /// "Welcome to PAI" (boards Welcome and PhoneWelcome, PAI-FE-011), shown once after a new account was created on
 /// this device: the server it is connected to, then the two things that make PAI useful (pair this device, add a
-/// computer that does the work). The steps explain; they do not run anything. Continue and "Skip for now" both
-/// call [onDone] (the app then shows Home, where Devices is one tap away).
+/// computer that does the work). Those two steps open [onAddDevice] (the "Add a device" page: how to install PAI
+/// and the server address to give it); nothing is paired automatically. Continue and "Skip for now" both call
+/// [onDone] (the app then shows Home).
 class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key, required this.serverUrl, required this.onDone});
+  const WelcomeScreen({super.key, required this.serverUrl, required this.onDone, this.onAddDevice});
 
   final String serverUrl;
   final VoidCallback onDone;
+
+  /// Opens the "Add a device" page. Null = the steps only explain.
+  final VoidCallback? onAddDevice;
 
   @override
   Widget build(BuildContext context) {
@@ -57,13 +61,17 @@ class WelcomeScreen extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         _Step(
+          key: const Key('welcome-step-pair'),
+          onTap: onAddDevice,
           glyph: PaiGlyphs.phone,
           color: PaiTileColors.blue,
           title: 'Pair this device',
-          text: 'Open PAI on a computer you want to use and approve this device.',
+          text: 'Install PAI on your phone or tablet and sign in with this account.',
         ),
         const SizedBox(height: 10),
         _Step(
+          key: const Key('welcome-step-computer'),
+          onTap: onAddDevice,
           glyph: PaiGlyphs.laptop,
           color: PaiTileColors.grey,
           title: 'Add a computer',
@@ -110,21 +118,30 @@ class WelcomeScreen extends StatelessWidget {
 }
 
 class _Step extends StatelessWidget {
-  const _Step({super.key, required this.glyph, required this.color, required this.title, required this.text});
+  const _Step({
+    super.key,
+    required this.glyph,
+    required this.color,
+    required this.title,
+    required this.text,
+    this.onTap,
+  });
 
   final PaiGlyph glyph;
   final Color color;
   final String title;
   final String text;
 
+  /// Null = an explanation only (no chevron, not a button).
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
     final d = context.design;
     final p = context.pai;
-    return Container(
+    final card = Container(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
       decoration: BoxDecoration(
-        color: d.raised,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: d.hairline),
       ),
@@ -146,7 +163,22 @@ class _Step extends StatelessWidget {
               ],
             ),
           ),
+          if (onTap != null) ...[
+            const SizedBox(width: 8),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: PaiIcon(PaiGlyphs.chevronRight, size: 14, color: p.faint),
+            ),
+          ],
         ],
+      ),
+    );
+    return Semantics(
+      button: onTap != null,
+      child: Material(
+        color: d.raised,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12), child: card),
       ),
     );
   }

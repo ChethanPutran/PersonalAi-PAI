@@ -5,6 +5,7 @@ import '../../config/server_address.dart';
 import '../theme/theme.dart';
 import '../widgets/pai/pai.dart';
 import 'auth_quiet_widgets.dart';
+import 'qr_scan.dart';
 
 /// "Choose your server" (boards ServerPicker and PhoneServerPicker, PAI-FE-011), opened by "Change" on the quiet
 /// sign-in and sign-up pages. Lists the addresses this app used before (newest first, the one in use marked) and
@@ -19,6 +20,7 @@ class ServerPickerScreen extends StatefulWidget {
     required this.recent,
     required this.onConnect,
     this.client,
+    this.scanner,
   });
 
   /// The address in use now.
@@ -30,6 +32,10 @@ class ServerPickerScreen extends StatefulWidget {
 
   /// Test seam: the HTTP client the connection check uses.
   final http.Client? client;
+
+  /// Reads a QR code (the address another device shows on its "Add a device" page). Null = the camera scanner on
+  /// Android and iOS, none elsewhere. Only the phone layout offers it, as on the PhoneServerPicker board.
+  final QrScanner? scanner;
 
   @override
   State<ServerPickerScreen> createState() => _ServerPickerScreenState();
@@ -50,6 +56,18 @@ class _ServerPickerScreenState extends State<ServerPickerScreen> {
   void dispose() {
     _address.dispose();
     super.dispose();
+  }
+
+  QrScanner? get _scanner => widget.scanner ?? (qrScanSupported ? scanQrCode : null);
+
+  /// "Scan QR code": the scanned text goes into the address field and through the same checks as typing it.
+  Future<void> _scan() async {
+    final scan = _scanner;
+    if (scan == null) return;
+    final text = await scan(context);
+    if (!mounted || text == null || text.trim().isEmpty) return;
+    setState(() => _address.text = text.trim());
+    await _connect();
   }
 
   Future<void> _connect({bool skipCheck = false}) async {
@@ -191,6 +209,10 @@ class _ServerPickerScreenState extends State<ServerPickerScreen> {
           key: const Key('server-picker-connect'),
           child: QuietAuthButton(label: _busy ? 'Connecting…' : 'Connect', onPressed: _busy ? null : _connect),
         ),
+        if (phone && _scanner != null) ...[
+          const SizedBox(height: 12),
+          QuietScanButton(key: const Key('server-picker-scan'), onPressed: _busy ? null : _scan),
+        ],
         if (!phone) ...[const SizedBox(height: 22), help],
       ],
     );

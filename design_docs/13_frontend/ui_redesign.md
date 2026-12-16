@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -248,7 +248,7 @@ Differences from these boards that are deliberate or wait for data (details in t
   started by asking PAI, so there is no New watch button.
 - Documents: no upload date, preview or page count (not in the upload list). Download is wired since 1.0.
 - Transfers: no Pause (the transfers API has none), only Cancel / Cancel all.
-- Settings: no settings search and no Usage section; Appearance is Light / Dark (the setting is a yes/no).
+- Settings: no settings search (Usage since 1.1); Appearance is Light / Dark (the setting is a yes/no).
 - Sign in: "Keep me signed in" added in 1.0. Voice: the desktop board was added in 1.0.
 - States: the "usage limit reached", "run on another device instead" and "permission denied" cards are not built:
   the chat response carries no error code for the limit, a task cannot be moved to another device, and a denial is
@@ -290,6 +290,17 @@ they are not buttons (no pairing flow); search finds uploaded documents, not dev
 Send a file's dialog only chooses the file (From / To / Send stay in the transfers form); agent recovery shows "Step N"
 only; the install dialog's folder list is the shared settings form; the editor's "approve now" view after saving is
 still HUD and it shows the parameter, catch-up and grace rows the board leaves out; no Usage section in Settings.
+
+Closed after 1.0, usage, adding a device and QR codes (branch `feat/app-usage-pairing-qr`): Settings has a Usage
+section (`ui/profile/usage_section.dart`: this month's model cost against the account's limit from `GET /account/usage`,
+a bar, the reset date, plain words without a limit, a note when the limit is reached; on a phone a "Usage this month
+$x of $y" row with a bar, as on PhoneSettings). The Welcome steps and Devices' "Add device" / "Add another device" open
+an "Add a device" page (`ui/devices/add_device_page.dart`): install steps for a phone or tablet with the server address
+(Copy) and its QR code (`qr_flutter`), and the device agent's commands for a Linux computer filled with this server and
+account (never a password). The phone server picker has "Scan QR code" (`ui/auth/qr_scan.dart`, `mobile_scanner`,
+Android and iOS only, behind the `QrScanner` seam); the scanned text goes through the same `ServerAddress.parse` and
+connection check as a typed address. Still open: a one-time enrollment code on that page (the server mints enrollment
+tokens only for a managed cloud server's pre-created device; an owner route would need a device record first).
 
 Phase 2 (first version) implemented (branch `feat/ui-components-shell-home`, superseded by 2b above):
 
@@ -361,6 +372,7 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 | 2026-12-16 | 0.7 | Phase 3: Activity, task details, request timeline, approval dialog/sheet and the chat's inline approval card; per-tab page stacks in the quiet look. |
 | 2026-12-16 | 0.8 | Phase 4: Devices, Terminal, Live log, Capabilities, Capability configuration, Plugin settings, Plugin test and Permissions; search glyph fixed. |
 | 2026-12-16 | 0.9 | Phases 5 and 6: Agents, Automations, Watches, Notes, Documents, Transfers, Settings, Help, Sign in, Voice, Test task, start-up screen; quiet empty/error/loading states and the offline banner. |
+| 2026-12-16 | 1.1 | Settings > Usage, the "Add a device" page (Welcome, Devices) with the server's QR code, "Scan QR code" on the phone server picker. |
 | 2026-12-16 | 1.0 | Every remaining app board: sign-in flow (server choice, sign up, admin-code password reset, welcome, sign out), search, notifications, Home re-matched, dialogs, settings sub-pages, automation editor, desktop voice, tablet Home; document download wired. |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 

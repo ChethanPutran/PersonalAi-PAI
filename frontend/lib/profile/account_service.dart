@@ -177,6 +177,58 @@ String accountErrorMessage(Object e) {
   return 'Check your connection and try again.';
 }
 
+/// This month's model use for the signed-in account (`GET /account/usage`): what it cost and the limit that applies.
+class AccountUsage {
+  const AccountUsage({
+    required this.tracked,
+    required this.usedUsd,
+    this.limitUsd,
+    this.limitSource = 'none',
+    this.exceeded = false,
+    this.calls = 0,
+    this.unpricedCalls = 0,
+    this.periodStart,
+    this.periodEnd,
+  });
+
+  /// False when the server keeps no usage figures.
+  final bool tracked;
+  final double usedUsd;
+
+  /// Null = no monthly limit.
+  final double? limitUsd;
+
+  /// account (an admin set it for you) | default (the server-wide limit) | none.
+  final String limitSource;
+  final bool exceeded;
+  final int calls;
+  final int unpricedCalls;
+
+  /// The UTC month the figures cover.
+  final DateTime? periodStart;
+  final DateTime? periodEnd;
+
+  bool get unlimited => limitUsd == null;
+
+  /// 0..1 of the limit used; null without a limit.
+  double? get fraction => limitUsd == null || limitUsd! <= 0 ? null : (usedUsd / limitUsd!).clamp(0.0, 1.0);
+
+  static DateTime? _epoch(dynamic v) =>
+      v is num ? DateTime.fromMillisecondsSinceEpoch((v * 1000).round(), isUtc: true) : null;
+
+  factory AccountUsage.fromJson(Map<String, dynamic> j) => AccountUsage(
+    tracked: j['tracked'] != false,
+    usedUsd: (j['used_usd'] as num?)?.toDouble() ?? 0,
+    limitUsd: (j['limit_usd'] as num?)?.toDouble(),
+    limitSource: j['limit_source']?.toString() ?? 'none',
+    exceeded: j['exceeded'] == true,
+    calls: (j['calls'] as num?)?.toInt() ?? 0,
+    unpricedCalls: (j['unpriced_calls'] as num?)?.toInt() ?? 0,
+    periodStart: _epoch(j['period_start']),
+    periodEnd: _epoch(j['period_end']),
+  );
+}
+
 class AccountService {
   AccountService({required this.api});
   final ApiClient api;
@@ -211,6 +263,9 @@ class AccountService {
     final token = res['access_token'];
     if (token is String && token.isNotEmpty) await api.auth?.replaceToken(token);
   }
+
+  /// This month's model use and the limit (`GET /account/usage`, only the caller's own figures).
+  Future<AccountUsage> getUsage() async => AccountUsage.fromJson(_map(await api.get('/account/usage')));
 
   /// Returns the name the server stored.
   Future<String> renameDevice(String deviceId, String name) async {
