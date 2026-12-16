@@ -63,7 +63,8 @@ Audit and direction in [PAI-FE-011](13_frontend/ui_redesign.md). The owner keeps
 | Mockup-matched tokens, line icons, building blocks, navigation (sidebar, rail, tab bar + More), Home, Assistant (phase 2b) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
 | Activity, task details, request timeline, approval dialog/sheet and the chat's inline approval, per-tab page stacks (phase 3) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
 | Devices, Terminal, Live log, Capabilities, Capability configuration, Plugin settings, Plugin test, Permissions (phase 4) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
-| Agents, Automations, Watches, Notes, Documents, Transfers, Settings, Help, states, web and admin restyle (phase 5 on) | [PAI-FE-011](13_frontend/ui_redesign.md) | Planned | - |
+| Agents, Automations, Watches, Notes, Documents, Transfers, Settings, Help, Sign in, Voice, Test task, start-up (phase 5); empty/error/loading states and offline banner (phase 6) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
+| User web pages and admin panel restyle (phases 7 and 8) | [PAI-FE-011](13_frontend/ui_redesign.md) | Planned | - |
 
 ## Home and command-center work (2026-12-13)
 

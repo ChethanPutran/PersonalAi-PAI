@@ -8,10 +8,10 @@
 | Title | UI Redesign: Two Looks (Quiet and HUD) |
 | Module | [13 Frontend](README.md) |
 | Status | Approved |
-| Implementation status | Partially Implemented (phases 1 to 4: look setting, theme, shared widgets, shell, Home, Assistant, Activity, approvals, Devices, Terminal, Live logs, Capabilities, Capability configuration, Plugin settings, Plugin test, Permissions; see section 8) |
+| Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 0.8 |
+| Version | 0.9 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -214,6 +214,49 @@ Differences from these boards that are deliberate or wait for data:
 - Permissions (phone): rows show the capability id and its pinned value, not the board's plain names ("Read files",
   "In ~/Documents"): grants carry no such wording yet.
 
+Phases 5 and 6, the remaining app screens and the states (branch `feat/ui-automate`), matched to the Agents,
+StartAgent, Automations, AutomationHistory, Watches, Notes, Documents, Transfers, Settings, Help, SignIn, PhoneVoice,
+TestTask and StatesEmpty / StatesError / StatesLoading boards (phone versions too):
+- Agents (`ui/agents/agents_quiet.dart`, `agent_detail_quiet.dart`, `start_agent_quiet.dart`): agents beside the
+  selected one's transcript (tool calls, its question, result), Pause / Stop; start dialog with the tool preview.
+- Automations (`ui/schedules/schedules_quiet.dart`, `schedule_history_quiet.dart`): automations beside the selected
+  one (when, repeat, device, approval to run on its own), recent runs; history with runs by day. Editing still opens
+  the existing editor (consent and preflight unchanged).
+- Watches (`ui/watches/watches_quiet.dart`): jobs beside the selected one (state, running for, device, what it
+  watches, the device's last report, live log).
+- Notes (`ui/notes/notes_quiet.dart`): notes beside the open note, edited in place and saved shortly after typing
+  stops; the "turned off" page keeps its switch. Documents (`ui/documents/documents_quiet.dart`): a table beside the
+  selected file (size, search index, passages), drag-and-drop upload, "Ask about it" (fills the Assistant's box,
+  `ChatHandoff.fill`) and "Summarize" (sends the request). Transfers (`ui/transfers/transfers_quiet.dart`): live and
+  past transfers beside the send form.
+- Settings (`ui/profile/profile_quiet.dart`, `account_sections_quiet.dart`): sections beside the list (About you,
+  Personalization, Appearance, Devices, Wake word, PAI server, Cloud server, Password, Sign out). Help
+  (`ui/help/help_quiet.dart`): topics, common questions, search. Sign in (`ui/auth/login_quiet.dart`): sign in and
+  create account with the server row. Voice (`ui/voice/voice_quiet.dart`): the heard words over a calm orb. Test task
+  (`ui/tasks/test_task_quiet.dart`). Start-up screen (`ui/shell/boot_screen_quiet.dart`, no board).
+- States (phase 6): `HudEmptyState`, `HudErrorState` and `HudSkeletonList` render the quiet way in the quiet look
+  (soft tile, plain title and message, one action; errors fold the technical reason behind Details; skeleton rows
+  shaped like the lists), so every screen using them follows. `QuietOfflineBanner` (`ui/shell/offline_banner.dart`)
+  says when the app cannot reach the server ("Using saved data from 10:42", Retry) from the device connection's new
+  `stateListenable` / `lastConnectedAt` / `retryNow`; it shows only after a first connect and after 3 s down.
+  Devices shows the board's "Add another device" card while only this device exists, and skeleton rows while loading.
+
+Differences from these boards that are deliberate or wait for data (details in the tests' comments):
+- Agents: no device on a tool call, no answer buttons on a question, an indeterminate progress bar (no step total).
+- Automations: no "Run now" (no API); history counts only the runs loaded (50).
+- Watches: no CPU / memory / progress bars and no "Tell me when" choices (not in the watch data); a watch is
+  started by asking PAI, so there is no New watch button.
+- Documents: no upload date, preview or page count (not in the upload list); Download is not wired yet.
+- Transfers: no Pause (the transfers API has none), only Cancel / Cancel all.
+- Settings: no settings search and no Usage section; Appearance is Light / Dark (the setting is a yes/no).
+- Sign in: no "Keep me signed in" (the app always keeps the session). Voice: phone only (the only board).
+- States: the "usage limit reached", "run on another device instead" and "permission denied" cards are not built:
+  the chat response carries no error code for the limit, a task cannot be moved to another device, and a denial is
+  shown as a failed task with its hint.
+- Not yet given a quiet design (they take the quiet colours): plugin install / update dialogs, the wake-word editor,
+  the document search section, the accessible file picker, the agent recovery and generic confirm dialogs, the
+  terminal password prompt from Agents.
+
 Phase 2 (first version) implemented (branch `feat/ui-components-shell-home`, superseded by 2b above):
 
 Phase 2 implemented (branch `feat/ui-components-shell-home`, stacked on phase 1):
@@ -246,6 +289,11 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
   test/ui/quiet_plugin_settings_test.dart test/ui/quiet_plugin_test_test.dart test/ui/quiet_permissions_test.dart`
   (boards' sample data at both sizes, light and dark, plus switches, sessions, log filters, install/enable, saving
   only changes, Run and Copy, Revoke asked first).
+- Phases 5 and 6: `flutter test test/ui/quiet_agents_test.dart test/ui/quiet_watches_test.dart
+  test/ui/quiet_automations_test.dart test/ui/quiet_automation_history_test.dart test/ui/quiet_test_task_test.dart
+  test/ui/quiet_notes_test.dart test/ui/quiet_documents_test.dart test/ui/quiet_transfers_test.dart
+  test/ui/quiet_settings_test.dart test/ui/quiet_help_test.dart test/ui/quiet_sign_in_test.dart
+  test/ui/quiet_voice_test.dart test/ui/quiet_states_test.dart test/ui/quiet_boot_test.dart`.
 - Mockup match: `flutter test test/ui/quiet_mockup_test.dart test/ui/quiet_shell_test.dart test/ui/saved_prompts_page_test.dart
   test/chat/chat_stop_test.dart test/chat/chat_attach_test.dart` (Home, Assistant and Saved prompts, wired as `app.dart`
   wires them, at
@@ -275,6 +323,7 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 | 2026-12-16 | 0.6 | Plan card from the stream's plan/step/confirm frames (titles, devices, run times, pending and needs-you steps); chat previews; sent file sizes; web quiet palette and static Inter weights follow the app (theme parity tests). |
 | 2026-12-16 | 0.7 | Phase 3: Activity, task details, request timeline, approval dialog/sheet and the chat's inline approval card; per-tab page stacks in the quiet look. |
 | 2026-12-16 | 0.8 | Phase 4: Devices, Terminal, Live log, Capabilities, Capability configuration, Plugin settings, Plugin test and Permissions; search glyph fixed. |
+| 2026-12-16 | 0.9 | Phases 5 and 6: Agents, Automations, Watches, Notes, Documents, Transfers, Settings, Help, Sign in, Voice, Test task, start-up screen; quiet empty/error/loading states and the offline banner. |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 
 ## 12. References
