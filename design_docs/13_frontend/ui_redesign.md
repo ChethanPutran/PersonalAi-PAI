@@ -247,8 +247,8 @@ Differences from these boards that are deliberate or wait for data (details in t
 - Watches: no CPU / memory / progress bars and no "Tell me when" choices (not in the watch data); a watch is
   started by asking PAI, so there is no New watch button.
 - Documents: no upload date, preview or page count (not in the upload list). Download is wired since 1.0.
-- Transfers: no Pause (the transfers API has none), only Cancel / Cancel all.
 - Settings: no settings search (Usage since 1.1); Appearance is Light / Dark (the setting is a yes/no).
+- Transfers: Pause / Resume (desktop rows) and Pause all / Resume all (phone) since the transfer pause API (PAI-COM-004 4.5).
 - Sign in: "Keep me signed in" added in 1.0. Voice: the desktop board was added in 1.0.
 - States: the "usage limit reached", "run on another device instead" and "permission denied" cards are not built:
   the chat response carries no error code for the limit, a task cannot be moved to another device, and a denial is
@@ -294,7 +294,7 @@ approvals). The HUD look ignores links (it opens the tab as before).
 
 Differences kept on purpose in 1.0 (search now opens the exact item, phase 7c): no "Scan QR code" on the phone server picker (no scanner); Welcome steps explain,
 they are not buttons (no pairing flow); search finds uploaded documents, not device folders, and opens the tab only;
-Send a file's dialog only chooses the file (From / To / Send stay in the transfers form); agent recovery shows "Step N"
+Send a file's dialog has the file list, To and Send, but From is this device (no swap; getting a file from another device stays in the transfers form and the phone's Get link) and the path crumb starts at "Folders"; agent recovery shows "Step N"
 only; the install dialog's folder list is the shared settings form; the editor's "approve now" view after saving is
 still HUD and it shows the parameter, catch-up and grace rows the board leaves out; no Usage section in Settings.
 

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pai_mobile/core/api/api_client.dart';
 import 'package:pai_mobile/transfer/transfer_api.dart';
 import 'package:pai_mobile/transfer/transfer_handler.dart';
 import 'package:pai_mobile/transfer/transfer_policy.dart';
@@ -109,6 +110,42 @@ Map<String, dynamic> recv({String? dest, int? size, String? sha256v, Object? max
   'dest_path': dest,
   'max_bytes': max,
 };
+
+/// Pauses the handler (as a `transfer.pause` frame would) after [after] download blocks, or when the upload begins.
+class PausingApi extends FakeApi {
+  PausingApi({this.after = 2});
+  int after;
+  late TransferHandler handler;
+  String status = 'uploading';
+  bool refuseChunks = false;
+
+  Future<void> _pause() => handler.handle({'type': 'transfer.pause', 'transfer_id': tid});
+
+  @override
+  Future<Map<String, dynamic>> get(String t) async => {'received': uploaded.length, 'status': status};
+
+  @override
+  Future<Map<String, dynamic>> begin(String t, int size, String sha256, String filename) async {
+    final r = await super.begin(t, size, sha256, filename);
+    if (after == 0) await _pause();
+    return r;
+  }
+
+  @override
+  Future<int> putChunk(String t, int offset, List<int> d) async {
+    if (refuseChunks) throw ApiException(409, {'detail': 'transfer is $status'});
+    return super.putChunk(t, offset, d);
+  }
+
+  @override
+  Stream<List<int>> download(String t, {int offset = 0}) async* {
+    await for (final b in super.download(t, offset: offset)) {
+      yield b;
+      after--;
+      if (after == 0) await _pause();
+    }
+  }
+}
 
 Map<String, dynamic> send(String path) => {'type': 'transfer.upload', 'transfer_id': tid, 'path': path};
 
@@ -337,6 +374,59 @@ void main() {
       final d = FakeApi();
       await makeHandler(d, config: {...empty, 'readOnly': true}).handle(recv());
       expect(d.completed, isNull);
+    });
+  });
+
+  group('pause and resume', () {
+    test('a paused download keeps its partial copy and resumes from it', () async {
+      final api = PausingApi(after: 2);
+      final h = api.handler = makeHandler(api);
+      await h.handle(recv());
+      expect(api.failed, isNull);
+      expect(api.completed, isNull);
+      final parts = Directory('${home.path}/PAI Transfers').listSync().where((e) => e.path.endsWith('.part')).toList();
+      expect(parts, hasLength(1));
+      final kept = File(parts.single.path).lengthSync();
+      expect(kept, inExclusiveRange(0, data.length));
+      await h.handle(recv()); // Resume: the server sends the download frame again
+      expect(File('${home.path}/PAI Transfers/model.bin').readAsBytesSync(), data);
+      expect(api.downloads.last, kept);
+      expect(api.failed, isNull);
+    });
+
+    test('a paused upload sends nothing more and resumes where the server got to', () async {
+      final f = File('${home.path}/m.bin')..writeAsBytesSync(data);
+      final api = PausingApi(after: 0);
+      final h = api.handler = makeHandler(api);
+      await h.handle(send(f.path));
+      expect(api.failed, isNull);
+      expect(api.finished, isFalse);
+      expect(api.uploaded.length, 0);
+      api.after = -1;
+      await h.handle(send(f.path));
+      expect(api.uploaded.takeBytes(), data);
+      expect(api.finished, isTrue);
+    });
+
+    test('a device that missed the pause frame stops quietly when the server refuses', () async {
+      final f = File('${home.path}/m.bin')..writeAsBytesSync(data);
+      final api = PausingApi(after: -1)
+        ..refuseChunks = true
+        ..status = 'paused';
+      api.handler = makeHandler(api);
+      await api.handler.handle(send(f.path));
+      expect(api.failed, isNull);
+      expect(api.finished, isFalse);
+    });
+
+    test('a refusal that is not a pause still fails the transfer', () async {
+      final f = File('${home.path}/m.bin')..writeAsBytesSync(data);
+      final api = PausingApi(after: -1)
+        ..refuseChunks = true
+        ..status = 'cancelled';
+      api.handler = makeHandler(api);
+      await api.handler.handle(send(f.path));
+      expect(api.failed, isNotNull);
     });
   });
 }

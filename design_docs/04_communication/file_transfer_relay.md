@@ -10,8 +10,8 @@
 | Status | Approved (as built) |
 | Implementation status | Verified for the backend broker and the Python device sender/receiver (tests run 2026-12-11); the Dart handler was not run |
 | Owner | Communication |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-16 |
+| Version | 1.1 |
 | Related Documents | `src/pai/transfer/README.md` (feature README, kept in the code tree), [message_protocol.md](message_protocol.md), [03 remote access switches](../03_device_management/remote_access_switches.md), [01 task references](../01_orchestration/README.md) (staging) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/transfer/{service,builtins,staging,artifacts}.py`, `src/pai/api/routes/transfers.py`, `device/src/pai_device/transfer/{handler,client}.py`, `frontend/lib/transfer/` |
@@ -56,6 +56,10 @@ file can be large. The backend must relay it, verify it, never let one device to
 
 `view`/`summary`/`timing` compute percent (each leg half), rolling 2 s speed, ETA and a one-line text; the same record is returned by `GET /transfers[/{id}]` and the `transfer.status` capability.
 
+### 4.5 Pause and resume (2026-12-16)
+
+`POST /transfers/{id}/pause` and `/resume` (owner's login token only: a device token cannot call them, `device_path_allowed`). `pause` (idempotent; 409 once finished) keeps the leg it stopped in (`_resume_from`), sets status `paused`, sends `{"type":"transfer.pause","transfer_id"}` to both devices and pushes a progress frame with the new status. While paused the relay moves nothing: `chunk` answers 409 and the download stream ends before its next block. The device (Python `TransferHandler`, Dart `TransferHandler`) stops between chunks on the frame, or on a 409 when the server says `paused` (a device that missed the frame), and keeps what it has: the upload resumes from `received`, the download keeps its `.part` and continues with a Range request. `resume` needs the device of the current leg online (409 "<name> is offline: it must be online to continue", the transfer stays paused) and re-sends that leg's `transfer.upload` / `transfer.download` frame; a duplicate frame for a transfer already running on the device is ignored. A paused transfer can be cancelled; it is not idle-failed, it expires after 2 h (`PAUSED_TTL`, "it was paused for too long") and still counts toward the 5 active. A device or app version that does not know `transfer.pause` sees a 409 it cannot explain and fails the transfer.
+
 ## 5. Status with evidence
 
 Verified (backend and Python device): `.venv/bin/python -m pytest tests/channels tests/transfer tests/task_events tests/server/test_terminal_api.py device/tests/test_terminal.py device/tests/test_transfer.py tests/executors tests/orchestration/test_builtin_executor_retry.py tests/integration/test_task_controls.py -q -p no:cacheprovider` -> 469 passed, 2026-12-11. `tests/transfer/` (4 files: service, server-produced files, staging, and a round trip with the real device sender/receiver) and `device/tests/test_transfer.py` are in that run. Dart handler, policy, tracker and screen (`frontend/test/transfer/`): not run.
@@ -81,10 +85,11 @@ Verified (backend and Python device): `.venv/bin/python -m pytest tests/channels
 
 ## 8. Tests
 
-`tests/transfer/test_transfer_service.py`, `test_transfer_roundtrip.py`, `test_server_staging.py`, `test_server_produced_files.py`; `device/tests/test_transfer.py`; `tests/consent/test_builtin_confirmation.py` (not run here); `frontend/test/transfer/` (not run).
+`tests/transfer/test_transfer_service.py`, `test_transfer_roundtrip.py`, `test_server_staging.py`, `test_server_produced_files.py`; `device/tests/test_transfer.py` (pause tests: a paused download resumes from its part, an upload stops between chunks, a missed frame stops quietly on 409); `tests/consent/test_builtin_confirmation.py` (not run here); `frontend/test/transfer/` (not run).
 
 ## 9. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
+| 2026-12-16 | 1.1 | Pause and resume (4.5); the app's Send a file dialog chooses file, destination and sends | Transfers boards of the quiet look (PAI-FE-011) |

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from pai.api.routes import transfers as routes
 from pai.security.consent.binding import BindingMode, ParamBinding, binding_allowed
 from pai.transfer.handlers import build_transfer_capabilities
-from pai.transfer.service import TransferError, TransferService
+from pai.transfer.service import PAUSED_TTL, TransferError, TransferService
 
 T0 = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
 DATA = bytes(range(256)) * 40  # 10 KiB
@@ -652,3 +652,134 @@ async def test_a_problem_never_describes_a_device_the_user_does_not_own(tmp_path
     with pytest.raises(TransferError):
         await start(svc, from_device="theirs", path="Downloads/x")
     assert seen == []  # ownership was checked first: the foreign device's folders were never read
+
+
+# ------------------------------------------------------------------ pause and resume
+
+
+@pytest.mark.asyncio
+async def test_pausing_an_upload_tells_both_devices_refuses_chunks_and_resume_continues_from_the_offset(env):
+    svc, devs, *_ = env
+    v = await start(svc)
+    tid = v["id"]
+    await svc.begin("u1", "srv", tid, size=len(DATA), sha256=SHA, filename="model.bin")
+    await svc.put_chunk("u1", "srv", tid, 0, DATA[:4000])
+    paused = await svc.pause("u1", tid)
+    assert paused["status"] == "paused" and paused["received"] == 4000 and "paused at" in paused["summary"]
+    assert {d for d, f in devs.sent if f["type"] == "transfer.pause"} == {"srv", "phone"}
+    with pytest.raises(TransferError) as err:
+        await svc.put_chunk("u1", "srv", tid, 4000, DATA[4000:])
+    assert err.value.status == 409
+    assert (await svc.pause("u1", tid))["status"] == "paused"  # pausing twice is harmless
+    devs.sent.clear()
+    resumed = await svc.resume("u1", tid)
+    assert resumed["status"] == "uploading"
+    asked = [(d, f) for d, f in devs.sent if f["type"] != "transfer.progress"]
+    assert asked == [("srv", {"type": "transfer.upload", "transfer_id": tid, "path": v["path"], "max_bytes": 50_000})]
+    assert any(f["type"] == "transfer.progress" and f["transfer"]["status"] == "uploading" for _, f in devs.sent)
+    info = await svc.begin("u1", "srv", tid, size=len(DATA), sha256=SHA, filename="model.bin")
+    assert info["received"] == 4000  # the device resumes where the server got to
+    await svc.put_chunk("u1", "srv", tid, 4000, DATA[4000:])
+    assert (await svc.finish_upload("u1", "srv", tid))["status"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_a_paused_download_is_refused_and_resume_sends_the_download_again(env):
+    svc, devs, *_ = env
+    v = await start(svc)
+    tid = v["id"]
+    await svc.begin("u1", "srv", tid, size=len(DATA), sha256=SHA, filename="model.bin")
+    await svc.put_chunk("u1", "srv", tid, 0, DATA)
+    await svc.finish_upload("u1", "srv", tid)
+    svc.open_download("u1", "phone", tid)
+    await svc.pause("u1", tid)
+    assert svc.is_paused(tid)
+    with pytest.raises(TransferError):
+        svc.open_download("u1", "phone", tid)
+    devs.sent.clear()
+    assert (await svc.resume("u1", tid))["status"] == "ready"
+    did, frame = next((d, f) for d, f in devs.sent if f["type"] == "transfer.download")
+    assert did == "phone" and frame["sha256"] == SHA
+    path, _ = svc.open_download("u1", "phone", tid)
+    assert path.read_bytes() == DATA
+
+
+@pytest.mark.asyncio
+async def test_a_download_that_finished_as_it_was_paused_still_completes(env):
+    svc, *_ = env
+    v = await start(svc)
+    tid = v["id"]
+    await svc.begin("u1", "srv", tid, size=len(DATA), sha256=SHA, filename="model.bin")
+    await svc.put_chunk("u1", "srv", tid, 0, DATA)
+    await svc.finish_upload("u1", "srv", tid)
+    svc.open_download("u1", "phone", tid)
+    await svc.pause("u1", tid)
+    assert (await svc.complete("u1", "phone", tid, "/x/model.bin"))["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_resume_needs_the_device_of_the_current_leg_online_and_stays_paused_otherwise(env):
+    svc, devs, *_ = env
+    v = await start(svc)
+    await svc.pause("u1", v["id"])
+    devs.online["srv"] = False
+    with pytest.raises(TransferError) as err:
+        await svc.resume("u1", v["id"])
+    assert err.value.status == 409 and "offline" in str(err.value)
+    assert svc.get("u1", v["id"])["status"] == "paused"
+
+
+@pytest.mark.asyncio
+async def test_only_the_owner_pauses_and_a_finished_transfer_cannot_be_paused(env):
+    svc, *_ = env
+    v = await start(svc)
+    with pytest.raises(TransferError) as err:
+        await svc.pause("u2", v["id"])
+    assert err.value.status == 404
+    await svc.cancel("u1", v["id"])
+    with pytest.raises(TransferError):
+        await svc.pause("u1", v["id"])
+    with pytest.raises(TransferError):
+        await svc.resume("u1", v["id"])
+
+
+@pytest.mark.asyncio
+async def test_a_paused_transfer_can_be_cancelled_and_counts_as_in_flight(env):
+    svc, _, _, _, d = env
+    v = await start(svc)
+    await svc.begin("u1", "srv", v["id"], size=len(DATA), sha256=SHA, filename="model.bin")
+    await svc.put_chunk("u1", "srv", v["id"], 0, DATA[:100])
+    await svc.pause("u1", v["id"])
+    assert (await svc.cancel("u1", v["id"]))["status"] == "cancelled"
+    assert not (d / f"{v['id']}.part").exists()
+
+
+@pytest.mark.asyncio
+async def test_paused_transfers_are_not_failed_as_idle_but_expire_after_the_paused_limit(env):
+    svc, _, _, clock, _ = env
+    v = await start(svc)
+    await svc.pause("u1", v["id"])
+    clock.now += timedelta(minutes=30)  # longer than the idle limit
+    await svc.sweep()
+    assert svc.get("u1", v["id"])["status"] == "paused"
+    clock.now += PAUSED_TTL
+    await svc.sweep()
+    got = svc.get("u1", v["id"])
+    assert got["status"] == "expired" and "paused for too long" in got["error"]
+
+
+def test_http_pause_and_resume_are_owner_only_and_stop_the_download_stream(env):
+    svc, *_ = env
+    loop = asyncio.new_event_loop()
+    v = loop.run_until_complete(start(svc))
+    base = f"/api/v1/transfers/{v['id']}"
+    with TestClient(make_app(svc)) as c:
+        assert c.post(f"{base}/pause", headers=H("u2")).status_code == 404
+        assert c.post(f"{base}/pause", headers=H()).json()["status"] == "paused"
+        assert c.post(f"{base}/resume", headers=H()).json()["status"] == "requested"
+        c.post(f"{base}/begin", json={"size": len(DATA), "sha256": SHA, "filename": "m.bin"}, headers=H(device="srv"))
+        c.put(f"{base}/chunk?offset=0", content=DATA, headers=H(device="srv"))
+        c.post(f"{base}/finish", headers=H(device="srv"))
+        c.post(f"{base}/pause", headers=H())
+        assert c.get(f"{base}/download", headers=H(device="phone")).status_code == 409
+    loop.close()
