@@ -16,6 +16,7 @@ import 'device/resource_sharing.dart';
 import 'terminal/terminal_api.dart';
 import 'ui/help/help_screen.dart';
 import 'ui/terminal/open_terminal.dart';
+import 'ui/terminal/terminal_quiet.dart';
 import 'ui/channels/start_log_sheet.dart';
 import 'device/device_switches.dart';
 import 'ui/notes/notes_screen.dart';
@@ -1592,6 +1593,9 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         onAddDevice: () => setState(() => page = PaiTab.profile.index),
         onStartCloudServer: _cloudServer == null ? null : () => setState(() => page = PaiTab.profile.index),
         onOpenTerminal: (d) => _openTerminal(onDevice: d.id),
+        terminalPage: _terminalApi == null
+            ? null
+            : (d, onBack) => QuietTerminal(api: _terminalApi!, device: d, onBack: onBack),
         onOpenLiveLog: (d) => _openLiveLog(onDevice: d.id),
         onOpenCapabilities: (_) => setState(() => page = PaiTab.plugins.index),
       ),

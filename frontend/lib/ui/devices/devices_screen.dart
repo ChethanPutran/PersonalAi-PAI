@@ -25,6 +25,7 @@ class DevicesScreen extends StatelessWidget {
     this.switches,
     this.onAddDevice,
     this.onOpenTerminal,
+    this.terminalPage,
     this.onOpenLiveLog,
     this.onOpenCapabilities,
     this.onStartCloudServer,
@@ -37,6 +38,9 @@ class DevicesScreen extends StatelessWidget {
   /// a cloud server. Null hides each.
   final VoidCallback? onAddDevice;
   final void Function(DeviceInfo device)? onOpenTerminal;
+
+  /// Quiet look: the Terminal page opened inside the Devices tab (see [QuietDevices.terminalPage]).
+  final Widget Function(DeviceInfo device, VoidCallback onBack)? terminalPage;
   final void Function(DeviceInfo device)? onOpenLiveLog;
   final void Function(DeviceInfo device)? onOpenCapabilities;
   final VoidCallback? onStartCloudServer;
@@ -67,6 +71,7 @@ class DevicesScreen extends StatelessWidget {
             switches: switches,
             onAddDevice: onAddDevice,
             onOpenTerminal: onOpenTerminal,
+            terminalPage: terminalPage,
             onOpenLiveLog: onOpenLiveLog,
             onOpenCapabilities: onOpenCapabilities,
             onStartCloudServer: onStartCloudServer,

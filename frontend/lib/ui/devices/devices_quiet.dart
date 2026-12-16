@@ -73,6 +73,7 @@ class QuietDevices extends StatefulWidget {
     this.switches,
     this.onAddDevice,
     this.onOpenTerminal,
+    this.terminalPage,
     this.onOpenLiveLog,
     this.onOpenCapabilities,
     this.onStartCloudServer,
@@ -86,6 +87,9 @@ class QuietDevices extends StatefulWidget {
   final DeviceSwitchesApi? switches;
   final VoidCallback? onAddDevice;
   final void Function(DeviceInfo device)? onOpenTerminal;
+
+  /// The quiet Terminal page for a device; when given, Terminal opens it inside this tab (board Terminal).
+  final Widget Function(DeviceInfo device, VoidCallback onBack)? terminalPage;
   final void Function(DeviceInfo device)? onOpenLiveLog;
   final void Function(DeviceInfo device)? onOpenCapabilities;
 
@@ -118,6 +122,15 @@ class _QuietDevicesState extends State<QuietDevices> {
         all.firstOrNull;
   }
 
+  void Function(DeviceInfo device)? get _onTerminal {
+    final page = widget.terminalPage;
+    if (page == null) return widget.onOpenTerminal;
+    return (d) {
+      final nav = Navigator.of(context);
+      nav.push(MaterialPageRoute<void>(builder: (_) => page(d, () => nav.maybePop())));
+    };
+  }
+
   void _open(BuildContext context, DeviceInfo d) {
     if (!paiIsPhone(context)) {
       setState(() => _selectedId = d.id);
@@ -144,7 +157,7 @@ class _QuietDevicesState extends State<QuietDevices> {
                       device: widget.devices.where((x) => x.id == d.id).firstOrNull ?? d,
                       running: widget.overview.activeTasksOn(d.id).length,
                       switches: widget.switches,
-                      onOpenTerminal: widget.onOpenTerminal,
+                      onOpenTerminal: _onTerminal,
                       onOpenLiveLog: widget.onOpenLiveLog,
                       onOpenCapabilities: widget.onOpenCapabilities,
                     ),
@@ -195,7 +208,7 @@ class _QuietDevicesState extends State<QuietDevices> {
                           device: selected,
                           running: widget.overview.activeTasksOn(selected.id).length,
                           switches: widget.switches,
-                          onOpenTerminal: widget.onOpenTerminal,
+                          onOpenTerminal: _onTerminal,
                           onOpenLiveLog: widget.onOpenLiveLog,
                           onOpenCapabilities: widget.onOpenCapabilities,
                         ),
