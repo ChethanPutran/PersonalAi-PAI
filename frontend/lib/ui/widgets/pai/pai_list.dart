@@ -671,7 +671,7 @@ class PaiSegments<T> extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
           onTap: () => onChanged(v),
           child: Container(
-            alignment: Alignment.center,
+            alignment: expand ? Alignment.center : null,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: BoxDecoration(
               color: on ? d.raised : Colors.transparent,

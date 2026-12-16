@@ -27,6 +27,9 @@ import '../../plugins/permissions/permissions_service.dart';
 import 'permissions/permissions_screen.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'plugins_quiet.dart';
 
 class PluginsScreen extends StatefulWidget {
   final PluginManager manager;
@@ -93,7 +96,11 @@ class _OutcomeHeader extends StatelessWidget {
           Text(outcome.label.toUpperCase(), style: Theme.of(context).textTheme.labelLarge),
           const SizedBox(width: PaiSpacing.sm),
           Expanded(
-            child: Text(outcome.blurb, style: TextStyle(color: context.pai.muted), overflow: TextOverflow.ellipsis),
+            child: Text(
+              outcome.blurb,
+              style: TextStyle(color: context.pai.muted),
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),
@@ -168,6 +175,15 @@ class _PluginRow extends StatelessWidget {
 
 class _PluginsScreenState extends State<PluginsScreen> {
   final Set<String> _installing = {};
+
+  // Quiet look: Installed / Available, the search, the selected plugin (device id / plugin id) and the
+  // capability details loaded for it.
+  bool _quietAvailable = false;
+  String _quietQuery = '';
+  String? _quietSelectedKey;
+  final Map<String, Future<List<PluginCapability>>> _quietCaps = {};
+
+  void _set(VoidCallback change) => setState(change);
 
   @override
   void initState() {
@@ -348,6 +364,7 @@ class _PluginsScreenState extends State<PluginsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     return HudScaffold(
       appBar: HudAppBar(
         title: 'Capabilities',
