@@ -8,7 +8,7 @@ A service family (PAI-BIP-009) behind a user switch (off until the user enables 
 | `plugin.py` | the catalog entry (`maps_plugin_info`, the switch) and the family declaration (`PLUGIN`, retrieval keywords) |
 | `handlers.py` | the `maps.*` capabilities with their parameter and result schemas |
 | `service.py` | builds every provider (readiness for the admin) and runs operations on the ONE named in `maps.provider`, or through a `ProviderChain` over `auto_order` with `provider: auto` (PAI-BIP-010); reloadable from Settings |
-| `providers/` | `osm` (no key: Nominatim, Overpass, OSRM; public servers are rate limited) and `google` (`MAPS__GOOGLE_API_KEY`) |
+| `providers/` | `osm` (no key: Nominatim, Overpass, OSRM; public servers are rate limited) and `google` (`MAPS__GOOGLE_API_KEY`; Geocoding API, Places API (New), Routes API) |
 | `geo.py` | distances and bearings, computed in code |
 
 - **Safety.** Maps never reads a device's GPS: every position is `{lat, lng}` or an address the caller gives (geocoded,
