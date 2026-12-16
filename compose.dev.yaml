@@ -219,6 +219,19 @@ services:
     restart: unless-stopped
     profiles: [whisper]
 
+  # Self-hosted metasearch for web search (web_search provider "searxng", alone or in auto_order). Not published on the host:
+  # the backend reaches it as http://pai-searxng:8080 (set web_search.searxng_url in Settings). Settings in docker/searxng/
+  # (JSON output on, limiter off); env (.env): SEARXNG_SECRET (required, openssl rand -hex 32), SEARXNG_IMAGE.
+  pai-searxng:
+    image: ${SEARXNG_IMAGE:-searxng/searxng:latest}
+    container_name: pai-searxng
+    environment:
+      SEARXNG_BASE_URL: http://pai-searxng:8080/
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}  # empty = SearXNG refuses to start (it will not run on its built-in key)
+    volumes:
+      - ./docker/searxng/settings.yml:/etc/searxng/settings.yml:ro  # the file only, read-only: the image chowns /etc/searxng
+    restart: unless-stopped
+
   # HTTPS in front of the backend (Caddy, private CA). Open https://<PAI_HTTPS_HOST>:${PAI_HTTPS_PORT:-8443};
   # needed for the microphone in the web chat. Trust the root certificate once: docs/https.md.
   pai-https:

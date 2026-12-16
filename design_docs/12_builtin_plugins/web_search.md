@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/websearch` 44 tests passed 2026-12-11 (offline; no live provider called) |
 | Created / Updated | 2026-12-11 / 2026-12-16 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Related | [provider_auto_failover](provider_auto_failover.md) (PAI-BIP-010), [provider_contract](provider_contract.md), [builtin_switching_and_text](builtin_switching_and_text.md), [capability routing](../01_orchestration/capability_routing.md), [configuration_system](../00_project_foundation/configuration_system.md) |
 | Implementation references | `src/pai/websearch/` (`plugin.py`, `service.py`, `fetch.py`, `research.py`, `providers/base.py`, `providers/impl.py`), `src/pai/config/models/web_search.py`, `src/pai/config/reload.py` (`_reload_web_search`), `src/pai/app_context.py:456` |
 
@@ -30,7 +30,7 @@ and `requires_user_enable` (stamped by `BuiltinPlugin`), so only users who turne
 | Name | Key | Kinds |
 |---|---|---|
 | `duckduckgo` (default; HTML endpoint, best effort) | none | web |
-| `searxng` (needs `web_search.searxng_url`) | none | web, news, images, videos, places |
+| `searxng` (needs `web_search.searxng_url`; the dev stack runs `pai-searxng` from `compose.dev.yaml`, URL `http://pai-searxng:8080`, settings `docker/searxng/settings.yml` with JSON on) | none | web, news, images, videos, places |
 | `brave` | `WEB_SEARCH__BRAVE_API_KEY` | web, news, images, videos |
 | `tavily` | `WEB_SEARCH__TAVILY_API_KEY` | web, news, images |
 | `serper` | `WEB_SEARCH__SERPER_API_KEY` | web, news, images, videos, places |
@@ -110,3 +110,4 @@ README: 111 passed, 4 skipped across the module. `tests/websearch/test_web_searc
 | 2026-12-15 | 1.1 | `provider: auto`, readiness of every provider, admin probe | PAI-BIP-010 |
 | 2026-12-15 | 1.2 | `limit` described on every search; news/images/videos descriptions name the fields providers really add | ISS-0352 |
 | 2026-12-16 | 1.3 | `exa` and `firecrawl` providers; provider allowances and the weighted auto strategy | PAI-BIP-010 phase E |
+| 2026-12-16 | 1.4 | `pai-searxng` service in the dev stack (JSON output on, limiter off, settings file mounted read-only; secret `SEARXNG_SECRET` in .env) | SearXNG was never runnable out of the box |
