@@ -388,7 +388,6 @@ extension _QuietDocuments on _DocumentsScreenState {
     final busy = _busy.contains(doc.id);
     final (state, color) = _quietState(context, doc);
     final ask = widget.onAsk;
-    final download = widget.onDownload;
     String indexTrailing() => switch (doc.status) {
       'indexed' => 'Up to date',
       'stopped' => 'Index again',
@@ -515,14 +514,13 @@ extension _QuietDocuments on _DocumentsScreenState {
                   ? null
                   : () => _run(doc, () => widget.api.unindex(doc.id), 'Could not remove it from the index'),
             ),
-          if (download != null)
-            PaiRow(
-              key: Key('download-${doc.id}'),
-              leading: PaiIcon(PaiGlyphs.arrowDown, size: 16, color: d.accentText),
-              title: 'Download',
-              chevron: false,
-              onTap: () => unawaited(download(doc)),
-            ),
+          PaiRow(
+            key: Key('download-${doc.id}'),
+            leading: PaiIcon(PaiGlyphs.arrowDown, size: 16, color: d.accentText),
+            title: 'Download',
+            chevron: false,
+            onTap: busy ? null : () => unawaited(_download(doc)),
+          ),
         ],
       ),
       const SizedBox(height: 18),
@@ -648,15 +646,13 @@ extension _QuietDocuments on _DocumentsScreenState {
     final d = context.design;
     final p = context.pai;
     final ask = widget.onAsk;
-    final download = widget.onDownload;
     final busy = _busy.contains(doc.id);
     final actions = <(Key, PaiGlyph, String, VoidCallback?)>[
       if (ask != null) ...[
         (Key('ask-${doc.id}'), PaiGlyphs.assistant, 'Ask', () => ask(doc, 'About ${doc.filename}: ')),
         (Key('summarize-${doc.id}'), PaiGlyphs.file, 'Summarize', () => ask(doc, 'Summarize ${doc.filename}')),
       ],
-      if (download != null)
-        (Key('download-${doc.id}'), PaiGlyphs.arrowDown, 'Download', () => unawaited(download(doc))),
+      (Key('download-${doc.id}'), PaiGlyphs.arrowDown, 'Download', busy ? null : () => unawaited(_download(doc))),
       if (doc.canStart)
         (
           Key('start-${doc.id}'),

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pai_mobile/appearance/app_look.dart';
@@ -22,6 +24,7 @@ class _Api implements DocumentUploadsApi {
     'd6': const UploadedDoc(id: 'd6', filename: 'Training runs.csv', size: 217088, status: 'uploaded'),
   };
   final calls = <String>[];
+  Object? downloadError;
 
   UploadedDoc _with(String id, String status) {
     final d = docs[id]!;
@@ -65,13 +68,26 @@ class _Api implements DocumentUploadsApi {
     calls.add('delete:$id');
     docs.remove(id);
   }
+
+  @override
+  Future<List<int>> download(String id) async {
+    calls.add('download:$id');
+    if (downloadError != null) throw downloadError!;
+    return [104, 105];
+  }
 }
 
 void main() {
   setUpAll(loadPaiFonts);
 
-  Future<(_Api, List<String>)> pump(WidgetTester t, Size size, ThemeMode mode) async {
-    final api = _Api();
+  Future<(_Api, List<String>)> pump(
+    WidgetTester t,
+    Size size,
+    ThemeMode mode, {
+    _Api? withApi,
+    Future<bool> Function(String name, Uint8List bytes)? saveFile,
+  }) async {
+    final api = withApi ?? _Api();
     final asked = <String>[];
     await pumpHud(
       t,
@@ -92,7 +108,8 @@ void main() {
                 pollEvery: const Duration(hours: 1),
                 pickFile: () async => const PickedUpload('new.txt', [104, 105]),
                 onAsk: (d, request) => asked.add(request),
-                onDownload: (d) async => asked.add('download:${d.id}'),
+                onDownload: saveFile != null ? null : (d) async => asked.add('download:${d.id}'),
+                saveFile: saveFile ?? saveWithDialog,
               ),
             ),
           ],
@@ -178,5 +195,45 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(find.byKey(const Key('doc-name')), findsNothing);
+  });
+
+  testWidgets('Download fetches the file and saves it where the user chooses', (t) async {
+    final saved = <String>[];
+    final (api, _) = await pump(
+      t,
+      const Size(1280, 800),
+      ThemeMode.light,
+      saveFile: (name, bytes) async {
+        saved.add('$name:${bytes.length}');
+        return true;
+      },
+    );
+    await t.tap(find.byKey(const Key('download-d1')));
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(api.calls, contains('download:d1'));
+    expect(saved, ['Q3 notes.pdf:2']);
+  });
+
+  testWidgets('a failed download says so on the screen', (t) async {
+    final api = _Api()..downloadError = Exception('offline');
+    var saves = 0;
+    await pump(
+      t,
+      const Size(1280, 800),
+      ThemeMode.light,
+      withApi: api,
+      saveFile: (name, bytes) async {
+        saves++;
+        return true;
+      },
+    );
+    await t.tap(find.byKey(const Key('download-d1')));
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(saves, 0);
+    expect(find.textContaining('Could not download Q3 notes.pdf'), findsOneWidget);
   });
 }

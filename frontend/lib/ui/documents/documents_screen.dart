@@ -1,5 +1,7 @@
 import '../widgets/back_to_top.dart';
+
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
@@ -32,6 +34,11 @@ Future<PickedUpload?> browseForDocument() async {
   return PickedUpload(f.name, await f.readAsBytes());
 }
 
+/// Saves [bytes] as [name] where the user chooses, through the system save dialog (Android and iOS included).
+/// False when they cancel.
+Future<bool> saveWithDialog(String name, Uint8List bytes) async =>
+    await FilePicker.saveFile(fileName: name, bytes: bytes, dialogTitle: 'Save $name') != null;
+
 /// The files you uploaded to the backend for document search: upload one, start / stop / cancel indexing,
 /// take a file out of the index, or delete it.
 class DocumentsScreen extends StatefulWidget {
@@ -42,6 +49,7 @@ class DocumentsScreen extends StatefulWidget {
     this.pollEvery = const Duration(seconds: 2),
     this.onAsk,
     this.onDownload,
+    this.saveFile = saveWithDialog,
   });
   final DocumentUploadsApi api;
   final Future<PickedUpload?> Function() pickFile;
@@ -50,8 +58,11 @@ class DocumentsScreen extends StatefulWidget {
   /// Quiet look: "Ask about it" / "Summarize" hand a request about the file to the Assistant. Null hides both.
   final void Function(UploadedDoc doc, String request)? onAsk;
 
-  /// Quiet look: saves a copy of the file on this device. Null hides Download.
+  /// Quiet look: replaces what Download does. Null = fetch the file from the server and save it with [saveFile].
   final Future<void> Function(UploadedDoc doc)? onDownload;
+
+  /// Where a downloaded copy goes: the system save dialog by default; returns false when the user cancels.
+  final Future<bool> Function(String name, Uint8List bytes) saveFile;
 
   @override
   State<DocumentsScreen> createState() => _DocumentsScreenState();
@@ -157,6 +168,31 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       await _load();
     } catch (e) {
       if (mounted) setState(() => _error = _plain(e, failure));
+    } finally {
+      if (mounted) setState(() => _busy.remove(d.id));
+    }
+  }
+
+  /// Download: a copy of the file saved on this device. Failures show in the screen's error line.
+  Future<void> _download(UploadedDoc d) async {
+    if (_busy.contains(d.id)) return;
+    setState(() {
+      _busy.add(d.id);
+      _error = null;
+    });
+    try {
+      final custom = widget.onDownload;
+      if (custom != null) {
+        await custom(d);
+        return;
+      }
+      final bytes = await widget.api.download(d.id);
+      final saved = await widget.saveFile(d.filename, Uint8List.fromList(bytes));
+      if (saved && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Saved ${d.filename}')));
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = _plain(e, 'Could not download ${d.filename}'));
     } finally {
       if (mounted) setState(() => _busy.remove(d.id));
     }

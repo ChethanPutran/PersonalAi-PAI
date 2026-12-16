@@ -70,6 +70,9 @@ class _Fake implements DocumentUploadsApi {
     calls.add('delete:$id');
     docs.remove(id);
   }
+
+  @override
+  Future<List<int>> download(String id) async => const [];
 }
 
 Future<void> _settle(WidgetTester t) async {
