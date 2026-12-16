@@ -31,4 +31,14 @@ void main() {
     expect(calls, 2);
     expect(prompt.take(), 'second');
   });
+
+  test('fill hands text for the box once, and is not a request to send', () {
+    final h = ChatHandoff();
+    h.fill('About report.pdf: ');
+    expect(h.hasPrompt, isFalse);
+    expect(h.takeFill(), 'About report.pdf: ');
+    expect(h.takeFill(), isNull);
+    h.fill('   ');
+    expect(h.takeFill(), isNull);
+  });
 }

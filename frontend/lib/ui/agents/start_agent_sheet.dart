@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 
+import 'dart:ui' show ImageFilter;
+
 import '../../agents/agent_service.dart';
 import '../../core/api/api_client.dart';
 import '../theme/theme.dart';
+import '../widgets/pai/pai.dart';
+
+part 'start_agent_quiet.dart';
 
 /// The "new agent" form: a goal, and either "choose the tools for me" (the server picks the ones that fit the
 /// goal) or "I'll pick" (a checklist grouped by plugin). Returns the started agent, or null if cancelled.
 Future<AgentRunInfo?> showStartAgentSheet(BuildContext context, {required AgentService service, String? deviceId}) {
+  if (!context.design.brackets) return _showQuietStartAgent(context, service: service, deviceId: deviceId);
   return showModalBottomSheet<AgentRunInfo>(
     useRootNavigator: true,
     context: context,
@@ -91,8 +97,11 @@ class _StartAgentSheetState extends State<StartAgentSheet> {
     }
   }
 
+  void _set(VoidCallback change) => setState(change);
+
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     final text = Theme.of(context).textTheme;
     final families = <String, List<AgentToolInfo>>{};
     for (final t in _tools ?? const <AgentToolInfo>[]) {

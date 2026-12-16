@@ -89,6 +89,21 @@ class DeviceConnectionService {
        resources = resources ?? ResourceReporter();
 
   DeviceConnectionState get state => _state;
+
+  /// The connection state as a listenable, for the quiet look's "Can't reach your PAI server" banner.
+  final ValueNotifier<DeviceConnectionState> stateListenable = ValueNotifier(DeviceConnectionState.disconnected);
+
+  /// When the link last came up (null = never in this session), so the banner can say how old the data is.
+  DateTime? lastConnectedAt;
+
+  /// Try now instead of waiting for the next backoff step (the banner's Retry). No-op while connected or connecting.
+  Future<void> retryNow() async {
+    if (_disposed || _manualDisconnect) return;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    await connect();
+  }
+
   bool get isConnected => _state == DeviceConnectionState.connected;
 
   /// Emits every `task.*` / `plan.*` frame received over the WS.
@@ -745,6 +760,8 @@ class DeviceConnectionService {
   void _setState(DeviceConnectionState newState) {
     if (_state == newState) return;
     _state = newState;
+    if (newState == DeviceConnectionState.connected) lastConnectedAt = DateTime.now();
+    if (!_disposed) stateListenable.value = newState;
     debugPrint('[DeviceConnection] State: $_state');
   }
 

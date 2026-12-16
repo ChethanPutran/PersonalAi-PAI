@@ -17,6 +17,8 @@ import 'terminal/terminal_api.dart';
 import 'ui/help/help_screen.dart';
 import 'ui/terminal/open_terminal.dart';
 import 'ui/terminal/terminal_quiet.dart';
+import 'ui/shell/boot_screen_quiet.dart';
+import 'ui/shell/offline_banner.dart';
 import 'ui/channels/start_log_sheet.dart';
 import 'device/device_switches.dart';
 import 'ui/notes/notes_screen.dart';
@@ -1574,7 +1576,19 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         devices: () => _deviceRepository?.devices ?? const [],
       ),
       PaiTab.notes: NotesTab(api: HttpNotesApi(api), plugins: _builtinPlugins),
-      PaiTab.documents: DocumentsScreen(api: HttpDocumentUploadsApi(api)),
+      PaiTab.documents: DocumentsScreen(
+        api: HttpDocumentUploadsApi(api),
+        // "Ask about it" leaves the question for the user to finish; "Summarize" is a whole request. Both go
+        // through the Assistant's normal path (planning, approvals, audit) and name the file for `document.*`.
+        onAsk: (doc, request) {
+          if (request.trimRight().endsWith(':')) {
+            _handoff.fill(request);
+          } else {
+            _handoff.submit(request);
+          }
+          setState(() => page = PaiTab.chat.index);
+        },
+      ),
       PaiTab.transfers: _transferTracker == null
           ? const Center(child: CircularProgressIndicator())
           : TransfersScreen(
@@ -1683,8 +1697,24 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
             ],
           );
         },
-        child: PaiTabSwitcher(index: page, children: screens.values.toList()),
+        child: _withOfflineBanner(PaiTabSwitcher(index: page, children: screens.values.toList())),
       ),
+    );
+  }
+
+  /// The quiet look's "Can't reach your PAI server" banner above every tab's page (nothing in the HUD look).
+  Widget _withOfflineBanner(Widget tabs) {
+    final connection = _connectionService;
+    if (connection == null) return tabs;
+    return Column(
+      children: [
+        QuietOfflineBanner(
+          state: connection.stateListenable,
+          lastConnectedAt: () => connection.lastConnectedAt,
+          onRetry: connection.retryNow,
+        ),
+        Expanded(child: tabs),
+      ],
     );
   }
 }
@@ -1696,6 +1726,15 @@ class _BootScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) {
+      return QuietBootScreen(
+        message: switch (message) {
+          'Initializing' => 'Starting PAI…',
+          'Connecting to PAI' => 'Connecting to your PAI server…',
+          _ => message,
+        },
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     return HudScaffold(
       body: Center(

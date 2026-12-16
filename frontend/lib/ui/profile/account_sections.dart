@@ -4,7 +4,10 @@ import 'package:flutter/services.dart';
 import '../../profile/account_service.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
 import 'chip_input.dart';
+
+part 'account_sections_quiet.dart';
 
 // Three self-contained forms for the Profile screen. Each owns its controllers, tracks whether it
 // differs from what the server has, and saves on its own button, so typing in one never rebuilds the
@@ -161,6 +164,7 @@ class _DeviceNameSectionState extends State<DeviceNameSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     return _panel(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -304,6 +308,8 @@ class _AboutYouSectionState extends State<AboutYouSection> {
   bool _isError = false;
   final _dirty = ValueNotifier<bool>(false);
 
+  void _set(VoidCallback change) => setState(change);
+
   @override
   void initState() {
     super.initState();
@@ -383,6 +389,7 @@ class _AboutYouSectionState extends State<AboutYouSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     if (_loading) return const Padding(padding: EdgeInsets.all(PaiSpacing.lg), child: LinearProgressIndicator());
     if (_saved == null) {
       return _panel(
@@ -628,6 +635,7 @@ class _PersonalizationSectionState extends State<PersonalizationSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     if (_loading) return const Padding(padding: EdgeInsets.all(PaiSpacing.lg), child: LinearProgressIndicator());
     if (_loadFailed) {
       return _panel(

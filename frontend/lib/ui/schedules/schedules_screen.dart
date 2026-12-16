@@ -9,8 +9,13 @@ import '../../schedules/schedule_service.dart';
 import 'consent_widgets.dart';
 import 'schedule_card.dart';
 import 'schedule_editor_sheet.dart';
+import '../../tasks/task.dart';
+import '../plugins/plugins_screen.dart' show pluginTile;
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'schedules_quiet.dart';
 
 class SchedulesScreen extends StatefulWidget {
   final ScheduleService service;
@@ -39,6 +44,12 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   Map<String, String> _deviceNames = const {};
   bool _loading = true;
   String? _error;
+
+  // Quiet look: the automation shown beside the list (null = the first) and each one's runs, loaded once.
+  String? _quietSelected;
+  final Map<String, Future<List<Task>>> _quietHistory = {};
+
+  void _set(VoidCallback change) => setState(change);
 
   @override
   void initState() {
@@ -85,6 +96,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
       setState(() {
         _schedules = list;
         _loading = false;
+        _quietHistory.clear();
       });
     } catch (e, st) {
       debugPrint('[SchedulesScreen] load failed: ${e.runtimeType}: $e');
@@ -194,8 +206,16 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   void _openHistory(Schedule s) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            ScheduleHistoryScreen(schedule: s, scheduleService: widget.service, taskService: widget.taskService),
+        builder: (_) => ScheduleHistoryScreen(
+          schedule: s,
+          scheduleService: widget.service,
+          taskService: widget.taskService,
+          deviceLabel: _deviceLabel(s),
+          onEdit: (x) => _openEditor(existing: x),
+          onToggle: _toggle,
+          onApprove: _approve,
+          onRevoke: _revoke,
+        ),
       ),
     );
   }
@@ -203,6 +223,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     return HudScaffold(
       appBar: HudAppBar(
         title: 'Automations',

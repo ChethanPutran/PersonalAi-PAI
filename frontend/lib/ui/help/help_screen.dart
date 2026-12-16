@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../help/help_content.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'help_quiet.dart';
 
 /// "What you can ask PAI": the in-app twin of the web Help page. Static, works offline.
 class HelpScreen extends StatelessWidget {
@@ -13,6 +16,7 @@ class HelpScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return const _QuietHelp();
     final text = Theme.of(context).textTheme;
     final muted = TextStyle(color: context.pai.muted);
     return Scaffold(

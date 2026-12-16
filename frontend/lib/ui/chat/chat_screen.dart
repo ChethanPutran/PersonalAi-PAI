@@ -468,6 +468,13 @@ class _ChatScreenState extends State<ChatScreen> {
       unawaited(_attachFile());
       return;
     }
+    final fill = handoff.takeFill();
+    if (fill != null) {
+      final draft = controller.text.trim();
+      controller.text = draft.isEmpty ? fill : '$draft\n$fill';
+      controller.selection = TextSelection.collapsed(offset: controller.text.length);
+      return;
+    }
     final sessionId = handoff.takeSession();
     if (sessionId != null) {
       unawaited(_showSession(sessionId).whenComplete(_onHandoff));

@@ -8,6 +8,9 @@ import '../../tasks/local_task.dart';
 import '../../tasks/local_task_runner.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'test_task_quiet.dart';
 
 class TestTaskScreen extends StatefulWidget {
   final PluginManager pluginManager;
@@ -23,6 +26,11 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
   PluginCapability? _selected;
   final _paramsController = TextEditingController(text: '{}');
   String? _paramsError;
+
+  // Quiet look: tasks whose result the user opened or closed (the newest finished one starts open).
+  final Set<String> _quietToggled = {};
+
+  void _set(VoidCallback change) => setState(change);
 
   @override
   void dispose() {
@@ -79,6 +87,7 @@ class _TestTaskScreenState extends State<TestTaskScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     return HudScaffold(
       appBar: HudAppBar(
         titleWidget: const Text('Test Task'),

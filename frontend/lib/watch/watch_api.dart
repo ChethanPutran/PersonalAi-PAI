@@ -21,6 +21,7 @@ class WatchView {
     this.contextSaved = false,
     this.contextNoted = false,
     this.contextLines = 20,
+    this.processName,
   });
 
   final String id;
@@ -35,6 +36,9 @@ class WatchView {
   final bool contextSaved; // lines were saved when it failed
   final bool contextNoted; // the device could not save them and said why
   final int contextLines;
+
+  /// The watched process's name (`spec.process.name`), when the watch looks at one.
+  final String? processName;
 
   bool get hasSavedContext => contextSaved || contextNoted;
 
@@ -66,6 +70,9 @@ class WatchView {
       contextSaved: ctx is Map && ctx['saved'] == true,
       contextNoted: ctx is Map && ctx['noted'] == true,
       contextLines: lines,
+      processName: spec is Map && spec['process'] is Map && (spec['process'] as Map)['name'] is String
+          ? (spec['process'] as Map)['name'] as String
+          : null,
     );
   }
 }

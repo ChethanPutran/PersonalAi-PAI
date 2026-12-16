@@ -10,6 +10,9 @@ import '../../watch/watch_api.dart';
 import '../channels/open_log.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'watches_quiet.dart';
 
 /// The jobs PAI is watching for you ("tell me when my training finishes"), with a **Show log** on each one that
 /// looks at a log file: a live view while it runs, the end of the file once it is over. Start a watch by asking PAI.
@@ -37,6 +40,11 @@ class _WatchesScreenState extends State<WatchesScreen> {
   bool _loaded = false;
   String? _error;
   Timer? _timer;
+
+  // Quiet look: the watch shown in the pane (desktop) or the large card (phone); null = the first running one.
+  String? _quietSelectedId;
+
+  void _set(VoidCallback change) => setState(change);
 
   @override
   void initState() {
@@ -194,6 +202,7 @@ class _WatchesScreenState extends State<WatchesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     return HudScaffold(
       appBar: HudAppBar(
         title: 'Watches',

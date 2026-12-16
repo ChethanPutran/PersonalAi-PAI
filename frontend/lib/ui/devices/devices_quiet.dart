@@ -15,6 +15,7 @@ import '../../home/home_overview.dart';
 import '../../models/device.dart';
 import '../../models/device_state.dart';
 import '../theme/theme.dart';
+import '../widgets/hud/hud_states.dart';
 import '../widgets/pai/pai.dart';
 
 /// "Android phone", "Linux desktop", "Server": the device's kind in words.
@@ -310,6 +311,8 @@ class _QuietDevicesState extends State<QuietDevices> {
 
   Widget? _empty(BuildContext context) {
     if (widget.devices.isNotEmpty) return null;
+    // Loading keeps the layout still with rows shaped like the device rows (StatesLoading board).
+    if (widget.loading) return const SizedBox(height: 230, child: HudSkeletonList(count: 3));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 40),
       child: Text(
@@ -317,6 +320,43 @@ class _QuietDevicesState extends State<QuietDevices> {
         key: const Key('devices-empty'),
         textAlign: TextAlign.center,
         style: TextStyle(fontSize: 14, color: context.pai.muted),
+      ),
+    );
+  }
+
+  /// Only this device (StatesEmpty board): a dashed card that says what another device is for, with Add device.
+  Widget _addAnother(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    return CustomPaint(
+      key: const Key('devices-add-another'),
+      painter: _Dashed(color: d.hairlineStrong),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 28),
+        child: Column(
+          children: [
+            Text(
+              'Add another device',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.strong),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Install the PAI agent on your phone, another computer or a server. A request can then start here and '
+              'run there.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, height: 1.5, color: p.muted),
+            ),
+            const SizedBox(height: 16),
+            PaiPillButton(
+              key: const Key('devices-add-another-button'),
+              label: 'Add device',
+              radius: 8,
+              height: 32,
+              onPressed: widget.onAddDevice,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -351,7 +391,9 @@ class _QuietDevicesState extends State<QuietDevices> {
           PaiGroup(children: [for (final x in others) _row(context, x, selectable: selectable)]),
           const SizedBox(height: 18),
         ],
-        if (widget.onAddDevice != null)
+        if (widget.onAddDevice != null && mine.isNotEmpty && others.isEmpty)
+          _addAnother(context)
+        else if (widget.onAddDevice != null)
           CustomPaint(
             painter: _Dashed(color: d.hairlineStrong),
             child: InkWell(
@@ -459,6 +501,10 @@ class _QuietDevicesState extends State<QuietDevices> {
           _groupLabel(context, 'This device', left: 16),
           PaiGroup(background: d.raised, children: [for (final x in mine) _row(context, x, selectable: false)]),
           const SizedBox(height: 20),
+        ],
+        if (widget.onAddDevice != null && mine.isNotEmpty && others.isEmpty) ...[
+          const SizedBox(height: 18),
+          _addAnother(context),
         ],
         if (others.isNotEmpty) ...[
           _groupLabel(context, 'Your other devices', left: 16),

@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/theme.dart';
+import '../pai/pai_glyphs.dart';
+import '../pai/pai_list.dart';
 import 'glow_button.dart';
 import 'hud_panel.dart';
+
+// The quiet look's states (boards StatesEmpty / StatesError / StatesLoading, PAI-FE-011): a soft tile with a line
+// icon, a short sentence-case title, what it means and one action; errors say what happened and what to do next,
+// with the technical reason folded away; loading keeps the layout still with rows shaped like the real ones.
 
 /// Empty list / nothing-here state.
 class HudEmptyState extends StatelessWidget {
@@ -14,6 +20,7 @@ class HudEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietEmpty(context);
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Center(
@@ -59,6 +66,48 @@ class HudEmptyState extends StatelessWidget {
   }
 }
 
+extension on HudEmptyState {
+  Widget _quietEmpty(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(28),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                key: const Key('empty-tile'),
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(color: d.field, borderRadius: BorderRadius.circular(12)),
+                child: Icon(icon, size: 24, color: p.muted),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.strong),
+              ),
+              if (message != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  message!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, height: 1.5, color: p.muted),
+                ),
+              ],
+              if (action != null) ...[const SizedBox(height: 18), action!],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Failure state with a Retry action and the technical reason (selectable) underneath.
 class HudErrorState extends StatelessWidget {
   const HudErrorState({
@@ -77,6 +126,7 @@ class HudErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _QuietError(this);
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return Center(
@@ -144,6 +194,111 @@ class HudErrorState extends StatelessWidget {
   }
 }
 
+/// The quiet error card: a red tile, what happened, what to do, the technical reason behind "Details", Try again.
+class _QuietError extends StatefulWidget {
+  const _QuietError(this.state);
+  final HudErrorState state;
+
+  @override
+  State<_QuietError> createState() => _QuietErrorState();
+}
+
+class _QuietErrorState extends State<_QuietError> {
+  bool _details = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    final s = widget.state;
+    final retryLabel = s.retryLabel == 'Retry' ? 'Try again' : s.retryLabel;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Semantics(
+            container: true,
+            label: 'Error: ${s.title}',
+            child: Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: d.raised,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: d.hairline),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      PaiTile(PaiGlyphs.error, color: p.red, size: 28),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          s.title,
+                          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: p.strong),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (s.message != null) ...[
+                    const SizedBox(height: 10),
+                    Text(s.message!, style: TextStyle(fontSize: 14, height: 1.45, color: p.muted)),
+                  ],
+                  if (_details && s.details != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      key: const Key('error-details'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: d.field, borderRadius: BorderRadius.circular(8)),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 132),
+                        child: SingleChildScrollView(
+                          child: SelectableText(s.details!, style: PaiText.mono(size: 12, color: p.muted)),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (s.onRetry != null || s.details != null) ...[
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (s.onRetry != null)
+                          PaiPillButton(
+                            key: const Key('error-retry'),
+                            label: retryLabel,
+                            radius: 8,
+                            height: 32,
+                            onPressed: s.onRetry,
+                          ),
+                        if (s.details != null)
+                          PaiPillButton(
+                            key: const Key('error-show-details'),
+                            label: _details ? 'Hide details' : 'Details',
+                            filled: false,
+                            outlined: true,
+                            radius: 8,
+                            height: 32,
+                            onPressed: () => setState(() => _details = !_details),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Shimmering placeholder block.
 class HudSkeleton extends StatefulWidget {
   const HudSkeleton({super.key, this.height = 16, this.width, this.radius = PaiRadii.sm});
@@ -176,8 +331,11 @@ class _HudSkeletonState extends State<HudSkeleton> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    final base = Theme.of(context).colorScheme.surfaceContainerHigh;
-    final hi = Theme.of(context).colorScheme.primary.withValues(alpha: 0.18);
+    final quiet = !context.design.brackets;
+    final base = quiet ? context.design.field : Theme.of(context).colorScheme.surfaceContainerHigh;
+    final hi = quiet
+        ? Color.alphaBlend(context.pai.strong.withValues(alpha: 0.05), context.design.field)
+        : Theme.of(context).colorScheme.primary.withValues(alpha: 0.18);
     return AnimatedBuilder(
       animation: _c,
       builder: (_, _) => Container(
@@ -204,6 +362,42 @@ class HudSkeletonList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) {
+      // Rows shaped like the quiet lists: a tile, a title and a subtitle line, a pill at the right.
+      const widths = [(0.62, 0.34), (0.8, 0.3), (0.52, 0.4), (0.68, 0.25)];
+      return ListView.builder(
+        key: const Key('skeleton-list'),
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        itemCount: count,
+        itemBuilder: (_, i) {
+          final (a, b) = widths[i % widths.length];
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            child: Row(
+              children: [
+                const HudSkeleton(width: 28, height: 28, radius: 7),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (_, c) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        HudSkeleton(width: c.maxWidth * a, height: 11, radius: 6),
+                        const SizedBox(height: 7),
+                        HudSkeleton(width: c.maxWidth * b, height: 9, radius: 5),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                const HudSkeleton(width: 56, height: 18, radius: 9),
+              ],
+            ),
+          );
+        },
+      );
+    }
     return ListView.separated(
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.all(PaiSpacing.lg),
