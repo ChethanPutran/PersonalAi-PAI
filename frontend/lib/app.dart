@@ -17,6 +17,7 @@ import 'terminal/terminal_api.dart';
 import 'ui/help/help_screen.dart';
 import 'ui/terminal/open_terminal.dart';
 import 'ui/terminal/terminal_quiet.dart';
+import 'ui/shell/boot_screen_quiet.dart';
 import 'ui/shell/offline_banner.dart';
 import 'ui/channels/start_log_sheet.dart';
 import 'device/device_switches.dart';
@@ -1713,6 +1714,15 @@ class _BootScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) {
+      return QuietBootScreen(
+        message: switch (message) {
+          'Initializing' => 'Starting PAI…',
+          'Connecting to PAI' => 'Connecting to your PAI server…',
+          _ => message,
+        },
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     return HudScaffold(
       body: Center(
