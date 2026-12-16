@@ -126,6 +126,7 @@ class ConfirmationRequest {
     this.reason,
     this.agentTools = const [],
     this.requestedByDevice,
+    this.untrustedInputs = const [],
   });
 
   final String capability;
@@ -152,6 +153,10 @@ class ConfirmationRequest {
 
   /// The device the request came from (null: unknown / web / schedule). Only that device shows the prompt.
   final String? requestedByDevice;
+
+  /// Parameters holding text from content PAI read (a web page, a file, a message). Not empty: the server allows
+  /// this run only, and the dialog says so before the user approves.
+  final List<String> untrustedInputs;
 
   /// Should the device `thisDeviceId` ask the user? Yes when this device made the request, or nobody can tell.
   bool isForDevice(String? thisDeviceId) =>
@@ -198,6 +203,9 @@ class ConfirmationRequest {
       requestedByDevice: (json['requested_by_device']?.toString().isEmpty ?? true)
           ? null
           : json['requested_by_device'].toString(),
+      untrustedInputs: [
+        for (final t in (json['untrusted_inputs'] is List ? json['untrusted_inputs'] as List : const [])) t.toString(),
+      ],
     );
   }
 
@@ -220,6 +228,7 @@ class ConfirmationRequest {
     reason: reason,
     agentTools: agentTools,
     requestedByDevice: requestedByDevice,
+    untrustedInputs: untrustedInputs,
   );
 
   ConfirmationRequest withDeviceName(String? name) => ConfirmationRequest(
@@ -236,6 +245,7 @@ class ConfirmationRequest {
     reason: reason,
     agentTools: agentTools,
     requestedByDevice: requestedByDevice,
+    untrustedInputs: untrustedInputs,
   );
 
   /// Builds a request from a bare parameters map (legacy chat events that carry no

@@ -8,6 +8,7 @@ import '../theme/theme.dart';
 /// goal) or "I'll pick" (a checklist grouped by plugin). Returns the started agent, or null if cancelled.
 Future<AgentRunInfo?> showStartAgentSheet(BuildContext context, {required AgentService service, String? deviceId}) {
   return showModalBottomSheet<AgentRunInfo>(
+    useRootNavigator: true,
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

@@ -313,6 +313,7 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
 
   Future<void> _openTestSheet(PluginInfo plugin, PluginCapability capability) async {
     await showModalBottomSheet<void>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

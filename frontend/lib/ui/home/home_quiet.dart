@@ -166,9 +166,13 @@ class HomeSuggestionCards extends StatelessWidget {
   if (c.startsWith('audio') || c.startsWith('voice') || c.contains('record'))
     return (PaiGlyphs.mic, PaiTileColors.purple);
   if (c.startsWith('transfer') || c.contains('sync')) return (PaiGlyphs.sync, PaiTileColors.blue);
+  if (c.contains('search') || c.contains('find') || c.contains('grep')) {
+    if (c.startsWith('web') || c.startsWith('research')) return (PaiGlyphs.search, PaiTileColors.blue);
+    return (PaiGlyphs.search, PaiTileColors.grey);
+  }
   if (c.startsWith('files') || c.startsWith('file')) return (PaiGlyphs.folder, PaiTileColors.blue);
   if (c.startsWith('notes')) return (PaiGlyphs.note, const Color(0xFFCA8A04));
-  if (c.startsWith('document')) return (PaiGlyphs.file, PaiTileColors.orange);
+  if (c.startsWith('document')) return (PaiGlyphs.file, PaiTileColors.teal);
   if (c.startsWith('web') || c.startsWith('research')) return (PaiGlyphs.search, PaiTileColors.blue);
   if (c.startsWith('maps')) return (PaiGlyphs.pin, PaiTileColors.pink);
   if (c.startsWith('shell') || c.startsWith('process') || c.startsWith('docker')) {

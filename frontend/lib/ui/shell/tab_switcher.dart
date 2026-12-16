@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../theme/theme.dart';
+import 'tab_navigator.dart';
+
 /// Keeps every tab alive (state survives, like IndexedStack) but cross-fades between them and
-/// pauses the tickers/animations of hidden tabs, so only the visible screen does work.
+/// pauses the tickers/animations of hidden tabs, so only the visible screen does work. In the quiet look each tab
+/// has its own page stack ([PaiTabNavigator]), so a page a tab opens keeps the sidebar or tab bar around it.
 class PaiTabSwitcher extends StatefulWidget {
   const PaiTabSwitcher({
     super.key,
@@ -76,7 +80,12 @@ class _PaiTabSwitcherState extends State<PaiTabSwitcher> with SingleTickerProvid
           ignoring: !active,
           child: ExcludeFocus(
             excluding: !active,
-            child: Opacity(opacity: opacity.clamp(0.0, 1.0), child: widget.children[i]),
+            child: Opacity(
+              opacity: opacity.clamp(0.0, 1.0),
+              child: context.design.brackets
+                  ? widget.children[i]
+                  : PaiTabNavigator(active: active, child: widget.children[i]),
+            ),
           ),
         ),
       ),

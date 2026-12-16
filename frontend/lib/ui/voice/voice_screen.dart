@@ -74,6 +74,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
 
   void _openTuning() {
     showModalBottomSheet<void>(
+      useRootNavigator: true,
       context: context,
       builder: (_) => _TuningSheet(
         initial: _c.tuning,

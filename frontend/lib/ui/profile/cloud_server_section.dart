@@ -304,6 +304,7 @@ class _Switches extends StatelessWidget {
 /// The create form: name, size, auto-stop and the four switches. Returns true when the server was created.
 Future<bool?> showCreateCloudServerSheet(BuildContext context, CloudServerController controller) {
   return showModalBottomSheet<bool>(
+    useRootNavigator: true,
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

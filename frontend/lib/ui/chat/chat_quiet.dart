@@ -556,7 +556,11 @@ class QuietAssistantMessage extends StatelessWidget {
     this.streaming = false,
     this.progress,
     this.onShowSteps,
+    this.approval,
   });
+
+  /// An approval this request waits for, shown under its plan ([QuietApprovalCard]).
+  final Widget? approval;
 
   /// Null while the reply has not started: only the progress is shown.
   final ChatMessage? message;
@@ -586,7 +590,9 @@ class QuietAssistantMessage extends StatelessWidget {
               children: [
                 if (progress != null)
                   QuietPlanCard(progress: progress!, onDetails: onShowSteps, live: m == null || streaming),
-                if (progress != null && m != null && m.content.isNotEmpty) SizedBox(height: phone ? 10 : 12),
+                if (approval != null) ...[if (progress != null) SizedBox(height: phone ? 10 : 12), approval!],
+                if ((progress != null || approval != null) && m != null && m.content.isNotEmpty)
+                  SizedBox(height: phone ? 10 : 12),
                 if (m != null && m.content.isNotEmpty)
                   Padding(
                     padding: EdgeInsets.only(top: progress == null ? 3 : 0),

@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 and 2: look setting, theme, shared widgets, components, shell, Home, Assistant; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 0.1 |
+| Version | 0.7 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -143,9 +143,37 @@ Differences from the boards that are deliberate:
   `RequestProgress.plan|confirm`): every step is listed before it runs (pending, "Next" on the phone), with its
   title, the plan's device in the header (desktop), the run time of a finished step (desktop) or the device that ran
   it (phone), and "Needs you" while it waits for approval. The chat list shows the newest message (`preview`) and a
-  sent file its size. The approval still opens the approval dialog instead of the board's inline card (Approval
-  phase); per-step transfer progress ("66%") is not streamed.
+  sent file its size. Per-step transfer progress ("66%") is not streamed.
 - The account avatar shows initials from the sign-in e-mail (there is no display name yet).
+
+Phase 3, Activity and approvals (branch `feat/ui-activity`, stacked on `feat/ui-board-gaps`), matched to the
+Activity, TaskDetail, RequestTimeline, Approval boards and their phone versions:
+- Page stacks per tab (`ui/shell/tab_navigator.dart`, quiet look only): a page a tab opens (task details, a
+  request's timeline, saved prompts) is pushed on that tab's own `Navigator`, so the sidebar stays on desktop and the
+  tab bar on phones, as on the boards. Only the visible tab answers the back gesture. Bottom sheets open on the app's
+  navigator (`useRootNavigator: true`) so they still cover the window; dialogs already did.
+- Activity (`ui/tasks/activity_quiet.dart`): filters with counts (All, Needs you, Running, Done, Failed) and search;
+  rows grouped by day, ordered needs-you, running, paused, queued, done, failed; on desktop a 360 px pane with the
+  selected task's goal, an inline approval (Approve once / Deny / "More choices…"), the request's steps, and
+  Details / Timeline / Cancel. Phone: large title, chips with a red count, the approval as a card at the top,
+  rows with step progress.
+- Task details (`ui/tasks/task_detail_quiet.dart`): way back and controls in the header; state, retry count, title,
+  capability, device and the request's goal; "What went wrong" with the hint, a ticking next-attempt line and
+  technical details; parameters formatted (device ids by name) or raw; result or a dashed empty state; Overview,
+  Timing, ids and "Open request timeline" beside them. Phone: the same as grouped lists under the task's tile.
+- Request timeline (`ui/tasks/requests_quiet.dart`): requests beside the selected one (state, goal, "today 14:02 ·
+  running for 1 m 20 s", next attempt, steps by stage with device, run time and state, live from the task feed);
+  phone: a steps timeline with a retry chip, the request's facts, Pause / Cancel (Cancel stops every unfinished
+  step of the request).
+- Approval: the quiet dialog (desktop, page behind blurred) and sheet (phone) with risk, subject, untrusted-input
+  warning and the allowed scopes; in the Assistant the approval is a card under the plan
+  (`ui/plugins/permissions/quiet_approval_card.dart`): Approve once / Deny, "More choices…" for the dialog. Approving
+  more than once is only ever chosen in the dialog. The HUD look keeps its dialog.
+
+Differences from these boards that are deliberate or wait for data:
+- "Asked from Pixel 8" and the request's Origin are not shown: a request does not record the device it came from.
+- Step result summaries ("11 files found") are not shown in Activity: the task list carries no summary.
+- The Activity list shows one row per task (the boards' sample has one task per request).
 
 Phase 2 (first version) implemented (branch `feat/ui-components-shell-home`, superseded by 2b above):
 
@@ -171,6 +199,9 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 
 - Backend: `.venv/bin/python -m pytest tests/server/test_appearance_api.py tests/admin/test_reload.py tests/admin/test_theme_tokens.py -q`
   (setting, default, unknown value, public endpoint, page stamping, live reload, web/app colour parity).
+- Activity phase: `flutter test test/ui/quiet_activity_test.dart test/ui/quiet_task_detail_test.dart
+  test/ui/quiet_requests_test.dart test/permissions/quiet_approval_test.dart` (boards' sample data at both sizes,
+  light and dark, plus approve once / deny, filters, pause / cancel, opening a task inside the tab and back).
 - Mockup match: `flutter test test/ui/quiet_mockup_test.dart test/ui/quiet_shell_test.dart test/ui/saved_prompts_page_test.dart
   test/chat/chat_stop_test.dart test/chat/chat_attach_test.dart` (Home, Assistant and Saved prompts, wired as `app.dart`
   wires them, at
@@ -188,7 +219,6 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
   `tasks_goldens_test` plus 4 in `test/chat/markdown_golden_test.dart`, re-checked 2026-12-16 on an unmodified `main`); regenerate them for both looks in phase 5.
 - The test renderer draws blurred shadows as flat bands, so the quiet goldens show a hard edge under raised cards that
   the running app does not.
-- The inline approval card waits for the Approval phase.
 
 ## 11. Change History
 
@@ -199,6 +229,7 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 | 2026-12-16 | 0.3 | Phase 2b: mockup-matched tokens, icons, building blocks, navigation, Home and Assistant. |
 | 2026-12-16 | 0.4 | Stop button while a reply streams (both looks); flat quiet backdrop (ISS-0363). |
 | 2026-12-16 | 0.6 | Plan card from the stream's plan/step/confirm frames (titles, devices, run times, pending and needs-you steps); chat previews; sent file sizes; web quiet palette and static Inter weights follow the app (theme parity tests). |
+| 2026-12-16 | 0.7 | Phase 3: Activity, task details, request timeline, approval dialog/sheet and the chat's inline approval card; per-tab page stacks in the quiet look. |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 
 ## 12. References

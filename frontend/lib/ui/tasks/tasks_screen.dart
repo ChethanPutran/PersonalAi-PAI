@@ -11,6 +11,8 @@ import '../../../tasks/task_events.dart';
 import '../../../tasks/task_service.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../../plugins/permissions/permission_models.dart';
+import 'activity_quiet.dart';
 import 'live_feed_notice.dart';
 import 'requests_screen.dart';
 import 'retry_countdown.dart';
@@ -54,6 +56,10 @@ class _TasksScreenState extends State<TasksScreen> {
 
   String? _error;
 
+  /// What the user asked, by request id (the quiet look quotes it beside a task). Read with the list; a failure
+  /// leaves the quotes out.
+  Map<String, String> _goals = {};
+
   @override
   void initState() {
     super.initState();
@@ -89,6 +95,8 @@ class _TasksScreenState extends State<TasksScreen> {
         debugPrint('[TasksScreen] $name #$seq ${task.id} → ${task.status.name}');
         if (_loading) _duringLoad.add(task);
         if (mounted) setState(() => tasks = upsertTask(tasks, task));
+        final rid = task.requestId;
+        if (rid != null && rid.isNotEmpty && !_goals.containsKey(rid)) unawaited(_loadGoals());
       case TaskStreamResync(:final reason):
         debugPrint('[TasksScreen] resync ($reason) → reloading once');
         load();
@@ -136,6 +144,7 @@ class _TasksScreenState extends State<TasksScreen> {
           _loadedOnce = true;
           _error = null;
         });
+        unawaited(_loadGoals());
       } while (_refreshPending && mounted);
     } catch (e, st) {
       debugPrint('[TasksScreen] Load failed: ${e.runtimeType}: $e');
@@ -151,6 +160,47 @@ class _TasksScreenState extends State<TasksScreen> {
       _loading = false;
     }
   }
+
+  bool _goalsLoading = false;
+
+  /// Reads the recent requests' goals (quiet look only; the HUD look does not show them).
+  Future<void> _loadGoals() async {
+    if (_goalsLoading || !mounted || context.design.brackets) return;
+    _goalsLoading = true;
+    try {
+      final requests = await widget.service.getRecentRequests();
+      if (mounted) setState(() => _goals = {for (final r in requests) r.requestId: r.goal});
+    } on Object catch (e) {
+      debugPrint('[TasksScreen] goals not loaded: $e');
+    } finally {
+      _goalsLoading = false;
+    }
+  }
+
+  /// Approve once / Deny from the quiet pane. Errors are shown; the confirming event updates the list.
+  Future<void> _decide(String label, Future<void> Function() op) async {
+    try {
+      await op();
+      if (_needsManualRefresh) await load();
+    } on ConfirmationException catch (e) {
+      _showError(e.message);
+    } on Object catch (e) {
+      debugPrint('[TasksScreen] $label failed: $e');
+      _showError('$label failed: $e');
+    }
+  }
+
+  Future<void> _openTimeline(String requestId) => Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => RequestsScreen(
+        service: widget.service,
+        deviceName: widget.deviceName,
+        initialRequestId: requestId,
+        live: widget.live,
+        onOpenTask: (t) => _openTask(t, backLabel: 'Request'),
+      ),
+    ),
+  );
 
   Future<void> _control(String label, Future<void> Function(String) op, Task task) async {
     try {
@@ -195,7 +245,7 @@ class _TasksScreenState extends State<TasksScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _openTask(Task task) async {
+  Future<void> _openTask(Task task, {String backLabel = 'Activity'}) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => TaskDetailScreen(
@@ -203,6 +253,9 @@ class _TasksScreenState extends State<TasksScreen> {
           service: widget.service,
           live: widget.live,
           deviceName: widget.deviceName,
+          goal: task.requestId == null ? null : _goals[task.requestId],
+          backLabel: backLabel,
+          onOpenTimeline: _openTimeline,
         ),
       ),
     );
@@ -213,6 +266,23 @@ class _TasksScreenState extends State<TasksScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) {
+      return QuietActivity(
+        tasks: tasks,
+        loaded: _loadedOnce,
+        error: _error,
+        offline: _conn == TaskStreamConnection.offline,
+        onRefresh: load,
+        onOpen: _openTask,
+        onReview: _resumeTask,
+        onApproveOnce: (t) => _decide('Approve', () => widget.service.confirm(t.id, const ConfirmationDecision.once())),
+        onDeny: (t) => _decide('Deny', () => widget.service.deny(t.id)),
+        onCancel: _cancelTask,
+        onOpenTimeline: _openTimeline,
+        deviceName: widget.deviceName,
+        goalOf: (id) => _goals[id],
+      );
+    }
     // The shell already provides the top bar / navigation; this screen adds its own header
     // row with the refresh control so it also works standalone (tests, deep links).
     return HudScaffold(

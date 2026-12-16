@@ -82,6 +82,7 @@ Future<SchedulableCapability?> showCapabilityPicker(
   String? selectedId,
 }) {
   return showModalBottomSheet<SchedulableCapability>(
+    useRootNavigator: true,
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

@@ -15,6 +15,7 @@ Future<bool?> showPluginUpdateSheet(
   bool canUpdate = true,
 }) {
   return showModalBottomSheet<bool>(
+    useRootNavigator: true,
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

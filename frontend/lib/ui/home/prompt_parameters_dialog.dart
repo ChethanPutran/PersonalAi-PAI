@@ -12,6 +12,7 @@ import '../widgets/pai/pai.dart';
 Future<String?> showPromptParametersDialog(BuildContext context, PromptTemplate template) {
   if (!context.design.brackets && paiIsPhone(context)) {
     return showModalBottomSheet<String>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
