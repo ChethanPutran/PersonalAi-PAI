@@ -1175,6 +1175,7 @@ class _ChatScreenState extends State<ChatScreen> {
   /// The sequence of stages and tool steps of one request, live while it runs.
   void _showProgress(RequestProgress p) {
     showModalBottomSheet<void>(
+      useRootNavigator: true,
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

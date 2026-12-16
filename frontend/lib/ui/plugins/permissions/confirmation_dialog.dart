@@ -27,6 +27,7 @@ Future<bool> showConfirmationDialog(
   // The quiet look on a phone: a bottom sheet (board PhoneApproval). It cannot be swiped away: the user answers.
   if (!context.design.brackets && paiIsPhone(context)) {
     final result = await showModalBottomSheet<bool>(
+      useRootNavigator: true,
       context: context,
       isScrollControlled: true,
       isDismissible: false,
