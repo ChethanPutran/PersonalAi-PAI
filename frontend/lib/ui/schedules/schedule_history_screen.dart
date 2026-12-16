@@ -24,6 +24,7 @@ class ScheduleHistoryScreen extends StatefulWidget {
     required this.taskService,
     this.deviceLabel,
     this.onEdit,
+    this.onRunNow,
     this.onToggle,
     this.onApprove,
     this.onRevoke,
@@ -35,6 +36,9 @@ class ScheduleHistoryScreen extends StatefulWidget {
   /// The Automations screen's own actions (editor dialog, on/off, approve, revoke), so this page changes a schedule
   /// exactly as the list does. Null hides the control (quiet look only; the HUD page has none).
   final Future<void> Function(Schedule)? onEdit;
+
+  /// "Run now" (one run outside the timetable); the Automations screen says what happened.
+  final Future<void> Function(Schedule)? onRunNow;
   final Future<void> Function(Schedule)? onToggle;
   final Future<void> Function(Schedule)? onApprove;
   final Future<void> Function(Schedule)? onRevoke;
@@ -51,6 +55,7 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
   // Quiet look: the schedule as last read (actions on this page change it) and the run opened in place.
   late Schedule _quietSchedule = widget.schedule;
   String? _quietOpen;
+  bool _runningNow = false; // a phone "Run now" in flight
 
   void _set(VoidCallback change) => setState(change);
 

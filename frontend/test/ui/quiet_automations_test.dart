@@ -5,6 +5,7 @@ import 'package:pai_mobile/models/device.dart';
 import 'package:pai_mobile/models/schedule.dart';
 import 'package:pai_mobile/models/user.dart';
 import 'package:pai_mobile/profile/profile_service.dart';
+import 'package:pai_mobile/schedules/schedule_service.dart';
 import 'package:pai_mobile/tasks/task.dart';
 import 'package:pai_mobile/ui/schedules/schedules_screen.dart';
 import 'package:pai_mobile/ui/shell/pai_shell.dart';
@@ -36,6 +37,14 @@ class _Api extends FakeSchedulesApi {
   _Api({super.items});
   final List<(String, bool)> toggled = [];
   final List<String> historyAsked = [];
+  final List<String> ranNow = [];
+  RunNowException? runNowError;
+
+  @override
+  Future<void> runNow(String id) async {
+    ranNow.add(id);
+    if (runNowError != null) throw runNowError!;
+  }
 
   @override
   Future<List<Task>> getHistory(String scheduleId) async {
@@ -224,5 +233,40 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(find.byKey(const Key('history-list')), findsOneWidget);
+  });
+
+  testWidgets('Run now asks the server for one run and says it started', (t) async {
+    final api = await pump(t, const Size(1280, 800), ThemeMode.light);
+    await t.tap(find.byKey(const Key('automation-run-now')));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(api.ranNow, ['brief']);
+    expect(find.text('Running "Morning brief" now. It shows in Recent runs when it ends.'), findsOneWidget);
+  });
+
+  testWidgets('Run now says why it did not run (approval first, device offline)', (t) async {
+    final api = await pump(t, const Size(1280, 800), ThemeMode.light)
+      ..runNowError = const RunNowException('needs_approval', 'Approve this automation to run on its own first.');
+    await t.tap(find.byKey(const Key('automation-run-now')));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.text('Approve it to run on its own first, then run it now.'), findsOneWidget);
+    expect(api.approved, isEmpty, reason: 'Run now never approves anything');
+    expect(
+      const RunNowException('device_offline', '').words,
+      'Its device is not connected. Try again when it is online.',
+    );
+  });
+
+  testWidgets('phone: the history page runs it now', (t) async {
+    final api = await pump(t, const Size(390, 844), ThemeMode.light);
+    await t.tap(find.byKey(const Key('automation-brief')));
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    await t.scrollUntilVisible(find.byKey(const Key('history-run-now')), 300);
+    await t.tap(find.byKey(const Key('history-run-now')));
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(api.ranNow, ['brief']);
   });
 }

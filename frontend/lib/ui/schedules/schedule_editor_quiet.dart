@@ -303,6 +303,8 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
           key: Key('editor-consent-note'),
           lead: 'This action needs your approval to run on its own.',
           tone: PaiNoteTone.warn,
+          glyph: PaiGlyphs.shield,
+          leadAbove: true,
         ),
       ];
     }
@@ -349,6 +351,99 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
     value: _kind,
     onChanged: _qSetKind,
   );
+
+  // ------------------------------------------------------------------ after saving
+
+  /// Saved, still needs approval: what was saved, why it waits, and the two choices. Approving opens the same
+  /// confirmation dialog as everywhere else; "Not now" leaves it saved and unapproved.
+  Widget _qSaved(BuildContext context, Schedule saved) {
+    final p = context.pai;
+    final phone = paiIsPhone(context);
+    final status = saved.consentStatus(_now);
+    final approve = PaiPillButton(
+      key: const Key('saved-approve'),
+      label: _approving ? 'Approving…' : 'Approve…',
+      glyph: PaiGlyphs.shield,
+      radius: phone ? 12 : 9,
+      height: phone ? 46 : 34,
+      expand: phone,
+      onPressed: _approving ? null : _approve,
+    );
+    final notNow = PaiPillButton(
+      key: const Key('saved-not-now'),
+      label: 'Not now',
+      filled: false,
+      outlined: true,
+      radius: phone ? 12 : 9,
+      height: phone ? 46 : 34,
+      expand: phone,
+      onPressed: () => Navigator.pop(context, true),
+    );
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        padding: phone ? const EdgeInsets.fromLTRB(20, 8, 20, 24) : const EdgeInsets.fromLTRB(24, 22, 24, 22),
+        child: Column(
+          key: const Key('editor-saved'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                PaiTile(PaiGlyphs.check, color: p.green, size: phone ? 36 : 32),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Saved',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: p.strong),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '"${saved.title}" is saved.',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.strong),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Runs ${saved.capability} · ${saved.repeatLabel}',
+              style: TextStyle(fontFamily: PaiFonts.mono, fontSize: 12.5, color: p.muted),
+            ),
+            if (_resetNote) ...[
+              const SizedBox(height: 14),
+              const PaiNote(
+                'Approve it again to let it run on its own.',
+                key: Key('consent-reset-note'),
+                lead: kConsentResetMessage,
+                tone: PaiNoteTone.warn,
+              ),
+            ],
+            const SizedBox(height: 14),
+            PaiNote(
+              status == ConsentStatus.expired
+                  ? 'The previous approval has expired. Until you approve it again, it is skipped instead of running.'
+                  : 'Until you approve it, it is skipped instead of running. You can also approve it later from '
+                        'Automations.',
+              key: const Key('saved-consent-note'),
+              lead: kConsentNeededMessage,
+              tone: PaiNoteTone.warn,
+              glyph: PaiGlyphs.shield,
+              leadAbove: true,
+            ),
+            ..._qErrors(),
+            const SizedBox(height: 18),
+            if (phone) ...[
+              approve,
+              const SizedBox(height: 10),
+              notNow,
+            ] else
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: [notNow, const SizedBox(width: 10), approve]),
+          ],
+        ),
+      ),
+    );
+  }
 
   // ------------------------------------------------------------------ build
 

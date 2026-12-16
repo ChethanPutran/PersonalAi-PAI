@@ -7,6 +7,7 @@ import logging
 import math
 import uuid
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -60,6 +61,26 @@ _AUDIT_FOR_STATUS = {
 }
 
 
+class ManualRunOutcome(StrEnum):
+    """What a "Run now" request did (`SchedulerService.run_now`)."""
+
+    STARTED = "started"
+    ALREADY_RUNNING = "already_running"
+    DEVICE_OFFLINE = "device_offline"
+    NEEDS_APPROVAL = "needs_approval"
+    DENIED = "denied"
+    UNAVAILABLE = "unavailable"
+
+
+class ManualRunResult(BaseModel):
+    """The answer to "Run now": started (with the run's request id) or why nothing ran."""
+
+    outcome: ManualRunOutcome
+    detail: str = ""
+    request_id: str | None = None
+    task_id: str | None = None
+
+
 class FireJob(BaseModel):
     """Plain snapshot of a due schedule, safe to hand to a background task (no ORM row)."""
 
@@ -74,6 +95,7 @@ class FireJob(BaseModel):
     executor_id: str
     approved: bool
     request_id: str
+    manual: bool = False  # started by the owner with "Run now", not by the clock
 
 
 class SchedulerService:
@@ -104,6 +126,7 @@ class SchedulerService:
         self._task: asyncio.Task[None] | None = None
         self._stop = asyncio.Event()
         self._last_undeliverable: dict[str, str] = {}
+        self._manual_running: set[str] = set()  # schedule ids with a "Run now" in flight
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -490,7 +513,12 @@ class SchedulerService:
             parameters=job.parameters,
             preferred_device=job.device_id,
             timeout=60.0,
-            metadata={"source": "scheduler", "schedule_id": job.schedule_id, "schedule_kind": job.kind},
+            metadata={
+                "source": "scheduler",
+                "schedule_id": job.schedule_id,
+                "schedule_kind": job.kind,
+                **({"manual": True} if job.manual else {}),
+            },
         )
         ctx = ExecutionContext(
             user_id=job.user_id,
@@ -516,6 +544,7 @@ class SchedulerService:
                 "request_id": job.request_id,
                 "approved": job.approved,
                 "origin": "scheduled",
+                "manual": job.manual,
             },
         ) as trace:
             try:
@@ -559,6 +588,7 @@ class SchedulerService:
             task_id=task_id,
             plugin_id=job.plugin_id,
             device_id=job.device_id,
+            manual=job.manual,
         )
 
     async def _device_connected(self, device_id: str) -> bool:
@@ -616,6 +646,111 @@ class SchedulerService:
     # Recording + audit
     # ------------------------------------------------------------------
 
+    # ------------------------------------------------------------------
+    # "Run now" (the owner asks for one run outside the timetable)
+    # ------------------------------------------------------------------
+
+    async def run_now(self, sched: ScheduleModel, repo: ScheduleRepository) -> ManualRunResult:
+        """Run ``sched`` once now, through the same checks as a timed run, without moving its timetable.
+
+        The run is still a SCHEDULED run (``Origin.SCHEDULED``): an action that needs approval runs only under the
+        schedule's valid standing consent, exactly as when the clock fires it; without one nothing runs and the
+        answer is ``needs_approval`` (the owner approves it on the schedule first). A device that is not connected
+        is never queued for later. ``next_fire_at`` is not changed; the outcome is recorded like a timed run and the
+        run's task carries ``manual: true``.
+        """
+        if sched.id in self._manual_running:
+            return ManualRunResult(outcome=ManualRunOutcome.ALREADY_RUNNING, detail="It is already running.")
+        now = datetime.now(UTC)
+        request_id = f"schedule:{sched.id}:manual:{now.isoformat()}"
+        if sched.capability == REMINDER_CAPABILITY:
+            return await self._run_reminder_now(sched, repo, now, request_id)
+        if self.validator is None:
+            return ManualRunResult(outcome=ManualRunOutcome.UNAVAILABLE, detail="Scheduled actions are not set up.")
+        try:
+            ft = await self.validator.resolve_for_fire(sched)
+        except ScheduleValidationError as exc:
+            await self._record(sched, repo, now, "failed", error=str(exc)[:500])
+            return ManualRunResult(outcome=ManualRunOutcome.UNAVAILABLE, detail=str(exc)[:500])
+        if ft.requires_device and not await self._device_connected(ft.device_id):
+            return ManualRunResult(outcome=ManualRunOutcome.DEVICE_OFFLINE, detail="The device is not connected.")
+        pre = ft.preflight
+        sched.requires_consent, sched.risk, sched.executor = pre.requires_consent, pre.risk, ft.executor_id
+        if pre.blocked:
+            await self._record(sched, repo, now, "denied", error=pre.blocked_reason)
+            return ManualRunResult(outcome=ManualRunOutcome.DENIED, detail=pre.blocked_reason or "Not allowed.")
+        approved = False
+        if pre.requires_consent:
+            if not consent_mod.evaluate(sched, now).active:
+                return ManualRunResult(
+                    outcome=ManualRunOutcome.NEEDS_APPROVAL,
+                    detail="Approve this automation to run on its own first.",
+                )
+            approved = True
+        job = FireJob(
+            schedule_id=sched.id,
+            user_id=sched.user_id,
+            title=sched.title,
+            kind=sched.kind,
+            capability=sched.capability,
+            parameters=dict(sched.parameters or {}),
+            device_id=ft.device_id,
+            plugin_id=ft.plugin_id,
+            executor_id=ft.executor_id,
+            approved=approved,
+            request_id=request_id,
+            manual=True,
+        )
+        logger.info("Run now: scheduled action %s (%s) on %s", sched.id, sched.capability, ft.device_id)
+        self._manual_running.add(sched.id)
+        t = asyncio.create_task(self._execute_manual(job), name=f"schedule-run-now:{sched.id}")
+        self._bg.add(t)
+        t.add_done_callback(self._bg.discard)
+        return ManualRunResult(outcome=ManualRunOutcome.STARTED, request_id=request_id)
+
+    async def _execute_manual(self, job: FireJob) -> None:
+        """A "Run now" job; the schedule can be run now again once it ended, however it ended."""
+        try:
+            await self._execute_job(job)
+        finally:
+            self._manual_running.discard(job.schedule_id)
+
+    async def _run_reminder_now(
+        self, sched: ScheduleModel, repo: ScheduleRepository, now: datetime, request_id: str
+    ) -> ManualRunResult:
+        """A reminder shown now on its device (a connected device only; push is for the timetable)."""
+        target_device = await self._resolve_device(sched)
+        if target_device is None or not await self._device_connected(target_device):
+            return ManualRunResult(outcome=ManualRunOutcome.DEVICE_OFFLINE, detail="The device is not connected.")
+        spec = TaskSpec(
+            id=f"schedule_{sched.id}",
+            name=sched.title,
+            input=sched.body or sched.title,
+            type=TaskType.ONE_SHOT,
+            capability=sched.capability,
+            parameters={**(sched.parameters or {}), "title": sched.title, "body": sched.body or ""},
+            timeout=60.0,
+            retry_count=1,
+        )
+        try:
+            task = await self.task_manager.create_task(
+                spec,
+                user_id=sched.user_id,
+                session_id=f"schedule:{sched.id}",
+                executor_id=self.device_executor_name,
+                device_id=target_device,
+                source=TaskSource.SCHEDULED,
+                metadata={"source": "scheduler", "schedule_id": sched.id, "schedule_kind": sched.kind, "manual": True},
+                idempotency_key=request_id,
+            )
+            await self.task_manager.submit(task.id, wait=False)
+        except Exception as exc:
+            logger.exception("Run now: reminder %s could not start", sched.id)
+            await self._record(sched, repo, now, "failed", error=f"{type(exc).__name__}: {exc}"[:500])
+            return ManualRunResult(outcome=ManualRunOutcome.UNAVAILABLE, detail="The reminder could not start.")
+        await self._record(sched, repo, now, "ok", task_id=task.id)
+        return ManualRunResult(outcome=ManualRunOutcome.STARTED, request_id=request_id, task_id=task.id)
+
     async def _record(
         self,
         sched: ScheduleModel,
@@ -651,6 +786,7 @@ class SchedulerService:
         task_id: str | None,
         plugin_id: str | None = None,
         device_id: str | None = None,
+        manual: bool = False,
     ) -> None:
         """Every firing decision (ran / skipped / denied / failed) goes to the security audit log."""
         logger.info("schedule %s fired: %s (%s)", schedule_id, status, error or "")
@@ -666,7 +802,7 @@ class SchedulerService:
                 reason=error or status,
                 device_id=device_id,
                 task_id=task_id,
-                metadata={"schedule_id": schedule_id},
+                metadata={"schedule_id": schedule_id, **({"manual": True} if manual else {})},
             )
         except Exception:
             logger.exception("audit write failed for schedule %s", schedule_id)

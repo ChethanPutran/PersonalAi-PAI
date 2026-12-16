@@ -87,4 +87,40 @@ void main() {
     expect(api.created.single['targetDeviceId'], 'pixel-8');
     expect(api.created.single['parameters'], containsPair('name', 'sunrise'));
   });
+
+  Future<FakeSchedulesApi> saved(WidgetTester t, Size size, ThemeMode mode) async {
+    final api = await pump(t, size, mode);
+    await t.enterText(find.widgetWithText(TextField, 'Name *'), 'sunrise');
+    await settle(t);
+    await t.ensureVisible(find.byKey(const Key('editor-save')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('editor-save')));
+    await settle(t, 10);
+    return api;
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    for (final (name, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
+      testWidgets('automation saved, $name, ${mode.name}', (t) async {
+        await saved(t, size, mode);
+        expect(find.byKey(const Key('editor-saved')), findsOneWidget);
+        expect(t.takeException(), isNull);
+        await expectGolden(t, 'quiet_automation_saved_${name}_${mode.name}');
+      });
+    }
+  }
+
+  testWidgets('saved: the quiet view offers approval and approves only through the dialog', (t) async {
+    final api = await saved(t, const Size(1280, 800), ThemeMode.light);
+    expect(api.approved, isEmpty, reason: 'saving must not approve');
+    expect(find.text('"Morning photo" is saved.'), findsOneWidget);
+    expect(find.byKey(const Key('saved-consent-note')), findsOneWidget);
+    await t.tap(find.byKey(const Key('saved-approve')));
+    await settle(t);
+    expect(find.text('Approve this to run on its own?'), findsOneWidget);
+    expect(api.approved, isEmpty, reason: 'the dialog alone approves nothing');
+    await t.tap(find.widgetWithText(FilledButton, 'Approve'));
+    await settle(t);
+    expect(api.approved, [('new', 30)]);
+  });
 }

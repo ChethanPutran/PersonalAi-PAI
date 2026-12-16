@@ -12,10 +12,24 @@ enum PaiNoteTone { info, warn, bad }
 /// A tinted callout under a form ("After the change ...", "Saving switches server ..."): an icon, an optional bold
 /// lead and a muted sentence, on an 11 % tint of the tone with a 28 % border, as on the settings boards.
 class PaiNote extends StatelessWidget {
-  const PaiNote(this.text, {super.key, this.lead, this.tone = PaiNoteTone.info, this.action});
+  const PaiNote(
+    this.text, {
+    super.key,
+    this.lead,
+    this.tone = PaiNoteTone.info,
+    this.action,
+    this.glyph,
+    this.leadAbove = false,
+  });
   final String text;
   final String? lead;
   final PaiNoteTone tone;
+
+  /// Replaces the tone's icon (the approval note uses the shield).
+  final PaiGlyph? glyph;
+
+  /// The lead as a heading on its own line beside the icon, the text below it (the editor's approval box).
+  final bool leadAbove;
 
   /// A small button at the right ("Turn on").
   final Widget? action;
@@ -28,11 +42,43 @@ class PaiNote extends StatelessWidget {
       PaiNoteTone.warn => p.amber,
       PaiNoteTone.bad => p.red,
     };
-    final glyph = switch (tone) {
-      PaiNoteTone.info => PaiGlyphs.info,
-      PaiNoteTone.warn => PaiGlyphs.warning,
-      PaiNoteTone.bad => PaiGlyphs.error,
-    };
+    final glyph =
+        this.glyph ??
+        switch (tone) {
+          PaiNoteTone.info => PaiGlyphs.info,
+          PaiNoteTone.warn => PaiGlyphs.warning,
+          PaiNoteTone.bad => PaiGlyphs.error,
+        };
+    if (leadAbove && lead != null) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .10),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: .28)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                PaiIcon(glyph, size: 16, color: color),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    lead!,
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.strong),
+                  ),
+                ),
+                if (action != null) ...[const SizedBox(width: 10), action!],
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(text, style: TextStyle(fontSize: 12.5, height: 1.45, color: p.muted)),
+          ],
+        ),
+      );
+    }
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(

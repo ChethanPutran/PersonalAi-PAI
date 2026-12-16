@@ -49,6 +49,9 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   String? _quietSelected;
   final Map<String, Future<List<Task>>> _quietHistory = {};
 
+  // "Run now" requests in flight (the button says "Starting…" meanwhile).
+  final Set<String> _runningNow = {};
+
   void _set(VoidCallback change) => setState(change);
 
   @override
@@ -184,6 +187,30 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
     }
   }
 
+  /// "Run now": asks the server for one run outside the timetable and says what happened. The server applies the
+  /// same checks as a timed run, so an action that needs approval only runs under its standing approval.
+  Future<void> _runNow(Schedule s) async {
+    if (_runningNow.contains(s.id)) return;
+    setState(() => _runningNow.add(s.id));
+    String words;
+    try {
+      await widget.service.runNow(s.id);
+      words = 'Running "${s.title}" now. It shows in Recent runs when it ends.';
+    } on RunNowException catch (e) {
+      words = e.words;
+    } catch (e, st) {
+      debugPrint('[SchedulesScreen] run now failed: ${e.runtimeType}: $e');
+      debugPrintStack(stackTrace: st, label: '[SchedulesScreen] run now', maxFrames: 6);
+      words = 'It could not run now. Check your connection and try again.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _runningNow.remove(s.id);
+      _quietHistory.remove(s.id); // the next look at Recent runs asks the server again
+    });
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(key: const Key('run-now-message'), content: Text(words)));
+  }
+
   Future<void> _toggle(Schedule s) async {
     try {
       await widget.service.setEnabled(s.id, !s.enabled);
@@ -233,6 +260,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
           taskService: widget.taskService,
           deviceLabel: _deviceLabel(s),
           onEdit: (x) => _openEditor(existing: x),
+          onRunNow: _runNow,
           onToggle: _toggle,
           onApprove: _approve,
           onRevoke: _revoke,

@@ -513,7 +513,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
-    if (!context.design.brackets && _saved == null) return _quietBuild(context);
+    if (!context.design.brackets) return _saved == null ? _quietBuild(context) : _qSaved(context, _saved!);
     final theme = Theme.of(context);
     final saved = _saved;
     final heading = saved != null
