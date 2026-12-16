@@ -110,6 +110,27 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   }
 
   Future<void> _openEditor({Schedule? existing}) async {
+    if (!context.design.brackets && paiIsPhone(context)) {
+      // Quiet look on a phone (board PhoneAutomationEditor): a tall sheet with Cancel / title / Create on top.
+      await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        backgroundColor: context.design.grouped,
+        builder: (_) => FractionallySizedBox(
+          heightFactor: 0.94,
+          child: ScheduleEditorSheet(
+            service: widget.service,
+            profileService: widget.profileService,
+            currentDeviceId: widget.currentDeviceId,
+            existing: existing,
+          ),
+        ),
+      );
+      if (mounted) await _load();
+      return;
+    }
     await showDialog<bool>(
       context: context,
       barrierDismissible: true,

@@ -178,7 +178,7 @@ DeviceInfo device(String id, String name, String platform, {bool connected = tru
 );
 
 class FakeProfileService extends ProfileService {
-  FakeProfileService() : super(api: fakeApi());
+  FakeProfileService({ApiClient? api}) : super(api: api ?? fakeApi());
   @override
   Future<UserProfile> getProfile() async =>
       UserProfile(id: 'u1', email: 'chethan@example.com', isAdmin: true, createdAt: DateTime(2026, 3, 4));

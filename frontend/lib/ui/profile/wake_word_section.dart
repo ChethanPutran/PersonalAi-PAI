@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
 import '../../services/voice/wake_word.dart';
+import '../theme/theme.dart';
+import '../widgets/pai/pai.dart';
+
+part 'wake_word_section_quiet.dart';
 
 /// "Wake word" in Profile → Preferences: pick one of the words openWakeWord ships (or one an admin added), or ask for a
 /// phrase of your own. An admin trains custom words; the request list shows where each one stands.
@@ -57,7 +61,11 @@ class _WakeWordSectionState extends State<WakeWordSection> {
   }
 
   Future<void> _askForOwn() async {
-    final phrase = await showDialog<String>(context: context, builder: (_) => const _PhraseDialog());
+    final quiet = !context.design.brackets;
+    final phrase = await showDialog<String>(
+      context: context,
+      builder: (_) => quiet ? const _QuietPhraseDialog() : const _PhraseDialog(),
+    );
     if (phrase == null || phrase.trim().isEmpty) return;
     try {
       await widget.service.request(phrase.trim());
@@ -75,6 +83,7 @@ class _WakeWordSectionState extends State<WakeWordSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     if (_loading) {
       return const Padding(padding: EdgeInsets.all(16), child: LinearProgressIndicator());
     }

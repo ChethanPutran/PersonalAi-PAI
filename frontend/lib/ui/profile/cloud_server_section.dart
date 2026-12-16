@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../cloud_server/cloud_server.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'cloud_server_section_quiet.dart';
 
 String _idleLabel(int minutes) {
   if (minutes < 60) return '$minutes minutes';
@@ -27,6 +30,7 @@ class CloudServerSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _QuietCloudServer(controller: controller);
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {

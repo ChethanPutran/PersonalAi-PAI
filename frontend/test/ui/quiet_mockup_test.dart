@@ -239,7 +239,11 @@ void main() {
   setUpAll(loadPaiFonts);
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    for (final (name, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
+    for (final (name, size) in [
+      ('desktop', const Size(1280, 800)),
+      ('phone', const Size(390, 844)),
+      ('tablet', const Size(1024, 768)),
+    ]) {
       testWidgets('home, $name, ${mode.name}', (t) async {
         final overview = await _overview();
         addTearDown(overview.dispose);

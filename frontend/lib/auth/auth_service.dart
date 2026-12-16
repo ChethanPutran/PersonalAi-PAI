@@ -101,6 +101,14 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Keeps the session but swaps its token (the server issues a new one after a password change, and every token
+  /// issued before it stops working).
+  Future<void> replaceToken(String token) async {
+    final userId = _userId, email = _email;
+    if (userId == null) return;
+    await _persist(token, userId, email ?? '');
+  }
+
   Future<void> logout() async {
     _token = null;
     _userId = null;

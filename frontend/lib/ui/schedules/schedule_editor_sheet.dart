@@ -10,11 +10,15 @@ import '../../models/schedule_capability.dart';
 import '../../schedules/param_form.dart';
 import '../../schedules/schedule_service.dart';
 import '../../schedules/schedule_timing.dart';
+import '../plugins/plugins_screen.dart' show pluginTile;
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
 import 'capability_picker.dart';
 import 'consent_widgets.dart';
 import 'param_form_fields.dart';
+
+part 'schedule_editor_quiet.dart';
 
 /// What the schedule does when it fires.
 enum ActionKind { reminder, plugin }
@@ -505,8 +509,11 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
   // Build
   // ------------------------------------------------------------------
 
+  void _set(VoidCallback change) => setState(change);
+
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets && _saved == null) return _quietBuild(context);
     final theme = Theme.of(context);
     final saved = _saved;
     final heading = saved != null

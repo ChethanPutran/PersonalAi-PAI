@@ -808,6 +808,9 @@ class _QuietPluginPane extends StatelessWidget {
               ],
               if (e.isThisDevice && e.plugin.id == 'computer_control_android' && installed)
                 const Padding(padding: EdgeInsets.only(top: 12), child: AccessibilitySetupNotice()),
+              // Board DocumentSearch: the Android Files plugin shows All files access and Document search in its pane.
+              if (e.isThisDevice && e.plugin.id == _PluginsScreenState._filesAndroidId && installed)
+                Padding(padding: const EdgeInsets.only(top: 14), child: s._filesFooter()),
               const SizedBox(height: 18),
               _label(context, 'What it can do'),
               _Capabilities(entry: e, load: () => s._capsFor(e)),

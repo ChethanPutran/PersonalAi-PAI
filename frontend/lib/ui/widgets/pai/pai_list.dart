@@ -103,7 +103,11 @@ class PaiRow extends StatelessWidget {
     this.semanticLabel,
     this.subtitleColor,
     this.below,
+    this.subtitleLines = 1,
   });
+
+  /// How many lines [subtitle] may wrap to (a settings explanation) before it is cut.
+  final int subtitleLines;
 
   /// Drawn under the title instead of a text [subtitle] (a progress bar on the phone's Running now).
   final Widget? below;
@@ -161,7 +165,7 @@ class PaiRow extends StatelessWidget {
                 if (subtitle != null)
                   Text(
                     subtitle!,
-                    maxLines: 1,
+                    maxLines: subtitleLines,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: phone ? 13 : 12.5, height: 1.21, color: subtitleColor ?? p.muted),
                   ),
