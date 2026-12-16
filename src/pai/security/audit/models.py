@@ -34,6 +34,7 @@ class AuditEventType(StrEnum):
     CHANNEL_CLOSED = "channel_closed"
     CHANNEL_DENIED = "channel_denied"
     USAGE_LIMIT_CHANGED = "usage_limit_changed"  # an admin set or cleared an account's monthly LLM limit
+    PASSWORD_RESET_CODE_ISSUED = "password_reset_code_issued"  # an admin issued a reset code (never the code)
     REMOTE_INSTALL_REQUESTED = "remote_install_requested"
     REMOTE_INSTALL_DENIED = "remote_install_denied"
     PLAN_AUTO_RESUMED = "plan_auto_resumed"  # the server resumed an interrupted plan by itself after a restart

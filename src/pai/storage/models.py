@@ -199,6 +199,10 @@ class UserModel(Base):
     # Login tokens issued before this second (epoch) are dead: set by a password change or an admin reset
     # (pai.security.tokens.login_revocation). NULL/0 = no revocation yet.
     tokens_valid_after: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # The current admin-issued password reset code: SHA-256 of "<id>:<code>" and its expiry (epoch seconds); both
+    # NULL when there is none (pai.security.password_reset). The code itself is never stored.
+    password_reset_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    password_reset_expires_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

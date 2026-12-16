@@ -49,6 +49,7 @@ from pai.scheduler.validation import ScheduleValidator
 from pai.security.guards.llm_guard import PromptGuard
 from pai.security.guards.plugin_guard import PluginGuard
 from pai.security.manager import SecurityManager
+from pai.security.password_reset import PasswordResets
 from pai.session.manager import SessionManager
 from pai.storage.database import Database, create_database
 from pai.storage.repositories.chat import ChatRepository
@@ -83,6 +84,7 @@ class PAIAppContext:
     crash_reports: Any | None = None  # CrashReportStore: redacted tracebacks devices upload after a crash
     notes: Any | None = None  # NoteStore: the user's notes, read-only through GET /notes (pai.notes)
     login_guard: Any | None = None  # pai.security.tokens.login_revocation.LoginTokenGuard (created on first use)
+    password_resets: PasswordResets | None = None  # admin-issued reset codes: lifetime + failure counter
     device_resources: Any | None = (
         None  # DeviceResourceService: CPU/memory/battery/network figures devices report (pai.devices.resources)
     )
@@ -689,6 +691,7 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     return PAIAppContext(
         orchestrator=orchestrator,
+        password_resets=PasswordResets(lifetime_minutes=config.security.authentication.password_reset_code_minutes),
         web_search=web_search,
         maps=maps,
         generation=generation,

@@ -3,6 +3,7 @@ import { h, clear, morph, patchInto } from '../dom.js';
 import { btn, statusChip, confirmDialog, formDialog, errorState, pageHead, modal } from '../ui.js';
 import { api } from '../api.js';
 import { fmtDateTime } from '../format.js';
+import { resetCodeMessage } from '../password_reset_model.js';
 
 export async function mount(container, ctx) {
   const body = h('div', { class: 'card' });
@@ -31,6 +32,24 @@ export async function mount(container, ctx) {
       if (v.password) patch.password = v.password;
       await api('PATCH', `/system/users/${u.id}`, { body: patch }); done('User updated');
     } });
+  }
+  async function copyText(text) {                            // the async API needs a secure context; the fallback covers plain http
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
+    const ta = h('textarea', { 'aria-hidden': 'true', tabindex: '-1' }); ta.value = text;
+    document.body.append(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove(); return ok;
+  }
+  async function resetCode(u) {                              // a one-time code the user enters on "Forgot password" (PAI-SEC-013)
+    if (!(await confirmDialog({ title: 'Reset password?', message: `Make a one-time reset code for "${u.email || u.id}"? Any earlier code stops working.`, confirmLabel: 'Make code' }))) return;
+    let res;
+    try { res = await api('POST', `/system/users/${u.id}/password-reset-code`); } catch (e) { ctx.toast(e.message, 'error'); return; }
+    const copy = btn('Copy', { ic: 'copy', onclick: async () => { const ok = await copyText(res.code); copy.querySelector('span').textContent = ok ? 'Copied' : 'Copy failed'; } });
+    copy.id = 'btn-copy-reset-code';
+    const m = modal({ title: 'Reset code', body: h('div', {},
+      h('p', { class: 'reset-code', id: 'reset-code' }, h('code', {}, res.code)),
+      h('p', { class: 'muted' }, resetCodeMessage(u.email, res.expires_at))),
+    actions: [copy, btn('Done', { variant: 'primary', onclick: () => m.close() })] });
   }
   async function del(u) {
     if (!(await confirmDialog({ title: 'Delete user?', message: `Delete user "${u.email || u.id}"? This cannot be undone.`, confirmLabel: 'Delete', danger: true }))) return;
@@ -69,6 +88,7 @@ export async function mount(container, ctx) {
             h('td', { title: u.created_at || '' }, fmtDateTime(u.created_at)), h('td', { class: 'num' }, String(u.plugins_enabled ?? 0)), h('td', { class: 'num' }, String(u.plugins_total ?? 0)),
             h('td', {}, btn('', { size: 'sm', ic: 'info', title: 'Plugins of this user', onclick: () => showPlugins(u.id) })),
             h('td', {}, h('div', { class: 'row-actions' }, btn('', { size: 'sm', ic: 'edit', title: 'Edit user', onclick: () => openEdit(u) }),
+              btn('', { size: 'sm', ic: 'lock', title: 'Reset password (one-time code)', onclick: () => resetCode(u) }),
               btn('', { size: 'sm', variant: 'danger', ic: 'trash', title: 'Delete user', onclick: () => del(u) }))));
         })))));
     });
