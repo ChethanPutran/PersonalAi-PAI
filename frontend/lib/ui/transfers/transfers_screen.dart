@@ -11,6 +11,9 @@ import '../../transfer/transfer_tracker.dart';
 import 'accessible_file_picker.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'transfers_quiet.dart';
 
 /// Files moving between the user's devices: live progress, speed, time left, and a Cancel for the running ones.
 /// Start one here (browse for a file, pick a device, Send) or by asking PAI ("send model.bin from my server to my phone").
@@ -62,6 +65,11 @@ class _TransfersScreenState extends State<TransfersScreen> {
   Timer? _timer;
   HistoryFilter _filter = HistoryFilter.all;
 
+  // Quiet look: whether the "Send a file" pane is open beside the list (desktop).
+  bool _quietSendOpen = true;
+
+  void _set(VoidCallback change) => setState(change);
+
   @override
   void initState() {
     super.initState();
@@ -98,6 +106,7 @@ class _TransfersScreenState extends State<TransfersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     final all = widget.tracker.transfers;
     final active = [
       for (final t in all)
@@ -324,6 +333,8 @@ class _SendFileCardState extends State<SendFileCard> {
   bool _pull = false;
   final _remoteCtl = TextEditingController();
 
+  void _set(VoidCallback change) => setState(change);
+
   DeviceInfo? get _thisDevice => [
     for (final d in widget.devices())
       if (d.id == widget.thisDeviceId) d,
@@ -527,6 +538,7 @@ class _SendFileCardState extends State<SendFileCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietForm(context);
     final text = Theme.of(context).textTheme;
     final muted = TextStyle(color: context.pai.muted);
     final others = [
