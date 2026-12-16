@@ -147,13 +147,17 @@ class QuotaLedger:
         return self.status(name, quota).remaining >= quota.cost_per_call
 
     def weight(self, name: str, quota: ProviderQuota) -> float:
-        """Pacing weight: units left per second left in the period (0 when one more call does not fit)."""
+        """Pacing weight: CALLS left per second left in the period (0 when one more call does not fit).
+
+        Calls, not units: a provider whose search costs 2 credits has half the searches of one with the same credits,
+        so weighting by units would spend it twice as fast as its pace.
+        """
         if not self.can_spend(name, quota):
             return 0.0
         now = self._wall()
         end = _period_end(quota, now) or now + ONCE_PACING_HORIZON
         seconds = max((end - now).total_seconds(), MIN_PACING_SECONDS)
-        return self.status(name, quota).remaining / seconds
+        return (self.status(name, quota).remaining // quota.cost_per_call) / seconds
 
     async def record(self, name: str, quota: ProviderQuota) -> bool:
         """Spend one call's units on ``name`` if they fit, and persist the counts (file IO off the event loop).

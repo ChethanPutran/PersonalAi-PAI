@@ -240,3 +240,12 @@ async def test_record_refuses_a_call_that_does_not_fit():
     quota = ProviderQuota(limit=3, cost_per_call=2)
     assert await ledger.record("f", quota) is True
     assert await ledger.record("f", quota) is False and ledger.used("f", quota) == 2
+
+
+def test_the_weight_counts_calls_so_a_two_credit_search_gets_half_the_share():
+    ledger = QuotaLedger(wall_clock=Wall())
+    quotas = {"exa": ProviderQuota(limit=1000), "firecrawl": ProviderQuota(limit=1000, cost_per_call=2)}
+    assert ledger.weight("firecrawl", quotas["firecrawl"]) == pytest.approx(ledger.weight("exa", quotas["exa"]) / 2)
+    c = chain("exa", "firecrawl", quotas=quotas, ledger=ledger, seed=5)
+    firsts = Counter(c.attempt_order()[0] for _ in range(6000))
+    assert firsts["exa"] / 6000 == pytest.approx(2 / 3, abs=0.03)  # 1000 searches : 500 searches
