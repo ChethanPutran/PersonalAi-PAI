@@ -47,7 +47,7 @@ Confirmed in code and tests: per-user isolation of profile/personalization, pass
 
 ## 5. Known Limitations (see authorization_review.md for severity)
 
-Token not checked against the DB (deleted or demoted-to-nothing users keep a valid token up to 7 days; admin demotion is immediate for admin routes because those read the DB); no revocation on password change; no login throttling; open registration; orphaned data on delete; no CSP on user pages; `/auth/refresh|forgot-password|reset-password` public but not implemented (no password reset flow; CLAUDE.md notes "no refresh flow yet").
+Token not checked against the DB (deleted or demoted-to-nothing users keep a valid token up to 7 days; admin demotion is immediate for admin routes because those read the DB); no revocation on password change; no login throttling; open registration; orphaned data on delete; no CSP on user pages; `/auth/refresh|forgot-password` public but not implemented (CLAUDE.md notes "no refresh flow yet"). Since 2026-12-16 a forgotten password is reset with a one-time code the admin issues ([PAI-SEC-013](../08_security/admin_password_reset.md)).
 
 ## 6. Tests
 

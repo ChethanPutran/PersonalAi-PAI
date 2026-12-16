@@ -26,11 +26,13 @@ from pai.api.dependencies import get_current_user, get_db
 from pai.appearance import look_of_app, stamp_look
 from pai.observability.tracer import get_tracer
 from pai.security.login_throttle import LoginThrottle
+from pai.security.password_reset import ResetRefusal, code_matches, password_resets_for
 from pai.security.tokens.auth import (
     ahash_password,
     averify_password,
     create_access_token,
 )
+from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now
 from pai.storage.models import UserModel
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -49,6 +51,18 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class ResetPasswordRequest(BaseModel):
+    """The user's e-mail, the admin-issued reset code and the new password (same length rules as register)."""
+
+    email: EmailStr
+    code: str = Field(min_length=1, max_length=32)
+    new_password: str = Field(min_length=8, max_length=72)
+
+
+class ResetPasswordResponse(BaseModel):
+    ok: bool = True
 
 
 class TokenResponse(BaseModel):
@@ -283,6 +297,62 @@ async def login(
             email=user.email,
             is_admin=user.is_admin,
         )
+
+
+# ============================================================
+# Reset password with an admin-issued code (PAI-SEC-013)
+# ============================================================
+
+
+@router.post("/reset-password", response_model=ResetPasswordResponse)
+async def reset_password(
+    request: Request,
+    payload: ResetPasswordRequest,
+    session: AsyncSession = Depends(get_db),
+) -> ResetPasswordResponse:
+    """Choose a new password with the one-time code an admin issued for this account.
+
+    Every wrong answer (unknown e-mail, wrong, used or expired code) is the same 400 ``invalid_or_expired_code``;
+    five wrong tries for one e-mail in 15 minutes give 429 ``too_many_attempts`` and void the current code. Success
+    ends the account's older sessions, like a password change.
+    """
+    context = request.app.state.context
+    resets = password_resets_for(context)
+    email = normalize_email(payload.email)
+    if resets.attempts.locked(email):
+        raise HTTPException(429, ResetRefusal.TOO_MANY_ATTEMPTS.value)
+
+    user = (await session.execute(select(UserModel).where(func.lower(UserModel.email) == email))).scalars().first()
+    user_id = user.id if user is not None else "-"
+    stored = user.password_reset_hash if user is not None else None
+    expires_at = (user.password_reset_expires_at or 0) if user is not None else 0
+    # Compare even for an unknown account so the timing says nothing about which e-mails exist.
+    matched = code_matches(user_id, payload.code, stored) and resets.now() < expires_at
+    if user is None or not matched:
+        used_up = resets.attempts.failed(email)
+        if used_up and user is not None and user.password_reset_hash is not None:
+            user.password_reset_hash, user.password_reset_expires_at = None, None
+            await session.commit()
+            logger.warning("Password reset code voided after repeated wrong tries (user {})", user.id)
+        await _announce(request, "user.password_reset_failed", email_domain=email.rsplit("@", 1)[-1])
+        if used_up:
+            raise HTTPException(429, ResetRefusal.TOO_MANY_ATTEMPTS.value)
+        raise HTTPException(400, ResetRefusal.INVALID_OR_EXPIRED.value)
+
+    try:
+        hashed = await ahash_password(payload.new_password)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    user.hashed_password = hashed
+    user.password_reset_hash, user.password_reset_expires_at = None, None
+    revoke_before_now(user)  # sessions opened with the old password end
+    await session.commit()
+    login_guard_for(context).forget(user.id)
+    resets.attempts.succeeded(email)
+    _login_throttle(request).succeeded(request.client.host if request.client else "unknown", email)
+    logger.info("Password reset with an admin-issued code (user {})", user.id)
+    await _announce(request, "user.password_reset", user_id=user.id)
+    return ResetPasswordResponse()
 
 
 _LOGIN_HTML = Path(__file__).resolve().parent.parent / "user" / "login.html"

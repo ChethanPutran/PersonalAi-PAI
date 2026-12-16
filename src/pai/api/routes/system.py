@@ -6,7 +6,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Mapping
-from datetime import UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +20,7 @@ from pai.api.dependencies import get_current_admin, get_db
 from pai.app_context import PAIAppContext, get_app_context
 from pai.plugins.manifest_info import PluginInfo
 from pai.security.audit.models import AuditEventType
+from pai.security.password_reset import password_resets_for
 from pai.security.tokens.auth import ahash_password
 from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now
 from pai.storage.models import (
@@ -597,6 +598,39 @@ async def admin_update_user(
         context.orchestrator.capability_router.invalidate(user_id)
 
     return {"id": user.id, "email": user.email, "is_admin": user.is_admin}
+
+
+class PasswordResetCode(BaseModel):
+    """A one-time reset code for an account: shown to the admin once, never stored or logged in clear."""
+
+    code: str
+    expires_at: str
+
+
+@router.post("/users/{user_id}/password-reset-code", response_model=PasswordResetCode)
+async def admin_password_reset_code(
+    user_id: str,
+    session: AsyncSession = Depends(get_db),
+    context: PAIAppContext = Depends(get_app_context),
+    admin_id: str = Depends(get_current_admin),
+) -> PasswordResetCode:
+    """Issue a one-time password reset code for an account (admin only; replaces any earlier code; audited without
+    the code). The user enters it with their e-mail at ``POST /auth/reset-password`` (PAI-SEC-013)."""
+    user = await UserRepository(session).get(user_id)
+    if user is None:
+        raise HTTPException(404, "User not found")
+    code, code_hash, expires_at = password_resets_for(context).issue(user_id)
+    user.password_reset_hash, user.password_reset_expires_at = code_hash, expires_at
+    await session.commit()
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.PASSWORD_RESET_CODE_ISSUED,
+        user_id=admin_id,
+        capability="account.password_reset_code",
+        allowed=True,
+        reason=f"reset code issued for account {user_id}",
+        metadata={"target_user": user_id, "expires_at": expires_at},
+    )
+    return PasswordResetCode(code=code, expires_at=datetime.fromtimestamp(expires_at, UTC).isoformat())
 
 
 @router.delete("/users/{user_id}", status_code=204)

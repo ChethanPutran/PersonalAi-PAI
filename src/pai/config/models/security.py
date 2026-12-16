@@ -7,6 +7,9 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from pai.common.enums.permission import PermissionAction, PermissionResource, Role
 
+#: Default lifetime of an admin-issued password reset code (minutes).
+DEFAULT_PASSWORD_RESET_CODE_MINUTES = 30
+
 
 class AuthenticationConfig(BaseModel):
     """Authentication configuration."""
@@ -15,6 +18,8 @@ class AuthenticationConfig(BaseModel):
     access_token_expire_minutes: int = Field(default=60)
     refresh_token_expiration_days: int = Field(default=7)
     algorithm: str = Field(default="HS256")
+    # How long an admin-issued password reset code works (pai.security.password_reset, PAI-SEC-013).
+    password_reset_code_minutes: int = Field(default=DEFAULT_PASSWORD_RESET_CODE_MINUTES, ge=5, le=24 * 60)
 
 
 class AuthorizationPolicy(StrEnum):
