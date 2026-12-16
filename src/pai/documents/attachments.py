@@ -25,10 +25,11 @@ class Attachment:
     name: str
     text: str
     truncated: bool
+    size: int | None = None  # bytes of the upload (the file, not the text read from it)
 
     def public(self) -> dict[str, Any]:
         """What is stored with the message and shown to the user: never the text."""
-        return {"id": self.id, "name": self.name, "truncated": self.truncated}
+        return {"id": self.id, "name": self.name, "truncated": self.truncated, "size": self.size}
 
 
 async def load_attachments(uploads: DocumentUploads | None, user_id: str, ids: Sequence[str]) -> list[Attachment]:
@@ -49,7 +50,8 @@ async def load_attachments(uploads: DocumentUploads | None, user_id: str, ids: S
             raise UploadError("the attached files are too long to read together: attach fewer or shorter ones", 413)
         name, text, truncated = await uploads.read_text(user_id, doc_id, limit)
         budget -= len(text)
-        out.append(Attachment(doc_id, name, text, truncated))
+        size = uploads.get(user_id, doc_id).get("size")  # already known to be the user's own: read_text checked
+        out.append(Attachment(doc_id, name, text, truncated, size if isinstance(size, int) else None))
     return out
 
 

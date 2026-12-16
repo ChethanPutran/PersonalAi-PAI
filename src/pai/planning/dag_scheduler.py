@@ -46,6 +46,7 @@ from pai.planning.dag_models import (
     DagFailedEvent,
     DagFinishedEvent,
     DagNodeSnapshot,
+    DagPlanStep,
     DagResult,
     DagRunStatus,
     DagSnapshot,
@@ -143,6 +144,8 @@ class _DagRun:
     # stays reachable behind it (see _register_run / _unregister_run).
     shadowed: _DagRun | None = None
     done: bool = False
+    # spec id -> time.perf_counter() when its DAG_TASK_STARTED went out (the step's duration on its finished event)
+    perf_started: dict[str, float] = field(default_factory=dict)
 
     def init_nodes(self) -> None:
         for tid, spec in self.task_map.items():
@@ -170,6 +173,11 @@ class _DagRun:
             n.runtime_task_id = runtime_task_id
         if n.started_at is not None:
             n.duration_ms = round((n.finished_at - n.started_at).total_seconds() * 1000, 1)
+
+    def ran_ms(self, tid: str) -> int | None:
+        """Milliseconds since ``tid``'s start event, or None when it never started in this run."""
+        t0 = self.perf_started.get(tid)
+        return None if t0 is None else round((time.perf_counter() - t0) * 1000)
 
     def run_status(self) -> DagRunStatus:
         if self.finished_at is None:
@@ -355,7 +363,21 @@ class DAGScheduler(Lifecycle):
             self._emit_model(
                 EventType.DAG_STARTED,
                 DagStartedEvent(
-                    task_count=len(task_map), max_concurrency=self.max_concurrency, task_ids=list(task_map), **routing
+                    task_count=len(task_map),
+                    max_concurrency=self.max_concurrency,
+                    task_ids=list(task_map),
+                    steps=[
+                        DagPlanStep(
+                            task_id=tid,
+                            capability=t.capability,
+                            title=t.title,
+                            device_id=t.preferred_device,
+                            depends_on=list(t.depends_on),
+                        )
+                        for tid, t in task_map.items()
+                    ],
+                    stage=getattr(context, "stage", None),
+                    **routing,
                 ),
             )
 
@@ -389,9 +411,16 @@ class DAGScheduler(Lifecycle):
                         child_of = (task_spec.metadata or {}).get(FOREACH_CHILD_KEY)
                         if child_of:
                             task_span.set_attribute("foreach", child_of)
+                        run.perf_started[task_id] = t0
                         self._emit_model(
                             EventType.DAG_TASK_STARTED,
-                            DagTaskStartedEvent(task_id=task_id, capability=task_spec.capability, **routing),
+                            DagTaskStartedEvent(
+                                task_id=task_id,
+                                capability=task_spec.capability,
+                                title=task_spec.title,
+                                device_id=task_spec.preferred_device,
+                                **routing,
+                            ),
                         )
                         try:
                             ref_params: list[str] = []
@@ -552,6 +581,8 @@ class DAGScheduler(Lifecycle):
                                 capability=child.capability,
                                 status="completed" if entry.ok else "failed",
                                 error=entry.error,
+                                title=child.title,
+                                duration_ms=run.ran_ms(child.id),
                                 **routing,
                             ),
                         )
@@ -626,7 +657,12 @@ class DAGScheduler(Lifecycle):
                             self._emit_model(
                                 EventType.DAG_TASK_FINISHED,
                                 DagTaskFinishedEvent(
-                                    task_id=tid, capability=t.capability, status="skipped", error=reason, **routing
+                                    task_id=tid,
+                                    capability=t.capability,
+                                    status="skipped",
+                                    error=reason,
+                                    title=t.title,
+                                    **routing,
                                 ),
                             )
                             changed = True
@@ -660,6 +696,8 @@ class DAGScheduler(Lifecycle):
                         task_id=tid,
                         capability=spec.capability,
                         status="completed",
+                        title=spec.title,
+                        device_id=str(prior["device_id"]) if prior.get("device_id") else None,
                         completed=len(completed),
                         failed=0,
                         skipped=0,
@@ -797,6 +835,9 @@ class DAGScheduler(Lifecycle):
                                 capability=task_map[tid].capability,
                                 status=status,
                                 error=error,
+                                title=task_map[tid].title,
+                                device_id=getattr(res, "device_id", None),
+                                duration_ms=run.ran_ms(tid),
                                 completed=len(completed),
                                 failed=len(failed),
                                 skipped=len(skipped),
@@ -1305,6 +1346,7 @@ class DAGScheduler(Lifecycle):
                     capability=getattr(run.task_map.get(spec_id), "capability", None),
                     status="skipped",
                     error=reason,
+                    title=getattr(run.task_map.get(spec_id), "title", None),
                     **routing,
                 ),
             )

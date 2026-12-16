@@ -14,6 +14,8 @@ from pai.tasks.models import TaskType
 
 #: Longest JSON Pointer a fan-out may name (the same bound as a reference's path, planning/references.py).
 _MAX_FOREACH_POINTER_LEN = 200
+#: Longest step title a client is sent (the chat's plan card, ``TaskSpec.title``).
+STEP_TITLE_MAX_CHARS = 80
 
 
 def utc_now() -> datetime:
@@ -106,6 +108,18 @@ class TaskSpec:
             self.name = self.capability or self.id
         if self.timeout is None:
             self.timeout = 10
+
+    @property
+    def title(self) -> str:
+        """The step's human title for a client: the planner's ``name`` (the same text the Tasks list shows as the task's
+        title), on one line and at most ``STEP_TITLE_MAX_CHARS``. The decomposer's ``<capability>_task`` placeholder
+        for an unnamed step, or no name at all, gives the capability id."""
+        name = " ".join(self.name.split())
+        if not name or name == f"{self.capability}_task":
+            name = self.capability or self.id
+        if len(name) <= STEP_TITLE_MAX_CHARS:
+            return name
+        return name[: STEP_TITLE_MAX_CHARS - 1].rstrip() + "…"
 
     def to_dict(self) -> dict[str, Any]:
         out = self._base_dict()

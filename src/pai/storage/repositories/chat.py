@@ -10,11 +10,14 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from pai.storage.models import ChatMessageModel, ChatSessionModel
+
+#: How much of a message the sessions list reads for its preview line (the preview itself is shorter).
+LAST_MESSAGE_HEAD_CHARS = 400
 
 
 def _json_default(value: Any) -> Any:
@@ -153,6 +156,40 @@ class ChatRepository:
                 .offset(offset)
             )
             return list(result.scalars().all())
+
+    async def last_message_heads(
+        self, user_id: str, session_ids: list[str], *, max_chars: int = LAST_MESSAGE_HEAD_CHARS
+    ) -> dict[str, str]:
+        """session id -> the start (``max_chars``) of its newest message, for the sessions list's preview line.
+
+        One query for every session (no per-session round trip); only ``user_id``'s own sessions are read, and a
+        session with no message is left out."""
+        if not session_ids:
+            return {}
+        async with self._session() as session:
+            newest = (
+                select(ChatMessageModel.session_id, func.max(ChatMessageModel.created_at).label("at"))
+                .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
+                .where(ChatSessionModel.user_id == user_id, ChatMessageModel.session_id.in_(session_ids))
+                .group_by(ChatMessageModel.session_id)
+                .subquery()
+            )
+            result = await session.execute(
+                select(ChatMessageModel.session_id, func.substr(ChatMessageModel.content, 1, max_chars))
+                .join(
+                    newest,
+                    and_(
+                        ChatMessageModel.session_id == newest.c.session_id,
+                        ChatMessageModel.created_at == newest.c.at,
+                    ),
+                )
+                .order_by(ChatMessageModel.id)
+            )
+            # Two messages stamped the same instant: either is "the last one"; keep the first by id (stable).
+            heads: dict[str, str] = {}
+            for session_id, head in result.all():
+                heads.setdefault(session_id, head or "")
+            return heads
 
     async def search(
         self,

@@ -57,15 +57,31 @@ class DagEvent(BaseModel):
     session_id: str | None = None
 
 
+class DagPlanStep(BaseModel):
+    """One step of the plan a DAG run is about to execute, as a client shows it (the chat's plan card)."""
+
+    model_config = ConfigDict(frozen=True)
+    task_id: str
+    capability: str | None = None
+    title: str  # TaskSpec.title: the planner's step name, one line, bounded
+    device_id: str | None = None  # the device the plan names; the router may still pick another at run time
+    depends_on: list[str] = Field(default_factory=list)
+
+
 class DagStartedEvent(DagEvent):
     task_count: int
     max_concurrency: int
     task_ids: list[str]
+    # What will run, before anything runs (optional: older consumers read only the fields above).
+    steps: list[DagPlanStep] = Field(default_factory=list)
+    stage: int | None = None  # ExecutionContext.stage: a later stage or a replacement plan has its own number
 
 
 class DagTaskStartedEvent(DagEvent):
     task_id: str
     capability: str | None = None
+    title: str | None = None
+    device_id: str | None = None  # the planned device (the one it really runs on is on the finished event)
 
 
 class DagTaskFinishedEvent(DagEvent):
@@ -73,6 +89,9 @@ class DagTaskFinishedEvent(DagEvent):
     capability: str | None = None
     status: Literal["completed", "failed", "skipped", "submitted"]
     error: str | None = None
+    title: str | None = None
+    device_id: str | None = None  # the device that ran it (TaskResult.device_id), when known
+    duration_ms: int | None = None  # wall time from its start event to its end; None when it never started here
     completed: int = 0
     failed: int = 0
     skipped: int = 0
