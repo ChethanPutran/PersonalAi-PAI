@@ -192,8 +192,13 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Future<void> _openTimeline(String requestId) => Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
-      builder: (_) =>
-          RequestsScreen(service: widget.service, deviceName: widget.deviceName, initialRequestId: requestId),
+      builder: (_) => RequestsScreen(
+        service: widget.service,
+        deviceName: widget.deviceName,
+        initialRequestId: requestId,
+        live: widget.live,
+        onOpenTask: (t) => _openTask(t, backLabel: 'Request'),
+      ),
     ),
   );
 
@@ -240,7 +245,7 @@ class _TasksScreenState extends State<TasksScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _openTask(Task task) async {
+  Future<void> _openTask(Task task, {String backLabel = 'Activity'}) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => TaskDetailScreen(
@@ -249,6 +254,7 @@ class _TasksScreenState extends State<TasksScreen> {
           live: widget.live,
           deviceName: widget.deviceName,
           goal: task.requestId == null ? null : _goals[task.requestId],
+          backLabel: backLabel,
           onOpenTimeline: _openTimeline,
         ),
       ),
