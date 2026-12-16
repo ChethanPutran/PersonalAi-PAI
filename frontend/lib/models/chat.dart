@@ -19,13 +19,23 @@ class ChatSessionSummary {
   final String title;
   final int messageCount;
   final DateTime? lastMessageAt;
-  ChatSessionSummary({required this.id, required this.title, required this.messageCount, this.lastMessageAt});
+
+  /// The newest message as one plain line (the sessions list only), or null.
+  final String? preview;
+  ChatSessionSummary({
+    required this.id,
+    required this.title,
+    required this.messageCount,
+    this.lastMessageAt,
+    this.preview,
+  });
 
   factory ChatSessionSummary.fromJson(Map<String, dynamic> j) => ChatSessionSummary(
     id: j['id'] as String,
     title: j['title'] as String? ?? 'New chat',
     messageCount: (j['message_count'] as num?)?.toInt() ?? 0,
     lastMessageAt: j['last_message_at'] != null ? DateTime.parse(j['last_message_at'] as String) : null,
+    preview: (j['preview'] as String?)?.trim().isEmpty ?? true ? null : (j['preview'] as String).trim(),
   );
 }
 
@@ -37,12 +47,16 @@ class ChatMessage {
 
   /// Names of the files attached to a user message (the server keeps only names, never the text).
   final List<String> attachments;
+
+  /// Size in bytes of an attached file, by name, when known (messages stored before the server kept it have none).
+  final Map<String, int> attachmentSizes;
   ChatMessage({
     required this.id,
     required this.role,
     required this.content,
     required this.createdAt,
     this.attachments = const [],
+    this.attachmentSizes = const {},
   });
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
     id: j['id'] as String,
@@ -55,6 +69,12 @@ class ChatMessage {
               if (a is Map && a['name'] != null) a['name'].toString(),
           ]
         : const [],
+    attachmentSizes: j['attachments'] is List
+        ? {
+            for (final a in j['attachments'] as List)
+              if (a is Map && a['name'] != null && a['size'] is num) a['name'].toString(): (a['size'] as num).toInt(),
+          }
+        : const {},
   );
 }
 

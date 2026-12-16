@@ -75,6 +75,30 @@ class ChatAttachmentController extends ChangeNotifier {
     if (id != null) await _delete(id);
   }
 
+  /// The message is going out: the chips leave the box at once (the board's composer is empty while PAI replies).
+  /// Returns them so the caller can [discard] the uploads once the reply is done, or [restore] them if sending failed.
+  List<ChatAttachment> detach() {
+    final taken = List<ChatAttachment>.of(items);
+    items.clear();
+    notifyListeners();
+    return taken;
+  }
+
+  /// Puts [taken] back in front of anything attached since (sending failed; the user may try again).
+  void restore(List<ChatAttachment> taken) {
+    if (taken.isEmpty) return;
+    final room = kMaxChatAttachments - items.length;
+    items.insertAll(0, taken.take(room < 0 ? 0 : room));
+    notifyListeners();
+  }
+
+  /// Deletes the uploads of [taken] (they were for one message, not for search).
+  Future<void> discard(List<ChatAttachment> taken) async {
+    for (final a in taken) {
+      if (a.id != null) await _delete(a.id!);
+    }
+  }
+
   /// The message went out: forget the chips and delete the uploads (they were for this message, not for search).
   Future<void> sent() async {
     final toDelete = ids_();

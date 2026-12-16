@@ -260,8 +260,20 @@ class HomeRunningNow extends StatelessWidget {
                             TaskStatus.queued => 'queued',
                             _ => 'starting',
                           };
+                    final step = overview.stepOf(t);
+                    final progress = overview.requestProgress(t);
+                    final after = t.status == TaskStatus.queued ? overview.waitsFor(t) : null;
+                    final running = t.status == TaskStatus.running && !waiting;
+                    // "step 2 of 3" while a step of a longer request runs; "starts after …" for a step that waits.
+                    final detail = running && step != null
+                        ? 'step ${step.$1} of ${step.$2}'
+                        : after != null
+                        ? 'starts after ${after.title}'
+                        : state;
                     final Widget trailing = waiting
                         ? PaiPillButton(label: 'Review', onPressed: onOpenTasks, height: 28)
+                        : running && progress != null
+                        ? PaiMiniProgress(value: progress)
                         : switch (t.status) {
                             TaskStatus.paused => PaiStatus('Paused', color: p.amber),
                             TaskStatus.retrying => PaiStatus('Retrying', color: p.amber),
@@ -277,11 +289,13 @@ class HomeRunningNow extends StatelessWidget {
                               TaskStatus.queued => ('Queued', p.muted),
                               _ => ('Running', context.design.accentText),
                             };
+                      final bar = running && progress != null;
                       return PaiRow(
                         key: Key('home-task-${t.id}'),
                         title: t.title,
-                        subtitle: label,
+                        subtitle: bar ? null : label,
                         subtitleColor: labelColor,
+                        below: bar ? PaiMiniProgress(value: progress, width: double.infinity) : null,
                         leading: PaiTile(glyph, color: color),
                         trailing: device == null ? null : Text(device, style: TextStyle(fontSize: 13, color: p.faint)),
                         tint: waiting ? p.amber : null,
@@ -292,7 +306,7 @@ class HomeRunningNow extends StatelessWidget {
                     return PaiRow(
                       key: Key('home-task-${t.id}'),
                       title: t.title,
-                      subtitle: device == null ? _capital(state) : '$device · $state',
+                      subtitle: device == null ? _capital(detail) : '$device · $detail',
                       leading: PaiTile(glyph, color: color),
                       trailing: trailing,
                       tint: waiting ? p.amber : null,
@@ -426,6 +440,120 @@ class HomeNeedsYouCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The Home header's bell (desktop): a red dot while something needs the user; it opens what needs you and what
+/// finished in the last day. Built from the tasks Home already loads; there is no separate notification history.
+class HomeNotificationsButton extends StatelessWidget {
+  const HomeNotificationsButton({super.key, required this.overview, required this.onOpenTasks});
+  final HomeOverview overview;
+  final VoidCallback onOpenTasks;
+
+  static String _hm(DateTime t) {
+    final l = t.toLocal();
+    return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    return ListenableBuilder(
+      listenable: overview,
+      builder: (context, _) {
+        final waiting = overview.activeTasks.where((t) => t.confirmation != null).toList();
+        final finished = overview.recentlyFinished();
+        Widget section(String title) => Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+          child: Text(
+            title,
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.faint),
+          ),
+        );
+        return MenuAnchor(
+          alignmentOffset: const Offset(-280, 6),
+          menuChildren: [
+            SizedBox(
+              key: const Key('home-notifications-panel'),
+              width: 320,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (waiting.isEmpty && finished.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Text(
+                        'Nothing new. Approvals and finished requests show here.',
+                        style: TextStyle(fontSize: 13, color: p.muted),
+                      ),
+                    ),
+                  if (waiting.isNotEmpty) section('Needs you'),
+                  for (final t in waiting)
+                    PaiRow(
+                      title: t.title,
+                      subtitle: '${overview.deviceName(t.deviceId) ?? 'A device'} · waiting for your approval',
+                      leading: const PaiTile(PaiGlyphs.shieldAlert, color: PaiTileColors.amber),
+                      tint: p.amber,
+                      strong: true,
+                      onTap: onOpenTasks,
+                    ),
+                  if (finished.isNotEmpty) section('Today'),
+                  for (final t in finished)
+                    PaiRow(
+                      title: t.title,
+                      subtitle: switch (t.status) {
+                        TaskStatus.failed => 'Failed · ${_hm(t.completedAt ?? t.createdAt)}',
+                        TaskStatus.cancelled => 'Cancelled · ${_hm(t.completedAt ?? t.createdAt)}',
+                        _ => 'Done · ${_hm(t.completedAt ?? t.createdAt)}',
+                      },
+                      leading: t.status == TaskStatus.completed
+                          ? const PaiTile(PaiGlyphs.check, color: PaiTileColors.green)
+                          : const PaiTile(PaiGlyphs.error, color: PaiTileColors.red),
+                      onTap: onOpenTasks,
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: PaiLink('Open Activity', onTap: onOpenTasks),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          builder: (context, controller, _) => Stack(
+            clipBehavior: Clip.none,
+            children: [
+              PaiIconButton(
+                key: const Key('home-notifications'),
+                glyph: PaiGlyphs.bell,
+                tooltip: waiting.isEmpty ? 'Notifications' : 'Notifications, ${waiting.length} waiting for you',
+                onPressed: () => controller.isOpen ? controller.close() : controller.open(),
+                round: false,
+              ),
+              if (waiting.isNotEmpty)
+                Positioned(
+                  right: 6,
+                  top: 6,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: p.red,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: d.base, width: 1.5),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

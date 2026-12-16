@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:pai_mobile/models/chat.dart';
 
+import '../../chat/chat_attachments.dart';
 import '../../chat/request_progress.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/blinking_cursor.dart';
@@ -26,8 +27,11 @@ String chatDayLabel(DateTime t, DateTime now) {
   return '${l.day} ${_months[l.month - 1]} ${_hm(l)}';
 }
 
-/// The second line of a conversation in the list: how many messages and when the last one came.
+/// The second line of a conversation in the list: its newest message when the server sent one, else how many
+/// messages and when the last one came.
 String chatSnippet(ChatSessionSummary s, DateTime now) {
+  final preview = s.preview;
+  if (preview != null) return preview;
   final count = '${s.messageCount} message${s.messageCount == 1 ? '' : 's'}';
   final at = s.lastMessageAt?.toLocal();
   if (at == null) return count;
@@ -488,6 +492,13 @@ class QuietUserMessage extends StatelessWidget {
                             style: TextStyle(fontSize: phone ? 13 : 12.5, fontWeight: FontWeight.w500, color: p.strong),
                           ),
                         ),
+                        if (message.attachmentSizes[name] case final size?) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            fileSizeLabel(size),
+                            style: TextStyle(fontSize: phone ? 12.5 : 12, color: p.faint),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -670,6 +681,7 @@ class QuietPlanCard extends StatelessWidget {
     final phone = paiIsPhone(context);
     final hPad = phone ? 12.0 : 14.0;
     final n = steps.length;
+    final nextUp = steps.where((e) => e.state == ProgressState.pending).firstOrNull;
     return Container(
       key: const Key('chat-plan'),
       decoration: BoxDecoration(
@@ -697,43 +709,82 @@ class QuietPlanCard extends StatelessWidget {
                         : TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.faint),
                   ),
                 ),
+                if (!phone && progress.deviceName != null)
+                  Padding(
+                    padding: EdgeInsets.only(left: 10, right: onDetails != null ? 10 : 0),
+                    child: Text(
+                      progress.deviceName!,
+                      key: const Key('chat-plan-device'),
+                      style: TextStyle(fontSize: 12, color: p.faint),
+                    ),
+                  ),
                 if (onDetails != null) PaiLink('Details', onTap: onDetails, size: 12),
               ],
             ),
           ),
-          for (final s in steps) _step(context, s, hPad),
+          for (final s in steps) _step(context, s, hPad, next: identical(s, nextUp)),
         ],
       ),
     );
   }
 
-  Widget _step(BuildContext context, ProgressEntry s, double hPad) {
+  /// "0.4 s", "12 s", "3 min": how long a finished step ran.
+  static String durationLabel(Duration d) {
+    final ms = d.inMilliseconds;
+    if (ms < 10000) return '${(ms / 1000).toStringAsFixed(1)} s';
+    if (ms < 60000) return '${(ms / 1000).round()} s';
+    return '${(ms / 60000).round()} min';
+  }
+
+  Widget _step(BuildContext context, ProgressEntry s, double hPad, {bool next = false}) {
     final d = context.design;
     final p = context.pai;
-    final running = s.state == ProgressState.running;
-    final failed = s.state == ProgressState.failed;
+    final phone = paiIsPhone(context);
+    final warn = p.amber;
+    Widget disc(Color color, PaiGlyph glyph) => Container(
+      width: 18,
+      height: 18,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: PaiIcon(glyph, size: 11, color: d.isDark ? d.base : Colors.white, strokeWidth: 3),
+    );
+    Widget ring(Color color, {double width = 1.5}) => Container(
+      width: 18,
+      height: 18,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: color, width: width),
+      ),
+    );
     final Widget mark = switch (s.state) {
-      ProgressState.ok => Container(
-        width: 18,
-        height: 18,
-        decoration: BoxDecoration(color: p.green, shape: BoxShape.circle),
-        alignment: Alignment.center,
-        child: PaiIcon(PaiGlyphs.check, size: 11, color: d.isDark ? d.base : Colors.white, strokeWidth: 3),
-      ),
-      ProgressState.failed => Container(
-        width: 18,
-        height: 18,
-        decoration: BoxDecoration(color: p.red, shape: BoxShape.circle),
-        alignment: Alignment.center,
-        child: PaiIcon(PaiGlyphs.close, size: 11, color: d.isDark ? d.base : Colors.white, strokeWidth: 3),
-      ),
+      ProgressState.ok => disc(p.green, PaiGlyphs.check),
+      ProgressState.failed => disc(p.red, PaiGlyphs.close),
       ProgressState.running => SizedBox.square(
         dimension: 18,
         child: CircularProgressIndicator(strokeWidth: 2, color: d.accentText),
       ),
+      ProgressState.waiting => ring(warn, width: 1.75),
+      ProgressState.pending => ring(d.hairlineStrong),
+    };
+    // At the right: what the boards show for each state (desktop: run time; phone: the device that ran it).
+    final (String? label, Color? labelColor, bool labelStrong) = switch (s.state) {
+      ProgressState.running => ('Running', d.accentText, false),
+      ProgressState.waiting => ('Needs you', warn, true),
+      ProgressState.failed => ('Failed', p.red, true),
+      ProgressState.ok =>
+        phone
+            ? (s.deviceName, p.faint, false)
+            : (s.duration == null ? null : durationLabel(s.duration!), p.faint, false),
+      ProgressState.pending => (phone && next ? 'Next' : null, p.faint, false),
+    };
+    final tint = switch (s.state) {
+      ProgressState.failed => p.red.withValues(alpha: 0.08),
+      ProgressState.waiting => warn.withValues(alpha: 0.09),
+      _ => null,
     };
     return Container(
-      color: failed ? p.red.withValues(alpha: 0.08) : null,
+      key: s.taskId == null ? null : Key('chat-step-${s.taskId}'),
+      color: tint,
       padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 9),
       child: Row(
         children: [
@@ -747,20 +798,22 @@ class QuietPlanCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 13.5,
                 height: 1.3,
-                fontWeight: running ? FontWeight.w500 : FontWeight.w400,
-                color: p.strong,
+                fontWeight: s.state == ProgressState.running || s.state == ProgressState.waiting
+                    ? FontWeight.w500
+                    : FontWeight.w400,
+                color: s.state == ProgressState.pending ? p.muted : p.strong,
               ),
             ),
           ),
-          if (running) ...[
-            const SizedBox(width: 10),
-            Text('Running', style: TextStyle(fontSize: 12, color: d.accentText)),
-          ],
-          if (failed) ...[
+          if (label != null) ...[
             const SizedBox(width: 10),
             Text(
-              'Failed',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.red),
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: labelStrong ? FontWeight.w600 : FontWeight.w400,
+                color: labelColor,
+              ),
             ),
           ],
         ],
@@ -780,6 +833,7 @@ class QuietPhoneComposer extends StatelessWidget {
     this.onDictate,
     this.dictating = false,
     this.hint = 'Message PAI',
+    this.onStop,
   });
 
   final TextEditingController controller;
@@ -789,6 +843,9 @@ class QuietPhoneComposer extends StatelessWidget {
   final VoidCallback? onDictate;
   final bool dictating;
   final String hint;
+
+  /// Set while a reply is being written: the send button becomes Stop.
+  final VoidCallback? onStop;
 
   @override
   Widget build(BuildContext context) {
@@ -853,17 +910,200 @@ class QuietPhoneComposer extends StatelessWidget {
               iconSize: 20,
             ),
           const SizedBox(width: 6),
-          PaiIconButton(
-            key: const Key('chat-send'),
-            glyph: PaiGlyphs.send,
-            tooltip: 'Send',
-            onPressed: onSend,
-            size: 44,
-            filled: true,
-            iconSize: 18,
-          ),
+          if (onStop != null)
+            PaiStopButton(size: 44, onPressed: onStop!, accent: true)
+          else
+            PaiIconButton(
+              key: const Key('chat-send'),
+              glyph: PaiGlyphs.send,
+              tooltip: 'Send',
+              onPressed: onSend,
+              size: 44,
+              filled: true,
+              iconSize: 18,
+            ),
         ],
       ),
     );
   }
+}
+
+/// "412 KB", "1.2 MB", "820 B": a file size the way the mockups write it.
+String fileSizeLabel(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  final kb = bytes / 1024;
+  if (kb < 1024) return '${kb.round()} KB';
+  final mb = kb / 1024;
+  return mb < 10 ? '${mb.toStringAsFixed(1)} MB' : '${mb.round()} MB';
+}
+
+/// Badge text and colour of a file type ("PDF" in red, "DOC" in blue...), from its name.
+(String, Color) fileBadge(String name) {
+  final dot = name.lastIndexOf('.');
+  final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
+  return switch (ext) {
+    'pdf' => ('PDF', const Color(0xFFB91C1C)),
+    'doc' || 'docx' => ('DOC', const Color(0xFF2563EB)),
+    'xls' || 'xlsx' || 'csv' => ('XLS', const Color(0xFF16A34A)),
+    'md' || 'txt' => ('TXT', PaiTileColors.grey),
+    'json' || 'yaml' || 'yml' => ('{ }', PaiTileColors.grey),
+    _ => (ext.isEmpty ? 'FILE' : ext.substring(0, ext.length.clamp(1, 3)).toUpperCase(), PaiTileColors.grey),
+  };
+}
+
+/// The files going with the next message, inside the composer: type badge, name, size (or upload state) and remove.
+class QuietAttachmentChips extends StatelessWidget {
+  const QuietAttachmentChips({super.key, required this.items, required this.onRemove});
+  final List<ChatAttachment> items;
+  final ValueChanged<ChatAttachment> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    return Wrap(
+      key: const Key('attachment-chips'),
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final a in items)
+          Container(
+            key: Key('attachment-${a.localId}'),
+            height: 34,
+            padding: const EdgeInsets.only(left: 8, right: 4),
+            decoration: BoxDecoration(color: d.field, borderRadius: BorderRadius.circular(9)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Builder(
+                  builder: (context) {
+                    final (label, color) = fileBadge(a.name);
+                    return Container(
+                      width: 22,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: a.failed ? p.red : color,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        label,
+                        style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: Colors.white),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 220),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        a.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, height: 1.2, fontWeight: FontWeight.w600, color: p.strong),
+                      ),
+                      Text(
+                        a.failed
+                            ? a.error ?? 'Could not upload'
+                            : a.uploading
+                            ? 'Uploading…'
+                            : fileSizeLabel(a.size),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, height: 1.2, color: a.failed ? p.red : p.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 2),
+                PaiIconButton(
+                  glyph: PaiGlyphs.close,
+                  tooltip: 'Remove ${a.name}',
+                  onPressed: () => onRemove(a),
+                  size: 22,
+                  iconSize: 13,
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// While files are dragged over the chat: a dashed accent frame with "Drop files to attach" (the ChatDrop board).
+class QuietDropHint extends StatelessWidget {
+  const QuietDropHint({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    return CustomPaint(
+      key: const Key('drop-hint'),
+      painter: _DashedFrame(color: d.accent, radius: 14),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Color.alphaBlend(d.accent.withValues(alpha: 0.10), d.base.withValues(alpha: 0.82)),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: d.accent,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(color: d.accent.withValues(alpha: 0.35), blurRadius: 30, offset: const Offset(0, 10)),
+                ],
+              ),
+              alignment: Alignment.center,
+              child: PaiIcon(PaiGlyphs.upload, size: 28, color: d.onAccent, strokeWidth: 1.8),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Drop files to attach',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: d.accentText),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Up to $kMaxChatAttachments files with a message · text, Word and PDF',
+              style: TextStyle(fontSize: 13, color: p.muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedFrame extends CustomPainter {
+  _DashedFrame({required this.color, required this.radius});
+  final Color color;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final path = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)).deflate(1));
+    for (final metric in path.computeMetrics()) {
+      for (var at = 0.0; at < metric.length; at += 10) {
+        canvas.drawPath(metric.extractPath(at, at + 6), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedFrame old) => old.color != color || old.radius != radius;
 }

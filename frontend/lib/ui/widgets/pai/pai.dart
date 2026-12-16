@@ -3,6 +3,7 @@ library;
 
 export 'motion.dart';
 export 'pai_composer.dart';
+export 'pai_device_chip.dart';
 export 'pai_glyphs.dart';
 export 'pai_icons.dart';
 export 'pai_list.dart';

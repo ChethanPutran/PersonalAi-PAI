@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../chat/dictation.dart';
 import '../../home/home_overview.dart';
+import '../../models/device.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
@@ -10,6 +14,7 @@ import '../shell/pai_quiet_shell.dart' show paiInitials;
 import 'home_quiet.dart';
 import 'home_sections.dart';
 import 'saved_prompts_section.dart';
+import 'saved_prompts_page.dart';
 import 'starter_gallery.dart';
 
 /// Example requests shown under the input; tapping one fills the input, it is never sent by itself.
@@ -42,7 +47,24 @@ class HomeScreen extends StatefulWidget {
     this.savedPrompts,
     this.onOpenAccount,
     this.accountName,
+    this.onAttach,
+    this.onVoice,
+    this.dictation,
+    this.devices,
   });
+
+  /// The composer's attach button (quiet look): hands the draft to the Assistant, which opens the file browser there
+  /// (files go with a chat message). Null hides the button.
+  final ValueChanged<String>? onAttach;
+
+  /// Opens the voice conversation: the mic's action where the device cannot dictate. Null with no dictation hides it.
+  final VoidCallback? onVoice;
+
+  /// Speech-to-text for the mic; null uses the device's own recogniser.
+  final Dictation? dictation;
+
+  /// The user's devices, for the composer's device chip. Null hides the chip.
+  final List<DeviceInfo> Function()? devices;
 
   /// Called with the trimmed request when the user sends it.
   final ValueChanged<String> onSubmit;
@@ -87,12 +109,61 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final _controller = TextEditingController();
   final _composerFocus = FocusNode(debugLabel: 'home request');
+  late final Dictation _dictation = widget.dictation ?? SpeechDictation();
+  bool _dictating = false;
+  String _dictationBase = '';
 
   @override
   void dispose() {
+    if (_dictating) unawaited(_dictation.stop());
     _controller.dispose();
     _composerFocus.dispose();
     super.dispose();
+  }
+
+  /// The mic: words appear in the request box as they are recognised (never sent by themselves); where the device
+  /// cannot dictate, the voice conversation opens instead.
+  Future<void> _speak() async {
+    if (!_dictation.supported) {
+      widget.onVoice?.call();
+      return;
+    }
+    if (_dictating) {
+      await _dictation.stop();
+      if (mounted) setState(() => _dictating = false);
+      return;
+    }
+    if (!await _dictation.init()) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(_dictation.lastError ?? 'Dictation is not available.')));
+      return;
+    }
+    final text = _controller.text;
+    _dictationBase = text.isEmpty || text.endsWith(' ') ? text : '$text ';
+    setState(() => _dictating = true);
+    await _dictation.start(
+      onText: (words, _) {
+        if (!mounted) return;
+        final t = _dictationBase + words;
+        _controller.value = TextEditingValue(
+          text: t,
+          selection: TextSelection.collapsed(offset: t.length),
+        );
+      },
+      onDone: () {
+        if (mounted) setState(() => _dictating = false);
+      },
+    );
+  }
+
+  bool get _canSpeak => _dictation.supported || widget.onVoice != null;
+
+  void _attach() {
+    final draft = _controller.text.trim();
+    _controller.clear();
+    widget.onAttach?.call(draft);
   }
 
   /// Puts the cursor in the request box (New request).
@@ -225,26 +296,25 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
   }
 
-  /// Saved prompts on their own page (the quiet look's toolbar link); "Use" fills the request box and comes back.
+  /// Saved prompts on their own page (the quiet look's toolbar link, or the phone's bookmark while the box is empty):
+  /// boards SavedPrompts / PhoneSavedPrompts. Using one fills the request box and comes back; nothing is sent.
   Future<void> _openSavedPrompts() {
     final saved = widget.savedPrompts;
     if (saved == null) return Future.value();
+    if (!saved.isLoaded) unawaited(saved.load());
     return Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (page) => Scaffold(
-          appBar: AppBar(title: const Text('Saved prompts')),
-          body: ListView(
-            padding: const EdgeInsets.all(PaiSpacing.lg),
-            children: [
-              SavedPromptsSection(
-                controller: saved,
-                onUse: (text) {
-                  _useExample(text);
-                  Navigator.of(page).pop();
-                },
-              ),
-            ],
-          ),
+        builder: (page) => SavedPromptsPage(
+          controller: saved,
+          availability: widget.availability,
+          onOpenCapabilities: () {
+            Navigator.of(page).pop();
+            widget.onOpenCapabilities?.call();
+          },
+          onUse: (text) {
+            _useExample(text);
+            Navigator.of(page).pop();
+          },
         ),
       ),
     );
@@ -265,14 +335,41 @@ class _HomeScreenState extends State<HomeScreen> {
       fieldKey: const Key('home-input'),
       sendKey: const Key('home-send'),
       focusNode: _composerFocus,
-      actions: [
-        if (widget.savedPrompts != null)
+      leading: [
+        if (widget.onAttach != null)
           PaiIconButton(
-            key: const Key('home-save'),
-            glyph: PaiGlyphs.bookmark,
-            tooltip: 'Save this request',
-            onPressed: _save,
-            size: phone ? 36 : 32,
+            key: const Key('home-attach'),
+            glyph: PaiGlyphs.attach,
+            tooltip: 'Attach a file',
+            onPressed: _attach,
+            size: phone ? 36 : 30,
+            round: false,
+          ),
+        if (widget.devices != null) PaiDeviceChip(devices: widget.devices!, showIcon: !phone),
+      ],
+      actions: [
+        if (_canSpeak)
+          PaiIconButton(
+            key: const Key('home-speak'),
+            glyph: _dictating ? PaiGlyphs.stop : PaiGlyphs.mic,
+            tooltip: _dictating ? 'Stop dictating' : (_dictation.supported ? 'Dictate' : 'Speak'),
+            onPressed: _speak,
+            size: phone ? 36 : 30,
+          ),
+        if (widget.savedPrompts != null)
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _controller,
+            builder: (context, value, _) {
+              // The phone has no toolbar: with an empty box the bookmark opens the saved prompts instead.
+              final browse = phone && value.text.trim().isEmpty;
+              return PaiIconButton(
+                key: const Key('home-save'),
+                glyph: PaiGlyphs.bookmark,
+                tooltip: browse ? 'Saved prompts' : 'Save this request',
+                onPressed: browse ? _openSavedPrompts : _save,
+                size: phone ? 36 : 32,
+              );
+            },
           ),
       ],
     );
@@ -372,6 +469,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   radius: 8,
                   onPressed: _openSavedPrompts,
                 ),
+              if (overview != null)
+                HomeNotificationsButton(overview: overview, onOpenTasks: widget.onOpenTasks ?? () {}),
               PaiPillButton(
                 key: const Key('home-new-request'),
                 label: 'New request',

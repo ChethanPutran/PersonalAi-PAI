@@ -348,3 +348,101 @@ def test_task_cards_get_a_status_even_when_the_result_only_has_success():
         ]
     )
     assert [t.status for t in out] == ["completed", "failed", "completed"]
+
+
+class FakeDevices:
+    """The caller's devices (and someone else's, which must never lend its name)."""
+
+    async def list_devices(self, user_id):
+        return [
+            SimpleNamespace(id="laptop-1", name="Chethan's laptop", user_id=user_id),
+            SimpleNamespace(id="other", name="Not yours", user_id="someone-else"),
+        ]
+
+
+async def test_sse_sends_the_plan_before_its_steps_with_titles_devices_and_durations(monkeypatch):
+    from pai.planning.dag_models import DagPlanStep, DagStartedEvent, DagTaskFinishedEvent, DagTaskStartedEvent
+
+    bus = FakeBus()
+    orchestrator = SimpleNamespace(event_bus=bus, idempotency=IdempotencyRegistry(), device_manager=FakeDevices())
+    ctx = SimpleNamespace(database=FakeDB(), orchestrator=orchestrator)
+
+    async def emit(event_type, payload):
+        for h in bus.handlers(event_type):
+            await h(SimpleNamespace(event_type=event_type, data=payload.model_dump(mode="json")))
+
+    async def fake_run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None, uploads=None):
+        routing = {"request_id": request_id, "user_id": user_id, "session_id": "s1"}
+        steps = [
+            DagPlanStep(task_id="task_1", capability="files.read", title="Read disk-policy.md", device_id="laptop-1"),
+            DagPlanStep(
+                task_id="task_2",
+                capability="files.du",
+                title="Measure the folders in /var/log",
+                device_id="other",
+                depends_on=["task_1"],
+            ),
+            DagPlanStep(task_id="task_3", capability="plan.continue", title="plan.continue", depends_on=["task_2"]),
+        ]
+        await emit(
+            "dag.started",
+            DagStartedEvent(task_count=3, max_concurrency=4, task_ids=[], steps=steps, stage=1, **routing),
+        )
+        await emit(
+            "dag.started",
+            DagStartedEvent(task_count=0, max_concurrency=4, task_ids=[], **{**routing, "request_id": "someone-else"}),
+        )
+        await emit(
+            "dag.task_started",
+            DagTaskStartedEvent(
+                task_id="task_1", capability="files.read", title="Read disk-policy.md", device_id="laptop-1", **routing
+            ),
+        )
+        await emit(
+            "dag.task_finished",
+            DagTaskFinishedEvent(
+                task_id="task_1",
+                capability="files.read",
+                status="completed",
+                title="Read disk-policy.md",
+                device_id="laptop-1",
+                duration_ms=412,
+                **routing,
+            ),
+        )
+        await emit("dag.task_started", DagTaskStartedEvent(task_id="task_3", capability="plan.continue", **routing))
+        await reply_sink.on_done("ok")
+        return chat_routes.ChatResponse(message="ok", status="completed", session_id="s1", tasks=[])
+
+    monkeypatch.setattr(chat_routes, "_run_chat", fake_run_chat)
+    http = SimpleNamespace(is_disconnected=lambda: asyncio.sleep(0, result=False))
+    body = chat_routes.ChatRequest(device_id="d", message="how big are my logs?")
+    resp = await chat_routes.chat_stream(body, http, user_id="u", context=ctx, idempotency_key=None)
+    events = parse(await collect(resp))
+
+    assert [e for e, _ in events] == ["plan", "step", "step", "done"]  # one plan (ours), plan.continue never shown
+    plan = events[0][1]
+    assert plan["stage"] == 1
+    assert plan["steps"] == [
+        {
+            "task_id": "task_1",
+            "capability": "files.read",
+            "title": "Read disk-policy.md",
+            "device_id": "laptop-1",
+            "device_name": "Chethan's laptop",
+            "depends_on": [],
+        },
+        {
+            "task_id": "task_2",
+            "capability": "files.du",
+            "title": "Measure the folders in /var/log",
+            "device_id": "other",
+            "device_name": None,  # not the caller's device: no name
+            "depends_on": ["task_1"],
+        },
+    ]
+    running, done = events[1][1], events[2][1]
+    assert running["state"] == "running" and running["title"] == "Read disk-policy.md"
+    assert running["device_name"] == "Chethan's laptop" and running["duration_ms"] is None
+    assert done["state"] == "completed" and done["duration_ms"] == 412 and done["device_id"] == "laptop-1"
+    assert bus.subs == {}

@@ -390,33 +390,48 @@ class _MorePage extends StatelessWidget {
             for (final i in g.value) row(destinations[i], () => onSelect(i), key: Key('more-${destinations[i].label}')),
           ]),
         ],
-        if (onHelp != null) ...[
+        // Support: Help, then the developer test page ("Developer test"), as in the mockup.
+        if (onHelp != null || developer != null) ...[
           const SizedBox(height: 18),
           section('Support', [
-            row(
-              const PaiDestination(
-                icon: Icons.help_outline,
-                selectedIcon: Icons.help,
-                label: 'Help',
-                glyph: PaiGlyphs.help,
-                tileColor: PaiTileColors.grey,
+            if (onHelp != null)
+              row(
+                const PaiDestination(
+                  icon: Icons.help_outline,
+                  selectedIcon: Icons.help,
+                  label: 'Help',
+                  glyph: PaiGlyphs.help,
+                  tileColor: PaiTileColors.grey,
+                ),
+                onHelp!,
+                key: const Key('more-Help'),
               ),
-              onHelp!,
-              key: const Key('more-Help'),
-            ),
-          ]),
-        ],
-        if (developer != null) ...[
-          const SizedBox(height: 18),
-          section('Developer', [
-            for (final i in developer)
-              row(destinations[i], () => onSelect(i), key: Key('more-${destinations[i].label}')),
+            for (final i in developer ?? const <int>[])
+              row(
+                _relabel(destinations[i], 'Developer ${destinations[i].label.toLowerCase()}'),
+                () => onSelect(i),
+                key: Key('more-${destinations[i].label}'),
+              ),
           ]),
         ],
       ],
     );
   }
 }
+
+/// [d] shown under another label (the More page calls the developer "Test" tab "Developer test").
+PaiDestination _relabel(PaiDestination d, String label) => PaiDestination(
+  icon: d.icon,
+  selectedIcon: d.selectedIcon,
+  label: label,
+  primaryOnPhone: d.primaryOnPhone,
+  group: d.group,
+  glyph: d.glyph,
+  tileColor: d.tileColor,
+  isAccount: d.isAccount,
+  badge: d.badge,
+  detail: d.detail,
+);
 
 class _MoreRow extends StatelessWidget {
   const _MoreRow({super.key, required this.destination, required this.onTap});

@@ -36,6 +36,20 @@ class PaiDestination {
   /// A short status at the right of the entry on the phone's More page ("1 working").
   final String? detail;
 
+  /// This destination with [text] as its status on the phone's More page ("1 working"); null or empty = none.
+  PaiDestination withDetail(String? text) => PaiDestination(
+    icon: icon,
+    selectedIcon: selectedIcon,
+    label: label,
+    primaryOnPhone: primaryOnPhone,
+    group: group,
+    glyph: glyph,
+    tileColor: tileColor,
+    isAccount: isAccount,
+    badge: badge,
+    detail: text == null || text.isEmpty ? null : text,
+  );
+
   /// This destination with [count] as its badge.
   PaiDestination withBadge(int? count) => PaiDestination(
     icon: icon,

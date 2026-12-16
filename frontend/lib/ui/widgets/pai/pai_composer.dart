@@ -24,6 +24,8 @@ class PaiComposer extends StatefulWidget {
     this.autofocus = false,
     this.focusNode,
     this.minLines = 2,
+    this.onStop,
+    this.header,
   });
 
   final TextEditingController controller;
@@ -46,6 +48,12 @@ class PaiComposer extends StatefulWidget {
 
   /// Quiet look: lines the field shows while empty (Home asks for a request: 2; a reply in a conversation: 1).
   final int minLines;
+
+  /// Set while a reply is being written: the send button becomes Stop (quiet look), which calls this.
+  final VoidCallback? onStop;
+
+  /// Quiet look: shown inside the box above the text (the files attached to the message).
+  final Widget? header;
 
   @override
   State<PaiComposer> createState() => _PaiComposerState();
@@ -131,6 +139,7 @@ class _PaiComposerState extends State<PaiComposer> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.header != null) ...[widget.header!, const SizedBox(height: 8)],
           Padding(
             padding: EdgeInsets.symmetric(horizontal: phone ? 2 : 4, vertical: 2),
             child: TextField(
@@ -161,7 +170,10 @@ class _PaiComposerState extends State<PaiComposer> {
               for (final tool in widget.leading) ...[tool, SizedBox(width: phone ? 4 : 6)],
               const Spacer(),
               for (final action in widget.actions) ...[action, SizedBox(width: phone ? 4 : 6)],
-              _SendButton(key: widget.sendKey, size: phone ? 36 : 32, onPressed: widget.onSubmit),
+              if (widget.onStop != null)
+                PaiStopButton(size: phone ? 36 : 30, onPressed: widget.onStop!)
+              else
+                _SendButton(key: widget.sendKey, size: phone ? 36 : 32, onPressed: widget.onSubmit),
             ],
           ),
         ],
@@ -186,4 +198,56 @@ class _SendButton extends StatelessWidget {
     filled: true,
     iconSize: 16,
   );
+}
+
+/// Stop while a reply is being written: a round button with a square, in the text colour (as the mockups draw it), or
+/// in the accent with [accent] (the phone's one-line composer). 44 px tap area on phones.
+class PaiStopButton extends StatelessWidget {
+  const PaiStopButton({super.key, required this.size, required this.onPressed, this.accent = false});
+  final double size;
+  final VoidCallback onPressed;
+  final bool accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    final bg = accent ? d.accent : p.strong;
+    final fg = accent ? d.onAccent : d.base;
+    final square = (size * 0.3).roundToDouble();
+    return Tooltip(
+      message: 'Stop',
+      child: Semantics(
+        button: true,
+        label: 'Stop the reply',
+        excludeSemantics: true,
+        child: ConstrainedBox(
+          constraints: paiIsPhone(context) ? const BoxConstraints(minWidth: 44, minHeight: 44) : const BoxConstraints(),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Material(
+              key: const Key('chat-stop'),
+              color: bg,
+              shape: const CircleBorder(),
+              child: InkWell(
+                onTap: onPressed,
+                customBorder: const CircleBorder(),
+                child: SizedBox.square(
+                  dimension: size,
+                  child: Center(
+                    child: Container(
+                      width: square,
+                      height: square,
+                      decoration: BoxDecoration(color: fg, borderRadius: BorderRadius.circular(square / 4)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

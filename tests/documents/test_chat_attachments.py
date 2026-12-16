@@ -36,6 +36,7 @@ async def test_text_of_my_own_upload_is_read_without_indexing_it(uploads):
     up = await uploads.upload("u1", "notes.txt", b"Buy milk\n\nCall mom")
     [a] = await load_attachments(uploads, "u1", [up["id"]])
     assert a.name == "notes.txt" and "Buy milk" in a.text and not a.truncated
+    assert a.size == len(b"Buy milk\n\nCall mom") and a.public()["size"] == a.size  # bytes of the file, stored
     assert uploads.get("u1", up["id"])["status"] == "uploaded"  # reading is not indexing
     assert "text" not in a.public() and a.public()["name"] == "notes.txt"  # what is stored never holds the text
 
@@ -168,5 +169,5 @@ def test_the_message_remembers_which_files_were_attached_but_not_their_text(worl
     assert r.status_code == 200, r.text
     msgs = client.get(f"{API}/chat/sessions/s-alice", headers=alice).json()["messages"]
     user = next(m for m in msgs if m["role"] == "user")
-    assert user["attachments"] == [{"id": doc, "name": "plan.txt", "truncated": False}]
+    assert user["attachments"] == [{"id": doc, "name": "plan.txt", "truncated": False, "size": len(b"top secret plan")}]
     assert "top secret plan" not in str(msgs)

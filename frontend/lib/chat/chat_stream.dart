@@ -4,7 +4,9 @@ import '../models/chat.dart';
 import 'sse_client.dart';
 
 /// Typed events of `POST /chat/stream`:
-///   event `status` {stage,message} · `step` {task_id,capability,state,error} · `delta` {delta} · `done` {…ChatResponse} · `error` {message}
+///   event `status` {stage,message} · `plan` {steps,stage} · `step` {task_id,capability,state,error,title,device_id,
+///   device_name,duration_ms} · `confirm` {task_id,...} · `confirm_done` {task_id,outcome} · `delta` {delta} ·
+///   `done` {…ChatResponse} · `error` {message}
 sealed class ChatStreamEvent {
   const ChatStreamEvent();
 
@@ -21,13 +23,31 @@ sealed class ChatStreamEvent {
     switch (e.event) {
       case 'status':
         return ChatStreamStatus(stage: json['stage']?.toString() ?? '', message: json['message']?.toString() ?? '');
+      case 'plan':
+        final steps = json['steps'];
+        return ChatStreamPlan(
+          steps: [
+            if (steps is List)
+              for (final s in steps)
+                if (s is Map<String, dynamic> && (s['task_id']?.toString() ?? '').isNotEmpty) ChatPlanStep.fromJson(s),
+          ],
+          stage: (json['stage'] as num?)?.toInt(),
+        );
       case 'step':
         return ChatStreamStep(
           taskId: json['task_id']?.toString() ?? '',
           capability: json['capability']?.toString() ?? '',
           state: json['state']?.toString() ?? '',
           error: json['error']?.toString(),
+          title: _text(json['title']),
+          deviceId: _text(json['device_id']),
+          deviceName: _text(json['device_name']),
+          durationMs: (json['duration_ms'] as num?)?.toInt(),
         );
+      case 'confirm':
+        return ChatStreamConfirm(taskId: json['task_id']?.toString() ?? '', done: false);
+      case 'confirm_done':
+        return ChatStreamConfirm(taskId: json['task_id']?.toString() ?? '', done: true);
       case 'delta':
         return ChatStreamDelta(json['delta']?.toString() ?? '');
       case 'done':
@@ -38,6 +58,62 @@ sealed class ChatStreamEvent {
         return null;
     }
   }
+}
+
+/// A non-empty string, or null.
+String? _text(Object? v) {
+  final s = v?.toString().trim() ?? '';
+  return s.isEmpty ? null : s;
+}
+
+/// One step of a plan, before it runs (`plan` event).
+class ChatPlanStep {
+  const ChatPlanStep({
+    required this.taskId,
+    this.capability = '',
+    this.title,
+    this.deviceId,
+    this.deviceName,
+    this.dependsOn = const [],
+  });
+
+  factory ChatPlanStep.fromJson(Map<String, dynamic> json) => ChatPlanStep(
+    taskId: json['task_id'].toString(),
+    capability: json['capability']?.toString() ?? '',
+    title: _text(json['title']),
+    deviceId: _text(json['device_id']),
+    deviceName: _text(json['device_name']),
+    dependsOn: [
+      if (json['depends_on'] is List)
+        for (final d in json['depends_on'] as List) d.toString(),
+    ],
+  );
+
+  final String taskId;
+  final String capability;
+
+  /// The step in words ("Read disk-policy.md"), or null when the server sent none.
+  final String? title;
+
+  /// The device the plan names, or null when PAI picks it while running.
+  final String? deviceId;
+  final String? deviceName;
+  final List<String> dependsOn;
+}
+
+/// The steps a plan (a first plan, a later stage, a replacement) is about to run, before any of them starts. The
+/// frames of one request are merged by task id.
+class ChatStreamPlan extends ChatStreamEvent {
+  const ChatStreamPlan({required this.steps, this.stage});
+  final List<ChatPlanStep> steps;
+  final int? stage;
+}
+
+/// A step of this request waits for the user's approval ([done] false), or that wait ended ([done] true).
+class ChatStreamConfirm extends ChatStreamEvent {
+  const ChatStreamConfirm({required this.taskId, required this.done});
+  final String taskId;
+  final bool done;
 }
 
 class ChatStreamStatus extends ChatStreamEvent {
@@ -52,7 +128,23 @@ class ChatStreamStep extends ChatStreamEvent {
   final String capability;
   final String state;
   final String? error;
-  const ChatStreamStep({required this.taskId, required this.capability, required this.state, this.error});
+
+  /// The step in words, the device (planned while running, the one that ran it when finished) and, on finish, how
+  /// long it ran on the server. Null when the server sent none (older servers).
+  final String? title;
+  final String? deviceId;
+  final String? deviceName;
+  final int? durationMs;
+  const ChatStreamStep({
+    required this.taskId,
+    required this.capability,
+    required this.state,
+    this.error,
+    this.title,
+    this.deviceId,
+    this.deviceName,
+    this.durationMs,
+  });
 }
 
 class ChatStreamDelta extends ChatStreamEvent {

@@ -11,20 +11,22 @@ import os
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user
 from pai.app_context import PAIAppContext, get_app_context, get_db_session, get_orchestrator
 from pai.documents.attachments import MAX_ATTACHMENTS, load_attachments
 from pai.documents.uploads import UploadError
-from pai.event_bus.events import Event
+from pai.event_bus.events import Event, EventType
 from pai.llm.context_window import ContextFull, PromptTooLarge
 from pai.llm.limits import UsageLimitExceeded
 from pai.orchestration.idempotency import IdempotencyKey, IdempotentRunAborted
@@ -33,6 +35,8 @@ from pai.orchestration.orchestrator import (
     TaskOrchestrator,
 )
 from pai.orchestration.streaming import ReplySink
+from pai.planning.dag_models import DagStartedEvent
+from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.security.tokens.auth import decode_access_token
 from pai.security.tokens.login_revocation import login_token_is_current
 from pai.storage.models import ChatSessionModel
@@ -477,6 +481,69 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
+class ChatStreamEvent(StrEnum):
+    """SSE event names of ``POST /chat/stream`` that carry the plan card (the wire values the clients read)."""
+
+    PLAN = "plan"
+    STEP = "step"
+
+
+class StreamPlanStep(BaseModel):
+    """One step of a plan as the chat's plan card shows it."""
+
+    task_id: str
+    capability: str | None = None
+    title: str
+    device_id: str | None = None
+    device_name: str | None = None
+    depends_on: list[str] = Field(default_factory=list)
+
+
+class StreamPlanFrame(BaseModel):
+    """``plan``: the steps a plan (a first plan, a later stage or a replacement) is about to run. The client merges
+    the frames of one request by ``task_id``."""
+
+    steps: list[StreamPlanStep]
+    stage: int | None = None
+
+
+class StreamStepFrame(BaseModel):
+    """``step``: a step started (``state`` running) or finished (its status, ``duration_ms`` when it ran here)."""
+
+    task_id: str
+    capability: str | None = None
+    state: str
+    error: str | None = None
+    title: str | None = None
+    device_id: str | None = None
+    device_name: str | None = None
+    duration_ms: int | None = None
+
+
+_STEP_ERROR_MAX_CHARS = 300
+
+
+def _is_internal_step(capability: str | None) -> bool:
+    """A step the user never sees as a step: the reply / question (``chat.*``) and the staging marker. The same
+    steps the outcome check leaves out (``outcome_check.is_tool_entry``)."""
+    return bool(capability) and (str(capability).startswith("chat.") or capability == CONTINUE_CAPABILITY_ID)
+
+
+async def _device_names(orchestrator: Any, user_id: str) -> dict[str, str]:
+    """id -> name of the caller's OWN devices, read once per stream: the bus awaits every handler in turn, so a
+    step handler must not wait on the registry or the database. Empty when the devices cannot be listed (the
+    names are a convenience; a step simply shows no device)."""
+    dm = getattr(orchestrator, "device_manager", None)
+    if dm is None:
+        return {}
+    try:
+        devices = await dm.list_devices(user_id)
+    except SQLAlchemyError as exc:  # the registry reloads from the database: names are optional, the stream starts
+        logger.warning("chat stream: could not list the devices of {}: {}", user_id, exc)
+        return {}
+    return {d.id: d.name for d in devices if getattr(d, "user_id", None) == user_id and d.name}
+
+
 @router.post("/stream")
 async def chat_stream(
     body: ChatRequest,
@@ -487,8 +554,11 @@ async def chat_stream(
 ) -> StreamingResponse:
     """Submit a goal and receive the reply as Server-Sent Events.
 
-    Events: ``status`` {stage, message} while planning/running tools; ``step`` {task_id, capability,
-    state, error} as each plan task starts/finishes; ``confirm`` {task_id, capability, reason, confirmation} when a step
+    Events: ``status`` {stage, message} while planning/running tools; ``plan`` {steps: [{task_id, capability,
+    title, device_id, device_name, depends_on}], stage} when a plan, a later stage or a replacement plan is about to
+    run (``chat.*`` and ``plan.continue`` steps are left out); ``step`` {task_id, capability, state, error, title,
+    device_id, device_name, duration_ms} as each plan task starts/finishes;
+    ``confirm`` {task_id, capability, reason, confirmation} when a step
     needs the user's approval (the page answers with ``POST /tasks/{id}/confirm`` or ``/deny``), then ``confirm_done`` {task_id, outcome} when it was
     answered on any device (the page closes its dialog); ``delta`` {delta}
     for each piece of the reply (already sanitized); ``done`` — the same JSON as
@@ -544,19 +614,52 @@ async def chat_stream(
         finally:
             hub.close()
 
+    def _device_name(device_id: str | None) -> str | None:
+        return device_names.get(device_id) if device_id else None
+
+    async def _on_plan(event: Event) -> None:
+        if event.data.get("request_id") != request_id:
+            return
+        try:
+            dag = DagStartedEvent.model_validate(event.data)
+        except ValidationError as exc:
+            logger.warning("chat stream: malformed dag.started for {}: {}", request_id, exc)
+            return
+        steps = [
+            StreamPlanStep(
+                task_id=s.task_id,
+                capability=s.capability,
+                title=s.title,
+                device_id=s.device_id,
+                device_name=_device_name(s.device_id),
+                depends_on=s.depends_on,
+            )
+            for s in dag.steps
+            if not _is_internal_step(s.capability)
+        ]
+        if steps:
+            hub.put(ChatStreamEvent.PLAN, StreamPlanFrame(steps=steps, stage=dag.stage).model_dump(mode="json"))
+
     async def _on_step(event: Event) -> None:
         d = event.data
-        if d.get("request_id") != request_id:
+        if d.get("request_id") != request_id or _is_internal_step(d.get("capability")):
             return
+        # Read field by field (not validated as a DagTask*Event): a frame missing a routing field still reaches the
+        # page, as it always has.
         started = str(getattr(event, "event_type", "")).endswith("task_started")
+        error, device_id, duration_ms = d.get("error"), d.get("device_id"), d.get("duration_ms")
         hub.put(
-            "step",
-            {
-                "task_id": d.get("task_id"),
-                "capability": d.get("capability"),
-                "state": "running" if started else (d.get("status") or "completed"),
-                "error": (str(d["error"])[:300] if d.get("error") else None),
-            },
+            ChatStreamEvent.STEP,
+            StreamStepFrame(
+                task_id=str(d.get("task_id") or ""),
+                capability=d.get("capability"),
+                state="running" if started else str(d.get("status") or "completed"),
+                error=str(error)[:_STEP_ERROR_MAX_CHARS] if error else None,
+                title=d.get("title"),
+                device_id=device_id,
+                device_name=_device_name(device_id),
+                duration_ms=duration_ms if isinstance(duration_ms, int) and not started else None,
+            ).model_dump(mode="json"),
         )
 
     async def _on_confirm(event: Event) -> None:
@@ -584,8 +687,10 @@ async def chat_stream(
             return
         hub.put("confirm_done", {"task_id": d.get("task_id"), "outcome": d.get("outcome")})
 
+    device_names = await _device_names(orchestrator, user_id)
     sub_id = await orchestrator.event_bus.subscribe("chat.status", _on_status)
-    step_ids = [await orchestrator.event_bus.subscribe(t, _on_step) for t in ("dag.task_started", "dag.task_finished")]
+    step_ids = [await orchestrator.event_bus.subscribe(EventType.DAG_STARTED.value, _on_plan)]
+    step_ids += [await orchestrator.event_bus.subscribe(t, _on_step) for t in ("dag.task_started", "dag.task_finished")]
     step_ids.append(await orchestrator.event_bus.subscribe("task.confirmation_requested", _on_confirm))
     step_ids.append(await orchestrator.event_bus.subscribe("task.confirmation_resolved", _on_confirm_done))
     runner = asyncio.create_task(_run(), name=f"chat_stream:{request_id}")
@@ -775,6 +880,8 @@ class ChatSessionSummary(BaseModel):
     last_message_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    # The newest message as one plain line (the sessions list only; null elsewhere or for an empty chat).
+    preview: str | None = None
 
 
 class ChatMessageOut(BaseModel):
@@ -786,7 +893,7 @@ class ChatMessageOut(BaseModel):
     task_id: str | None = None
     status: str | None = None
     tasks: list[ChatTaskResult] = []
-    attachments: list[dict[str, Any]] = []  # {id, name, truncated} of files attached to a user message
+    attachments: list[dict[str, Any]] = []  # {id, name, truncated, size} of files attached to a user message
 
 
 class ChatSearchHit(BaseModel):
@@ -807,7 +914,7 @@ class RenameRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=256)
 
 
-def _session_summary(s: ChatSessionModel) -> ChatSessionSummary:
+def _session_summary(s: ChatSessionModel, preview: str | None = None) -> ChatSessionSummary:
     return ChatSessionSummary(
         id=s.id,
         title=s.title,
@@ -815,7 +922,25 @@ def _session_summary(s: ChatSessionModel) -> ChatSessionSummary:
         last_message_at=s.last_message_at,
         created_at=s.created_at,
         updated_at=s.updated_at,
+        preview=preview,
     )
+
+
+_PREVIEW_MAX_CHARS = 100
+
+
+def _preview(text: str) -> str | None:
+    """The first non-empty line of ``text``, whitespace collapsed, at most ``_PREVIEW_MAX_CHARS`` (cut after a whole
+    word, ending in "…"). None when there is no text."""
+    line = next((" ".join(ln.split()) for ln in text.splitlines() if ln.strip()), "")
+    if not line:
+        return None
+    if len(line) <= _PREVIEW_MAX_CHARS:
+        return line
+    cut = line[: _PREVIEW_MAX_CHARS - 1]
+    if line[_PREVIEW_MAX_CHARS - 1] != " " and " " in cut:
+        cut = cut.rsplit(" ", 1)[0]  # never end on half a word (a single huge word is cut where it must be)
+    return cut.rstrip() + "…"
 
 
 @router.get("/commands")
@@ -864,7 +989,8 @@ async def list_sessions(
 ) -> list[ChatSessionSummary]:
     repo = ChatRepository(db_session)
     rows = await repo.list_sessions(user_id, limit=limit, offset=offset)
-    return [_session_summary(r) for r in rows]
+    heads = await repo.last_message_heads(user_id, [r.id for r in rows])
+    return [_session_summary(r, _preview(heads[r.id]) if r.id in heads else None) for r in rows]
 
 
 @router.get("/sessions/{session_id}", response_model=ChatSessionDetail)
@@ -888,7 +1014,10 @@ async def get_session(
             task_id=m.task_id,
             status=m.status,
             tasks=[ChatTaskResult(**t) for t in (m.metadata_json or {}).get("tasks", [])],
-            attachments=[a for a in (m.metadata_json or {}).get("attachments", []) if isinstance(a, dict)],
+            # `size` is null for a message stored before attachments recorded it
+            attachments=[
+                {"size": None, **a} for a in (m.metadata_json or {}).get("attachments", []) if isinstance(a, dict)
+            ],
         )
         for m in session.messages
     ]
