@@ -344,8 +344,9 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 
 - The app picks up a changed look on its next start, resume or server change, not instantly.
 - Screens still contain HUD-specific inline styles until their phase.
-- The committed goldens predate this Flutter version (they fail on `main` too; 17 of them in `screens_golden_test` and
-  `tasks_goldens_test` plus 4 in `test/chat/markdown_golden_test.dart`, re-checked 2026-12-16 on an unmodified `main`); regenerate them for both looks in phase 5.
+- The HUD goldens were regenerated on 2026-12-16 for the current Flutter version (28 images in `screens_golden_test`,
+  `tasks_goldens_test`, `schedules_golden_test`, `markdown_golden_test` and the permissions tests); the whole suite,
+  goldens included, passes on `main`.
 - The test renderer draws blurred shadows as flat bands, so the quiet goldens show a hard edge under raised cards that
   the running app does not.
 
