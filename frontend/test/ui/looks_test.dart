@@ -15,6 +15,8 @@ import 'package:pai_mobile/ui/home/home_screen.dart';
 import 'package:pai_mobile/ui/plugins/plugins_screen.dart';
 import 'package:pai_mobile/ui/profile/profile_screen.dart';
 import 'package:pai_mobile/ui/schedules/schedules_screen.dart';
+import 'package:pai_mobile/ui/shell/pai_shell.dart';
+import 'package:pai_mobile/ui/shell/pai_tab.dart';
 import 'package:pai_mobile/ui/tasks/tasks_screen.dart';
 import 'package:pai_mobile/ui/theme/theme.dart';
 
@@ -132,6 +134,39 @@ void main() {
             expect(t.takeException(), isNull);
           });
         }
+      }
+    }
+  });
+
+  group('the shell in both looks', () {
+    for (final look in [AppLook.quiet, AppLook.hud]) {
+      for (final size in [phone, const Size(900, 700), const Size(1280, 800)]) {
+        testWidgets('${look.name} at ${size.width.toInt()} px', (t) async {
+          var selected = -1;
+          await pumpHud(
+            t,
+            PaiShell(
+              index: 0,
+              onSelect: (i) => selected = i,
+              onSignOut: () {},
+              animateBackground: false,
+              destinations: [for (final tab in PaiTab.values) tab.destination],
+              body: const SizedBox.expand(),
+            ),
+            size: size,
+            look: look,
+          );
+          await t.pump(const Duration(milliseconds: 200));
+          expect(t.takeException(), isNull, reason: 'every destination fits (the sidebar scrolls)');
+          if (size.width >= 720) {
+            await t.tap(find.byIcon(PaiTab.devices.icon).first);
+            expect(selected, PaiTab.devices.index);
+          }
+          expect(
+            find.byKey(const Key('quiet-sidebar')),
+            look == AppLook.quiet && size.width >= 720 ? findsOneWidget : findsNothing,
+          );
+        });
       }
     }
   });
