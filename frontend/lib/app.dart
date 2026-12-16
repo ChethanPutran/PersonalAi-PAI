@@ -1576,7 +1576,19 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         devices: () => _deviceRepository?.devices ?? const [],
       ),
       PaiTab.notes: NotesTab(api: HttpNotesApi(api), plugins: _builtinPlugins),
-      PaiTab.documents: DocumentsScreen(api: HttpDocumentUploadsApi(api)),
+      PaiTab.documents: DocumentsScreen(
+        api: HttpDocumentUploadsApi(api),
+        // "Ask about it" leaves the question for the user to finish; "Summarize" is a whole request. Both go
+        // through the Assistant's normal path (planning, approvals, audit) and name the file for `document.*`.
+        onAsk: (doc, request) {
+          if (request.trimRight().endsWith(':')) {
+            _handoff.fill(request);
+          } else {
+            _handoff.submit(request);
+          }
+          setState(() => page = PaiTab.chat.index);
+        },
+      ),
       PaiTab.transfers: _transferTracker == null
           ? const Center(child: CircularProgressIndicator())
           : TransfersScreen(

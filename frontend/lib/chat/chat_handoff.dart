@@ -46,6 +46,22 @@ class ChatHandoff extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? _fill;
+
+  /// Places [text] in the Assistant's box without sending it, for the user to finish (Documents' "Ask about it").
+  void fill(String text) {
+    if (text.trim().isEmpty) return;
+    _fill = text;
+    notifyListeners();
+  }
+
+  /// The text to place in the box, once (null when none is waiting).
+  String? takeFill() {
+    final t = _fill;
+    _fill = null;
+    return t;
+  }
+
   /// The draft that came with an attach request, once (null when none is waiting).
   String? takeAttach() {
     final d = _attachDraft;
