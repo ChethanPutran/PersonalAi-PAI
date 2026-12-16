@@ -1,4 +1,4 @@
-"""The six providers. Each maps its own reply to ``SearchResult``; nothing else leaves this file."""
+"""The eight providers. Each maps its own reply to ``SearchResult``; nothing else leaves this file."""
 
 from __future__ import annotations
 
@@ -404,4 +404,88 @@ class SerpApi(SearchProvider):
         ]
 
 
-PROVIDERS = {c.name: c for c in (DuckDuckGo, SearXNG, Brave, Tavily, Serper, SerpApi)}
+class Exa(SearchProvider):
+    """Exa (search built for AI agents): web and news; snippets are Exa's highlights of each page."""
+
+    name, needs_key = "exa", True
+    kinds = frozenset({"web", "news"})
+    _URL = "https://api.exa.ai/search"
+    _HIGHLIGHT_JOIN = " … "
+
+    async def _post(self, query: str, limit: int, **extra: Any) -> list[dict[str, Any]]:
+        body: dict[str, Any] = {
+            "query": query,
+            "numResults": limit,
+            "type": "auto",
+            "contents": {"highlights": True},
+            **extra,
+        }
+        if self.safe_search:
+            body["moderation"] = True
+        r = await self._request("POST", self._URL, json=body, headers={"x-api-key": self.api_key})
+        return [x for x in r.json().get("results", []) if x.get("url")]
+
+    def _result(self, x: dict[str, Any]) -> SearchResult:
+        highlights = [h for h in (x.get("highlights") or []) if isinstance(h, str)]
+        snippet = self._HIGHLIGHT_JOIN.join(highlights) or (x.get("text") or "")
+        return R(
+            x.get("title") or "", x["url"], snippet, {"published": x.get("publishedDate"), "source": x.get("author")}
+        )
+
+    async def _web(self, query: str, limit: int) -> list[SearchResult]:
+        return [self._result(x) for x in await self._post(query, limit)]
+
+    async def _news(self, query: str, limit: int) -> list[SearchResult]:
+        return [self._result(x) for x in await self._post(query, limit, category="news")]
+
+
+class Firecrawl(SearchProvider):
+    """Firecrawl search (v2): web, news and images. Its plan bills about 2 credits per 10 results."""
+
+    name, needs_key = "firecrawl", True
+    kinds = frozenset({"web", "news", "images"})
+    _URL = "https://api.firecrawl.dev/v2/search"
+
+    async def _post(self, query: str, limit: int, source: str) -> list[dict[str, Any]]:
+        r = await self._request(
+            "POST",
+            self._URL,
+            json={"query": query, "limit": limit, "sources": [{"type": source}]},
+            headers={"Authorization": f"Bearer {self.api_key}"},
+        )
+        body = r.json()
+        if body.get("success") is False:
+            raise SearchError(
+                f"The '{self.name}' provider could not answer the search.", failure=ProviderFailure.BAD_REPLY
+            )
+        found = (body.get("data") or {}).get(source) or []
+        return [x for x in found if isinstance(x, dict)]
+
+    async def _web(self, query: str, limit: int) -> list[SearchResult]:
+        return [
+            R(x.get("title") or "", x["url"], x.get("description") or "")
+            for x in await self._post(query, limit, "web")
+            if x.get("url")
+        ]
+
+    async def _news(self, query: str, limit: int) -> list[SearchResult]:
+        return [
+            R(
+                x.get("title") or "",
+                x["url"],
+                x.get("snippet") or "",
+                {"published": x.get("date"), "thumbnail": x.get("imageUrl")},
+            )
+            for x in await self._post(query, limit, "news")
+            if x.get("url")
+        ]
+
+    async def _images(self, query: str, limit: int) -> list[SearchResult]:
+        return [
+            R(x.get("title") or "", x.get("url") or x["imageUrl"], "", {"image_url": x.get("imageUrl")})
+            for x in await self._post(query, limit, "images")
+            if x.get("imageUrl")
+        ]
+
+
+PROVIDERS = {c.name: c for c in (DuckDuckGo, SearXNG, Brave, Tavily, Serper, SerpApi, Exa, Firecrawl)}

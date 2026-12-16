@@ -8,7 +8,10 @@ from .provider_order import (
     DEFAULT_COOLDOWN_SECONDS,
     MAX_COOLDOWN_SECONDS,
     MIN_COOLDOWN_SECONDS,
+    AutoStrategy,
+    ProviderQuota,
     check_auto_order,
+    check_quotas,
     order_field_schema,
     provider_field_schema,
 )
@@ -21,6 +24,8 @@ class SearchProviderName(StrEnum):
     TAVILY = "tavily"  # WEB_SEARCH__TAVILY_API_KEY
     SERPER = "serper"  # WEB_SEARCH__SERPER_API_KEY
     SERPAPI = "serpapi"  # WEB_SEARCH__SERPAPI_API_KEY
+    EXA = "exa"  # WEB_SEARCH__EXA_API_KEY
+    FIRECRAWL = "firecrawl"  # WEB_SEARCH__FIRECRAWL_API_KEY
     AUTO = "auto"  # try auto_order, failing over to the next ready provider (PAI-BIP-010)
 
 
@@ -46,16 +51,27 @@ class WebSearchConfig(BaseModel):
     auto_cooldown_seconds: float = Field(
         default=DEFAULT_COOLDOWN_SECONDS, ge=MIN_COOLDOWN_SECONDS, le=MAX_COOLDOWN_SECONDS
     )
+    # Only with provider: auto. ordered = auto_order as written; weighted = the providers that have a quota below are
+    # drawn each request by how much allowance they have left for the rest of their period (the others keep their place).
+    auto_strategy: AutoStrategy = AutoStrategy.ORDERED
+    # Per provider: the plan's allowance, e.g. {"tavily": {"limit": 1000, "period": "month"}}. In auto mode a provider
+    # whose allowance (minus reserve) is used up is skipped until it renews. PAI counts its own calls only.
+    quotas: dict[SearchProviderName, ProviderQuota] = Field(default_factory=dict)
     max_results: int = Field(default=5, ge=1, le=20)
     timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     safe_search: bool = True
     searxng_url: str | None = None  # e.g. http://localhost:8080 (for provider searxng, also inside auto)
 
     _check_order = field_validator("auto_order")(check_auto_order)
+    _check_quotas = field_validator("quotas")(check_quotas)
 
     def effective_auto_order(self) -> list[str]:
         """The providers ``auto`` tries, in order: ``auto_order``, else the free default."""
         return [p.value for p in (self.auto_order or SEARCH_FREE_ORDER)]
+
+    def quota_map(self) -> dict[str, ProviderQuota]:
+        """``quotas`` keyed by provider name."""
+        return {p.value: q for p, q in self.quotas.items()}
 
 
 class NotesStorage(StrEnum):

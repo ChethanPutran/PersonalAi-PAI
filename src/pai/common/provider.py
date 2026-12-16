@@ -10,6 +10,10 @@
 * `ProviderChain` (PAI-BIP-010, `provider: auto`): tries the READY providers of one family in the admin's order and fails
   over only on a provider failure; a per-provider circuit breaker (in memory, rebuilt on reload) skips a provider that keeps
   failing. A valid answer, including an empty one, is never failed over.
+* Phase E (quota-aware auto): a provider with a ``ProviderQuota`` is "metered". The chain counts every call it makes to a
+  metered provider in a `QuotaLedger`, skips one whose allowance is used up (`QUOTA_EXHAUSTED`, until it renews) and, with
+  the ``weighted`` strategy, draws the metered providers' places in the order at random by their pace (units left / time
+  left), so each allowance lasts its whole period. Providers without a quota keep the place the admin gave them.
 * `ProviderProbes`: the admin's optional live probe (one real call, rate limited per provider). Its result never changes
   readiness or a circuit.
 
@@ -19,6 +23,8 @@ Not here: which providers exist, their order and the family's operations (the se
 from __future__ import annotations
 
 import asyncio
+import math
+import random
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
@@ -31,6 +37,8 @@ from urllib.parse import urlparse
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from pai.common.provider_quota import QuotaLedger, QuotaStatus
+from pai.config.models.provider_order import AutoStrategy, ProviderQuota
 from pai.observability.tracer import get_tracer
 
 
@@ -135,6 +143,7 @@ class ReadinessState(StrEnum):
     INVALID_URL = "invalid_url"  # set but not an http(s) URL
     UNSUPPORTED = "unsupported"  # cannot do the operation asked about
     COOLING_DOWN = "cooling_down"  # circuit open after repeated failures (`cooling_until`)
+    QUOTA_EXHAUSTED = "quota_exhausted"  # its configured allowance is used up until it renews (`quota`)
 
 
 class CircuitState(StrEnum):
@@ -161,6 +170,7 @@ class Readiness(BaseModel):
     last_failure_kind: ProviderFailure | None = None
     circuit: CircuitState = CircuitState.CLOSED
     cooling_until: datetime | None = None
+    quota: QuotaStatus | None = None  # metered providers only (auto mode with ``quotas``)
 
 
 def _is_http_url(value: str) -> bool:
@@ -324,10 +334,17 @@ class ProviderChain[P: ServiceProvider]:
         error_class: type[ProviderError] = ProviderError,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = _utc_now,
+        strategy: AutoStrategy = AutoStrategy.ORDERED,
+        quotas: Mapping[str, ProviderQuota] | None = None,
+        ledger: QuotaLedger | None = None,
+        rng: random.Random | None = None,
     ) -> None:
         unknown = [n for n in order if n not in providers]
         if unknown:
             raise ValueError(f"unknown {family} provider(s) in the order: {', '.join(unknown)}")
+        unknown = [n for n in (quotas or {}) if n not in providers]
+        if unknown:
+            raise ValueError(f"unknown {family} provider(s) in the quotas: {', '.join(unknown)}")
         self.family = family
         self.providers = dict(providers)
         self.order = list(dict.fromkeys(order))
@@ -337,6 +354,11 @@ class ProviderChain[P: ServiceProvider]:
         self._clock = clock
         self._wall = wall_clock
         self._circuits: dict[str, _Circuit] = {n: _Circuit() for n in self.providers}
+        self.strategy = strategy
+        self.quotas = dict(quotas or {})
+        # counts must outlive the chain (a reload builds a new one), so the owner passes its ledger in
+        self.ledger = ledger if ledger is not None else QuotaLedger()
+        self._rng = rng or random.Random()  # spreads load only; nothing secret depends on it
 
     # ---- circuit ----------------------------------------------------------------------------------------------------
 
@@ -389,7 +411,47 @@ class ProviderChain[P: ServiceProvider]:
             if ready.state is ReadinessState.READY:
                 update["state"] = ReadinessState.COOLING_DOWN
                 update["detail"] = f"skipped after repeated failures until {until.isoformat(timespec='seconds')}"
+        quota = self.quotas.get(name)
+        if quota is not None:
+            status = self.ledger.status(name, quota)
+            update["quota"] = status
+            if update.get("state", ready.state) is ReadinessState.READY and not self.ledger.can_spend(name, quota):
+                update["state"] = ReadinessState.QUOTA_EXHAUSTED
+                update["detail"] = _quota_detail(status)
         return ready.model_copy(update=update)
+
+    def attempt_order(self) -> list[str]:
+        """The order one operation tries its providers in.
+
+        ``ordered``: ``order`` as written. ``weighted``: the places the metered providers hold in ``order`` are refilled
+        by a weighted draw without replacement (weight = the ledger's pace); a provider with no allowance left goes last
+        (readiness skips it anyway). Unmetered providers never move, so "free first, paid by weight" is
+        ``[duckduckgo, tavily, serper]`` and "paid by weight, free as the fallback" is ``[tavily, serper, duckduckgo]``.
+        """
+        if self.strategy is AutoStrategy.ORDERED:
+            return list(self.order)
+        slots = [i for i, n in enumerate(self.order) if n in self.quotas]
+        metered = [self.order[i] for i in slots]
+
+        def key(name: str) -> float:
+            # Efraimidis-Spirakis weighted draw without replacement, in log form: u ** (1 / w) underflows to 0 for
+            # pace weights (units per second, ~1e-4), log(u) / w stays finite. 1 - random() is in (0, 1].
+            weight = self.ledger.weight(name, self.quotas[name])
+            return math.log(1.0 - self._rng.random()) / weight if weight > 0 else -math.inf
+
+        drawn = sorted(metered, key=key, reverse=True)
+        out = list(self.order)
+        for i, name in zip(slots, drawn, strict=True):
+            out[i] = name
+        return out
+
+    async def _spend(self, name: str) -> bool:
+        """Count one call to a metered provider BEFORE making it (a call that fails may still be billed).
+
+        Returns False when the allowance ran out since readiness was read (another request took the last units).
+        """
+        quota = self.quotas.get(name)
+        return quota is None or await self.ledger.record(name, quota)
 
     def readiness(self, operation: str | None = None) -> list[Readiness]:
         """Every provider of the family (the order first, then the rest), with its circuit state."""
@@ -430,11 +492,12 @@ class ProviderChain[P: ServiceProvider]:
         tried: list[ChainAttempt] = []
         skipped: list[ChainSkip] = []
         budget_spent = False
+        order = self.attempt_order()
         async with get_tracer().span(
-            "provider.chain", family=self.family, operation=operation, order=list(self.order)
+            "provider.chain", family=self.family, operation=operation, order=order, strategy=self.strategy.value
         ) as span:
             try:
-                for name in self.order:
+                for name in order:
                     ready = self._ready_for(name, wanted)
                     if ready.state is not ReadinessState.READY:
                         skipped.append(ChainSkip(provider=name, state=ready.state, detail=ready.detail))
@@ -444,6 +507,10 @@ class ProviderChain[P: ServiceProvider]:
                         budget_spent = True
                         break
                     circuit = self._circuits[name]
+                    if not await self._spend(name):
+                        used_up = self._ready_for(name, wanted)
+                        skipped.append(ChainSkip(provider=name, state=used_up.state, detail=used_up.detail))
+                        continue
                     if self.circuit_state(name) is CircuitState.HALF_OPEN:
                         circuit.trial_running = True
                     try:
@@ -489,6 +556,12 @@ class ProviderChain[P: ServiceProvider]:
                     f"The '{name}' {self.family} provider that gave this id cannot be used now ({ready.detail}).",
                     failure=ProviderFailure.NOT_CONFIGURED,
                 )
+            if not await self._spend(name):
+                raise self.error_class(
+                    f"The '{name}' {self.family} provider that gave this id cannot be used now "
+                    f"({self._ready_for(name, [operation]).detail}).",
+                    failure=ProviderFailure.NOT_CONFIGURED,
+                )
             if self.circuit_state(name) is CircuitState.HALF_OPEN:
                 self._circuits[name].trial_running = True
             try:
@@ -518,6 +591,15 @@ class ProviderChain[P: ServiceProvider]:
         if budget_spent:
             msg += "; the time budget was spent before the others were tried"
         return self.error_class(msg + ".", failure=tried[-1].failure)
+
+
+def _quota_detail(status: QuotaStatus) -> str:
+    used = f"used {status.used} of {status.limit}" + (f" (reserve {status.reserve})" if status.reserve else "")
+    if status.resets_at is not None:
+        return f"allowance {used}; renews {status.resets_at.date().isoformat()}"
+    if status.expires is not None:
+        return f"one-time credits {used}; they lapse after {status.expires.isoformat()}"
+    return f"one-time credits {used}"
 
 
 def auto_readiness_warning(family: str, ready_in_order: Sequence[Readiness]) -> str | None:

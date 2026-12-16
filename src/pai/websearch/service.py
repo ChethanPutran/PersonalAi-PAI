@@ -1,13 +1,18 @@
 """Holds the web search providers: the ONE named in ``web_search.provider``, or, with ``provider: auto``, a
 `ProviderChain` over ``auto_order`` that fails over between them (PAI-BIP-010). Every provider is built (cheap, no
 network) so the admin sees the readiness of each; ``reconfigure`` swaps them on a running server (settings reload).
+In auto mode, providers with a ``quotas`` entry are metered (phase E): their calls are counted in one `QuotaLedger` that
+outlives every reload, a used-up one is skipped, and ``auto_strategy: weighted`` spreads requests by allowance left.
 URL readers and the research sources are not providers: they are unchanged by auto mode."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from pai.common.provider import ProbeResult, ProviderChain, ProviderFailure, ProviderProbes, Readiness
+from pai.common.provider_quota import QuotaLedger
+from pai.config.models.provider_order import AutoStrategy
 from pai.config.models.web_search import SearchProviderName, WebSearchConfig
 
 from . import fetch as page_fetch
@@ -49,9 +54,11 @@ def build_provider(cfg: WebSearchConfig, secrets: Any) -> SearchProvider:
 class WebSearchService:
     """Web search on one provider (named) or through the chain (auto), plus the research sources and URL readers."""
 
-    def __init__(self, cfg: WebSearchConfig, secrets: Any = None) -> None:
+    def __init__(self, cfg: WebSearchConfig, secrets: Any = None, *, usage_path: Path | None = None) -> None:
+        """``usage_path``: the JSON file the metered providers' counts are kept in (None = memory only)."""
         self.secrets = secrets
         self.probes = ProviderProbes("web_search")  # survives a reload: the probe rate limit must not reset
+        self.ledger = QuotaLedger(usage_path)  # survives a reload: a reload must not hand out a fresh allowance
         self._apply(cfg)
 
     def _apply(self, cfg: WebSearchConfig) -> None:
@@ -65,6 +72,9 @@ class WebSearchService:
                 timeout_seconds=cfg.timeout_seconds,
                 cooldown_seconds=cfg.auto_cooldown_seconds,
                 error_class=SearchError,
+                strategy=cfg.auto_strategy,
+                quotas=cfg.quota_map(),
+                ledger=self.ledger,
             )
             active = cfg.effective_auto_order()[0]
         else:
@@ -75,14 +85,20 @@ class WebSearchService:
         """Apply reloaded settings; a new chain starts with every circuit closed."""
         self._apply(cfg)
         if self.chain is not None:
-            return f"auto: {', '.join(self.chain.order)}"
+            weighted = " (weighted)" if self.chain.strategy is AutoStrategy.WEIGHTED else ""
+            return f"auto: {', '.join(self.chain.order)}{weighted}"
         return f"provider '{self.provider.name}'"
 
     def mode(self) -> dict[str, Any]:
-        """``{mode: auto|named, active, order}`` for the admin view."""
+        """``{mode: auto|named, active, order, strategy}`` for the admin view."""
         if self.chain is not None:
-            return {"mode": "auto", "active": None, "order": list(self.chain.order)}
-        return {"mode": "named", "active": self.provider.name, "order": [self.provider.name]}
+            return {
+                "mode": "auto",
+                "active": None,
+                "order": list(self.chain.order),
+                "strategy": self.chain.strategy.value,
+            }
+        return {"mode": "named", "active": self.provider.name, "order": [self.provider.name], "strategy": None}
 
     def readiness(self) -> list[Readiness]:
         """Every provider's readiness (and circuit state in auto). Never calls a service."""

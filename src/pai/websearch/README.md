@@ -15,5 +15,7 @@ A service family (PAI-BIP-009) behind a user switch. Design: [PAI-BIP-001](../..
   every redirect hop checked, byte cap and timeout; they are MEDIUM risk and ask first. Results are untrusted web text.
 - **Auto mode.** `web.search*` go through a `ProviderChain` with `provider: auto` (the search kind decides which providers
   can be tried); research search and the URL readers are not providers and never fail over.
+- **Allowances** (PAI-BIP-010 phase E). `web_search.quotas` meters a provider (counted per period in one `QuotaLedger`
+  the service keeps across reloads); `auto_strategy: weighted` spreads requests by allowance left. Auto mode only.
 
 Tests: `.venv/bin/python -m pytest tests/websearch -q`.

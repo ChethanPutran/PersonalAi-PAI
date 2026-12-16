@@ -1,7 +1,7 @@
 // Provider readiness / auto order / probe helpers behind the Settings badges and the Resources Providers card.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readinessChip, readinessByProvider, moveItem, toggleOrdered, probeSummary, modeText, providerRows }
+import { readinessChip, readinessByProvider, moveItem, toggleOrdered, probeSummary, modeText, providerRows, quotaText }
   from '../../../src/pai/api/admin/static/js/providers_model.js';
 
 const VIEW = {
@@ -53,4 +53,17 @@ test('the Providers card lists the order first, with circuit, last failure and l
   assert.equal(rows[0].probe, 'failed (rate_limited): HTTP 429');
   assert.equal(probeSummary({ ok: true, latency_ms: 12 }), 'ok in 12 ms');
   assert.equal(probeSummary(null), '');
+});
+
+test('a metered provider shows its allowance and a used-up one its own chip', () => {
+  assert.equal(readinessChip({ state: 'quota_exhausted', detail: 'allowance used 250 of 250' }).label, 'allowance used up');
+  assert.equal(quotaText({ used: 12, limit: 1000, reserve: 20, period: 'month', resets_at: '2027-01-01T00:00:00Z' }),
+    'used 12 / 1000 this month, 20 kept in reserve, renews 2027-01-01');
+  assert.equal(quotaText({ used: 3, limit: 2500, reserve: 0, period: 'once', resets_at: null, expires: '2027-06-30' }),
+    'used 3 / 2500 (one-time credits), lapse after 2027-06-30');
+  assert.equal(quotaText(null), '');
+  const fam = { mode: 'auto', strategy: 'weighted', order: ['tavily', 'serper'],
+    providers: [{ provider: 'tavily', state: 'ready', quota: { used: 1, limit: 10, period: 'day', resets_at: null } }] };
+  assert.equal(modeText(fam), 'auto (weighted): tavily → serper');
+  assert.equal(providerRows(fam)[0].quota, 'used 1 / 10 today');
 });

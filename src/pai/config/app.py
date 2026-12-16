@@ -130,6 +130,10 @@ class SecretSettings(BaseSettings):
     web_search_serpapi_api_key: str | None = Field(
         default=None, validation_alias="WEB_SEARCH__SERPAPI_API_KEY", repr=False
     )
+    web_search_exa_api_key: str | None = Field(default=None, validation_alias="WEB_SEARCH__EXA_API_KEY", repr=False)
+    web_search_firecrawl_api_key: str | None = Field(
+        default=None, validation_alias="WEB_SEARCH__FIRECRAWL_API_KEY", repr=False
+    )
 
     generation_gemini_api_key: str | None = Field(
         default=None, validation_alias="GENERATION__GEMINI_API_KEY", repr=False
