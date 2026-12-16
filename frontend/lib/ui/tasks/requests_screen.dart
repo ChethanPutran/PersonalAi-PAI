@@ -9,13 +9,16 @@ import 'request_timeline_view.dart';
 /// Activity, "Requests": what the user asked PAI, newest first. A request opens to its steps.
 class RequestsScreen extends StatefulWidget {
   /// Creates the screen.
-  const RequestsScreen({super.key, required this.service, this.deviceName});
+  const RequestsScreen({super.key, required this.service, this.deviceName, this.initialRequestId});
 
   /// Where the requests and their steps come from.
   final TaskService service;
 
   /// A device's display name by id, for the steps.
   final String? Function(String? id)? deviceName;
+
+  /// The request to show first (opened from a task).
+  final String? initialRequestId;
 
   @override
   State<RequestsScreen> createState() => _RequestsScreenState();
