@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../auth/auth_service.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'login_quiet.dart';
 
 class LoginScreen extends StatefulWidget {
   final AuthService auth;
@@ -27,6 +30,12 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _busy = false;
   bool _isRegistering = false;
   String? _error;
+
+  // Quiet look: the password shown in plain text, and the server editor opened under its row.
+  bool _showPassword = false;
+  bool _serverOpen = false;
+
+  void _set(VoidCallback change) => setState(change);
 
   @override
   void dispose() {
@@ -65,6 +74,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     return HudScaffold(
