@@ -155,8 +155,10 @@ class _CapabilityPickerSheetState extends State<CapabilityPickerSheet> {
                         child: Semantics(
                           header: true,
                           child: Text(
-                            g.key.toUpperCase(),
-                            style: text.labelSmall?.copyWith(color: context.pai.muted, letterSpacing: 1.2),
+                            context.design.uppercaseLabels ? g.key.toUpperCase() : g.key,
+                            style: context.design.uppercaseLabels
+                                ? text.labelSmall?.copyWith(color: context.pai.muted, letterSpacing: 1.2)
+                                : TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: context.pai.muted),
                           ),
                         ),
                       ),
