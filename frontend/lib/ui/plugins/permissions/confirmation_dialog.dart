@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../plugins/permissions/permission_models.dart';
 import '../../theme/theme.dart';
+import '../../widgets/pai/pai.dart';
+import 'approval_words.dart';
 import 'permission_widgets.dart';
 
 /// Sends the user's approval to the server. Throw [ConfirmationException] (or anything else)
@@ -22,20 +24,46 @@ Future<bool> showConfirmationDialog(
   Set<ConfirmationScope>? limitScopes,
 }) async {
   final shown = limitScopes == null ? request : request.restrictedTo(limitScopes);
+  // The quiet look on a phone: a bottom sheet (board PhoneApproval). It cannot be swiped away: the user answers.
+  if (!context.design.brackets && paiIsPhone(context)) {
+    final result = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
+      useSafeArea: true,
+      showDragHandle: false,
+      backgroundColor: context.design.base,
+      barrierColor: Colors.black.withValues(alpha: 0.38),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
+      builder: (_) => ConfirmationDialog(request: shown, onConfirm: onConfirm, onDeny: onDeny, sheet: true),
+    );
+    return result == true;
+  }
   final result = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
+    barrierColor: context.design.brackets ? null : Colors.black.withValues(alpha: 0.32),
     builder: (_) => ConfirmationDialog(request: shown, onConfirm: onConfirm, onDeny: onDeny),
   );
   return result == true;
 }
 
 class ConfirmationDialog extends StatefulWidget {
-  const ConfirmationDialog({super.key, required this.request, required this.onConfirm, required this.onDeny});
+  const ConfirmationDialog({
+    super.key,
+    required this.request,
+    required this.onConfirm,
+    required this.onDeny,
+    this.sheet = false,
+  });
 
   final ConfirmationRequest request;
   final ConfirmCallback onConfirm;
   final DenyCallback onDeny;
+
+  /// Drawn as the phone's bottom sheet (quiet look).
+  final bool sheet;
 
   @override
   State<ConfirmationDialog> createState() => _ConfirmationDialogState();
@@ -372,6 +400,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quiet(context);
     final text = Theme.of(context).textTheme;
     final device = _r.deviceName ?? _r.deviceId ?? 'this device';
     return AlertDialog(
@@ -431,6 +460,404 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
               : Text(_allowLabel),
         ),
       ],
+    );
+  }
+
+  // ------------------------------------------------------------------ quiet look (boards Approval / PhoneApproval)
+
+  String _scopeLabel(ConfirmationScope scope) => switch (scope) {
+    ConfirmationScope.once => 'Just this once',
+    ConfirmationScope.session => _pinned ? 'For this session, this exact command' : 'For this session',
+    ConfirmationScope.always => 'Always…',
+  };
+
+  String _scopeShort(ConfirmationScope scope) => switch (scope) {
+    ConfirmationScope.once => 'Just this once',
+    ConfirmationScope.session => 'For this session',
+    ConfirmationScope.always => 'Always',
+  };
+
+  Key _scopeKey(ConfirmationScope scope) => Key('scope-${scope.name}');
+
+  /// The thing being approved: the command in a box, else the parameters as name / value lines.
+  Widget? _quietSubject(BuildContext context, {required bool phone}) {
+    final d = context.design;
+    final p = context.pai;
+    final command = approvalSubject(_r);
+    final lines = command != null ? [command] : [for (final x in _r.parametersSummary) '${x.name}: ${x.valuePreview}'];
+    if (lines.isEmpty) return null;
+    return Container(
+      key: const Key('confirm-subject'),
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 14, vertical: phone ? 14 : 12),
+      decoration: BoxDecoration(
+        color: d.grouped,
+        borderRadius: BorderRadius.circular(phone ? 12 : 8),
+        border: Border.all(color: d.hairline),
+      ),
+      child: SelectableText(
+        lines.join('\n'),
+        style: PaiText.mono(size: phone ? 13 : 13.5, color: p.strong).copyWith(height: 1.6),
+      ),
+    );
+  }
+
+  Widget _quietWarning(BuildContext context) {
+    final warn = context.pai.amber;
+    final p = context.pai;
+    return Container(
+      key: const Key('confirm-untrusted'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(warn.withValues(alpha: 0.11), context.design.raised),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: warn.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: PaiIcon(PaiGlyphs.warning, size: 17, color: warn),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: untrustedWarning(_r),
+                    style: TextStyle(fontWeight: FontWeight.w600, color: p.strong),
+                  ),
+                  TextSpan(
+                    text: ' Check it before you approve.',
+                    style: TextStyle(color: p.muted),
+                  ),
+                ],
+              ),
+              style: const TextStyle(fontSize: 13, height: 1.45),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quietRiskPill(BuildContext context) {
+    final c = riskColor(context, _r.risk);
+    final fg = context.design.isDark ? Color.lerp(c, Colors.white, 0.45)! : c;
+    return Container(
+      key: const Key('risk-note'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.sheet) ...[PaiIcon(PaiGlyphs.shield, size: 13, color: fg), const SizedBox(width: 4)],
+          Text(
+            riskLabel(_r.risk),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Desktop: one radio row per scope the server allows.
+  Widget _quietScopeRadios(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Allow',
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.muted),
+        ),
+        const SizedBox(height: 4),
+        for (final scope in _r.allowedScopes)
+          Semantics(
+            inMutuallyExclusiveGroup: true,
+            selected: _scope == scope,
+            button: true,
+            label: _scopeLabel(scope),
+            excludeSemantics: true,
+            child: InkWell(
+              key: _scopeKey(scope),
+              borderRadius: BorderRadius.circular(6),
+              onTap: _busy ? null : () => setState(() => _scope = scope),
+              child: SizedBox(
+                height: 32,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: _scope == scope ? d.accent : d.hairlineStrong,
+                          width: _scope == scope ? 1.5 : 1.25,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: _scope == scope
+                          ? Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(color: d.accent, shape: BoxShape.circle),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 10),
+                    Text(_scopeLabel(scope), style: TextStyle(fontSize: 14, color: p.strong)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Phone: a segmented control of the allowed scopes.
+  Widget _quietScopeSegments(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: d.field, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        children: [
+          for (final scope in _r.allowedScopes)
+            Expanded(
+              child: Semantics(
+                inMutuallyExclusiveGroup: true,
+                selected: _scope == scope,
+                button: true,
+                label: _scopeLabel(scope),
+                excludeSemantics: true,
+                child: GestureDetector(
+                  key: _scopeKey(scope),
+                  onTap: _busy ? null : () => setState(() => _scope = scope),
+                  child: AnimatedContainer(
+                    duration: PaiMotion.durationOf(context, PaiMotion.quick),
+                    height: 40,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _scope == scope ? d.raised : Colors.transparent,
+                      borderRadius: BorderRadius.circular(9),
+                      boxShadow: _scope == scope
+                          ? const [BoxShadow(color: Color(0x1F000000), blurRadius: 3, offset: Offset(0, 1))]
+                          : null,
+                    ),
+                    child: Text(
+                      _scopeShort(scope),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: _scope == scope ? FontWeight.w600 : FontWeight.w500,
+                        color: _scope == scope ? p.strong : p.muted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quietButton({
+    required Key key,
+    required String label,
+    required bool primary,
+    required VoidCallback? onPressed,
+    required double height,
+    bool autofocus = false,
+    bool busy = false,
+  }) {
+    final d = context.design;
+    final p = context.pai;
+    final radius = BorderRadius.circular(height >= 44 ? 12 : 8);
+    return Opacity(
+      opacity: onPressed == null && !busy ? 0.5 : 1,
+      child: Material(
+        color: primary ? d.accent : (widget.sheet ? d.field : d.raised),
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: primary || widget.sheet ? BorderSide.none : BorderSide(color: d.hairlineStrong),
+        ),
+        child: InkWell(
+          key: key,
+          autofocus: autofocus,
+          onTap: onPressed,
+          borderRadius: radius,
+          focusColor: d.accent.withValues(alpha: 0.12),
+          child: SizedBox(
+            height: height,
+            child: Center(
+              child: busy
+                  ? SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: primary ? d.onAccent : d.accentText),
+                    )
+                  : Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: height >= 44 ? 17 : 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: primary ? d.onAccent : p.strong,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quiet(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    final phone = widget.sheet;
+    final note = approvalNote(_r);
+    final subject = _quietSubject(context, phone: phone);
+    final children = <Widget>[
+      if (phone) ...[
+        Center(
+          child: Container(
+            width: 36,
+            height: 5,
+            decoration: BoxDecoration(color: d.hairline, borderRadius: BorderRadius.circular(3)),
+          ),
+        ),
+        const SizedBox(height: 18),
+        Align(alignment: Alignment.centerLeft, child: _quietRiskPill(context)),
+      ] else
+        Row(
+          children: [
+            PaiTile(approvalGlyph(_r.capability), color: riskColor(context, _r.risk), size: 36),
+            const SizedBox(width: 10),
+            _quietRiskPill(context),
+          ],
+        ),
+      const SizedBox(height: 12),
+      Text(
+        approvalQuestion(_r),
+        key: const Key('confirm-title'),
+        style: TextStyle(
+          fontSize: phone ? 22 : 19,
+          fontWeight: FontWeight.w700,
+          letterSpacing: phone ? -0.5 : -0.35,
+          height: 1.2,
+          color: p.strong,
+        ),
+      ),
+      if (_r.reason != null) ...[
+        const SizedBox(height: 8),
+        Text(
+          _r.reason!,
+          style: TextStyle(fontSize: phone ? 15 : 14, height: 1.45, color: p.muted),
+        ),
+      ],
+      if (subject != null) ...[const SizedBox(height: 14), subject],
+      if (note != null) ...[
+        const SizedBox(height: 12),
+        Text(
+          note,
+          style: TextStyle(fontSize: phone ? 14.5 : 14, height: 1.45, color: p.muted),
+        ),
+      ],
+      if (_r.untrustedInputs.isNotEmpty) ...[const SizedBox(height: 14), _quietWarning(context)],
+      if (_r.allowedScopes.length > 1) ...[
+        SizedBox(height: phone ? 16 : 14),
+        phone ? _quietScopeSegments(context) : _quietScopeRadios(context),
+      ],
+      if (_scope == ConfirmationScope.session && _r.agentTools.isNotEmpty) _agentToolsChoice(),
+      if (_showBinding) _bindingChoices(),
+      if (_scope == ConfirmationScope.always) _expiryChoice(),
+      if (_error != null) ...[
+        const SizedBox(height: 12),
+        Text(
+          _error!,
+          key: const Key('confirm-error'),
+          style: TextStyle(fontSize: 13.5, color: p.red),
+        ),
+      ],
+      SizedBox(height: phone ? 16 : 18),
+      if (phone) ...[
+        _quietButton(
+          key: const Key('confirm-allow'),
+          label: 'Approve',
+          primary: true,
+          height: 50,
+          busy: _busy,
+          onPressed: (_busy || !_valid) ? null : _confirm,
+        ),
+        const SizedBox(height: 10),
+        _quietButton(
+          key: const Key('confirm-deny'),
+          label: 'Deny',
+          primary: false,
+          height: 50,
+          autofocus: true, // the safest action holds the initial focus
+          onPressed: _busy ? null : _deny,
+        ),
+      ] else
+        Row(
+          children: [
+            Expanded(
+              child: _quietButton(
+                key: const Key('confirm-deny'),
+                label: 'Deny',
+                primary: false,
+                height: 36,
+                autofocus: true, // the safest action holds the initial focus
+                onPressed: _busy ? null : _deny,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _quietButton(
+                key: const Key('confirm-allow'),
+                label: 'Approve',
+                primary: true,
+                height: 36,
+                busy: _busy,
+                onPressed: (_busy || !_valid) ? null : _confirm,
+              ),
+            ),
+          ],
+        ),
+      if (_r.risk.isElevated) ...[
+        const SizedBox(height: 12),
+        Text(
+          'Risky steps can only be approved here, never by voice.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12.5, color: p.muted),
+        ),
+      ],
+    ];
+    final body = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+    if (phone) {
+      return SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 28), child: body);
+    }
+    return Dialog(
+      backgroundColor: d.overlay,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: d.hairline),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: body),
+      ),
     );
   }
 }
