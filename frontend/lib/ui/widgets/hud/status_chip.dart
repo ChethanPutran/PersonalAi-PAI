@@ -113,7 +113,14 @@ class _StatusDotState extends State<StatusDot> with SingleTickerProviderStateMix
           decoration: BoxDecoration(
             color: color,
             shape: BoxShape.circle,
-            boxShadow: [BoxShadow(color: color.withValues(alpha: g), blurRadius: 8, spreadRadius: 1)],
+            boxShadow: context.design.brackets
+                ? [BoxShadow(color: color.withValues(alpha: g), blurRadius: 8, spreadRadius: 1)]
+                : [
+                    BoxShadow(
+                      color: color.withValues(alpha: g * 0.8),
+                      spreadRadius: 2.5 * _c.value,
+                    ),
+                  ],
           ),
         );
       },
@@ -132,6 +139,35 @@ class StatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = status.colorOf(context);
     final text = label ?? status.label;
+    final design = context.design;
+    if (!design.uppercaseLabels) {
+      // Sentence case whatever the caller passed ('running' -> 'Running').
+      final shown = text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+      return Semantics(
+        label: 'Status: $text',
+        excludeSemantics: true,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 3 : 4),
+          decoration: BoxDecoration(
+            color: c.withValues(alpha: design.isDark ? 0.13 : 0.10),
+            borderRadius: BorderRadius.circular(PaiRadii.pill),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StatusDot(status: status, size: compact ? 6 : 7),
+              const SizedBox(width: 6),
+              Text(
+                shown,
+                style: Theme.of(
+                  context,
+                ).textTheme.labelMedium?.copyWith(color: c, fontWeight: FontWeight.w600, fontSize: compact ? 12 : 12.5),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Semantics(
       label: 'Status: $text',
       excludeSemantics: true,

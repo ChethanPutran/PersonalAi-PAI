@@ -47,6 +47,7 @@ row marked Covered means "a document discusses this path", not "the design is co
 | `src/pai/plans` | [PAI-ORCH-020](01_orchestration/execution_engine/plan_persistence.md), [PAI-ORCH-000](01_orchestration/README.md) | [PAI-ORCH-007](01_orchestration/execution_engine/task_lifecycle.md) | Covered |
 | `src/pai/plugins` | [PAI-PLG-000](02_plugin_system/README.md), [PAI-PLG-005](02_plugin_system/plugin_versioning_and_release.md), [PAI-PLG-001](02_plugin_system/plugin_architecture.md), [PAI-FND-004](00_project_foundation/versioning_and_release_tooling.md) | [PAI-BIP-008](12_builtin_plugins/builtin_switching_and_text.md), [PAI-DEV-006](03_device_management/device_agent_package.md), [PAI-DEV-010](03_device_management/device_agent_deep_audit.md), [PAI-FE-001](13_frontend/app_architecture.md), [PAI-PLG-002](02_plugin_system/capability_discovery.md) | Covered |
 | `src/pai/prompts` | [PAI-FND-000](00_project_foundation/README.md), [PAI-FND-002](00_project_foundation/prompt_registry_and_versions.md), [PAI-SEC-011](08_security/security_code_sweep.md) | - | Covered |
+| `src/pai/appearance` | [PAI-FE-011](13_frontend/ui_redesign.md) | [PAI-API-002](09_api_and_server/api_routes_and_middleware.md) | Covered |
 | `src/pai/common/enums` | [PAI-COM-003](04_communication/message_protocol.md), [PAI-COM-000](04_communication/README.md) | - | Covered |
 | `src/pai/scheduler` | [PAI-ORCH-000](01_orchestration/README.md), [PAI-ORCH-010](01_orchestration/task_scheduler/scheduled_actions.md), [PAI-SEC-000](08_security/README.md) | - | Covered |
 | `src/pai/security` | [PAI-SEC-000](08_security/README.md), [PAI-SEC-008](08_security/audit_log.md), [PAI-DEV-000](03_device_management/README.md), [PAI-PLG-000](02_plugin_system/README.md) | [PAI-API-005](09_api_and_server/user_accounts_and_settings.md), [PAI-API-006](09_api_and_server/authorization_review.md), [PAI-DEV-004](03_device_management/device_enrollment_and_credentials.md), [PAI-DEV-005](03_device_management/remote_access_switches.md), [PAI-FE-007](13_frontend/client_security_review.md) | Covered |
@@ -126,6 +127,7 @@ row marked Covered means "a document discusses this path", not "the design is co
 ## Frontend (`frontend/lib/`)
 | Item | Primary design docs | Also mentioned in | State |
 |---|---|---|---|
+| `frontend/lib/appearance` | [PAI-FE-011](13_frontend/ui_redesign.md) | [PAI-FE-001](13_frontend/app_architecture.md) | Covered |
 | `frontend/lib/agents` | - | [None](README.md), [PAI-AGT-000](11_agents_and_automation/README.md), [PAI-AGT-001](11_agents_and_automation/react_agent_runtime.md), [PAI-AGT-002](11_agents_and_automation/agent_tools_and_safety.md), [PAI-AGT-003](11_agents_and_automation/computer_control_contract.md) | Name match only (verify) |
 | `frontend/lib/app.dart` | [PAI-FE-001](13_frontend/app_architecture.md), [PAI-FE-008](13_frontend/home_command_center.md) | [PAI-FE-000](13_frontend/README.md) | Covered |
 | `frontend/lib/auth` | [PAI-FE-001](13_frontend/app_architecture.md) | [PAI-FE-000](13_frontend/README.md), [PAI-FE-006](13_frontend/android_native_audit.md), [PAI-FE-007](13_frontend/client_security_review.md) | Covered |

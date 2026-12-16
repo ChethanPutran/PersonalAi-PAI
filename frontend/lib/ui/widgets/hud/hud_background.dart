@@ -40,7 +40,8 @@ class _HudBackgroundState extends State<HudBackground> with SingleTickerProvider
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final run = widget.animate && !MediaQuery.disableAnimationsOf(context);
+    // Only the HUD look animates its backdrop; the quiet look's is still (no repaint every frame behind the tabs).
+    final run = widget.animate && context.design.ambientBackdrop && !MediaQuery.disableAnimationsOf(context);
     if (run && !_c.isAnimating) {
       _c.repeat();
     } else if (!run && _c.isAnimating) {
@@ -64,9 +65,25 @@ class _HudBackgroundState extends State<HudBackground> with SingleTickerProvider
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     if (HudBackground.debugFlat) {
-      return ColoredBox(color: dark ? PaiColors.bg1 : Theme.of(context).scaffoldBackgroundColor, child: widget.child);
+      final flat = context.design.ambientBackdrop ? PaiColors.bg1 : context.design.canvas;
+      return ColoredBox(color: dark ? flat : Theme.of(context).scaffoldBackgroundColor, child: widget.child);
     }
     if (!dark) return ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: widget.child);
+    final design = context.design;
+    if (!design.ambientBackdrop) {
+      // Quiet: the canvas with one soft accent glow at the top. Static, so it is painted once.
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: design.canvas,
+          gradient: RadialGradient(
+            center: const Alignment(-0.4, -1.1),
+            radius: 1.3,
+            colors: [Color.alphaBlend(design.accent.withValues(alpha: 0.06), design.canvas), design.canvas],
+          ),
+        ),
+        child: widget.child,
+      );
+    }
     return Stack(
       fit: StackFit.expand,
       children: [

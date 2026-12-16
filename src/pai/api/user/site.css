@@ -52,3 +52,40 @@ code, pre, kbd { font-family: var(--font-mono); }
 .btn.primary, .btn.primary:hover { box-shadow: 0 0 18px var(--glow-color); }
 :focus-visible { outline-color: var(--accent); }
 ::selection { background: var(--accent-soft); }
+
+/* ── Quiet look (appearance.look: quiet, design PAI-FE-011) ────────────────────────────────────────────────────────
+   The server stamps data-look on <html>. Same colours as the app's quiet look (frontend/lib/ui/theme/pai_design.dart,
+   PaiQuiet): layered graphite surfaces, neutral hairlines, one cyan accent, Inter everywhere, no grid, no glow. */
+:root[data-look="quiet"] { color-scheme: dark;
+  --bg: #0B0E14; --surface: #171C26; --surface-2: #1E2430; --side: #11151D; --code: #11151D;
+  --line: rgba(255,255,255,.09); --text: #E8ECF2; --muted: #A5AEBD; --faint: #828C9D;
+  --accent: #22D3EE; --accent-hover: #67E8F9; --accent-soft: rgba(34,211,238,.14); --on-accent: #03252D;
+  --ok: #34D399; --ok-soft: rgba(52,211,153,.13); --warn: #FBBF24; --warn-soft: rgba(251,191,36,.13);
+  --bad: #F87171; --bad-soft: rgba(248,113,113,.13); --danger: #F87171; --off: #5B6575; --user: #1E2A36;
+  --shadow: 0 1px 2px rgba(0,0,0,.35), 0 10px 28px -8px rgba(0,0,0,.5);
+  --radius: 14px; --radius-sm: 10px;
+  --accent-line: rgba(255,255,255,.09); --accent-line-strong: rgba(255,255,255,.18); --glow-color: transparent;
+  --hud-grid: transparent; --hud-wash: #0F1620; }
+@media (prefers-color-scheme: light) {
+  :root[data-look="quiet"]:not([data-theme="dark"]) { color-scheme: light;
+    --bg: #F4F6F9; --surface: #FFFFFF; --surface-2: #ECEFF4; --side: #FFFFFF; --code: #ECEFF4;
+    --line: #E2E7EE; --text: #0F172A; --muted: #475569; --faint: #5B6878;
+    --accent: #0E7490; --accent-hover: #155E75; --accent-soft: rgba(14,116,144,.10); --on-accent: #FFFFFF;
+    --ok: #047857; --ok-soft: #E3F5EE; --warn: #B45309; --warn-soft: #FEF3E2; --bad: #B91C1C; --bad-soft: #FDECEC; --danger: #B91C1C;
+    --off: #94A3B8; --user: #E0F2F7; --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 14px rgba(15,23,42,.06);
+    --accent-line: #E2E7EE; --accent-line-strong: #CBD3DE; --hud-wash: #F4F6F9; }
+}
+:root[data-look="quiet"][data-theme="light"] { color-scheme: light;
+  --bg: #F4F6F9; --surface: #FFFFFF; --surface-2: #ECEFF4; --side: #FFFFFF; --code: #ECEFF4;
+  --line: #E2E7EE; --text: #0F172A; --muted: #475569; --faint: #5B6878;
+  --accent: #0E7490; --accent-hover: #155E75; --accent-soft: rgba(14,116,144,.10); --on-accent: #FFFFFF;
+  --ok: #047857; --ok-soft: #E3F5EE; --warn: #B45309; --warn-soft: #FEF3E2; --bad: #B91C1C; --bad-soft: #FDECEC; --danger: #B91C1C;
+  --off: #94A3B8; --user: #E0F2F7; --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 14px rgba(15,23,42,.06);
+  --accent-line: #E2E7EE; --accent-line-strong: #CBD3DE; --hud-wash: #F4F6F9; }
+:root[data-look="quiet"] body::before { background: radial-gradient(ellipse 120% 80% at 30% -10%, var(--hud-wash) 0%, var(--bg) 60%); }
+:root[data-look="quiet"] h1, :root[data-look="quiet"] h2, :root[data-look="quiet"] h3, :root[data-look="quiet"] h4 {
+  font-family: var(--font-ui); letter-spacing: -.01em; text-transform: none; }
+:root[data-look="quiet"] .logo, :root[data-look="quiet"] .brand { letter-spacing: .06em; }
+:root[data-look="quiet"] .btn.primary, :root[data-look="quiet"] .btn.primary:hover { box-shadow: 0 4px 12px -4px var(--accent-soft); }
+:root[data-look="quiet"] .card { box-shadow: var(--shadow); }
+:root[data-look="quiet"] .card:hover { border-color: var(--accent-line-strong); }

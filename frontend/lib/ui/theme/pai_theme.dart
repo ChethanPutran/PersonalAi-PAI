@@ -1,13 +1,25 @@
 import 'package:flutter/material.dart';
 
+import '../../appearance/app_look.dart';
+import 'pai_design.dart';
 import 'pai_platform.dart';
+import 'pai_quiet_theme.dart';
 import 'pai_tokens.dart';
 import 'pai_typography.dart';
 
-/// The one theme of the app. Dark HUD is primary; a light fallback exists for accessibility
-/// (system light mode / high ambient light) with the same accent and shapes.
+/// The themes of the app: two looks (design PAI-FE-011), each dark and light. The server picks the look
+/// (`AppearanceService`); the user picks dark or light. [AppLook.quiet] is the default; [AppLook.hud] is the original
+/// sci-fi look, kept exactly as it was.
 abstract final class PaiTheme {
-  static ThemeData dark() => _build(
+  /// The dark theme of [look].
+  static ThemeData dark({AppLook look = AppLook.fallback}) =>
+      look.effective == AppLook.hud ? _hudDark() : PaiQuietTheme.build(Brightness.dark);
+
+  /// The light theme of [look].
+  static ThemeData light({AppLook look = AppLook.fallback}) =>
+      look.effective == AppLook.hud ? _hudLight() : PaiQuietTheme.build(Brightness.light);
+
+  static ThemeData _hudDark() => _build(
     brightness: Brightness.dark,
     scheme: const ColorScheme.dark(
       primary: PaiColors.cyan,
@@ -39,7 +51,7 @@ abstract final class PaiTheme {
     scaffoldBg: PaiColors.bg0,
   );
 
-  static ThemeData light() => _build(
+  static ThemeData _hudLight() => _build(
     brightness: Brightness.light,
     scheme: const ColorScheme.light(
       primary: PaiColors.lightPrimary,
@@ -75,6 +87,7 @@ abstract final class PaiTheme {
 
     return ThemeData(
       useMaterial3: true,
+      extensions: [PaiDesign.hud(brightness)],
       brightness: brightness,
       colorScheme: scheme,
       scaffoldBackgroundColor: scaffoldBg,

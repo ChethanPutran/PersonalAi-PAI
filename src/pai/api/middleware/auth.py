@@ -33,6 +33,7 @@ _PUBLIC_PATHS: set[str] = {
     f"{API_PREFIX}/health",
     f"{API_PREFIX}/system/health",
     f"{API_PREFIX}/devices/enroll",  # a managed container trades its single-use secret for a device token
+    f"{API_PREFIX}/appearance",  # which look the app uses (no data; the sign-in screen needs it)
     f"{API_PREFIX}/auth/register",
     f"{API_PREFIX}/auth/login",
     f"{API_PREFIX}/auth/refresh",

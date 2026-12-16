@@ -57,7 +57,7 @@ def test_palette_matches_flutter_pai_colors():
 
 def test_colour_scheme_extras_match_flutter_dark_scheme():
     theme = DART_THEME.read_text()
-    dark = theme[theme.index("static ThemeData dark()") : theme.index("static ThemeData light()")]
+    dark = theme[theme.index("static ThemeData _hudDark()") : theme.index("static ThemeData _hudLight()")]
     pairs = {
         "onPrimary": "--pai-on-primary",
         "primaryContainer": "--pai-primary-container",

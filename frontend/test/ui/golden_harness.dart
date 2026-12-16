@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pai_mobile/appearance/app_look.dart';
 import 'package:pai_mobile/ui/theme/theme.dart';
 
 /// Fixed wall clock for every UI test (see PaiClock).
@@ -36,13 +37,15 @@ Future<void> loadPaiFonts() async {
 const phone = Size(360, 740);
 const desktop = Size(960, 600);
 
-/// Pumps [home] inside the real PAI theme, with animations disabled so the frame is stable.
+/// Pumps [home] inside the real PAI theme, with animations disabled so the frame is stable. [look] defaults to the
+/// HUD look, which every golden made before the quiet look (PAI-FE-011) shows; pass [AppLook.quiet] for the new one.
 Future<void> pumpHud(
   WidgetTester t,
   Widget home, {
   Size size = phone,
   ThemeMode mode = ThemeMode.dark,
   double textScale = 1.0,
+  AppLook look = AppLook.hud,
 }) async {
   PaiClock.now = () => testNow;
   addTearDown(() => PaiClock.now = DateTime.now);
@@ -52,8 +55,8 @@ Future<void> pumpHud(
   await t.pumpWidget(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: PaiTheme.light(),
-      darkTheme: PaiTheme.dark(),
+      theme: PaiTheme.light(look: look),
+      darkTheme: PaiTheme.dark(look: look),
       themeMode: mode,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(disableAnimations: true, textScaler: TextScaler.linear(textScale)),

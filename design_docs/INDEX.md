@@ -244,6 +244,7 @@
 | PAI-FE-008 | [Home and Command Center](13_frontend/home_command_center.md) | Approved | Partially Implemented |
 | PAI-FE-009 | [Parameterised Prompts](13_frontend/parameterised_prompts.md) | Approved | Implemented |
 | PAI-FE-010 | [First-Run Server Setup](13_frontend/first_run_server_setup.md) | Proposed | Not started |
+| PAI-FE-011 | [UI Redesign: Two Looks (Quiet and HUD)](13_frontend/ui_redesign.md) | Approved | Partially Implemented |
 
 ## Architecture Decision Records
 | ADR | Title | Status |
