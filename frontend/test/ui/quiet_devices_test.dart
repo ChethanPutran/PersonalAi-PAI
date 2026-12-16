@@ -85,12 +85,13 @@ class _Switches implements DeviceSwitchesApi {
 void main() {
   setUpAll(loadPaiFonts);
 
-  Future<(_Switches, List<String>)> pump(WidgetTester t, Size size, ThemeMode mode) async {
+  Future<(_Switches, List<String>)> pump(WidgetTester t, Size size, ThemeMode mode, {List<DeviceInfo>? devices}) async {
+    final list = devices ?? _boardDevices;
     final overview = HomeOverview(
       loadTasks: () async => _tasks(),
       loadSessions: () async => const [],
       loadSchedules: () async => const [],
-      deviceRepository: _Devices(_boardDevices),
+      deviceRepository: _Devices(list),
     );
     await overview.refresh();
     addTearDown(overview.dispose);
@@ -106,7 +107,7 @@ void main() {
         animateBackground: false,
         destinations: [for (final x in PaiTab.values) x == PaiTab.tasks ? x.destination.withBadge(1) : x.destination],
         body: DevicesScreen(
-          repository: _Devices(_boardDevices),
+          repository: _Devices(list),
           overview: overview,
           onManage: () {},
           switches: switches,
@@ -186,4 +187,16 @@ void main() {
     }
     expect(find.byKey(const ValueKey('device-page-desk-linux')), findsNothing);
   });
+
+  for (final (name, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
+    testWidgets('only this device: a card says what another device is for, $name', (t) async {
+      final (_, opened) = await pump(t, size, ThemeMode.light, devices: [_boardDevices.first]);
+      expect(find.byKey(const Key('devices-add-another')), findsOneWidget);
+      expect(find.byKey(const Key('devices-add-row')), findsNothing);
+      await t.ensureVisible(find.byKey(const Key('devices-add-another-button')));
+      await t.tap(find.byKey(const Key('devices-add-another-button')));
+      expect(opened, contains('add'));
+      await expectGolden(t, 'quiet_devices_only_this_${name}_light');
+    });
+  }
 }
