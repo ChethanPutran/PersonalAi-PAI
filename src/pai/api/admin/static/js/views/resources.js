@@ -236,7 +236,7 @@ export async function mount(container, ctx) {
     finally { button.disabled = false; }
   }
 
-  /** Maps and web search providers: readiness of every one, circuit, last failure and last probe (PAI-BIP-010). */
+  /** Maps and web search providers: readiness of every one, allowance, circuit, last failure and last probe (PAI-BIP-010). */
   function providersCard() {
     const fams = providers?.families || [];
     if (!fams.length) return null;
@@ -250,7 +250,8 @@ export async function mount(container, ctx) {
             const b = btn('Probe', { size: 'sm', ic: 'activity', title: `One real call to ${r.provider}`, onclick: (e) => probe(f.family, r.provider, e.currentTarget) });
             return h('tr', {}, h('td', {}, h('b', {}, r.provider), r.inUse ? h('span', { class: 'chip info' }, 'in use') : null),
               h('td', {}, h('span', { class: `chip ${r.chip.cls}`, title: r.chip.title }, r.chip.label), r.circuit ? h('span', { class: 'chip paused' }, `circuit ${r.circuit}`) : null,
-                r.chip.title ? h('div', { class: 'faint' }, r.chip.title) : null),
+                r.chip.title ? h('div', { class: 'faint' }, r.chip.title) : null,
+                r.quota ? h('div', { class: 'faint' }, r.quota) : null),
               h('td', {}, r.lastFailure || '—'), h('td', {}, r.probe || '—'), h('td', {}, b));
           }))))))));
   }

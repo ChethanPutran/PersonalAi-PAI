@@ -8,6 +8,7 @@ const STATE_CHIP = {
   invalid_url: ['failed', 'bad URL'],
   unsupported: ['neutral', 'cannot do it'],
   cooling_down: ['paused', 'cooling down'],
+  quota_exhausted: ['paused', 'allowance used up'],
 };
 
 /** {cls, label, title} for a readiness row: the chip class, a short label and the safe detail as the tooltip. */
@@ -47,10 +48,22 @@ export function probeSummary(probe) {
   return at ? `${head}, ${at}` : head;
 }
 
-/** Text for a family's mode: "auto: google → osm" or "named: osm". */
+/** Text for a family's mode: "auto: google → osm", "auto (weighted): tavily → serper" or "named: osm". */
 export function modeText(fam) {
   if (!fam) return '';
-  return fam.mode === 'auto' ? `auto: ${(fam.order || []).join(' → ')}` : `named: ${fam.active}`;
+  if (fam.mode !== 'auto') return `named: ${fam.active}`;
+  const how = fam.strategy === 'weighted' ? ' (weighted)' : '';
+  return `auto${how}: ${(fam.order || []).join(' → ')}`;
+}
+
+/** "used 12 / 1000 this month, renews 2027-01-01" for a metered provider's allowance, or '' when it has none. */
+export function quotaText(quota) {
+  if (!quota) return '';
+  const per = { day: ' today', month: ' this month', once: ' (one-time credits)' }[quota.period] || '';
+  const reserve = quota.reserve ? `, ${quota.reserve} kept in reserve` : '';
+  const when = quota.resets_at ? `, renews ${String(quota.resets_at).slice(0, 10)}`
+    : quota.expires ? `, lapse after ${quota.expires}` : '';
+  return `used ${quota.used} / ${quota.limit}${per}${reserve}${when}`;
 }
 
 /** Rows for the Resources Providers card: the providers in use first (in order), then the others. */
@@ -63,6 +76,7 @@ export function providerRows(fam) {
     chip: readinessChip(p),
     circuit: p.circuit && p.circuit !== 'closed' ? p.circuit.replace('_', '-') : '',
     lastFailure: p.last_failure || '',
+    quota: quotaText(p.quota),
     probe: probeSummary(p.last_probe),
     operations: (p.operations || []).join(', '),
   }));

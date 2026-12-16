@@ -586,11 +586,15 @@ def create_app_context(config: Config) -> PAIAppContext:
         usage_guard=usage_guard,
     )
 
-    # Web search (six switchable providers), maps (OSM or Google) and notes (database or files): built-in plugins the user must enable.
+    # Web search (eight switchable providers), maps (OSM or Google) and notes (database or files): built-in plugins the user must enable.
     from pai.notes.store import build_note_store
     from pai.websearch.service import WebSearchService
 
-    web_search = WebSearchService(config.web_search, config.secrets)
+    web_search = WebSearchService(
+        config.web_search,
+        config.secrets,
+        usage_path=Path(config.storage.data_directory) / "provider_usage" / "web_search.json",
+    )
     note_store = build_note_store(config.notes, database.sessionmaker)
     from pai.maps.service import MapsService
 

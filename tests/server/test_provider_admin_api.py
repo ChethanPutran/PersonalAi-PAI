@@ -35,10 +35,12 @@ def test_every_provider_of_both_families_is_listed_with_readiness_and_no_key(wor
     client, admin, bob, ctx = world
     assert client.get(f"{API}/admin/providers", headers=bob).status_code == 403
     ctx.web_search.providers["brave"].api_key = "BRAVE-SECRET-VALUE"  # as if set in .env
-    try:
+    tavily_key, ctx.web_search.providers["tavily"].api_key = ctx.web_search.providers["tavily"].api_key, None
+    try:  # tavily's key unset whatever the developer's shell exports
         body = client.get(f"{API}/admin/providers", headers=admin).json()
     finally:
         ctx.web_search.providers["brave"].api_key = None
+        ctx.web_search.providers["tavily"].api_key = tavily_key
     families = {f["family"]: f for f in body["families"]}
     assert {p["provider"] for p in families["maps"]["providers"]} == {"osm", "google"}
     assert {p["provider"] for p in families["web_search"]["providers"]} == {
@@ -48,6 +50,8 @@ def test_every_provider_of_both_families_is_listed_with_readiness_and_no_key(wor
         "tavily",
         "serper",
         "serpapi",
+        "exa",
+        "firecrawl",
     }
     rows = {p["provider"]: p for p in families["web_search"]["providers"]}
     assert rows["brave"]["state"] == "ready" and rows["tavily"]["state"] == "missing_key"

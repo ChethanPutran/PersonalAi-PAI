@@ -16,8 +16,8 @@ def build_web_search_capabilities(*a, **k):
     return _P_web.stamped(_raw_build_web_search_capabilities(*a, **k))
 
 
-def test_six_providers_match_the_config_enum():
-    assert set(PROVIDERS) == {p.value for p in SEARCH_PROVIDERS} and len(PROVIDERS) == 6  # auto is a mode
+def test_eight_providers_match_the_config_enum():
+    assert set(PROVIDERS) == {p.value for p in SEARCH_PROVIDERS} and len(PROVIDERS) == 8  # auto is a mode
 
 
 def _client(handler):
@@ -33,6 +33,8 @@ def _client(handler):
         ("serper", {"organic": [{"title": "T", "link": "https://a", "snippet": "d"}]}),
         ("serpapi", {"organic_results": [{"title": "T", "link": "https://a", "snippet": "d"}]}),
         ("searxng", {"results": [{"title": "T", "url": "https://a", "content": "d"}]}),
+        ("exa", {"results": [{"title": "T", "url": "https://a", "highlights": ["d"]}]}),
+        ("firecrawl", {"success": True, "data": {"web": [{"title": "T", "url": "https://a", "description": "d"}]}}),
     ],
 )
 async def test_json_providers_map_their_reply(name, payload):

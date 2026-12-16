@@ -7,10 +7,10 @@
 | Document ID | PAI-BIP-010 |
 | Title | An `auto` provider setting for built-in families with several providers: check which providers are configured, try them in order, and fail over when one fails for a provider reason |
 | Module | [12 Built-in plugins](README.md) |
-| Status | Approved (as built, phases A to C) |
-| Implementation status | Implemented 2026-12-15 (phases A, B, C; branch feat/plugins-provider-auto-mode). Phase D not started |
-| Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.0 |
+| Status | Approved (as built, phases A to C and E) |
+| Implementation status | Implemented 2026-12-15 (phases A, B, C; branch feat/plugins-provider-auto-mode) and 2026-12-16 (phase E: allowances and the weighted strategy, web search; branch feat/websearch-weighted-quota-routing). Phase D not started |
+| Created / Updated | 2026-12-15 / 2026-12-16 |
+| Version | 1.1 |
 | Related | [provider_contract](provider_contract.md) (PAI-BIP-007, `ServiceProvider`), [web_search](web_search.md) (PAI-BIP-001), [maps](maps.md), [builtin_layout](builtin_layout.md) (PAI-BIP-009), settings editor and reload (CLAUDE.md "Settings editor and reload") |
 | Implementation references (where it lands) | `src/pai/common/provider.py` (new `ProviderChain`, `Readiness`, failure kinds), `src/pai/maps/service.py` and `maps/providers/`, `src/pai/websearch/service.py` and `websearch/providers/`, `src/pai/config/models/maps.py`, `config/models/web_search*.py` (provider enums gain `auto`, new `auto_order`), `src/pai/config/reload.py` (maps and web_search groups), `src/pai/api/routes/admin.py` (`GET /admin/providers`), admin Settings and Resources views |
 
@@ -164,6 +164,7 @@ Bounds: at most `len(auto_order)` attempts and a total time budget of `2 x timeo
 | B | `ProviderChain`, failure kinds, `auto` + `auto_order` + cooldown settings, circuit breaker, results/trace tagging, `place_id` routing and single-provider multi-step operations | Implemented 2026-12-15 |
 | C | Admin probe route and Resources card | Implemented 2026-12-15 |
 | D (later) | Generation, OCR and voice providers adopt `ServiceProvider` and the chain (generation already chooses a provider per kind) | Not Started |
+| E | Provider allowances (`quotas`), usage counted per period and kept on disk, used-up providers skipped, `auto_strategy: weighted`; web search first (section 11) | Implemented 2026-12-16 |
 
 Phase A is useful alone (the admin sees which providers would work) and has no behaviour change. Builds after the current planner phases; it touches `maps` and `websearch` packages that PAI-BIP-009 also moves, so it is done after (or together with) that layout change.
 
@@ -172,6 +173,10 @@ Phase A is useful alone (the admin sees which providers would work) and has no b
 - Circuit state is per process and in memory: several backend processes each learn a provider is down on their own.
 - Readiness from configuration cannot know a key is revoked or a quota used up until a real call (or a probe) fails.
 - Results from different providers differ in coverage and wording; `auto` makes the answer depend on which provider was up.
+- Allowances (phase E) count PAI's own calls only, per process (one ledger file per family; several backend processes would each
+  count their own share and overwrite the file). Use of the same key elsewhere is not seen: set `reserve`. A provider that
+  answers 429/402 because its real allowance ran out earlier than the count says is handled by the circuit (cooldown), not
+  marked used up. `maps` has no `quotas` setting yet (the chain supports it).
 
 ## 9. Decisions (were open in v0.1; the owner chose the draft's defaults, 2026-12-15)
 
@@ -243,9 +248,70 @@ an `httpx.MockTransport`; no test reaches a real service.
 **Not built / differences from the draft**: the trace Overview (PAI-OBS-009) does not give `provider.chain` its own row yet (the
 span is stored and visible in the span tree); circuits are per process (8). Phase D unchanged.
 
-## 11. Change History
+## 11. Phase E: allowances and weighted routing (as built 2026-12-16)
+
+**Problem.** Free tiers are allowances, not rates: e.g. Tavily 1,000 credits a month, SerpApi 250 searches a month, Serper 2,500
+one-time credits, Exa $10 a month, Firecrawl 1,000 credits a month (2 per search). With the phase B order the first ready provider
+takes every request until it is used up, then fails with 429 every `auto_cooldown_seconds`, and the rest sit idle.
+
+**Settings** (`config/models/provider_order.py`, `web_search.py`; reloadable in the `web_search` group):
+
+```yaml
+web_search:
+  provider: auto
+  auto_strategy: weighted          # ordered (default, phase B behaviour) | weighted
+  auto_order: [duckduckgo, tavily, serper, serpapi]
+  quotas:
+    tavily:  {limit: 1000, period: month, reserve: 20}
+    serpapi: {limit: 250,  period: month}
+    serper:  {limit: 2500, period: once, expires: 2027-06-30}
+    firecrawl: {limit: 1000, period: month, cost_per_call: 2}
+```
+
+`ProviderQuota`: `limit` (>= 1), `period` (`QuotaPeriod`: `day`, `month`, `once`; UTC), `cost_per_call` (>= 1), `reserve` (< limit,
+never spent by auto), `expires` (`once` only; lapsed credits count as used up). Unknown keys and `auto` as a key are refused.
+
+**Ledger** (`pai/common/provider_quota.py`, `QuotaLedger`): units spent per provider in its current period (`2026-12-16`,
+`2026-12`, `once`); a new period starts at zero. Persisted as one JSON file per family
+(`<storage.data_directory>/provider_usage/web_search.json`, written atomically off the event loop; an unreadable file is logged
+and counting restarts at zero). The service owns ONE ledger for its life, so a settings reload (new chain) keeps the counts.
+`status()` -> `QuotaStatus` (`limit`, `reserve`, `used`, `remaining` = limit - reserve - used, `period`, `resets_at`, `expires`).
+
+**Chain** (`ProviderChain(strategy=, quotas=, ledger=, rng=)`): a provider with a quota is metered.
+- Every attempt on a metered provider is counted BEFORE the call (`cost_per_call`), whatever the outcome: a failed or timed out
+  call may still be billed, so counting it errs on the side of saving the allowance. `run_on` counts too.
+  The check "does one more call fit" and the count are one step under the ledger's lock (`QuotaLedger.record` returns False
+  when it does not fit), so concurrent requests cannot both take the last units; the loser skips the provider as used up.
+- A metered provider whose remaining allowance is below one call is `ReadinessState.QUOTA_EXHAUSTED` (detail: "allowance used
+  N of M; renews <date>") and skipped like any not-ready provider; every metered provider's readiness carries `quota`.
+- `attempt_order()`: `ordered` = `auto_order`. `weighted` = the places the metered providers hold in `auto_order` are refilled by a
+  weighted draw without replacement (Efraimidis-Spirakis in log form, `log(u) / w`, because `u ** (1/w)` underflows for pace
+  weights of about 1e-4) with weight = remaining / seconds left in the period (`once` without `expires`: a 30-day horizon, so the
+  weight is proportional to what is left). Unmetered providers keep their place, so `[duckduckgo, tavily, serper]` means "free
+  first, paid by pace as the fallback and for kinds duckduckgo cannot do", and `[tavily, serper, duckduckgo]` means "paid by pace,
+  free as the last resort". A provider spent faster than its pace gets a smaller weight, so the split corrects itself.
+- The `provider.chain` span carries `strategy` and the drawn `order`.
+- A named provider (not `auto`) ignores `quotas` and is not counted.
+
+**Admin.** `GET /admin/providers` rows carry `quota` (and the family `strategy`); Resources shows "used 12 / 1000 this month,
+renews 2027-01-01" under the readiness chip and an "allowance used up" chip; the mode reads "auto (weighted): ...". Settings
+edits `quotas` as JSON and `auto_strategy` as a dropdown (generic schema rendering).
+
+**New providers** (same phase): `exa` (web, news) and `firecrawl` (web, news, images), keys `WEB_SEARCH__EXA_API_KEY`,
+`WEB_SEARCH__FIRECRAWL_API_KEY`; see [web_search](web_search.md).
+
+**Tests**: `tests/common/test_provider_quota.py` (18: settings validation, periods roll over, status and renew dates, lapsed
+one-time credits, cost per call, file survives a restart and leaves no temp file, unreadable file, pace weight, used-up
+provider skipped and shown, failed call counted, `run_on`, ordered never moves, weighted keeps free places and splits 1000:250
+as 80:20, steers away from an overspent provider, used-up last, unknown provider refused, five concurrent requests and one
+unit left take it once, a call that does not fit is refused),
+`tests/websearch/test_web_search_auto.py` (2 new), `tests/websearch/test_exa_firecrawl.py` (11),
+`tests/admin/js/providers_model.test.mjs` (1 new). No real provider is called.
+
+## 12. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-15 | Draft: auto mode, readiness, failover rules, circuit breaker, provider-specific ids |
 | 1.0 | 2026-12-15 | Phases A to C built with the section 9 defaults; "As built" section 10 |
+| 1.1 | 2026-12-16 | Phase E: provider allowances, persistent usage counts, `auto_strategy: weighted`; `exa` and `firecrawl` web search providers (section 11) |

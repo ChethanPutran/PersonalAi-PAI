@@ -95,7 +95,7 @@ def test_the_default_order_is_free_and_searxng_waits_for_its_url():
     assert ready["brave"].state is ReadinessState.READY and ready["tavily"].env_var == "WEB_SEARCH__TAVILY_API_KEY"
     bad = WebSearchService(WebSearchConfig(provider="duckduckgo", searxng_url="javascript:alert(1)"))
     assert {r.provider: r for r in bad.readiness()}["searxng"].state is ReadinessState.INVALID_URL
-    assert len(s.readiness()) == 6 and "BRAVE-SECRET" not in str([r.model_dump() for r in s.readiness()])
+    assert len(s.readiness()) == 8 and "BRAVE-SECRET" not in str([r.model_dump() for r in s.readiness()])
 
 
 async def test_a_named_provider_is_unchanged():
@@ -115,3 +115,35 @@ async def test_a_probe_sends_one_fixed_query_with_limit_one_and_leaves_readiness
     assert not r.ok and r.failure is ProviderFailure.RATE_LIMITED and len(seen) == 1
     assert seen[0].url.params["q"] == PROBE_QUERY and seen[0].url.params["count"] == "1"
     assert {x.provider: x for x in s.readiness()}["brave"].state is ReadinessState.READY
+
+
+async def test_metered_providers_are_counted_skipped_when_used_up_and_a_reload_keeps_the_counts(tmp_path):
+    usage = tmp_path / "web_search.json"
+    cfg = WebSearchConfig(
+        provider="auto",
+        auto_order=["brave", "duckduckgo"],
+        auto_strategy="weighted",
+        quotas={"brave": {"limit": 2, "period": "month"}},
+    )
+    s = WebSearchService(cfg, KEYS, usage_path=usage)
+    s.providers["brave"]._client = client(BRAVE_WEB)
+    s.providers["duckduckgo"]._client = client(lambda r: httpx.Response(200, text=DDG_HTML))
+    assert (await s.search("a"))["provider"] == "brave"
+    assert s.reconfigure(cfg) == "auto: brave, duckduckgo (weighted)"  # a reload builds a new chain, same counts
+    s.providers["brave"]._client = client(BRAVE_WEB)
+    s.providers["duckduckgo"]._client = client(lambda r: httpx.Response(200, text=DDG_HTML))
+    assert (await s.search("b"))["provider"] == "brave"
+    assert (await s.search("c"))["provider"] == "duckduckgo"
+    brave = {r.provider: r for r in s.readiness()}["brave"]
+    assert brave.state is ReadinessState.QUOTA_EXHAUSTED and brave.quota.used == 2 and brave.quota.limit == 2
+    assert s.mode()["strategy"] == "weighted" and usage.exists()
+    assert WebSearchService(cfg, KEYS, usage_path=usage).ledger.used("brave", cfg.quota_map()["brave"]) == 2
+
+
+async def test_quotas_do_not_change_a_named_provider():
+    cfg = WebSearchConfig(provider="brave", quotas={"brave": {"limit": 1}})
+    s = WebSearchService(cfg, KEYS)
+    s.provider._client = client(BRAVE_WEB)
+    for _ in range(3):
+        assert (await s.search("q"))["provider"] == "brave"
+    assert s.mode()["strategy"] is None
