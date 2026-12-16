@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 0.9 |
+| Version | 1.0 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -246,16 +246,50 @@ Differences from these boards that are deliberate or wait for data (details in t
 - Automations: no "Run now" (no API); history counts only the runs loaded (50).
 - Watches: no CPU / memory / progress bars and no "Tell me when" choices (not in the watch data); a watch is
   started by asking PAI, so there is no New watch button.
-- Documents: no upload date, preview or page count (not in the upload list); Download is not wired yet.
+- Documents: no upload date, preview or page count (not in the upload list). Download is wired since 1.0.
 - Transfers: no Pause (the transfers API has none), only Cancel / Cancel all.
 - Settings: no settings search and no Usage section; Appearance is Light / Dark (the setting is a yes/no).
-- Sign in: no "Keep me signed in" (the app always keeps the session). Voice: phone only (the only board).
+- Sign in: "Keep me signed in" added in 1.0. Voice: the desktop board was added in 1.0.
 - States: the "usage limit reached", "run on another device instead" and "permission denied" cards are not built:
   the chat response carries no error code for the limit, a task cannot be moved to another device, and a denial is
   shown as a failed task with its hint.
 - Not yet given a quiet design (they take the quiet colours): plugin install / update dialogs, the wake-word editor,
   the document search section, the accessible file picker, the agent recovery and generic confirm dialogs, the
   terminal password prompt from Agents.
+
+Phase 7a, every remaining app board (branch `feat/ui-app-boards-complete`; version 1.0). The mockup was re-synced with
+the live canvas (it had gained the Welcome, SignUp, ForgotPassword, ServerPicker, SignOut, Search and Notifications
+boards and changed Home and SignIn) and a "Flows and dialogs" page was drawn for the dialogs and sub-pages that had no
+board. With this, every app board (Desktop, Phone, states, Flows and dialogs) has a quiet screen; only the web and
+admin boards remain (phases 7b and 8):
+- Sign-in flow (`ui/auth/`): shared frame `auth_quiet_widgets.dart` (brand panel, fields card, server card). Sign in
+  has the server card with Change, Show, "Keep me signed in" (desktop; unticked = this run only, nothing saved),
+  Forgot password? and Create an account. Choose your server (`server_picker_screen.dart`: remembered addresses,
+  `AppConfig.recentServers` max 5, the app's server switch, "Connect anyway" for a server that does not answer). Sign up
+  (name saved as display name after the account exists). Reset your password (`forgot_password_screen.dart`): the
+  admin-issued one-time code of PAI-SEC-013, no e-mail, `AuthService.resetPassword`. Welcome (`welcome_screen.dart`)
+  once after an account is created on this device. Sign out asks first (`sign_out_dialog.dart`, dialog or sheet).
+- Search (`ui/search/`): sidebar field or Ctrl/Cmd K opens it over the content (phone: Home header button, full page);
+  tasks, notes, uploaded documents, devices and page names from what the app already loads; arrows, Enter, Esc. A
+  result opens its tab, not the item itself.
+- Notifications (`ui/notifications/`): built from the Home overview (approvals waiting, requests ended and devices
+  gone offline in the last 24 h), New / Earlier by a "read" time kept on the device, Mark all read; the bell keeps a
+  dot while something is new. There is no server-side notification history.
+- Home: Saved prompts is a plain toolbar link, the composer's bookmark shows once something is typed; phone header has
+  search, bell and avatar.
+- Dialogs (`ui/widgets/pai/pai_dialog.dart`: a card over a blurred screen on desktop, a sheet on a phone): confirm
+  dialogs (`confirmDestructive` eyebrow / cancel label), plugin install and update, the file chooser of Send a file,
+  the terminal password prompt, agent recovery, a failed watch's last lines.
+- Settings sub-pages and editors (`ui/widgets/pai/pai_form.dart` form parts): Password (new, `POST /account/password`,
+  this device keeps a fresh token), Server, Wake word, Cloud server, document search card, the automation editor as a
+  dialog (desktop) or sheet (phone), desktop Voice. Start-up and tablet Home already matched (goldens added).
+- Documents: Download fetches `GET /documents/uploads/{id}/download` and saves through the system save dialog.
+
+Differences kept on purpose in 1.0: no "Scan QR code" on the phone server picker (no scanner); Welcome steps explain,
+they are not buttons (no pairing flow); search finds uploaded documents, not device folders, and opens the tab only;
+Send a file's dialog only chooses the file (From / To / Send stay in the transfers form); agent recovery shows "Step N"
+only; the install dialog's folder list is the shared settings form; the editor's "approve now" view after saving is
+still HUD and it shows the parameter, catch-up and grace rows the board leaves out; no Usage section in Settings.
 
 Phase 2 (first version) implemented (branch `feat/ui-components-shell-home`, superseded by 2b above):
 
@@ -294,6 +328,9 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
   test/ui/quiet_notes_test.dart test/ui/quiet_documents_test.dart test/ui/quiet_transfers_test.dart
   test/ui/quiet_settings_test.dart test/ui/quiet_help_test.dart test/ui/quiet_sign_in_test.dart
   test/ui/quiet_voice_test.dart test/ui/quiet_states_test.dart test/ui/quiet_boot_test.dart`.
+- Phase 7a: `flutter test test/ui/quiet_auth_screens_test.dart test/ui/quiet_search_test.dart
+  test/ui/quiet_notifications_test.dart test/ui/quiet_flows_dialogs_test.dart test/ui/quiet_settings_pages_test.dart
+  test/ui/quiet_document_search_test.dart test/ui/quiet_automation_editor_test.dart test/ui/quiet_documents_test.dart`.
 - Mockup match: `flutter test test/ui/quiet_mockup_test.dart test/ui/quiet_shell_test.dart test/ui/saved_prompts_page_test.dart
   test/chat/chat_stop_test.dart test/chat/chat_attach_test.dart` (Home, Assistant and Saved prompts, wired as `app.dart`
   wires them, at
@@ -324,6 +361,7 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 | 2026-12-16 | 0.7 | Phase 3: Activity, task details, request timeline, approval dialog/sheet and the chat's inline approval card; per-tab page stacks in the quiet look. |
 | 2026-12-16 | 0.8 | Phase 4: Devices, Terminal, Live log, Capabilities, Capability configuration, Plugin settings, Plugin test and Permissions; search glyph fixed. |
 | 2026-12-16 | 0.9 | Phases 5 and 6: Agents, Automations, Watches, Notes, Documents, Transfers, Settings, Help, Sign in, Voice, Test task, start-up screen; quiet empty/error/loading states and the offline banner. |
+| 2026-12-16 | 1.0 | Every remaining app board: sign-in flow (server choice, sign up, admin-code password reset, welcome, sign out), search, notifications, Home re-matched, dialogs, settings sub-pages, automation editor, desktop voice, tablet Home; document download wired. |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 
 ## 12. References
