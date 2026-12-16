@@ -172,8 +172,8 @@ void main() {
     await pump(t, const Size(1280, 800), ThemeMode.light);
     await t.tap(find.byKey(const Key('settings-sign-out')));
     await t.pumpAndSettle();
-    expect(find.text('Sign out?'), findsOneWidget);
-    await t.tap(find.text('Cancel'));
+    expect(find.text('Sign out of PAI?'), findsOneWidget);
+    await t.tap(find.byKey(const Key('sign-out-cancel')));
     await t.pumpAndSettle();
   });
 }

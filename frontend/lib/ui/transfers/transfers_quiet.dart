@@ -40,23 +40,15 @@ extension _QuietTransfers on _TransfersScreenState {
   );
 
   Future<void> _quietCancelAll(List<Map<String, dynamic>> active) async {
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Cancel every transfer?'),
-        content: Text(
-          '${active.length} file${active.length == 1 ? '' : 's'} will stop moving. Parts already sent are '
-          'thrown away.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep them')),
-          FilledButton(
-            key: const Key('cancel-all-confirm'),
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('Cancel all'),
-          ),
-        ],
-      ),
+    final sure = await showQuietConfirm(
+      context,
+      eyebrow: 'Transfers · Cancel all',
+      title: 'Cancel every transfer?',
+      message:
+          '${active.length} file${active.length == 1 ? '' : 's'} will stop moving. Parts already sent are thrown away.',
+      confirmLabel: 'Cancel all',
+      cancelLabel: 'Keep them',
+      confirmKey: const Key('cancel-all-confirm'),
     );
     if (sure != true) return;
     for (final t in active) {

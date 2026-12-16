@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../plugins/runtime/plugin_runtime.dart';
 import '../../theme/theme.dart';
+import '../../widgets/pai/pai.dart';
 
 /// Shown with the Android Files plugin settings: shared folders (Pictures, Download, DCIM...) only work once
 /// the user switches on "All files access" for PAI in Android Settings (only the user can; PAI cannot ask in
@@ -54,6 +55,25 @@ class _AllFilesAccessNoticeState extends State<AllFilesAccessNotice> with Widget
   Widget build(BuildContext context) {
     if (!_loaded || _granted == null) return const SizedBox.shrink();
     final on = _granted!;
+    if (!context.design.brackets) {
+      // Quiet look (board DocumentSearch): one tinted line with "Turn on" at the right.
+      return PaiNote(
+        on
+            ? 'PAI can reach the shared folders you allowed. Turn it off in Android Settings > Special app access > '
+                  'All files access > PAI.'
+            : 'PAI can only read its own folder on this device.',
+        key: const Key('all-files-access-notice'),
+        lead: on ? 'All files access is on.' : 'All files access is off.',
+        tone: on ? PaiNoteTone.info : PaiNoteTone.warn,
+        action: on
+            ? null
+            : PaiFormButton(
+                'Turn on',
+                key: const Key('open-all-files-access'),
+                onPressed: () async => (widget.openSettings ?? _runtime.openAllFilesAccessSettings)(),
+              ),
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     return Container(
       key: const Key('all-files-access-notice'),

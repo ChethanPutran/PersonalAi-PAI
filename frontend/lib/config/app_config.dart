@@ -9,6 +9,14 @@ class AppConfig {
   static const String apiPrefix = '/api/v1';
 
   static const String _serverKey = 'server.base_url';
+  static const String _recentKey = 'server.recent';
+
+  /// How many addresses "Choose your server" remembers.
+  static const int maxRecentServers = 5;
+
+  /// Addresses this app talked to before, newest first (the one in use included). Only addresses, never accounts.
+  static List<String> _recent = const [];
+  static List<String> get recentServers => _recent;
 
   /// The server address the user chose in the app (Profile > PAI server). Null = use the built-in default.
   static String? _override;
@@ -34,6 +42,7 @@ class AppConfig {
       final prefs = await SharedPreferences.getInstance();
       final v = prefs.getString(_serverKey);
       _override = (v == null || v.trim().isEmpty) ? null : v.trim();
+      _recent = List.unmodifiable(prefs.getStringList(_recentKey) ?? const <String>[]);
     } catch (_) {
       _override = null;
     }
@@ -42,9 +51,13 @@ class AppConfig {
   /// Saves (or, with null, clears) the server address and makes [baseUrl] return it from now on.
   /// Clients already created keep the old address: the app rebuilds them (see PaiApp).
   static Future<void> saveServer(String? url) async {
+    final before = baseUrl;
     _override = (url == null || url.trim().isEmpty) ? null : url.trim();
+    // The address left behind stays one tap away, under the new one.
+    _recent = _withRecent(_withRecent(_recent, before), baseUrl);
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_recentKey, _recent);
       if (_override == null) {
         await prefs.remove(_serverKey);
       } else {
@@ -54,6 +67,10 @@ class AppConfig {
       /* kept for this run; the next start falls back to the default */
     }
   }
+
+  /// [list] with [url] moved (or added) to the front, at most [maxRecentServers] long.
+  static List<String> _withRecent(List<String> list, String url) =>
+      List.unmodifiable([url, ...list.where((u) => u != url)].take(maxRecentServers));
 
   /// Plugin registry lives under the versioned API. Must end with `/`.
   static Uri get pluginRegistryUrl {

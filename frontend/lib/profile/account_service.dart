@@ -204,6 +204,14 @@ class AccountService {
   Future<Personalization> savePersonalization(Personalization p) async =>
       Personalization.fromJson(_map(await api.put('/account/personalization', p.toJson())));
 
+  /// Changes the signed-in user's password (`POST /account/password`). The server signs out every other session and
+  /// returns a fresh token for this one, which replaces the stored token so this device stays signed in.
+  Future<void> changePassword({required String current, required String next}) async {
+    final res = _map(await api.post('/account/password', {'current_password': current, 'new_password': next}));
+    final token = res['access_token'];
+    if (token is String && token.isNotEmpty) await api.auth?.replaceToken(token);
+  }
+
   /// Returns the name the server stored.
   Future<String> renameDevice(String deviceId, String name) async {
     final res = _map(await api.patch('/devices/$deviceId', {'name': name.trim()}));

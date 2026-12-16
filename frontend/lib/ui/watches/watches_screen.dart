@@ -147,6 +147,15 @@ class _WatchesScreenState extends State<WatchesScreen> {
       return;
     }
     if (!mounted) return;
+    if (!context.design.brackets) {
+      await showPaiDialog<void>(
+        context,
+        maxWidth: 560,
+        phoneSheet: false,
+        builder: (_) => QuietFailureLines(watch: w, deviceName: _deviceName(w.deviceId), saved: ctx),
+      );
+      return;
+    }
     await showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
@@ -376,6 +385,96 @@ class WatchCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Board WatchFailure / PhoneWatchFailure: the saved last lines of a failed job in a dark log box, with how long the
+/// server keeps them, and Close (full width on a phone). A card on both sizes: it is read-only.
+class QuietFailureLines extends StatelessWidget {
+  const QuietFailureLines({super.key, required this.watch, required this.deviceName, required this.saved});
+  final WatchView watch;
+  final String deviceName;
+  final FailureContext saved;
+
+  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  static String _two(int n) => n.toString().padLeft(2, '0');
+  static String _time(DateTime t) => '${_two(t.toLocal().hour)}:${_two(t.toLocal().minute)}';
+  static String _date(DateTime t) {
+    final l = t.toLocal();
+    return '${l.day} ${_months[l.month - 1]}, ${_time(l)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pai = context.pai;
+    final phone = paiIsPhone(context);
+    final sub = [
+      watch.name,
+      deviceName,
+      if (saved.capturedAt != null) 'failed ${_time(saved.capturedAt!)}',
+    ].join(' · ');
+    return PaiDialogBody(
+      sheetLayout: phone,
+      secondary: PaiDialogAction('Close', () => Navigator.of(context).pop(), key: const Key('saved-close')),
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const PaiTile(PaiGlyphs.sync, color: PaiTileColors.red, size: 32),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Last lines before it failed',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: pai.strong),
+                  ),
+                  Text(sub, style: TextStyle(fontSize: 13, color: pai.muted)),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (saved.lines.isEmpty && saved.note == null)
+          Text(
+            'Nothing is saved any more. The server deletes these lines after a while.',
+            key: const Key('saved-empty'),
+            style: TextStyle(fontSize: 14, color: pai.muted),
+          ),
+        if (saved.note != null)
+          Text(
+            saved.note!,
+            key: const Key('saved-note'),
+            style: TextStyle(fontSize: 14, color: pai.muted),
+          ),
+        if (saved.lines.isNotEmpty)
+          Container(
+            width: double.infinity,
+            constraints: const BoxConstraints(maxHeight: 320),
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(color: const Color(0xFF111113), borderRadius: BorderRadius.circular(10)),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                saved.lines.join('\n'),
+                key: const Key('saved-lines'),
+                style: pai.mono(size: phone ? 12 : 13).copyWith(color: const Color(0xFFF4F4F5), height: 1.5),
+              ),
+            ),
+          ),
+        if (saved.expiresAt != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Secrets are hidden on the device first. Kept on the server until ${_date(saved.expiresAt!)}, then '
+            'deleted. Only you can read them.',
+            key: const Key('saved-expiry'),
+            style: TextStyle(fontSize: 13, height: 1.45, color: pai.muted),
+          ),
+        ],
+      ],
     );
   }
 }

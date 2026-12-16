@@ -185,6 +185,9 @@ abstract final class PaiGlyphs {
   /// Usage.
   static const chart = PaiGlyph('M4 20V10M10 20V4M16 20v-7M22 20H2');
 
+  /// Sign out (arrow leaving).
+  static const signOut = PaiGlyph('M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10');
+
   /// E-mail.
   static const mail = PaiGlyph('M4 6h16v12H4zm4 7 8 6 8-6');
 
@@ -267,6 +270,7 @@ abstract final class PaiGlyphs {
     'wifiOff': wifiOff,
     'play': play,
     'chart': chart,
+    'signOut': signOut,
     'mail': mail,
     'trash': trash,
     'copy': copy,

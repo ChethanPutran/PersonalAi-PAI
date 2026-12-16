@@ -12,20 +12,46 @@ enum _QuietSection {
     'How PAI talks to you and what you like. Used only to word its replies.',
     PaiGlyphs.note,
   ),
-  wakeWord('Wake word', 'Say a phrase to start talking to PAI hands-free.', PaiGlyphs.mic),
-  server('PAI server', 'The address this app talks to. Changing it signs you out.', PaiGlyphs.server),
-  cloud('Cloud server', 'A server PAI runs for you, with its own switches.', PaiGlyphs.cloud),
+  wakeWord(
+    'Wake word',
+    'Start talking to PAI without touching the screen. Pick one of the words PAI knows, or ask for your own.',
+    PaiGlyphs.mic,
+    phoneSubtitle: 'Start talking to PAI without touching the screen.',
+  ),
+  server(
+    'PAI server',
+    'The address of the PAI server this app talks to. Use the computer’s IP (like 192.168.1.20) or a host name; the '
+        'port defaults to ${ServerAddress.defaultPort}.',
+    PaiGlyphs.server,
+    phoneSubtitle: 'The server this app talks to.',
+  ),
+  cloud(
+    'Cloud server',
+    'Run heavy tasks on a server PAI keeps for you, so they do not depend on this phone or laptop. You can have one. '
+        'It stops by itself when idle and keeps its files.',
+    PaiGlyphs.cloud,
+    phoneSubtitle: 'Stops by itself when idle and keeps its files.',
+  ),
   devices(
     'Devices and remote access',
     'What your other devices may do on this one, and every device on your account.',
     PaiGlyphs.laptop,
   ),
-  appearance('Appearance', 'How this app looks, and what it does in the background.', PaiGlyphs.eye);
+  appearance('Appearance', 'How this app looks, and what it does in the background.', PaiGlyphs.eye),
+  password(
+    'Password',
+    'Change the password you sign in with. This device stays signed in; every other session signs out.',
+    PaiGlyphs.lock,
+    phoneSubtitle: '',
+  );
 
-  const _QuietSection(this.title, this.subtitle, this.glyph);
+  const _QuietSection(this.title, this.subtitle, this.glyph, {this.phoneSubtitle});
   final String title;
   final String subtitle;
   final PaiGlyph glyph;
+
+  /// The shorter line under the title on a phone page; empty = none; null = [subtitle].
+  final String? phoneSubtitle;
 
   Color get color => switch (this) {
     about => PaiTileColors.purple,
@@ -34,7 +60,7 @@ enum _QuietSection {
     server => PaiTileColors.blue,
     cloud => PaiTileColors.cyan,
     devices => PaiTileColors.green,
-    appearance => const Color(0xFF52525B),
+    appearance || password => const Color(0xFF52525B),
   };
 }
 
@@ -49,19 +75,15 @@ extension _QuietProfile on _ProfileScreenState {
       if (widget.cloudServer != null) _QuietSection.cloud,
       _QuietSection.devices,
     ],
-    [_QuietSection.appearance],
+    [_QuietSection.appearance, if (widget.account != null) _QuietSection.password],
   ];
 
   _QuietSection get _quietSelected =>
       _quietSection ?? (widget.account != null ? _QuietSection.about : _QuietSection.wakeWord);
 
-  void _quietSignOut() => _confirm(
-    title: 'Sign out?',
-    message: 'You will need to sign in again to use PAI.',
-    confirmLabel: 'Sign out',
-    destructive: true,
-    action: widget.onLogout,
-  );
+  Future<void> _quietSignOut() async {
+    if (await confirmQuietSignOut(context)) await widget.onLogout();
+  }
 
   Widget _quietBuild(BuildContext context) {
     final d = context.design;
@@ -253,7 +275,7 @@ extension _QuietProfile on _ProfileScreenState {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      PaiLargeTitle(section.title, subtitle: section.subtitle),
+                      PaiLargeTitle(section.title, subtitle: _quietSubtitle(section)),
                       const SizedBox(height: 22),
                       ..._quietContent(context, section),
                     ],
@@ -265,6 +287,12 @@ extension _QuietProfile on _ProfileScreenState {
         ),
       ],
     );
+  }
+
+  String _quietSubtitle(_QuietSection s) {
+    final server = widget.serverSection;
+    if (s == _QuietSection.server && server is ServerSection) return '${s.subtitle} Now using ${server.currentUrl}.';
+    return s.subtitle;
   }
 
   // ------------------------------------------------------------------ phone
@@ -336,6 +364,11 @@ extension _QuietProfile on _ProfileScreenState {
         const SizedBox(height: 20),
         _pLabel(context, 'This app'),
         _quietAppGroup(context),
+        if (widget.account != null) ...[
+          const SizedBox(height: 20),
+          _pLabel(context, 'Security'),
+          PaiGroup(dividerIndent: 14, children: [open(_QuietSection.password)]),
+        ],
         const SizedBox(height: 24),
         Material(
           color: d.raised,
@@ -404,6 +437,8 @@ extension _QuietProfile on _ProfileScreenState {
           _pLabel(context, 'Your devices'),
           _quietDeviceList(context),
         ];
+      case _QuietSection.password:
+        return [PasswordSection(service: widget.account!)];
       case _QuietSection.appearance:
         return [
           _pLabel(context, 'Theme'),
@@ -659,7 +694,14 @@ class _QuietSettingsPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
             children: [
               Align(alignment: Alignment.centerLeft, child: _quietBack(context, 'Settings')),
-              PaiLargeTitle(section.title, subtitle: section.subtitle),
+              PaiLargeTitle(
+                section.title,
+                subtitle: switch (section.phoneSubtitle) {
+                  null => section.subtitle,
+                  '' => null,
+                  final String short => short,
+                },
+              ),
               const SizedBox(height: 20),
               ...content(context),
             ],

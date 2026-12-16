@@ -1,7 +1,7 @@
 // lib/documents/uploads_api.dart
 //
 // Files the user uploaded to the backend for document search (`/documents/uploads`): list, upload, start /
-// stop / cancel indexing, take out of the index, delete.
+// stop / cancel indexing, take out of the index, delete, download a copy.
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -56,6 +56,9 @@ abstract class DocumentUploadsApi {
   Future<UploadedDoc> cancel(String id);
   Future<UploadedDoc> unindex(String id);
   Future<void> delete(String id);
+
+  /// The file's bytes as uploaded (`GET /documents/uploads/{id}/download`, owner only).
+  Future<List<int>> download(String id);
 }
 
 class HttpDocumentUploadsApi implements DocumentUploadsApi {
@@ -108,5 +111,22 @@ class HttpDocumentUploadsApi implements DocumentUploadsApi {
   @override
   Future<void> delete(String id) async {
     await api.delete('/documents/uploads/$id');
+  }
+
+  @override
+  Future<List<int>> download(String id) async {
+    final r = await api.send(http.Request('GET', api.urlFor('/documents/uploads/$id/download')));
+    if (r.statusCode == 401) {
+      api.auth?.handleUnauthorized();
+      throw UnauthorizedException();
+    }
+    if (r.statusCode < 200 || r.statusCode >= 300) {
+      dynamic body;
+      try {
+        body = jsonDecode(utf8.decode(r.bodyBytes, allowMalformed: true));
+      } catch (_) {}
+      throw ApiException(r.statusCode, body);
+    }
+    return r.bodyBytes;
   }
 }

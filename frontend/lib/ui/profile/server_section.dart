@@ -4,6 +4,9 @@ import 'package:http/http.dart' as http;
 import '../../config/server_address.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'server_section_quiet.dart';
 
 /// "PAI server": the backend address this app talks to (IP or host, port, http/https).
 ///
@@ -158,8 +161,11 @@ class _ServerSectionState extends State<ServerSection> {
     );
   }
 
+  void _set(VoidCallback change) => setState(change);
+
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final parsed = _parsed;

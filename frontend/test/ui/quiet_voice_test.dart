@@ -35,7 +35,13 @@ void main() {
       player: FakePlayer(),
       pingEvery: const Duration(hours: 1),
     );
-    await pumpHud(t, VoiceScreen(controller: c, deviceId: 'dev'), size: size, mode: mode, look: AppLook.quiet);
+    await pumpHud(
+      t,
+      VoiceScreen(controller: c, deviceId: 'dev'),
+      size: size,
+      mode: mode,
+      look: AppLook.quiet,
+    );
     c.handleEvent(_ready);
     c.connection = VoiceConnection.connected;
     return c;
@@ -56,6 +62,15 @@ void main() {
       expect(t.takeException(), isNull);
       await expectGolden(t, 'quiet_voice_phone_${mode.name}');
       await t.runAsync(() => c.stop().timeout(const Duration(seconds: 2)));
+    });
+
+    testWidgets('voice, desktop, ${mode.name}', (t) async {
+      final c = await open(t, const Size(1280, 800), mode);
+      c.handleEvent(const TranscriptFinal('t', 'What is using the most disk on my desktop?'));
+      c.handleEvent(const StateChanged(VoiceState.listening));
+      await settle(t);
+      expect(t.takeException(), isNull);
+      await expectGolden(t, 'quiet_voice_desktop_${mode.name}');
     });
   }
 

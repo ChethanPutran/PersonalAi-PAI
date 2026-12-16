@@ -4,6 +4,9 @@ import '../../auth/auth_service.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
+import 'auth_quiet_widgets.dart';
+import 'forgot_password_screen.dart';
+import 'server_picker_screen.dart';
 
 part 'login_quiet.dart';
 
@@ -17,7 +20,27 @@ class LoginScreen extends StatefulWidget {
   /// The "PAI server" editor, shown under the form so a wrong address can be fixed before signing in.
   final Widget? serverSection;
 
-  const LoginScreen({super.key, required this.auth, required this.onAuthenticated, this.notice, this.serverSection});
+  /// Quiet look: "Change" opens "Choose your server", which applies an address through this (the app's server
+  /// switch). Without it "Change" opens [serverSection] under the row instead.
+  final Future<void> Function(String url)? onConnectServer;
+
+  /// Addresses used before, for "Choose your server".
+  final List<String> recentServers;
+
+  /// Called after an account was created, before [onAuthenticated], with the name typed on the quiet sign-up page
+  /// (may be empty): the app saves it as the display name and shows the welcome page once.
+  final ValueChanged<String>? onRegistered;
+
+  const LoginScreen({
+    super.key,
+    required this.auth,
+    required this.onAuthenticated,
+    this.notice,
+    this.serverSection,
+    this.onConnectServer,
+    this.recentServers = const [],
+    this.onRegistered,
+  });
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -27,6 +50,9 @@ class _LoginScreenState extends State<LoginScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
 
+  /// Quiet sign-up's "Name" (optional; saved as the display name after the account exists).
+  final _name = TextEditingController();
+
   bool _busy = false;
   bool _isRegistering = false;
   String? _error;
@@ -35,12 +61,17 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _showPassword = false;
   bool _serverOpen = false;
 
+  // Quiet look: "Keep me signed in" (unticked = this run only), and the note after a password reset.
+  bool _remember = true;
+  String? _resetNotice;
+
   void _set(VoidCallback change) => setState(change);
 
   @override
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _name.dispose();
     super.dispose();
   }
 
@@ -51,6 +82,10 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _error = 'Email and password are required.');
       return;
     }
+    if (_isRegistering && !context.design.brackets && password.length < ForgotPasswordScreen.minPasswordLength) {
+      setState(() => _error = 'Use at least ${ForgotPasswordScreen.minPasswordLength} characters for your password.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -59,8 +94,9 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       if (_isRegistering) {
         await widget.auth.register(email, password);
+        widget.onRegistered?.call(_name.text.trim());
       } else {
-        await widget.auth.login(email, password);
+        await widget.auth.login(email, password, remember: _remember);
       }
       if (!mounted) return;
       widget.onAuthenticated();

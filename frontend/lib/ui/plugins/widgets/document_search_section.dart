@@ -5,6 +5,7 @@ import '../../../documents/document_indexer.dart';
 import '../../../documents/extractors.dart';
 import '../../theme/theme.dart';
 import '../../widgets/hud/hud.dart';
+import '../../widgets/pai/pai.dart';
 
 /// "Document search" in the Android Files plugin settings: what is indexed, when it last ran, whether PAI can
 /// reach the folders, and the "Index now" / "Clear index" buttons. Only for THIS device (the phone reads its
@@ -167,6 +168,7 @@ class _DocumentSearchSectionState extends State<DocumentSearchSection> with Widg
       );
     }
     final canIndex = !_busy && enabled != false;
+    if (!context.design.brackets) return _quiet(context, s, lines, canIndex);
     return Container(
       key: const Key('document-search-section'),
       padding: const EdgeInsets.all(PaiSpacing.md),
@@ -228,6 +230,123 @@ class _DocumentSearchSectionState extends State<DocumentSearchSection> with Widg
                 icon: Icons.delete_outline,
                 variant: GlowVariant.danger,
                 onPressed: _busy ? null : _clear,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Quiet look (boards DocumentSearch and PhoneDocumentSearch): a white card with the status (a green dot when
+  /// something is indexed), the last run, the folder note, the supported types and the two buttons.
+  Widget _quiet(BuildContext context, DocumentIndexStatus? s, List<String> lines, bool canIndex) {
+    final d = context.design;
+    final p = context.pai;
+    final phone = paiIsPhone(context);
+    final indexed = s?.server != null && s!.server!.indexingEnabled != false && s.server!.files > 0;
+    return Container(
+      key: const Key('document-search-section'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: d.raised,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: d.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Document search',
+                  style: TextStyle(fontSize: phone ? 16 : 14, fontWeight: FontWeight.w600, color: p.strong),
+                ),
+              ),
+              PaiIconButton(
+                key: const Key('doc-refresh'),
+                glyph: PaiGlyphs.refresh,
+                tooltip: 'Refresh status',
+                onPressed: _busy ? null : _refresh,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Semantics(
+            liveRegion: true,
+            child: Column(
+              key: const Key('doc-status'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, line) in lines.indexed)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (i == 0 && indexed) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(color: p.green, shape: BoxShape.circle),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Text(
+                            line,
+                            style: TextStyle(fontSize: phone ? 14 : 13, height: 1.45, color: p.strong),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Reads ${supportedTypesText()} files. $kPdfSupportNote. New and changed files are indexed '
+            'automatically while the device is charging; “Index now” works any time.',
+            key: const Key('doc-note'),
+            style: TextStyle(fontSize: 12, height: 1.45, color: p.muted),
+          ),
+          if (_message != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _message!,
+              key: const Key('doc-message'),
+              style: TextStyle(fontSize: 13, color: d.accentText),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Flexible(
+                fit: phone ? FlexFit.tight : FlexFit.loose,
+                child: PaiFormButton(
+                  _busy ? 'Working…' : 'Index now',
+                  key: const Key('doc-index-now'),
+                  primary: true,
+                  expand: phone,
+                  busy: _busy,
+                  onPressed: canIndex ? _indexNow : null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                fit: phone ? FlexFit.tight : FlexFit.loose,
+                child: PaiFormButton(
+                  'Clear index',
+                  key: const Key('doc-clear'),
+                  danger: true,
+                  expand: phone,
+                  onPressed: _busy ? null : _clear,
+                ),
               ),
             ],
           ),

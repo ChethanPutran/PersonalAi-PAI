@@ -18,6 +18,8 @@ import 'package:pai_mobile/plugins/permissions/permission_models.dart';
 import 'package:pai_mobile/tasks/confirmation_service.dart';
 import 'package:pai_mobile/tasks/task.dart';
 import 'package:pai_mobile/ui/home/home_screen.dart';
+import 'package:pai_mobile/ui/notifications/pai_notifications.dart';
+import 'package:pai_mobile/ui/search/pai_search.dart';
 import 'package:pai_mobile/ui/shell/pai_shell.dart';
 import 'package:pai_mobile/ui/shell/pai_tab.dart';
 
@@ -237,12 +239,18 @@ void main() {
   setUpAll(loadPaiFonts);
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
-    for (final (name, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
+    for (final (name, size) in [
+      ('desktop', const Size(1280, 800)),
+      ('phone', const Size(390, 844)),
+      ('tablet', const Size(1024, 768)),
+    ]) {
       testWidgets('home, $name, ${mode.name}', (t) async {
         final overview = await _overview();
         addTearDown(overview.dispose);
         final saved = await _savedPrompts();
         addTearDown(saved.dispose);
+        final notifications = PaiNotifications(overview: overview);
+        addTearDown(notifications.dispose);
         await pumpHud(
           t,
           _shell(
@@ -259,6 +267,8 @@ void main() {
               onAttach: (_) {},
               onVoice: () {},
               devices: () => overview.devices,
+              search: PaiSearch(tasks: () => overview.allTasks, devices: () => overview.devices, onOpen: (_) {}),
+              notifications: notifications,
             ),
           ),
           size: size,

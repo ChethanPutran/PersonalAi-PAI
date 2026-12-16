@@ -4,13 +4,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../auth/sign_out_dialog.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
+import '../search/pai_search.dart';
+import '../search/quiet_search.dart';
 import 'pai_shell.dart';
 
 /// The quiet look's app frame, as in the reviewed mockups (design PAI-FE-011):
-///  * desktop (>= 1100 px): a 240 px sidebar with the PAI mark, a search field that narrows the list (Ctrl/Cmd K),
+///  * desktop (>= 1100 px): a 240 px sidebar with the PAI mark, a search field (Ctrl/Cmd K) that opens the app-wide
+///    [search] over the content area (or, without one, narrows the list),
 ///    the destinations grouped under quiet headings, and the account row at the bottom (Settings, Sign out);
 ///  * tablet (720 to 1100 px): the same sidebar as a 68 px icon rail with tooltips;
 ///  * phone (< 720 px): a translucent tab bar with the primary destinations and More, which opens a page listing the
@@ -28,7 +32,11 @@ class PaiQuietShell extends StatefulWidget {
     required this.extended,
     this.accountName,
     this.onHelp,
+    this.search,
   });
+
+  /// The app-wide search; null = the sidebar field narrows the destinations instead.
+  final PaiSearch? search;
 
   final List<PaiDestination> destinations;
   final int index;
@@ -60,13 +68,52 @@ class _PaiQuietShellState extends State<PaiQuietShell> {
   /// Phone: the More page is showing instead of the selected tab's body.
   bool _moreOpen = false;
 
+  /// Desktop: the search is drawn over the content area.
+  bool _searchOpen = false;
+
+  bool get _isApple => defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.iOS;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  /// Ctrl/Cmd K anywhere in the window opens the search (desktop, with a search).
+  bool _onKey(KeyEvent e) {
+    if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.keyK) return false;
+    if (!widget.wide || widget.search == null || !mounted) return false;
+    final kb = HardwareKeyboard.instance;
+    if (_isApple ? !kb.isMetaPressed : !kb.isControlPressed) return false;
+    _openSearch();
+    return true;
+  }
+
+  void _openSearch() {
+    if (widget.search == null) return;
+    setState(() => _searchOpen = true);
+  }
+
+  void _closeSearch() {
+    if (mounted) setState(() => _searchOpen = false);
+  }
+
   int? get _accountIndex {
     final i = widget.destinations.indexWhere((d) => d.isAccount);
     return i < 0 ? null : i;
   }
 
   void _select(int i) {
-    setState(() => _moreOpen = false);
+    setState(() {
+      _moreOpen = false;
+      _searchOpen = false;
+    });
     widget.onSelect(i);
   }
 
@@ -90,11 +137,26 @@ class _PaiQuietShellState extends State<PaiQuietShell> {
                   compact: !widget.extended,
                   accountIndex: _accountIndex,
                   accountName: widget.accountName,
+                  onOpenSearch: widget.search == null ? null : _openSearch,
                 ),
                 Expanded(
                   child: ColoredBox(
                     color: d.base,
-                    child: KeyedSubtree(key: const Key('shell-content'), child: widget.body),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: KeyedSubtree(key: const Key('shell-content'), child: widget.body),
+                        ),
+                        if (_searchOpen && widget.search != null)
+                          Positioned.fill(
+                            child: QuietSearchView(
+                              key: const Key('shell-search'),
+                              search: widget.search!,
+                              onClose: _closeSearch,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -483,7 +545,11 @@ class _Sidebar extends StatefulWidget {
     required this.compact,
     required this.accountIndex,
     required this.accountName,
+    this.onOpenSearch,
   });
+
+  /// Opens the app-wide search; null = the field narrows the destinations.
+  final VoidCallback? onOpenSearch;
 
   final List<PaiDestination> destinations;
   final int index;
@@ -550,7 +616,8 @@ class _SidebarState extends State<_Sidebar> {
 
     return CallbackShortcuts(
       bindings: {
-        SingleActivator(LogicalKeyboardKey.keyK, control: !_isApple, meta: _isApple): () => _searchFocus.requestFocus(),
+        SingleActivator(LogicalKeyboardKey.keyK, control: !_isApple, meta: _isApple): () =>
+            widget.onOpenSearch == null ? _searchFocus.requestFocus() : widget.onOpenSearch!(),
       },
       child: Focus(
         autofocus: false,
@@ -572,6 +639,7 @@ class _SidebarState extends State<_Sidebar> {
                   focusNode: _searchFocus,
                   shortcut: _isApple ? '⌘K' : 'Ctrl K',
                   onSubmitted: _openFirstMatch,
+                  onOpen: widget.onOpenSearch,
                 ),
                 const SizedBox(height: 8),
               ],
@@ -679,12 +747,16 @@ class _SearchField extends StatelessWidget {
     required this.focusNode,
     required this.shortcut,
     required this.onSubmitted,
+    this.onOpen,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final String shortcut;
   final VoidCallback onSubmitted;
+
+  /// Opens the app-wide search instead of typing here.
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -703,6 +775,8 @@ class _SearchField extends StatelessWidget {
               key: const Key('sidebar-search'),
               controller: controller,
               focusNode: focusNode,
+              readOnly: onOpen != null,
+              onTap: onOpen,
               onSubmitted: (_) => onSubmitted(),
               style: TextStyle(fontSize: 13, height: 1.2, color: p.strong),
               textAlignVertical: TextAlignVertical.center,
@@ -832,8 +906,11 @@ class _AccountRow extends StatelessWidget {
           ),
         MenuItemButton(
           key: const Key('account-sign-out'),
-          leadingIcon: PaiIcon(PaiGlyphs.close, size: 16, color: p.muted),
-          onPressed: onSignOut,
+          leadingIcon: PaiIcon(PaiGlyphs.signOut, size: 16, color: p.muted),
+          // Asked first (board SignOut): signing out by a stray click loses nothing, but is annoying.
+          onPressed: () async {
+            if (await confirmQuietSignOut(context)) onSignOut();
+          },
           child: const Text('Sign out'),
         ),
       ],

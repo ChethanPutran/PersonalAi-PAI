@@ -57,6 +57,7 @@ ICONS = {
  'wifiOff': ('Offline', '<path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0M12 19h.01"/>'),
  'play': ('Run', '<path d="M8 5v14l11-7z"/>'),
  'chart': ('Usage', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
+ 'signOut': ('Sign out (arrow leaving)', '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>'),
  'mail': ('E-mail', '<path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/>'),
  'trash': ('Delete', '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>'),
  'copy': ('Copy', '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'),

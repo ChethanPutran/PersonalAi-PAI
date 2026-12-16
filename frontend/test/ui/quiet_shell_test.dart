@@ -143,7 +143,7 @@ void main() {
       expect(find.descendant(of: sidebar, matching: find.text('Home')), findsOneWidget); // search cleared
     });
 
-    testWidgets('the account row opens Settings or signs out', (t) async {
+    testWidgets('the account row opens Settings or signs out after asking', (t) async {
       final selected = <int>[];
       var signedOut = 0;
       await pumpHud(
@@ -161,6 +161,10 @@ void main() {
       await t.tap(find.byKey(const Key('account-row')));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('account-sign-out')));
+      await t.pumpAndSettle();
+      // Asked first (board SignOut): nothing happens until Sign out is chosen.
+      expect(signedOut, 0);
+      await t.tap(find.byKey(const Key('sign-out-confirm')));
       await t.pumpAndSettle();
       expect(signedOut, 1);
     });
