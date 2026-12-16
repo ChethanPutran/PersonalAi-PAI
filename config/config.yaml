@@ -10,6 +10,11 @@ app:
   environment: development
   timezone: Asia/Kolkata
 
+# Look of the Flutter app and the user web pages (reloadable from the admin Settings):
+# quiet = the calm modern design, hud = the original sci-fi heads-up display.
+appearance:
+  look: quiet
+
 api:
   host: 0.0.0.0
   port: 8000

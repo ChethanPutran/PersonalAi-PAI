@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../theme/theme.dart';
 
-/// "▌ SECTION TITLE ─────────  action" — groups content on every screen.
+/// Groups content on every screen. HUD: "▌ SECTION TITLE ───── action". Quiet: a sentence-case title in the muted
+/// colour with the action at the end.
 class HudSectionHeader extends StatelessWidget {
   const HudSectionHeader(this.title, {super.key, this.trailing, this.padding});
   final String title;
@@ -11,6 +12,7 @@ class HudSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.uppercaseLabels) return _quiet(context);
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: padding ?? const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.lg, PaiSpacing.lg, PaiSpacing.sm),
@@ -38,6 +40,30 @@ class HudSectionHeader extends StatelessWidget {
             ),
             if (trailing != null) ...[const SizedBox(width: 8), trailing!],
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quiet(BuildContext context) {
+    return Padding(
+      padding: padding ?? const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.xl, PaiSpacing.lg, PaiSpacing.sm),
+      child: Semantics(
+        header: true,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 28),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(color: context.pai.muted),
+                ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            ],
+          ),
         ),
       ),
     );

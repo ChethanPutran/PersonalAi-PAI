@@ -28,6 +28,9 @@ class GlowButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final design = context.design;
+    final hud = design.uppercaseLabels;
+    final radius = BorderRadius.circular(design.controlRadius);
     final enabled = onPressed != null && !loading;
     final base = variant == GlowVariant.danger ? scheme.error : scheme.primary;
     final filled = variant == GlowVariant.primary;
@@ -41,22 +44,25 @@ class GlowButton extends StatelessWidget {
         : filled
         ? base
         : (variant == GlowVariant.danger ? base.withValues(alpha: 0.08) : Colors.transparent);
+    // Quiet: an outline button is neutral (text colour, hairline border); the accent is kept for the primary one.
+    final quietOutline = !hud && variant == GlowVariant.outline;
+    final shownFg = quietOutline && enabled ? scheme.onSurface : fg;
 
     final content = Row(
       mainAxisSize: expanded ? MainAxisSize.max : MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (loading)
-          SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
+          SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: shownFg))
         else if (icon != null)
-          Icon(icon, size: 20, color: fg),
+          Icon(icon, size: 20, color: shownFg),
         if (loading || icon != null) const SizedBox(width: 8),
         Flexible(
           child: Text(
-            label.toUpperCase(),
+            hud ? label.toUpperCase() : label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: fg, letterSpacing: 1.4),
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: shownFg, letterSpacing: hud ? 1.4 : null),
           ),
         ),
       ],
@@ -69,22 +75,37 @@ class GlowButton extends StatelessWidget {
       excludeSemantics: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(PaiRadii.md),
-          // Only the primary action glows; outline/danger keep a clean single border.
+          borderRadius: radius,
+          // Only the primary action glows (HUD) or casts a soft accent shadow (quiet); others keep a clean border.
           boxShadow: enabled && filled
-              ? [BoxShadow(color: base.withValues(alpha: 0.35), blurRadius: 18, spreadRadius: -4)]
+              ? (hud
+                    ? [BoxShadow(color: base.withValues(alpha: 0.35), blurRadius: 18, spreadRadius: -4)]
+                    : [
+                        BoxShadow(
+                          color: base.withValues(alpha: 0.22),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                          spreadRadius: -4,
+                        ),
+                      ])
               : null,
         ),
         child: Material(
           color: bg,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PaiRadii.md),
+            borderRadius: radius,
             side: variant == GlowVariant.primary || variant == GlowVariant.ghost
                 ? BorderSide.none
-                : BorderSide(color: enabled ? base.withValues(alpha: 0.7) : scheme.outlineVariant),
+                : BorderSide(
+                    color: !enabled
+                        ? scheme.outlineVariant
+                        : quietOutline
+                        ? scheme.outline
+                        : base.withValues(alpha: 0.7),
+                  ),
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(PaiRadii.md),
+            borderRadius: radius,
             onTap: enabled ? onPressed : null,
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: dense ? 40 : kMinTouch, minWidth: kMinTouch),
@@ -139,8 +160,11 @@ class HudIconButton extends StatelessWidget {
           child: Center(
             child: Material(
               color: filled ? c.withValues(alpha: 0.16) : (active ? c.withValues(alpha: 0.10) : Colors.transparent),
+              // Quiet: no ring around a plain icon button (a ring on every icon is noise); active/filled keep one.
               shape: CircleBorder(
-                side: BorderSide(color: c.withValues(alpha: enabled ? (active || filled ? 0.8 : 0.35) : 0.15)),
+                side: !context.design.brackets && !active && !filled
+                    ? BorderSide.none
+                    : BorderSide(color: c.withValues(alpha: enabled ? (active || filled ? 0.8 : 0.35) : 0.15)),
               ),
               child: InkWell(
                 customBorder: const CircleBorder(),

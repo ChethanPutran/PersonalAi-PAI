@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/theme.dart';
 import 'hud_background.dart';
 
 /// Scaffold with the animated HUD backdrop behind it. Drop-in replacement for [Scaffold].
@@ -46,7 +47,8 @@ class HudScaffold extends StatelessWidget {
   }
 }
 
-/// AppBar with a glowing hairline underneath. Title is rendered in the display font.
+/// The screen title bar. HUD: uppercase display-font title over a glowing hairline. Quiet: a sentence-case title
+/// and no line (the content's own surfaces separate it).
 class HudAppBar extends StatelessWidget implements PreferredSizeWidget {
   const HudAppBar({
     super.key,
@@ -70,6 +72,22 @@ class HudAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final design = context.design;
+    if (!design.uppercaseLabels) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppBar(
+            automaticallyImplyLeading: automaticallyImplyLeading,
+            leading: leading,
+            title: titleWidget ?? (title == null ? null : Text(title!)),
+            actions: actions,
+            bottom: bottom,
+          ),
+          const SizedBox(height: 1),
+        ],
+      );
+    }
     final primary = Theme.of(context).colorScheme.primary;
     return Column(
       mainAxisSize: MainAxisSize.min,

@@ -12,6 +12,7 @@ from pai.api.routes import account as account_routes
 from pai.api.routes import admin as admin_routes
 from pai.api.routes import admin_ai as admin_ai_routes
 from pai.api.routes import agents as agents_routes
+from pai.api.routes import appearance as appearance_routes
 from pai.api.routes import auth, chat, devices, plugins, system, tasks
 from pai.api.routes import channels as channels_routes
 from pai.api.routes import consents as consents_routes
@@ -78,6 +79,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     # Routers
     app.include_router(home_routes.router)  # public landing page at "/"
     app.include_router(auth.router, prefix=config.api.prefix)
+    app.include_router(appearance_routes.router, prefix=config.api.prefix)  # public: the look clients use
     app.include_router(account_routes.router, prefix=config.api.prefix)
     app.include_router(devices.router, prefix=config.api.prefix)
     app.include_router(plugins.router, prefix=config.api.prefix)

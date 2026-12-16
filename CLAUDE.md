@@ -272,6 +272,11 @@ PAI_PASSWORD=...
 - **Reload system** (`POST /system/reload`, `pai.config.reload`) applies saved settings to the RUNNING server without a restart and without touching the admin session: models/routes/prices (`llm_provider`, `llm_routes`, `llm_pricing`, `models_file`), `voice`, `web_search`, `maps`, `generation`, `llm_cost.initial_credits_usd`, `admin.history_retention_days`. Everything else is reported as needing a restart. To make another setting reloadable, add a group to `LIVE_GROUPS` and a reloader in `pai/config/reload.py` (swap the live object; never half-apply).
 - An unknown key anywhere in the YAML is an error (`pai.config.strict`): `pai-validate-config` checks the files, CI runs it. Aliased keys (`llm_provider.model` = `model_name`) are accepted but shown under the field name.
 
+### App looks: `appearance.look` (quiet | hud)
+
+- The Flutter app and the user web pages have two looks (PAI-FE-011, `design_docs/13_frontend/ui_redesign.md`): `quiet` (default, the 2026-12 redesign) and `hud` (the original sci-fi look, kept unchanged). The server picks one: `appearance.look` (reloadable, admin Settings), served at the public `GET /api/v1/appearance` and stamped as `data-look` on the web pages' `<html>` (`pai.appearance`). The app's `AppearanceService` (`frontend/lib/appearance/`) reads it at start, on resume and after a server change, and keeps the last answer.
+- Widgets never branch on the look by name: they read `context.design` (`PaiDesign` theme extension: surfaces, hairlines, radii, shadows, `brackets`, `uppercaseLabels`, `ambientBackdrop`) and `context.pai` (palette, look-aware). Motion durations/curves come from `PaiMotion` and stop when the platform asks for reduced motion. A new widget must render in BOTH looks: `flutter test test/ui/looks_test.dart` builds every main screen in both, dark and light. `pumpHud(..., look:)` defaults to `hud` so the existing goldens keep showing the HUD look.
+
 ### Models and prices: `config/models.yaml`
 
 The model registry (`src/pai/config/model_registry.py`) is the one place for which models exist, what they can do

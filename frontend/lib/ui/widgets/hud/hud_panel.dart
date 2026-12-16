@@ -5,8 +5,9 @@ import 'package:flutter/material.dart';
 import '../../theme/theme.dart';
 import 'hud_background.dart';
 
-/// The basic container of the HUD look: dark glass fill, hairline cyan border, corner brackets
-/// and an optional title strip. Use [blur] sparingly (it is expensive in long lists).
+/// The basic container: a card with an optional title strip. In the HUD look it is dark glass with a hairline cyan
+/// border and corner brackets; in the quiet look a raised surface with a neutral hairline and a soft shadow, the
+/// accent only when [selected] (both from `context.design`). Use [blur] sparingly (it is expensive in long lists).
 class HudPanel extends StatelessWidget {
   const HudPanel({
     super.key,
@@ -37,6 +38,8 @@ class HudPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final design = context.design;
+    if (!design.brackets) return _quiet(context, design);
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final color = accent ?? scheme.primary;
@@ -95,6 +98,86 @@ class HudPanel extends StatelessWidget {
       );
     }
     return Semantics(container: true, label: semanticLabel, child: panel);
+  }
+}
+
+extension on HudPanel {
+  /// The quiet look: tonal surface, neutral hairline (accent edge when selected), resting shadow, rounded corners.
+  Widget _quiet(BuildContext context, PaiDesign design) {
+    final color = accent ?? design.accent;
+    final radius = design.cardBorderRadius;
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (title != null) _QuietTitle(title: title!, icon: leadingIcon, trailing: trailing, color: color),
+        Padding(padding: padding, child: child),
+      ],
+    );
+    // The surface is a Material (not a coloured box) so list tiles and ink inside it paint on it; the shadow sits
+    // on an uncoloured box around it.
+    Widget panel = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: selected
+            ? [...design.cardShadow, BoxShadow(color: color.withValues(alpha: 0.12), blurRadius: 16, spreadRadius: -4)]
+            : design.cardShadow,
+      ),
+      child: Material(
+        color: design.raised,
+        animationDuration: PaiMotion.durationOf(context, PaiMotion.quick),
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: BorderSide(color: selected ? color.withValues(alpha: 0.7) : design.hairline),
+        ),
+        child: column,
+      ),
+    );
+    if (blur) {
+      panel = ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: design.glassBlur, sigmaY: design.glassBlur),
+          child: panel,
+        ),
+      );
+    }
+    if (onTap != null) {
+      panel = Material(
+        type: MaterialType.transparency,
+        child: InkWell(borderRadius: radius, onTap: onTap, child: panel),
+      );
+    }
+    return Semantics(container: true, label: semanticLabel, child: panel);
+  }
+}
+
+/// Title row of a quiet panel: sentence case, strong text, a small accent icon or dot.
+class _QuietTitle extends StatelessWidget {
+  const _QuietTitle({required this.title, this.icon, this.trailing, required this.color});
+  final String title;
+  final IconData? icon;
+  final Widget? trailing;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.md, PaiSpacing.sm, 0),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 32),
+        child: Row(
+          children: [
+            if (icon != null) ...[Icon(icon, size: 18, color: color), const SizedBox(width: PaiSpacing.sm)],
+            Expanded(
+              child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleSmall),
+            ),
+            ?trailing,
+          ],
+        ),
+      ),
+    );
   }
 }
 

@@ -14,6 +14,7 @@ from pydantic_settings import (
 
 from pai.config.models.admin import AdminConfig
 from pai.config.models.app import APIConfig, AppConfig, SeverConfig
+from pai.config.models.appearance import AppearanceConfig
 from pai.config.models.channels import ChannelsConfig
 from pai.config.models.context import ContextConfig
 from pai.config.models.database import DatabaseConfig
@@ -179,6 +180,7 @@ class Config(BaseSettings):
     app: AppConfig = Field(default_factory=AppConfig)
     api: APIConfig = Field(default_factory=APIConfig)
     server: SeverConfig = Field(default_factory=SeverConfig)
+    appearance: AppearanceConfig = Field(default_factory=AppearanceConfig)  # look of the app and web pages
 
     # Core components
     orchestration: OrchestratorConfig = Field(default_factory=OrchestratorConfig)

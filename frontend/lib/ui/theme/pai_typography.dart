@@ -63,6 +63,36 @@ abstract final class PaiText {
     );
   }
 
+  /// Text theme of the quiet look: Inter everywhere, sentence case, tight tracking on large sizes, generous line
+  /// height on body text. [color] is the default text colour, [muted] the secondary one.
+  static TextTheme quiet(Color color, {required Color muted}) {
+    TextStyle s(double size, FontWeight w, {double ls = 0, double h = 1.3, Color? c}) => TextStyle(
+      fontFamily: PaiFonts.body,
+      fontSize: size,
+      fontWeight: w,
+      letterSpacing: ls,
+      height: h,
+      color: c ?? color,
+    );
+    return TextTheme(
+      displayLarge: s(40, FontWeight.w700, ls: -1.0, h: 1.1),
+      displayMedium: s(32, FontWeight.w700, ls: -0.8, h: 1.15),
+      displaySmall: s(26, FontWeight.w700, ls: -0.5, h: 1.2),
+      headlineLarge: s(28, FontWeight.w700, ls: -0.5, h: 1.2),
+      headlineMedium: s(24, FontWeight.w600, ls: -0.4, h: 1.25),
+      headlineSmall: s(20, FontWeight.w600, ls: -0.3, h: 1.3),
+      titleLarge: s(18, FontWeight.w600, ls: -0.2),
+      titleMedium: s(16, FontWeight.w600, ls: -0.1),
+      titleSmall: s(14.5, FontWeight.w600),
+      labelLarge: s(14, FontWeight.w600, h: 1.2),
+      labelMedium: s(13, FontWeight.w500, h: 1.2),
+      labelSmall: s(12, FontWeight.w500, ls: 0.1, h: 1.2, c: muted),
+      bodyLarge: s(16, FontWeight.w400, h: 1.5),
+      bodyMedium: s(14.5, FontWeight.w400, h: 1.45),
+      bodySmall: s(13, FontWeight.w400, h: 1.4, c: muted),
+    );
+  }
+
   /// Monospace style for ids / timestamps / logs.
   static TextStyle mono({double size = 12, Color? color}) =>
       TextStyle(fontFamily: PaiFonts.mono, fontSize: size, color: color ?? PaiColors.textMid, height: 1.4);

@@ -98,6 +98,7 @@ import 'ui/home/home_screen.dart';
 import 'ui/shell/pai_shell.dart';
 import 'ui/shell/pai_tab.dart';
 import 'ui/shell/tab_switcher.dart';
+import 'appearance/appearance_service.dart';
 import 'ui/theme/theme.dart';
 import 'ui/widgets/hud/hud.dart';
 
@@ -165,6 +166,13 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     },
   );
 
+  /// Which look (quiet or HUD) the server wants; the last answer is kept for the next start (design PAI-FE-011).
+  late final AppearanceService _appearance = AppearanceService(
+    read: () async => (await SharedPreferences.getInstance()).getString(_lookKey),
+    write: (wire) async => (await SharedPreferences.getInstance()).setString(_lookKey, wire),
+  );
+  static const String _lookKey = 'appearance.look';
+
   /// The per-user live task feed (SSE `GET /tasks/events`): owned here, started after sign-in,
   /// stopped on logout. The Tasks screens consume it; nothing polls.
   TaskEventStream? _taskEventStream;
@@ -191,9 +199,12 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _settingsService.addListener(_onSettingsChanged);
+    _appearance.addListener(_onSettingsChanged);
     unawaited(_restoreSettings());
     auth = AuthService(baseUrl: AppConfig.baseUrl);
     api = ApiClient(baseUrl: AppConfig.baseUrl, auth: auth);
+    // The stored look first (no flash of the wrong one), then the server's answer.
+    unawaited(_appearance.restore().then((_) => _appearance.refresh(api)));
     _builtinPlugins = BuiltinPluginsController(api: api);
     _accountService = AccountService(api: api);
 
@@ -357,6 +368,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       unawaited(_agentRecovery?.check() ?? Future<void>.value());
       unawaited(_knownFolders?.report() ?? Future<bool>.value(false));
+      unawaited(_appearance.refresh(api)); // the admin may have switched the look meanwhile
     }
   }
 
@@ -1321,6 +1333,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     api = ApiClient(baseUrl: after, auth: auth);
     _builtinPlugins = BuiltinPluginsController(api: api);
     _accountService = AccountService(api: api);
+    unawaited(_appearance.refresh(api)); // each server has its own look
     if (!mounted) return;
     setState(() {
       _serverNotice = wasSignedIn
@@ -1358,6 +1371,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _settingsService.removeListener(_onSettingsChanged);
+    _appearance.removeListener(_onSettingsChanged);
+    _appearance.dispose();
     _handoff.dispose();
     _homeOverview?.dispose();
     _savedPrompts?.dispose();
@@ -1384,8 +1399,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         scrollBehavior: const PaiScrollBehavior(),
-        theme: PaiTheme.light(),
-        darkTheme: PaiTheme.dark(),
+        theme: PaiTheme.light(look: _appearance.look),
+        darkTheme: PaiTheme.dark(look: _appearance.look),
         themeMode: _themeMode,
         home: const _BootScreen(message: 'Initializing'),
       );
@@ -1396,8 +1411,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         scrollBehavior: const PaiScrollBehavior(),
-        theme: PaiTheme.light(),
-        darkTheme: PaiTheme.dark(),
+        theme: PaiTheme.light(look: _appearance.look),
+        darkTheme: PaiTheme.dark(look: _appearance.look),
         themeMode: _themeMode,
         home: LoginScreen(
           // A new key per server: the form and its auth service belong to that server.
@@ -1419,8 +1434,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         scrollBehavior: const PaiScrollBehavior(),
-        theme: PaiTheme.light(),
-        darkTheme: PaiTheme.dark(),
+        theme: PaiTheme.light(look: _appearance.look),
+        darkTheme: PaiTheme.dark(look: _appearance.look),
         themeMode: _themeMode,
         home: HudScaffold(
           body: HudErrorState(
@@ -1474,8 +1489,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         scrollBehavior: const PaiScrollBehavior(),
-        theme: PaiTheme.light(),
-        darkTheme: PaiTheme.dark(),
+        theme: PaiTheme.light(look: _appearance.look),
+        darkTheme: PaiTheme.dark(look: _appearance.look),
         themeMode: _themeMode,
         home: const _BootScreen(message: 'Connecting to PAI'),
       );
@@ -1572,8 +1587,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       key: ValueKey('app-${appKey ?? "anon"}'),
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
-      theme: PaiTheme.light(),
-      darkTheme: PaiTheme.dark(),
+      theme: PaiTheme.light(look: _appearance.look),
+      darkTheme: PaiTheme.dark(look: _appearance.look),
       themeMode: _themeMode,
       home: PaiShell(
         index: page,

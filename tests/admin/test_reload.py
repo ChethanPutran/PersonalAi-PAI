@@ -197,3 +197,15 @@ def test_reload_endpoint_applies_saved_settings_and_leaves_the_admin_session_alo
     finally:
         ctx.settings_loader = old_loader
         ctx.admin.history.retention_days = 7
+
+
+async def test_app_look_applies_live(tmp_path):
+    """appearance.look (PAI-FE-011) is read from the running settings, so a reload changes what clients get."""
+    from pai.appearance import current_look
+    from pai.common.enums.appearance import AppLook
+
+    ctx, new = make(tmp_path)
+    new.appearance.look = AppLook.HUD
+    r = await run(ctx, new)
+    assert r["ok"] and [a["group"] for a in r["applied"]] == ["appearance"] and r["restart_required"] == []
+    assert current_look(ctx.running_settings) is AppLook.HUD

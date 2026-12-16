@@ -52,6 +52,15 @@ Issues logged with this work: [ISS-0213 to ISS-0218](ISSUES.md).
 Decision point for the scorer: after a week or two of data, read the card's "Free choice" figure first. If real choices between devices are rare, stop; otherwise review the disagreements before building manifest hints and ranking (exit criteria in PAI-ORCH-016 section 6).
 Issue logged with this work: [ISS-0209](ISSUES.md) (duplicate test basename broke a single-process test run; fixed).
 
+## UI redesign: two looks (2026-12-16)
+
+Audit and direction in [PAI-FE-011](13_frontend/ui_redesign.md). The owner keeps both looks: the new calm "quiet" look (default) and the original HUD, picked by the server setting `appearance.look` (reloadable) for the app and the user web pages. Delivered in phases, one pull request each.
+
+| Feature | Doc | State | Not yet verified |
+|---|---|---|---|
+| Look setting, `GET /appearance`, page stamping, theme per look, look-aware shared widgets, web quiet colours (phase 1) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; HUD renders compared pixel-for-pixel with `main`, quiet only rendered in widget tests |
+| Component library, motion, shell, screens (phases 2 to 5) | [PAI-FE-011](13_frontend/ui_redesign.md) | Planned | - |
+
 ## Home and command-center work (2026-12-13)
 
 From the product note `ui.md`; design, audit and task list in [PAI-FE-008](13_frontend/home_command_center.md), one branch and pull request per task, each checked by the full local parallel test run (last runs: 5709 passed, 0 failed with backend and frontend; 1254 frontend only). Merged: the tab enum and renames, Home and its sections, the Devices tab, request steps on the task page, the Activity tab, Capabilities grouped by outcome, the landing-page copy, the starter gallery and the two API additions (`GET /devices/{id}/resources/latest`, `step_id`/`stage` on tasks, `status` on `/account/devices`). Open at the time of writing: saved prompts (backend #340, app #341), fill-in blanks (#342) and the web chat parity (#343).

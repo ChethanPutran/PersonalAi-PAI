@@ -36,6 +36,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "generation": ("generation",),
     "tracing": ("tracing.tool_results", "tracing.warn_repeated_min_bytes"),
     "summary": ("context.summary",),
+    "appearance": ("appearance",),
     "planning": (
         "orchestration.planning_strategy",
         "orchestration.staged_planning",
@@ -178,6 +179,12 @@ def _reload_tracing(context: Any, config: Any) -> str:
     return f"tool results in traces: {mode}; repeated-value warning from {size or 'off'} bytes"
 
 
+def _reload_appearance(context: Any, config: Any) -> str:
+    """Nothing to swap: ``GET /appearance`` and the web pages read the look from the running settings, which the
+    reload updates after this returns (PAI-FE-011)."""
+    return f"app look: {config.appearance.look.value} (clients pick it up on their next start or resume)"
+
+
 def _reload_planning(context: Any, config: Any) -> str:
     """Swap the planning strategy registry (PAI-ORCH-031). A request already running keeps the strategy it started
     with (it holds its own reference); the new registry is built completely before the single assignment."""
@@ -208,6 +215,7 @@ _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "tracing": _reload_tracing,
     "summary": _reload_summary,
     "planning": _reload_planning,
+    "appearance": _reload_appearance,
 }
 
 

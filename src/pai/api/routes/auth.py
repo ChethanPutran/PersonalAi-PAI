@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user, get_db
+from pai.appearance import look_of_app, stamp_look
 from pai.observability.tracer import get_tracer
 from pai.security.login_throttle import LoginThrottle
 from pai.security.tokens.auth import (
@@ -288,13 +289,13 @@ _LOGIN_HTML = Path(__file__).resolve().parent.parent / "user" / "login.html"
 
 
 @router.get("/login", response_class=HTMLResponse)
-async def login_panel() -> HTMLResponse:
+async def login_panel(request: Request) -> HTMLResponse:
     if not _LOGIN_HTML.exists():
         return HTMLResponse(
             f"<h1>Login panel not installed</h1><p>Expected file: {_LOGIN_HTML}</p>",
             status_code=500,
         )
-    return HTMLResponse(_LOGIN_HTML.read_text(encoding="utf-8"))
+    return HTMLResponse(stamp_look(_LOGIN_HTML.read_text(encoding="utf-8"), look_of_app(request.app)))
 
 
 # ============================================================
