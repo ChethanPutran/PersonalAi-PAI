@@ -139,10 +139,12 @@ detail on desktop, a drawer or a pushed page on the phone. This branch is the fo
 Differences from the boards that are deliberate:
 - The device chip lists the devices but only "Any device" can be chosen; PAI still picks the device (owner decision
   2026-12-16: keep the control, do not send a choice to the server yet).
-- Plan steps are named by capability with no device or duration (`Running shell.exec`) and pending steps are not
-  listed, the approval still opens the approval dialog instead of the inline card, chat rows show "N messages · time"
-  instead of the last message, and a sent file shows no size: the stream and the sessions list do not carry these yet
-  (backend work in progress for this PR series; inline approval comes with the Activity phase).
+- The plan card reads the stream's `plan` / `step` / `confirm` frames (`ChatStreamPlan`, `ChatStreamConfirm`,
+  `RequestProgress.plan|confirm`): every step is listed before it runs (pending, "Next" on the phone), with its
+  title, the plan's device in the header (desktop), the run time of a finished step (desktop) or the device that ran
+  it (phone), and "Needs you" while it waits for approval. The chat list shows the newest message (`preview`) and a
+  sent file its size. The approval still opens the approval dialog instead of the board's inline card (Approval
+  phase); per-step transfer progress ("66%") is not streamed.
 - The account avatar shows initials from the sign-in e-mail (there is no display name yet).
 
 Phase 2 (first version) implemented (branch `feat/ui-components-shell-home`, superseded by 2b above):
@@ -186,7 +188,7 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
   `tasks_goldens_test` plus 4 in `test/chat/markdown_golden_test.dart`, re-checked 2026-12-16 on an unmodified `main`); regenerate them for both looks in phase 5.
 - The test renderer draws blurred shadows as flat bands, so the quiet goldens show a hard edge under raised cards that
   the running app does not.
-- The inline approval card and human step titles wait for the Activity phase and for the stream to send step titles.
+- The inline approval card waits for the Approval phase.
 
 ## 11. Change History
 
@@ -196,6 +198,7 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 | 2026-12-16 | 0.2 | Phase 2: components, motion primitives, shell, Home, Assistant; rail overflow fixed (ISS-0362). |
 | 2026-12-16 | 0.3 | Phase 2b: mockup-matched tokens, icons, building blocks, navigation, Home and Assistant. |
 | 2026-12-16 | 0.4 | Stop button while a reply streams (both looks); flat quiet backdrop (ISS-0363). |
+| 2026-12-16 | 0.6 | Plan card from the stream's plan/step/confirm frames (titles, devices, run times, pending and needs-you steps); chat previews; sent file sizes; web quiet palette and static Inter weights follow the app (theme parity tests). |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 
 ## 12. References

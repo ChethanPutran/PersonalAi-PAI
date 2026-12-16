@@ -337,6 +337,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (text.isEmpty || loading) return;
     final attachmentIds = attached ? attach.ids : const <String>[];
     final attachmentNames = attached ? [for (final a in attach.items) a.name] : const <String>[];
+    final attachmentSizes = attached ? {for (final a in attach.items) a.name: a.size} : const <String, int>{};
 
     controller.clear();
     // The files belong to this message now: off the box at once, uploads deleted after the reply.
@@ -350,6 +351,7 @@ class _ChatScreenState extends State<ChatScreen> {
           content: text,
           createdAt: PaiClock.now(),
           attachments: attachmentNames,
+          attachmentSizes: attachmentSizes,
         ),
       );
       loading = true;
@@ -515,8 +517,12 @@ class _ChatScreenState extends State<ChatScreen> {
         switch (ev) {
           case ChatStreamStatus():
             progress.note(ev.stage, ev.message); // the header comes from the status WS; this keeps the full list
+          case ChatStreamPlan():
+            progress.plan(ev);
           case ChatStreamStep():
             progress.step(ev);
+          case ChatStreamConfirm():
+            progress.confirm(ev.taskId, waiting: !ev.done);
           case ChatStreamDelta():
             final first = !gotAny;
             gotAny = true;
@@ -1684,6 +1690,8 @@ class _ProgressSheet extends StatelessWidget {
                             height: 12,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           ),
+                          ProgressState.pending => Icon(Icons.circle_outlined, size: 14, color: scheme.outline),
+                          ProgressState.waiting => Icon(Icons.pan_tool_outlined, size: 14, color: scheme.tertiary),
                           ProgressState.ok => Icon(Icons.check, size: 16, color: scheme.primary),
                           ProgressState.failed => Icon(Icons.close, size: 16, color: scheme.error),
                         },

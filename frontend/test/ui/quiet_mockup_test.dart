@@ -127,12 +127,48 @@ class _MockChat extends FakeChatService {
 
   @override
   Future<List<ChatSessionSummary>> listSessions() async => [
-    ChatSessionSummary(id: 'logs', title: 'Largest logs on Home server', messageCount: 2, lastMessageAt: _today),
-    ChatSessionSummary(id: 'photo', title: 'Photo to laptop', messageCount: 4, lastMessageAt: _today),
-    ChatSessionSummary(id: 'q3', title: 'Q3 notes summary', messageCount: 6, lastMessageAt: _today),
-    ChatSessionSummary(id: 'trip', title: 'Route to the airport', messageCount: 2, lastMessageAt: _earlier),
-    ChatSessionSummary(id: 'backup', title: 'Old backups', messageCount: 3, lastMessageAt: _earlier),
-    ChatSessionSummary(id: 'paper', title: 'Papers on speech models', messageCount: 5, lastMessageAt: _earlier),
+    ChatSessionSummary(
+      id: 'logs',
+      title: 'Largest logs on Home server',
+      messageCount: 2,
+      lastMessageAt: _today,
+      preview: 'Waiting for your approval',
+    ),
+    ChatSessionSummary(
+      id: 'photo',
+      title: 'Photo to laptop',
+      messageCount: 4,
+      lastMessageAt: _today,
+      preview: 'Sending to Desk Linux, 66%',
+    ),
+    ChatSessionSummary(
+      id: 'q3',
+      title: 'Q3 notes summary',
+      messageCount: 6,
+      lastMessageAt: _today,
+      preview: 'Six sections, three actions for you',
+    ),
+    ChatSessionSummary(
+      id: 'trip',
+      title: 'Route to the airport',
+      messageCount: 2,
+      lastMessageAt: _earlier,
+      preview: '42 min by car, leave by 07:10',
+    ),
+    ChatSessionSummary(
+      id: 'backup',
+      title: 'Old backups',
+      messageCount: 3,
+      lastMessageAt: _earlier,
+      preview: '4 files older than 30 days',
+    ),
+    ChatSessionSummary(
+      id: 'paper',
+      title: 'Papers on speech models',
+      messageCount: 5,
+      lastMessageAt: _earlier,
+      preview: '5 papers, newest first',
+    ),
   ];
 
   @override
@@ -154,7 +190,7 @@ class _Status extends ChatStatusService {
 class _Uploads implements DocumentUploadsApi {
   @override
   Future<UploadedDoc> upload(String filename, List<int> bytes) async =>
-      UploadedDoc(id: 'doc_1', filename: filename, size: 248 * 1024, status: 'uploaded');
+      UploadedDoc(id: 'doc_1', filename: filename, size: bytes.length, status: 'uploaded');
 
   @override
   Future<void> delete(String id) async {}
@@ -242,7 +278,7 @@ void main() {
               deviceId: 'pixel-8',
               statusServiceFactory: (api, sid) => _Status(api, sid),
               uploads: _Uploads(),
-              pickAttachment: () async => PickedUpload('Log retention policy.pdf', [1, 2, 3]),
+              pickAttachment: () async => PickedUpload('disk-policy.md', List.filled(4096, 0)),
               devices: () => overview.devices,
             ),
           ),
@@ -264,9 +300,40 @@ void main() {
         );
         await t.tap(find.byKey(const Key('chat-send')));
         await t.pump();
+        // The board's request: a plan of three steps on Desk Linux, the first done in 0.4 s, the second waiting for
+        // approval, the third not started.
         chat.stream
-          ..add(const ChatStreamStep(taskId: 't1', capability: 'files.read', state: 'completed'))
+          ..add(
+            const ChatStreamPlan(
+              steps: [
+                ChatPlanStep(
+                  taskId: 't1',
+                  capability: 'files.read',
+                  title: 'Read disk-policy.md',
+                  deviceName: 'Desk Linux',
+                ),
+                ChatPlanStep(
+                  taskId: 't2',
+                  capability: 'shell.exec',
+                  title: 'Measure the folders in /var/log',
+                  deviceName: 'Desk Linux',
+                ),
+                ChatPlanStep(taskId: 't3', capability: 'text.compare', title: 'Compare the 3 largest with the rules'),
+              ],
+            ),
+          )
+          ..add(
+            const ChatStreamStep(
+              taskId: 't1',
+              capability: 'files.read',
+              state: 'completed',
+              title: 'Read disk-policy.md',
+              deviceName: 'Desk Linux',
+              durationMs: 400,
+            ),
+          )
           ..add(const ChatStreamStep(taskId: 't2', capability: 'shell.exec', state: 'running'))
+          ..add(const ChatStreamConfirm(taskId: 't2', done: false))
           ..add(
             const ChatStreamDelta(
               'Home server is offline, so I will check Desk Linux, which keeps a copy of the same logs. '
