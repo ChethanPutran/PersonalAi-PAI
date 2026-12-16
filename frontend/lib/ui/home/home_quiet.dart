@@ -294,6 +294,57 @@ class HomeRunningNow extends StatelessWidget {
                               _ => ('Running', context.design.accentText),
                             };
                       final bar = running && progress != null;
+                      if (bar) {
+                        // The board's progress row: the device on the title line, the bar across, no chevron.
+                        return Semantics(
+                          button: true,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              key: Key('home-task-${t.id}'),
+                              onTap: onOpenTasks,
+                              hoverColor: context.design.field,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                child: Row(
+                                  children: [
+                                    PaiTile(glyph, color: color),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  t.title,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 15,
+                                                    height: 1.21,
+                                                    fontWeight: FontWeight.w500,
+                                                    color: p.strong,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (device != null)
+                                                Text(device, style: TextStyle(fontSize: 13, color: p.muted)),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          PaiMiniProgress(value: progress, width: double.infinity),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }
                       return PaiRow(
                         key: Key('home-task-${t.id}'),
                         title: t.title,
@@ -301,7 +352,6 @@ class HomeRunningNow extends StatelessWidget {
                         subtitleColor: labelColor,
                         below: bar ? PaiMiniProgress(value: progress, width: double.infinity) : null,
                         leading: PaiTile(glyph, color: color),
-                        trailing: device == null ? null : Text(device, style: TextStyle(fontSize: 13, color: p.faint)),
                         tint: waiting ? p.amber : null,
                         strong: waiting,
                         onTap: onOpenTasks,

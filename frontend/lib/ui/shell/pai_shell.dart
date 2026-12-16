@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
+import '../search/pai_search.dart';
 import 'pai_quiet_shell.dart';
 
 class PaiDestination {
@@ -126,6 +127,7 @@ class PaiShell extends StatelessWidget {
     this.animateBackground = true,
     this.accountName,
     this.onHelp,
+    this.search,
   });
 
   final List<PaiDestination> destinations;
@@ -134,6 +136,9 @@ class PaiShell extends StatelessWidget {
   final Widget body;
   final VoidCallback onSignOut;
   final bool animateBackground;
+
+  /// The app-wide search the quiet sidebar's field opens (Ctrl/Cmd K); null = the field only narrows the sidebar.
+  final PaiSearch? search;
 
   /// The signed-in person's name, for the account avatar's initials (quiet look); `null` = "You".
   final String? accountName;
@@ -283,6 +288,7 @@ class PaiShell extends StatelessWidget {
     extended: extended,
     accountName: accountName,
     onHelp: onHelp,
+    search: search,
   );
 
   /// The sheet behind the phone bar's "More" item: every destination the bar does not show, current one marked.

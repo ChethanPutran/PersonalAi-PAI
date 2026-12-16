@@ -10,6 +10,10 @@ import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
 import '../../home/plugin_availability.dart';
 import '../../home/saved_prompts_controller.dart';
+import '../notifications/pai_notifications.dart';
+import '../notifications/quiet_notifications.dart';
+import '../search/pai_search.dart';
+import '../search/quiet_search.dart';
 import '../shell/pai_quiet_shell.dart' show paiInitials;
 import 'home_quiet.dart';
 import 'home_sections.dart';
@@ -51,7 +55,20 @@ class HomeScreen extends StatefulWidget {
     this.onVoice,
     this.dictation,
     this.devices,
+    this.search,
+    this.notifications,
+    this.onOpenNotification,
   });
+
+  /// The app-wide search: the phone's search button opens it (quiet look; desktop searches from the sidebar).
+  /// Null hides the button.
+  final PaiSearch? search;
+
+  /// The notifications the bell opens (quiet look); null keeps the older menu built from [overview].
+  final PaiNotifications? notifications;
+
+  /// Opens what a notification is about.
+  final ValueChanged<PaiNotification>? onOpenNotification;
 
   /// The composer's attach button (quiet look): hands the draft to the Assistant, which opens the file browser there
   /// (files go with a chat message). Null hides the button.
@@ -320,6 +337,35 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openNotifications() =>
+      QuietNotificationsPage.open(context, widget.notifications!, widget.onOpenNotification ?? (_) {});
+
+  /// The phone header's buttons: search and the bell (when the app gives them), then the account [avatar].
+  Widget? _phoneHeaderActions(Widget? avatar) {
+    final buttons = <Widget>[
+      if (widget.search != null)
+        PaiIconButton(
+          key: const Key('home-search'),
+          glyph: PaiGlyphs.search,
+          tooltip: 'Search',
+          size: 44,
+          iconSize: 22,
+          onPressed: () => QuietSearchView.open(context, widget.search!),
+        ),
+      if (widget.notifications != null)
+        QuietBellButton(feed: widget.notifications!, onPressed: _openNotifications, size: 44, iconSize: 22),
+    ];
+    if (buttons.isEmpty) return avatar;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // The board's 44 px targets sit 6 px into the gap, so the glyphs line up with the avatar.
+        for (final b in buttons) Transform.translate(offset: const Offset(0, -4), child: b),
+        if (avatar != null) ...[const SizedBox(width: 6), avatar],
+      ],
+    );
+  }
+
   /// The quiet look, as in the reviewed mockups (PAI-FE-011). Desktop: a toolbar (Saved prompts, New request), the
   /// greeting and a summary of what is going on, the request box, four suggestions, then "Running now" beside
   /// "Devices". Phone: a large greeting with the account button, the request box, the first approval waiting, three
@@ -360,8 +406,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: _controller,
             builder: (context, value, _) {
-              // The phone has no toolbar: with an empty box the bookmark opens the saved prompts instead.
-              final browse = phone && value.text.trim().isEmpty;
+              // The phone has no toolbar: with an empty box the bookmark opens the saved prompts instead. On desktop
+              // the toolbar has "Saved prompts", so the bookmark only appears once there is something to save.
+              final empty = value.text.trim().isEmpty;
+              if (!phone && empty) return const SizedBox.shrink();
+              final browse = phone && empty;
               return PaiIconButton(
                 key: const Key('home-save'),
                 glyph: PaiGlyphs.bookmark,
@@ -389,22 +438,24 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: PaiLargeTitle(
                   greeting,
                   subtitle: overview == null ? null : homeSummary(overview, short: true),
-                  trailing: widget.onOpenAccount == null
-                      ? null
-                      : Semantics(
-                          button: true,
-                          label: 'Account and settings',
-                          excludeSemantics: true,
-                          child: InkWell(
-                            key: const Key('home-account'),
-                            customBorder: const CircleBorder(),
-                            onTap: widget.onOpenAccount,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: PaiAvatar(paiInitials(widget.accountName), size: 36),
+                  trailing: _phoneHeaderActions(
+                    widget.onOpenAccount == null
+                        ? null
+                        : Semantics(
+                            button: true,
+                            label: 'Account and settings',
+                            excludeSemantics: true,
+                            child: InkWell(
+                              key: const Key('home-account'),
+                              customBorder: const CircleBorder(),
+                              onTap: widget.onOpenAccount,
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: PaiAvatar(paiInitials(widget.accountName), size: 36),
+                              ),
                             ),
                           ),
-                        ),
+                  ),
                 ),
               ),
               const SizedBox(height: 20),
@@ -466,10 +517,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   label: 'Saved prompts',
                   glyph: PaiGlyphs.bookmark,
                   filled: false,
+                  plain: true,
                   radius: 8,
                   onPressed: _openSavedPrompts,
                 ),
-              if (overview != null)
+              if (widget.notifications != null)
+                QuietBellButton(feed: widget.notifications!, onPressed: _openNotifications)
+              else if (overview != null)
                 HomeNotificationsButton(overview: overview, onOpenTasks: widget.onOpenTasks ?? () {}),
               PaiPillButton(
                 key: const Key('home-new-request'),

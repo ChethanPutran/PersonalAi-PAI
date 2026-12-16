@@ -408,6 +408,7 @@ class PaiPillButton extends StatelessWidget {
     this.radius,
     this.expand = false,
     this.outlined = false,
+    this.plain = false,
   });
 
   final String label;
@@ -426,6 +427,9 @@ class PaiPillButton extends StatelessWidget {
   /// A white button with a hairline border (Cancel next to a filled Start), instead of the grey field.
   final bool outlined;
 
+  /// No background until hovered (a toolbar link such as Home's "Saved prompts"); with [filled] false.
+  final bool plain;
+
   @override
   Widget build(BuildContext context) {
     final d = context.design;
@@ -440,7 +444,7 @@ class PaiPillButton extends StatelessWidget {
           widthFactor: expand ? null : 1,
           heightFactor: 1,
           child: Material(
-            color: filled ? d.accent : (outlined ? d.raised : d.field),
+            color: filled ? d.accent : (outlined ? d.raised : (plain ? Colors.transparent : d.field)),
             shape: RoundedRectangleBorder(
               borderRadius: r,
               side: outlined && !filled ? BorderSide(color: d.hairlineStrong) : BorderSide.none,

@@ -77,6 +77,9 @@ class HomeOverview extends ChangeNotifier {
   /// True once the first [refresh] has finished.
   bool get isLoaded => _loaded;
 
+  /// Every task loaded, newest first (the app-wide search looks through them).
+  List<Task> get allTasks => _tasks;
+
   /// Tasks that are running, queued, paused or retrying, newest first.
   List<Task> get activeTasks => [
     for (final task in _tasks)

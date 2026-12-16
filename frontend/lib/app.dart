@@ -104,6 +104,8 @@ import 'ui/shell/pai_shell.dart';
 import 'ui/shell/pai_tab.dart';
 import 'ui/shell/tab_switcher.dart';
 import 'appearance/appearance_service.dart';
+import 'ui/notifications/pai_notifications.dart';
+import 'ui/search/pai_search.dart';
 import 'ui/theme/theme.dart';
 import 'ui/widgets/hud/hud.dart';
 
@@ -196,6 +198,10 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   /// What Home lists besides its input; built once the services exist and dropped on sign-out.
   HomeOverview? _homeOverview;
   SavedPromptsController? _savedPrompts;
+  PaiNotifications? _notifications;
+
+  /// Where the notifications' "read" time is kept on this device.
+  static const _notificationsReadKey = 'notifications_read_at';
 
   int page = 0;
 
@@ -1288,6 +1294,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     _terminalApi = null;
     api.deviceId = null;
     _testTaskRunner = null;
+    _notifications?.dispose();
+    _notifications = null;
     _homeOverview?.dispose();
     _homeOverview = null;
     _savedPrompts?.dispose();
@@ -1385,6 +1393,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     _appearance.removeListener(_onSettingsChanged);
     _appearance.dispose();
     _handoff.dispose();
+    _notifications?.dispose();
     _homeOverview?.dispose();
     _savedPrompts?.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -1519,6 +1528,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       ).list()).where((a) => a.state == AgentRunState.running || a.state == AgentRunState.waitingUser).length,
       countActiveWatches: () async => (await HttpWatchApi(api).list()).where((w) => w.status == 'active').length,
     )..start();
+    final notifications = _notifications ??= _createNotifications(homeOverview);
     final screens = <PaiTab, Widget>{
       PaiTab.home: HomeScreen(
         overview: homeOverview,
@@ -1544,6 +1554,10 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         onOpenCapabilities: () => setState(() => page = PaiTab.plugins.index),
         savedPrompts: _savedPrompts ??= SavedPromptsController(api: api)..load(),
         onOpenAccount: () => setState(() => page = PaiTab.profile.index),
+        notifications: notifications,
+        onOpenNotification: (n) => setState(
+          () => page = n.kind == PaiNotificationKind.deviceOffline ? PaiTab.devices.index : PaiTab.tasks.index,
+        ),
       ),
       PaiTab.chat: ChatScreen(
         service: _chatService!,
@@ -1646,6 +1660,24 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       if (kDebugMode) PaiTab.test: TestTaskScreen(pluginManager: _pluginManager!, runner: _testTaskRunner!),
     };
     assert(listEquals(screens.keys.toList(), PaiTab.visible), 'every visible tab needs a screen, in tab order');
+    final tabs = screens.keys.toList();
+    final search = PaiSearch(
+      tasks: () => homeOverview.allTasks,
+      devices: () => homeOverview.devices,
+      // A switched-off Notes plugin answers 403; the search then just finds no notes.
+      notes: () => HttpNotesApi(api).list(),
+      documents: () => HttpDocumentUploadsApi(api).list(),
+      pages: [for (final t in tabs) t.destination.label],
+      onOpen: (r) => setState(
+        () => page = switch (r.kind) {
+          PaiSearchKind.task => PaiTab.tasks.index,
+          PaiSearchKind.note => PaiTab.notes.index,
+          PaiSearchKind.file => PaiTab.documents.index,
+          PaiSearchKind.device => PaiTab.devices.index,
+          PaiSearchKind.page => tabs[int.parse(r.id)].index,
+        },
+      ),
+    );
     // Capture once; keep stable across frames.
     final appKey = _initialUserId ??= auth.userId;
     return MaterialApp(
@@ -1671,6 +1703,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
             onSignOut: _logout,
             onHelp: () => HelpScreen.open(_navigatorKey.currentContext!),
             accountName: auth.email,
+            search: search,
             body: body!,
             destinations: [
               for (final tab in screens.keys)
@@ -1700,6 +1733,20 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         child: _withOfflineBanner(PaiTabSwitcher(index: page, children: screens.values.toList())),
       ),
     );
+  }
+
+  /// The notifications built from [overview], with the "read" time kept in this device's preferences.
+  PaiNotifications _createNotifications(HomeOverview overview) {
+    final feed = PaiNotifications(
+      overview: overview,
+      saveReadAt: (at) async =>
+          (await SharedPreferences.getInstance()).setString(_notificationsReadKey, at.toUtc().toIso8601String()),
+    );
+    SharedPreferences.getInstance().then((prefs) {
+      final raw = prefs.getString(_notificationsReadKey);
+      feed.restoreReadAt(raw == null ? null : DateTime.tryParse(raw));
+    }).ignore();
+    return feed;
   }
 
   /// The quiet look's "Can't reach your PAI server" banner above every tab's page (nothing in the HUD look).
