@@ -13,6 +13,7 @@ import '../../profile/settings_service.dart';
 import '../../updates/update_service.dart';
 import '../../updates/updates_screen.dart';
 import '../help/help_screen.dart';
+import '../auth/sign_out_dialog.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';

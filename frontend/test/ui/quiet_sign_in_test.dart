@@ -38,9 +38,13 @@ void main() {
     }
   }
 
-  testWidgets('shows the server host; Change opens the server editor', (t) async {
-    await pump(t, const Size(1280, 800), ThemeMode.light);
+  testWidgets('shows the server (whole address on desktop, host on a phone); Change opens the server editor', (
+    t,
+  ) async {
+    await pump(t, const Size(390, 844), ThemeMode.light);
     expect(t.widget<Text>(find.byKey(const Key('login-server-host'))).data, 'pai.home.lan');
+    await pump(t, const Size(1280, 800), ThemeMode.light);
+    expect(t.widget<Text>(find.byKey(const Key('login-server-host'))).data, 'https://pai.home.lan');
     expect(find.byKey(const Key('server-editor')), findsNothing);
     await t.tap(find.byKey(const Key('login-server-change')));
     await t.pump();
@@ -65,5 +69,7 @@ void main() {
     await t.pump();
     expect(find.text('Create your account'), findsOneWidget);
     expect(find.text('Create account'), findsOneWidget);
+    expect(find.byKey(const Key('login-name')), findsOneWidget);
+    expect(find.byKey(const Key('login-remember')), findsNothing);
   });
 }

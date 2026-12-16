@@ -44,6 +44,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'plugins/permissions/permission_labels.dart';
 import 'plugins/reconcile_gate.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:pai_mobile/device/repositories/device_repository.dart';
@@ -54,6 +55,7 @@ import 'package:pai_mobile/schedules/schedule_service.dart';
 import 'package:pai_mobile/ui/schedules/schedules_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'appearance/app_look.dart';
 import 'auth/auth_service.dart';
 import 'config/app_config.dart';
 import 'core/api/api_client.dart';
@@ -89,6 +91,7 @@ import 'tasks/task_event_stream.dart';
 import 'tasks/task_service.dart';
 
 import 'ui/auth/login_screen.dart';
+import 'ui/auth/welcome_screen.dart';
 import 'ui/chat/chat_screen.dart';
 import 'ui/plugins/plugins_screen.dart';
 import 'ui/tasks/tasks_screen.dart';
@@ -128,6 +131,9 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
   /// Shown once on the sign-in screen after the server address changed (why the user was signed out).
   String? _serverNotice;
+
+  /// Quiet look: an account was just created here and has not seen "Welcome to PAI" (shown once, then Home).
+  bool _welcomePending = false;
   String? deviceId;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
 
@@ -254,9 +260,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   void _openDocuments() {
     final context = _navigatorKey.currentContext;
     if (context == null || !context.mounted) return;
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(api: HttpDocumentUploadsApi(api))));
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(api: HttpDocumentUploadsApi(api))));
   }
 
   /// "Live log": the user picks a device and a file; nothing else starts a channel.
@@ -1321,7 +1326,43 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       page = 0;
       _initializing = false;
       _initError = null;
+      _welcomePending = false;
     });
+  }
+
+  // ----------------------------------------------------------------
+  // A new account: its name, and the welcome page once
+  // ----------------------------------------------------------------
+
+  /// Right after an account was created on this device: saves the name typed on the sign-up page as the display
+  /// name (best effort: the account exists either way, and Settings can set it later) and, in the quiet look,
+  /// shows "Welcome to PAI" once before Home.
+  void _onRegistered(String name) {
+    if (name.isNotEmpty) {
+      unawaited(
+        _accountService
+            .updateProfile(displayName: name)
+            .then(
+              (_) {},
+              onError: (Object e) {
+                debugPrint('[PaiApp] display name not saved after sign-up: $e');
+              },
+            ),
+      );
+    }
+    final userId = auth.userId;
+    if (userId == null || _appearance.look == AppLook.hud) return;
+    unawaited(
+      WelcomeOnce.shouldShow(userId).then((show) {
+        if (show && mounted) setState(() => _welcomePending = true);
+      }),
+    );
+  }
+
+  void _finishWelcome() {
+    final userId = auth.userId;
+    if (userId != null) unawaited(WelcomeOnce.markShown(userId));
+    setState(() => _welcomePending = false);
   }
 
   // ----------------------------------------------------------------
@@ -1440,6 +1481,9 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
           auth: auth,
           notice: _serverNotice,
           serverSection: _serverSection(signedIn: false),
+          onConnectServer: _applyServer,
+          recentServers: AppConfig.recentServers,
+          onRegistered: _onRegistered,
           onAuthenticated: () {
             if (!mounted) return;
             setState(() {});
@@ -1693,45 +1737,49 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       darkTheme: PaiTheme.dark(look: _appearance.look),
       themeMode: _themeMode,
       // Rebuilt when the overview changes, so Activity's count of requests waiting for approval stays current.
-      home: ListenableBuilder(
-        listenable: homeOverview,
-        builder: (context, body) {
-          final waiting = homeOverview.activeTasks.where((t) => t.confirmation != null).length;
-          return PaiShell(
-            index: page,
-            onSelect: (i) => setState(() => page = i),
-            onSignOut: _logout,
-            onHelp: () => HelpScreen.open(_navigatorKey.currentContext!),
-            accountName: auth.email,
-            search: search,
-            body: body!,
-            destinations: [
-              for (final tab in screens.keys)
-                switch (tab) {
-                  PaiTab.tasks => tab.destination.withBadge(waiting),
-                  // The phone's More page shows a status beside these (the mockup's "1 working", "4", "1 active").
-                  PaiTab.agents => tab.destination.withDetail(
-                    (homeOverview.workingAgents ?? 0) > 0 ? '${homeOverview.workingAgents} working' : null,
-                  ),
-                  PaiTab.reminders => tab.destination.withDetail(
-                    homeOverview.enabledSchedules > 0 ? '${homeOverview.enabledSchedules}' : null,
-                  ),
-                  PaiTab.watches => tab.destination.withDetail(
-                    (homeOverview.activeWatches ?? 0) > 0 ? '${homeOverview.activeWatches}' : null,
-                  ),
-                  PaiTab.transfers => tab.destination.withDetail(
-                    (_transferTracker?.activeCount ?? 0) > 0 ? '${_transferTracker!.activeCount} active' : null,
-                  ),
-                  PaiTab.plugins => tab.destination.withDetail(
-                    (_pluginManager?.plugins.isEmpty ?? true) ? null : '${_pluginManager!.plugins.length} plugins',
-                  ),
-                  _ => tab.destination,
-                },
-            ],
-          );
-        },
-        child: _withOfflineBanner(PaiTabSwitcher(index: page, children: screens.values.toList())),
-      ),
+      home: _welcomePending
+          ? WelcomeScreen(serverUrl: AppConfig.baseUrl, onDone: _finishWelcome)
+          : ListenableBuilder(
+              listenable: homeOverview,
+              builder: (context, body) {
+                final waiting = homeOverview.activeTasks.where((t) => t.confirmation != null).length;
+                return PaiShell(
+                  index: page,
+                  onSelect: (i) => setState(() => page = i),
+                  onSignOut: _logout,
+                  onHelp: () => HelpScreen.open(_navigatorKey.currentContext!),
+                  accountName: auth.email,
+                  search: search,
+                  body: body!,
+                  destinations: [
+                    for (final tab in screens.keys)
+                      switch (tab) {
+                        PaiTab.tasks => tab.destination.withBadge(waiting),
+                        // The phone's More page shows a status beside these (the mockup's "1 working", "4", "1 active").
+                        PaiTab.agents => tab.destination.withDetail(
+                          (homeOverview.workingAgents ?? 0) > 0 ? '${homeOverview.workingAgents} working' : null,
+                        ),
+                        PaiTab.reminders => tab.destination.withDetail(
+                          homeOverview.enabledSchedules > 0 ? '${homeOverview.enabledSchedules}' : null,
+                        ),
+                        PaiTab.watches => tab.destination.withDetail(
+                          (homeOverview.activeWatches ?? 0) > 0 ? '${homeOverview.activeWatches}' : null,
+                        ),
+                        PaiTab.transfers => tab.destination.withDetail(
+                          (_transferTracker?.activeCount ?? 0) > 0 ? '${_transferTracker!.activeCount} active' : null,
+                        ),
+                        PaiTab.plugins => tab.destination.withDetail(
+                          (_pluginManager?.plugins.isEmpty ?? true)
+                              ? null
+                              : '${_pluginManager!.plugins.length} plugins',
+                        ),
+                        _ => tab.destination,
+                      },
+                  ],
+                );
+              },
+              child: _withOfflineBanner(PaiTabSwitcher(index: page, children: screens.values.toList())),
+            ),
     );
   }
 

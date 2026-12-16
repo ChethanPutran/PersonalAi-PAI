@@ -55,13 +55,9 @@ extension _QuietProfile on _ProfileScreenState {
   _QuietSection get _quietSelected =>
       _quietSection ?? (widget.account != null ? _QuietSection.about : _QuietSection.wakeWord);
 
-  void _quietSignOut() => _confirm(
-    title: 'Sign out?',
-    message: 'You will need to sign in again to use PAI.',
-    confirmLabel: 'Sign out',
-    destructive: true,
-    action: widget.onLogout,
-  );
+  Future<void> _quietSignOut() async {
+    if (await confirmQuietSignOut(context)) await widget.onLogout();
+  }
 
   Widget _quietBuild(BuildContext context) {
     final d = context.design;

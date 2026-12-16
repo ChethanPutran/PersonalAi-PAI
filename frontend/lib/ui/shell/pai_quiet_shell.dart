@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../auth/sign_out_dialog.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
@@ -905,8 +906,11 @@ class _AccountRow extends StatelessWidget {
           ),
         MenuItemButton(
           key: const Key('account-sign-out'),
-          leadingIcon: PaiIcon(PaiGlyphs.close, size: 16, color: p.muted),
-          onPressed: onSignOut,
+          leadingIcon: PaiIcon(PaiGlyphs.signOut, size: 16, color: p.muted),
+          // Asked first (board SignOut): signing out by a stray click loses nothing, but is annoying.
+          onPressed: () async {
+            if (await confirmQuietSignOut(context)) onSignOut();
+          },
           child: const Text('Sign out'),
         ),
       ],
