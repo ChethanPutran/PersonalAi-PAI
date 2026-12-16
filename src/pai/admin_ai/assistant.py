@@ -19,9 +19,9 @@ from loguru import logger
 
 from pai.admin_ai.tools import AdminTool, ToolError, render_catalog
 from pai.agent.protocol import ProtocolError, escape_boundaries, parse_reply, wrap_observation
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.cost import current_user
 from pai.llm.models import LLMMessage, LLMRequest
-from pai.llm.router import ROUTE_ADMIN_AI
 
 MAX_STEPS = 12
 MAX_SECONDS = 180.0
@@ -234,7 +234,7 @@ class AdminAssistant:
     # ── internals ────────────────────────────────────────────────────────
     async def _complete(self, messages: list[LLMMessage]) -> str:
         response = await self._llm.generate_request(
-            LLMRequest(messages=messages, temperature=0.1, max_tokens=MAX_TOKENS), route=ROUTE_ADMIN_AI
+            LLMRequest(messages=messages, temperature=0.1, max_tokens=MAX_TOKENS), route=LLMRouteName.ADMIN_AI
         )
         return response.content or ""
 

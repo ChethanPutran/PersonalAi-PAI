@@ -25,8 +25,8 @@ test('every section of the config appears and every leaf has a usable control', 
 test('enum settings are dropdowns with exactly the allowed values', needsSchema, () => {
   const tree = fieldsOf(real.schema, real.secret_paths);
   const byPath = Object.fromEntries(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
-  assert.equal(byPath['llm_provider.provider'].kind, 'enum');
-  assert.ok(byPath['llm_provider.provider'].options.includes('airouter'));
+  assert.equal(byPath['llm_reasoning.planner'].kind, 'enum');
+  assert.ok(byPath['llm_reasoning.planner'].options.includes('low'));
   assert.deepEqual(byPath['voice.speech_to_text.provider'].options.sort(), ['airouter', 'auto', 'fake', 'openai_batch', 'openai_realtime', 'vosk', 'whisper_server']);
   assert.equal(byPath['prompts.guard.mode'] ? byPath['prompts.guard.mode'].kind : 'enum', 'enum');
   assert.equal(byPath['plugins.plugin_artifact_store'].kind, 'enum');
@@ -45,13 +45,14 @@ test('the Piper voice is a labelled dropdown that still accepts any other voice 
   assert.equal(toInput(f, 'en_US-ryan-high'), 'en_US-ryan-high');
 });
 
-test('a setting that accepts any model id is a free-text combo with suggestions, not a closed dropdown', needsSchema, () => {
-  const tree = fieldsOf(real.schema, real.secret_paths);
-  const by = Object.fromEntries(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
-  assert.equal(by['llm_provider.model_name'].kind, 'combo');
-  assert.ok(by['llm_provider.model_name'].options.length >= 5);
-  assert.equal(parseInput(by['llm_provider.model_name'], 'anthropic/claude-haiku-5.5'), 'anthropic/claude-haiku-5.5');   // not in the list: still valid
-  assert.equal(parseInput(by['llm_provider.model_name'], ''), '');                                                       // the server validates the id
+test('a setting that accepts any model id is a free-text combo with suggestions, not a closed dropdown', () => {
+  // no field of the real schema is an open enum any more (models are chosen per route, PAI-LLM-011): the rule still holds
+  const schema = { properties: { sec: { type: 'object', title: 'Sec', properties: { model: { enum: ['a/1', 'a/2', 'b/1', 'b/2', 'c/1'], 'x-open-enum': true } } } } };
+  const by = Object.fromEntries(fieldsOf(schema, []).flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
+  assert.equal(by['sec.model'].kind, 'combo');
+  assert.ok(by['sec.model'].options.length >= 5);
+  assert.equal(parseInput(by['sec.model'], 'anthropic/claude-haiku-5.5'), 'anthropic/claude-haiku-5.5');   // not in the list: still valid
+  assert.equal(parseInput(by['sec.model'], ''), '');                                                       // the server validates the id
 });
 
 test('booleans, bounded numbers, lists and free-form maps get the right controls', needsSchema, () => {
@@ -69,8 +70,8 @@ test('booleans, bounded numbers, lists and free-form maps get the right controls
 test('secrets are locked, never editable', needsSchema, () => {
   const tree = fieldsOf(real.schema, real.secret_paths);
   const by = Object.fromEntries(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
-  for (const p of ['redis.password', 'llm_provider.api_key', 'voice.speech_to_text.airouter.api_key']) { assert.equal(by[p].kind, 'secret', p); assert.equal(by[p].secret, true); }
-  assert.ok(!Object.keys(by).some((p) => p.startsWith('secrets')));
+  for (const p of ['redis.password', 'voice.speech_to_text.airouter.api_key']) { assert.equal(by[p].kind, 'secret', p); assert.equal(by[p].secret, true); }
+  assert.ok(!Object.keys(by).some((p) => p.startsWith('secrets') || p.startsWith('llm_provider.')));
 });
 
 test('the page offers exactly the settings the server will accept', needsSchema, () => {

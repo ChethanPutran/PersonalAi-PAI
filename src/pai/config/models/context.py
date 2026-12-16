@@ -4,6 +4,8 @@ session summary.
 
 from pydantic import BaseModel, Field
 
+from pai.common.enums.llm import LLMRouteName
+
 
 class SessionSummaryConfig(BaseModel):
     """Rolling per-session summary of the turns older than the live window (design PAI-MEM-008). Off by default."""
@@ -19,9 +21,9 @@ class SessionSummaryConfig(BaseModel):
         default=12, ge=2, description="...or when this many older messages are not summarized yet."
     )
     max_tokens: int = Field(default=400, ge=100, le=2000, description="Longest summary, in tokens.")
-    route: str | None = Field(
+    route: LLMRouteName | None = Field(
         default=None,
-        description="LLM route that writes the summary (llm_routes.<name>); empty = the chat route. Point it at a local model if conversations must not leave the machine.",
+        description="Deprecated: the summary uses llm_routes.chat_summary (point that route at a local model if conversations must not leave the machine). A value here names another route to use instead.",
     )
     input_max_chars: int = Field(
         default=24000, ge=1000, description="Most text of old turns sent to the model in one fold."

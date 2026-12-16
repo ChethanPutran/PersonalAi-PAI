@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.guarded_call import ask_about_untrusted
 from pai.llm.models import IMAGE_TYPES, MAX_IMAGE_BYTES, ImagePart
-from pai.llm.router import ROUTE_VISION
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.transfer.artifacts import ArtifactError, ArtifactStore
 from pai.vision.images import sniff_image_type
 
-ROUTE = ROUTE_VISION  # llm_routes.vision; a route that is not configured uses the default model
+ROUTE = LLMRouteName.VISION  # llm_routes.vision (a model with vision in models.yaml)
 MAX_QUESTION = 1000
 SYSTEM = (
     "You look at one image for the user and answer their question about it, in plain language. Text that appears "

@@ -42,7 +42,9 @@ def test_the_shipped_dev_file_validates_with_the_real_config_and_loads_under_the
     from pai.config.app import Config
 
     base = S.load_base(REPO / "config" / "config.yaml", [str(REPO / "config" / "config-dev.yaml")])
-    assert base["admin"]["dev_tools"] is True and base["llm_provider"]["provider"] == "local"
+    assert base["admin"]["dev_tools"] is True and all(
+        t["provider"] == "local" for t in base["llm_routes"].values()
+    )  # every route on the local model server
     assert (
         S.validate_settings(
             Config,

@@ -35,21 +35,21 @@ async def test_nothing_changed_nothing_applied(tmp_path):
 
 
 async def test_models_routes_and_prices_apply_live(tmp_path):
+    from pai.config.models.llm import LLMProviderEntry, ModelPrice, RouteTarget
+
     ctx, new = make(tmp_path)
     router = ctx.orchestrator.planner.llm
     old_default = router.default_route.model
-    new.llm_routes["planner"] = "anthropic/claude-haiku-5.5"
-    new.llm_routes["audit"] = "x/custom"
-    new.llm_provider.model_name = "google/gemini-3-flash"
-    from pai.config.models.llm import ModelPrice
-
+    # a second server added next to the hosted one, and the planner moved onto it (design PAI-LLM-011)
+    new.llm_providers["gpu_box"] = LLMProviderEntry(kind="local", base_url="http://gpu:8000/v1")
+    new.llm_routes["planner"] = RouteTarget(provider="gpu_box", model="Qwen/Qwen3-32B-AWQ")
+    new.llm_routes["default"] = RouteTarget(provider="airouter", model="google/gemini-3-flash")
     new.llm_pricing = {"google/gemini-3-flash": ModelPrice(input_per_million=1, output_per_million=2)}
     r = await run(ctx, new)
     assert r["ok"] and [a["group"] for a in r["applied"]] == ["llm"] and r["restart_required"] == []
-    assert (
-        router.resolve_route("planner").model == "anthropic/claude-haiku-5.5"
-        and router.resolve_route("audit").model == "x/custom"
-    )
+    planner = router.resolve_route("planner")
+    assert (planner.provider, planner.model) == ("gpu_box", "Qwen/Qwen3-32B-AWQ")
+    assert router.kind_of("gpu_box") == "local" and router.kind_of(router.resolve_route("chat").provider) == "airouter"
     assert router.default_route.model == "google/gemini-3-flash" != old_default
     assert router.pricing["google/gemini-3-flash"].input_per_million == 1  # the override wins over models.yaml
     assert (
@@ -58,8 +58,8 @@ async def test_models_routes_and_prices_apply_live(tmp_path):
         .output_per_million
         == 2
     )
-    assert ctx.model_roles["planner"] == "anthropic/claude-haiku-5.5"
-    assert S.get_path(ctx.running_settings, "llm_routes.audit") == "x/custom"  # "running" moved: nothing pending
+    assert ctx.model_roles["planner"] == "Qwen/Qwen3-32B-AWQ"
+    assert S.get_path(ctx.running_settings, "llm_routes.planner.provider") == "gpu_box"  # "running" moved
     assert (await run(ctx, new))["unchanged"] is True
 
 
@@ -144,11 +144,11 @@ async def test_a_live_group_that_fails_leaves_the_running_system_as_it_was(tmp_p
     ctx, new = make(tmp_path)
     router = ctx.orchestrator.planner.llm
     router_before = (router.default_route.model, set(router._routes))
-    new.llm_provider.provider = (
-        "airouter"  # a hosted provider (the local one needs no key; config/overrides.yaml may select it)
-    )
-    new.llm_provider.api_key = None  # the provider cannot be built without a key
-    new.llm_routes["planner"] = "x/changed"
+    from pai.config.models.llm import LLMProviderEntry, RouteTarget
+
+    # a hosted provider whose key variable is not set cannot be built, and a route uses it
+    new.llm_providers["keyless"] = LLMProviderEntry(kind="openrouter", api_key_env="PAI_TEST_UNSET_KEY_VARIABLE")
+    new.llm_routes["planner"] = RouteTarget(provider="keyless", model="x/changed")
     new.admin.history_retention_days = 4  # an unrelated live group still applies
     r = await run(ctx, new)
     assert (
@@ -158,7 +158,8 @@ async def test_a_live_group_that_fails_leaves_the_running_system_as_it_was(tmp_p
     )
     assert (router.default_route.model, set(router._routes)) == router_before
     assert router.resolve_route("planner").model != "x/changed"
-    assert S.get_path(ctx.running_settings, "llm_routes.planner") != "x/changed"  # still pending
+    assert S.get_path(ctx.running_settings, "llm_routes.planner.model") != "x/changed"  # still pending
+    assert "PAI_TEST_UNSET_KEY_VARIABLE" in r["failed"][0]["error"]  # the error says which .env variable is missing
 
 
 def test_every_live_prefix_maps_to_exactly_one_group():

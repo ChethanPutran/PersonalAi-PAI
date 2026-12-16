@@ -16,6 +16,7 @@ from typing import Any
 
 from loguru import logger
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.observability.tracer import get_tracer
 from pai.planning.goal_decomposer import CHAT_CAPABILITY_IDS, GoalDecomposer
@@ -156,10 +157,10 @@ class OutlinePlanner:
                 span=span,
             )
             budget = d.max_tokens
-            response = await d.llm.generate_request(self._request(prompt, budget), route="planner")
+            response = await d.llm.generate_request(self._request(prompt, budget), route=LLMRouteName.PLANNER_OUTLINE)
             if response.finish_reason == "length":
                 budget *= 2  # reasoning ate the budget: one retry with double, as the plan call does
-                response = await d.llm.generate_request(self._request(prompt, budget), route="planner")
+                response = await d.llm.generate_request(self._request(prompt, budget), route=LLMRouteName.PLANNER_OUTLINE)
             span.set_attribute("finish_reason", response.finish_reason)
             sanitized = d.prompt_guard.sanitize_response(
                 raw_text=response.content or "", span=span, request_id=context.get("request_id")

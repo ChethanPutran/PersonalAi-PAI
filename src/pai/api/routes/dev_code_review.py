@@ -42,12 +42,12 @@ class StartBody(BaseModel):
 def service(context: PAIAppContext) -> ReviewService:
     svc = getattr(context, "_code_review", None)
     if svc is None:
-        from pai.llm.router import ROUTE_ADMIN_AI
+        from pai.common.enums.llm import LLMRouteName
 
         svc = ReviewService(
             Path(context.admin.config.history_dir) / "code_review",
             REPO_ROOT,
-            llm=RouterLLM(context.orchestrator.planner.llm, ROUTE_ADMIN_AI),
+            llm=RouterLLM(context.orchestrator.planner.llm, LLMRouteName.ADMIN_CODE_REVIEW),
             admin_ai=getattr(context, "admin_ai", None),
             audit=context.admin.audit,
             allowed_roots=allowed_roots_from_env(REPO_ROOT),

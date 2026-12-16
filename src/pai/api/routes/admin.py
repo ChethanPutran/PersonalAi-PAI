@@ -40,7 +40,7 @@ from pai.api.admin.models import (
 from pai.api.admin.service import AdminError, AdminService
 from pai.api.dependencies import get_current_admin
 from pai.app_context import PAIAppContext, get_app_context
-from pai.common.enums.llm import LLMModel
+from pai.common.enums.llm import LLMModel, LLMProviderName, LLMRouteName
 from pai.common.provider import ProbeRateLimitedError, ProbeResult
 from pai.llm.cost import current_user
 from pai.llm.models import LLMMessage, LLMRequest
@@ -454,7 +454,7 @@ async def test_stt(
     )
 
 
-_LLM_TEST_ROLES = ("default", "planner", "chat", "agent", "vision")
+_LLM_TEST_ROLES = tuple(str(r) for r in LLMRouteName)  # every route of the catalogue (PAI-LLM-011)
 _WIRE_LIMIT = 64 * 1024
 
 
@@ -681,12 +681,14 @@ async def test_llm_info(
             provider = str(getattr(r.provider, "value", r.provider))
             model = str(getattr(r.model, "value", r.model) or "")
             thinking = getattr(getattr(llm.get_provider(provider), "config", None), "thinking", None)
+            kind = llm.kind_of(provider)
             roles.append(
                 {
                     "role": role,
                     "provider": provider,
+                    "provider_kind": kind,
                     "model": model,
-                    "thinking": thinking if provider == "local" else None,
+                    "thinking": thinking if kind == LLMProviderName.LOCAL else None,
                 }
             )
         except Exception as exc:  # noqa: BLE001 - a half-configured router must not break the page
@@ -716,7 +718,7 @@ async def test_llm_run(
         LLMMessage(role="user", content=req.prompt)
     ]
     extra: dict[str, Any] = {}
-    if req.thinking is not None and provider == "local":
+    if req.thinking is not None and llm.kind_of(provider) == LLMProviderName.LOCAL:
         extra["chat_template_kwargs"] = {"enable_thinking": req.thinking}
     request = LLMRequest(
         messages=messages,

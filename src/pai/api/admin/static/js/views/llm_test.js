@@ -37,9 +37,9 @@ export async function mount(container, ctx) {
     h('option', { value: '' }, 'use the setting'), h('option', { value: 'on' }, 'on'), h('option', { value: 'off' }, 'off'));
   const thinkingHint = h('span', { class: 'hint' });
   function syncThinking() {
-    const r = roleOf(role.value); const local = r.provider === 'local';
+    const r = roleOf(role.value); const local = (r.provider_kind || r.provider) === 'local';
     thinking.disabled = !local;
-    thinkingHint.textContent = local ? `llm_provider.thinking is currently ${r.thinking ? 'on' : 'off'}` : 'only the local provider has a thinking switch';
+    thinkingHint.textContent = local ? `llm_providers.${r.provider}.thinking is currently ${r.thinking ? 'on' : 'off'}` : 'only a local-kind provider has a thinking switch';
   }
   syncThinking();
 

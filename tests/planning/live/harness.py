@@ -42,7 +42,7 @@ USER_ID = "live-user"
 SESSION_ID = "live-session"
 
 # Which provider plans: "local" (a vLLM / Ollama server, the default) or "airouter" (the hosted gateway the deployed
-# server uses, config/config.yaml llm_provider). The provider decides what is sent with each request: local gets
+# server uses, config/config.yaml llm_providers.airouter). The provider decides what is sent with each request: local gets
 # vLLM's `enable_thinking` switch, airouter gets `reasoning_effort` (only a value models.yaml lists for the model).
 # Transient-failure retries (a 429 on the hosted gateway's per-key concurrency cap backs off and retries). One by
 # default so a dead endpoint still fails fast; raise it when other runs share the key.

@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from pai.common.enums.llm import LLMRouteName
 from pai.planning.dag_models import CancelOutcome, DagSnapshot
 from pai.tasks.models import Task, TaskStatus, TaskType
 
@@ -261,15 +262,13 @@ class LlmTestRequest(BaseModel):
 class LlmRunRequest(BaseModel):
     """One non-streaming call through the LLM router, for the admin "LLM test" window."""
 
-    role: str = Field(
-        default="default", pattern="^(default|planner|chat|agent|vision)$"
-    )  # which llm_routes entry to use
+    role: LLMRouteName = Field(default=LLMRouteName.DEFAULT)  # which llm_routes entry to use
     model: str | None = Field(default=None, max_length=200)  # overrides the route's model
     system: str | None = Field(default=None, max_length=8000)
     prompt: str = Field(min_length=1, max_length=8000)
     temperature: float = Field(default=0.2, ge=0, le=2)
     max_tokens: int = Field(default=512, ge=1, le=8192)
-    thinking: bool | None = None  # local provider only; None = the llm_provider.thinking setting
+    thinking: bool | None = None  # local-kind provider only; None = that provider's `thinking` setting
 
 
 class NodeKillResponse(BaseModel):

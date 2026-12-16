@@ -244,26 +244,66 @@ export function errorsByPath(errors) {
 }
 
 
-// ---------------------------------------------------------------------------- provider presets
-// Picking a provider in Settings fills the settings that go with it, so the person only has to review them.
-// `local` is a model served on this machine (docs/local-models.md): the base URL is the compose service `llm-server`
-// (what pai-backend in Docker reaches; on a bare host use localhost:8001), the model is the one the
-// compose service / run_llm_local.sh serve (else the first `provider: local` row of models.yaml), and the planner/chat/agent roles all use it.
-// Built from parts: tests/admin/test_admin_server_http.py forbids URL literals in the admin scripts (no external hosts).
-export const LOCAL_BASE_URL = ['http', '//llm-server:8000/v1'].join(':');
-export const LOCAL_DEFAULT_MODEL = 'Qwen/Qwen3-32B-AWQ';
+// ---------------------------------------------------------------------------- LLM providers and routes (PAI-LLM-011)
+// `llm_providers` is {id: {kind, base_url, api_key_env, models, ...}}: connections, not models. `llm_routes` is
+// {route: {provider, model}} for EVERY route of the catalogue (GET /system/llm/catalog). Nothing here knows a URL,
+// a model or a route name: they all come from the server.
+export const PROVIDER_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
-/** {path: value} to stage when `provider` is chosen, or null when that provider has no preset. `models` = GET /system/models `llm`. */
-export function providerPreset(provider, models = []) {
-  if (provider !== 'local') return null;
-  const local = (models || []).filter((m) => m && m.provider === 'local' && m.name);      // the registry is sorted by name, so "first" is arbitrary
-  const row = local.find((m) => m.name === LOCAL_DEFAULT_MODEL) || local[0];          // the model docker/compose and run_llm_local.sh serve
-  const model = row ? String(row.name) : LOCAL_DEFAULT_MODEL;
-  return {
-    'llm_provider.base_url': LOCAL_BASE_URL,
-    'llm_provider.model_name': model,
-    'llm_routes': { planner: model, chat: model, agent: model },
-  };
+/** The catalogue routes grouped for display, in catalogue order: [{group, routes: [{...route, target}]}]. A route the
+ *  saved value has but the catalogue does not is listed last (group "unknown") so it can be seen and removed. */
+export function routeGroups(catalogRoutes, value) {
+  const v = value && typeof value === 'object' ? value : {};
+  const groups = new Map();
+  for (const r of catalogRoutes || []) {
+    if (!groups.has(r.group)) groups.set(r.group, []);
+    groups.get(r.group).push({ ...r, target: v[r.name] || null });
+  }
+  const known = new Set((catalogRoutes || []).map((r) => r.name));
+  const extra = Object.keys(v).filter((k) => !known.has(k));
+  if (extra.length) groups.set('unknown', extra.map((name) => ({ name, group: 'unknown', label: name, description: 'Not a route the server calls: remove it.', needs_tools: false, target: v[name] })));
+  return [...groups].map(([group, routes]) => ({ group, routes }));
+}
+
+/** Model names to offer for one provider: its own `models` first, then the registry rows of its kind (models.yaml). */
+export function modelOptions(provider, models) {
+  if (!provider) return [];
+  const own = (provider.models || []).map(String);
+  const ofKind = (models || []).filter((m) => m && m.provider === provider.kind && m.name).map((m) => String(m.name));
+  return [...new Set([...own, ...ofKind])];
+}
+
+/** An id for a new provider of `kind` that is not taken: kind, kind_2, kind_3 ... */
+export function newProviderId(providers, kind) {
+  const taken = new Set(Object.keys(providers || {}));
+  if (!taken.has(kind)) return kind;
+  for (let i = 2; ; i += 1) if (!taken.has(`${kind}_${i}`)) return `${kind}_${i}`;
+}
+
+/** One route changed: {provider} or {model} or both. Returns a new routes object (the input is not changed). */
+export function setRoute(routes, name, patch) {
+  const cur = (routes && routes[name]) || { provider: '', model: '' };
+  return { ...(routes || {}), [name]: { ...cur, ...patch } };
+}
+
+/** What the editor can tell before saving: {path: message}. The server checks the same and more on Save. */
+export function llmProblems(providers, routes, routeNames) {
+  const out = {};
+  const p = providers || {}; const r = routes || {};
+  for (const id of Object.keys(p)) if (!PROVIDER_ID.test(id)) out[`llm_providers.${id}`] = 'an id is lower-case letters, digits, _ or -';
+  for (const name of routeNames || []) if (!r[name]) out[`llm_routes.${name}`] = 'every route needs a provider and a model';
+  for (const [name, t] of Object.entries(r)) {
+    if (!t || !t.provider) out[`llm_routes.${name}`] = 'choose a provider';
+    else if (!p[t.provider]) out[`llm_routes.${name}`] = `provider "${t.provider}" is not configured`;
+    else if (p[t.provider].enabled === false) out[`llm_routes.${name}`] = `provider "${t.provider}" is turned off`;
+    else if (!t.model || !String(t.model).trim()) out[`llm_routes.${name}`] = 'choose a model';
+  }
+  return out;
+}
+
+/** Routes that use a provider (removing or turning off that provider would break them). */
+export function routesUsing(routes, providerId) {
+  return Object.entries(routes || {}).filter(([, t]) => t && t.provider === providerId).map(([n]) => n);
 }
 
 // ---------------------------------------------------------------------------- remembered view (section + scroll)
@@ -287,7 +327,7 @@ export function writeView(storage, view) {
 /** Icon for a settings section tab (names from icons.js); unknown sections get a neutral one. */
 const SECTION_ICONS = {
   app: 'logo', api: 'code', server: 'devices', orchestration: 'dags', database: 'empty', redis: 'bolt', event_bus: 'activity', context: 'chat',
-  memory: 'cpu', llm_provider: 'chat', llm_routes: 'dags', llm_reasoning: 'flask', llm_pricing: 'coins', models_file: 'code', llm_cost: 'coins',
+  memory: 'cpu', llm_providers: 'chat', llm_routes: 'dags', llm_reasoning: 'flask', llm_pricing: 'coins', models_file: 'code', llm_cost: 'coins',
   watch: 'activity', channels: 'chat', executor: 'play', plugins: 'puzzle', devices: 'devices', security: 'lock', storage: 'empty', logging: 'tasks',
   tracing: 'activity', scheduler: 'clock', tasks: 'tasks', task_events: 'bolt', voice: 'mic', resource_monitor: 'cpu', admin: 'user', update: 'refresh',
   managed_servers: 'devices', features: 'sliders', prompts: 'edit', secrets: 'lock',

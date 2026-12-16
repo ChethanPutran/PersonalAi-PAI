@@ -33,7 +33,7 @@ model as a labelled `SCREEN CONTEXT` data block, so "what is on this page?" has 
   wrapped in `<<<BEGIN_TOOL_RESULT>>>` boundaries with boundary markers neutralised, cut to 6000 characters. The answer is
   sanitised like any reply (secrets redacted). Traces are already redacted when stored.
 - **Where the data goes.** The model sees trace contents. `llm_routes.admin_ai` (config.yaml, or Settings) picks the model;
-  point it at your own model if traces must not leave the machine. Unset = the default model.
+  point it at your own model if traces must not leave the machine (every route has its own provider + model).
 - **Usage** is the calling admin's own (`CostTracker.current_user`), so per-user limits and the cost ledger apply.
 - **Source access** (`source.py`): only `src/pai`, `device/src`, `device/tests`, `prompts`, `plugin_registry/plugins`, `frontend/lib`, `tests`, `docs`
   and a few root files, source suffixes only; `.env`, `overrides.yaml`, keys, anything outside the repo or behind a symlink is refused,

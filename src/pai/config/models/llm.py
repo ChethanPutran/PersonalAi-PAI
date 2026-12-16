@@ -2,11 +2,12 @@
 cost is registered in config/models.yaml (see model_registry.py).
 """
 
+import re as _re
 from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
-from pai.common.enums.llm import LLMModel, LLMProviderName, ReasoningEffort
+from pai.common.enums.llm import LLMModel, LLMProviderName, LLMRouteName, ReasoningEffort
 
 
 class ModelPrice(BaseModel):
@@ -27,8 +28,8 @@ _EFFORT_HELP = (
 class LLMReasoningConfig(BaseModel):
     """Per-role reasoning level (design PAI-LLM-010). Planning wants to think; chat replies want speed.
 
-    Role names are the ``llm_routes`` roles. A role left empty keeps the model's own default (for a local server:
-    the global ``llm_provider.thinking``). Other role names are accepted (a custom route) and checked the same way.
+    Role names are ``llm_routes`` routes. A route left empty keeps the model's own default (for a local server: the
+    provider's ``thinking``). Any other route of the catalogue may be given too (e.g. ``planner_outline: low``).
     """
 
     model_config = ConfigDict(extra="allow")
@@ -47,8 +48,12 @@ class LLMReasoningConfig(BaseModel):
 
     @model_validator(mode="after")
     def _check_custom_roles(self) -> "LLMReasoningConfig":
-        """A custom role's value must be a level too: a typo is an error, not a silently ignored setting."""
-        for value in (self.model_extra or {}).values():
+        """Another route's entry must name a route of the catalogue and a level: a typo is an error, not a silently
+        ignored setting."""
+        routes = {str(r) for r in LLMRouteName}
+        for role, value in (self.model_extra or {}).items():
+            if role not in routes:
+                raise ValueError(f"llm_reasoning.{role}: no such route (known: {', '.join(sorted(routes))})")
             if value is not None:
                 ReasoningEffort(value)  # ValueError names the allowed values
         return self
@@ -127,3 +132,155 @@ class LLMProviderConfig(BaseModel):
     cost_per_million_input: float | None = Field(default=None, ge=0)
     cost_per_million_output: float | None = Field(default=None, ge=0)
     extra: dict[str, Any] = Field(default_factory=dict)
+
+
+# ───────────────────────────────────────────── several providers, every call on a named route (PAI-LLM-011)
+
+#: The .env variable the old single `llm_provider` block read its key from; a provider converted from that block keeps it.
+LEGACY_KEY_ENV = "LLM_PROVIDER__API_KEY"
+_PROVIDER_ID = r"^[a-z0-9][a-z0-9_-]{0,39}$"
+_ENV_NAME = r"^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+
+
+def default_key_env(provider_id: str) -> str:
+    """`LLM_PROVIDERS__<ID>__API_KEY`: where a provider's key is read from when it names no variable of its own."""
+    return f"LLM_PROVIDERS__{provider_id.upper().replace('-', '_')}__API_KEY"
+
+
+class LLMProviderEntry(BaseModel):
+    """One configured LLM provider: a CONNECTION (kind, endpoint, key variable, call defaults) that serves any number of
+    models. Which model a call uses is the route's choice (`llm_routes`), not the provider's."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: LLMProviderName = Field(description="Which API this provider speaks.")
+    enabled: bool = Field(default=True, description="Off = not built; a route that names it is a configuration error.")
+    base_url: str | None = Field(
+        default=None,
+        description="The API root (for example a vLLM server's /v1). Empty = the kind's own default endpoint.",
+    )
+    api_key_env: str | None = Field(
+        default=None,
+        pattern=_ENV_NAME,
+        description="Name of the .env variable that holds this provider's key (never the key itself). "
+        "Empty = LLM_PROVIDERS__<ID>__API_KEY. A local server usually needs none.",
+    )
+    models: list[str] = Field(
+        default_factory=list,
+        description="Model names this provider serves, offered in the route picker (a route may still name any model).",
+    )
+    thinking: bool = Field(
+        default=False,
+        description="Local kind: let the model think before it answers (chat_template_kwargs.enable_thinking).",
+    )
+    temperature: float = Field(default=0.7)
+    max_tokens: int = Field(default=2048, ge=1)
+    timeout: float = Field(default=30.0, gt=0)
+    max_retries: int = Field(default=3, ge=0)
+    retry_backoff: float = Field(default=2.0, ge=0)
+    cost_per_million_input: float | None = Field(default=None, ge=0)
+    cost_per_million_output: float | None = Field(default=None, ge=0)
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+    def key_env(self, provider_id: str) -> str:
+        return self.api_key_env or default_key_env(provider_id)
+
+    def to_provider_config(self, api_key: str | None, model: str | None) -> LLMProviderConfig:
+        """The per-kind provider classes take an `LLMProviderConfig`; `model` is only the provider's fallback model (every
+        routed request names its own)."""
+        values: dict[str, Any] = {
+            "provider": self.kind,
+            "api_key": api_key,
+            "base_url": self.base_url,
+            "thinking": self.thinking,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "timeout": self.timeout,
+            "max_retries": self.max_retries,
+            "retry_backoff": self.retry_backoff,
+            "cost_per_million_input": self.cost_per_million_input,
+            "cost_per_million_output": self.cost_per_million_output,
+            "extra": dict(self.extra),
+        }
+        if model:
+            values["model_name"] = model
+        return LLMProviderConfig(**values)
+
+
+class RouteTarget(BaseModel):
+    """Where one route's calls go: a configured provider id and a model name on it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(pattern=_PROVIDER_ID, description="A provider id from llm_providers.")
+    model: str = Field(min_length=1, description="The model name as that provider knows it.")
+
+
+def convert_legacy_llm(data: dict[str, Any]) -> dict[str, Any]:
+    """Accept the old single-provider shape inside the merged configuration (design PAI-LLM-011 4.5).
+
+    `llm_provider` becomes the provider whose id is its kind (merged over a same-id entry; key from
+    `LLM_PROVIDER__API_KEY`) and its model becomes the `default` route. A route given as a plain model name runs on that
+    provider, else on the only provider, else on the `default` route's provider. Returns a new dict; the input is kept.
+    """
+    data = dict(data)
+    legacy = data.pop("llm_provider", None)
+    providers: dict[str, Any] = {k: v for k, v in (data.get("llm_providers") or {}).items()}
+    routes: dict[str, Any] = dict(data.get("llm_routes") or {})
+    legacy_id: str | None = None
+    if isinstance(legacy, dict):
+        kind = str(legacy.get("provider") or LLMProviderConfig.model_fields["provider"].default)
+        legacy_id = kind
+        fields = LLMProviderEntry.model_fields
+        entry = {k: v for k, v in legacy.items() if k in fields and k != "kind"}
+        entry.setdefault("api_key_env", LEGACY_KEY_ENV)
+        found = providers.get(legacy_id)
+        base: dict[str, Any] = found if isinstance(found, dict) else {}
+        providers[legacy_id] = {**base, **entry, "kind": kind}
+        model = legacy.get("model_name") or legacy.get("model")
+        if model:
+            routes["default"] = {"provider": legacy_id, "model": str(model)}
+    if any(isinstance(v, str) for v in routes.values()):
+        fallback = legacy_id
+        if fallback is None and len(providers) == 1:
+            fallback = next(iter(providers))
+        if fallback is None and isinstance(routes.get("default"), dict):
+            fallback = routes["default"].get("provider")
+        for name, value in list(routes.items()):
+            if isinstance(value, str):
+                if fallback is None:
+                    raise ValueError(
+                        f"llm_routes.{name}: '{value}' names a model but not a provider; "
+                        "write {provider: <id from llm_providers>, model: <name>}"
+                    )
+                routes[name] = {"provider": fallback, "model": value}
+    if legacy is not None or "llm_providers" in data:
+        data["llm_providers"] = providers
+    if routes or "llm_routes" in data:
+        data["llm_routes"] = routes
+    return data
+
+
+def check_llm_wiring(
+    providers: dict[str, LLMProviderEntry], routes: dict[str, RouteTarget], route_names: list[str]
+) -> list[str]:
+    """Every route in the catalogue has a target, no unknown route, every target names an enabled provider."""
+    problems: list[str] = []
+    for pid in providers:
+        if not _re.match(_PROVIDER_ID, pid):
+            problems.append(f"llm_providers.{pid}: an id is lower-case letters, digits, '_' or '-'")
+    missing = [r for r in route_names if r not in routes]
+    if missing:
+        problems.append(f"llm_routes: missing {', '.join(missing)} (every route needs a provider and a model)")
+    for name, target in routes.items():
+        if name not in route_names:
+            problems.append(f"llm_routes.{name}: no such route (known: {', '.join(route_names)})")
+        entry = providers.get(target.provider)
+        if entry is None:
+            problems.append(
+                f"llm_routes.{name}: provider '{target.provider}' is not in llm_providers "
+                f"({', '.join(providers) or 'none configured'})"
+            )
+        elif not entry.enabled:
+            problems.append(f"llm_routes.{name}: provider '{target.provider}' is disabled")
+    return problems

@@ -87,8 +87,8 @@ def test_a_setting_that_does_not_exist_is_reported_without_a_guess():
 
 def test_aliases_free_form_maps_and_the_env_secrets_are_not_false_positives():
     data = copy.deepcopy(SHIPPED)
-    assert data["llm_provider"].get("model")  # config.yaml says `model:` (accepted: it is an alias of model_name)
-    data["llm_routes"]["any_new_role"] = "x/y"  # free-form map
+    data["llm_provider"] = {"provider": "airouter", "model": "a/b"}  # the old block: `model` is an alias of model_name
+    data["llm_routes"]["any_new_role"] = {"provider": "airouter", "model": "x/y"}  # free-form map (keys not checked here)
     data["llm_pricing"] = {"a/b": {"input_per_million": 1, "output_per_million": 2}}
     data["executor"]["executors"] = {"gpu": "http://gpu:9000"}
     data["secrets"] = {"anything": 1}  # filled from .env, never from YAML
@@ -184,8 +184,8 @@ def test_command_validates_the_model_registry(tmp_path, capsys):
 def test_canonicalize_renames_aliased_keys_so_every_view_uses_the_field_name():
     from pai.config.strict import canonicalize
 
-    out = canonicalize(SHIPPED, Config)
-    assert "model" not in out["llm_provider"] and out["llm_provider"]["model_name"] == SHIPPED["llm_provider"]["model"]
+    out = canonicalize({**SHIPPED, "llm_provider": {"provider": "airouter", "model": "a/b"}}, Config)
+    assert "model" not in out["llm_provider"] and out["llm_provider"]["model_name"] == "a/b"
     assert canonicalize({"llm_provider": {"model": "a", "model_name": "b"}}, Config)["llm_provider"] == {
         "model_name": "b"
     }  # explicit wins
@@ -197,9 +197,11 @@ def test_canonicalize_renames_aliased_keys_so_every_view_uses_the_field_name():
 
 def test_the_settings_snapshot_uses_field_names_and_the_override_beats_an_aliased_base():
     snap = S.snapshot(Config, {}, SHIPPED, {})
-    assert snap["base"]["llm_provider"]["model_name"] == SHIPPED["llm_provider"]["model"]
-    over = {"llm_provider": {"model_name": "x/override"}}
+    assert snap["base"]["llm_routes"]["default"] == SHIPPED["llm_routes"]["default"]
+    # an old overrides.yaml (single provider block, aliased key) still applies over the new shape (PAI-LLM-011 4.5)
+    over = {"llm_provider": {"provider": "airouter", "model": "x/override"}}
     assert S.validate_settings(Config, SHIPPED, over) == []
     merged = S.deep_merge(__import__("pai.config.strict", fromlist=["x"]).canonicalize(SHIPPED, Config), over)
-    assert Config.model_validate(merged).llm_provider.model_name == "x/override"
+    loaded = Config.model_validate(merged)
+    assert loaded.llm_routes["default"].model == "x/override" and loaded.llm_provider is None
     assert Config.model_json_schema()["$defs"]["LLMProviderConfig"]["properties"]["model_name"]["x-open-enum"] is True

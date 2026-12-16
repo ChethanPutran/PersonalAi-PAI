@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from pai.common.enums.llm import LLMRouteName
 from pai.common.enums.planning import IMPLEMENTED_PLANNING_STRATEGIES, PlanningStrategyName
 
 
@@ -47,9 +48,10 @@ class OrchestratorConfig(BaseModel):
     # How capability_retrieval chooses: "keywords" (planning/capability_select.py, no model) or "llm" (planning/
     # llm_capability_select.py: a small model picks the families, then the tools of each large family; any failure shows
     # the full list), or "hybrid" (keywords first, free and instant; only when they are not confident the model decides).
-    # The model is capability_selector_route; a timeout means the full list.
+    # The model is llm_routes.planner_capability_select; a timeout means the full list.
     capability_retrieval_mode: Literal["keywords", "llm", "hybrid"] = Field(default="keywords")
-    capability_selector_route: str = Field(default="chat")
+    # Deprecated: the selector uses llm_routes.planner_capability_select. A value here names a route to use instead.
+    capability_selector_route: LLMRouteName | None = Field(default=None)
     capability_selector_timeout_seconds: float = Field(default=4.0, gt=0.2)
     # Let a plan pass one task's output to a later task as a parameter ({"$ref": {"task": ..., "path": ...}}; see
     # planning/references.py and docs/task-references-design.md). Inline values only (text, json, numbers, lists);

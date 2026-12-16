@@ -16,6 +16,7 @@ from typing import Any
 from loguru import logger
 from pydantic import BaseModel, Field
 
+from pai.common.enums.llm import LLMRouteName
 from pai.common.enums.task import TaskType
 from pai.core.lifecycle import Lifecycle
 from pai.files import (
@@ -427,6 +428,20 @@ def _inline_ref_hint(text: str, lineno: int) -> str:
     )
 
 
+def planner_route(context: Mapping[str, Any], *, correcting: bool = False) -> LLMRouteName:
+    """Which planner route a decompose call uses, from the context the caller set: a recovery replan, one outline step
+    (hierarchical), a later stage (staged planning), a correction after the checker refused a plan, or a first plan."""
+    if context.get("recovery"):
+        return LLMRouteName.PLANNER_RECOVERY
+    if context.get(EXPAND_CONTEXT_KEY):
+        return LLMRouteName.PLANNER_EXPAND
+    if context.get("stage_results"):
+        return LLMRouteName.PLANNER_NEXT_STAGE
+    if correcting or context.get("plan_feedback"):
+        return LLMRouteName.PLANNER_CORRECTION
+    return LLMRouteName.PLANNER
+
+
 class GoalDecomposer(Lifecycle):
     #: Set by the orchestrator (orchestration.task_foreach, with task_references): a step may run once per item of an
     #: earlier step's list (planning/foreach.py). Off: a plan with `foreach` is rejected. Caps set by the app context.
@@ -793,14 +808,16 @@ class GoalDecomposer(Lifecycle):
                 template=template, rendered_text=prompt, user_id=user_id, session_id=session_id, span=span
             )
 
-            # 5. LLM call
+            # 5. LLM call, on the route of the kind of planning this is (design PAI-LLM-011)
+            route = planner_route(context, correcting=bool(_extra))
+            span.set_attribute("llm_route", str(route))
             try:
                 t0 = time.perf_counter()
                 budget = self.max_tokens
                 try:
                     llm_response = await self.llm.generate_request(
                         self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, devices),
-                        route="planner",
+                        route=route,
                     )
                 except PromptTooLarge as too_big:
                     # The prompt cannot fit the model's window (PAI-LLM-009): give up the least valuable text in a fixed
@@ -882,7 +899,7 @@ class GoalDecomposer(Lifecycle):
                     span.set_attribute("prompt_length", len(prompt))
                     llm_response = await self.llm.generate_request(
                         self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, devices),
-                        route="planner",
+                        route=route,
                     )
                 if (
                     llm_response.finish_reason == "length"
@@ -901,7 +918,7 @@ class GoalDecomposer(Lifecycle):
                     logger.warning("Planner output truncated; retrying with max_tokens={}", budget)
                     llm_response = await self.llm.generate_request(
                         self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, devices),
-                        route="planner",
+                        route=route,
                     )
                 span.set_attribute(
                     "llm_ms",

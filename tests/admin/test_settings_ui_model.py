@@ -16,7 +16,8 @@ REPO = Path(__file__).resolve().parents[2]
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_settings_form_model_against_the_real_schema(tmp_path):
     schema = Config.model_json_schema()
-    schema = {**schema, "properties": {k: v for k, v in schema["properties"].items() if k != "secrets"}}
+    # what the page gets: the hidden roots (secrets, the deprecated llm_provider block) are not offered
+    schema = {**schema, "properties": {k: v for k, v in schema["properties"].items() if k not in S._HIDDEN_ROOTS}}
     f = tmp_path / "schema.json"
     f.write_text(
         json.dumps(

@@ -1,16 +1,26 @@
 # DEVELOPMENT settings, kept in git. Merged OVER config/config.yaml when PAI_CONFIG_EXTRA=config/config-dev.yaml
 # (compose.dev.yaml sets it; production does not), and UNDER what the admin panel saves (overrides.yaml).
 # Same keys as config.yaml; only what differs for development goes here.
-llm_provider:
-  provider: local
-  base_url: http://llm-server:8000/v1
-  model_name: Qwen/Qwen3-32B-AWQ
-  thinking: false
-  max_tokens: 32000
+# Development: every route on the local vLLM (the `local` provider of config.yaml). Change one route in Settings to try a
+# hosted model next to it.
 llm_routes:
-  planner: Qwen/Qwen3-32B-AWQ
-  chat: Qwen/Qwen3-32B-AWQ
-  agent: Qwen/Qwen3-32B-AWQ
+  default:                   {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  planner:                   {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  planner_correction:        {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  planner_next_stage:        {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  planner_recovery:          {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  planner_outline:           {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  planner_expand:            {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  planner_capability_select: {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  chat:                      {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  chat_router:               {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  chat_summary:              {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  agent:                     {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  vision:                    {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  tool_text:                 {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  tool_reason:               {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  admin_ai:                  {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  admin_code_review:         {provider: local, model: Qwen/Qwen3-32B-AWQ}
 admin:
   test_capabilities: true
   dev_tools: true

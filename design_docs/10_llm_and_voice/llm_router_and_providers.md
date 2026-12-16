@@ -26,11 +26,12 @@ traces and a per-user limit, without each caller knowing the vendor.
 
 ### 3.1 Router (`LLMRouter`)
 
-- One router per process (built in `app_context.py`). It holds **one provider instance** (the default one) in `_providers`;
-  `register_provider` exists but the app never calls it, and `register_route(role, provider, model)` is only called with
-  `llm_router.default_route.provider` (`app_context.py:203-204`). So in practice **roles differ by model, not by vendor**.
-- Routes: `planner`, `chat`, `agent`, `vision`, `admin_ai` (`WELL_KNOWN_ROUTES`). A well-known route that is not configured
-  resolves to the default route; any other unknown route name raises `ValueError` (`resolve_route`, `router.py:237`).
+- One router per process (built in `app_context.py`). Since 2026-12-16 ([PAI-LLM-011](llm_providers_and_routes.md)) it holds
+  **one provider instance per configured provider id** (`llm_providers`) and every route of the catalogue (`LLMRouteName`,
+  `llm_routes`) names a provider id and a model, so routes differ by vendor as well as by model. Kind-specific request fields
+  look up the kind behind the id (`kind_of`). The old one-provider constructor (`default_config=`) remains for tests.
+- Routes: the catalogue in `pai/llm/routes.py`. A catalogue route the router was not given resolves to the default route;
+  any other unknown name raises `ValueError` (`resolve_route`).
 - Entry points: `generate(messages, ...)`, `generate_request(LLMRequest)` (keeps the caller's model/temperature/extra),
   `stream_request(LLMRequest)` (async generator of `LLMStreamChunk`), `complete(prompt)` (wraps `generate`), `health_check`.
   Each starts with `_enforce_usage_limit()` (see [usage_limits_and_cost_tracking.md](usage_limits_and_cost_tracking.md)); `complete`
@@ -111,6 +112,7 @@ Run 2026-12-11: `.venv/bin/python -m pytest tests/llm tests/voice tests/vision t
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+| 2026-12-16 | 1.1 | Several providers by id, every call on a catalogue route ([PAI-LLM-011](llm_providers_and_routes.md)) | A provider-kind switch kept the local base URL and sent hosted model names to vLLM (ISS-0361) |
 
 ## 8. Deep audit 2026-12-11
 

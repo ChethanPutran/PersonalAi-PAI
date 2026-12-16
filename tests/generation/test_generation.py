@@ -113,12 +113,12 @@ async def test_bad_replies_limits_and_errors_are_plain_and_never_leak_the_key():
 
 
 def test_the_llm_key_is_only_reused_for_the_default_openai_endpoint():
-    secrets = type("S", (), {"generation_api_key": None, "llm_api_key": "llm-key"})()
-    assert build_key(GenerationConfig(), secrets, "openai") == "llm-key"
-    assert build_key(GenerationConfig(), secrets, "anthropic") is None
-    assert build_key(GenerationConfig(base_url="https://other.example/v1"), secrets, "openai") is None
-    own = type("S", (), {"generation_api_key": "gen", "llm_api_key": "llm-key"})()
-    assert build_key(GenerationConfig(base_url="https://other.example/v1"), own, "openai") == "gen"
+    secrets = type("S", (), {"generation_api_key": None})()
+    assert build_key(GenerationConfig(), secrets, {"openai": "llm-key"}) == "llm-key"
+    assert build_key(GenerationConfig(), secrets, {"gemini": "llm-key"}) is None  # only an openai provider's key
+    assert build_key(GenerationConfig(base_url="https://other.example/v1"), secrets, {"openai": "llm-key"}) is None
+    own = type("S", (), {"generation_api_key": "gen"})()
+    assert build_key(GenerationConfig(base_url="https://other.example/v1"), own, {"openai": "llm-key"}) == "gen"
 
 
 @pytest.mark.asyncio
@@ -425,10 +425,10 @@ def test_providers_are_chosen_per_kind_and_keys_are_separate():
         onlyopenai._enabled("image")
     s = type("S", (), {"generation_gemini_api_key": None, "llm_api_key": "llm"})()
     assert (
-        build_gemini_key(GenerationConfig(), s, "gemini") == "llm"
-        and build_gemini_key(GenerationConfig(), s, "openai") is None
+        build_gemini_key(GenerationConfig(), s, {"gemini": "llm"}) == "llm"
+        and build_gemini_key(GenerationConfig(), s, {"openai": "llm"}) is None
     )
-    assert build_gemini_key(GenerationConfig(gemini_base_url="https://proxy.example/v1"), s, "gemini") is None
+    assert build_gemini_key(GenerationConfig(gemini_base_url="https://proxy.example/v1"), s, {"gemini": "llm"}) is None
     assert GenerationConfig().image.provider is GenProvider.OPENAI
     assert "image=gemini" in mixed.reconfigure(GenerationConfig(image={"provider": "gemini"}))
 

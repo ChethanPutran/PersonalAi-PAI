@@ -239,9 +239,8 @@ Key env vars (`.env` or environment):
 ```
 DATABASE__URL=postgresql+asyncpg://pai@pai-database:5432/pai   # password comes from DATABASE__PASSWORD
 DATABASE__PASSWORD=...
-LLM_PROVIDER__PROVIDER=openai
-LLM_PROVIDER__API_KEY=sk-...
-LLM_PROVIDER__MODEL=gpt-4o
+LLM_PROVIDER__API_KEY=sk-...          # the key of the provider whose api_key_env names it (config.yaml: airouter)
+LLM_PROVIDERS__<ID>__API_KEY=...      # default key variable of any other llm_providers entry (or name one in api_key_env)
 
 # Optional services
 NATS__URL=nats://localhost:4222
@@ -269,8 +268,28 @@ PAI_PASSWORD=...
 ### Settings editor and reload (admin panel)
 
 - **Settings** (admin panel) edits every setting from the Config schema: enums are dropdowns, each field shows its default, secrets are locked. Edits are validated with the real `Config` model, then saved to `config/overrides.yaml` (never `config.yaml`); `PUT /system/settings`. Secrets (API keys, passwords, JWT secret) live in `.env` and are never shown or saved here.
-- **Reload system** (`POST /system/reload`, `pai.config.reload`) applies saved settings to the RUNNING server without a restart and without touching the admin session: models/routes/prices (`llm_provider`, `llm_routes`, `llm_pricing`, `models_file`), `voice`, `web_search`, `maps`, `generation`, `llm_cost.initial_credits_usd`, `admin.history_retention_days`. Everything else is reported as needing a restart. To make another setting reloadable, add a group to `LIVE_GROUPS` and a reloader in `pai/config/reload.py` (swap the live object; never half-apply).
-- An unknown key anywhere in the YAML is an error (`pai.config.strict`): `pai-validate-config` checks the files, CI runs it. Aliased keys (`llm_provider.model` = `model_name`) are accepted but shown under the field name.
+- **Reload system** (`POST /system/reload`, `pai.config.reload`) applies saved settings to the RUNNING server without a restart and without touching the admin session: models/providers/routes/prices (`llm_providers`, `llm_routes`, `llm_pricing`, `models_file`), `voice`, `web_search`, `maps`, `generation`, `llm_cost.initial_credits_usd`, `admin.history_retention_days`. Everything else is reported as needing a restart. To make another setting reloadable, add a group to `LIVE_GROUPS` and a reloader in `pai/config/reload.py` (swap the live object; never half-apply).
+- An unknown key anywhere in the YAML is an error (`pai.config.strict`): `pai-validate-config` checks the files, CI runs it. Aliased keys (e.g. the old `llm_provider.model` = `model_name`) are accepted but shown under the field name.
+
+### LLM providers and routes (`llm_providers`, `llm_routes`; design PAI-LLM-011)
+
+- `llm_providers` is a map id -> provider: a CONNECTION (`kind` openai|gemini|openrouter|airouter|kimi|local, `base_url` (null = the kind's
+  default), `api_key_env` (the NAME of the .env variable; default `LLM_PROVIDERS__<ID>__API_KEY`; the key never goes in YAML or Settings),
+  `models` (picker suggestions), timeouts, retries, `thinking`), not a model. Any number, local and hosted side by side, two of one kind fine.
+- `llm_routes` holds EVERY route of the catalogue (`pai.common.enums.llm.LLMRouteName`, specs in `pai/llm/routes.py`) as `{provider, model}`;
+  `config/config.yaml` has a default for each (owner decision: no inheritance between routes). A missing route, an unknown route or a route on
+  an unknown/disabled provider is refused at load and in Settings. Planner steps have their own routes (`planner`, `planner_correction`,
+  `planner_next_stage`, `planner_recovery`, `planner_outline`, `planner_expand`, `planner_capability_select`; `goal_decomposer.planner_route`
+  picks from the context), as do chat (`chat`, `chat_router`, `chat_summary`), `agent`, `vision`, `tool_text`, `tool_reason`, `admin_ai`,
+  `admin_code_review` and `default` (a call with no route). Every model call passes an `LLMRouteName` member: a `route="..."` literal fails
+  `tests/llm/test_llm_providers_and_routes.py`. A new model call = a new catalogue entry + a config.yaml default in the same change.
+- `LLMRouter(providers=, routes=, key_envs=)` (`config_router_inputs(config)`) builds one provider per id; kind-specific fields (reasoning
+  effort on airouter, thinking switch and JSON schema on local) follow `router.kind_of(id)`. A used provider without its key fails the
+  build/reload with the variable's name; an unused one is skipped. Reload builds everything first, then swaps.
+- The old `llm_provider` block and plain-string routes still load (`config/models/llm.convert_legacy_llm`: the block becomes the provider
+  `<kind>` and the `default` route); Settings hides it and drops it from overrides.yaml when providers or routes are saved.
+- Admin: Settings -> llm_providers (cards, key set/missing chip) and llm_routes (every route: provider select + model);
+  `GET /system/llm/catalog` (routes, kinds with default URL, key status). Tests: `.venv/bin/python -m pytest tests/llm/test_llm_providers_and_routes.py tests/admin/test_llm_catalog_api.py tests/admin/test_reload.py -q`; `node --test tests/admin/js/llm_settings_model.test.mjs`.
 
 ### App looks: `appearance.look` (quiet | hud)
 
@@ -406,7 +425,7 @@ Things that bit before, so they do not come back:
 
 ## Latency (chat and voice)
 
-- **Fast conversational path** (`pai/orchestration/fast_route.py`, `orchestrator.fast_chat_path`, on by default): before planning, `FastRouter` decides CHAT or ACT. Rules first (small talk with no action wording = CHAT; any action/device/data wording = ACT), then at most one tiny classifier call on the fast `chat` route (hard timeout); any doubt or failure = ACT. CHAT skips the planner LLM call (`Planner.chat_only_plan`, the plan the planner would have returned) so the reply streams after ONE fast-model round trip instead of planner (3.5 to 6 s) + reply. The trace has `orchestrator.route` (`route`, `how`) and `orchestrator.planner` (`fast_chat_path`).
+- **Fast conversational path** (`pai/orchestration/fast_route.py`, `orchestrator.fast_chat_path`, on by default): before planning, `FastRouter` decides CHAT or ACT. Rules first (small talk with no action wording = CHAT; any action/device/data wording = ACT), then at most one tiny classifier call on the fast `chat_router` route (hard timeout); any doubt or failure = ACT. CHAT skips the planner LLM call (`Planner.chat_only_plan`, the plan the planner would have returned) so the reply streams after ONE fast-model round trip instead of planner (3.5 to 6 s) + reply. The trace has `orchestrator.route` (`route`, `how`) and `orchestrator.planner` (`fast_chat_path`).
 - **Voice**: the trace's `voice.stt` span starts when the user began talking; the wait that matters is `finalize_ms` on it and the `voice.latency` span (`stt_finalize_ms`, `first_audio_after_speech_end_ms`). TTS segments are synthesized `voice.tts_prefetch` at a time (default 2) while earlier ones play, playback stays in order. AIRouter TTS cannot stream or return raw PCM (it returns a whole WAV per request): for lower first-audio latency use a local engine (`voice.tts: piper|espeak`) or a provider that streams.
 
 ## Files plugin ids
@@ -461,7 +480,7 @@ Things that bit before, so they do not come back:
 
 ## Capability retrieval (what the planner is shown)
 
-- `orchestration.capability_retrieval` (default off) shows the planner only the capabilities that fit the goal; `capability_retrieval_mode` picks how: `hybrid` (keywords first; the model only when they are not confident: no model call for obvious goals), `keywords` (`planning/capability_select.py`, no model) or `llm` (`planning/llm_capability_select.py`): a small model (`capability_selector_route`, default `chat`) picks FAMILIES from a one-line-per-family list, then the tools of each family with more than 6 capabilities. Always offered: `chat.`, `schedule.`, `task.`, `shell.` + the last plan's capabilities.
+- `orchestration.capability_retrieval` (default off) shows the planner only the capabilities that fit the goal; `capability_retrieval_mode` picks how: `hybrid` (keywords first; the model only when they are not confident: no model call for obvious goals), `keywords` (`planning/capability_select.py`, no model) or `llm` (`planning/llm_capability_select.py`): a small model (route `planner_capability_select`; the deprecated `capability_selector_route` still names another route) picks FAMILIES from a one-line-per-family list, then the tools of each family with more than 6 capabilities. Always offered: `chat.`, `schedule.`, `task.`, `shell.` + the last plan's capabilities.
 - The planner prompt (`goal_decomposition` v1.3.16+, PAI-ORCH-034 phase 4; v1.3.18 rewrote the always-shown core one rule per sentence, design 7.6) renders a family's rules (files, transfer, notes, maps, agent, `data.select` ...) only when that family is shown (`families` = id prefixes of the shown capabilities, `capability_families`); safety rules are never gated. So a family missed by retrieval also loses its rules: give a built-in family `keywords=` (maps has them since v1.3.16). Tests: `tests/prompts/test_goal_decomposition_shrink.py`.
 - Any failure (timeout, error, unparsable/empty/unknown names) = the FULL list, and a plan naming an unshown capability is re-planned with everything. The trace's `retrieval` attribute on `decomposer.decompose` says what happened (`llm:<families>`, `llm_failed`, ...). The same span records the effect: `retrieval_by` (keywords|llm|none), `retrieval_tokens_full|shown|saved`, `retrieval_saved_pct` (estimated, capability block only) and `retrieval_select_ms`; a retry or the full re-plan shows `retrieval: retry|full_replan` with 0 saved. `retrieval_shown_ids` / `retrieval_hidden_families` list exactly what the planner was offered (admin Traces: Highlights on the planner span). Spans: `capability_selector.select` (mode, by, reason, keyword result) with the model calls under it, `capability_selector.families` and `capability_selector.tools:<family>` (answer, chosen); present whenever retrieval is on, the model ones only in `llm`/`hybrid`. The model selector's own small calls are not in `saved`: compare `retrieval_select_ms` and the `llm:` spans. Tests: `.venv/bin/python -m pytest tests/planning/test_llm_capability_select.py tests/planning/test_capability_select.py -q`.
 
@@ -530,13 +549,13 @@ Things that bit before, so they do not come back:
 ## Admin AI (ask about errors)
 
 - The admin panel's floating **Ask AI** chat bot (a round button bottom-right on every tab; `js/ai_widget.js`, it follows the open request, plus "Ask AI" buttons on Traces and Graph) is a READ-ONLY troubleshooting assistant: `src/pai/admin_ai/` (see its README), `POST /system/ai/ask` (admin only, SSE). It reads traces, plans, causal graphs, diagnoses and device state through six read-only tools, reads PAI's own source (`search_code`, `read_source`, allow-listed folders, no secrets) and explains; it **suggests code fixes as diffs in text** for the admin to review and apply, and cannot change, run or approve anything, and a test fails if a tool name looks like an action.
-- Tool output is untrusted DATA (guarded, boundary-wrapped, bounded). The model is `llm_routes.admin_ai` (unset = the default model): trace contents go to that model, so point it at your own if they must stay local. Prompt: `prompts/admin/assistant`.
+- Tool output is untrusted DATA (guarded, boundary-wrapped, bounded). The model is `llm_routes.admin_ai` (a provider + model like every route): trace contents go to that model, so point it at your own if they must stay local. Prompt: `prompts/admin/assistant`.
 - Tests: `.venv/bin/python -m pytest tests/admin/test_admin_ai.py tests/prompts/test_admin_assistant_prompt.py -q`; `node --test tests/admin/js/ai_chat.test.mjs`.
 
 ## Code review (overnight model review of a codebase)
 
 - `src/pai/code_review/` (see its README; design `design_docs/07_observability/code_review.md`, PAI-OBS-008): discover files, split into chunks (ast for Python), review each chunk with the model, drop findings whose quoted code is not in the file, check each survivor against its whole function and other uses, write `report.md|json` and `issues.md`. Resumable (chunk id = path + lines + code hash), bounded, circuit-breaks a dead model. The engine modules import nothing from the PAI runtime, so the same code reviews any repo; `service.py` and `api/routes/dev_code_review.py` are the only PAI wiring.
-- **Dev tools only**: every `/system/dev/code-review/*` route is 404 unless `admin.dev_tools` (or `PAI_ADMIN_DEV_TOOLS=1`) AND `app.environment == "development"`, and admin only (same gate as the Plugin Lab). Admin panel: Develop, Code Review. Roots: the repo PAI runs from plus `PAI_CODE_REVIEW_ROOTS`. The model is `llm_routes.admin_ai`; calls count as the starting admin's usage. Never edits the reviewed code.
+- **Dev tools only**: every `/system/dev/code-review/*` route is 404 unless `admin.dev_tools` (or `PAI_ADMIN_DEV_TOOLS=1`) AND `app.environment == "development"`, and admin only (same gate as the Plugin Lab). Admin panel: Develop, Code Review. Roots: the repo PAI runs from plus `PAI_CODE_REVIEW_ROOTS`. The model is `llm_routes.admin_code_review`; calls count as the starting admin's usage. Never edits the reviewed code.
 - Terminal: `pai-code-review run|resume|report` (model from `REVIEW_LLM_URL`, `REVIEW_LLM_MODEL`, `REVIEW_LLM_API_KEY`). Tests: `.venv/bin/python -m pytest tests/code_review -q`; `node --test tests/admin/js/code_review_model.test.mjs`.
 
 ## Crash reports

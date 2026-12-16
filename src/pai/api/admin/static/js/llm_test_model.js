@@ -29,7 +29,7 @@ export function summaryChips(result) {
 export function hintFor(result) {
   if (!result || !result.ok) return '';
   const content = (result.response?.content || '').trim();
-  if (!content && reasoningOf(result)) return 'The reply is empty: the model used all max_tokens thinking. Turn thinking off (Settings: llm_provider.thinking, or the box above) or raise max tokens.';
+  if (!content && reasoningOf(result)) return 'The reply is empty: the model used all max_tokens thinking. Turn thinking off (Settings: the thinking switch of the provider in llm_providers, or the box above) or raise max tokens.';
   if (!content && result.response?.finish_reason === 'length') return 'The reply is empty and was cut off by max tokens: raise it.';
   if (!content) return 'The model returned an empty reply.';
   if (result.response?.finish_reason === 'length') return 'The reply was cut off by max tokens. A planner plan cut off like this is invalid JSON: raise max tokens.';

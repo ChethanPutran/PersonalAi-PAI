@@ -22,10 +22,10 @@ from typing import Any
 
 from loguru import logger
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.breakdown import estimate_tokens
 from pai.llm.cost import current_user
 from pai.llm.guarded_call import ask_about_untrusted
-from pai.llm.router import ROUTE_CHAT
 from pai.memory.safety.models import MemoryLayer, MemorySource, Provenance
 
 HISTORY_WINDOW = 10  # messages every prompt carries verbatim (planner and reply both read this many)
@@ -215,7 +215,7 @@ class SessionSummarizer:
                 tag="CONVERSATION",
                 data=data,
                 limit=len(data) + 2000,
-                route=cfg.route or ROUTE_CHAT,
+                route=cfg.route or LLMRouteName.CHAT_SUMMARY,
                 temperature=0.1,
                 max_tokens=cfg.max_tokens + 150,
             )

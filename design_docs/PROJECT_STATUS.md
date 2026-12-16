@@ -126,6 +126,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2026-12-16 | Several LLM providers and every model call on a named route (PAI-LLM-011): `llm_providers` (id -> connection, key from a named .env variable), `llm_routes` for all 17 catalogue routes incl. 7 planner steps, router keyed by provider id, Settings editors, `GET /system/llm/catalog`; ISS-0361 |
 | 2026-12-15 | Admin Traces Overview (PAI-OBS-009): one tab with tool calls (input/output/status), model calls, memory reads/writes, tasks per planning round and planner input; linked agent traces through `GET /system/traces/{id}/chain` |
 | 2026-12-14 | Reasoning levels per role (PAI-LLM-010): `llm_reasoning` none/minimal/low/medium/high, planner `low` and chat `none` by default, works on gateways and local servers, Settings dropdowns; ISS-0295 |
 | 2026-12-14 | File path resolution designed (PAI-PLG-015, proposed, no code): folder names and aliases (Downloads, Documents, root) to absolute device paths; ISS-0292 |

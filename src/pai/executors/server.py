@@ -9,6 +9,7 @@ from typing import Any
 
 from loguru import logger
 
+from pai.common.enums.llm import LLMRouteName
 from pai.devices.manager import DeviceManager
 from pai.executors.base import BaseExecutor
 from pai.observability.sensitive import mask_parameters, mask_result
@@ -231,6 +232,7 @@ class ServerExecutor(BaseExecutor):
 
         response = await self.llm_service.complete(
             prompt,
+            route=LLMRouteName.TOOL_REASON,
             model=params.get("model") or task.get("model"),
             temperature=params.get("temperature", task.get("temperature", 0.7)),
             max_tokens=params.get("max_tokens", task.get("max_tokens", 1000)),

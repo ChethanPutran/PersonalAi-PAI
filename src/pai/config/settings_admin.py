@@ -31,7 +31,8 @@ from pai.config.paths import (  # PAI_OVERRIDES_FILE moves it out of the bind-mo
 
 _SECRET_NAME = re.compile(r"(?:^|_)(?:password|secret|token|api_key|private_key)$|_key$", re.I)
 #: whole subtrees that are never editable here
-_HIDDEN_ROOTS = ("secrets",)
+_HIDDEN_ROOTS = ("secrets", "llm_provider")
+_LLM_ROOTS = ("llm_providers", "llm_routes")  # llm_provider: the deprecated single-provider block (PAI-LLM-011)
 
 
 class SettingsError(ValueError):
@@ -232,8 +233,26 @@ def validate_settings(config_cls: Any, base: Mapping[str, Any], overrides: Mappi
     try:
         config_cls.model_validate(deep_merge(_canonical(config_cls, base), _canonical(config_cls, overrides)))
     except ValidationError as exc:
-        return [{"path": ".".join(str(p) for p in e["loc"]), "message": e["msg"]} for e in exc.errors()]
+        out: list[dict[str, str]] = []
+        for e in exc.errors():
+            path = ".".join(str(p) for p in e["loc"])
+            out.extend(_whole_config_errors(e["msg"]) if not path else [{"path": path, "message": e["msg"]}])
+        return out
     return []
+
+
+_PATH_PREFIX = re.compile(r"^([a-z_][\w\-]*(?:\.[\w\-]+)*): (.+)$", re.S)
+
+
+def _whole_config_errors(msg: str) -> list[dict[str, str]]:
+    """A check across several settings (Config's own validators) raises one message "a.b: problem; c.d: problem".
+    Split it so each problem lands on its setting in the editor; text without a path stays one path-less error."""
+    text = msg.removeprefix("Value error, ")
+    out = []
+    for part in text.split("; "):
+        m = _PATH_PREFIX.match(part.strip())
+        out.append({"path": m.group(1), "message": m.group(2)} if m else {"path": "", "message": part.strip()})
+    return out
 
 
 def apply_changes(
@@ -271,6 +290,10 @@ def apply_changes(
             set_path(new, path, value)
     if errors:
         raise SettingsError(f"{len(errors)} setting(s) refused", errors, status=422)
+    if any(p.split(".")[0] in _LLM_ROOTS for p in set_values):
+        # Saving providers or routes in the new shape retires the old single-provider block (PAI-LLM-011): left in
+        # overrides.yaml it would still be converted over the new settings at every load.
+        new.pop("llm_provider", None)
     problems = validate_settings(config_cls, base, new)
     if problems:
         raise SettingsError(f"{len(problems)} invalid value(s): nothing was saved", problems, status=422)

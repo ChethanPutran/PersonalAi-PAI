@@ -12,12 +12,14 @@ import io
 import re
 import time
 import wave
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 from loguru import logger
 
+from pai.common.enums.llm import LLMProviderName
 from pai.common.provider import ProviderError, ProviderHealth
 from pai.config.models.generation import GenerationConfig
 from pai.observability.outbound import host_of
@@ -77,24 +79,25 @@ def sniff_video(data: bytes) -> tuple[str, str] | None:
     return None
 
 
-def build_key(cfg: GenerationConfig, secrets: Any, llm_provider: str = "") -> str | None:
-    """OpenAI-compatible key. The LLM key is reused ONLY for the same company's default endpoint (never sent to another host)."""
+def build_key(cfg: GenerationConfig, secrets: Any, llm_keys: Mapping[str, str | None] | None = None) -> str | None:
+    """OpenAI-compatible key. An openai LLM provider's key (`llm_keys["openai"]`) is reused ONLY for the same company's
+    default endpoint (never sent to another host)."""
     key: str | None = getattr(secrets, "generation_api_key", None) if secrets is not None else None
     if key:
         return key
-    if llm_provider == "openai" and cfg.base_url.rstrip("/") == DEFAULT_BASE:
-        llm_key: str | None = getattr(secrets, "llm_api_key", None)
-        return llm_key
+    if cfg.base_url.rstrip("/") == DEFAULT_BASE:
+        return (llm_keys or {}).get(LLMProviderName.OPENAI) or None
     return None
 
 
-def build_gemini_key(cfg: GenerationConfig, secrets: Any, llm_provider: str = "") -> str | None:
+def build_gemini_key(
+    cfg: GenerationConfig, secrets: Any, llm_keys: Mapping[str, str | None] | None = None
+) -> str | None:
     key: str | None = getattr(secrets, "generation_gemini_api_key", None) if secrets is not None else None
     if key:
         return key
-    if llm_provider == "gemini" and cfg.gemini_base_url.rstrip("/") == DEFAULT_GEMINI_BASE:
-        llm_key: str | None = getattr(secrets, "llm_api_key", None)
-        return llm_key
+    if cfg.gemini_base_url.rstrip("/") == DEFAULT_GEMINI_BASE:
+        return (llm_keys or {}).get(LLMProviderName.GEMINI) or None
     return None
 
 
@@ -104,18 +107,18 @@ class GenerationService:
         cfg: GenerationConfig,
         secrets: Any = None,
         *,
-        llm_provider: str = "",
+        llm_keys: Mapping[str, str | None] | None = None,
         cost_tracker: Any = None,
         usage_guard: Any = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        self.cfg, self.secrets, self.llm_provider = cfg, secrets, llm_provider
+        self.cfg, self.secrets, self.llm_keys = cfg, secrets, dict(llm_keys or {})
         self.cost_tracker, self.usage_guard, self._client = cost_tracker, usage_guard, client
         self._keys(cfg)
 
     def _keys(self, cfg: GenerationConfig) -> None:
-        self.api_key = build_key(cfg, self.secrets, self.llm_provider)
-        self.gemini_key = build_gemini_key(cfg, self.secrets, self.llm_provider)
+        self.api_key = build_key(cfg, self.secrets, self.llm_keys)
+        self.gemini_key = build_gemini_key(cfg, self.secrets, self.llm_keys)
 
     def reconfigure(self, cfg: GenerationConfig) -> str:
         self.cfg = cfg
