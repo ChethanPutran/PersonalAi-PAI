@@ -195,7 +195,7 @@ extension _QuietPlugins on _PluginsScreenState {
 
   void _openConfigure(_QuietEntry e) => Navigator.of(context).push<bool>(
     MaterialPageRoute(
-      builder: (_) => CapabilityConfigScreen(manager: widget.manager, plugin: e.plugin),
+      builder: (_) => CapabilityConfigScreen(manager: widget.manager, plugin: e.plugin, deviceName: _me?.name),
     ),
   );
 

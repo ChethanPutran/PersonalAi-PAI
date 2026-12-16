@@ -8,12 +8,18 @@ import '../../plugins/models/plugin_info.dart';
 import '../../plugins/plugin_manager.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'capability_config_quiet.dart';
 
 class CapabilityConfigScreen extends StatefulWidget {
   final PluginManager manager;
   final PluginInfo plugin;
 
-  const CapabilityConfigScreen({super.key, required this.manager, required this.plugin});
+  /// Where the settings are saved (the quiet look names it); null = this device.
+  final String? deviceName;
+
+  const CapabilityConfigScreen({super.key, required this.manager, required this.plugin, this.deviceName});
 
   @override
   State<CapabilityConfigScreen> createState() => _CapabilityConfigScreenState();
@@ -31,6 +37,11 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
   bool _loading = true;
   bool _saving = false;
   String? _error;
+
+  /// Quiet look: the capabilities whose parameters are shown (the first one starts open).
+  final Set<String> _open = {};
+
+  void _set(VoidCallback change) => setState(change);
 
   @override
   void initState() {
@@ -125,6 +136,7 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
       }
 
       _capabilities = capabilities;
+      if (_open.isEmpty && capabilities.isNotEmpty) _open.add(capabilities.first.id);
 
       _initializeControllers();
     } catch (e, stackTrace) {
@@ -431,6 +443,7 @@ class _CapabilityConfigScreenState extends State<CapabilityConfigScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     return HudScaffold(
       appBar: HudAppBar(
         titleWidget: Text('Configure: ${widget.plugin.name}'),
