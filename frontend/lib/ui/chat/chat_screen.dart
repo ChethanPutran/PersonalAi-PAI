@@ -9,6 +9,8 @@ import 'package:pai_mobile/models/chat.dart';
 import 'package:pai_mobile/models/device.dart';
 import 'package:pai_mobile/tasks/confirmation_service.dart';
 import 'package:pai_mobile/ui/plugins/permissions/confirmation_dialog.dart';
+import 'package:pai_mobile/ui/plugins/permissions/quiet_approval_card.dart';
+import 'package:pai_mobile/plugins/permissions/permission_models.dart';
 
 import 'package:uuid/uuid.dart';
 
@@ -41,6 +43,7 @@ class ChatScreen extends StatefulWidget {
     required this.service,
     required this.deviceId,
     this.statusServiceFactory,
+    this.confirmationServiceFactory,
     this.dictation,
     this.uploads,
     this.pickAttachment = browseForDocument,
@@ -65,6 +68,9 @@ class ChatScreen extends StatefulWidget {
 
   /// Builds the live-status service for a session. Defaults to the real WebSocket-backed one; tests inject a fake.
   final ChatStatusService Function(ApiClient api, String sessionId)? statusServiceFactory;
+
+  /// Builds the approval service for a session. Defaults to the real WebSocket-backed one; tests inject a fake.
+  final ConfirmationService Function(ApiClient api, String sessionId)? confirmationServiceFactory;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -146,9 +152,34 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _onConfirmationChanged() {
+    // The quiet look asks inside the conversation (a card under the plan); "More choices…" opens the dialog.
+    if (mounted && !context.design.brackets) {
+      setState(() {});
+      return;
+    }
     final pending = _confirmationService?.pending;
     if (pending == null) return;
     _showConfirmationDialog(pending);
+  }
+
+  /// The quiet look's approval card for the pending confirmation, or null.
+  Widget? _quietApproval() {
+    final svc = _confirmationService;
+    final p = svc?.pending;
+    if (svc == null || p == null) return null;
+    var request = p.request;
+    final deviceId = request.deviceId;
+    if ((request.deviceName ?? '').isEmpty && deviceId != null) {
+      final name = widget.devices?.call().where((d) => d.id == deviceId).firstOrNull?.name;
+      if (name != null) request = request.withDeviceName(name);
+    }
+    return QuietApprovalCard(
+      key: ValueKey('chat-approval-${p.taskId}'),
+      request: request,
+      onApproveOnce: () => svc.confirmWith(const ConfirmationDecision.once()),
+      onDeny: svc.deny,
+      onMore: () => _showConfirmationDialog(p),
+    );
   }
 
   Future<void> _showConfirmationDialog(PendingConfirmation p) async {
@@ -215,7 +246,9 @@ class _ChatScreenState extends State<ChatScreen> {
         widget.statusServiceFactory?.call(widget.service.api, sid) ??
         ChatStatusService(api: widget.service.api, sessionId: sid);
 
-    _confirmationService = ConfirmationService(api: widget.service.api, sessionId: sid);
+    _confirmationService =
+        widget.confirmationServiceFactory?.call(widget.service.api, sid) ??
+        ConfirmationService(api: widget.service.api, sessionId: sid);
     _confirmationService!.addListener(_onConfirmationChanged);
 
     final auth = widget.service.api.auth;
@@ -813,6 +846,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final phone = paiIsPhone(context);
     final now = PaiClock.now();
     final items = <Widget>[];
+    int? assistantRow;
     DateTime? lastDay;
     for (var i = 0; i < messages.length; i++) {
       final m = messages[i];
@@ -836,11 +870,29 @@ class _ChatScreenState extends State<ChatScreen> {
           onShowSteps: progress == null ? null : () => _showProgress(progress),
         ),
       );
+      assistantRow = items.length - 1;
     }
     // The reply has not started yet: PAI's row with what it is doing.
     if (loading && (messages.isEmpty || messages.last.role == 'user')) {
       final live = _progress ?? RequestProgress();
       items.add(QuietAssistantMessage(message: null, progress: live, onShowSteps: () => _showProgress(live)));
+      assistantRow = items.length - 1;
+    }
+    // A pending approval sits in the newest assistant row, under its plan; with none, in a row of its own.
+    final approval = _quietApproval();
+    if (approval != null) {
+      final row = assistantRow == null ? null : items[assistantRow];
+      if (row is QuietAssistantMessage) {
+        items[assistantRow!] = QuietAssistantMessage(
+          message: row.message,
+          streaming: row.streaming,
+          progress: row.progress,
+          onShowSteps: row.onShowSteps,
+          approval: approval,
+        );
+      } else {
+        items.add(QuietAssistantMessage(message: null, approval: approval));
+      }
     }
     final gap = phone ? 14.0 : 18.0;
     return ListView.separated(

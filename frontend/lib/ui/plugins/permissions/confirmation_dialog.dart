@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../../../plugins/permissions/permission_models.dart';
@@ -45,7 +47,18 @@ Future<bool> showConfirmationDialog(
     context: context,
     barrierDismissible: false,
     barrierColor: context.design.brackets ? null : Colors.black.withValues(alpha: 0.32),
-    builder: (_) => ConfirmationDialog(request: shown, onConfirm: onConfirm, onDeny: onDeny),
+    builder: (dialogContext) {
+      final dialog = ConfirmationDialog(request: shown, onConfirm: onConfirm, onDeny: onDeny);
+      if (dialogContext.design.brackets) return dialog;
+      // The quiet look softens the page behind (the Approval board), so only the decision is in focus.
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          BackdropFilter(filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6), child: const SizedBox.expand()),
+          dialog,
+        ],
+      );
+    },
   );
   return result == true;
 }

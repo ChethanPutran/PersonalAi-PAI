@@ -31,6 +31,8 @@ List<Task> boardTasks() {
       confirmation: const ConfirmationRequest(
         capability: 'files.delete',
         deviceName: 'Desk Linux',
+        allowedScopes: [ConfirmationScope.once, ConfirmationScope.session],
+        parametersSummary: [ParamSummary(name: 'path', valuePreview: '/data/pai/backups/')],
         reason: 'It permanently deletes 4 files in /data/pai/backups on Desk Linux. High risk, so PAI asks every time.',
       ),
     ),
@@ -165,4 +167,25 @@ void main() {
     }
     expect(find.text('Delete files on Desk Linux?'), findsOneWidget);
   });
+
+  // The Approval / PhoneApproval boards: the full approval over Activity (a dialog on desktop, a sheet on phones).
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    for (final (name, size, opener) in [
+      ('desktop', const Size(1280, 800), 'More choices…'),
+      ('phone', const Size(390, 844), 'Review'),
+    ]) {
+      testWidgets('approval, $name, ${mode.name}', (t) async {
+        await pump(t, size, mode);
+        await t.tap(find.text(opener));
+        for (var i = 0; i < 6; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        expect(find.byKey(const Key('confirm-allow')), findsOneWidget);
+        await expectLater(
+          find.byType(Overlay).first,
+          matchesGoldenFile('../goldens/quiet_approval_${name}_${mode.name}.png'),
+        );
+      });
+    }
+  }
 }

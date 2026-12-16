@@ -15,6 +15,7 @@ import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/home/home_overview.dart';
 import 'package:pai_mobile/models/device.dart';
 import 'package:pai_mobile/plugins/permissions/permission_models.dart';
+import 'package:pai_mobile/tasks/confirmation_service.dart';
 import 'package:pai_mobile/tasks/task.dart';
 import 'package:pai_mobile/ui/home/home_screen.dart';
 import 'package:pai_mobile/ui/shell/pai_shell.dart';
@@ -186,6 +187,17 @@ class _Status extends ChatStatusService {
   Future<bool> waitUntilConnected({Duration timeout = const Duration(seconds: 2)}) async => true;
 }
 
+/// Approvals arrive only when the test feeds them; deciding records the answer.
+class _Confirm extends ConfirmationService {
+  _Confirm(ApiClient api, String sid) : super(api: api, sessionId: sid);
+  static _Confirm? last;
+  final answers = <String>[];
+  @override
+  Future<void> connect() async => last = this;
+  @override
+  Future<void> confirmWith(ConfirmationDecision decision) async => answers.add(decision.scope.name);
+}
+
 /// Uploads always succeed (the chat's attach button and chips need an uploads API, as in the app).
 class _Uploads implements DocumentUploadsApi {
   @override
@@ -277,6 +289,7 @@ void main() {
               service: chat,
               deviceId: 'pixel-8',
               statusServiceFactory: (api, sid) => _Status(api, sid),
+              confirmationServiceFactory: (api, sid) => _Confirm(api, sid),
               uploads: _Uploads(),
               pickAttachment: () async => PickedUpload('disk-policy.md', List.filled(4096, 0)),
               devices: () => overview.devices,
@@ -340,11 +353,38 @@ void main() {
               'While that runs: the policy says logs over 2 GB must be rotated weekly and kept for 30 days',
             ),
           );
+        // The desktop board's approval, asked in the conversation under the plan.
+        if (name == 'desktop') {
+          _Confirm.last!.handleMessage({
+            'type': 'task.confirmation_requested',
+            'task_id': 't2',
+            'capability': 'shell.exec',
+            'parameters': {'command': 'du -sh /var/log/*'},
+            'reason': '',
+            'confirmation': {
+              'capability': 'shell.exec',
+              'device_id': 'desk-linux',
+              'risk': 'high',
+              'allowed_scopes': ['once', 'session'],
+              'parameters_summary': [
+                {'name': 'command', 'value_preview': 'du -sh /var/log/*'},
+              ],
+            },
+          });
+        }
         for (var i = 0; i < 6; i++) {
           await t.pump(const Duration(milliseconds: 100));
         }
         expect(t.takeException(), isNull);
         expect(find.byKey(const Key('chat-plan')), findsOneWidget);
+        if (name == 'desktop') {
+          expect(find.text('Run a shell command on Desk Linux?'), findsOneWidget);
+          await expectGolden(t, 'quiet_assistant_${name}_${mode.name}');
+          await t.tap(find.byKey(const Key('chat-approve-once')));
+          await t.pump();
+          expect(_Confirm.last!.answers, ['once']);
+          return;
+        }
         await expectGolden(t, 'quiet_assistant_${name}_${mode.name}');
       });
     }
