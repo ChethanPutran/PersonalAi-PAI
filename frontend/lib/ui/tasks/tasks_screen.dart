@@ -248,6 +248,8 @@ class _TasksScreenState extends State<TasksScreen> {
           service: widget.service,
           live: widget.live,
           deviceName: widget.deviceName,
+          goal: task.requestId == null ? null : _goals[task.requestId],
+          onOpenTimeline: _openTimeline,
         ),
       ),
     );

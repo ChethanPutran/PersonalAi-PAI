@@ -13,6 +13,7 @@ import '../widgets/hud/hud.dart';
 import 'live_feed_notice.dart';
 import 'request_timeline_view.dart';
 import 'retry_countdown.dart';
+import 'task_detail_quiet.dart';
 import 'tasks_screen.dart' show AbandonedCancelNote;
 
 class TaskDetailScreen extends StatefulWidget {
@@ -26,7 +27,25 @@ class TaskDetailScreen extends StatefulWidget {
   /// A device's display name by id, for the request's step list.
   final String? Function(String? id)? deviceName;
 
-  const TaskDetailScreen({super.key, required this.initialTask, required this.service, this.live, this.deviceName});
+  /// The request's goal, in the user's words (the quiet look shows "part of “…”").
+  final String? goal;
+
+  /// Where back goes, for the quiet look's back link: "Activity" or "Request".
+  final String backLabel;
+
+  /// Opens the request's timeline (the quiet look's "Open request timeline"); null hides it.
+  final void Function(String requestId)? onOpenTimeline;
+
+  const TaskDetailScreen({
+    super.key,
+    required this.initialTask,
+    required this.service,
+    this.live,
+    this.deviceName,
+    this.goal,
+    this.backLabel = 'Activity',
+    this.onOpenTimeline,
+  });
 
   @override
   State<TaskDetailScreen> createState() => _TaskDetailScreenState();
@@ -148,6 +167,28 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
     final canPause = _task.canPause;
     final canResume = _task.canResume;
     final canCancel = _task.canCancel;
+
+    if (!context.design.brackets) {
+      final requestId = _task.requestId;
+      return Scaffold(
+        body: QuietTaskDetail(
+          task: _task,
+          goal: widget.goal,
+          deviceName: widget.deviceName,
+          backLabel: widget.backLabel,
+          onBack: () => Navigator.of(context).maybePop(),
+          onRefresh: _refresh,
+          loading: _loading,
+          offline: _conn == TaskStreamConnection.offline,
+          onPause: canPause && !_busy ? () => _action('Pause', widget.service.pause) : null,
+          onResume: canResume && !_busy ? _approveOrResume : null,
+          onCancel: canCancel && !_busy ? () => _action('Cancel', widget.service.cancel) : null,
+          onOpenTimeline: requestId == null || widget.onOpenTimeline == null
+              ? null
+              : () => widget.onOpenTimeline!(requestId),
+        ),
+      );
+    }
 
     return HudScaffold(
       appBar: HudAppBar(

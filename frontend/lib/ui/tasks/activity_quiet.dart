@@ -101,6 +101,53 @@ String activityDetail(Task t, List<Task> all, String? device) {
   return device == null ? detail[0].toUpperCase() + detail.substring(1) : '$device · $detail';
 }
 
+/// A state pill: a dot and the state's words on a tint of its colour ("Needs you", "Retrying").
+Widget activityPill(BuildContext context, String label, Color color) => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+  decoration: BoxDecoration(color: color.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(20)),
+  child: Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 6,
+        height: 6,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+      const SizedBox(width: 6),
+      Text(
+        label,
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
+      ),
+    ],
+  ),
+);
+
+/// An outlined 34 px button on the raised surface (Details, Timeline, Cancel); [color] for its words.
+Widget activityButton(BuildContext context, String label, VoidCallback onTap, {Key? key, Color? color}) {
+  final d = context.design;
+  return Material(
+    color: d.raised,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8),
+      side: BorderSide(color: d.hairlineStrong),
+    ),
+    child: InkWell(
+      key: key,
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(
+        height: 34,
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color ?? context.pai.strong),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// "Today", "Yesterday" or "23 Nov".
 /// Where a task stands in the list: waiting for the user first, then running, paused, queued, done, failed.
 int _rank(Task t) {
@@ -480,26 +527,6 @@ class _QuietActivityState extends State<QuietActivity> {
 
   // ------------------------------------------------------------------ the selected task (desktop)
 
-  Widget _pill(BuildContext context, String label, Color color) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(20)),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
-        ),
-      ],
-    ),
-  );
-
   Widget _pane(BuildContext context) {
     final d = context.design;
     final p = context.pai;
@@ -521,17 +548,14 @@ class _QuietActivityState extends State<QuietActivity> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(22, 26, 22, 16),
               children: [
-                Align(alignment: Alignment.centerLeft, child: _pill(context, label, color)),
+                Align(alignment: Alignment.centerLeft, child: activityPill(context, label, color)),
                 const SizedBox(height: 10),
                 Text(
                   t.title,
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: p.strong),
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  [?device, activityAgo(t.createdAt)].join(' · '),
-                  style: TextStyle(fontSize: 13, color: p.muted),
-                ),
+                Text([?device, activityAgo(t.createdAt)].join(' · '), style: TextStyle(fontSize: 13, color: p.muted)),
                 if (goal != null && goal.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   Container(
@@ -567,12 +591,12 @@ class _QuietActivityState extends State<QuietActivity> {
             child: Row(
               children: [
                 Expanded(
-                  child: _paneButton(context, 'Details', key: const Key('activity-details'), () => widget.onOpen(t)),
+                  child: activityButton(context, 'Details', key: const Key('activity-details'), () => widget.onOpen(t)),
                 ),
                 if (t.requestId != null && widget.onOpenTimeline != null) ...[
                   const SizedBox(width: 8),
                   Expanded(
-                    child: _paneButton(
+                    child: activityButton(
                       context,
                       'Timeline',
                       key: const Key('activity-timeline'),
@@ -583,7 +607,7 @@ class _QuietActivityState extends State<QuietActivity> {
                 if (t.canCancel) ...[
                   const SizedBox(width: 8),
                   Expanded(
-                    child: _paneButton(
+                    child: activityButton(
                       context,
                       'Cancel',
                       key: const Key('activity-cancel'),
@@ -604,31 +628,6 @@ class _QuietActivityState extends State<QuietActivity> {
         border: Border(left: BorderSide(color: d.hairline)),
       ),
       child: child,
-    );
-  }
-
-  Widget _paneButton(BuildContext context, String label, VoidCallback onTap, {Key? key, Color? color}) {
-    final d = context.design;
-    return Material(
-      color: d.raised,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
-        side: BorderSide(color: d.hairlineStrong),
-      ),
-      child: InkWell(
-        key: key,
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: SizedBox(
-          height: 34,
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color ?? context.pai.strong),
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -692,7 +691,7 @@ class _QuietActivityState extends State<QuietActivity> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _paneButton(
+                child: activityButton(
                   context,
                   'Deny',
                   key: const Key('activity-deny'),
