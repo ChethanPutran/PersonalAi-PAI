@@ -1,0 +1,17 @@
+# SearXNG settings for the dev stack's pai-searxng service (web_search provider "searxng", PAI-BIP-001).
+# Only what differs from SearXNG's defaults. The secret comes from SEARXNG_SECRET in .env, never this file.
+# The wikipedia, wikidata and openstreetmap engines stay off until general.contact_url (or SEARXNG_CONTACT_URL) is set:
+# their operators require a contact in requests, and none is sent unless the owner chooses one.
+use_default_settings: true
+
+server:
+  # The bot limiter needs Redis/Valkey; the only client is the PAI backend on the compose network.
+  limiter: false
+  image_proxy: false
+
+search:
+  safe_search: 1
+  # JSON is off by default: without it every PAI request gets HTTP 403.
+  formats:
+    - html
+    - json
