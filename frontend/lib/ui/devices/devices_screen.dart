@@ -26,6 +26,7 @@ class DevicesScreen extends StatelessWidget {
     this.onAddDevice,
     this.onOpenTerminal,
     this.terminalPage,
+    this.openLiveLogIn,
     this.onOpenLiveLog,
     this.onOpenCapabilities,
     this.onStartCloudServer,
@@ -41,6 +42,9 @@ class DevicesScreen extends StatelessWidget {
 
   /// Quiet look: the Terminal page opened inside the Devices tab (see [QuietDevices.terminalPage]).
   final Widget Function(DeviceInfo device, VoidCallback onBack)? terminalPage;
+
+  /// Quiet look: the live-log form, opened with the Devices tab's context (see [QuietDevices.openLiveLogIn]).
+  final void Function(BuildContext context, DeviceInfo device)? openLiveLogIn;
   final void Function(DeviceInfo device)? onOpenLiveLog;
   final void Function(DeviceInfo device)? onOpenCapabilities;
   final VoidCallback? onStartCloudServer;
@@ -72,6 +76,7 @@ class DevicesScreen extends StatelessWidget {
             onAddDevice: onAddDevice,
             onOpenTerminal: onOpenTerminal,
             terminalPage: terminalPage,
+            openLiveLogIn: openLiveLogIn,
             onOpenLiveLog: onOpenLiveLog,
             onOpenCapabilities: onOpenCapabilities,
             onStartCloudServer: onStartCloudServer,

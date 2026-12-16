@@ -75,6 +75,7 @@ class QuietDevices extends StatefulWidget {
     this.onOpenTerminal,
     this.terminalPage,
     this.onOpenLiveLog,
+    this.openLiveLogIn,
     this.onOpenCapabilities,
     this.onStartCloudServer,
   });
@@ -91,6 +92,9 @@ class QuietDevices extends StatefulWidget {
   /// The quiet Terminal page for a device; when given, Terminal opens it inside this tab (board Terminal).
   final Widget Function(DeviceInfo device, VoidCallback onBack)? terminalPage;
   final void Function(DeviceInfo device)? onOpenLiveLog;
+
+  /// Opens the live-log form with [context] inside this tab, so the viewer stays beside the sidebar (board LiveLogs).
+  final void Function(BuildContext context, DeviceInfo device)? openLiveLogIn;
   final void Function(DeviceInfo device)? onOpenCapabilities;
 
   /// The phone's Cloud group ("Start a cloud server"); null hides it.
@@ -131,6 +135,12 @@ class _QuietDevicesState extends State<QuietDevices> {
     };
   }
 
+  void Function(DeviceInfo device)? get _onLiveLog {
+    final open = widget.openLiveLogIn;
+    if (open == null) return widget.onOpenLiveLog;
+    return (d) => open(context, d);
+  }
+
   void _open(BuildContext context, DeviceInfo d) {
     if (!paiIsPhone(context)) {
       setState(() => _selectedId = d.id);
@@ -158,7 +168,7 @@ class _QuietDevicesState extends State<QuietDevices> {
                       running: widget.overview.activeTasksOn(d.id).length,
                       switches: widget.switches,
                       onOpenTerminal: _onTerminal,
-                      onOpenLiveLog: widget.onOpenLiveLog,
+                      onOpenLiveLog: _onLiveLog,
                       onOpenCapabilities: widget.onOpenCapabilities,
                     ),
                   ],
@@ -209,7 +219,7 @@ class _QuietDevicesState extends State<QuietDevices> {
                           running: widget.overview.activeTasksOn(selected.id).length,
                           switches: widget.switches,
                           onOpenTerminal: _onTerminal,
-                          onOpenLiveLog: widget.onOpenLiveLog,
+                          onOpenLiveLog: _onLiveLog,
                           onOpenCapabilities: widget.onOpenCapabilities,
                         ),
                       ],

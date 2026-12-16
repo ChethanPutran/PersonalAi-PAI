@@ -66,7 +66,7 @@ abstract final class PaiGlyphs {
   );
 
   /// Search.
-  static const search = PaiGlyph('M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0zm20 20-3.5-3.5');
+  static const search = PaiGlyph('M4 11a7 7 0 1 0 14 0a7 7 0 1 0 -14 0zM20.5 20.5l-4.5-4.5');
 
   /// Disclosure.
   static const chevronRight = PaiGlyph('m9 6 6 6-6 6');

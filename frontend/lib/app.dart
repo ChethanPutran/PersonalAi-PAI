@@ -1596,6 +1596,16 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         terminalPage: _terminalApi == null
             ? null
             : (d, onBack) => QuietTerminal(api: _terminalApi!, device: d, onBack: onBack),
+        openLiveLogIn: _channelApi == null
+            ? null
+            : (ctx, d) => openLiveLog(
+                ctx,
+                api: _channelApi!,
+                devices: () => _deviceRepository?.devices ?? const [],
+                thisDeviceId: deviceId,
+                initialDeviceId: d.id,
+                backLabel: 'Devices',
+              ),
         onOpenLiveLog: (d) => _openLiveLog(onDevice: d.id),
         onOpenCapabilities: (_) => setState(() => page = PaiTab.plugins.index),
       ),
