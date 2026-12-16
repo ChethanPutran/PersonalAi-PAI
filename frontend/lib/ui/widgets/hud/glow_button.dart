@@ -147,6 +147,8 @@ class HudIconButton extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final c = color ?? (active ? scheme.primary : scheme.onSurfaceVariant);
     final enabled = onPressed != null;
+    // Quiet: a filled icon button is a solid accent disc (the one prominent action, e.g. send).
+    final solid = filled && !context.design.brackets;
     return Tooltip(
       message: tooltip,
       child: Semantics(
@@ -159,10 +161,14 @@ class HudIconButton extends StatelessWidget {
           height: size < kMinTouch ? kMinTouch : size,
           child: Center(
             child: Material(
-              color: filled ? c.withValues(alpha: 0.16) : (active ? c.withValues(alpha: 0.10) : Colors.transparent),
+              color: solid
+                  ? (enabled ? c : scheme.surfaceContainerHighest)
+                  : filled
+                  ? c.withValues(alpha: 0.16)
+                  : (active ? c.withValues(alpha: 0.10) : Colors.transparent),
               // Quiet: no ring around a plain icon button (a ring on every icon is noise); active/filled keep one.
               shape: CircleBorder(
-                side: !context.design.brackets && !active && !filled
+                side: !context.design.brackets && (solid || (!active && !filled))
                     ? BorderSide.none
                     : BorderSide(color: c.withValues(alpha: enabled ? (active || filled ? 0.8 : 0.35) : 0.15)),
               ),
@@ -172,7 +178,13 @@ class HudIconButton extends StatelessWidget {
                 child: SizedBox(
                   width: size,
                   height: size,
-                  child: Icon(icon, size: size * 0.46, color: enabled ? c : c.withValues(alpha: 0.4)),
+                  child: Icon(
+                    icon,
+                    size: size * 0.46,
+                    color: solid
+                        ? (enabled ? context.design.onAccent : context.pai.faint)
+                        : (enabled ? c : c.withValues(alpha: 0.4)),
+                  ),
                 ),
               ),
             ),

@@ -52,7 +52,7 @@ class PaiPalette {
     faint: dark ? PaiQuiet.textFaint : PaiQuiet.lightTextFaint,
     line: dark ? PaiQuiet.line : PaiQuiet.lightLine,
     codeBg: dark ? PaiQuiet.base : PaiQuiet.lightSunken,
-    cyan: dark ? PaiQuiet.accent : PaiQuiet.lightAccent,
+    cyan: dark ? PaiQuiet.accentStrong : PaiQuiet.lightAccent, // accent as text: the lighter blue on dark
     teal: dark ? PaiQuiet.teal : PaiQuiet.lightTeal,
     azure: dark ? PaiQuiet.info : PaiQuiet.lightInfo,
     green: dark ? PaiQuiet.success : PaiQuiet.lightSuccess,

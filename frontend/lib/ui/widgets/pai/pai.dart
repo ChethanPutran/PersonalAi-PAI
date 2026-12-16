@@ -1,0 +1,8 @@
+/// The shared components of the redesign (design PAI-FE-011). Each renders both looks from `context.design`.
+library;
+
+export 'motion.dart';
+export 'pai_composer.dart';
+export 'pai_glyphs.dart';
+export 'pai_icons.dart';
+export 'pai_list.dart';

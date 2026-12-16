@@ -14,6 +14,7 @@ import 'device/known_folders_reporter.dart';
 import 'device/resource_reporter.dart';
 import 'device/resource_sharing.dart';
 import 'terminal/terminal_api.dart';
+import 'ui/help/help_screen.dart';
 import 'ui/terminal/open_terminal.dart';
 import 'ui/channels/start_log_sheet.dart';
 import 'ui/notes/notes_screen.dart';
@@ -666,7 +667,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       await connection.connect();
       // Files moving between the user's devices: the backend tells THIS device to send or receive one; it applies
       // its own folder rules (Files plugin settings) and reports progress; the tracker feeds the Transfers screen.
-      _transferTracker = TransferTracker(api: api)..refresh();
+      // setState: the Transfers tab shows the tracker as soon as it exists.
+      if (mounted) setState(() => _transferTracker = TransferTracker(api: api)..refresh());
       _cloudServer?.dispose();
       _cloudServer = CloudServerController(api: api)..refresh();
       unawaited(_wakeWord?.dispose() ?? Future<void>.value());
@@ -1516,11 +1518,13 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
           setState(() => page = PaiTab.chat.index);
         },
         onOpenTasks: () => setState(() => page = PaiTab.tasks.index),
+        accountName: auth.email,
         onOpenDevices: () => setState(() => page = PaiTab.devices.index),
         onOpenSchedules: () => setState(() => page = PaiTab.reminders.index),
         availability: PluginAvailability(builtin: _builtinPlugins, manager: _pluginManager),
         onOpenCapabilities: () => setState(() => page = PaiTab.plugins.index),
         savedPrompts: _savedPrompts ??= SavedPromptsController(api: api)..load(),
+        onOpenAccount: () => setState(() => page = PaiTab.profile.index),
       ),
       PaiTab.chat: ChatScreen(
         service: _chatService!,
@@ -1539,7 +1543,28 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         onOpenTerminal: _openTerminal,
         onOpenWatches: _openWatches,
       ),
+      PaiTab.reminders: SchedulesScreen(
+        service: _scheduleService!,
+        taskService: _taskService!,
+        events: _taskEventsController.stream,
+        profileService: _profileService,
+        currentDeviceId: deviceId,
+      ),
+      PaiTab.watches: WatchesScreen(
+        api: HttpWatchApi(api),
+        channels: _channelApi!,
+        devices: () => _deviceRepository?.devices ?? const [],
+      ),
       PaiTab.notes: NotesTab(api: HttpNotesApi(api), plugins: _builtinPlugins),
+      PaiTab.documents: DocumentsScreen(api: HttpDocumentUploadsApi(api)),
+      PaiTab.transfers: _transferTracker == null
+          ? const Center(child: CircularProgressIndicator())
+          : TransfersScreen(
+              tracker: _transferTracker!,
+              devices: () => _deviceRepository?.devices ?? const [],
+              thisDeviceId: deviceId,
+              policy: _transfers?.policy,
+            ),
       PaiTab.devices: DevicesScreen(
         repository: _deviceRepository!,
         overview: homeOverview,
@@ -1552,13 +1577,6 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         thisDevice: _device,
         builtinPlugins: _builtinPlugins,
         onRefreshDevices: _refreshDevicesAfterConnect,
-      ),
-      PaiTab.reminders: SchedulesScreen(
-        service: _scheduleService!,
-        taskService: _taskService!,
-        events: _taskEventsController.stream,
-        profileService: _profileService,
-        currentDeviceId: deviceId,
       ),
       PaiTab.profile: ProfileScreen(
         service: _profileService!,
@@ -1590,12 +1608,25 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       theme: PaiTheme.light(look: _appearance.look),
       darkTheme: PaiTheme.dark(look: _appearance.look),
       themeMode: _themeMode,
-      home: PaiShell(
-        index: page,
-        onSelect: (i) => setState(() => page = i),
-        onSignOut: _logout,
-        body: PaiTabSwitcher(index: page, children: screens.values.toList()),
-        destinations: [for (final tab in screens.keys) tab.destination],
+      // Rebuilt when the overview changes, so Activity's count of requests waiting for approval stays current.
+      home: ListenableBuilder(
+        listenable: homeOverview,
+        builder: (context, body) {
+          final waiting = homeOverview.activeTasks.where((t) => t.confirmation != null).length;
+          return PaiShell(
+            index: page,
+            onSelect: (i) => setState(() => page = i),
+            onSignOut: _logout,
+            onHelp: () => HelpScreen.open(_navigatorKey.currentContext!),
+            accountName: auth.email,
+            body: body!,
+            destinations: [
+              for (final tab in screens.keys)
+                tab == PaiTab.tasks ? tab.destination.withBadge(waiting) : tab.destination,
+            ],
+          );
+        },
+        child: PaiTabSwitcher(index: page, children: screens.values.toList()),
       ),
     );
   }

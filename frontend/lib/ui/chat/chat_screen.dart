@@ -19,6 +19,7 @@ import '../../chat/request_progress.dart';
 import '../../chat/dictation.dart';
 import '../../chat/dropped_files.dart';
 import 'chat_drop_zone.dart';
+import 'chat_quiet.dart';
 import 'package:cross_file/cross_file.dart' show XFile;
 import '../../documents/uploads_api.dart';
 import '../documents/documents_screen.dart' show PickedUpload, browseForDocument;
@@ -28,6 +29,7 @@ import '../theme/theme.dart';
 import '../voice/voice_screen.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/markdown/markdown.dart';
+import '../widgets/pai/pai.dart';
 
 class ChatScreen extends StatefulWidget {
   final ChatService service;
@@ -598,6 +600,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _buildQuiet(context);
     return HudScaffold(
       appBar: HudAppBar(
         title: 'Assistant',
@@ -626,12 +629,274 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  // -------------------------------------------------------------------
+  // Quiet look (the "Assistant" and "PhoneAssistant" mockups)
+  // -------------------------------------------------------------------
+
+  /// Where the conversation list sits beside the chat instead of in a drawer.
+  static const double _paneBreakpoint = 860;
+
+  String get _currentTitle {
+    final id = widget.service.sessionId;
+    for (final s in sessions) {
+      if (s.id == id) return s.title;
+    }
+    return 'New chat';
+  }
+
+  /// Opens a conversation from the list; [fromDrawer] closes the drawer it was picked in.
+  Future<void> _quietOpen(ChatSessionSummary s, {required bool fromDrawer}) async {
+    if (fromDrawer) Navigator.of(context).pop();
+    await _showSession(s.id);
+  }
+
+  Future<void> _quietNew({bool fromDrawer = false}) async {
+    if (fromDrawer) Navigator.of(context).pop();
+    await widget.service.startNewSession();
+    if (!mounted) return;
+    setState(() => messages.clear());
+    await _reconnectStatusService();
+  }
+
+  Future<void> _quietDeleteCurrent() async {
+    final id = widget.service.sessionId;
+    if (id == null) return;
+    if (!await confirmDestructive(
+      context,
+      title: 'Delete this chat?',
+      message: '"$_currentTitle" and its messages will be deleted.',
+      confirmLabel: 'Delete',
+    )) {
+      return;
+    }
+    await widget.service.deleteSession(id);
+    await _quietNew();
+    try {
+      final refreshed = await widget.service.listSessions();
+      if (mounted) setState(() => sessions = refreshed);
+    } catch (_) {}
+  }
+
+  Widget _buildQuiet(BuildContext context) {
+    final d = context.design;
+    final phone = paiIsPhone(context);
+    return LayoutBuilder(
+      builder: (context, c) {
+        final wide = c.maxWidth >= _paneBreakpoint;
+        Widget pane({required bool drawer}) => QuietChatsPane(
+          sessions: sessions,
+          currentId: widget.service.sessionId,
+          now: PaiClock.now(),
+          onOpen: (s) => _quietOpen(s, fromDrawer: drawer),
+          onNew: () => _quietNew(fromDrawer: drawer),
+          onVoice: phone
+              ? () {
+                  Navigator.of(context).pop();
+                  _openVoice();
+                }
+              : null,
+        );
+        final conversation = Builder(
+          builder: (context) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (phone)
+                QuietPhoneChatHeader(
+                  subtitle: _currentTitle,
+                  onShowChats: () => Scaffold.of(context).openDrawer(),
+                  onNew: _quietNew,
+                )
+              else
+                QuietChatHeader(
+                  title: _currentTitle,
+                  onVoice: _openVoice,
+                  onNew: _quietNew,
+                  onDelete: widget.service.sessionId == null || messages.isEmpty ? null : _quietDeleteCurrent,
+                  onShowChats: wide ? null : () => Scaffold.of(context).openDrawer(),
+                ),
+              Expanded(child: _buildQuietMessages(context)),
+              _buildQuietComposer(context),
+            ],
+          ),
+        );
+        return Scaffold(
+          backgroundColor: d.base,
+          drawer: wide
+              ? null
+              : Drawer(
+                  width: 300,
+                  backgroundColor: d.sunken,
+                  child: SafeArea(child: pane(drawer: true)),
+                ),
+          body: ChatDropZone(
+            enabled: _attachments != null && !loading,
+            onFiles: _attachDropped,
+            child: SafeArea(
+              bottom: false,
+              child: wide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(width: 260, child: pane(drawer: false)),
+                        VerticalDivider(width: 1, thickness: 1, color: d.hairline),
+                        Expanded(child: conversation),
+                      ],
+                    )
+                  : conversation,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildQuietMessages(BuildContext context) {
+    if (messages.isEmpty && !loading) return _buildQuietEmpty(context);
+    final phone = paiIsPhone(context);
+    final now = PaiClock.now();
+    final items = <Widget>[];
+    DateTime? lastDay;
+    for (var i = 0; i < messages.length; i++) {
+      final m = messages[i];
+      final isLast = i == messages.length - 1;
+      final at = m.createdAt.toLocal();
+      if (phone && (lastDay == null || at.day != lastDay.day || at.month != lastDay.month || at.year != lastDay.year)) {
+        items.add(QuietDayStamp(chatDayLabel(at, now)));
+        lastDay = at;
+      }
+      if (m.role == 'user') {
+        items.add(QuietUserMessage(message: m));
+        continue;
+      }
+      final streaming = loading && isLast;
+      final progress = _progressByMessage[m.id] ?? (streaming ? _progress : null);
+      items.add(
+        QuietAssistantMessage(
+          message: m,
+          streaming: streaming,
+          progress: progress,
+          onShowSteps: progress == null ? null : () => _showProgress(progress),
+        ),
+      );
+    }
+    // The reply has not started yet: PAI's row with what it is doing.
+    if (loading && (messages.isEmpty || messages.last.role == 'user')) {
+      final live = _progress ?? RequestProgress();
+      items.add(QuietAssistantMessage(message: null, progress: live, onShowSteps: () => _showProgress(live)));
+    }
+    final gap = phone ? 14.0 : 18.0;
+    return ListView.separated(
+      controller: scrollController,
+      padding: phone ? const EdgeInsets.fromLTRB(16, 18, 16, 12) : const EdgeInsets.fromLTRB(32, 24, 32, 16),
+      itemCount: items.length,
+      separatorBuilder: (_, _) => SizedBox(height: gap),
+      itemBuilder: (_, i) => Center(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 680), child: items[i]),
+      ),
+    );
+  }
+
+  Widget _buildQuietComposer(BuildContext context) {
+    final phone = paiIsPhone(context);
+    final canSend = !loading && !(_attachments?.uploading ?? false);
+    final hint = loading ? 'PAI is responding…' : (messages.isEmpty ? 'Ask PAI…' : 'Reply to PAI…');
+    final extras = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_attachments != null && !_attachments!.isEmpty)
+          AttachmentChips(
+            key: const Key('attachment-chips'),
+            items: _attachments!.items,
+            onRemove: (a) => _attachments!.remove(a),
+          ),
+        SlashCommandMenu(
+          key: const Key('slash-menu'),
+          commands: _shownCommands,
+          selected: _commandSel,
+          onPick: _pickCommand,
+        ),
+      ],
+    );
+    if (phone) {
+      return SafeArea(
+        top: false,
+        child: Container(
+          color: context.design.base,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              extras,
+              QuietPhoneComposer(
+                controller: controller,
+                enabled: !loading,
+                hint: loading ? hint : 'Message PAI',
+                onSend: canSend ? _send : null,
+                onAttach: _attachments == null ? null : _attachFile,
+                onDictate: _dictation.supported ? _toggleDictation : null,
+                dictating: _dictating,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 8, 32, 20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              extras,
+              PaiComposer(
+                controller: controller,
+                fieldKey: const Key('chat-input'),
+                sendKey: const Key('chat-send'),
+                hint: hint,
+                minLines: 1,
+                onSubmit: () {
+                  if (canSend) _send();
+                },
+                leading: [
+                  if (_attachments != null)
+                    PaiIconButton(
+                      key: const Key('attach-file'),
+                      glyph: PaiGlyphs.attach,
+                      tooltip: 'Attach a file',
+                      onPressed: loading ? null : _attachFile,
+                      size: 30,
+                      round: false,
+                    ),
+                ],
+                actions: [
+                  if (_dictation.supported)
+                    PaiIconButton(
+                      key: const Key('dictate'),
+                      glyph: _dictating ? PaiGlyphs.stop : PaiGlyphs.mic,
+                      tooltip: _dictating ? 'Stop dictating' : 'Dictate',
+                      onPressed: loading ? null : _toggleDictation,
+                      size: 30,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDrawer(BuildContext context) {
     // The old drawer had `itemCount: messages.length + ...` but read
     // `sessions[i]` — a mismatch that threw on first open. This shows
     // sessions, which is what a chat drawer should list.
     return Drawer(
-      backgroundColor: PaiColors.bg1,
+      backgroundColor: context.design.brackets ? PaiColors.bg1 : context.design.base,
       shape: const RoundedRectangleBorder(),
       child: SafeArea(
         child: Column(
@@ -747,6 +1012,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildEmpty(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (!context.design.brackets) return _buildQuietEmpty(context);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(PaiSpacing.xl),
@@ -779,6 +1045,53 @@ class _ChatScreenState extends State<ChatScreen> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Quiet look: a small orb, a plain question, and suggestions to start from; entering in a short stagger.
+  Widget _buildQuietEmpty(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(PaiSpacing.xl),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const FadeSlideIn(child: ArcReactorOrb(state: OrbState.idle, size: 72)),
+              const SizedBox(height: PaiSpacing.lg),
+              FadeSlideIn(index: 1, child: Text('How can I help?', style: text.headlineMedium)),
+              const SizedBox(height: PaiSpacing.sm),
+              FadeSlideIn(
+                index: 2,
+                child: Text(
+                  'Type a request, or tap the waveform to talk.',
+                  textAlign: TextAlign.center,
+                  style: text.bodyLarge?.copyWith(color: context.pai.muted),
+                ),
+              ),
+              const SizedBox(height: PaiSpacing.xl),
+              FadeSlideIn(
+                index: 3,
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: PaiSpacing.sm,
+                  runSpacing: 0, // each chip already has a padded (48 px) tap target
+                  children: [
+                    for (final s in _suggestions)
+                      ActionChip(
+                        label: Text(s),
+                        avatar: Icon(Icons.auto_awesome_outlined, size: 16, color: context.design.accent),
+                        onPressed: () => setState(() => controller.text = s),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -865,13 +1178,35 @@ class _ChatScreenState extends State<ChatScreen> {
     // `loading` is the only gate — the status service is informational.
     // Blocking send on `statusService.isWorking` would race: the first
     // "planning" event arrives *after* the POST starts.
+    final design = context.design;
+    final quiet = !design.brackets;
+    // Quiet: the field sits borderless inside one raised, rounded surface with its buttons (like Home's composer).
+    final InputDecoration fieldDecoration = quiet
+        ? InputDecoration(
+            hintText: loading ? 'PAI is responding…' : 'Ask PAI…',
+            hintStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(color: context.pai.faint),
+            filled: false,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(horizontal: PaiSpacing.sm, vertical: 14),
+          )
+        : InputDecoration(
+            hintText: loading ? 'PAI is responding…' : 'Ask PAI…',
+            prefixIcon: Icon(Icons.chevron_right, color: scheme.primary),
+          );
     return SafeArea(
       top: false,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.sm, PaiSpacing.sm, PaiSpacing.md),
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: PaiColors.border.withValues(alpha: 0.5))),
-        ),
+        padding: quiet
+            ? const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.xs, PaiSpacing.lg, PaiSpacing.md)
+            : const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.sm, PaiSpacing.sm, PaiSpacing.md),
+        decoration: quiet
+            ? null
+            : BoxDecoration(
+                border: Border(top: BorderSide(color: PaiColors.border.withValues(alpha: 0.5))),
+              ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -887,49 +1222,87 @@ class _ChatScreenState extends State<ChatScreen> {
               selected: _commandSel,
               onPick: _pickCommand,
             ),
-            Row(
-              children: [
-                if (_attachments != null)
-                  HudIconButton(
-                    key: const Key('attach-file'),
-                    tooltip: 'Attach a file',
-                    icon: Icons.attach_file,
-                    onPressed: loading ? null : _attachFile,
-                  ),
-                Expanded(
-                  child: TextField(
-                    controller: controller,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                    decoration: InputDecoration(
-                      hintText: loading ? 'PAI is responding…' : 'Ask PAI…',
-                      prefixIcon: Icon(Icons.chevron_right, color: scheme.primary),
+            _QuietInputSurface(
+              enabled: quiet,
+              child: Row(
+                children: [
+                  if (_attachments != null)
+                    HudIconButton(
+                      key: const Key('attach-file'),
+                      tooltip: 'Attach a file',
+                      icon: Icons.attach_file,
+                      onPressed: loading ? null : _attachFile,
                     ),
-                    onSubmitted: (_) => _send(),
-                    enabled: !loading,
+                  Expanded(
+                    child: TextField(
+                      controller: controller,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                      decoration: fieldDecoration,
+                      onSubmitted: (_) => _send(),
+                      enabled: !loading,
+                    ),
                   ),
-                ),
-                if (_dictation.supported) ...[
+                  if (_dictation.supported) ...[
+                    const SizedBox(width: PaiSpacing.sm),
+                    HudIconButton(
+                      key: const Key('dictate'),
+                      tooltip: _dictating ? 'Stop dictating' : 'Dictate',
+                      icon: _dictating ? Icons.stop_circle_outlined : Icons.mic_none,
+                      active: _dictating,
+                      onPressed: loading ? null : _toggleDictation,
+                    ),
+                  ],
                   const SizedBox(width: PaiSpacing.sm),
                   HudIconButton(
-                    key: const Key('dictate'),
-                    tooltip: _dictating ? 'Stop dictating' : 'Dictate',
-                    icon: _dictating ? Icons.stop_circle_outlined : Icons.mic_none,
-                    active: _dictating,
-                    onPressed: loading ? null : _toggleDictation,
+                    tooltip: 'Send',
+                    icon: Icons.arrow_upward_rounded,
+                    filled: true,
+                    active: true,
+                    onPressed: loading || (_attachments?.uploading ?? false) ? null : _send,
                   ),
                 ],
-                const SizedBox(width: PaiSpacing.sm),
-                HudIconButton(
-                  tooltip: 'Send',
-                  icon: Icons.arrow_upward_rounded,
-                  filled: true,
-                  active: true,
-                  onPressed: loading || (_attachments?.uploading ?? false) ? null : _send,
-                ),
-              ],
+              ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The quiet look's input surface: raised, rounded, hairline border that turns accent while the field has focus.
+/// With [enabled] false (HUD look) the child is returned as is.
+class _QuietInputSurface extends StatelessWidget {
+  const _QuietInputSurface({required this.enabled, required this.child});
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!enabled) return child;
+    final design = context.design;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: Builder(
+        builder: (context) {
+          final focused = Focus.of(context).hasFocus;
+          return AnimatedContainer(
+            duration: PaiMotion.durationOf(context, PaiMotion.quick),
+            curve: PaiMotion.standard,
+            padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.xs),
+            decoration: BoxDecoration(
+              color: design.raised,
+              borderRadius: BorderRadius.circular(design.sheetRadius),
+              border: Border.all(
+                color: focused ? design.accent.withValues(alpha: 0.65) : design.hairlineStrong,
+                width: focused ? 1.5 : 1,
+              ),
+              boxShadow: design.cardShadow,
+            ),
+            child: child,
+          );
+        },
       ),
     );
   }
@@ -1040,6 +1413,37 @@ class ChatMessageBubble extends StatelessWidget {
     final isUser = message.role == 'user';
     final accent = isUser ? PaiColors.teal : scheme.primary;
     final maxW = (MediaQuery.sizeOf(context).width * 0.82).clamp(0.0, 640.0);
+    final design = context.design;
+    final quiet = !design.brackets;
+    // Quiet: the user's message is a tinted bubble, PAI's sits on the raised surface; no coloured borders or glow.
+    final BoxDecoration bubbleDecoration = quiet
+        ? BoxDecoration(
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(18),
+              topRight: const Radius.circular(18),
+              bottomLeft: Radius.circular(isUser ? 18 : 6),
+              bottomRight: Radius.circular(isUser ? 6 : 18),
+            ),
+            color: isUser ? scheme.primaryContainer : design.raised,
+            border: isUser ? null : Border.all(color: design.hairline),
+          )
+        : BoxDecoration(
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(PaiRadii.md),
+              topRight: const Radius.circular(PaiRadii.md),
+              bottomLeft: Radius.circular(isUser ? PaiRadii.md : 2),
+              bottomRight: Radius.circular(isUser ? 2 : PaiRadii.md),
+            ),
+            color: isUser
+                ? scheme.secondaryContainer.withValues(alpha: 0.55)
+                // Theme-aware: markdown text/code colours come from the palette and must
+                // sit on a matching surface (a fixed dark bubble made light mode unreadable).
+                : (context.pai.dark ? PaiColors.bg2.withValues(alpha: 0.85) : PaiColors.lightSurface),
+            border: Border.all(color: accent.withValues(alpha: isUser ? 0.35 : 0.28)),
+            boxShadow: streaming
+                ? [BoxShadow(color: accent.withValues(alpha: 0.18), blurRadius: 16, spreadRadius: -4)]
+                : null,
+          );
 
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
@@ -1058,30 +1462,19 @@ class ChatMessageBubble extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(isUser ? 'YOU' : 'PAI', style: text.labelSmall?.copyWith(color: accent, letterSpacing: 2.5)),
+                      Text(
+                        quiet ? (isUser ? 'You' : 'PAI') : (isUser ? 'YOU' : 'PAI'),
+                        style: quiet
+                            ? text.labelMedium?.copyWith(color: context.pai.muted, fontWeight: FontWeight.w600)
+                            : text.labelSmall?.copyWith(color: accent, letterSpacing: 2.5),
+                      ),
                       const SizedBox(width: 8),
                       Text(_time(message.createdAt), style: context.pai.mono(size: 11, faint: true)),
                     ],
                   ),
                 ),
                 DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(PaiRadii.md),
-                      topRight: const Radius.circular(PaiRadii.md),
-                      bottomLeft: Radius.circular(isUser ? PaiRadii.md : 2),
-                      bottomRight: Radius.circular(isUser ? 2 : PaiRadii.md),
-                    ),
-                    color: isUser
-                        ? scheme.secondaryContainer.withValues(alpha: 0.55)
-                        // Theme-aware: markdown text/code colours come from the palette and must
-                        // sit on a matching surface (a fixed dark bubble made light mode unreadable).
-                        : (context.pai.dark ? PaiColors.bg2.withValues(alpha: 0.85) : PaiColors.lightSurface),
-                    border: Border.all(color: accent.withValues(alpha: isUser ? 0.35 : 0.28)),
-                    boxShadow: streaming
-                        ? [BoxShadow(color: accent.withValues(alpha: 0.18), blurRadius: 16, spreadRadius: -4)]
-                        : null,
-                  ),
+                  decoration: bubbleDecoration,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                     child: isUser
