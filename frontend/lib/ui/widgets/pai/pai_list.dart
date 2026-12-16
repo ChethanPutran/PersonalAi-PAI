@@ -555,3 +555,73 @@ class PaiAvatar extends StatelessWidget {
     );
   }
 }
+
+/// An on/off switch like the mockups' (38 x 22 on desktop, 51 x 31 on phones): the accent when on, a field tint when
+/// off, the knob sliding between. [onChanged] null shows it disabled.
+class PaiSwitch extends StatelessWidget {
+  const PaiSwitch({super.key, required this.value, required this.onChanged, this.label});
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  /// What the switch controls, for screen readers.
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.design;
+    final phone = paiIsPhone(context);
+    final w = phone ? 51.0 : 38.0;
+    final h = phone ? 31.0 : 22.0;
+    final knob = h - 4;
+    final enabled = onChanged != null;
+    final duration = PaiMotion.durationOf(context, PaiMotion.quick);
+    return Semantics(
+      toggled: value,
+      enabled: enabled,
+      label: label,
+      child: GestureDetector(
+        onTap: enabled ? () => onChanged!(!value) : null,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: phone ? 44 : 0),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Opacity(
+              opacity: enabled ? 1 : 0.5,
+              child: AnimatedContainer(
+                duration: duration,
+                width: w,
+                height: h,
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: value ? d.accent : d.hairlineStrong,
+                  borderRadius: BorderRadius.circular(h / 2),
+                ),
+                child: AnimatedAlign(
+                  duration: duration,
+                  curve: Curves.easeOut,
+                  alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    width: knob,
+                    height: knob,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.2),
+                          blurRadius: 2,
+                          offset: const Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

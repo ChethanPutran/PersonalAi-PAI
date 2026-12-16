@@ -42,10 +42,7 @@ class DeviceTileState extends State<DeviceTile> {
     final hasActions = widget.onDisconnect != null || widget.onRemove != null;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: PaiSpacing.lg,
-        vertical: PaiSpacing.xs + 2,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg, vertical: PaiSpacing.xs + 2),
       child: HudPanel(
         brackets: false,
         padding: EdgeInsets.zero,
@@ -76,12 +73,7 @@ class DeviceTileState extends State<DeviceTile> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              StatusChip(
-                                status: d.connected
-                                    ? HudStatus.online
-                                    : HudStatus.offline,
-                                compact: true,
-                              ),
+                              StatusChip(status: d.connected ? HudStatus.online : HudStatus.offline, compact: true),
                               if (widget.isCloudServer) ...[
                                 const SizedBox(width: 8),
                                 Icon(Icons.cloud_outlined, size: 16, color: theme.colorScheme.primary),
@@ -89,10 +81,7 @@ class DeviceTileState extends State<DeviceTile> {
                               if (d.isCurrent) ...[
                                 const SizedBox(width: 8),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 1,
-                                  ),
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                   decoration: BoxDecoration(
                                     color: theme.colorScheme.primaryContainer,
                                     borderRadius: BorderRadius.circular(4),
@@ -111,28 +100,20 @@ class DeviceTileState extends State<DeviceTile> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            [
-                              if (d.subtitleParts.isNotEmpty) d.subtitleParts,
-                              d.lastSeenLabel,
-                            ].join(' · '),
+                            [if (d.subtitleParts.isNotEmpty) d.subtitleParts, d.lastSeenLabel].join(' · '),
                             style: theme.textTheme.bodySmall,
                           ),
                         ],
                       ),
                     ),
-                    Icon(
-                      _expanded ? Icons.expand_less : Icons.expand_more,
-                      color: theme.colorScheme.outline,
-                    ),
+                    Icon(_expanded ? Icons.expand_less : Icons.expand_more, color: theme.colorScheme.outline),
                   ],
                 ),
               ),
             ),
             if (_expanded)
               Container(
-                color: theme.colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.3,
-                ),
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                 child: Column(
                   children: [
@@ -141,16 +122,14 @@ class DeviceTileState extends State<DeviceTile> {
                       dense: true,
                       title: const Text('Notifications'),
                       value: widget.settings.getDeviceNotifications(d.id),
-                      onChanged: (v) =>
-                          widget.settings.setDeviceNotifications(d.id, v),
+                      onChanged: (v) => widget.settings.setDeviceNotifications(d.id, v),
                     ),
                     SwitchListTile.adaptive(
                       contentPadding: EdgeInsets.zero,
                       dense: true,
                       title: const Text('Auto-connect on startup'),
                       value: widget.settings.getDeviceAutoConnect(d.id),
-                      onChanged: (v) =>
-                          widget.settings.setDeviceAutoConnect(d.id, v),
+                      onChanged: (v) => widget.settings.setDeviceAutoConnect(d.id, v),
                     ),
                     if (hasActions) ...[
                       const SizedBox(height: 4),
@@ -166,17 +145,8 @@ class DeviceTileState extends State<DeviceTile> {
                           if (widget.onRemove != null)
                             TextButton.icon(
                               onPressed: widget.onRemove,
-                              icon: Icon(
-                                Icons.delete_outline,
-                                size: 18,
-                                color: theme.colorScheme.error,
-                              ),
-                              label: Text(
-                                'Remove',
-                                style: TextStyle(
-                                  color: theme.colorScheme.error,
-                                ),
-                              ),
+                              icon: Icon(Icons.delete_outline, size: 18, color: theme.colorScheme.error),
+                              label: Text('Remove', style: TextStyle(color: theme.colorScheme.error)),
                             ),
                         ],
                       ),
@@ -195,9 +165,7 @@ class DeviceTileState extends State<DeviceTile> {
     IconData icon;
     if (p.contains('ios') || p.contains('android')) {
       icon = Icons.smartphone;
-    } else if (p.contains('macos') ||
-        p.contains('windows') ||
-        p.contains('linux')) {
+    } else if (p.contains('macos') || p.contains('windows') || p.contains('linux')) {
       icon = Icons.laptop;
     } else if (d.deviceType.toLowerCase().contains('mobile')) {
       icon = Icons.smartphone;
@@ -209,16 +177,12 @@ class DeviceTileState extends State<DeviceTile> {
       width: 40,
       height: 40,
       decoration: BoxDecoration(
-        color: d.connected
-            ? theme.colorScheme.primaryContainer
-            : theme.colorScheme.surfaceContainerHighest,
+        color: d.connected ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Icon(
         icon,
-        color: d.connected
-            ? theme.colorScheme.onPrimaryContainer
-            : theme.colorScheme.outline,
+        color: d.connected ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.outline,
         size: 22,
       ),
     );
