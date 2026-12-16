@@ -7,7 +7,10 @@ import '../../tasks/task_service.dart';
 import '../tasks/task_detail_screen.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
 import 'consent_widgets.dart';
+
+part 'schedule_history_quiet.dart';
 
 class ScheduleHistoryScreen extends StatefulWidget {
   final Schedule schedule;
@@ -19,7 +22,22 @@ class ScheduleHistoryScreen extends StatefulWidget {
     required this.schedule,
     required this.scheduleService,
     required this.taskService,
+    this.deviceLabel,
+    this.onEdit,
+    this.onToggle,
+    this.onApprove,
+    this.onRevoke,
   });
+
+  /// The target device's name ("Pixel 8"); the quiet look shows it.
+  final String? deviceLabel;
+
+  /// The Automations screen's own actions (editor dialog, on/off, approve, revoke), so this page changes a schedule
+  /// exactly as the list does. Null hides the control (quiet look only; the HUD page has none).
+  final Future<void> Function(Schedule)? onEdit;
+  final Future<void> Function(Schedule)? onToggle;
+  final Future<void> Function(Schedule)? onApprove;
+  final Future<void> Function(Schedule)? onRevoke;
 
   @override
   State<ScheduleHistoryScreen> createState() => _ScheduleHistoryScreenState();
@@ -29,6 +47,12 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
   List<Task> _tasks = const [];
   bool _loading = true;
   String? _error;
+
+  // Quiet look: the schedule as last read (actions on this page change it) and the run opened in place.
+  late Schedule _quietSchedule = widget.schedule;
+  String? _quietOpen;
+
+  void _set(VoidCallback change) => setState(change);
 
   @override
   void initState() {
@@ -61,6 +85,7 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     return HudScaffold(
       appBar: HudAppBar(titleWidget: Text('History · ${widget.schedule.title}')),
       body: RefreshIndicator(onRefresh: _load, child: _buildBody()),
