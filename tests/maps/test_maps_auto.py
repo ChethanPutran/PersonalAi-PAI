@@ -40,9 +40,13 @@ GEO = {
     ],
 }
 OSRM = {"code": "Ok", "routes": [{"distance": 1000.0, "duration": 120.0, "legs": [{"steps": []}]}]}
-GDIR = {
-    "status": "OK",
-    "routes": [{"summary": "A1", "legs": [{"distance": {"value": 2000}, "duration": {"value": 300}, "steps": []}]}],
+#: a Places API (New) place, as place details return it
+GPLACE = {
+    "id": "ChIJLU7jZClu5kcR4PcOOO6p3I0",
+    "displayName": {"text": "Paris"},
+    "formattedAddress": "Paris, France",
+    "location": {"latitude": 48.86, "longitude": 2.35},
+    "types": ["locality"],
 }
 
 
@@ -129,7 +133,7 @@ async def test_place_ids_carry_their_provider_and_details_go_back_to_it_without_
     assert pid == "osm:node/7"
     google_calls = []
     s.providers["google"]._client = transport(
-        {"details": lambda r: (google_calls.append(1), httpx.Response(200, json={}))[1]}
+        {"places.googleapis.com": lambda r: (google_calls.append(1), httpx.Response(200, json={}))[1]}
     )
     d = await s.place_details(pid)
     assert d["provider"] == "osm" and d["place"]["id"] == "osm:node/7" and google_calls == []
@@ -141,7 +145,7 @@ async def test_place_ids_carry_their_provider_and_details_go_back_to_it_without_
 
 
 async def test_an_unprefixed_google_id_goes_to_google():
-    s = auto({"details": {"status": "OK", "result": GEO["results"][0]}}, {})
+    s = auto({"places.googleapis.com/v1/places/ChIJ": GPLACE}, {})
     d = await s.place_details("ChIJLU7jZClu5kcR4PcOOO6p3I0")
     assert d["provider"] == "google" and d["place"]["id"].startswith("google:")
 

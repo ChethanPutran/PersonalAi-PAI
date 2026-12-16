@@ -221,54 +221,42 @@ async def test_google_provider_maps_its_replies_and_needs_a_key():
             }
         ],
     }
-    dirj = {
-        "status": "OK",
+    routes = {
         "routes": [
             {
-                "summary": "NH48",
+                "description": "NH48",
+                "distanceMeters": 5000,
+                "duration": "600s",
                 "legs": [
                     {
-                        "distance": {"value": 5000},
-                        "duration": {"value": 600},
                         "steps": [
                             {
-                                "html_instructions": "Turn <b>left</b> onto <b>Ring Rd</b>",
-                                "distance": {"value": 5000},
-                                "duration": {"value": 600},
+                                "distanceMeters": 5000,
+                                "staticDuration": "600s",
+                                "navigationInstruction": {
+                                    "maneuver": "TURN_LEFT",
+                                    "instructions": "Turn left onto\nRing Rd",
+                                },
                             }
-                        ],
+                        ]
                     }
                 ],
             }
-        ],
+        ]
     }
-    near = {
-        "status": "OK",
-        "results": [
-            {
-                "name": "Chemist",
-                "place_id": "P2",
-                "vicinity": "Lane 1",
-                "rating": 4.5,
-                "geometry": {"location": {"lat": 28.601, "lng": 77.201}},
-            }
-        ],
+    chemist = {
+        "id": "ChIJchemist0001",
+        "displayName": {"text": "Chemist"},
+        "formattedAddress": "Lane 1",
+        "location": {"latitude": 28.601, "longitude": 77.201},
+        "primaryType": "pharmacy",
     }
     s = svc(
         {
             "geocode": geoj,
-            "directions": dirj,
-            "nearbysearch": near,
-            "details": {
-                "status": "OK",
-                "result": {
-                    "name": "Chemist",
-                    "place_id": "P2",
-                    "geometry": {"location": {"lat": 1, "lng": 1}},
-                    "website": "https://c.example",
-                    "opening_hours": {"weekday_text": ["Mon: 9-5"]},
-                },
-            },
+            "computeRoutes": routes,
+            "searchNearby": {"places": [chemist]},
+            "places/ChIJchemist0001": {**chemist, "websiteUri": "https://c.example", "rating": 4.5},
         },
         provider="google",
     )
@@ -276,7 +264,9 @@ async def test_google_provider_maps_its_replies_and_needs_a_key():
     d = await s.directions("delhi", {"lat": 28.7, "lng": 77.3}, "cycling")
     assert d["steps"][0]["instruction"] == "Turn left onto Ring Rd" and d["via"] == "NH48" and d["duration"] == "10 min"
     n = await s.search_nearby({"lat": 28.6, "lng": 77.2}, "pharmacy")
-    assert n["results"][0]["rating"] == 4.5 and (await s.place_details("P2"))["place"]["website"] == "https://c.example"
+    assert n["results"][0]["name"] == "Chemist" and n["results"][0]["category"] == "pharmacy"
+    place = (await s.place_details("ChIJchemist0001"))["place"]
+    assert place["website"] == "https://c.example" and place["rating"] == 4.5
     with pytest.raises(MapsError, match="no API key"):
         await MapsService(MapsConfig(provider="google"), None).geocode("x")
     with pytest.raises(MapsError, match="REQUEST_DENIED"):

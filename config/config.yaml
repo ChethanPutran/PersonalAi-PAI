@@ -611,7 +611,8 @@ notes:
 # MAPS (built-in plugin; each user must enable it in Settings > Plugins)
 # ============================================================
 maps:
-  # osm (no key: Nominatim + Overpass + OSRM) | google (key in .env: MAPS__GOOGLE_API_KEY) | auto. Switch without a restart.
+  # osm (no key: Nominatim + Overpass + OSRM) | google (key in .env: MAPS__GOOGLE_API_KEY; enable Geocoding API, Places API (New)
+  # and Routes API for it) | auto. Switch without a restart.
   # auto: try auto_order (only READY providers) and fail over on a provider failure; a place id goes back to the
   # provider that gave it, and directions are computed on ONE provider (restarted on the next if any step fails).
   provider: osm

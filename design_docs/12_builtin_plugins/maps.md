@@ -9,8 +9,8 @@
 | Module | [12 Built-in plugins](README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/maps` 12 tests passed 2026-12-11 (offline) |
-| Created / Updated | 2026-12-11 / 2026-12-15 |
-| Version | 1.2 |
+| Created / Updated | 2026-12-11 / 2026-12-16 |
+| Version | 1.3 |
 | Related | [provider_auto_failover](provider_auto_failover.md) (PAI-BIP-010), [provider_contract](provider_contract.md), [web_search](web_search.md), [builtin_switching_and_text](builtin_switching_and_text.md) |
 | Implementation references | `src/pai/maps/` (`plugin.py`, `service.py`, `geo.py`, `providers/base.py`, `providers/osm.py`, `providers/google.py`), `src/pai/config/models/maps.py` |
 
@@ -35,8 +35,18 @@ details, route`) dispatched by name through `call()`.
 - `osm` (default, no key): Nominatim (geocode/search/details, 1 request per 1.1 s enforced by an in-process `_Gate`), Overpass
   (nearby; category must be a known word or `[a-z0-9_]{1,40}`, so nothing is injected into the query), OSRM (routes; separate public
   hosts for driving, walking, cycling). `nominatim_url`, `overpass_url`, `osrm_url` point at self-hosted servers.
-- `google` (`MAPS__GOOGLE_API_KEY`): Places/Geocoding/Directions; the key is sent as a query parameter `key` (`google.py:48`); traces
-  record only the host.
+- `google` (`MAPS__GOOGLE_API_KEY`; the key's Cloud project needs **Geocoding API**, **Places API (New)** and **Routes API**):
+  - geocode / reverse: Geocoding API (`maps.googleapis.com/maps/api/geocode/json`, key as the `key` query parameter);
+  - place search: Places (New) Text Search (`POST places.googleapis.com/v1/places:searchText`, `locationBias` circle capped at
+    50 km); nearby: Nearby Search (New) by type (`includedTypes`, `rankPreference: DISTANCE`, circle restriction) for the
+    categories in `_NEARBY_TYPE`, any other category a text search biased to the circle and cut to it (Nearby takes no
+    keyword); details: `GET places.googleapis.com/v1/places/{id}` (404 or an unparsable id = not found);
+  - routes: Routes API `computeRoutes` (lat/lng waypoints, `travelMode` DRIVE / WALK / BICYCLE, no `routingPreference`, so
+    typical times as before; durations parsed from `"123s"`).
+  The new APIs take the key in the `X-Goog-Api-Key` header and need a field mask: searches ask only for the basic place fields
+  (cheaper tier), details add phone, website, opening hours and rating. Google error codes map to failure kinds in
+  `Google.http_error`: `API_KEY_INVALID` (HTTP 400 there), `SERVICE_DISABLED`, `PERMISSION_DENIED` = `auth` (message names
+  the API to enable), `RESOURCE_EXHAUSTED` = `rate_limited`. Traces record only the host.
 
 **Service** (`MapsService`): `reconfigure` swaps the provider (live reload group `maps`); `limit` clamped to `max_results`, radius
 clamped to 50 m ... `max_radius_m` (default 10 000). Distances and bearings are computed in code (`geo.py`: haversine, bearing,
@@ -62,7 +72,8 @@ Output shapes are validated against the real service in `tests/maps/test_maps.py
 ## 5. Known limitations
 
 - The OSM public servers are rate limited and for light use only; the Nominatim gate is per process, not shared across workers.
-- Google key travels in the URL query to Google (normal for that API); only the host is traced.
+- The Google key travels in the URL query for the Geocoding API only (that API has no header form); only the host is traced.
+- Google search results no longer carry `rating` / `open_now` (Enterprise-tier fields); details still do.
 - First geocoding match wins silently for ambiguous names (it is reported back, not asked about).
 - No place-detail fields beyond what each provider returns (opening hours/phone only "when known").
 - Not run against live services.
@@ -71,6 +82,8 @@ Output shapes are validated against the real service in `tests/maps/test_maps.py
 ## 6. Tests
 
 `tests/maps/test_maps_auto.py` (16): auto mode failover per failure kind, no failover on 400 or an empty answer, keyless provider skipped, free default order, place ids routed to their issuer, directions on one provider, circuit, `provider.chain` span, named mode unchanged, readiness, probe.
+
+`tests/maps/test_google_places_routes.py` (13): Places (New) and Routes requests (headers, field masks, key never in a URL, circle cap, nearby by type vs text fallback cut to the circle), reply mapping, empty replies, details not found, Google error codes to failure kinds.
 
 `tests/maps/test_maps.py` (12): enum/geometry, OSM geocode and reverse, directions with addresses/coordinates/alternatives, walking and cycling endpoints, ETA, Overpass nearby never injects, place search and details id validation, Google mapping and key needed, errors never leak the key, reconfigure, user-gated built-ins, output shapes.
 
@@ -81,3 +94,4 @@ Output shapes are validated against the real service in `tests/maps/test_maps.py
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-15 | 1.1 | `provider: auto`, readiness, provider-prefixed place ids | PAI-BIP-010 |
 | 2026-12-15 | 1.2 | Every parameter described, `reverse_geocode` description lengthened; the `{lat, lng}`-or-text place parameters and the nullable `reverse_geocode` `place` recorded as manifest exceptions | ISS-0352 |
+| 2026-12-16 | 1.3 | Google provider moved from the legacy Places and Directions APIs to Places API (New) and the Routes API | ISS-0360 |
