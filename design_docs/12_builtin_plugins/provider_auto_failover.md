@@ -10,7 +10,7 @@
 | Status | Approved (as built, phases A to C and E) |
 | Implementation status | Implemented 2026-12-15 (phases A, B, C; branch feat/plugins-provider-auto-mode) and 2026-12-16 (phase E: allowances and the weighted strategy, web search; branch feat/websearch-weighted-quota-routing). Phase D not started |
 | Created / Updated | 2026-12-15 / 2026-12-16 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related | [provider_contract](provider_contract.md) (PAI-BIP-007, `ServiceProvider`), [web_search](web_search.md) (PAI-BIP-001), [maps](maps.md), [builtin_layout](builtin_layout.md) (PAI-BIP-009), settings editor and reload (CLAUDE.md "Settings editor and reload") |
 | Implementation references (where it lands) | `src/pai/common/provider.py` (new `ProviderChain`, `Readiness`, failure kinds), `src/pai/maps/service.py` and `maps/providers/`, `src/pai/websearch/service.py` and `websearch/providers/`, `src/pai/config/models/maps.py`, `config/models/web_search*.py` (provider enums gain `auto`, new `auto_order`), `src/pai/config/reload.py` (maps and web_search groups), `src/pai/api/routes/admin.py` (`GET /admin/providers`), admin Settings and Resources views |
 
@@ -286,7 +286,7 @@ and counting restarts at zero). The service owns ONE ledger for its life, so a s
   N of M; renews <date>") and skipped like any not-ready provider; every metered provider's readiness carries `quota`.
 - `attempt_order()`: `ordered` = `auto_order`. `weighted` = the places the metered providers hold in `auto_order` are refilled by a
   weighted draw without replacement (Efraimidis-Spirakis in log form, `log(u) / w`, because `u ** (1/w)` underflows for pace
-  weights of about 1e-4) with weight = remaining / seconds left in the period (`once` without `expires`: a 30-day horizon, so the
+  weights of about 1e-4) with weight = CALLS left (remaining // cost_per_call) / seconds left in the period (`once` without `expires`: a 30-day horizon, so the
   weight is proportional to what is left). Unmetered providers keep their place, so `[duckduckgo, tavily, serper]` means "free
   first, paid by pace as the fallback and for kinds duckduckgo cannot do", and `[tavily, serper, duckduckgo]` means "paid by pace,
   free as the last resort". A provider spent faster than its pace gets a smaller weight, so the split corrects itself.
@@ -315,3 +315,4 @@ unit left take it once, a call that does not fit is refused),
 | 0.1 | 2026-12-15 | Draft: auto mode, readiness, failover rules, circuit breaker, provider-specific ids |
 | 1.0 | 2026-12-15 | Phases A to C built with the section 9 defaults; "As built" section 10 |
 | 1.1 | 2026-12-16 | Phase E: provider allowances, persistent usage counts, `auto_strategy: weighted`; `exa` and `firecrawl` web search providers (section 11) |
+| 1.2 | 2026-12-16 | Fix (ISS-0359): the pace weight counted units, not calls, so a provider whose call costs 2 units (Firecrawl) got the share of twice its searches and ran out early; it now uses calls left. Test `test_the_weight_counts_calls_so_a_two_credit_search_gets_half_the_share` |
