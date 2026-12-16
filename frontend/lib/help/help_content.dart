@@ -112,3 +112,37 @@ const List<String> kHelpGoodToKnow = [
   'Scheduled actions that need approval run only after you approve them in Reminders.',
   'If something is missing, install and enable its plugin from the Plugins screen or Settings.',
 ];
+
+/// Common questions, shown under the topics in the quiet look's Help (a question and its plain answer).
+const List<(String, String)> kHelpQuestions = [
+  (
+    'Why does PAI ask before some actions?',
+    'Anything that can change or delete your things, control your keyboard or camera, or costs money asks first. '
+        'High-risk steps such as shell commands ask every time, and approval is never accepted by voice.',
+  ),
+  (
+    'Can a request run on a different device?',
+    'Yes. The device you ask on does not have to do the work: PAI picks one of your connected devices that has the '
+        'plugin. That device must allow remote use (its switch is off until you turn it on).',
+  ),
+  (
+    'What happens if a device is offline?',
+    'Steps that need it cannot run until it reconnects, and PAI says which device was missing. Live logs, the '
+        'terminal and file transfers work only while the device is connected.',
+  ),
+  (
+    'Where is my data kept?',
+    'On your PAI server: notes, uploaded files, history and what PAI remembers. The text of a request goes to the '
+        'model service your admin chose.',
+  ),
+  (
+    'How do I talk to an agent?',
+    'Say "Start an agent called Researcher to ...", then "Tell agent Researcher to ..." to steer it or answer its '
+        'questions, "How is my agent doing?" to check, and "Stop the Researcher agent." when you are done. $kAgentBudgetNote',
+  ),
+  (
+    'Why did an automation not run?',
+    'A scheduled action that needs approval runs only after you approve it, and the device it runs on must allow '
+        'remote use.',
+  ),
+];
