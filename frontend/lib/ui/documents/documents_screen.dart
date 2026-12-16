@@ -1,6 +1,7 @@
 import '../widgets/back_to_top.dart';
 import 'dart:async';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -9,6 +10,9 @@ import '../../documents/uploads_api.dart';
 import '../../transfer/transfer_tracker.dart' show formatBytes;
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'documents_quiet.dart';
 
 /// A file chosen to upload.
 class PickedUpload {
@@ -36,10 +40,18 @@ class DocumentsScreen extends StatefulWidget {
     required this.api,
     this.pickFile = browseForDocument,
     this.pollEvery = const Duration(seconds: 2),
+    this.onAsk,
+    this.onDownload,
   });
   final DocumentUploadsApi api;
   final Future<PickedUpload?> Function() pickFile;
   final Duration pollEvery;
+
+  /// Quiet look: "Ask about it" / "Summarize" hand a request about the file to the Assistant. Null hides both.
+  final void Function(UploadedDoc doc, String request)? onAsk;
+
+  /// Quiet look: saves a copy of the file on this device. Null hides Download.
+  final Future<void> Function(UploadedDoc doc)? onDownload;
 
   @override
   State<DocumentsScreen> createState() => _DocumentsScreenState();
@@ -54,6 +66,12 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   final _busy = <String>{};
   Timer? _timer;
 
+  // Quiet look: the file open beside the table (null = the first one) and the search text.
+  String? _quietSelectedId;
+  final _quietSearch = TextEditingController();
+
+  void _set(VoidCallback change) => setState(change);
+
   @override
   void initState() {
     super.initState();
@@ -66,6 +84,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _quietSearch.dispose();
     super.dispose();
   }
 
@@ -98,9 +117,21 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
 
   Future<void> _upload() async {
     if (_uploading) return;
+    final PickedUpload? f;
     try {
-      final f = await widget.pickFile();
-      if (f == null) return;
+      f = await widget.pickFile();
+    } catch (e) {
+      if (mounted) setState(() => _error = _plain(e, 'Could not upload that file'));
+      return;
+    }
+    if (f == null) return;
+    await _uploadPicked(f);
+  }
+
+  /// Uploads one chosen or dropped file, then starts indexing it when [_indexAfter] is on.
+  Future<void> _uploadPicked(PickedUpload f) async {
+    if (_uploading || !mounted) return;
+    try {
       setState(() {
         _uploading = true;
         _error = null;
@@ -170,6 +201,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     final text = Theme.of(context).textTheme;
     final muted = TextStyle(color: context.pai.muted);
     return HudScaffold(
