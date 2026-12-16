@@ -15,12 +15,15 @@ import '../../updates/updates_screen.dart';
 import '../help/help_screen.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
 import '../devices/device_tile.dart';
 import 'account_sections.dart';
 import 'cloud_server_section.dart';
 import 'wake_word_section.dart';
 import '../../services/voice/wake/openwakeword_detector.dart';
 import '../../services/voice/wake_word.dart';
+
+part 'profile_quiet.dart';
 
 class ProfileScreen extends StatefulWidget {
   final ProfileService service;
@@ -67,13 +70,24 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  late _ProfileTab _tab = widget.account != null
-      ? _ProfileTab.personal
-      : _ProfileTab.preferences;
+  late _ProfileTab _tab = widget.account != null ? _ProfileTab.personal : _ProfileTab.preferences;
   UserProfile? _profile;
   List<DeviceInfo> _devices = const [];
   bool _loading = true;
   String? _error;
+
+  // Quiet look: the section open beside the list (desktop), and a tick that pages pushed from here (phone) listen
+  // to, so they follow what this screen loads and changes.
+  _QuietSection? _quietSection;
+  final _quietTick = ValueNotifier<int>(0);
+
+  void _set(VoidCallback change) => setState(change);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _quietTick.value++;
+  }
 
   @override
   void initState() {
@@ -82,9 +96,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     widget.deviceRepository?.addListener(_onPresence);
     widget.cloudServer?.addListener(_onCloudServer);
     _cloudDeviceId = widget.cloudServer?.server?.deviceId;
-    UpdateService.instance.start(
-      api: widget.service.api,
-    ); // app updates: background checks (Android)
+    UpdateService.instance.start(api: widget.service.api); // app updates: background checks (Android)
     _load();
   }
 
@@ -118,8 +130,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void didUpdateWidget(covariant ProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.service != widget.service)
-      UpdateService.instance.attachApi(widget.service.api);
+    if (oldWidget.service != widget.service) UpdateService.instance.attachApi(widget.service.api);
   }
 
   @override
@@ -127,6 +138,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     widget.settings.removeListener(_onSettings);
     widget.deviceRepository?.removeListener(_onPresence);
     widget.cloudServer?.removeListener(_onCloudServer);
+    _quietTick.dispose();
     super.dispose();
   }
 
@@ -143,10 +155,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       // Sequential: /auth/me gives us the user_id that
       // /devices/list/{user_id} needs.
       final profile = await widget.service.getProfile();
-      final devices = await widget.service.getDevices(
-        userId: profile.id,
-        currentDeviceId: widget.currentDeviceId,
-      );
+      final devices = await widget.service.getDevices(userId: profile.id, currentDeviceId: widget.currentDeviceId);
       if (!mounted) return;
       setState(() {
         _profile = profile;
@@ -176,10 +185,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final p = _profile;
     if (p == null) return;
     try {
-      final devices = await widget.service.getDevices(
-        userId: p.id,
-        currentDeviceId: widget.currentDeviceId,
-      );
+      final devices = await widget.service.getDevices(userId: p.id, currentDeviceId: widget.currentDeviceId);
       if (mounted) setState(() => _devices = devices);
     } catch (_) {
       /* the saved name is already on the server; the list refreshes on the next pull */
@@ -203,16 +209,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: Text(title),
         content: Text(message),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(
-            style: destructive
-                ? FilledButton.styleFrom(
-                    backgroundColor: Theme.of(ctx).colorScheme.error,
-                  )
-                : null,
+            style: destructive ? FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error) : null,
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(confirmLabel),
           ),
@@ -239,24 +238,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     return HudScaffold(
       appBar: HudAppBar(
         title: 'Settings',
         automaticallyImplyLeading: false,
         actions: [
-          HudIconButton(
-            icon: Icons.refresh,
-            tooltip: 'Refresh',
-            onPressed: _loading ? null : _load,
-          ),
+          HudIconButton(icon: Icons.refresh, tooltip: 'Refresh', onPressed: _loading ? null : _load),
           const SizedBox(width: 8),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        notificationPredicate: (_) => true,
-        child: _buildBody(),
-      ),
+      body: RefreshIndicator(onRefresh: _load, notificationPredicate: (_) => true, child: _buildBody()),
     );
   }
 
@@ -269,14 +261,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         builder: (context, box) => ListView(
           children: [
             SizedBox(
-              height: widget.serverSection == null
-                  ? box.maxHeight
-                  : box.maxHeight * 0.5,
-              child: HudErrorState(
-                title: 'Failed to load profile',
-                details: _error,
-                onRetry: _load,
-              ),
+              height: widget.serverSection == null ? box.maxHeight : box.maxHeight * 0.5,
+              child: HudErrorState(title: 'Failed to load profile', details: _error, onRetry: _load),
             ),
             if (widget.serverSection != null) ...[
               _SectionHeader('PAI server'),
@@ -295,11 +281,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: Column(
           children: [
             if (_profile != null) _ProfileHeader(profile: _profile!),
-            _ProfileTabBar(
-              tabs: _tabs,
-              selected: _tab,
-              onSelect: (t) => setState(() => _tab = t),
-            ),
+            _ProfileTabBar(tabs: _tabs, selected: _tab, onSelect: (t) => setState(() => _tab = t)),
             Expanded(
               child: ListView(
                 key: PageStorageKey('profile-tab-${_tab.name}'),
@@ -388,9 +370,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       SwitchListTile(
                         secondary: const Icon(Icons.sync),
                         title: const Text('Auto-sync'),
-                        subtitle: const Text(
-                          'Keep plugins and sessions in sync',
-                        ),
+                        subtitle: const Text('Keep plugins and sessions in sync'),
                         value: widget.settings.autoSyncEnabled,
                         onChanged: widget.settings.setAutoSyncEnabled,
                       ),
@@ -398,9 +378,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       SwitchListTile(
                         secondary: const Icon(Icons.location_on_outlined),
                         title: const Text('Background location'),
-                        subtitle: const Text(
-                          'Allow location-aware capabilities',
-                        ),
+                        subtitle: const Text('Allow location-aware capabilities'),
                         value: widget.settings.backgroundLocationEnabled,
                         onChanged: widget.settings.setBackgroundLocationEnabled,
                       ),
@@ -420,8 +398,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           title: const Text('App updates'),
                           subtitle: const Text('Check for a new PAI version'),
                           trailing: const Icon(Icons.chevron_right),
-                          onTap: () =>
-                              openUpdatesScreen(context, widget.service.api),
+                          onTap: () => openUpdatesScreen(context, widget.service.api),
                         ),
                       ],
                     ],
@@ -444,10 +421,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               if (_devices.isEmpty)
                 Padding(
                   padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  child: Text(
-                    'No devices registered to this account.',
-                    style: TextStyle(color: context.pai.muted),
-                  ),
+                  child: Text('No devices registered to this account.', style: TextStyle(color: context.pai.muted)),
                 )
               else
                 ..._devices.map(
@@ -466,9 +440,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           )
                         : null,
                     isCloudServer: d.id == widget.cloudServer?.server?.deviceId,
-                    onRemove:
-                        (!d.isCurrent &&
-                            d.id != widget.cloudServer?.server?.deviceId)
+                    onRemove: (!d.isCurrent && d.id != widget.cloudServer?.server?.deviceId)
                         ? () => _confirm(
                             title: 'Remove device?',
                             message:
@@ -496,14 +468,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               title: 'Remote access',
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: PaiSpacing.lg,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
                   child: HudPanel(
                     brackets: false,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: PaiSpacing.xs,
-                    ),
+                    padding: const EdgeInsets.symmetric(vertical: PaiSpacing.xs),
                     child: _RemoteAccessSwitches(
                       controller: widget.remoteAccess!,
                       logStreaming: widget.logStreaming,
@@ -513,11 +481,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ],
             ),
-          if (widget.serverSection != null)
-            _CollapsibleSection(
-              title: 'PAI server',
-              children: [widget.serverSection!],
-            ),
+          if (widget.serverSection != null) _CollapsibleSection(title: 'PAI server', children: [widget.serverSection!]),
           const SizedBox(height: PaiSpacing.xl),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
@@ -553,11 +517,7 @@ enum _ProfileTab {
 
 /// Tabs along the top of the profile page: one section group at a time instead of one long scroll.
 class _ProfileTabBar extends StatelessWidget {
-  const _ProfileTabBar({
-    required this.tabs,
-    required this.selected,
-    required this.onSelect,
-  });
+  const _ProfileTabBar({required this.tabs, required this.selected, required this.onSelect});
   final List<_ProfileTab> tabs;
   final _ProfileTab selected;
   final ValueChanged<_ProfileTab> onSelect;
@@ -576,13 +536,7 @@ class _ProfileTabBar extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
               child: ChoiceChip(
                 key: ValueKey('profile-tab-chip-${t.name}'),
-                avatar: Icon(
-                  t.icon,
-                  size: 16,
-                  color: t == selected
-                      ? scheme.onPrimary
-                      : scheme.onSurfaceVariant,
-                ),
+                avatar: Icon(t.icon, size: 16, color: t == selected ? scheme.onPrimary : scheme.onSurfaceVariant),
                 label: Text(t.label),
                 selected: t == selected,
                 showCheckmark: false,
@@ -634,10 +588,7 @@ class _CollapsibleSectionState extends State<_CollapsibleSection> {
           duration: const Duration(milliseconds: 150),
           alignment: Alignment.topCenter,
           child: _open
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: widget.children,
-                )
+              ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: widget.children)
               : const SizedBox(width: double.infinity),
         ),
       ],
@@ -665,12 +616,7 @@ class _ProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        PaiSpacing.lg,
-        PaiSpacing.lg,
-        PaiSpacing.lg,
-        0,
-      ),
+      padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.lg, PaiSpacing.lg, 0),
       child: HudPanel(
         blur: true,
         padding: const EdgeInsets.all(PaiSpacing.lg),
@@ -683,16 +629,9 @@ class _ProfileHeader extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: theme.colorScheme.primaryContainer,
-                border: Border.all(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.8),
-                  width: 1.5,
-                ),
+                border: Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.8), width: 1.5),
                 boxShadow: [
-                  BoxShadow(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.3),
-                    blurRadius: 18,
-                    spreadRadius: -2,
-                  ),
+                  BoxShadow(color: theme.colorScheme.primary.withValues(alpha: 0.3), blurRadius: 18, spreadRadius: -2),
                 ],
               ),
               child: Text(
@@ -710,11 +649,7 @@ class _ProfileHeader extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    profile.email,
-                    style: theme.textTheme.titleMedium,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  Text(profile.email, style: theme.textTheme.titleMedium, overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 8,
@@ -723,30 +658,19 @@ class _ProfileHeader extends StatelessWidget {
                     children: [
                       if (profile.isAdmin)
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                           decoration: BoxDecoration(
                             color: PaiColors.amber.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: PaiColors.amber.withValues(alpha: 0.6),
-                            ),
+                            border: Border.all(color: PaiColors.amber.withValues(alpha: 0.6)),
                           ),
                           child: Text(
                             'ADMIN',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: PaiColors.amber,
-                              letterSpacing: 1.6,
-                            ),
+                            style: theme.textTheme.labelSmall?.copyWith(color: PaiColors.amber, letterSpacing: 1.6),
                           ),
                         ),
                       if (profile.createdAt != null)
-                        Text(
-                          'Member since ${_fmtDate(profile.createdAt!)}',
-                          style: theme.textTheme.bodySmall,
-                        ),
+                        Text('Member since ${_fmtDate(profile.createdAt!)}', style: theme.textTheme.bodySmall),
                     ],
                   ),
                 ],
@@ -759,20 +683,7 @@ class _ProfileHeader extends StatelessWidget {
   }
 
   String _fmtDate(DateTime d) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return '${months[d.month - 1]} ${d.year}';
   }
 }
@@ -783,11 +694,7 @@ class _RemoteAccessSwitches extends StatelessWidget {
   final RemoteAccessController controller;
   final LogStreamingController? logStreaming;
   final ResourceSharingController? resourceSharing;
-  const _RemoteAccessSwitches({
-    required this.controller,
-    this.logStreaming,
-    this.resourceSharing,
-  });
+  const _RemoteAccessSwitches({required this.controller, this.logStreaming, this.resourceSharing});
 
   @override
   Widget build(BuildContext context) {
@@ -801,9 +708,7 @@ class _RemoteAccessSwitches extends StatelessWidget {
               key: const ValueKey('remote-install-switch'),
               secondary: const Icon(Icons.download_for_offline_outlined),
               title: const Text('Allow remote plugin install'),
-              subtitle: const Text(
-                'Let your other devices install and remove plugins on this one',
-              ),
+              subtitle: const Text('Let your other devices install and remove plugins on this one'),
               value: controller.value.install,
               onChanged: enabled ? controller.setInstall : null,
             ),
@@ -812,9 +717,7 @@ class _RemoteAccessSwitches extends StatelessWidget {
               key: const ValueKey('remote-invoke-switch'),
               secondary: const Icon(Icons.settings_remote_outlined),
               title: const Text('Allow remote plugin use'),
-              subtitle: const Text(
-                'Let your other devices, schedules and agents run plugins on this one',
-              ),
+              subtitle: const Text('Let your other devices, schedules and agents run plugins on this one'),
               value: controller.value.invoke,
               onChanged: enabled ? controller.setInvoke : null,
             ),
@@ -832,25 +735,15 @@ class _RemoteAccessSwitches extends StatelessWidget {
                         'Let you watch lines of files on this device live from your other devices. Lines leave this device (common secrets are masked first). Only folders you allowed in the Files plugin can be read.',
                       ),
                       value: logStreaming!.allowed,
-                      onChanged: logStreaming!.saving
-                          ? null
-                          : logStreaming!.set,
+                      onChanged: logStreaming!.saving ? null : logStreaming!.set,
                     ),
                     if (logStreaming!.error != null)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          PaiSpacing.lg,
-                          0,
-                          PaiSpacing.lg,
-                          PaiSpacing.sm,
-                        ),
+                        padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, 0, PaiSpacing.lg, PaiSpacing.sm),
                         child: Text(
                           logStreaming!.error!,
                           key: const ValueKey('log-streaming-error'),
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                            fontSize: 12,
-                          ),
+                          style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
                         ),
                       ),
                   ],
@@ -871,25 +764,15 @@ class _RemoteAccessSwitches extends StatelessWidget {
                         'Share CPU, memory, battery and network figures of this device (no app or file names) with your PAI account, so it can later pick the best device for a task.',
                       ),
                       value: resourceSharing!.allowed,
-                      onChanged: resourceSharing!.saving
-                          ? null
-                          : resourceSharing!.set,
+                      onChanged: resourceSharing!.saving ? null : resourceSharing!.set,
                     ),
                     if (resourceSharing!.error != null)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          PaiSpacing.lg,
-                          0,
-                          PaiSpacing.lg,
-                          PaiSpacing.sm,
-                        ),
+                        padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, 0, PaiSpacing.lg, PaiSpacing.sm),
                         child: Text(
                           resourceSharing!.error!,
                           key: const ValueKey('resource-sharing-error'),
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                            fontSize: 12,
-                          ),
+                          style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
                         ),
                       ),
                   ],
@@ -898,19 +781,11 @@ class _RemoteAccessSwitches extends StatelessWidget {
             ],
             if (controller.error != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  PaiSpacing.lg,
-                  PaiSpacing.xs,
-                  PaiSpacing.lg,
-                  PaiSpacing.sm,
-                ),
+                padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.xs, PaiSpacing.lg, PaiSpacing.sm),
                 child: Text(
                   controller.error!,
                   key: const ValueKey('remote-access-error'),
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.error,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
                 ),
               ),
           ],
