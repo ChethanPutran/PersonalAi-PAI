@@ -23,6 +23,7 @@ part of 'plugins_screen.dart';
   if (has('notes')) return (PaiGlyphs.note, PaiTileColors.orange);
   if (has('document')) return (PaiGlyphs.file, PaiTileColors.teal);
   if (has('agent')) return (PaiGlyphs.agents, PaiTileColors.purple);
+  if (has('transfer')) return (PaiGlyphs.transfers, PaiTileColors.teal);
   if (has('clipboard')) return (PaiGlyphs.copy, PaiTileColors.indigo);
   if (has('system') || has('docker') || has('server')) return (PaiGlyphs.server, PaiTileColors.cyan);
   if (has('mail')) return (PaiGlyphs.mail, PaiTileColors.blue);
@@ -165,6 +166,7 @@ extension _QuietPlugins on _PluginsScreenState {
   void _openPermissions() => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => PermissionsScreen(
+        backLabel: 'Capabilities',
         service: PermissionsService.of(widget.manager.api),
         deviceNames: {
           if (_me != null) _me!.id: _me!.name,

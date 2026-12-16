@@ -4,18 +4,25 @@ import '../../../plugins/permissions/permission_models.dart';
 import '../../../plugins/permissions/permissions_service.dart';
 import '../../theme/theme.dart';
 import '../../widgets/hud/hud.dart';
+import '../../widgets/pai/pai.dart';
+import '../plugins_screen.dart' show pluginTile;
 import 'permission_widgets.dart';
+
+part 'permissions_quiet.dart';
 
 /// What the user has said "allow for this session" / "always allow" to — with Revoke.
 ///
 /// Reached from the Plugins screen and from the plugin tester sheet.
 class PermissionsScreen extends StatefulWidget {
-  const PermissionsScreen({super.key, required this.service, this.deviceNames = const {}});
+  const PermissionsScreen({super.key, required this.service, this.deviceNames = const {}, this.backLabel = 'Back'});
 
   final PermissionsService service;
 
   /// device id -> friendly name, so grants read "Pixel 8" instead of a uuid.
   final Map<String, String> deviceNames;
+
+  /// Quiet look: the back link's words (the page it returns to, e.g. "Capabilities").
+  final String backLabel;
 
   @override
   State<PermissionsScreen> createState() => _PermissionsScreenState();
@@ -26,6 +33,11 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   Object? _error;
   bool _loading = false;
   final Set<String> _revoking = {};
+
+  // Quiet look: the search text (capability, plugin, device or pinned value).
+  String _quietQuery = '';
+
+  void _set(VoidCallback change) => setState(change);
 
   @override
   void initState() {
@@ -108,6 +120,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     return HudScaffold(
       appBar: HudAppBar(
         title: 'Permissions',
@@ -191,18 +204,9 @@ class _GrantCard extends StatelessWidget {
   final bool busy;
   final VoidCallback onRevoke;
 
-  String get _expiry {
-    final e = grant.expiresAt;
-    if (e != null) return 'expires ${shortDate(e)}';
-    return grant.scope == ConfirmationScope.session ? 'ends with the session' : 'no expiry';
-  }
+  String get _expiry => grant.expiryWords;
 
-  String get _usage {
-    final used = grant.lastUsedAt == null ? 'never used' : 'last used ${relativeTime(grant.lastUsedAt!)}';
-    final n = grant.useCount;
-    final times = n == 1 ? 'used once' : 'used $n times';
-    return grant.lastUsedAt == null && n == 0 ? used : '$used · $times';
-  }
+  String get _usage => grant.usageWords;
 
   @override
   Widget build(BuildContext context) {
@@ -248,5 +252,21 @@ class _GrantCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// The expiry and usage lines both looks show under a grant.
+extension _GrantWords on ConsentGrant {
+  String get expiryWords {
+    final e = expiresAt;
+    if (e != null) return 'expires ${shortDate(e)}';
+    return scope == ConfirmationScope.session ? 'ends with the session' : 'no expiry';
+  }
+
+  String get usageWords {
+    final used = lastUsedAt == null ? 'never used' : 'last used ${relativeTime(lastUsedAt!)}';
+    final n = useCount;
+    final times = n == 1 ? 'used once' : 'used $n times';
+    return lastUsedAt == null && n == 0 ? used : '$used · $times';
   }
 }
