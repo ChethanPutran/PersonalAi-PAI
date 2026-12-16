@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../device/device_switches.dart';
 import '../../device/repositories/device_repository.dart';
 import '../../home/home_overview.dart';
 import '../../models/device.dart';
@@ -7,6 +8,7 @@ import '../../plugins/device_capabilities.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import 'device_state_chip.dart';
+import 'devices_quiet.dart';
 
 /// The Devices tab: every device the user has, its real state, what it can do and what it is running.
 ///
@@ -20,7 +22,32 @@ class DevicesScreen extends StatelessWidget {
     required this.overview,
     required this.onManage,
     this.loadCapabilities,
+    this.switches,
+    this.onAddDevice,
+    this.onOpenTerminal,
+    this.terminalPage,
+    this.openLiveLogIn,
+    this.onOpenLiveLog,
+    this.onOpenCapabilities,
+    this.onStartCloudServer,
   });
+
+  /// The quiet look's per-device switches (install plugins, run capabilities, terminal); null hides them.
+  final DeviceSwitchesApi? switches;
+
+  /// The quiet look's actions: add a device, open a terminal / live log on a device, show its capabilities, start
+  /// a cloud server. Null hides each.
+  final VoidCallback? onAddDevice;
+  final void Function(DeviceInfo device)? onOpenTerminal;
+
+  /// Quiet look: the Terminal page opened inside the Devices tab (see [QuietDevices.terminalPage]).
+  final Widget Function(DeviceInfo device, VoidCallback onBack)? terminalPage;
+
+  /// Quiet look: the live-log form, opened with the Devices tab's context (see [QuietDevices.openLiveLogIn]).
+  final void Function(BuildContext context, DeviceInfo device)? openLiveLogIn;
+  final void Function(DeviceInfo device)? onOpenLiveLog;
+  final void Function(DeviceInfo device)? onOpenCapabilities;
+  final VoidCallback? onStartCloudServer;
 
   /// The device list with live presence.
   final DeviceRepository repository;
@@ -36,6 +63,27 @@ class DevicesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) {
+      return ListenableBuilder(
+        listenable: Listenable.merge([repository, overview]),
+        builder: (context, _) => Material(
+          type: MaterialType.transparency,
+          child: QuietDevices(
+            devices: repository.devices,
+            overview: overview,
+            loading: repository.isLoading,
+            switches: switches,
+            onAddDevice: onAddDevice,
+            onOpenTerminal: onOpenTerminal,
+            terminalPage: terminalPage,
+            openLiveLogIn: openLiveLogIn,
+            onOpenLiveLog: onOpenLiveLog,
+            onOpenCapabilities: onOpenCapabilities,
+            onStartCloudServer: onStartCloudServer,
+          ),
+        ),
+      );
+    }
     return HudScaffold(
       appBar: HudAppBar(
         title: 'Devices',

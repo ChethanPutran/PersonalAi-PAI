@@ -16,7 +16,9 @@ import 'device/resource_sharing.dart';
 import 'terminal/terminal_api.dart';
 import 'ui/help/help_screen.dart';
 import 'ui/terminal/open_terminal.dart';
+import 'ui/terminal/terminal_quiet.dart';
 import 'ui/channels/start_log_sheet.dart';
+import 'device/device_switches.dart';
 import 'ui/notes/notes_screen.dart';
 import 'ui/watches/watches_screen.dart';
 import 'notes/notes_api.dart';
@@ -250,7 +252,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   }
 
   /// "Live log": the user picks a device and a file; nothing else starts a channel.
-  void _openLiveLog() {
+  void _openLiveLog({String? onDevice}) {
     final channelApi = _channelApi;
     final context = _navigatorKey.currentContext;
     if (channelApi == null || context == null || !context.mounted) return;
@@ -259,18 +261,23 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       api: channelApi,
       devices: () => _deviceRepository?.devices ?? const [],
       thisDeviceId: deviceId,
+      initialDeviceId: onDevice,
     );
   }
 
   /// "Terminal": the user picks a connected device and types their password; nothing else opens a shell.
-  void _openTerminal() {
+  void _openTerminal({String? onDevice}) {
     final terminalApi = _terminalApi;
     final context = _navigatorKey.currentContext;
     if (terminalApi == null || context == null || !context.mounted) return;
     openTerminal(
       context,
       api: terminalApi,
-      devices: () => _deviceRepository?.devices ?? const [],
+      // From a device's page: only that device to pick.
+      devices: () => [
+        for (final d in _deviceRepository?.devices ?? const <DeviceInfo>[])
+          if (onDevice == null || d.id == onDevice) d,
+      ],
       thisDeviceId: deviceId,
     );
   }
@@ -1581,6 +1588,26 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         overview: homeOverview,
         onManage: () => setState(() => page = PaiTab.profile.index),
         loadCapabilities: _pluginManager!.capabilitiesOnDevice,
+        switches: HttpDeviceSwitchesApi(api),
+        // Adding a device (enrolment, a cloud server) lives in Settings → Devices.
+        onAddDevice: () => setState(() => page = PaiTab.profile.index),
+        onStartCloudServer: _cloudServer == null ? null : () => setState(() => page = PaiTab.profile.index),
+        onOpenTerminal: (d) => _openTerminal(onDevice: d.id),
+        terminalPage: _terminalApi == null
+            ? null
+            : (d, onBack) => QuietTerminal(api: _terminalApi!, device: d, onBack: onBack),
+        openLiveLogIn: _channelApi == null
+            ? null
+            : (ctx, d) => openLiveLog(
+                ctx,
+                api: _channelApi!,
+                devices: () => _deviceRepository?.devices ?? const [],
+                thisDeviceId: deviceId,
+                initialDeviceId: d.id,
+                backLabel: 'Devices',
+              ),
+        onOpenLiveLog: (d) => _openLiveLog(onDevice: d.id),
+        onOpenCapabilities: (_) => setState(() => page = PaiTab.plugins.index),
       ),
       PaiTab.plugins: PluginsScreen(
         manager: _pluginManager!,

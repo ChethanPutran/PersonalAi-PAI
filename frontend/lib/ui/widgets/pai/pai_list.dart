@@ -406,6 +406,8 @@ class PaiPillButton extends StatelessWidget {
     this.filled = true,
     this.height = 30,
     this.radius,
+    this.expand = false,
+    this.outlined = false,
   });
 
   final String label;
@@ -418,10 +420,16 @@ class PaiPillButton extends StatelessWidget {
   /// Corner radius; default: fully round.
   final double? radius;
 
+  /// Fill the available width (form buttons side by side).
+  final bool expand;
+
+  /// A white button with a hairline border (Cancel next to a filled Start), instead of the grey field.
+  final bool outlined;
+
   @override
   Widget build(BuildContext context) {
     final d = context.design;
-    final fg = filled ? d.onAccent : context.pai.muted;
+    final fg = filled ? d.onAccent : (outlined ? context.pai.strong : context.pai.muted);
     final r = BorderRadius.circular(radius ?? height / 2);
     return Semantics(
       button: true,
@@ -429,19 +437,24 @@ class PaiPillButton extends StatelessWidget {
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: paiIsPhone(context) ? 44 : 0),
         child: Center(
-          widthFactor: 1,
+          widthFactor: expand ? null : 1,
           heightFactor: 1,
           child: Material(
-            color: filled ? d.accent : d.field,
-            borderRadius: r,
+            color: filled ? d.accent : (outlined ? d.raised : d.field),
+            shape: RoundedRectangleBorder(
+              borderRadius: r,
+              side: outlined && !filled ? BorderSide(color: d.hairlineStrong) : BorderSide.none,
+            ),
             child: InkWell(
               onTap: onPressed,
               borderRadius: r,
               child: Container(
                 height: height,
+                width: expand ? double.infinity : null,
                 padding: EdgeInsets.symmetric(horizontal: height > 30 ? 14 : 12),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     if (glyph != null) ...[
                       PaiIcon(glyph!, size: 15, color: fg, strokeWidth: filled ? 2.2 : 1.75),
@@ -551,6 +564,138 @@ class PaiAvatar extends StatelessWidget {
       child: Text(
         initials,
         style: TextStyle(color: Colors.white, fontSize: size * 0.43, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
+/// An on/off switch like the mockups' (38 x 22 on desktop, 51 x 31 on phones): the accent when on, a field tint when
+/// off, the knob sliding between. [onChanged] null shows it disabled.
+class PaiSwitch extends StatelessWidget {
+  const PaiSwitch({super.key, required this.value, required this.onChanged, this.label});
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  /// What the switch controls, for screen readers.
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.design;
+    final phone = paiIsPhone(context);
+    final w = phone ? 51.0 : 38.0;
+    final h = phone ? 31.0 : 22.0;
+    final knob = h - 4;
+    final enabled = onChanged != null;
+    final duration = PaiMotion.durationOf(context, PaiMotion.quick);
+    return Semantics(
+      toggled: value,
+      enabled: enabled,
+      label: label,
+      child: GestureDetector(
+        onTap: enabled ? () => onChanged!(!value) : null,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: phone ? 44 : 0),
+          child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Opacity(
+              opacity: enabled ? 1 : 0.5,
+              child: AnimatedContainer(
+                duration: duration,
+                width: w,
+                height: h,
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: value ? d.accent : d.hairlineStrong,
+                  borderRadius: BorderRadius.circular(h / 2),
+                ),
+                child: AnimatedAlign(
+                  duration: duration,
+                  curve: Curves.easeOut,
+                  alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    width: knob,
+                    height: knob,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.2),
+                          blurRadius: 2,
+                          offset: const Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A macOS-style segmented control: a field-coloured track with the chosen segment raised.
+/// [expand] stretches the segments to fill the width (forms); otherwise they hug their labels (toolbars).
+class PaiSegments<T> extends StatelessWidget {
+  const PaiSegments({
+    super.key,
+    required this.items,
+    required this.value,
+    required this.onChanged,
+    this.expand = false,
+  });
+
+  /// Value, label and an optional key for each segment.
+  final List<(T, String, Key?)> items;
+  final T value;
+  final ValueChanged<T> onChanged;
+  final bool expand;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.design;
+    final p = context.pai;
+    Widget part((T, String, Key?) item) {
+      final (v, label, key) = item;
+      final on = v == value;
+      final child = Semantics(
+        button: true,
+        selected: on,
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => onChanged(v),
+          child: Container(
+            alignment: expand ? Alignment.center : null,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: BoxDecoration(
+              color: on ? d.raised : Colors.transparent,
+              borderRadius: BorderRadius.circular(6),
+              boxShadow: on
+                  ? [BoxShadow(color: Colors.black.withValues(alpha: d.isDark ? 0.3 : 0.08), blurRadius: 2)]
+                  : null,
+            ),
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: on ? p.strong : p.muted),
+            ),
+          ),
+        ),
+      );
+      return expand ? Expanded(child: child) : child;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(color: d.field, borderRadius: BorderRadius.circular(8)),
+      child: Row(
+        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+        children: [for (final i in items) part(i)],
       ),
     );
   }

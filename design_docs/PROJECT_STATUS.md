@@ -62,7 +62,8 @@ Audit and direction in [PAI-FE-011](13_frontend/ui_redesign.md). The owner keeps
 | Components, motion primitives, shell, Home, Assistant (phase 2) | [PAI-FE-011](13_frontend/ui_redesign.md) | Superseded by phase 2b | - |
 | Mockup-matched tokens, line icons, building blocks, navigation (sidebar, rail, tab bar + More), Home, Assistant (phase 2b) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
 | Activity, task details, request timeline, approval dialog/sheet and the chat's inline approval, per-tab page stacks (phase 3) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
-| Devices, Capabilities, Automations, Settings, other screens, web restyle (phases 4 to 5) | [PAI-FE-011](13_frontend/ui_redesign.md) | Planned | - |
+| Devices, Terminal, Live log, Capabilities, Capability configuration, Plugin settings, Plugin test, Permissions (phase 4) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
+| Agents, Automations, Watches, Notes, Documents, Transfers, Settings, Help, states, web and admin restyle (phase 5 on) | [PAI-FE-011](13_frontend/ui_redesign.md) | Planned | - |
 
 ## Home and command-center work (2026-12-13)
 

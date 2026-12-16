@@ -15,6 +15,10 @@ import 'permissions/permissions_screen.dart';
 import 'widgets/param_field.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+import 'package:flutter/services.dart';
+
+part 'plugin_test_quiet.dart';
 
 /// Unified plugin tester.
 ///
@@ -101,8 +105,15 @@ class _PluginTestScreenState extends State<PluginTestScreen> {
 
   PermissionsService get _permissions => widget.permissions ?? PermissionsService.of(widget.manager.api);
 
+  // Quiet look: the plugin and capability picked in the page (null = the first one).
+  String? _quietPluginId;
+  String? _quietCapabilityId;
+
+  void _set(VoidCallback change) => setState(change);
+
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     return _isFocused ? _buildFocused() : _buildGlobal();
   }
 
@@ -352,10 +363,19 @@ class CapabilityTestSheet extends StatefulWidget {
     required this.thisDeviceId,
     required this.device,
     required this.permissions,
+    this.leading,
   });
+
+  /// Quiet look: the sheet becomes a page. [leading] (title and pickers) goes above the parameters, the result
+  /// sits beside them on desktop and below them on a phone.
+  final Widget? leading;
 
   @override
   State<CapabilityTestSheet> createState() => _CapabilityTestSheetState();
+
+  /// Tests set a fixed run time so golden images do not depend on how fast the machine ran the fake call.
+  @visibleForTesting
+  static Duration? debugTookOverride;
 }
 
 class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
@@ -371,6 +391,21 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
 
   String? _error;
   Map<String, dynamic>? _result;
+
+  /// How long the last run took and how it ran (quiet result pane).
+  Duration? _took;
+  String? _ranHow;
+  final Map<String, TextEditingController> _quietText = {};
+
+  void _set(VoidCallback change) => setState(change);
+
+  @override
+  void dispose() {
+    for (final c in _quietText.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -441,7 +476,10 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
       _error = null;
       _result = null;
       _status = null;
+      _took = null;
+      _ranHow = null;
     });
+    final watch = Stopwatch()..start();
 
     try {
       if (_isRemote) {
@@ -462,6 +500,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
         setState(() {
           _busy = false;
           _status = null;
+          _took = CapabilityTestSheet.debugTookOverride ?? watch.elapsed;
         });
       }
     }
@@ -515,6 +554,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
   Future<void> _runNative(Map<String, dynamic> params) async {
     _setStatus(null);
     final result = await widget.dispatcher.invoke(capability: widget.capability.id, parameters: params);
+    _ranHow = 'run here';
     _result = _normalizeResult(result);
   }
 
@@ -573,6 +613,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
     required String deviceName,
     Set<ConfirmationScope>? limitScopes,
   }) async {
+    _ranHow = 'device executor';
     final taskId = outcome.taskId;
 
     if (outcome.awaitingConfirmation) {
@@ -871,6 +912,7 @@ class _CapabilityTestSheetState extends State<CapabilityTestSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.leading != null && !context.design.brackets) return _quietPage(context);
     final insets = MediaQuery.of(context).viewInsets.bottom;
     final maxHeight = MediaQuery.of(context).size.height * 0.9;
 
