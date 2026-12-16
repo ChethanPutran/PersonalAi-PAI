@@ -7,8 +7,11 @@ import '../../core/api/api_client.dart';
 import '../../transfer/transfer_tracker.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
 import 'agent_detail_screen.dart';
 import 'start_agent_sheet.dart';
+
+part 'agents_quiet.dart';
 
 /// The user's agents: start one with a goal, and pause / resume / stop any that are running.
 class AgentsScreen extends StatefulWidget {
@@ -59,6 +62,13 @@ class _AgentsScreenState extends State<AgentsScreen> {
   String? _error;
   Timer? _timer;
 
+  // Quiet look: the agent shown beside the list (null = the first one), and the phone's answer box.
+  String? _quietSelectedId;
+  final _quietAnswer = TextEditingController();
+  bool _quietSending = false;
+
+  void _set(VoidCallback change) => setState(change);
+
   @override
   void initState() {
     super.initState();
@@ -69,6 +79,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _quietAnswer.dispose();
     super.dispose();
   }
 
@@ -126,6 +137,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     final active = _agents.where((a) => a.state.isActive).toList();
     final done = _agents.where((a) => !a.state.isActive).toList();
     return HudScaffold(

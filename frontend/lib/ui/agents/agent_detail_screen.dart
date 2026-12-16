@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import '../../agents/agent_service.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
-import 'agents_screen.dart' show stateStyle;
+import '../widgets/pai/pai.dart';
+import 'agents_screen.dart' show quietAgentPill, quietAgentState, quietAgentTile, stateStyle;
+
+part 'agent_detail_quiet.dart';
 
 /// One agent: its state, a live feed of what it thinks / does / sees / says, and the controls
 /// (pause, resume, stop, and a box to talk to it or answer its question).
@@ -15,11 +18,19 @@ class AgentDetailScreen extends StatefulWidget {
     required this.service,
     required this.initial,
     this.pollEvery = const Duration(seconds: 2),
+    this.embedded = false,
+    this.onChanged,
   });
 
   final AgentService service;
   final AgentRunInfo initial;
   final Duration pollEvery;
+
+  /// Quiet look: drawn as the pane beside the agents list (no back link, no page background).
+  final bool embedded;
+
+  /// Called after a control or an answer changed the agent, so a list beside it can refresh.
+  final VoidCallback? onChanged;
 
   @override
   State<AgentDetailScreen> createState() => _AgentDetailScreenState();
@@ -79,6 +90,7 @@ class _AgentDetailScreenState extends State<AgentDetailScreen> {
     }
     _timer ??= Timer.periodic(widget.pollEvery, (_) => _refresh());
     await _refresh();
+    widget.onChanged?.call();
   }
 
   Future<void> _send() async {
@@ -90,6 +102,7 @@ class _AgentDetailScreenState extends State<AgentDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     final s = stateStyle(context, _agent);
     final text = Theme.of(context).textTheme;
     final paused = _agent.state == AgentRunState.paused;
