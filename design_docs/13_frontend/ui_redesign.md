@@ -8,10 +8,10 @@
 | Title | UI Redesign: Two Looks (Quiet and HUD) |
 | Module | [13 Frontend](README.md) |
 | Status | Approved |
-| Implementation status | Partially Implemented (phases 1 and 2: look setting, theme, shared widgets, components, shell, Home, Assistant; see section 8) |
+| Implementation status | Partially Implemented (phases 1 to 4: look setting, theme, shared widgets, shell, Home, Assistant, Activity, approvals, Devices, Terminal, Live logs, Capabilities, Capability configuration, Plugin settings, Plugin test, Permissions; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 0.7 |
+| Version | 0.8 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -175,6 +175,45 @@ Differences from these boards that are deliberate or wait for data:
 - Step result summaries ("11 files found") are not shown in Activity: the task list carries no summary.
 - The Activity list shows one row per task (the boards' sample has one task per request).
 
+Phase 4, Devices and Capabilities (branch `feat/ui-devices`, stacked on `feat/ui-activity`), matched to the Devices,
+Terminal, LiveLog, Capabilities, CapabilityConfig, PluginSettings, PluginTest and Permissions boards and their phone
+versions. Every page opens inside its tab's page stack; every action calls the same methods as the HUD screen:
+- Devices (`ui/devices/devices_quiet.dart`, `device/device_switches.dart`): devices beside the selected one with its
+  facts and the owner's switches (remote install, remote use, terminal) as `PaiSwitch` rows; phone: grouped rows and
+  a pushed device page.
+- Terminal (`ui/terminal/terminal_quiet.dart`): the password card and the rules before a session; a dark terminal
+  card with the status pill, the session clock ("ends after 15 min idle") and End; on phones a key row (Esc, Tab,
+  Ctrl, Alt, arrows) and a command field.
+- Live log (`ui/channels/log_tail_screen.dart`, `start_log_sheet.dart`): the lines (time, coloured level) with level
+  filter, search (regex), wrap and copy; on wide screens the start form beside them to switch files; the form alone is
+  a dialog on desktop and a page on phones.
+- Capabilities (`ui/plugins/plugins_quiet.dart`): Installed / Available with search, the user's built-in plugins with
+  their switches, one group per device, and the selected plugin beside the list (switch, capabilities with how they
+  ask and their risk, Settings, Configure, Permissions, Test, Uninstall, install stage); phone: a pushed page.
+- Capability configuration (`ui/plugins/capability_config_quiet.dart`): each capability as a row with its switch,
+  opened in place to its parameters.
+- Plugin settings (`ui/plugins/widgets/plugin_settings_form_quiet.dart`): switches as rows, folder lists as rows with
+  an add field, "never touch" lists as tags, Reset per field; Save sends only the changes.
+- Plugin test (`ui/plugins/plugin_test_quiet.dart`): device, plugin and capability pickers, the parameters as labelled
+  fields ("required" in red), Run, and the result (status, time, where it ran, output with Copy) beside them or, on
+  phones, under them in a dark box. Running keeps the HUD path (server permission check, approval when asked).
+- Permissions (`ui/plugins/permissions/permissions_quiet.dart`): one card per plugin, a row per remembered approval
+  with what it is pinned to ("command: git status"), its scope, when it ends, how often it was used, and Revoke
+  (asked first, put back if the server refuses); phone: search and the board's short rows.
+- The search glyph's handle now sits on the circle (it pointed outside the icon box); all quiet goldens were redrawn.
+
+Differences from these boards that are deliberate or wait for data:
+- Terminal: the board shows the password card next to a live session; the app shows the card only while no session
+  runs.
+- Capabilities (phone) has no "Test a capability" row: the tester opens from a plugin's page. Built-in plugins'
+  subtitles are the first sentence of their description. A local install shows "Installing" without a stage (only
+  remote installs report stages).
+- Capability configuration on phones opens a capability in place instead of the board's two-level layout.
+- Plugin test: "Ask the planner instead" and "Open the trace" are not shown (a direct run has no planner request and
+  no trace link); a Permissions button takes the first one's place. The phone's Back reads "Back", not "More".
+- Permissions (phone): rows show the capability id and its pinned value, not the board's plain names ("Read files",
+  "In ~/Documents"): grants carry no such wording yet.
+
 Phase 2 (first version) implemented (branch `feat/ui-components-shell-home`, superseded by 2b above):
 
 Phase 2 implemented (branch `feat/ui-components-shell-home`, stacked on phase 1):
@@ -202,6 +241,11 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 - Activity phase: `flutter test test/ui/quiet_activity_test.dart test/ui/quiet_task_detail_test.dart
   test/ui/quiet_requests_test.dart test/permissions/quiet_approval_test.dart` (boards' sample data at both sizes,
   light and dark, plus approve once / deny, filters, pause / cancel, opening a task inside the tab and back).
+- Devices phase: `flutter test test/ui/quiet_devices_test.dart test/ui/quiet_terminal_test.dart
+  test/ui/quiet_live_log_test.dart test/ui/quiet_capabilities_test.dart test/ui/quiet_capability_config_test.dart
+  test/ui/quiet_plugin_settings_test.dart test/ui/quiet_plugin_test_test.dart test/ui/quiet_permissions_test.dart`
+  (boards' sample data at both sizes, light and dark, plus switches, sessions, log filters, install/enable, saving
+  only changes, Run and Copy, Revoke asked first).
 - Mockup match: `flutter test test/ui/quiet_mockup_test.dart test/ui/quiet_shell_test.dart test/ui/saved_prompts_page_test.dart
   test/chat/chat_stop_test.dart test/chat/chat_attach_test.dart` (Home, Assistant and Saved prompts, wired as `app.dart`
   wires them, at
@@ -230,6 +274,7 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 | 2026-12-16 | 0.4 | Stop button while a reply streams (both looks); flat quiet backdrop (ISS-0363). |
 | 2026-12-16 | 0.6 | Plan card from the stream's plan/step/confirm frames (titles, devices, run times, pending and needs-you steps); chat previews; sent file sizes; web quiet palette and static Inter weights follow the app (theme parity tests). |
 | 2026-12-16 | 0.7 | Phase 3: Activity, task details, request timeline, approval dialog/sheet and the chat's inline approval card; per-tab page stacks in the quiet look. |
+| 2026-12-16 | 0.8 | Phase 4: Devices, Terminal, Live log, Capabilities, Capability configuration, Plugin settings, Plugin test and Permissions; search glyph fixed. |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 
 ## 12. References
