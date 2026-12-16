@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/api/api_client.dart';
 import '../../notes/notes_api.dart';
 import '../../plugins/builtin_plugins.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'notes_quiet.dart';
 
 /// The user's notes: newest first, a search box, a tag filter, and a tap to read one in full. The user can create a
 /// note (+), and edit, rename or delete one from its full view. (Asking PAI "save a note: ..." works too.)
@@ -15,10 +19,14 @@ class NotesScreen extends StatefulWidget {
     super.key,
     required this.api,
     this.searchDelay = const Duration(milliseconds: 300),
+    this.saveDelay = const Duration(milliseconds: 800),
     this.onPluginOff,
   });
   final NotesApi api;
   final Duration searchDelay;
+
+  /// Quiet look: how long after the last keystroke an open note is saved.
+  final Duration saveDelay;
 
   /// Called when the server says the Notes plugin is off (switched off elsewhere since the tab loaded).
   final VoidCallback? onPluginOff;
@@ -36,6 +44,11 @@ class _NotesScreenState extends State<NotesScreen> {
   String? _error;
   Timer? _debounce;
   int _seq = 0; // a slow older response never overwrites a newer one
+
+  // Quiet look: the note open beside the list (desktop; null = the first one).
+  String? _quietSelectedId;
+
+  void _set(VoidCallback change) => setState(change);
 
   @override
   void initState() {
@@ -194,6 +207,7 @@ class _NotesScreenState extends State<NotesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _quietBuild(context);
     final filtering = _search.text.trim().isNotEmpty || _tag.isNotEmpty;
     final tags = _allTags.toList()..sort();
     return HudScaffold(
@@ -421,8 +435,10 @@ class _NotesTabState extends State<NotesTab> {
     listenable: widget.plugins,
     builder: (context, _) {
       final c = widget.plugins;
+      final quiet = !context.design.brackets;
       if (!c.loaded) {
         // Still loading: wait. A failed load falls through to the screen, where the server has the final word.
+        if (c.loading && quiet) return const _QuietNotesLoading();
         if (c.loading) {
           return const HudScaffold(
             appBar: HudAppBar(title: 'Notes'),
@@ -432,7 +448,7 @@ class _NotesTabState extends State<NotesTab> {
         return NotesScreen(api: widget.api, onPluginOff: () => unawaited(c.load()));
       }
       final on = c.plugins.any((p) => p.id == NotesTab.pluginId && p.enabled);
-      if (!on) return _off(context, c);
+      if (!on) return quiet ? _QuietNotesOff(controller: c) : _off(context, c);
       return NotesScreen(key: const ValueKey('notes-on'), api: widget.api, onPluginOff: () => unawaited(c.load()));
     },
   );
