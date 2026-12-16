@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../../../plugins/plugin_settings.dart';
 import '../../theme/theme.dart';
+import '../../widgets/pai/pai.dart';
+
+part 'plugin_settings_form_quiet.dart';
 
 /// True when two setting values are the same (lists compare by content).
 bool sameSettingValue(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
@@ -87,6 +90,8 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
   TextEditingController _ctrl(String key, [String initial = '']) =>
       _text.putIfAbsent(key, () => TextEditingController(text: initial));
 
+  void _mark(VoidCallback change) => setState(change);
+
   void _set(String key, Object? value) {
     setState(() {
       _values[key] = value;
@@ -99,6 +104,14 @@ class _PluginSettingsFormState extends State<PluginSettingsForm> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final f in widget.settings.fields) ...[_quietField(context, f), const SizedBox(height: 26)],
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

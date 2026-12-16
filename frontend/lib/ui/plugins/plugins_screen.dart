@@ -865,6 +865,11 @@ class _PluginsScreenState extends State<PluginsScreen> {
           load: () => widget.manager.loadSettings(targetId, plugin.id),
           save: (changes) => widget.manager.saveSettings(targetId, plugin.id, changes),
           footer: isThisDevice && plugin.id == _filesAndroidId ? _filesFooter() : null,
+          pluginId: plugin.id,
+          description: plugin.description,
+          version: isThisDevice
+              ? widget.manager.installedVersion(plugin.id)
+              : widget.manager.updateFor(plugin.id, deviceId: targetId)?.installedVersion,
         ),
       ),
     );
