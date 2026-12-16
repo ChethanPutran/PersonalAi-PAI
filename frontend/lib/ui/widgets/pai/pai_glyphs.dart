@@ -185,6 +185,11 @@ abstract final class PaiGlyphs {
   /// Usage.
   static const chart = PaiGlyph('M4 20V10M10 20V4M16 20v-7M22 20H2');
 
+  /// Scan a QR code.
+  static const scan = PaiGlyph(
+    'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16',
+  );
+
   /// Sign out (arrow leaving).
   static const signOut = PaiGlyph('M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10');
 
@@ -270,6 +275,7 @@ abstract final class PaiGlyphs {
     'wifiOff': wifiOff,
     'play': play,
     'chart': chart,
+    'scan': scan,
     'signOut': signOut,
     'mail': mail,
     'trash': trash,

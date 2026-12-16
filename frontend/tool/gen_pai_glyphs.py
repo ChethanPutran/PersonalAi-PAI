@@ -63,6 +63,7 @@ ICONS = {
  'copy': ('Copy', '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'),
  'cloud': ('Cloud server', '<path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 10a4 4 0 0 1-.5 8z"/>'),
  'waveform': ('Voice', '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>'),
+ 'scan': ('Scan a QR code', '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/>'),
  'stop': ('Stop', '<rect x="6" y="6" width="12" height="12" rx="1.5"/>'),
 }
 BRAND = ('<circle cx="12" cy="12" r="7.5"/>', '<circle cx="12" cy="12" r="2.5"/>')

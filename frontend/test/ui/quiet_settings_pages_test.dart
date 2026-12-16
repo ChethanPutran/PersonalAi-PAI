@@ -36,6 +36,9 @@ class _Api extends FakeCloudApi {
       return {'id': 'u1', 'email': 'sam@example.com', 'display_name': '', 'timezone': 'UTC', 'locale': 'en'};
     }
     if (path == '/account/personalization') return {'tone': 'friendly', 'detail': 'balanced'};
+    if (path == '/account/usage') {
+      return {'tracked': true, 'used_usd': 3.4, 'limit_usd': 10.0, 'limit_source': 'account', 'calls': 120};
+    }
     if (path == '/voice/wake-words') {
       return {
         'enabled': true,
@@ -125,7 +128,11 @@ void main() {
     if (section != null) {
       final phone = size.width < 600;
       final key = Key(phone ? 'settings-open-$section' : 'settings-nav-$section');
-      if (phone) await t.scrollUntilVisible(find.byKey(key), 200, scrollable: find.byType(Scrollable).first);
+      if (phone) {
+        await t.scrollUntilVisible(find.byKey(key), 200, scrollable: find.byType(Scrollable).first);
+        await t.ensureVisible(find.byKey(key));
+        await frames(t, 2);
+      }
       await t.tap(find.byKey(key));
       await frames(t, 8);
     }

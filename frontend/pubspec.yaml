@@ -66,6 +66,8 @@ dependencies:
   xterm: ^4.0.0
   desktop_drop: ^0.8.4
   cross_file: ^0.3.5+5
+  mobile_scanner: ^7.5.1
+  qr_flutter: ^4.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
