@@ -7,6 +7,9 @@ import '../../services/voice/voice_socket.dart';
 import '../../services/voice/voice_tuning.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+
+part 'voice_quiet.dart';
 
 /// Full-screen, hands-free voice conversation (ChatGPT-voice style).
 ///
@@ -120,8 +123,12 @@ class _VoiceScreenState extends State<VoiceScreen> {
     };
   }
 
+  void _set(VoidCallback change) => setState(change);
+
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets)
+      return ListenableBuilder(listenable: _c, builder: (context, _) => _quietBuild(context));
     final scheme = Theme.of(context).colorScheme;
     return ListenableBuilder(
       listenable: _c,
