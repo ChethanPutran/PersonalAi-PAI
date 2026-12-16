@@ -11,8 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import ImagePart, LLMMessage, LLMRequest
-from pai.llm.router import ROUTE_CHAT
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,7 @@ async def ask_about_untrusted(
     data: str | None = None,
     limit: int | None = None,
     images: list[ImagePart] | None = None,
-    route: str = ROUTE_CHAT,
+    route: LLMRouteName,
     temperature: float = 0.2,
     max_tokens: int = 700,
     escaped: bool = False,

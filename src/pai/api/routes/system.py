@@ -173,6 +173,79 @@ async def models_registry(context: PAIAppContext = Depends(get_app_context)) -> 
     return registry_report(registry, context.model_roles or {})
 
 
+class LLMRouteInfo(BaseModel):
+    """One route of the catalogue, as the Settings editor lists it."""
+
+    name: str
+    group: str
+    label: str
+    description: str
+    needs_tools: bool
+
+
+class LLMKindInfo(BaseModel):
+    """A provider kind: its default API root (None = the vendor SDK's own) and whether it needs a key."""
+
+    kind: str
+    default_base_url: str | None
+    needs_key: bool
+
+
+class LLMProviderKeyInfo(BaseModel):
+    """Whether a provider's key variable is set (the NAME only; the key never leaves .env)."""
+
+    id: str
+    kind: str
+    api_key_env: str
+    key_set: bool
+
+
+class LLMCatalog(BaseModel):
+    """`GET /system/llm/catalog`: what the providers and routes editors need (design PAI-LLM-011)."""
+
+    routes: list[LLMRouteInfo]
+    kinds: list[LLMKindInfo]
+    providers: list[LLMProviderKeyInfo]
+
+
+@router.get("/llm/catalog", dependencies=[Depends(get_current_admin)], response_model=LLMCatalog)
+async def llm_catalog() -> LLMCatalog:
+    """Every route the code calls (with what it is for), every provider kind with its default endpoint, and per configured
+    provider whether its key variable is set in the environment or .env. Read from the saved files, not the running
+    router, so a provider added in Settings shows its key state before Reload system."""
+    from pai.common.enums.llm import LLMProviderName
+    from pai.config.app import Config
+    from pai.llm.provider import kind_defaults
+    from pai.llm.routes import ROUTE_SPECS
+
+    routes = [
+        LLMRouteInfo(
+            name=str(s.name), group=str(s.group), label=s.label, description=s.description, needs_tools=s.needs_tools
+        )
+        for s in ROUTE_SPECS.values()
+    ]
+    kinds = []
+    for kind in LLMProviderName:
+        base, needs_key = kind_defaults(kind)
+        kinds.append(LLMKindInfo(kind=str(kind), default_base_url=base, needs_key=needs_key))
+    try:
+        config = Config()  # a fresh read of the saved files (the cached startup config may be older)
+    except ValueError as exc:  # pydantic's ValidationError is a ValueError: a broken file must not break the page
+        logger.warning("llm catalog: the saved configuration does not load: %s", exc)
+        config = None
+    providers = (
+        [
+            LLMProviderKeyInfo(
+                id=pid, kind=str(e.kind), api_key_env=e.key_env(pid), key_set=bool(config.llm_api_key(pid))
+            )
+            for pid, e in config.llm_providers.items()
+        ]
+        if config is not None
+        else []
+    )
+    return LLMCatalog(routes=routes, kinds=kinds, providers=providers)
+
+
 # ---- settings editor ------------------------------------------------------------------------------------------
 
 

@@ -205,6 +205,7 @@
 | PAI-LLM-008 | [LLM, Voice and Generation Robustness: Deep Audit](10_llm_and_voice/llm_robustness_audit.md) | Approved | Audit of implemented features |
 | PAI-LLM-009 | [Token Budget and Context-Window Guard](10_llm_and_voice/token_budget_and_context_guard.md) | Approved | Implemented (step 5 admin highlight pending) |
 | PAI-LLM-010 | [Reasoning levels per role](10_llm_and_voice/reasoning_levels.md) | Approved | Implemented |
+| PAI-LLM-011 | [LLM providers and routes](10_llm_and_voice/llm_providers_and_routes.md) | Approved | Implemented |
 
 ### 11 Agents And Automation
 | ID | Document | Design status | Implementation status |

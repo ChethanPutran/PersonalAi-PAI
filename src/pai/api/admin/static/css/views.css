@@ -226,6 +226,12 @@
 .pick-row.selected { box-shadow: inset 3px 0 0 var(--accent); }
 .routes { display: flex; flex-direction: column; gap: var(--s-3); }
 .route-row { display: flex; flex-direction: column; gap: var(--s-1); }
+/* LLM providers editor (PAI-LLM-011): one card per provider, its settings in a grid */
+.llm-providers { display: flex; flex-direction: column; gap: var(--s-3); }
+.llm-provider .card-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); }
+.llm-provider .card-head h4 { margin: 0; margin-right: auto; display: flex; align-items: center; gap: var(--s-2); }
+.llm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--s-3); }
+.llm-field { display: flex; flex-direction: column; gap: var(--s-1); }
 
 /* ---- Phone: tighter settings padding ---- */
 @media (max-width: 760px) {

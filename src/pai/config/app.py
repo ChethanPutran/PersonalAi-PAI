@@ -2,6 +2,7 @@
 :class:`Config`. Secrets (API keys, passwords, JWT secret) live in :class:`SecretSettings` and come from ``.env`` only.
 """
 
+import os
 from typing import Any
 
 from pydantic import Field, model_validator
@@ -12,6 +13,7 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
+from pai.common.enums.llm import LLMProviderName, LLMRouteName
 from pai.config.models.admin import AdminConfig
 from pai.config.models.app import APIConfig, AppConfig, SeverConfig
 from pai.config.models.channels import ChannelsConfig
@@ -22,7 +24,18 @@ from pai.config.models.event_bus import EventBusConfig
 from pai.config.models.executor import ExecutorConfig
 from pai.config.models.features import FeatureFlagsConfig
 from pai.config.models.generation import GenerationConfig
-from pai.config.models.llm import LLMContextConfig, LLMCostConfig, LLMProviderConfig, LLMReasoningConfig, ModelPrice
+from pai.config.models.llm import (
+    LEGACY_KEY_ENV,
+    LLMContextConfig,
+    LLMCostConfig,
+    LLMProviderConfig,
+    LLMProviderEntry,
+    LLMReasoningConfig,
+    ModelPrice,
+    RouteTarget,
+    check_llm_wiring,
+    convert_legacy_llm,
+)
 from pai.config.models.logging import LoggingConfig
 from pai.config.models.managed_servers import ManagedServersConfig
 from pai.config.models.maps import MapsConfig
@@ -44,6 +57,14 @@ from pai.config.models.voice import VoiceConfig
 from pai.config.models.watch import WatchConfig
 from pai.config.models.web_search import NotesConfig, WebSearchConfig
 from pai.config.paths import CONFIG_FILES
+
+
+def _dotenv_value(name: str) -> str | None:
+    """A variable from the .env file the secret settings read (a provider key named by `api_key_env`). Read on every call,
+    not cached: a key added to .env is picked up by the next Reload system, like the other secrets."""
+    from dotenv import dotenv_values
+
+    return dotenv_values(".env").get(name) or None
 
 
 class SecretSettings(BaseSettings):
@@ -187,10 +208,14 @@ class Config(BaseSettings):
     event_bus: EventBusConfig
     context: ContextConfig = Field(default_factory=ContextConfig)
     memory: MemoryConfig
-    llm_provider: LLMProviderConfig
-    # Per-role model overrides on the same provider, e.g. {planner: <model>, chat: <model>, agent: <model>}.
-    # A role left out uses llm_provider.model.
-    llm_routes: dict[str, str] = Field(default_factory=dict)
+    # Every LLM provider PAI may call, by id (design PAI-LLM-011): a connection (kind, endpoint, key variable), not a model.
+    llm_providers: dict[str, LLMProviderEntry] = Field(default_factory=dict)
+    # Every route in the catalogue (pai.common.enums.llm.LLMRouteName) -> {provider: <id>, model: <name>}. config.yaml
+    # holds a default for each; a missing route, an unknown route or an unknown provider is a configuration error.
+    llm_routes: dict[str, RouteTarget] = Field(default_factory=dict)
+    # Deprecated single-provider block, still read from old files: converted into llm_providers / llm_routes.default at load
+    # (convert_legacy_llm) and always None afterwards. Hidden from Settings.
+    llm_provider: LLMProviderConfig | None = Field(default=None, exclude=True)
     # Per-role reasoning level (none / minimal / low / medium / high), e.g. planner: low, chat: none. A role left empty keeps
     # the model's own default. airouter: sent as `reasoning_effort` (only values the model lists in models.yaml); local:
     # on/off per request (`chat_template_kwargs.enable_thinking`). Design PAI-LLM-010.
@@ -247,7 +272,51 @@ class Config(BaseSettings):
             bad = unknown_keys(data, cls)
             if bad:
                 raise ValueError(f"unknown setting(s) in the configuration: {format_unknown(bad)}")
+            data = convert_legacy_llm(data)
         return data
+
+    @model_validator(mode="after")
+    def _check_llm_wiring(self) -> "Config":
+        """Every route of the catalogue goes to an enabled, configured provider (refused at load and in Settings, not
+        found out by a 404 at run time)."""
+        problems = check_llm_wiring(self.llm_providers, self.llm_routes, [str(r) for r in LLMRouteName])
+        if problems:
+            raise ValueError("; ".join(problems))
+        return self
+
+    def llm_api_key(self, provider_id: str) -> str | None:
+        """The key of one provider, read from the .env variable it names (never stored in YAML)."""
+        entry = self.llm_providers[provider_id]
+        name = entry.key_env(provider_id)
+        if name == LEGACY_KEY_ENV:
+            return self.secrets.llm_api_key or None
+        return os.environ.get(name) or _dotenv_value(name)
+
+    def llm_key_for_kind(self, kind: str) -> str | None:
+        """The key of the first enabled provider of `kind` that has one (voice and generation reuse it for the same
+        company's own endpoint)."""
+        for pid, entry in self.llm_providers.items():
+            if entry.enabled and str(entry.kind) == kind:
+                key = self.llm_api_key(pid)
+                if key:
+                    return key
+        return None
+
+    def llm_provider_configs(self) -> dict[str, LLMProviderConfig]:
+        """id -> the runtime `LLMProviderConfig` (with its key) of every enabled provider. The fallback model of each is the
+        first route's model on it."""
+        first_model: dict[str, str] = {}
+        for target in self.llm_routes.values():
+            first_model.setdefault(target.provider, target.model)
+        return {
+            pid: entry.to_provider_config(self.llm_api_key(pid), first_model.get(pid))
+            for pid, entry in self.llm_providers.items()
+            if entry.enabled
+        }
+
+    def llm_route_targets(self) -> dict[str, tuple[str, str]]:
+        """route -> (provider id, model)."""
+        return {name: (t.provider, t.model) for name, t in self.llm_routes.items()}
 
     @classmethod
     def settings_customise_sources(
@@ -282,9 +351,9 @@ class Config(BaseSettings):
             if u.password is None:
                 self.database.url = u.set(password=self.secrets.database_password).render_as_string(hide_password=False)
 
-        self.llm_provider.api_key = self.secrets.llm_api_key
-        # AIRouter speech uses the same gateway: reuse the LLM key unless a voice-specific one is set.
-        if self.llm_provider.provider.value == "airouter" and self.secrets.llm_api_key:
+        # AIRouter speech uses the same gateway: reuse an airouter LLM provider's key unless a voice-specific one is set.
+        air_key = self.llm_key_for_kind(LLMProviderName.AIROUTER)
+        if air_key:
             for engine in (self.voice.speech_to_text.airouter, self.voice.text_to_speech.airouter):
                 if engine.api_key is None:
-                    engine.api_key = self.secrets.llm_api_key
+                    engine.api_key = air_key

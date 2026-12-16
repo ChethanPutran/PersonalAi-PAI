@@ -14,7 +14,7 @@ camera.capture (phone)  ->  [transfer.stage, approval]  ->  image.describe (serv
   artifact id (`transfer/artifacts.py`, owner-checked, expires in about an hour).
 - **What is checked.** The type is read from the bytes (`images.sniff_image_type`: PNG, JPEG, WebP, GIF), never from the
   file name; at most `MAX_IMAGE_BYTES` (5 MiB). Someone else's or an unknown artifact is "not available".
-- **Model.** Route `vision` (`llm_routes.vision` in config.yaml; unset = the default model). If `models.yaml` says the
+- **Model.** Route `vision` (`llm_routes.vision` in config.yaml: a provider and a model, set like every route). If `models.yaml` says the
   model has `vision: disabled` the call is refused before anything is sent, and startup warns (`check_configured`).
   Usage limits and per-user cost apply as for every call (`LLMRouter`).
 - **Asks first.** The picture leaves the server for the model provider, so the capability needs approval each time

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 from loguru import logger
 
 from pai.agents.manager import AgentManager
+from pai.common.enums.llm import LLMRouteName
 from pai.common.enums.permission import Origin
 from pai.common.enums.planning import PlanningStrategyName
 from pai.common.manager import Manager
@@ -335,7 +336,7 @@ class TaskOrchestrator(Manager):
                 decomposer.capability_selector_hybrid = orchestrator_config.capability_retrieval_mode == "hybrid"
                 decomposer.capability_selector = LLMCapabilitySelector(
                     getattr(decomposer, "llm", None),
-                    route=orchestrator_config.capability_selector_route,
+                    route=orchestrator_config.capability_selector_route or LLMRouteName.PLANNER_CAPABILITY_SELECT,
                     timeout_seconds=orchestrator_config.capability_selector_timeout_seconds,
                 )
             decomposer.task_references = orchestrator_config.task_references
@@ -2655,7 +2656,7 @@ class TaskOrchestrator(Manager):
                             max_tokens=self.chat_reply_max_tokens,
                             breakdown=prompt_tokens_by_part,
                         ),
-                        route="chat",
+                        route=LLMRouteName.CHAT,
                     ):
                         if chunk.delta:
                             await _out(sanitizer.feed(chunk.delta))

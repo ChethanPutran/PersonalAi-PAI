@@ -204,12 +204,17 @@ def test_shipped_config_uses_airouter_and_every_role_has_a_route():
 
     import yaml
 
+    from pai.common.enums.llm import LLMRouteName
+    from pai.config.models.llm import LLMProviderEntry, RouteTarget
+
     cfg = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / "config.yaml").read_text())
-    assert cfg["llm_provider"]["provider"] == "airouter"
-    # Which model each role uses is a deployment choice (it changes), so only the shape is pinned:
-    # AIRouter ids look like "<vendor>/<model>", and every role the code asks for must be routed.
-    for role in ("planner", "chat", "agent"):
-        model = cfg["llm_routes"].get(role)
-        assert isinstance(model, str) and "/" in model, (role, model)
-    assert "/" in cfg["llm_provider"]["model"]
-    LLMProviderConfig(**{**cfg["llm_provider"], "api_key": "k"})  # the section validates
+    providers = {pid: LLMProviderEntry(**p) for pid, p in cfg["llm_providers"].items()}  # every provider validates
+    assert providers["airouter"].kind == "airouter"
+    # Which model each route uses is a deployment choice (it changes), so only the shape is pinned: EVERY route of the
+    # catalogue is configured, and a route on the gateway names an id like "<vendor>/<model>".
+    for route in LLMRouteName:
+        target = RouteTarget(**cfg["llm_routes"][str(route)])
+        assert target.provider in providers, route
+        if providers[target.provider].kind == "airouter":
+            assert "/" in target.model, (route, target.model)
+    LLMProviderConfig(**providers["airouter"].to_provider_config("k", "a/b").model_dump())  # the runtime form builds

@@ -12,7 +12,7 @@ from typing import Any
 
 from loguru import logger
 
-from pai.common.enums.llm import LLMModel, LLMProviderName, ReasoningEffort
+from pai.common.enums.llm import LLMModel, LLMProviderName, LLMRouteName, ReasoningEffort
 from pai.config.models.llm import LLMProviderConfig, ModelPrice
 from pai.observability.tracer import current_span_id, current_trace_id, get_tracer
 
@@ -25,20 +25,31 @@ from .models import (
     LLMResponse,
     LLMStreamChunk,
 )
-from .provider import LLMProvider, create_provider
+from .provider import LLMConfigurationError, LLMProvider, create_provider
 
-# Routes the system itself asks for. Unregistered, they fall back to the default provider/model, so a
-# deployment that configures none behaves exactly as before.
-ROUTE_PLANNER = "planner"  # goal decomposition (strict JSON DAG)
-ROUTE_CHAT = "chat"  # conversational replies and voice (latency-sensitive)
-ROUTE_AGENT = "agent"  # long-running ReAct agents (JSON actions)
-ROUTE_VISION = (
-    "vision"  # image.describe: needs a model that reads images (llm_routes.vision; unset = the default model)
-)
-ROUTE_ADMIN_AI = (
-    "admin_ai"  # the admin panel's troubleshooting assistant (llm_routes.admin_ai; unset = the default model)
-)
-WELL_KNOWN_ROUTES = frozenset({ROUTE_PLANNER, ROUTE_CHAT, ROUTE_AGENT, ROUTE_VISION, ROUTE_ADMIN_AI})
+# The route catalogue (design PAI-LLM-011). A catalogue route the router was not given (a router built in a test, or the
+# old single-provider constructor) uses the default route; any other unknown name is an error.
+WELL_KNOWN_ROUTES = frozenset(str(r) for r in LLMRouteName)
+
+
+class LLMProviderBuildError(LLMConfigurationError):
+    """A provider that a route uses could not be built (most often: its key variable is not set)."""
+
+
+def config_router_inputs(config: Any) -> dict[str, Any]:
+    """`providers`, `routes` and `key_envs` for ``LLMRouter(...)`` / ``reconfigure_from(...)`` from a loaded ``Config``."""
+    return {
+        "providers": config.llm_provider_configs(),
+        "routes": config.llm_route_targets(),
+        "key_envs": {pid: entry.key_env(pid) for pid, entry in config.llm_providers.items()},
+    }
+
+
+def config_route_models(config: Any) -> tuple[dict[str, str], dict[str, str]]:
+    """(route -> model, route -> provider kind) for the model-registry checks and the admin "Models & prices" view."""
+    models = {name: t.model for name, t in config.llm_routes.items()}
+    kinds = {name: str(config.llm_providers[t.provider].kind) for name, t in config.llm_routes.items()}
+    return models, kinds
 
 
 def _as_model(model: str | LLMModel | None) -> LLMModel | None:
@@ -136,44 +147,86 @@ class LLMRouter:
 
     def __init__(
         self,
-        default_config: LLMProviderConfig,
+        default_config: LLMProviderConfig | None = None,
         *,
+        providers: dict[str, LLMProviderConfig] | None = None,
+        routes: dict[str, tuple[str, str]] | None = None,
+        key_envs: dict[str, str] | None = None,
         pricing: dict[str, ModelPrice] | None = None,
         cost_tracker: CostTracker | None = None,
     ) -> None:
+        """Two ways to build one: ``providers`` (id -> config) + ``routes`` (route -> (provider id, model)), the
+        configured form (``llm_providers`` / ``llm_routes``); or the old ``default_config`` (one provider whose id is its
+        kind, every route on its model)."""
         # Token/cost accounting shared by every provider this router creates (see pai.llm.cost).
         self.pricing: dict[str, ModelPrice] = dict(pricing or {})
         self.cost_tracker = cost_tracker
         # Per-account usage limit (pai.llm.limits.UsageGuard); set by the app. None = no limits enforced.
         self.usage_guard: Any | None = None
-        default_provider = default_config.provider if default_config else "openai"
-        default_model = default_config.model_name if default_config and default_config.model_name else "gpt-3.5-turbo"
-
-        logger.info(
-            "Initializing LLMRouter with default provider '{}' and model '{}'",
-            default_provider,
-            default_model,
-        )
-
-        self.default_route = ModelRoute(
-            provider=default_provider,
-            model=default_model,
-        )
-
-        if default_config is None:
-            default_config = LLMProviderConfig(
-                name=default_provider,
-                model=default_model,
-            )
-
-        self._providers: dict[str, LLMProvider] = {self.default_route.provider: self._create(default_config)}
-        self._routes: dict[str, ModelRoute] = {}
         self._reasoning: dict[str, str] = {}
         self._reasoning_support: dict[str, tuple[str, ...]] = {}
         # Providers that answered HTTP 400 to a JSON schema: not asked again in this process.
         self._schema_refused: set[str] = set()
         # Token budget (pai.llm.context_window): prompt + output must fit the model's window. No window known = no check.
         self.context = ContextGuard()
+        self._providers: dict[str, LLMProvider]
+        self._kinds: dict[str, str]
+        self._routes: dict[str, ModelRoute]
+        if providers is not None:
+            built, kinds, table, default = self._build(providers, routes or {}, key_envs or {})
+            self._providers, self._kinds, self._routes, self.default_route = built, kinds, table, default
+            logger.info(
+                "Initializing LLMRouter with providers {} and {} route(s)", sorted(self._providers), len(self._routes)
+            )
+            return
+        if default_config is None:
+            raise LLMConfigurationError("LLMRouter needs `providers` + `routes` (llm_providers / llm_routes)")
+        # The old single-provider form: the provider's id is its kind and every route uses its model.
+        logger.info(
+            "Initializing LLMRouter with default provider '{}' and model '{}'",
+            default_config.provider,
+            default_config.model_name,
+        )
+        self.default_route = ModelRoute(provider=default_config.provider, model=default_config.model_name)
+        self._providers = {self.default_route.provider: self._create(default_config)}
+        self._kinds = {self.default_route.provider: str(default_config.provider)}
+        self._routes = {}
+
+    def _build(
+        self,
+        providers: dict[str, LLMProviderConfig],
+        routes: dict[str, tuple[str, str]],
+        key_envs: dict[str, str],
+    ) -> tuple[dict[str, LLMProvider], dict[str, str], dict[str, ModelRoute], ModelRoute]:
+        """Build every provider and the route table WITHOUT touching the live router (so a reload can fail cleanly).
+
+        A provider no route uses is skipped when it cannot be built (a hosted provider whose key is not set must not block
+        a local-only setup); one a route uses raises ``LLMProviderBuildError`` naming the provider and its key variable."""
+        used = {pid for pid, _ in routes.values()}
+        unknown = sorted(used - set(providers))
+        if unknown:
+            raise LLMProviderBuildError(f"llm_routes name provider(s) that are not configured: {', '.join(unknown)}")
+        built: dict[str, LLMProvider] = {}
+        for pid, cfg in providers.items():
+            try:
+                built[pid] = self._create(cfg)
+            except LLMConfigurationError as exc:
+                hint = f" (set {key_envs[pid]} in .env)" if pid in key_envs and not cfg.api_key else ""
+                if pid in used:
+                    raise LLMProviderBuildError(f"llm_providers.{pid}: {exc}{hint}") from exc
+                logger.warning("LLM provider '{}' is not used by any route and could not be built: {}{}", pid, exc, hint)
+        kinds = {pid: str(providers[pid].provider) for pid in built}
+        table = {name: ModelRoute(provider=pid, model=_as_model(model)) for name, (pid, model) in routes.items()}
+        default = table.get(str(LLMRouteName.DEFAULT)) or next(iter(table.values()), None)
+        if default is None:
+            raise LLMProviderBuildError("llm_routes is empty: at least the 'default' route is needed")
+        return built, kinds, table, default
+
+    def kind_of(self, provider_id: str) -> str:
+        """The provider KIND (openai, airouter, local ...) behind a provider id; kind-specific request fields depend on it."""
+        # A router built without __init__ (unit tests of the helpers) has no table: an id is then its own kind.
+        kinds: dict[str, str] = getattr(self, "_kinds", {})
+        return kinds.get(provider_id, provider_id)
 
     def set_context(self, cfg: Any, registry_windows: dict[str, int] | None = None) -> None:
         self.context.configure(cfg, registry_windows)
@@ -226,7 +279,7 @@ class LLMRouter:
         a schema in this process, gets none."""
         if (
             not request.json_schema
-            or provider not in self._STRUCTURED_OUTPUT_PROVIDERS
+            or self.kind_of(provider) not in self._STRUCTURED_OUTPUT_PROVIDERS
             or provider in self._schema_refused
             or "response_format" in (request.extra or {})
         ):
@@ -254,17 +307,18 @@ class LLMRouter:
         """Add the role's reasoning level unless the caller already chose one or the provider/model can't take it.
 
         ``planner`` thinks and ``chat`` does not by default (config ``llm_reasoning``); a role with no entry is left
-        to the model (local: the global ``llm_provider.thinking``). A value the caller put in ``request.extra`` wins.
+        to the model (local: the provider's ``thinking``). A value the caller put in ``request.extra`` wins.
         """
         effort = self._reasoning.get(route or "")
         if not effort:
             return
         extra = request.extra or {}
-        if provider in self._REASONING_PROVIDERS:
+        kind = self.kind_of(provider)
+        if kind in self._REASONING_PROVIDERS:
             model = str(getattr(request.model, "value", request.model) or "")
             if "reasoning_effort" not in extra and effort in self._reasoning_support.get(model, ()):
                 request.extra = {**extra, "reasoning_effort": effort}
-        elif provider in self._THINKING_SWITCH_PROVIDERS and "chat_template_kwargs" not in extra:
+        elif kind in self._THINKING_SWITCH_PROVIDERS and "chat_template_kwargs" not in extra:
             request.extra = {**extra, "chat_template_kwargs": {"enable_thinking": effort != ReasoningEffort.NONE}}
 
     # ------------------------------------------------------------------
@@ -280,6 +334,7 @@ class LLMRouter:
         ):
             llm = self._create(config)
             self._providers[config.provider] = llm
+            self._kinds[str(config.provider)] = str(config.provider)
             return llm
 
     def _create(self, config: LLMProviderConfig) -> LLMProvider:
@@ -316,6 +371,7 @@ class LLMRouter:
         old = list(self._providers.values())
         default_model = default_config.model_name if default_config.model_name else self.default_route.model
         self._providers = {default_config.provider: provider}
+        self._kinds = {str(default_config.provider): str(default_config.provider)}
         self.default_route = ModelRoute(provider=default_config.provider, model=default_model)
         self._routes = {}
         for role, model in (routes or {}).items():
@@ -329,17 +385,57 @@ class LLMRouter:
             default_model,
             sorted(self._routes),
         )
-        if old:
-            try:
-                loop = asyncio.get_running_loop()
-                for p in old:
+        self._close_later(old, close_after_seconds)
 
-                    def _close(p: LLMProvider = p) -> asyncio.Future[None]:
-                        return asyncio.ensure_future(p.aclose())
+    def reconfigure_from(
+        self,
+        providers: dict[str, LLMProviderConfig],
+        routes: dict[str, tuple[str, str]],
+        *,
+        key_envs: dict[str, str] | None = None,
+        pricing: dict[str, ModelPrice] | None = None,
+        close_after_seconds: float = 60.0,
+        reasoning: dict[str, str] | None = None,
+        reasoning_support: dict[str, tuple[str, ...]] | None = None,
+        context: Any = None,
+        context_windows: dict[str, int] | None = None,
+    ) -> None:
+        """Apply new ``llm_providers`` / ``llm_routes`` to the RUNNING router. Every provider is built first; any error
+        (a used provider without its key) raises before anything is swapped, so the router stays as it was."""
+        old_pricing = self.pricing
+        self.pricing = dict(pricing if pricing is not None else self.pricing)
+        try:
+            built, kinds, table, default = self._build(providers, routes, key_envs or {})
+        except Exception:
+            self.pricing = old_pricing
+            raise
+        old = list(self._providers.values())
+        self._providers, self._kinds, self._routes, self.default_route = built, kinds, table, default
+        self._schema_refused = set()
+        self.set_reasoning(reasoning, reasoning_support)
+        if context is not None:
+            self.set_context(context, context_windows)
+        logger.info("LLMRouter reconfigured: providers {}, {} route(s)", sorted(built), len(table))
+        self._close_later(old, close_after_seconds)
 
-                    loop.call_later(close_after_seconds, _close)
-            except RuntimeError:  # no loop (a test): nothing to schedule
-                pass
+    def _close_later(self, providers: list[LLMProvider], after_seconds: float) -> None:
+        """Requests already running keep the old provider objects: close their HTTP clients after a grace period."""
+        if not providers:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:  # no loop (a test): nothing to schedule
+            return
+        for p in providers:
+
+            def _close(p: LLMProvider = p) -> asyncio.Future[None]:
+                return asyncio.ensure_future(p.aclose())
+
+            loop.call_later(after_seconds, _close)
+
+    def route_table(self) -> dict[str, tuple[str, str]]:
+        """route -> (provider id, model) as the router runs it now."""
+        return {name: (r.provider, str(r.model or "")) for name, r in self._routes.items()}
 
     def get_provider(self, name: str) -> LLMProvider:
         if name not in self._providers:
@@ -365,7 +461,7 @@ class LLMRouter:
 
     def resolve_route(self, route: str | None = None) -> ModelRoute:
         if route is None:
-            return self.default_route
+            route = str(LLMRouteName.DEFAULT)
         if route not in self._routes:
             if route in WELL_KNOWN_ROUTES:
                 return self.default_route
@@ -446,6 +542,7 @@ class LLMRouter:
                     **ctx_attrs,
                     "route": route or "default",
                     "provider": selected_route.provider,
+                    "provider_kind": self.kind_of(selected_route.provider),
                     "model": request.model,
                     "message_count": len(request.messages),
                     "chunk_count": chunk_count,
@@ -505,6 +602,7 @@ class LLMRouter:
             "router.generate_request",
             route=route or "default",
             provider=selected_route.provider,
+            provider_kind=self.kind_of(selected_route.provider),
             model=request.model,
             message_count=len(request.messages),
         ) as span:
@@ -567,6 +665,7 @@ class LLMRouter:
             "router.generate",
             route=route or "default",
             provider=selected_route.provider,
+            provider_kind=self.kind_of(selected_route.provider),
             model=selected_model,
             message_count=len(messages),
         ) as span:

@@ -138,39 +138,64 @@ memory:
 # LLM PROVIDER
 # ============================================================
 
-llm_provider:
-  # provider: airouter | openrouter | openai | gemini | kimi | local
-  # local: a model on this machine through an OpenAI-compatible server, no API key. Serve it, e.g.
-  #   CUDA_VISIBLE_DEVICES=0 vllm serve Qwen/Qwen3-32B-AWQ --port 8001 --max-model-len 16384 \
-  #     --enable-auto-tool-choice --tool-call-parser hermes
-  # then set provider: local, base_url: http://localhost:8001/v1 (Ollama: http://localhost:11434/v1), model: <served name>,
-  # and the same name in llm_routes. Add the model to config/models.yaml (price 0) so the startup check passes.
-  # airouter (https://www.airouter.in, OpenAI-compatible): models are gateway slugs (list:
-  # GET https://api.airouter.in/v1/models); base_url defaults to https://api.airouter.in/v1;
-  # key: LLM_PROVIDER__API_KEY=sk-air-v1-...
-  provider: airouter
-  model: alibaba/qwen3.7-flash        # default for anything without its own route below
-  base_url: null
-  temperature: 0.2
-  max_tokens: 4096
-  timeout: 60
-  max_retries: 3
-  retry_backoff: 2.0
+# LLM PROVIDERS (design PAI-LLM-011): every model server PAI may call, by id. A provider is a CONNECTION (which API, where,
+# which .env variable holds its key), not a model: the routes below choose the model per call. Any number, local and remote
+# side by side; two of the same kind are fine (two vLLM servers). Keys never go here: `api_key_env` names the .env variable
+# (empty = LLM_PROVIDERS__<ID>__API_KEY). Settings > llm_providers; applied live by Reload system.
+#   kind: airouter | openrouter | openai | gemini | kimi | local
+#   airouter (https://www.airouter.in, OpenAI-compatible): model names are gateway slugs (GET https://api.airouter.in/v1/models).
+#   local: a model served on this machine through an OpenAI-compatible server (vLLM, Ollama), no key. Serve it, e.g.
+#     CUDA_VISIBLE_DEVICES=0 vllm serve Qwen/Qwen3-32B-AWQ --port 8001 --max-model-len 16384 \
+#       --enable-auto-tool-choice --tool-call-parser hermes
+#   and add the model to config/models.yaml (price 0) so the startup check passes.
+llm_providers:
+  airouter:
+    kind: airouter
+    base_url: null                      # null = the kind's default endpoint (https://api.airouter.in/v1)
+    api_key_env: LLM_PROVIDER__API_KEY  # the .env variable with the key
+    temperature: 0.2
+    max_tokens: 4096
+    timeout: 60
+    max_retries: 3
+    retry_backoff: 2.0
+  local:
+    kind: local
+    base_url: http://llm-server:8000/v1 # the compose service pai-llm-server; on a bare host http://localhost:8001/v1
+    models: [Qwen/Qwen3-32B-AWQ]        # what the server serves (offered in the route picker)
+    thinking: false
+    temperature: 0.2
+    max_tokens: 32000
+    timeout: 120
+    max_retries: 2
 
-# Per-role models on the provider above. A role left out uses llm_provider.model.
+# LLM ROUTES: EVERY model call in PAI goes through one of these routes, and each route picks its own provider (an id above)
+# and model. All routes must be listed (the list is pai.common.enums.llm.LLMRouteName; a missing or unknown one is an error).
+# Settings > llm_routes; applied live by Reload system.
 llm_routes:
-  planner: alibaba/qwen3.7-flash     # goal decomposition: strict JSON plans
-  chat: inclusionai/ling-3.0-flash         # replies + voice: latency matters most
-  agent: alibaba/qwen3.7-flash       # long-running ReAct agents: JSON actions
-  # admin_ai: <model>   # the admin panel's troubleshooting AI (reads traces; keep it on your own model if traces must not leave); left out = the default model
-  # vision: <a model with vision in models.yaml>   # image.describe (photos, screenshots); left out = the default model
+  default:                   {provider: airouter, model: alibaba/qwen3.7-flash}       # a call that names no route
+  planner:                   {provider: airouter, model: alibaba/qwen3.7-flash}       # goal -> plan (strict JSON), first try
+  planner_correction:        {provider: airouter, model: alibaba/qwen3.7-flash}       # re-plan after the checker refused a plan
+  planner_next_stage:        {provider: airouter, model: alibaba/qwen3.7-flash}       # staged planning: the next stage
+  planner_recovery:          {provider: airouter, model: alibaba/qwen3.7-flash}       # replan the failed steps
+  planner_outline:           {provider: airouter, model: alibaba/qwen3.7-flash}       # hierarchical planning: the outline
+  planner_expand:            {provider: airouter, model: alibaba/qwen3.7-flash}       # hierarchical planning: one outline step in detail
+  planner_capability_select: {provider: airouter, model: inclusionai/ling-3.0-flash}  # which capability families to show
+  chat:                      {provider: airouter, model: inclusionai/ling-3.0-flash}  # replies + voice: latency matters most
+  chat_router:               {provider: airouter, model: inclusionai/ling-3.0-flash}  # fast path: chat only, or act?
+  chat_summary:              {provider: airouter, model: inclusionai/ling-3.0-flash}  # rolling chat summary (keep local if chats must stay here)
+  agent:                     {provider: airouter, model: alibaba/qwen3.7-flash}       # long-running ReAct agents
+  vision:                    {provider: airouter, model: alibaba/qwen3.7-flash}       # image.describe, OCR vision (needs vision in models.yaml)
+  tool_text:                 {provider: airouter, model: inclusionai/ling-3.0-flash}  # text.summarize, document.summarize / ask
+  tool_reason:               {provider: airouter, model: alibaba/qwen3.7-flash}       # server executor llm_reason
+  admin_ai:                  {provider: airouter, model: alibaba/qwen3.7-flash}       # admin Ask AI (reads traces: use your own model if they must stay)
+  admin_code_review:         {provider: airouter, model: alibaba/qwen3.7-flash}       # dev-tools code review
 
 # How long each role may THINK before it answers (design PAI-LLM-010): none (off) | minimal | low | medium | high.
 # Planning thinks (a better plan is worth a few seconds); chat replies and voice do not (latency matters most).
 # A role left out keeps the model's own default. The values a model takes are listed per model in config/models.yaml
 # (reasoning_efforts; the planner model below accepts none or low, so "medium" would be ignored with a startup warning).
 # airouter: sent as `reasoning_effort`. local (vLLM): only on/off, any level but none turns thinking on for that role
-# (the global llm_provider.thinking is the fallback for a role with no entry). Settings > llm_reasoning; applied live.
+# (the provider's `thinking` is the fallback for a route with no entry). Settings > llm_reasoning; applied live.
 llm_reasoning:
   planner: low
   chat: none
@@ -183,7 +208,7 @@ llm_reasoning:
 # context:
 #   summary:
 #     enabled: true
-#     route: null          # an llm_routes name; empty = the chat route (use a local model to keep chats on the machine)
+#     route: null          # deprecated: the summary uses llm_routes.chat_summary (point that at a local model to keep chats here)
 
 # Token budget (design PAI-LLM-009): prompt + output must fit the model's context window. The window comes from `windows`
 # (the number the model SERVER really runs with, e.g. vLLM --max-model-len; wins) or from context_length in models.yaml; a
@@ -494,7 +519,7 @@ voice:
     openai:                                   # api_key: the OPENAI_API_KEY environment variable (or set it here)
       api_base: https://api.openai.com/v1
       model: gpt-4o-transcribe
-    airouter:                                 # api_key: AIROUTER_API_KEY, or the LLM key when llm_provider is airouter
+    airouter:                                 # api_key: AIROUTER_API_KEY, or the key of an airouter LLM provider
       api_base: https://api.airouter.in/v1
       model: microsoft/mai-transcribe-2       # GET /v1/models?type=transcription
       cost_per_minute_usd: null               # null = taken from models.yaml (speech.stt per_minute_cost)
@@ -513,7 +538,7 @@ voice:
       api_base: https://api.openai.com/v1
       model: gpt-4o-mini-tts
       voice: alloy                            # alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse
-    airouter:                                 # api_key: AIROUTER_API_KEY, or the LLM key when llm_provider is airouter
+    airouter:                                 # api_key: AIROUTER_API_KEY, or the key of an airouter LLM provider
       api_base: https://api.airouter.in/v1
       model: openai/tts-1                     # GET /v1/models?type=speech
       voice: alloy                            # voice names are per provider (openai: alloy, nova, onyx, ...)

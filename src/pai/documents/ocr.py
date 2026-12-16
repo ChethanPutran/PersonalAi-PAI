@@ -17,13 +17,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pai.common.enums.llm import LLMRouteName
 from pai.config.models.ocr import OcrConfig, OcrEngine
 from pai.documents import formats as F
 from pai.documents.tables import TableError
 from pai.documents.uploads import UploadError, clean_filename
 from pai.llm.guarded_call import ask_about_untrusted
 from pai.llm.models import MAX_IMAGE_BYTES, ImagePart
-from pai.llm.router import ROUTE_VISION
 from pai.observability.tracer import get_tracer
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.vision.images import sniff_image_type
@@ -147,7 +147,7 @@ class Vision:
                 heading="Instruction",
                 instruction="Transcribe all the text in this image.",
                 images=[ImagePart(media, data)],
-                route=ROUTE_VISION,
+                route=LLMRouteName.VISION,
                 temperature=0.0,
                 max_tokens=3000,
             )

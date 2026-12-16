@@ -13,6 +13,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
+from pai.common.enums.llm import LLMRouteName
 from pai.documents.index import SERVER_DEVICE_ID
 from pai.documents.uploads import UploadError, clean_filename
 from pai.generation.service import GenerationError
@@ -214,7 +215,8 @@ def build_ai_tools(service: Any, *, llm: Any, guard: Any, generation: Any) -> li
             for s, r in zip(sources, found, strict=False)
         )
         got = await ask_about_untrusted(
-            llm, guard, system=ASK_SYSTEM, heading="Question", instruction=q[:500], tag="EXCERPTS", data=block
+            llm, guard, system=ASK_SYSTEM, heading="Question", instruction=q[:500], tag="EXCERPTS", data=block,
+            route=LLMRouteName.TOOL_TEXT,
         )
         return {"answer": got.text, "sources": sources}
 

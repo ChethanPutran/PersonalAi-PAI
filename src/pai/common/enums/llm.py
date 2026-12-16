@@ -16,6 +16,33 @@ class LLMProviderName(StrEnum):
     LOCAL = "local"
 
 
+class LLMRouteName(StrEnum):
+    """Every route a model call in PAI goes through (design PAI-LLM-011). Each one is configured in ``llm_routes`` with its
+    own provider + model (config/config.yaml holds a default for every member); a call never names a route as a literal.
+
+    Underscores, not dots: the admin Settings editor addresses settings by dotted path (``llm_routes.<name>``).
+    Descriptions, groups and the tool requirement live in ``pai.llm.routes.ROUTE_SPECS``.
+    """
+
+    DEFAULT = "default"
+    PLANNER = "planner"
+    PLANNER_CORRECTION = "planner_correction"
+    PLANNER_NEXT_STAGE = "planner_next_stage"
+    PLANNER_RECOVERY = "planner_recovery"
+    PLANNER_OUTLINE = "planner_outline"
+    PLANNER_EXPAND = "planner_expand"
+    PLANNER_CAPABILITY_SELECT = "planner_capability_select"
+    CHAT = "chat"
+    CHAT_ROUTER = "chat_router"
+    CHAT_SUMMARY = "chat_summary"
+    AGENT = "agent"
+    VISION = "vision"
+    TOOL_TEXT = "tool_text"
+    TOOL_REASON = "tool_reason"
+    ADMIN_AI = "admin_ai"
+    ADMIN_CODE_REVIEW = "admin_code_review"
+
+
 class ReasoningEffort(StrEnum):
     """How long a model may think before it answers (the extent of hidden reasoning), per role.
 

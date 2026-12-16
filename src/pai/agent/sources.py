@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.breakdown import TOOL_DATA, role_breakdown
 from pai.llm.models import LLMMessage, LLMRequest
 
@@ -84,7 +85,7 @@ def unwrap_action_result(out: dict[str, Any]) -> dict[str, Any]:
 
 
 class RouterLLMClient:
-    def __init__(self, router: Any, route: str | None = None) -> None:
+    def __init__(self, router: Any, route: LLMRouteName) -> None:
         self._router = router
         self._route = route
 

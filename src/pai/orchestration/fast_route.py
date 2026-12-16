@@ -25,6 +25,7 @@ from typing import Any
 
 from loguru import logger
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
 
 
@@ -89,7 +90,7 @@ def rule_route(goal: str) -> TurnRoute | None:
 class FastRouter:
     """Rules first, then a tiny LLM call; fails toward ACT."""
 
-    def __init__(self, llm: Any, *, enabled: bool = True, timeout_seconds: float = 2.5, route: str = "chat") -> None:
+    def __init__(self, llm: Any, *, enabled: bool = True, timeout_seconds: float = 2.5, route: LLMRouteName = LLMRouteName.CHAT_ROUTER) -> None:
         self._llm = llm
         self.enabled = enabled
         self._timeout = timeout_seconds

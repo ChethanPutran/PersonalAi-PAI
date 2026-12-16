@@ -3,7 +3,7 @@
 A full in-process rebuild would drop every connected device and interrupt running tasks, so this reloads what can be
 swapped safely and says plainly what cannot:
 
-  applied live            llm_provider, llm_routes, llm_reasoning, llm_pricing, models_file (+ the prices in models.yaml)  -> LLMRouter
+  applied live            llm_providers, llm_routes, llm_reasoning, llm_pricing, models_file (+ the prices in models.yaml)  -> LLMRouter
                           voice (providers, models, prices, limits)                                         -> VoiceService
                           llm_cost.initial_credits_usd                                                      -> CostTracker
                           admin.history_retention_days                                                      -> AdminHistory
@@ -27,7 +27,7 @@ from pai.config import settings_admin as S
 
 # path prefixes that can be applied to a running server, and the group that applies them
 LIVE_GROUPS: dict[str, tuple[str, ...]] = {
-    "llm": ("llm_provider", "llm_routes", "llm_reasoning", "llm_pricing", "models_file", "llm_context"),
+    "llm": ("llm_providers", "llm_routes", "llm_reasoning", "llm_pricing", "models_file", "llm_context"),
     "voice": ("voice",),
     "credits": ("llm_cost.initial_credits_usd",),
     "history": ("admin.history_retention_days",),
@@ -78,13 +78,13 @@ def _fill_voice_prices(config: Any, registry: Any) -> Any:
 
 def _reload_llm(context: Any, config: Any) -> str:
     from pai.config.model_registry import check_configured, load_registry
+    from pai.llm.router import config_route_models, config_router_inputs
 
     registry = load_registry(config.models_file)
     pricing = {**registry.llm_pricing(), **config.llm_pricing}
     router = context.orchestrator.planner.llm
-    router.reconfigure(
-        config.llm_provider,
-        routes=dict(config.llm_routes),
+    router.reconfigure_from(
+        **config_router_inputs(config),
         pricing=pricing,
         reasoning=config.llm_reasoning.as_map(),
         reasoning_support=registry.reasoning_support(),
@@ -92,17 +92,18 @@ def _reload_llm(context: Any, config: Any) -> str:
         context_windows=registry.context_windows(),
     )
     air_stt, air_tts = _fill_voice_prices(config, registry)
-    roles = {"default": str(config.llm_provider.model_name), **{r: str(m) for r, m in config.llm_routes.items()}}
+    roles, kinds = config_route_models(config)
     context.model_registry = registry
     context.model_roles = {**roles, "stt": air_stt.model or "", "tts": air_tts.model or ""}
     for note in [
         *registry.warnings,
-        *check_configured(registry, roles, stt=air_stt.model, tts=air_tts.model, reasoning=config.llm_reasoning.as_map()),
+        *check_configured(
+            registry, roles, stt=air_stt.model, tts=air_tts.model, reasoning=config.llm_reasoning.as_map(), kinds=kinds
+        ),
     ]:
         logger.warning("models registry: {}", note)
-    return (
-        f"model '{config.llm_provider.model_name}', {len(config.llm_routes)} route(s), {len(pricing)} priced model(s)"
-    )
+    used = sorted({t.provider for t in config.llm_routes.values()})
+    return f"providers {', '.join(used)}, {len(config.llm_routes)} route(s), {len(pricing)} priced model(s)"
 
 
 def _reload_voice(context: Any, config: Any) -> str:

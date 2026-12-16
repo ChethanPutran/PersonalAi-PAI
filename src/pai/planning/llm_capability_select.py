@@ -27,6 +27,7 @@ from typing import Any
 
 from loguru import logger
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.observability.tracer import get_tracer
 from pai.planning.capability_select import ALWAYS_PREFIXES, Selection
@@ -99,7 +100,7 @@ def parse_names(text: str, allowed: Iterable[str]) -> list[str]:
 class LLMCapabilitySelector:
     """Family -> capability selection with a small model. Fails toward showing everything."""
 
-    def __init__(self, llm: Any, *, route: str = "chat", timeout_seconds: float = 4.0, max_families: int = 6) -> None:
+    def __init__(self, llm: Any, *, route: LLMRouteName = LLMRouteName.PLANNER_CAPABILITY_SELECT, timeout_seconds: float = 4.0, max_families: int = 6) -> None:
         self._llm = llm
         self._route = route
         self._timeout = timeout_seconds

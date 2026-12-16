@@ -6,8 +6,9 @@ import { icon } from '../icons.js';
 import { get, post, api } from '../api.js';
 import { btn, busy, toast, confirmDialog, errorState, pageHead, callout, skeletonRows } from '../ui.js';
 import { modelPicker, describe } from '../model_picker.js';
-import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, providerPreset, readView, writeView, sectionIcon, isVisible, controllingPaths } from '../settings_model.js';
+import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, readView, writeView, sectionIcon, isVisible, controllingPaths } from '../settings_model.js';
 import { readinessChip, readinessByProvider, moveItem, toggleOrdered } from '../providers_model.js';
+import { routeGroups, modelOptions, newProviderId, setRoute, llmProblems, routesUsing } from '../settings_model.js';
 
 const RISKY = ['security.', 'api.', 'admin.', 'database.', 'redis.'];
 
@@ -20,6 +21,7 @@ export async function mount(container, ctx) {
   let suggestions = [];                                            // model ids from models.yaml, offered by the open-enum (model) fields
   let models = [];                                                 // the full registry rows (price, context, capabilities) behind the model picker
   let providers = null;                                            // GET /admin/providers: readiness of every maps / web search provider
+  let llmCatalog = null;                                           // GET /system/llm/catalog: every route, provider kinds, key status (PAI-LLM-011)
 
   const page = h('div', { class: 'page settings-page' });
   container.append(page);
@@ -39,6 +41,7 @@ export async function mount(container, ctx) {
       snap = await get('/system/settings');
       try { models = (await get('/system/models')).llm || []; suggestions = models.map((m) => m.name); } catch { models = []; suggestions = []; }     // optional
       try { providers = await get('/admin/providers'); } catch { providers = null; }                                                             // optional: readiness badges
+      try { llmCatalog = await get('/system/llm/catalog'); } catch { llmCatalog = null; }                                                        // optional: the route list and key status
       tree = fieldsOf(snap.schema, snap.secret_paths);
       fields = new Map(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
       controlPaths = controllingPaths(tree.flatMap((s) => s.children));
@@ -83,15 +86,87 @@ export async function mount(container, ctx) {
     return wrap;
   }
 
-  /** llm_routes as one model field per role. A blank role is left out, so it uses llm_provider.model. */
-  const ROLES = [['planner', 'Planner (goal decomposition)'], ['chat', 'Chat replies and voice'], ['agent', 'Agents (ReAct)']];
+  // ------------------------------------------------------------------ LLM providers and routes (design PAI-LLM-011)
+  const GROUP_LABELS = { general: 'General', planning: 'Planning', chat: 'Chat', agents: 'Agents', tools: 'Tools', admin: 'Admin', unknown: 'Not in the catalogue' };
+  const llmProviders = () => { const v = valueNow('llm_providers'); return v && typeof v === 'object' ? v : {}; };
+  const llmRoutes = () => { const v = valueNow('llm_routes'); return v && typeof v === 'object' ? v : {}; };
+  const kindInfo = (kind) => (llmCatalog?.kinds || []).find((k) => k.kind === kind) || null;
+  const keyInfo = (id) => (llmCatalog?.providers || []).find((p) => p.id === id) || null;
+
+  /** Problems across the two settings (a route on a removed or turned-off provider ...): shown on the field and block Save. */
+  function checkLlm() {
+    const names = (llmCatalog?.routes || []).map((r) => r.name);
+    const problems = llmProblems(llmProviders(), llmRoutes(), names);
+    const by = { llm_providers: [], llm_routes: [] };
+    for (const [path, msg] of Object.entries(problems)) by[path.split('.')[0]].push(`${path.split('.').slice(1).join('.')}: ${msg}`);
+    for (const [root, list] of Object.entries(by)) { if (list.length) clientErrors[root] = list.join('; '); else delete clientErrors[root]; }
+  }
+
+  /** llm_providers: one card per provider (a connection: kind, endpoint, key variable, defaults), add and remove. */
+  function providersControl(id, cur, onValue) {
+    const value = JSON.parse(JSON.stringify(cur && typeof cur === 'object' ? cur : {}));
+    const commit = () => { onValue({ ...value }); checkLlm(); renderBody(); };
+    const field = (label, input, hint) => h('label', { class: 'llm-field' }, h('span', { class: 'set-desc' }, label), input, hint ? h('span', { class: 'faint' }, hint) : null);
+    const num = (pid, key, step) => h('input', { class: 'input', type: 'number', step, value: value[pid][key] ?? '', placeholder: 'default',
+      onchange: (e) => { const t = e.target.value.trim(); if (t === '') delete value[pid][key]; else value[pid][key] = Number(t); commit(); } });
+    const text = (pid, key, placeholder) => h('input', { class: 'input', value: value[pid][key] ?? '', placeholder, autocomplete: 'off', spellcheck: 'false',
+      onchange: (e) => { const t = e.target.value.trim(); if (t === '') value[pid][key] = null; else value[pid][key] = t; commit(); } });
+    const cards = Object.keys(value).map((pid) => {
+      const p = value[pid]; const k = kindInfo(p.kind); const key = keyInfo(pid); const used = routesUsing(llmRoutes(), pid);
+      const keyChip = !k?.needs_key ? h('span', { class: 'chip neutral' }, 'no key needed')
+        : !key ? h('span', { class: 'chip pending' }, 'key not checked yet: save, then reopen Settings')
+          : key.key_set ? h('span', { class: 'chip completed' }, `key set (${key.api_key_env})`) : h('span', { class: 'chip failed' }, `key missing: set ${key.api_key_env} in .env`);
+      const remove = btn('Remove', { size: 'sm', ic: 'close', title: used.length ? `Used by ${used.join(', ')}` : 'Remove this provider', onclick: () => {
+        if (used.length) { toast(`Move ${used.join(', ')} to another provider first.`, 'error'); return; }
+        delete value[pid]; commit();
+      } });
+      return h('div', { class: 'card llm-provider', id: `${id}-${pid}` },
+        h('div', { class: 'card-head' }, h('h4', {}, pid, h('code', { class: 'set-path' }, p.kind)), keyChip,
+          h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: p.enabled !== false, onchange: (e) => { value[pid].enabled = e.target.checked; commit(); } }), h('span', { class: 'knob' }), h('span', { class: 'switch-label' }, p.enabled !== false ? 'on' : 'off')),
+          remove),
+        h('div', { class: 'llm-grid' },
+          field('Kind', h('select', { class: 'select', onchange: (e) => { value[pid].kind = e.target.value; commit(); } },
+            (llmCatalog?.kinds || [{ kind: p.kind }]).map((x) => h('option', { value: x.kind, selected: x.kind === p.kind }, x.kind)))),
+          field('Base URL', text(pid, 'base_url', k?.default_base_url || 'the vendor SDK default'), 'empty = the kind\'s default endpoint'),
+          field('Key variable (.env)', text(pid, 'api_key_env', key?.api_key_env || `LLM_PROVIDERS__${pid.toUpperCase().replace(/-/g, '_')}__API_KEY`), 'the NAME of the variable, never the key'),
+          field('Models it serves', h('input', { class: 'input', value: (p.models || []).join(', '), placeholder: 'optional, comma separated',
+            onchange: (e) => { value[pid].models = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); commit(); } }), 'offered in the route picker'),
+          field('Max tokens', num(pid, 'max_tokens', '1')), field('Temperature', num(pid, 'temperature', '0.1')),
+          field('Timeout (s)', num(pid, 'timeout', '1')), field('Retries', num(pid, 'max_retries', '1')),
+          p.kind === 'local' ? field('Thinking', h('label', { class: 'switch' }, h('input', { type: 'checkbox', checked: Boolean(p.thinking), onchange: (e) => { value[pid].thinking = e.target.checked; commit(); } }), h('span', { class: 'knob' }), h('span', { class: 'switch-label' }, p.thinking ? 'on' : 'off'))) : null),
+        used.length ? h('p', { class: 'faint' }, `Used by: ${used.join(', ')}`) : h('p', { class: 'faint' }, 'No route uses it yet.'));
+    });
+    const kindSel = h('select', { class: 'select', 'aria-label': 'Kind of the new provider' }, (llmCatalog?.kinds || []).map((x) => h('option', { value: x.kind }, x.kind)));
+    const add = btn('Add provider', { ic: 'plus', onclick: () => {
+      const kind = kindSel.value; if (!kind) return;
+      const pid = newProviderId(value, kind);
+      value[pid] = { kind, enabled: true, base_url: null };
+      commit(); toast(`Added "${pid}". Fill it in, point routes at it, then Save and Reload system.`, 'info');
+    } });
+    return h('div', { class: 'llm-providers', id }, ...cards, h('div', { class: 'route-row' }, kindSel, add));
+  }
+
+  /** llm_routes: EVERY route of the catalogue, grouped; each picks a provider (by id) and a model on it. */
   function routesControl(id, cur, onValue) {
-    const value = { ...(cur && typeof cur === 'object' ? cur : {}) };
-    const roles = [...ROLES, ...Object.keys(value).filter((k) => !ROLES.some(([r]) => r === k)).map((k) => [k, k])];
-    const set = (role, v) => { const t = String(v).trim(); if (t) value[role] = t; else delete value[role]; onValue({ ...value }); };
-    return h('div', { class: 'routes' }, roles.map(([role, label]) => h('div', { class: 'route-row' },
-      h('label', { class: 'set-desc', for: `${id}-${role}` }, label, h('code', { class: 'set-path' }, role)),
-      modelInput({ id: `${id}-${role}`, value: value[role] || '', onChange: (v) => set(role, v), placeholder: 'blank = keep config.yaml’s value (or the default model)' }))));
+    if (!llmCatalog) return callout('warning', 'Could not load the route catalogue (GET /system/llm/catalog); reload the page.');
+    const value = JSON.parse(JSON.stringify(cur && typeof cur === 'object' ? cur : {}));
+    const provs = llmProviders();
+    const commit = (next) => { Object.assign(value, next); onValue({ ...value }); checkLlm(); updateChrome(); };
+    return h('div', { class: 'routes' }, routeGroups(llmCatalog.routes, value).map(({ group, routes }) => h('div', { class: 'set-group' },
+      h('h4', {}, GROUP_LABELS[group] || group),
+      routes.map((r) => {
+        const t = r.target || { provider: '', model: '' };
+        const rid = `${id}-${r.name}`;
+        const provSel = h('select', { class: 'select', id: `${rid}-provider`, 'aria-label': `${r.label}: provider`, onchange: (e) => { commit(setRoute(value, r.name, { provider: e.target.value })); renderBody(); } },
+          t.provider && !provs[t.provider] ? h('option', { value: t.provider, selected: true }, `${t.provider} (not configured)`) : null,
+          !t.provider ? h('option', { value: '' }, '(choose)') : null,
+          Object.keys(provs).map((pid) => h('option', { value: pid, selected: pid === t.provider }, `${pid} (${provs[pid].kind})${provs[pid].enabled === false ? ' off' : ''}`)));
+        return h('div', { class: 'route-row' },
+          h('label', { class: 'set-desc', for: `${rid}-provider` }, r.label, r.needs_tools ? h('span', { class: 'chip info', title: 'the model must support tool use' }, 'tools') : null,
+            h('code', { class: 'set-path' }, r.name), h('span', { class: 'faint' }, r.description)),
+          provSel,
+          modelInput({ id: `${rid}-model`, value: t.model || '', options: modelOptions(provs[t.provider], models), onChange: (v) => commit(setRoute(value, r.name, { model: String(v).trim() })), placeholder: 'model name on that provider' }));
+      }))));
   }
 
   // ------------------------------------------------------------------ one field
@@ -140,7 +215,7 @@ export async function mount(container, ctx) {
     if (f.kind === 'enum') {
       const known = f.options.map(String);
       const orphan = cur !== undefined && cur !== null && cur !== '' && !known.includes(String(cur));      // never show a different value than the real one
-      return h('select', { class: 'select', id, onchange: (e) => { onValue(e.target.value); if (f.path === 'llm_provider.provider') applyProviderPreset(e.target.value); } },
+      return h('select', { class: 'select', id, onchange: (e) => onValue(e.target.value) },
         f.nullable || cur === undefined || cur === null ? h('option', { value: '' }, '(not set)') : null,
         orphan ? h('option', { value: String(cur), selected: true }, `${cur} (current)`) : null,
         f.options.map((o) => h('option', { value: String(o), selected: String(o) === String(cur) }, String(o))));
@@ -160,8 +235,9 @@ export async function mount(container, ctx) {
         h('option', { value: CUSTOM }, 'Custom name…'));
       return h('div', { class: 'choice' }, sel, text, f.preview === 'tts' ? sampleButton(() => (text.hidden ? sel.value : text.value)) : null);
     }
-    if (f.kind === 'combo') return modelInput({ id, value: toInput(f, cur), options: f.options, onChange: onValue });
+    if (f.path === 'llm_providers') return providersControl(id, cur, onValue);
     if (f.path === 'llm_routes') return routesControl(id, cur, onValue);
+    if (f.kind === 'combo') return modelInput({ id, value: toInput(f, cur), options: f.options, onChange: onValue });
     if (f.kind === 'bool') {
       return h('label', { class: 'switch', for: id }, h('input', { type: 'checkbox', id, checked: Boolean(cur), onchange: (e) => onValue(e.target.checked) }), h('span', { class: 'knob' }),
         h('span', { class: 'switch-label' }, Boolean(cur) ? 'on' : 'off'));
@@ -248,22 +324,6 @@ export async function mount(container, ctx) {
     const r = rows.get(f.path);
     if (r) { const next = metaFor(f); r.meta.replaceWith(next); r.meta = next; r.root.classList.toggle('modified', f.path in edits || resets.has(f.path)); }
     updateChrome(); renderNav();
-  }
-
-  /** Choosing a provider fills its base URL, model and the planner/chat/agent routes (staged like any edit: review, Discard, Save). */
-  function applyProviderPreset(provider) {
-    const preset = providerPreset(provider, models);
-    if (!preset) return;
-    const filled = [];
-    for (const [path, value] of Object.entries(preset)) {
-      if (!fields.has(path)) continue;
-      resets.delete(path); delete clientErrors[path]; delete serverErrors[path];
-      if (sameValue(value, start[path])) delete edits[path]; else edits[path] = value;
-      filled.push(path.split('.').pop());
-    }
-    if (!filled.length) return;
-    renderBody(); updateChrome(); renderNav();
-    toast(`Filled ${filled.join(', ')} for ${provider}. Check them, then Save and Reload system.`, 'info');
   }
 
   function useDefault(f) {

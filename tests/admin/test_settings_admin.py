@@ -68,7 +68,8 @@ def test_credentials_are_secret(path):
 @pytest.mark.parametrize(
     "path",
     [
-        "llm_provider.max_tokens",
+        "llm_providers.local.max_tokens",
+        "llm_providers.airouter.api_key_env",  # the NAME of the .env variable, not the key
         "api.cors.allow_credentials",
         "security.encryption.key_length",
         "prompts.guard.redact_secrets",
@@ -84,7 +85,6 @@ def test_ordinary_settings_are_not_secret(path):
 def test_the_real_schemas_secrets_are_found_and_stripped():
     assert {
         "redis.password",
-        "llm_provider.api_key",
         "voice.text_to_speech.airouter.api_key",
         "memory.knowledge_graph.password",
     } <= set(S.secret_paths(SCHEMA))
@@ -104,8 +104,9 @@ def test_known_paths_cover_nested_settings_and_exclude_secrets():
         "voice.text_to_speech.airouter.voice",
         "llm_routes",
         "admin.history_retention_days",
-        "llm_provider.model_name",
+        "llm_providers",
     } <= known
+    assert not any(p.startswith("llm_provider.") for p in known)  # the deprecated block is not offered
     assert "secrets" not in known and not any(p.startswith("secrets.") for p in known)
 
 
@@ -161,7 +162,8 @@ def test_a_valid_change_is_returned_as_the_new_overrides():
         ("admin.history_retention_days", 0, "greater than or equal"),
         ("admin.history_retention_days", "many", "integer"),
         ("api.port", "abc", ""),
-        ("llm_provider.provider", "not-a-provider", ""),
+        ("llm_providers", {"x": {"kind": "not-a-provider"}}, ""),
+        ("llm_routes", {"default": {"provider": "nowhere", "model": "m"}}, "not in llm_providers"),
         ("voice.speech_to_text.provider", "teleport", ""),
     ],
 )
@@ -235,12 +237,14 @@ def test_config_loads_overrides_deep_merged_over_config_yaml(tmp_path, monkeypat
     monkeypatch.chdir(tmp_path)
     before = Config()
     (tmp_path / "config" / "overrides.yaml").write_text(
-        "llm_routes:\n  planner: x/y\nvoice:\n  text_to_speech:\n    airouter:\n      voice: nova\n"
+        "llm_routes:\n  planner: {provider: local, model: x/y}\n  agent: a/b\n"
+        "voice:\n  text_to_speech:\n    airouter:\n      voice: nova\n"
     )
     after = Config()
-    assert (
-        after.llm_routes["planner"] == "x/y" and after.llm_routes["chat"] == before.llm_routes["chat"]
-    )  # siblings kept
+    assert after.llm_routes["planner"].model_dump() == {"provider": "local", "model": "x/y"}
+    assert after.llm_routes["chat"] == before.llm_routes["chat"]  # siblings kept
+    # an old plain-model value runs on the default route's provider
+    assert after.llm_routes["agent"].provider == before.llm_routes["default"].provider
     assert (
         after.voice.text_to_speech.airouter.voice == "nova"
         and after.voice.speech_to_text.airouter.model == before.voice.speech_to_text.airouter.model
@@ -342,8 +346,13 @@ def test_unknown_nested_keys_are_refused_but_free_form_maps_and_nested_objects_w
     assert apply({"voice.text_to_speech.airouter": {"voice": "nova", "speed": 1.1}}) == {
         "voice": {"text_to_speech": {"airouter": {"voice": "nova", "speed": 1.1}}}
     }
-    # ...and maps with arbitrary keys (llm_routes, llm_pricing) take any key
-    assert apply({"llm_routes": {"planner": "a/b", "custom_role": "c/d"}})["llm_routes"]["custom_role"] == "c/d"
+    # ...and maps with arbitrary keys (llm_providers, llm_pricing) take any key
+    added = apply({"llm_providers": {"gpu_box": {"kind": "local", "base_url": "http://gpu:8000/v1"}}})
+    assert added["llm_providers"]["gpu_box"]["kind"] == "local"
+    # llm_routes keys are the route catalogue: a route the code never asks for is refused (PAI-LLM-011)
+    with pytest.raises(S.SettingsError) as e:
+        apply({"llm_routes": {"custom_role": {"provider": "local", "model": "c/d"}}})
+    assert [x["path"] for x in e.value.errors] == ["llm_routes.custom_role"]
     assert (
         apply({"llm_pricing": {"x/y": {"input_per_million": 1, "output_per_million": 2}}})["llm_pricing"]["x/y"][
             "input_per_million"
@@ -352,7 +361,7 @@ def test_unknown_nested_keys_are_refused_but_free_form_maps_and_nested_objects_w
     )
     with pytest.raises(S.SettingsError, match="refused"):  # a secret smuggled inside an object is still refused
         apply({"voice": {"text_to_speech": {"airouter": {"api_key": "sk-leak"}}}})
-    assert S.freeform_paths(SCHEMA) >= {"llm_routes", "llm_pricing"}
+    assert S.freeform_paths(SCHEMA) >= {"llm_providers", "llm_routes", "llm_pricing"}
 
 
 def test_saved_overrides_are_readable_by_other_users(tmp_path):

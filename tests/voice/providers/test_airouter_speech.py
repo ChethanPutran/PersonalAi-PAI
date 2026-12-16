@@ -115,7 +115,7 @@ def test_missing_models_or_key_are_clear_configuration_errors(monkeypatch):
     assert isinstance(factory.create_stt(cfg(api_key=None)), AIRouterSTT)
 
 
-def test_the_llm_key_is_reused_when_airouter_is_the_llm_provider(monkeypatch):
+def test_the_key_of_an_airouter_llm_provider_is_reused(monkeypatch):
     from pai.config.loader import load_config
 
     monkeypatch.setenv("LLM_PROVIDER__API_KEY", "sk-air-v1-llm")
@@ -123,7 +123,8 @@ def test_the_llm_key_is_reused_when_airouter_is_the_llm_provider(monkeypatch):
     try:
         c = load_config()
         assert (
-            c.llm_provider.provider.value == "airouter" and c.voice.speech_to_text.airouter.api_key == "sk-air-v1-llm"
+            c.llm_providers["airouter"].kind == "airouter"
+            and c.voice.speech_to_text.airouter.api_key == "sk-air-v1-llm"
         )
     finally:
         load_config.cache_clear()

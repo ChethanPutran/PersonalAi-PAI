@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start a local LLM on ONE GPU for PAI's `local` provider (llm_provider.provider: local).
+# Start a local LLM on ONE GPU for a PAI provider of kind `local` (llm_providers.<id>.kind: local).
 #
 #   scripts/run_llm_local.sh            # vLLM if installed, else Ollama
 #   scripts/run_llm_local.sh vllm
@@ -13,7 +13,7 @@
 #   MAX_LEN=16384               vLLM context length (smaller = less KV-cache memory)
 #   GPU_UTIL=0.90               vLLM fraction of the GPU it may use
 #   THINKING=false              vLLM server default for Qwen3 "thinking" (true = think before answering). PAI sends its own
-#                               choice with every request (Settings: llm_provider.thinking), this is for other clients.
+#                               choice with every request (Settings: llm_providers.<id>.thinking), this is for other clients.
 #   VLLM_API_KEY=...            optional; then set LLM_PROVIDER__API_KEY to the same value in .env
 #
 # vLLM is not a PAI dependency (it is large and CUDA-specific): `pip install vllm` in its own venv, or put
@@ -45,11 +45,11 @@ print_config() {
   else base="http://localhost:${PORT}/v1"; name="$MODEL"; fi
   cat <<CFG
 
-Put this in config/overrides.yaml (then POST /system/reload), and add "$name" to config/models.yaml
-(provider: local, tool_use: enabled, price 0) if it is not there:
+Add this provider in Settings > llm_providers (or config/overrides.yaml, then POST /system/reload), point the routes
+you want at it in Settings > llm_routes (every route is {provider: my_gpu, model: "$name"}), and add "$name" to
+config/models.yaml (provider: local, tool_use: enabled, price 0) if it is not there:
 
-llm_provider: {provider: local, base_url: "$base", model: "$name"}
-llm_routes: {planner: "$name", chat: "$name", agent: "$name"}
+llm_providers: {my_gpu: {kind: local, base_url: "$base", models: ["$name"]}}
 
 CFG
 }

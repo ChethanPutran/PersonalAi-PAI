@@ -16,6 +16,7 @@ from pai.agent.store import SqlAgentStore
 from pai.agents.manager import AgentManager
 from pai.api.admin.history import AdminHistory
 from pai.api.admin.service import AdminService
+from pai.common.enums.llm import LLMProviderName, LLMRouteName
 from pai.config.app import Config
 from pai.config.model_registry import ModelRegistry, check_configured, load_registry
 from pai.config.settings_admin import BASE_FILE, OVERRIDES_FILE
@@ -25,7 +26,7 @@ from pai.executors.builtin import BuiltinExecutor
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
 from pai.llm.cost import CostTracker
-from pai.llm.router import LLMRouter
+from pai.llm.router import LLMRouter, config_route_models, config_router_inputs
 from pai.memory.manager import MemoryManager
 from pai.notifications.push_service import PushService
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
@@ -187,9 +188,14 @@ def create_app_context(config: Config) -> PAIAppContext:
         air_stt.cost_per_minute_usd = model_registry.stt_price(air_stt.model)
     if air_tts.cost_per_1k_chars_usd is None:
         air_tts.cost_per_1k_chars_usd = model_registry.tts_price(air_tts.model)
-    model_roles = {"default": str(config.llm_provider.model_name), **{r: str(m) for r, m in config.llm_routes.items()}}
+    model_roles, route_kinds = config_route_models(config)
     for note in check_configured(
-        model_registry, model_roles, stt=air_stt.model, tts=air_tts.model, reasoning=config.llm_reasoning.as_map()
+        model_registry,
+        model_roles,
+        stt=air_stt.model,
+        tts=air_tts.model,
+        reasoning=config.llm_reasoning.as_map(),
+        kinds=route_kinds,
     ):
         logger.warning("models registry: {}", note)
 
@@ -202,9 +208,8 @@ def create_app_context(config: Config) -> PAIAppContext:
         if config.llm_cost.track
         else None
     )
-    llm_router = LLMRouter(default_config=config.llm_provider, pricing=pricing, cost_tracker=cost_tracker)
-    for _role, _model in (config.llm_routes or {}).items():
-        llm_router.register_route(_role, llm_router.default_route.provider, _model)
+    # Every configured provider by id, every route of the catalogue on its provider + model (design PAI-LLM-011).
+    llm_router = LLMRouter(**config_router_inputs(config), pricing=pricing, cost_tracker=cost_tracker)
     # Per-account monthly usage limit (set by an admin; see pai.llm.limits). Enforced in the router, so chat, voice
     # and agents are all covered; the orchestrator and the account routes read the same guard.
     from pai.llm.limits import UsageGuard
@@ -411,7 +416,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     agent_runtime = AgentRuntime(
         event_bus=event_bus,
         capability_source=OrchestratorCapabilitySource(orchestrator),
-        llm=RouterLLMClient(llm_router, route="agent"),
+        llm=RouterLLMClient(llm_router, route=LLMRouteName.AGENT),
         store=SqlAgentStore(database.sessionmaker),  # agents survive a restart (come back paused)
         prompt=lambda: prompt_registry.get("agent.react"),
         observation_filter=observation_filter,
@@ -581,7 +586,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     generation = GenerationService(
         config.generation,
         config.secrets,
-        llm_provider=str(getattr(config.llm_provider.provider, "value", config.llm_provider.provider)),
+        llm_keys={k: config.llm_key_for_kind(k) for k in (LLMProviderName.OPENAI, LLMProviderName.GEMINI)},
         cost_tracker=cost_tracker,
         usage_guard=usage_guard,
     )

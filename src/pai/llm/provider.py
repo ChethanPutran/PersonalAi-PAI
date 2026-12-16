@@ -1350,7 +1350,7 @@ class AIRouterProvider(OpenRouterProvider):
     HTTP/SSE implementation (same request/response/stream shapes, Bearer auth) with its own endpoint.
 
     Models are `<provider>/<model>` slugs from GET https://api.airouter.in/v1/models (e.g.
-    `google/gemini-3-flash`); the catalog changes, so none are hardcoded. `llm_provider.base_url`
+    `google/gemini-3-flash`); the catalog changes, so none are hardcoded. The provider's `base_url`
     overrides the API base (default https://api.airouter.in/v1).
     """
 
@@ -1373,10 +1373,10 @@ class LocalProvider(OpenRouterProvider):
     llama.cpp `llama-server`, LM Studio, SGLang. Same HTTP/SSE implementation as the gateways, but no API key is
     needed and nothing leaves the host.
 
-    `llm_provider.base_url` is the server's `/v1` root (default `http://localhost:8001/v1`, vLLM started with
-    `--port 8001`; Ollama is `http://localhost:11434/v1`). `llm_provider.model` is the name the server serves
+    The provider's `base_url` (`llm_providers.<id>.base_url`) is the server's `/v1` root (default `http://localhost:8001/v1`, vLLM started with
+    `--port 8001`; Ollama is `http://localhost:11434/v1`). A route's `model` is the name the server serves
     (`vllm serve <name>` / `ollama list`). A key is sent as `Bearer` only if `LLM_PROVIDER__API_KEY` is set
-    (vLLM `--api-key`). `llm_provider.thinking` (default off) is sent as `chat_template_kwargs.enable_thinking`.
+    (vLLM `--api-key`). The provider's `thinking` (default off) is sent as `chat_template_kwargs.enable_thinking`.
     """
 
     name = LLMProviderName.LOCAL
@@ -1390,7 +1390,7 @@ class LocalProvider(OpenRouterProvider):
         self._endpoint = f"{base}/chat/completions"
 
     def _provider_payload(self) -> dict[str, Any]:
-        # Qwen3-style models think by default; `llm_provider.thinking` (Settings) turns it on or off per request.
+        # Qwen3-style models think by default; the provider's `thinking` (Settings, llm_providers) turns it on or off.
         # Servers that do not know the key ignore it.
         return {"chat_template_kwargs": {"enable_thinking": bool(getattr(self.config, "thinking", False))}}
 
@@ -1601,3 +1601,14 @@ def create_provider(config: LLMProviderConfig) -> LLMProvider:
             f"Available: {sorted(name.value for name in LLM_PROVIDER_CLASSES)}"
         )
     return cls(config)
+
+
+def kind_defaults(kind: LLMProviderName) -> tuple[str | None, bool]:
+    """(default API root, needs a key) of a provider kind, for the Settings editor. The root is None when the kind talks
+    through its vendor SDK (openai, gemini), which knows its own endpoint."""
+    cls = LLM_PROVIDER_CLASSES[kind]
+    base: str | None = getattr(cls, "DEFAULT_BASE_URL", None)
+    endpoint = getattr(cls, "_endpoint", None)
+    if base is None and isinstance(endpoint, str):
+        base = endpoint.removesuffix("/chat/completions")
+    return base, bool(cls.requires_api_key)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.cost import current_user
 from pai.llm.models import LLMResponse, LLMUsage
 from pai.llm.provider import wire_capture
@@ -23,6 +24,9 @@ class FakeRouter:
 
     def get_provider(self, name):
         return SimpleNamespace(config=self.cfg)
+
+    def kind_of(self, provider_id):
+        return provider_id  # provider ids are their kinds here
 
     async def generate_request(self, request, *, route=None):
         self.calls.append((request, route, current_user.get()))
@@ -61,10 +65,11 @@ def test_info_lists_each_role_with_provider_model_and_the_thinking_switch(harnes
         roles = {r["role"]: r for r in harness.get("/test/llm/info").json()["roles"]}
     finally:
         planner.llm = real
-    assert set(roles) == {"default", "planner", "chat", "agent", "vision"}
+    assert set(roles) == {str(r) for r in LLMRouteName}  # every route of the catalogue can be tried
     assert roles["planner"] == {
         "role": "planner",
         "provider": "local",
+        "provider_kind": "local",
         "model": "Qwen/Qwen3-32B-AWQ",
         "thinking": False,
     }

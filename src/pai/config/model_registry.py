@@ -23,8 +23,9 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field, ValidationError
 
-from pai.common.enums.llm import LLMProviderName
+from pai.common.enums.llm import LLMProviderName, LLMRouteName
 from pai.config.models.llm import ModelPrice
+from pai.llm.routes import ROUTES_NEEDING_TOOLS
 
 _SIZE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([KMB]?)\s*$", re.I)
 _MULT = {"": 1, "K": 1_000, "M": 1_000_000, "B": 1_000_000_000}
@@ -246,8 +247,8 @@ def load_registry(path: str | Path) -> ModelRegistry:
 #: roles whose model must call tools: the planner emits a JSON plan, agents act through tools
 # A local server has no graded reasoning levels (on/off per request), so any level is accepted for its models.
 LOCAL_PROVIDER = LLMProviderName.LOCAL.value
-NEEDS_TOOLS = ("planner", "agent")
-NEEDS_VISION = ("vision",)
+NEEDS_TOOLS = ROUTES_NEEDING_TOOLS  # the routes whose catalogue entry says needs_tools (pai.llm.routes)
+NEEDS_VISION = (str(LLMRouteName.VISION),)
 
 
 def check_configured(
@@ -257,8 +258,11 @@ def check_configured(
     stt: str | None = None,
     tts: str | None = None,
     reasoning: Mapping[str, str] | None = None,
+    kinds: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Human-readable problems with the models the config selects. Empty list = all good."""
+    """Human-readable problems with the models the config selects (`roles`: route -> model). Empty list = all good.
+    `kinds`: route -> provider kind; a route served by a local-kind provider has only an on/off thinking switch, so its
+    reasoning level is never "ignored"."""
     out: list[str] = []
     if not registry.llm and not registry.stt and not registry.tts:
         return out  # no registry loaded: nothing to compare with
@@ -281,7 +285,8 @@ def check_configured(
     for role, effort in (reasoning or {}).items():
         model = roles.get(role) or default_model
         info = registry.find_llm(model)
-        if info is not None and effort not in info.reasoning_efforts and info.provider != LOCAL_PROVIDER:
+        kind = (kinds or {}).get(role) or (info.provider if info is not None else None)
+        if info is not None and effort not in info.reasoning_efforts and kind != LOCAL_PROVIDER:
             allowed = ", ".join(info.reasoning_efforts) or "none: its reasoning cannot be controlled"
             out.append(
                 f"llm_reasoning.{role}: {effort!r} is ignored, model {model!r} accepts [{allowed}] (models.yaml reasoning_efforts)"

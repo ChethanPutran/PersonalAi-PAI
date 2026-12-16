@@ -63,31 +63,39 @@ in `config/config.yaml`, so PAI's token budget guard budgets against what the se
 
 ## 2. Point PAI at it
 
-Edit `config/overrides.yaml` (or use Settings in the admin panel):
+A model server is one entry of `llm_providers` (a connection: kind, base URL, key variable), and every route in
+`llm_routes` picks a provider and a model, so the local server can serve some routes while a hosted gateway serves others
+(design `design_docs/10_llm_and_voice/llm_providers_and_routes.md`). `config/config.yaml` already has a `local` provider
+pointing at the compose service; on a bare host change its `base_url`. In the admin panel: Settings -> llm_providers
+(add or edit a provider), then Settings -> llm_routes (choose the provider and model of each route). Or in
+`config/overrides.yaml`:
 
 ```yaml
-llm_provider:
-  provider: local
-  base_url: "http://localhost:8001/v1"     # Ollama: http://localhost:11434/v1
-  model: "Qwen/Qwen3-32B-AWQ"              # the name the server serves (Ollama: qwen3:32b)
-llm_routes:
-  planner: "Qwen/Qwen3-32B-AWQ"
-  chat: "Qwen/Qwen3-32B-AWQ"               # or the faster Qwen3-30B-A3B for replies and voice
-  agent: "Qwen/Qwen3-32B-AWQ"
+llm_providers:
+  local:
+    kind: local
+    base_url: "http://localhost:8001/v1"   # Ollama: http://localhost:11434/v1
+    models: ["Qwen/Qwen3-32B-AWQ"]         # the name the server serves (Ollama: qwen3:32b), offered in the route picker
+llm_routes:                                # every route can be moved; these three are the ones that matter most
+  planner: {provider: local, model: "Qwen/Qwen3-32B-AWQ"}
+  chat: {provider: local, model: "Qwen/Qwen3-32B-AWQ"}   # or the faster Qwen3-30B-A3B for replies and voice
+  agent: {provider: local, model: "Qwen/Qwen3-32B-AWQ"}
 ```
 
-Apply it without a restart: admin panel "Reload", or `POST /system/reload`. Check with `.venv/bin/pai-validate-config`.
+The full list of routes (planner steps, chat, summaries, tools, admin) is in `config/config.yaml` under `llm_routes` and
+in Settings. Apply it without a restart: admin panel "Reload", or `POST /system/reload`. Check with
+`.venv/bin/pai-validate-config`.
 
-No key is needed. If you started vLLM with `--api-key` (`VLLM_API_KEY`), put the same value in `.env` as
-`LLM_PROVIDER__API_KEY`; it is then sent as `Authorization: Bearer`.
+No key is needed. If you started vLLM with `--api-key` (`VLLM_API_KEY`), name a `.env` variable in the provider's
+`api_key_env` (default `LLM_PROVIDERS__LOCAL__API_KEY`) and put the value there; it is then sent as `Authorization: Bearer`.
 
 ### Thinking on or off
 
 Qwen3 "thinks" before it answers. That is slow, and it can use up `max_tokens` before any reply or JSON plan is written
 (the planner then gets an empty answer). PAI therefore sends `chat_template_kwargs.enable_thinking` with every request to the
-`local` provider, from **Settings -> llm_provider -> `thinking`** (config key `llm_provider.thinking`, default **off**).
+`local`-kind provider, from **Settings -> llm_providers -> `thinking`** (config key `llm_providers.<id>.thinking`, default **off**).
 Change it in the admin panel, Save, then Reload system: no restart of PAI or of the model server. Turn it on only if you want
-reasoning for harder questions and accept the extra latency (raise `llm_provider.max_tokens` too).
+reasoning for harder questions and accept the extra latency (raise that provider's `max_tokens` too).
 
 Other clients of the same server (curl, Open WebUI) get the server default instead: `LLM_THINKING=false` in `.env` for the
 compose service, `THINKING=false` for `scripts/run_llm_local.sh`. Ollama ignores this key; set its own `think` option.
@@ -116,14 +124,14 @@ llm:
 | `Local LLM request failed: ... connection refused` | The server is not running, or the port or `base_url` differs. `curl http://localhost:8001/v1/models` should list the model. |
 | HTTP 404 `model ... does not exist` | `model` and `llm_routes` must equal the served name exactly (`ollama list`, or the `vllm serve` argument). |
 | Plans are invalid JSON, or tools are never called | The model is too small, or tool calling is off. Use the 32B model and keep `--enable-auto-tool-choice --tool-call-parser hermes`. |
-| `<think>...</think>` shows up in replies, or replies are empty | Thinking is on. Turn `llm_provider.thinking` off (Settings), and start vLLM with `--reasoning-parser qwen3`. |
+| `<think>...</think>` shows up in replies, or replies are empty | Thinking is on. Turn the provider's `thinking` off (Settings -> llm_providers), and start vLLM with `--reasoning-parser qwen3`. |
 | CUDA out of memory | Lower `MAX_LEN` or `GPU_UTIL`, pick a GPU with more free memory (`nvidia-smi`), or use a smaller or more quantized model. |
 | Slow replies | Use Qwen3-30B-A3B for `chat`, and keep `chat` on its own route so the planner keeps the bigger model. |
-| 30 s or 60 s timeouts on the first request | The model is still loading, or the prompt is long. Raise `llm_provider.timeout`. |
+| 30 s or 60 s timeouts on the first request | The model is still loading, or the prompt is long. Raise the provider's `timeout` (`llm_providers.<id>.timeout`). |
 
 ## Notes
 
-- `llm_reasoning` (reasoning level per role: `none|minimal|low|medium|high`, default `planner: low`, `chat: none`) works on `local` as an on/off switch per request (`chat_template_kwargs.enable_thinking`): any level but `none` makes that role think, `none` turns it off, and a role with no entry falls back to `llm_provider.thinking`. vLLM has no graded levels here, so `low` and `high` behave the same. A thinking planner uses more of `max_tokens` and is slower: if plans get cut off, set `planner: none`.
+- `llm_reasoning` (reasoning level per role: `none|minimal|low|medium|high`, default `planner: low`, `chat: none`) works on `local` as an on/off switch per request (`chat_template_kwargs.enable_thinking`): any level but `none` makes that role think, `none` turns it off, and a route with no entry falls back to the provider's `thinking`. vLLM has no graded levels here, so `low` and `high` behave the same. A thinking planner uses more of `max_tokens` and is slower: if plans get cut off, set `planner: none`.
 - Cost tracking records 0 for local models (price 0 in `models.yaml`), so usage limits never block them.
 - Voice has its own engines (`voice.text_to_speech.provider: piper|espeak`, see `src/pai/voice/README.md`); this page is about the LLM only.
 - Tests: `.venv/bin/python -m pytest tests/llm/test_local_provider.py -q`.

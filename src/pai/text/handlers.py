@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.guarded_call import ask_about_untrusted
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 
@@ -46,6 +47,7 @@ async def summarize_text(llm: Any, guard: Any, raw: object, instruction: str = "
         tag="TEXT",
         data=raw,
         limit=MAX_TEXT_CHARS,
+        route=LLMRouteName.TOOL_TEXT,
     )
     if not answer.text:
         raise ValueError("The model returned no summary.")

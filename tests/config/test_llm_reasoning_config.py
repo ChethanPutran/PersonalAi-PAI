@@ -32,8 +32,10 @@ def test_an_unknown_level_is_an_error_naming_the_allowed_values():
         LLMReasoningConfig.model_validate({"my_custom_route": "extreme"})
 
 
-def test_a_custom_route_role_is_accepted_and_checked():
-    assert LLMReasoningConfig.model_validate({"summary": "low"}).as_map() == {"summary": "low"}
+def test_any_route_of_the_catalogue_takes_a_level_and_a_route_outside_it_is_refused():
+    assert LLMReasoningConfig.model_validate({"planner_outline": "low"}).as_map() == {"planner_outline": "low"}
+    with pytest.raises(ValidationError, match="no such route"):  # a typo is an error, not an ignored setting
+        LLMReasoningConfig.model_validate({"summary": "low"})
 
 
 def test_the_shipped_config_thinks_for_planning_and_not_for_chat():

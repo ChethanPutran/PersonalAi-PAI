@@ -1,5 +1,5 @@
 """PAI wiring for the code review: one active run at a time, run folders under the admin history folder, the model chosen by
-``llm_routes.admin_ai``, usage attributed to the admin who started it. The engine itself knows none of this."""
+``llm_routes.admin_code_review``, usage attributed to the admin who started it. The engine itself knows none of this."""
 
 from __future__ import annotations
 

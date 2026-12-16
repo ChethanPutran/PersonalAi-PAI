@@ -229,8 +229,7 @@
   "arg-type": 2,
   "assignment": 2,
   "no-any-return": 1,
-  "type-var": 1,
-  "unreachable": 1
+  "type-var": 1
  },
  "src/pai/managed_servers/service.py": {
   "arg-type": 4,

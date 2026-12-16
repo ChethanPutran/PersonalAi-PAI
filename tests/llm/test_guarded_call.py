@@ -3,6 +3,7 @@
 import asyncio
 from types import SimpleNamespace
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.guarded_call import ask_about_untrusted, fence
 
 
@@ -33,10 +34,18 @@ def test_the_request_has_the_system_prompt_the_heading_and_the_fenced_data_and_t
     llm = LLM()
     out = run(
         ask_about_untrusted(
-            llm, Guard(), system="SYS", heading="Question", instruction="why?", tag="EXCERPTS", data="doc text"
+            llm,
+            Guard(),
+            system="SYS",
+            heading="Question",
+            instruction="why?",
+            tag="EXCERPTS",
+            data="doc text",
+            route=LLMRouteName.TOOL_TEXT,
         )
     )
-    req, _route = llm.requests[0]
+    req, route = llm.requests[0]
+    assert route == LLMRouteName.TOOL_TEXT  # the caller's route is passed through (there is no default)
     assert [m.role for m in req.messages] == ["system", "user"] and req.messages[0].content == "SYS"
     assert req.messages[1].content == "Question: why?\n\n<<<BEGIN_EXCERPTS>>>\ndoc text\n<<<END_EXCERPTS>>>"
     assert out.text == "ANSWER" and out.truncated is False
@@ -49,6 +58,14 @@ def test_an_empty_answer_is_not_sent_to_the_guard_and_pictures_only_need_no_data
 
     llm = LLM("   ")
     out = run(
-        ask_about_untrusted(llm, Strict(), system="S", heading="Question", instruction="describe", images=["img"])
+        ask_about_untrusted(
+            llm,
+            Strict(),
+            system="S",
+            heading="Question",
+            instruction="describe",
+            images=["img"],
+            route=LLMRouteName.VISION,
+        )
     )
     assert out.text == "" and llm.requests[0][0].messages[1].content == "describe"
