@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 
 /// Blinking block cursor appended to a streaming assistant message.
 class BlinkingCursor extends StatefulWidget {
-  const BlinkingCursor({super.key, this.color, this.height = 16});
+  const BlinkingCursor({super.key, this.color, this.height = 16, this.width = 8});
   final Color? color;
   final double height;
+
+  /// 8 px (a block, HUD) or 2 px (a caret, quiet look).
+  final double width;
 
   @override
   State<BlinkingCursor> createState() => _BlinkingCursorState();
@@ -38,7 +41,7 @@ class _BlinkingCursorState extends State<BlinkingCursor> with SingleTickerProvid
         animation: _c,
         builder: (_, _) => Opacity(
           opacity: _c.value < 0.5 ? 1 : 0.15,
-          child: Container(width: 8, height: widget.height, color: color),
+          child: Container(width: widget.width, height: widget.height, color: color),
         ),
       ),
     );

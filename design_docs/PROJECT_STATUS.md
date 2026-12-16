@@ -59,7 +59,8 @@ Audit and direction in [PAI-FE-011](13_frontend/ui_redesign.md). The owner keeps
 | Feature | Doc | State | Not yet verified |
 |---|---|---|---|
 | Look setting, `GET /appearance`, page stamping, theme per look, look-aware shared widgets, web quiet colours (phase 1) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; HUD renders compared pixel-for-pixel with `main`, quiet only rendered in widget tests |
-| Components, motion primitives, shell, Home, Assistant (phase 2) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; quiet rendered in widget tests only |
+| Components, motion primitives, shell, Home, Assistant (phase 2) | [PAI-FE-011](13_frontend/ui_redesign.md) | Superseded by phase 2b | - |
+| Mockup-matched tokens, line icons, building blocks, navigation (sidebar, rail, tab bar + More), Home, Assistant (phase 2b) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
 | Activity, Devices, Capabilities, Automations, Settings, other screens, web restyle (phases 3 to 5) | [PAI-FE-011](13_frontend/ui_redesign.md) | Planned | - |
 
 ## Home and command-center work (2026-12-13)

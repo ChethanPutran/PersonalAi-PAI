@@ -19,6 +19,7 @@ import '../../chat/request_progress.dart';
 import '../../chat/dictation.dart';
 import '../../chat/dropped_files.dart';
 import 'chat_drop_zone.dart';
+import 'chat_quiet.dart';
 import 'package:cross_file/cross_file.dart' show XFile;
 import '../../documents/uploads_api.dart';
 import '../documents/documents_screen.dart' show PickedUpload, browseForDocument;
@@ -599,6 +600,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!context.design.brackets) return _buildQuiet(context);
     return HudScaffold(
       appBar: HudAppBar(
         title: 'Assistant',
@@ -621,6 +623,268 @@ class _ChatScreenState extends State<ChatScreen> {
                 _buildInputRow(context),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------------
+  // Quiet look (the "Assistant" and "PhoneAssistant" mockups)
+  // -------------------------------------------------------------------
+
+  /// Where the conversation list sits beside the chat instead of in a drawer.
+  static const double _paneBreakpoint = 860;
+
+  String get _currentTitle {
+    final id = widget.service.sessionId;
+    for (final s in sessions) {
+      if (s.id == id) return s.title;
+    }
+    return 'New chat';
+  }
+
+  /// Opens a conversation from the list; [fromDrawer] closes the drawer it was picked in.
+  Future<void> _quietOpen(ChatSessionSummary s, {required bool fromDrawer}) async {
+    if (fromDrawer) Navigator.of(context).pop();
+    await _showSession(s.id);
+  }
+
+  Future<void> _quietNew({bool fromDrawer = false}) async {
+    if (fromDrawer) Navigator.of(context).pop();
+    await widget.service.startNewSession();
+    if (!mounted) return;
+    setState(() => messages.clear());
+    await _reconnectStatusService();
+  }
+
+  Future<void> _quietDeleteCurrent() async {
+    final id = widget.service.sessionId;
+    if (id == null) return;
+    if (!await confirmDestructive(
+      context,
+      title: 'Delete this chat?',
+      message: '"$_currentTitle" and its messages will be deleted.',
+      confirmLabel: 'Delete',
+    )) {
+      return;
+    }
+    await widget.service.deleteSession(id);
+    await _quietNew();
+    try {
+      final refreshed = await widget.service.listSessions();
+      if (mounted) setState(() => sessions = refreshed);
+    } catch (_) {}
+  }
+
+  Widget _buildQuiet(BuildContext context) {
+    final d = context.design;
+    final phone = paiIsPhone(context);
+    return LayoutBuilder(
+      builder: (context, c) {
+        final wide = c.maxWidth >= _paneBreakpoint;
+        Widget pane({required bool drawer}) => QuietChatsPane(
+          sessions: sessions,
+          currentId: widget.service.sessionId,
+          now: PaiClock.now(),
+          onOpen: (s) => _quietOpen(s, fromDrawer: drawer),
+          onNew: () => _quietNew(fromDrawer: drawer),
+          onVoice: phone
+              ? () {
+                  Navigator.of(context).pop();
+                  _openVoice();
+                }
+              : null,
+        );
+        final conversation = Builder(
+          builder: (context) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (phone)
+                QuietPhoneChatHeader(
+                  subtitle: _currentTitle,
+                  onShowChats: () => Scaffold.of(context).openDrawer(),
+                  onNew: _quietNew,
+                )
+              else
+                QuietChatHeader(
+                  title: _currentTitle,
+                  onVoice: _openVoice,
+                  onNew: _quietNew,
+                  onDelete: widget.service.sessionId == null || messages.isEmpty ? null : _quietDeleteCurrent,
+                  onShowChats: wide ? null : () => Scaffold.of(context).openDrawer(),
+                ),
+              Expanded(child: _buildQuietMessages(context)),
+              _buildQuietComposer(context),
+            ],
+          ),
+        );
+        return Scaffold(
+          backgroundColor: d.base,
+          drawer: wide
+              ? null
+              : Drawer(
+                  width: 300,
+                  backgroundColor: d.sunken,
+                  child: SafeArea(child: pane(drawer: true)),
+                ),
+          body: ChatDropZone(
+            enabled: _attachments != null && !loading,
+            onFiles: _attachDropped,
+            child: SafeArea(
+              bottom: false,
+              child: wide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(width: 260, child: pane(drawer: false)),
+                        VerticalDivider(width: 1, thickness: 1, color: d.hairline),
+                        Expanded(child: conversation),
+                      ],
+                    )
+                  : conversation,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildQuietMessages(BuildContext context) {
+    if (messages.isEmpty && !loading) return _buildQuietEmpty(context);
+    final phone = paiIsPhone(context);
+    final now = PaiClock.now();
+    final items = <Widget>[];
+    DateTime? lastDay;
+    for (var i = 0; i < messages.length; i++) {
+      final m = messages[i];
+      final isLast = i == messages.length - 1;
+      final at = m.createdAt.toLocal();
+      if (phone && (lastDay == null || at.day != lastDay.day || at.month != lastDay.month || at.year != lastDay.year)) {
+        items.add(QuietDayStamp(chatDayLabel(at, now)));
+        lastDay = at;
+      }
+      if (m.role == 'user') {
+        items.add(QuietUserMessage(message: m));
+        continue;
+      }
+      final streaming = loading && isLast;
+      final progress = _progressByMessage[m.id] ?? (streaming ? _progress : null);
+      items.add(
+        QuietAssistantMessage(
+          message: m,
+          streaming: streaming,
+          progress: progress,
+          onShowSteps: progress == null ? null : () => _showProgress(progress),
+        ),
+      );
+    }
+    // The reply has not started yet: PAI's row with what it is doing.
+    if (loading && (messages.isEmpty || messages.last.role == 'user')) {
+      final live = _progress ?? RequestProgress();
+      items.add(QuietAssistantMessage(message: null, progress: live, onShowSteps: () => _showProgress(live)));
+    }
+    final gap = phone ? 14.0 : 18.0;
+    return ListView.separated(
+      controller: scrollController,
+      padding: phone ? const EdgeInsets.fromLTRB(16, 18, 16, 12) : const EdgeInsets.fromLTRB(32, 24, 32, 16),
+      itemCount: items.length,
+      separatorBuilder: (_, _) => SizedBox(height: gap),
+      itemBuilder: (_, i) => Center(
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 680), child: items[i]),
+      ),
+    );
+  }
+
+  Widget _buildQuietComposer(BuildContext context) {
+    final phone = paiIsPhone(context);
+    final canSend = !loading && !(_attachments?.uploading ?? false);
+    final hint = loading ? 'PAI is responding…' : (messages.isEmpty ? 'Ask PAI…' : 'Reply to PAI…');
+    final extras = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_attachments != null && !_attachments!.isEmpty)
+          AttachmentChips(
+            key: const Key('attachment-chips'),
+            items: _attachments!.items,
+            onRemove: (a) => _attachments!.remove(a),
+          ),
+        SlashCommandMenu(
+          key: const Key('slash-menu'),
+          commands: _shownCommands,
+          selected: _commandSel,
+          onPick: _pickCommand,
+        ),
+      ],
+    );
+    if (phone) {
+      return SafeArea(
+        top: false,
+        child: Container(
+          color: context.design.base,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              extras,
+              QuietPhoneComposer(
+                controller: controller,
+                enabled: !loading,
+                hint: loading ? hint : 'Message PAI',
+                onSend: canSend ? _send : null,
+                onAttach: _attachments == null ? null : _attachFile,
+                onDictate: _dictation.supported ? _toggleDictation : null,
+                dictating: _dictating,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 8, 32, 20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              extras,
+              PaiComposer(
+                controller: controller,
+                fieldKey: const Key('chat-input'),
+                sendKey: const Key('chat-send'),
+                hint: hint,
+                minLines: 1,
+                onSubmit: () {
+                  if (canSend) _send();
+                },
+                leading: [
+                  if (_attachments != null)
+                    PaiIconButton(
+                      key: const Key('attach-file'),
+                      glyph: PaiGlyphs.attach,
+                      tooltip: 'Attach a file',
+                      onPressed: loading ? null : _attachFile,
+                      size: 30,
+                      round: false,
+                    ),
+                ],
+                actions: [
+                  if (_dictation.supported)
+                    PaiIconButton(
+                      key: const Key('dictate'),
+                      glyph: _dictating ? PaiGlyphs.stop : PaiGlyphs.mic,
+                      tooltip: _dictating ? 'Stop dictating' : 'Dictate',
+                      onPressed: loading ? null : _toggleDictation,
+                      size: 30,
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
       ),

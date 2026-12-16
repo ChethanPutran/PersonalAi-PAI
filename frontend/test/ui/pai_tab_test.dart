@@ -2,19 +2,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pai_mobile/ui/shell/pai_tab.dart';
 
 void main() {
-  test('tabs keep the order the navigation had before the enum existed', () {
+  test('tabs follow the sidebar of the reviewed mockups (PAI-FE-011)', () {
     expect(PaiTab.values.map((t) => t.name), [
       'home',
       'chat',
       'tasks',
       'agents',
+      'reminders',
+      'watches',
       'notes',
+      'documents',
+      'transfers',
       'devices',
       'plugins',
-      'reminders',
       'profile',
       'test',
     ]);
+    expect(PaiTab.values.where((t) => t.phonePrimary), [PaiTab.home, PaiTab.chat, PaiTab.tasks, PaiTab.devices]);
+    expect(PaiTab.values.where((t) => t.place == PaiTabPlace.account), [PaiTab.profile]);
+    expect({for (final t in PaiTab.values) t.group}, {null, 'Automate', 'Files', 'Manage', 'Developer'});
   });
 
   test('the debug-only Test tab is last, so no other tab changes index between release and debug', () {
@@ -22,8 +28,7 @@ void main() {
     expect(PaiTab.visible.take(PaiTab.values.length - 1), PaiTab.values.take(PaiTab.values.length - 1));
   });
 
-  test('a notification tap lands on the Automations tab (index 7 now that Home is first)', () {
-    expect(PaiTab.reminders.index, 7);
+  test('a notification tap lands on the Automations tab, found by name whatever its position', () {
     expect(PaiTab.visible[PaiTab.reminders.index], PaiTab.reminders);
   });
 
@@ -44,6 +49,8 @@ void main() {
       expect(destination.label, tab.label);
       expect(destination.icon, tab.icon);
       expect(destination.selectedIcon, tab.selectedIcon);
+      expect(destination.glyph, tab.glyph);
+      expect(destination.isAccount, tab.place == PaiTabPlace.account);
     }
   });
 }

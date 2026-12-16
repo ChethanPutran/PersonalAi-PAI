@@ -6,6 +6,8 @@ import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
 import '../../home/plugin_availability.dart';
 import '../../home/saved_prompts_controller.dart';
+import '../shell/pai_quiet_shell.dart' show paiInitials;
+import 'home_quiet.dart';
 import 'home_sections.dart';
 import 'saved_prompts_section.dart';
 import 'starter_gallery.dart';
@@ -38,6 +40,8 @@ class HomeScreen extends StatefulWidget {
     this.availability,
     this.onOpenCapabilities,
     this.savedPrompts,
+    this.onOpenAccount,
+    this.accountName,
   });
 
   /// Called with the trimmed request when the user sends it.
@@ -70,18 +74,29 @@ class HomeScreen extends StatefulWidget {
   /// The user's saved prompts; without it there is no save button and no saved list.
   final SavedPromptsController? savedPrompts;
 
+  /// Opens the account settings (the phone's avatar button, quiet look); `null` = no button.
+  final VoidCallback? onOpenAccount;
+
+  /// The signed-in person's name, for the avatar's initials.
+  final String? accountName;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
   final _controller = TextEditingController();
+  final _composerFocus = FocusNode(debugLabel: 'home request');
 
   @override
   void dispose() {
     _controller.dispose();
+    _composerFocus.dispose();
     super.dispose();
   }
+
+  /// Puts the cursor in the request box (New request).
+  void _focusComposer() => _composerFocus.requestFocus();
 
   void _submit() {
     final text = _controller.text.trim();
@@ -210,90 +225,241 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
   }
 
-  /// The quiet look: a calm hero, the composer as the one prominent thing, suggestions that never truncate (one
-  /// scrolling line on narrow screens), then the overview; everything enters in a short stagger.
-  Widget _quiet(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return HudScaffold(
-      appBar: const HudAppBar(title: 'Home', automaticallyImplyLeading: false),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(PaiSpacing.lg, PaiSpacing.lg, PaiSpacing.lg, PaiSpacing.xxl),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const FadeSlideIn(
-                  child: Center(child: ArcReactorOrb(state: OrbState.idle, size: 64)),
-                ),
-                const SizedBox(height: PaiSpacing.lg),
-                FadeSlideIn(
-                  index: 1,
-                  child: Column(
-                    children: [
-                      Text('All you need is one.', textAlign: TextAlign.center, style: textTheme.headlineLarge),
-                      const SizedBox(height: PaiSpacing.sm),
-                      Text(
-                        'Just ask. PAI makes it happen.',
-                        textAlign: TextAlign.center,
-                        style: textTheme.bodyLarge?.copyWith(color: context.pai.muted),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: PaiSpacing.xl),
-                FadeSlideIn(index: 2, child: _composer()),
-                const SizedBox(height: PaiSpacing.md),
-                FadeSlideIn(
-                  index: 3,
-                  child: _Suggestions(examples: widget.examples, onUse: _useExample),
-                ),
-                ..._sections(animate: true, firstIndex: 4),
-              ],
-            ),
+  /// Saved prompts on their own page (the quiet look's toolbar link); "Use" fills the request box and comes back.
+  Future<void> _openSavedPrompts() {
+    final saved = widget.savedPrompts;
+    if (saved == null) return Future.value();
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (page) => Scaffold(
+          appBar: AppBar(title: const Text('Saved prompts')),
+          body: ListView(
+            padding: const EdgeInsets.all(PaiSpacing.lg),
+            children: [
+              SavedPromptsSection(
+                controller: saved,
+                onUse: (text) {
+                  _useExample(text);
+                  Navigator.of(page).pop();
+                },
+              ),
+            ],
           ),
         ),
       ),
     );
   }
-}
 
-/// Example requests as quiet chips: one horizontally scrolling line on narrow screens (no chip is ever cut off),
-/// a centred wrap on wide ones.
-class _Suggestions extends StatelessWidget {
-  const _Suggestions({required this.examples, required this.onUse});
-  final List<String> examples;
-  final ValueChanged<String> onUse;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget chip(String text) => ActionChip(
-      label: Text(text),
-      avatar: Icon(Icons.auto_awesome_outlined, size: 16, color: context.design.accent),
-      onPressed: () => onUse(text),
-    );
-    return LayoutBuilder(
-      builder: (context, box) {
-        if (box.maxWidth >= 560) {
-          return Wrap(
-            alignment: WrapAlignment.center,
-            spacing: PaiSpacing.sm,
-            runSpacing: 0, // each chip already has a padded (48 px) tap target
-            children: [for (final e in examples) chip(e)],
-          );
-        }
-        return SizedBox(
-          height: kMinTouch,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: examples.length,
-            separatorBuilder: (_, _) => const SizedBox(width: PaiSpacing.sm),
-            itemBuilder: (_, i) => Center(child: chip(examples[i])),
+  /// The quiet look, as in the reviewed mockups (PAI-FE-011). Desktop: a toolbar (Saved prompts, New request), the
+  /// greeting and a summary of what is going on, the request box, four suggestions, then "Running now" beside
+  /// "Devices". Phone: a large greeting with the account button, the request box, the first approval waiting, three
+  /// suggestions and "Running now".
+  Widget _quiet(BuildContext context) {
+    final phone = paiIsPhone(context);
+    final overview = widget.overview;
+    final greeting = homeGreeting(PaiClock.now());
+    Widget composer({required String hint}) => PaiComposer(
+      controller: _controller,
+      onSubmit: _submit,
+      hint: hint,
+      fieldKey: const Key('home-input'),
+      sendKey: const Key('home-send'),
+      focusNode: _composerFocus,
+      actions: [
+        if (widget.savedPrompts != null)
+          PaiIconButton(
+            key: const Key('home-save'),
+            glyph: PaiGlyphs.bookmark,
+            tooltip: 'Save this request',
+            onPressed: _save,
+            size: phone ? 36 : 32,
           ),
-        );
-      },
+      ],
+    );
+
+    Widget listenable(Widget Function() build) =>
+        overview == null ? build() : ListenableBuilder(listenable: overview, builder: (_, _) => build());
+
+    if (phone) {
+      return Scaffold(
+        backgroundColor: context.design.base,
+        body: listenable(() {
+          final waiting = overview?.activeTasks.where((t) => t.confirmation != null).toList() ?? const [];
+          return ListView(
+            padding: EdgeInsets.fromLTRB(20, 22, 20, 28 + MediaQuery.paddingOf(context).bottom),
+            children: [
+              FadeSlideIn(
+                child: PaiLargeTitle(
+                  greeting,
+                  subtitle: overview == null ? null : homeSummary(overview, short: true),
+                  trailing: widget.onOpenAccount == null
+                      ? null
+                      : Semantics(
+                          button: true,
+                          label: 'Account and settings',
+                          excludeSemantics: true,
+                          child: InkWell(
+                            key: const Key('home-account'),
+                            customBorder: const CircleBorder(),
+                            onTap: widget.onOpenAccount,
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: PaiAvatar(paiInitials(widget.accountName), size: 36),
+                            ),
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              FadeSlideIn(index: 1, child: composer(hint: 'Ask PAI to do something…')),
+              if (waiting.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                FadeSlideIn(
+                  index: 2,
+                  child: HomeNeedsYouCard(
+                    task: waiting.first,
+                    deviceName: overview!.deviceName(waiting.first.deviceId),
+                    onReview: widget.onOpenTasks ?? () {},
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
+              FadeSlideIn(
+                index: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const PaiSectionHeader('Try'),
+                    const SizedBox(height: 10),
+                    HomeSuggestionCards(onUse: _useExample),
+                  ],
+                ),
+              ),
+              if (overview != null) ...[
+                const SizedBox(height: 20),
+                FadeSlideIn(
+                  index: 4,
+                  child: HomeRunningNow(
+                    overview: overview,
+                    onOpenTasks: widget.onOpenTasks ?? () {},
+                    limit: 3,
+                    compact: true,
+                    // The approval in the card above is not listed twice.
+                    excludeId: waiting.isEmpty ? null : waiting.first.id,
+                  ),
+                ),
+              ],
+            ],
+          );
+        }),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: context.design.base,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PaiPageHeader(
+            title: 'Home',
+            actions: [
+              if (widget.savedPrompts != null)
+                PaiPillButton(
+                  key: const Key('home-saved-prompts'),
+                  label: 'Saved prompts',
+                  glyph: PaiGlyphs.bookmark,
+                  filled: false,
+                  radius: 8,
+                  onPressed: _openSavedPrompts,
+                ),
+              PaiPillButton(
+                key: const Key('home-new-request'),
+                label: 'New request',
+                glyph: PaiGlyphs.plus,
+                radius: 8,
+                onPressed: () {
+                  _controller.clear();
+                  _focusComposer();
+                },
+              ),
+            ],
+          ),
+          Expanded(
+            child: listenable(
+              () => SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(40, 36, 40, 32),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 920),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FadeSlideIn(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Semantics(
+                                header: true,
+                                child: Text(
+                                  greeting,
+                                  style: TextStyle(
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.75,
+                                    height: 1.2,
+                                    color: context.pai.strong,
+                                  ),
+                                ),
+                              ),
+                              if (overview != null) ...[
+                                const SizedBox(height: 6),
+                                Text(homeSummary(overview), style: TextStyle(fontSize: 15, color: context.pai.muted)),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        FadeSlideIn(index: 1, child: composer(hint: 'Ask PAI to do something on any of your devices…')),
+                        const SizedBox(height: 16),
+                        FadeSlideIn(index: 2, child: HomeSuggestionCards(onUse: _useExample)),
+                        if (overview != null) ...[
+                          const SizedBox(height: 28),
+                          FadeSlideIn(
+                            index: 3,
+                            child: LayoutBuilder(
+                              builder: (context, box) {
+                                final running = HomeRunningNow(
+                                  overview: overview,
+                                  onOpenTasks: widget.onOpenTasks ?? () {},
+                                );
+                                final devices = HomeDevicesList(
+                                  overview: overview,
+                                  onOpenDevices: widget.onOpenDevices ?? () {},
+                                );
+                                if (box.maxWidth < 640) {
+                                  return Column(children: [running, const SizedBox(height: 24), devices]);
+                                }
+                                return Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(flex: 145, child: running),
+                                    const SizedBox(width: 24),
+                                    Expanded(flex: 100, child: devices),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

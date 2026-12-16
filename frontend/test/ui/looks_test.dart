@@ -159,7 +159,14 @@ void main() {
           await t.pump(const Duration(milliseconds: 200));
           expect(t.takeException(), isNull, reason: 'every destination fits (the sidebar scrolls)');
           if (size.width >= 720) {
-            await t.tap(find.byIcon(PaiTab.devices.icon).first);
+            // The quiet sidebar draws line icons (PaiIcon), the HUD rail Material icons; the label is shown on
+            // desktop, the tooltip on tablets.
+            final devices = look == AppLook.hud
+                ? find.byIcon(PaiTab.devices.icon)
+                : (size.width >= 1100 ? find.text('Devices') : find.byTooltip('Devices'));
+            await t.ensureVisible(devices.first);
+            await t.pump();
+            await t.tap(devices.first);
             expect(selected, PaiTab.devices.index);
           }
           expect(

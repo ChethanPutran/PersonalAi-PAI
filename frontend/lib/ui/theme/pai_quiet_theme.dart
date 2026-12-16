@@ -58,16 +58,18 @@ abstract final class PaiQuietTheme {
     final control = d.controlBorderRadius;
     final card = d.cardBorderRadius;
     final hairline = BorderSide(color: d.hairline);
-    final fieldFill = dark ? const Color(0xFF0E1219) : PaiQuiet.lightBase;
+    // The mockups' fields: a translucent fill and no border until focused.
+    final fieldFill = d.field;
     final fieldBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-      borderSide: BorderSide(color: outlineVariantSolid),
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(color: Colors.transparent),
     );
 
     ButtonStyle button({required Color? bg, required Color fg, BorderSide? side}) => ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size(kMinTouch, kMinTouch)),
-      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18, vertical: 12)),
-      textStyle: WidgetStatePropertyAll(type.labelLarge),
+      // Drawn the size of the mockups' buttons (34 px); the padded tap target keeps 48 px to touch.
+      minimumSize: const WidgetStatePropertyAll(Size(64, 34)),
+      padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
+      textStyle: WidgetStatePropertyAll(type.labelLarge?.copyWith(fontSize: 13.5)),
       shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: control)),
       elevation: const WidgetStatePropertyAll(0),
       backgroundColor: WidgetStateProperty.resolveWith((st) {
@@ -115,7 +117,7 @@ abstract final class PaiQuietTheme {
       focusColor: d.accent.withValues(alpha: 0.12),
       highlightColor: Colors.transparent,
       dividerTheme: DividerThemeData(color: d.hairline, space: 1, thickness: 1),
-      iconTheme: IconThemeData(color: muted, size: 22),
+      iconTheme: IconThemeData(color: muted, size: 18),
       appBarTheme: AppBarTheme(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
@@ -148,7 +150,7 @@ abstract final class PaiQuietTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: fieldFill,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         border: fieldBorder,
         enabledBorder: fieldBorder,
         focusedBorder: fieldBorder.copyWith(borderSide: BorderSide(color: d.accent, width: 1.5)),
@@ -261,13 +263,11 @@ abstract final class PaiQuietTheme {
       ),
       drawerTheme: DrawerThemeData(backgroundColor: d.base, surfaceTintColor: Colors.transparent),
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? Colors.white : (dark ? PaiQuiet.textMuted : Colors.white),
+        thumbColor: WidgetStateProperty.resolveWith((s) => Colors.white),
+        trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? d.accent : d.hairlineStrong,
         ),
-        trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? d.accent : floating),
-        trackOutlineColor: WidgetStateProperty.resolveWith(
-          (s) => s.contains(WidgetState.selected) ? Colors.transparent : outlineSolid,
-        ),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
         thumbIcon: const WidgetStatePropertyAll(null),
       ),
       checkboxTheme: CheckboxThemeData(

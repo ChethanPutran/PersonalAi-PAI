@@ -27,7 +27,12 @@ Future<void> loadPaiFonts() async {
     'assets/fonts/Rajdhani-SemiBold.ttf',
     'assets/fonts/Rajdhani-Bold.ttf',
   ]);
-  await load('Inter', ['assets/fonts/Inter-Variable.ttf']);
+  await load('Inter', [
+    'assets/fonts/Inter-Regular.ttf',
+    'assets/fonts/Inter-Medium.ttf',
+    'assets/fonts/Inter-SemiBold.ttf',
+    'assets/fonts/Inter-Bold.ttf',
+  ]);
   await load('JetBrainsMono', ['assets/fonts/JetBrainsMono-Variable.ttf']);
   final root = Platform.environment['FLUTTER_ROOT'] ?? '/home/chethan/Desktop/flutter_sdk/flutter';
   final icons = File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
@@ -46,8 +51,9 @@ Future<void> pumpHud(
   ThemeMode mode = ThemeMode.dark,
   double textScale = 1.0,
   AppLook look = AppLook.hud,
+  DateTime? now,
 }) async {
-  PaiClock.now = () => testNow;
+  PaiClock.now = () => now ?? testNow;
   addTearDown(() => PaiClock.now = DateTime.now);
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1.0;

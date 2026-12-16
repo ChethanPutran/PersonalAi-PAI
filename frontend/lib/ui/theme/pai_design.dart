@@ -5,50 +5,53 @@ import 'package:flutter/material.dart';
 import '../../appearance/app_look.dart';
 import 'pai_tokens.dart';
 
-/// Colour tokens of the quiet look (design PAI-FE-011): neutral blue-graphite surfaces in elevation steps, one cyan
-/// accent, softer semantic colours. Contrast of text on [base]/[raised] (dark) and white (light): text >= 14:1,
-/// muted >= 7:1, faint >= 4.6:1.
+/// Colour tokens of the quiet look (design PAI-FE-011), the values of the reviewed mockups: neutral greys in
+/// elevation steps (no blue tint), one blue accent, hairlines as translucent black/white so they read on every
+/// surface. Contrast of text on [base]/[raised] (dark) and white (light): text >= 15:1, muted >= 6:1, faint >= 4.6:1.
 abstract final class PaiQuiet {
   // Dark surfaces, lowest -> highest
-  static const sunken = Color(0xFF080A0F);
-  static const canvas = Color(0xFF0B0E14);
-  static const base = Color(0xFF11151D);
-  static const raised = Color(0xFF171C26);
-  static const overlay = Color(0xFF1E2430);
-  static const floating = Color(0xFF262D3B);
+  static const sunken = Color(0xFF1C1C1F); // grouped lists, wells
+  static const canvas = Color(0xFF161618); // window
+  static const base = Color(0xFF161618); // content
+  static const sidebar = Color(0xFF1E1E21);
+  static const raised = Color(0xFF222226); // cards
+  static const overlay = Color(0xFF262629); // menus, dialogs (faint text keeps 4.6:1)
+  static const floating = Color(0xFF303035);
+  static const line = Color(0x14FFFFFF); // 8 % white
+  static const lineStrong = Color(0x26FFFFFF); // 15 % white
+  static const selection = Color(0x14FFFFFF); // selected sidebar row
+  static const field = Color(0x12FFFFFF); // search fields, chips, hover
 
-  static const line = Color(0x17FFFFFF); // 9 % white
-  static const lineStrong = Color(0x29FFFFFF); // 16 % white
+  static const text = Color(0xFFF4F4F5);
+  static const textMuted = Color(0xFFA6A6AF);
+  static const textFaint = Color(0xFF8E8E97);
 
-  static const text = Color(0xFFE8ECF2);
-  static const textMuted = Color(0xFFA5AEBD);
-  static const textFaint = Color(0xFF828C9D);
-
-  static const accent = Color(0xFF22D3EE);
-  static const accentStrong = Color(0xFF67E8F9);
-  static const onAccent = Color(0xFF03252D);
+  static const accent = Color(0xFF2563EB);
+  static const accentStrong = Color(0xFF87A9F4); // accent text and icons on dark (55 % accent, 45 % white)
+  static const onAccent = Color(0xFFFFFFFF);
   static const teal = Color(0xFF2DD4BF);
   static const info = Color(0xFF60A5FA);
-  static const success = Color(0xFF34D399);
+  static const success = Color(0xFF4ADE80);
   static const warning = Color(0xFFFBBF24);
   static const danger = Color(0xFFF87171);
 
   // Light surfaces
-  static const lightCanvas = Color(0xFFF4F6F9);
-  static const lightSunken = Color(0xFFECEFF4);
+  static const lightCanvas = Color(0xFFFFFFFF);
+  static const lightSunken = Color(0xFFF6F6F8);
+  static const lightSidebar = Color(0xFFF3F3F6);
   static const lightBase = Color(0xFFFFFFFF);
-  static const lightLine = Color(0xFFE2E7EE);
-  static const lightLineStrong = Color(0xFFCBD3DE);
-
-  static const lightText = Color(0xFF0F172A);
-  static const lightTextMuted = Color(0xFF475569);
-  static const lightTextFaint = Color(0xFF5B6878);
-
-  static const lightAccent = Color(0xFF0E7490);
-  static const lightAccentStrong = Color(0xFF155E75);
+  static const lightLine = Color(0x17000000); // 9 % black
+  static const lightLineStrong = Color(0x26000000);
+  static const lightSelection = Color(0x11000000);
+  static const lightField = Color(0x0D000000);
+  static const lightText = Color(0xFF18181B);
+  static const lightTextMuted = Color(0xFF5F5F68);
+  static const lightTextFaint = Color(0xFF6E6E77);
+  static const lightAccent = Color(0xFF2563EB);
+  static const lightAccentStrong = Color(0xFF1D4ED8);
   static const lightTeal = Color(0xFF0F766E);
   static const lightInfo = Color(0xFF1D4ED8);
-  static const lightSuccess = Color(0xFF047857);
+  static const lightSuccess = Color(0xFF15803D);
   static const lightWarning = Color(0xFFB45309);
   static const lightDanger = Color(0xFFB91C1C);
 }
@@ -72,6 +75,11 @@ class PaiDesign extends ThemeExtension<PaiDesign> {
     required this.hairlineStrong,
     required this.accent,
     required this.onAccent,
+    required this.accentText,
+    required this.sidebar,
+    required this.selection,
+    required this.field,
+    required this.grouped,
     required this.brackets,
     required this.uppercaseLabels,
     required this.ambientBackdrop,
@@ -98,22 +106,29 @@ class PaiDesign extends ThemeExtension<PaiDesign> {
       hairlineStrong: dark ? PaiQuiet.lineStrong : PaiQuiet.lightLineStrong,
       accent: dark ? PaiQuiet.accent : PaiQuiet.lightAccent,
       onAccent: dark ? PaiQuiet.onAccent : Colors.white,
+      accentText: dark ? PaiQuiet.accentStrong : PaiQuiet.lightAccent,
+      sidebar: dark ? PaiQuiet.sidebar : PaiQuiet.lightSidebar,
+      selection: dark ? PaiQuiet.selection : PaiQuiet.lightSelection,
+      field: dark ? PaiQuiet.field : PaiQuiet.lightField,
+      grouped: dark ? PaiQuiet.sunken : PaiQuiet.lightSunken,
       brackets: false,
       uppercaseLabels: false,
       ambientBackdrop: false,
-      cardRadius: 14,
-      controlRadius: 10,
-      sheetRadius: 20,
-      cardShadow: dark
-          ? const [BoxShadow(color: Color(0x33000000), blurRadius: 2, offset: Offset(0, 1))]
-          : const [
-              BoxShadow(color: Color(0x0A0F172A), blurRadius: 2, offset: Offset(0, 1)),
-              BoxShadow(color: Color(0x0D0F172A), blurRadius: 12, offset: Offset(0, 4)),
-            ],
+      cardRadius: 12,
+      controlRadius: 8,
+      sheetRadius: 16,
+      // The mockups' --shadow: 0 1px 2px + 0 10px 30px.
+      cardShadow: const [],
       raisedShadow: dark
-          ? const [BoxShadow(color: Color(0x66000000), blurRadius: 24, offset: Offset(0, 10), spreadRadius: -6)]
-          : const [BoxShadow(color: Color(0x1F0F172A), blurRadius: 24, offset: Offset(0, 10), spreadRadius: -6)],
-      glassBlur: 18,
+          ? const [
+              BoxShadow(color: Color(0x66000000), blurRadius: 2, offset: Offset(0, 1)),
+              BoxShadow(color: Color(0x59000000), blurRadius: 30, offset: Offset(0, 10)),
+            ]
+          : const [
+              BoxShadow(color: Color(0x0D000000), blurRadius: 2, offset: Offset(0, 1)),
+              BoxShadow(color: Color(0x0F000000), blurRadius: 30, offset: Offset(0, 10)),
+            ],
+      glassBlur: 20,
     );
   }
 
@@ -132,6 +147,11 @@ class PaiDesign extends ThemeExtension<PaiDesign> {
       hairlineStrong: dark ? PaiColors.borderStrong : const Color(0xFF6B8299),
       accent: dark ? PaiColors.cyan : PaiColors.lightPrimary,
       onAccent: dark ? const Color(0xFF00222A) : Colors.white,
+      accentText: dark ? PaiColors.cyan : PaiColors.lightPrimary,
+      sidebar: dark ? PaiColors.bg1 : PaiColors.lightSurface,
+      selection: (dark ? PaiColors.cyan : PaiColors.lightPrimary).withValues(alpha: 0.12),
+      field: dark ? PaiColors.bg0 : const Color(0xFFEDF3F8),
+      grouped: dark ? PaiColors.bg2 : PaiColors.lightSurface,
       brackets: true,
       uppercaseLabels: true,
       ambientBackdrop: true,
@@ -173,6 +193,21 @@ class PaiDesign extends ThemeExtension<PaiDesign> {
   /// The one accent, and text/icons drawn on it.
   final Color accent;
   final Color onAccent;
+
+  /// The accent as text or an icon on [base] (links, the selected sidebar icon): lighter on dark so it keeps contrast.
+  final Color accentText;
+
+  /// Background of the desktop sidebar.
+  final Color sidebar;
+
+  /// The selected sidebar row.
+  final Color selection;
+
+  /// Search fields, chips and hover tints (translucent, so it reads on any surface).
+  final Color field;
+
+  /// Background of a grouped list (rows inside one rounded box).
+  final Color grouped;
 
   /// HUD corner brackets on panels.
   final bool brackets;
@@ -223,6 +258,11 @@ class PaiDesign extends ThemeExtension<PaiDesign> {
       hairlineStrong: c(hairlineStrong, other.hairlineStrong),
       accent: c(accent, other.accent),
       onAccent: c(onAccent, other.onAccent),
+      accentText: c(accentText, other.accentText),
+      sidebar: c(sidebar, other.sidebar),
+      selection: c(selection, other.selection),
+      field: c(field, other.field),
+      grouped: c(grouped, other.grouped),
       brackets: pick.brackets,
       uppercaseLabels: pick.uppercaseLabels,
       ambientBackdrop: pick.ambientBackdrop,

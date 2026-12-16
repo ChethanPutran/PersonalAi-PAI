@@ -1,9 +1,9 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import '../widgets/pai/pai.dart';
+import 'pai_quiet_shell.dart';
 
 class PaiDestination {
   const PaiDestination({
@@ -12,10 +12,43 @@ class PaiDestination {
     required this.label,
     this.primaryOnPhone = true,
     this.group,
+    this.glyph,
+    this.tileColor,
+    this.isAccount = false,
+    this.badge,
+    this.detail,
   });
   final IconData icon;
   final IconData selectedIcon;
   final String label;
+
+  /// Line icon of the quiet look (falls back to [icon]) and its tile colour on the phone's More page.
+  final PaiGlyph? glyph;
+  final Color? tileColor;
+
+  /// The account/settings destination: the quiet look reaches it from the account row (desktop) and the account
+  /// card (phone More page) instead of listing it with the others.
+  final bool isAccount;
+
+  /// A count shown on the entry (pending approvals on Activity); `null` or 0 = none.
+  final int? badge;
+
+  /// A short status at the right of the entry on the phone's More page ("1 working").
+  final String? detail;
+
+  /// This destination with [count] as its badge.
+  PaiDestination withBadge(int? count) => PaiDestination(
+    icon: icon,
+    selectedIcon: selectedIcon,
+    label: label,
+    primaryOnPhone: primaryOnPhone,
+    group: group,
+    glyph: glyph,
+    tileColor: tileColor,
+    isAccount: isAccount,
+    badge: count,
+    detail: detail,
+  );
 
   /// Whether the phone's bottom bar shows this destination itself. The others sit behind a "More" item, so the bar
   /// keeps the 3 to 5 entries a Material navigation bar is meant for. The wide-screen rail always lists everything.
@@ -77,6 +110,8 @@ class PaiShell extends StatelessWidget {
     required this.body,
     required this.onSignOut,
     this.animateBackground = true,
+    this.accountName,
+    this.onHelp,
   });
 
   final List<PaiDestination> destinations;
@@ -85,6 +120,12 @@ class PaiShell extends StatelessWidget {
   final Widget body;
   final VoidCallback onSignOut;
   final bool animateBackground;
+
+  /// The signed-in person's name, for the account avatar's initials (quiet look); `null` = "You".
+  final String? accountName;
+
+  /// Opens Help (the phone's More page lists it under Support); `null` = not listed.
+  final VoidCallback? onHelp;
 
   @override
   Widget build(BuildContext context) {
@@ -216,114 +257,30 @@ class PaiShell extends StatelessWidget {
     );
   }
 
-  /// The quiet look: a glass bottom bar on phones; a rail on tablets; on desktop a sidebar with the wordmark,
-  /// destinations grouped under quiet headings and an animated selection. Same destinations, keys and callbacks as
-  /// the HUD shell.
-  Widget _quiet(BuildContext context, {required bool wide, required bool extended}) {
-    final design = context.design;
-    if (!wide) {
-      final primary = [
-        for (var i = 0; i < destinations.length; i++)
-          if (destinations[i].primaryOnPhone) i,
-      ];
-      final more = [
-        for (var i = 0; i < destinations.length; i++)
-          if (!destinations[i].primaryOnPhone) i,
-      ];
-      final hasMore = more.isNotEmpty;
-      final selected = primary.contains(index) ? primary.indexOf(index) : (hasMore ? primary.length : 0);
-      return HudBackground(
-        animate: animateBackground,
-        child: HudBackdropScope(
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            body: SafeArea(bottom: false, child: body),
-            bottomNavigationBar: ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: design.glassBlur, sigmaY: design.glassBlur),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border(top: BorderSide(color: design.hairline)),
-                  ),
-                  child: NavigationBar(
-                    selectedIndex: selected,
-                    animationDuration: PaiMotion.standardDuration,
-                    onDestinationSelected: (i) {
-                      if (i < primary.length) {
-                        onSelect(primary[i]);
-                      } else {
-                        _openMore(context, more);
-                      }
-                    },
-                    labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-                    destinations: [
-                      for (final i in primary)
-                        NavigationDestination(
-                          icon: Icon(destinations[i].icon),
-                          selectedIcon: Icon(destinations[i].selectedIcon),
-                          label: destinations[i].label,
-                        ),
-                      if (hasMore)
-                        const NavigationDestination(
-                          key: Key('nav-more'),
-                          icon: Icon(Icons.apps_outlined),
-                          selectedIcon: Icon(Icons.apps),
-                          label: 'More',
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    final Widget navigation = _QuietSidebar(
-      destinations: destinations,
-      index: index,
-      onSelect: onSelect,
-      onSignOut: onSignOut,
-      compact: !extended,
-    );
-
-    return HudBackground(
-      animate: animateBackground,
-      child: HudBackdropScope(
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: SafeArea(
-            child: Row(
-              children: [
-                navigation,
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      key: const Key('shell-content'),
-                      constraints: const BoxConstraints(maxWidth: PaiBreakpoints.contentMaxWidth),
-                      child: body,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  /// The quiet look (the reviewed mockups): a sidebar on desktop, an icon rail on tablets, a tab bar with a More
+  /// page on phones. Same destinations, keys and callbacks as the HUD shell.
+  Widget _quiet(BuildContext context, {required bool wide, required bool extended}) => PaiQuietShell(
+    destinations: destinations,
+    index: index,
+    onSelect: onSelect,
+    body: body,
+    onSignOut: onSignOut,
+    wide: wide,
+    extended: extended,
+    accountName: accountName,
+    onHelp: onHelp,
+  );
 
   /// The sheet behind the phone bar's "More" item: every destination the bar does not show, current one marked.
   Future<void> _openMore(BuildContext context, List<int> more) {
     return showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      // Scrolls: with every tab the list is taller than the sheet on a phone.
       builder: (sheet) => SafeArea(
-        child: Column(
+        child: ListView(
           key: const Key('more-sheet'),
-          mainAxisSize: MainAxisSize.min,
+          shrinkWrap: true,
           children: [
             for (final i in more)
               ListTile(
@@ -337,179 +294,6 @@ class PaiShell extends StatelessWidget {
                 },
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Sidebar of the quiet look: wordmark, destinations grouped under quiet headings (in the order the groups first
-/// appear), an animated selection pill, sign-out at the bottom. [compact] (tablets) shows icons only, with tooltips
-/// and thin dividers between groups. It scrolls, so any number of destinations fits any height.
-class _QuietSidebar extends StatelessWidget {
-  const _QuietSidebar({
-    required this.destinations,
-    required this.index,
-    required this.onSelect,
-    required this.onSignOut,
-    this.compact = false,
-  });
-
-  final List<PaiDestination> destinations;
-  final int index;
-  final ValueChanged<int> onSelect;
-  final VoidCallback onSignOut;
-  final bool compact;
-
-  static const double width = 232;
-  static const double compactWidth = 76;
-
-  @override
-  Widget build(BuildContext context) {
-    final design = context.design;
-    // Destination indices per group, groups in order of first appearance; the top (null) group always first.
-    final groups = <String?, List<int>>{null: []};
-    for (var i = 0; i < destinations.length; i++) {
-      groups.putIfAbsent(destinations[i].group, () => []).add(i);
-    }
-    final side = compact ? PaiSpacing.sm + 2 : PaiSpacing.md;
-    return Container(
-      key: const Key('quiet-sidebar'),
-      width: compact ? compactWidth : width,
-      decoration: BoxDecoration(
-        color: design.base,
-        border: Border(right: BorderSide(color: design.hairline)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: compact
-                ? const EdgeInsets.fromLTRB(0, PaiSpacing.lg, 0, PaiSpacing.md)
-                : const EdgeInsets.fromLTRB(PaiSpacing.lg + 4, PaiSpacing.xl, PaiSpacing.lg, PaiSpacing.lg),
-            child: compact
-                ? const Center(
-                    child: SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: ArcReactorOrb(state: OrbState.idle, size: 36, animate: false),
-                    ),
-                  )
-                : const Align(alignment: Alignment.centerLeft, child: PaiBrandMark(compact: true)),
-          ),
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.symmetric(horizontal: side),
-              children: [
-                for (final entry in groups.entries)
-                  if (entry.value.isNotEmpty) ...[
-                    if (entry.key != null && compact)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: PaiSpacing.sm),
-                        child: Divider(),
-                      ),
-                    if (entry.key != null && !compact)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(PaiSpacing.md, PaiSpacing.lg, PaiSpacing.md, PaiSpacing.xs),
-                        child: Text(
-                          entry.key!,
-                          style: Theme.of(context).textTheme.labelSmall?.copyWith(color: context.pai.faint),
-                        ),
-                      ),
-                    for (final i in entry.value)
-                      _SidebarItem(
-                        destination: destinations[i],
-                        selected: i == index,
-                        compact: compact,
-                        onTap: () => onSelect(i),
-                      ),
-                  ],
-              ],
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.all(side),
-            child: _SidebarItem(
-              destination: const PaiDestination(
-                icon: Icons.logout_rounded,
-                selectedIcon: Icons.logout_rounded,
-                label: 'Sign out',
-              ),
-              selected: false,
-              compact: compact,
-              onTap: onSignOut,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One sidebar row: icon and label (icon and tooltip when [compact]), a tinted pill when selected (animated), a
-/// hover tint otherwise.
-class _SidebarItem extends StatelessWidget {
-  const _SidebarItem({required this.destination, required this.selected, required this.onTap, this.compact = false});
-  final PaiDestination destination;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final design = context.design;
-    final scheme = Theme.of(context).colorScheme;
-    final fg = selected ? scheme.onSurface : context.pai.muted;
-    final icon = Icon(
-      selected ? destination.selectedIcon : destination.icon,
-      size: 20,
-      color: selected ? design.accent : fg,
-    );
-    final Widget content = compact
-        ? Tooltip(
-            message: destination.label,
-            child: Center(child: icon),
-          )
-        : Padding(
-            padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.md),
-            child: Row(
-              children: [
-                icon,
-                const SizedBox(width: PaiSpacing.md),
-                Expanded(
-                  child: Text(
-                    destination.label,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: fg,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1),
-      child: Semantics(
-        selected: selected,
-        button: true,
-        label: compact ? destination.label : null,
-        child: AnimatedContainer(
-          duration: PaiMotion.durationOf(context, PaiMotion.quick),
-          curve: PaiMotion.standard,
-          decoration: BoxDecoration(
-            color: selected ? scheme.primaryContainer : Colors.transparent,
-            borderRadius: design.controlBorderRadius,
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              borderRadius: design.controlBorderRadius,
-              onTap: onTap,
-              child: SizedBox(height: compact ? kMinTouch : 44, child: content),
-            ),
-          ),
         ),
       ),
     );
