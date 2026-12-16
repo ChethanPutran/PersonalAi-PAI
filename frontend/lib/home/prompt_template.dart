@@ -30,6 +30,34 @@ class PromptTemplate {
   // One alternative per token kind, so `{{` and `}}` are consumed before a single `{name}` is looked for.
   static final RegExp _token = RegExp(r'\{\{|\}\}|\{([A-Za-z][A-Za-z0-9_ ]{0,29})\}');
 
+  /// The prompt cut into plain text and blanks, in order, for drawing the blanks as chips. Escaped braces are single
+  /// braces in the plain parts; neighbouring plain text is one part.
+  List<({String text, bool blank})> get segments {
+    final parts = <({String text, bool blank})>[];
+    final plain = StringBuffer();
+    void flush() {
+      if (plain.isEmpty) return;
+      parts.add((text: plain.toString(), blank: false));
+      plain.clear();
+    }
+
+    var at = 0;
+    for (final match in _token.allMatches(text)) {
+      plain.write(text.substring(at, match.start));
+      at = match.end;
+      final name = match.group(1);
+      if (name == null) {
+        plain.write(match.group(0) == '{{' ? '{' : '}');
+        continue;
+      }
+      flush();
+      parts.add((text: name, blank: true));
+    }
+    plain.write(text.substring(at));
+    flush();
+    return parts;
+  }
+
   /// True when there is at least one blank to ask for.
   bool get hasPlaceholders => placeholders.isNotEmpty;
 

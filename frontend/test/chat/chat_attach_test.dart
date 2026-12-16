@@ -57,6 +57,21 @@ class _Chat extends FakeChatService {
   }
 }
 
+/// A chat whose reply stays open until the test closes [stream].
+class _HeldChat extends FakeChatService {
+  final stream = StreamController<ChatStreamEvent>();
+
+  @override
+  Stream<ChatStreamEvent> sendMessageStream({
+    required String deviceId,
+    required String message,
+    String mode = 'text',
+    String? idempotencyKey,
+    List<String> attachments = const [],
+    dynamic client,
+  }) => stream.stream;
+}
+
 class _Status extends ChatStatusService {
   _Status(ApiClient api, String sid) : super(api: api, sessionId: sid);
   @override
@@ -182,6 +197,52 @@ void main() {
     expect(find.byKey(const Key('sent-attachment-plan.txt')), findsOneWidget);
     expect(find.byKey(const Key('attachment-chips')), findsNothing);
     expect(up.deleted, ['doc_1']);
+  });
+
+  testWidgets('the chips leave the box as soon as the message is sent; the upload is deleted after the reply', (
+    t,
+  ) async {
+    final up = _Uploads();
+    final chat = _HeldChat();
+    await pumpHud(
+      t,
+      ChatScreen(
+        service: chat,
+        deviceId: 'dev',
+        statusServiceFactory: _status,
+        uploads: up,
+        pickAttachment: () async => PickedUpload('plan.txt', [1, 2, 3]),
+      ),
+    );
+    await settle(t);
+    await t.tap(find.byKey(const Key('attach-file')));
+    await settle(t);
+    await t.enterText(find.byType(TextField), 'what is in it?');
+    await t.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await settle(t);
+    expect(find.byKey(const Key('attachment-chips')), findsNothing, reason: 'the box is empty while PAI replies');
+    expect(find.byKey(const Key('sent-attachment-plan.txt')), findsOneWidget);
+    expect(up.deleted, isEmpty, reason: 'the server still reads the file during the reply');
+    chat.stream.add(
+      ChatStreamDone(ChatResponse(message: 'It says hi.', status: 'completed', sessionId: 's1', tasks: const [])),
+    );
+    await chat.stream.close();
+    await settle(t);
+    expect(up.deleted, ['doc_1']);
+  });
+
+  test('detach empties the box, restore puts the files back first, discard deletes the uploads', () async {
+    final up = _Uploads();
+    final c = ChatAttachmentController(up);
+    addTearDown(c.dispose);
+    await c.add('a.txt', [1]);
+    final taken = c.detach();
+    expect(c.isEmpty, isTrue);
+    await c.add('b.txt', [2]);
+    c.restore(taken);
+    expect([for (final a in c.items) a.name], ['a.txt', 'b.txt']);
+    await c.discard(c.detach());
+    expect(up.deleted, ['doc_1', 'doc_2']);
   });
 
   testWidgets('without an uploads api there is no attach button', (t) async {

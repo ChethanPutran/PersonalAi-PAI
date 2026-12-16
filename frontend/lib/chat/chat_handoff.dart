@@ -38,6 +38,21 @@ class ChatHandoff extends ChangeNotifier {
   }
 
   /// Returns the id of the conversation to open and clears it, or null when there is none.
+  String? _attachDraft;
+
+  /// Home's attach button: open the file browser in the Assistant, with [draft] (may be empty) placed in its box.
+  void attach(String draft) {
+    _attachDraft = draft.trim();
+    notifyListeners();
+  }
+
+  /// The draft that came with an attach request, once (null when none is waiting).
+  String? takeAttach() {
+    final d = _attachDraft;
+    _attachDraft = null;
+    return d;
+  }
+
   String? takeSession() {
     final id = _sessionId;
     _sessionId = null;
