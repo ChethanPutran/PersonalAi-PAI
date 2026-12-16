@@ -17,6 +17,7 @@ import 'terminal/terminal_api.dart';
 import 'ui/help/help_screen.dart';
 import 'ui/terminal/open_terminal.dart';
 import 'ui/terminal/terminal_quiet.dart';
+import 'ui/shell/offline_banner.dart';
 import 'ui/channels/start_log_sheet.dart';
 import 'device/device_switches.dart';
 import 'ui/notes/notes_screen.dart';
@@ -1683,8 +1684,24 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
             ],
           );
         },
-        child: PaiTabSwitcher(index: page, children: screens.values.toList()),
+        child: _withOfflineBanner(PaiTabSwitcher(index: page, children: screens.values.toList())),
       ),
+    );
+  }
+
+  /// The quiet look's "Can't reach your PAI server" banner above every tab's page (nothing in the HUD look).
+  Widget _withOfflineBanner(Widget tabs) {
+    final connection = _connectionService;
+    if (connection == null) return tabs;
+    return Column(
+      children: [
+        QuietOfflineBanner(
+          state: connection.stateListenable,
+          lastConnectedAt: () => connection.lastConnectedAt,
+          onRetry: connection.retryNow,
+        ),
+        Expanded(child: tabs),
+      ],
     );
   }
 }
