@@ -4,11 +4,16 @@ import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { btn, statusChip, confirmDialog, infoDialog, codeBlock, errorState, pageHead, skeletonRows } from '../ui.js';
 import { fmtDateTime } from '../format.js';
+import { isQuiet } from '../look.js';
+import { fmtDayTime } from '../quiet_views_model.js';
 
+// Element.append(null) would print "null": always go through this.
+const put = (el, ...nodes) => { for (const n of nodes.flat()) if (n != null && n !== false) el.append(n); return el; };
 const STATUSES = ['', 'pending', 'running', 'paused', 'completed', 'failed', 'cancelled'];
 
 export async function mount(container, ctx) {
   let alive = true; let seq = 0;
+  const quiet = isQuiet();   // board AdminTasks: "Today 19:42" times and a note under the table
   const status = h('select', { class: 'select', id: 'task-filter-status', 'aria-label': 'Filter by status', onchange: () => load() },
     STATUSES.map((s) => h('option', { value: s }, s || 'all statuses')));
   const user = h('input', { class: 'input', id: 'task-filter-user', placeholder: 'user_id', 'aria-label': 'Filter by user id', oninput: debounce(() => load(), 300) });
@@ -16,7 +21,7 @@ export async function mount(container, ctx) {
   refresh.id = 'btn-refresh-tasks';
   const content = h('div', { id: 'tasks-content' });
   const count = h('span', { class: 'sub' });
-  container.append(h('div', { class: 'page' }, pageHead('Tasks', 'Every task the runtime has seen, across all users. Use Active Tasks for what is running now.', refresh),
+  container.append(h('div', { class: 'page q-obs q-tasks' }, pageHead('Tasks', 'Every task the runtime has seen, across all users. Use Active Tasks for what is running now.', refresh),
     h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'All tasks'), count,
       h('div', { class: 'right' }, status, h('div', { class: 'search' }, icon('search'), user))), content)));
 
@@ -59,16 +64,17 @@ export async function mount(container, ctx) {
   function render(tasks) {
     patchInto(content, (content) => {
       if (!tasks.length) { content.append(h('div', { class: 'empty-inline' }, 'No tasks found.')); return; }
-      content.append(h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'tasks-table' },
+      put(content, h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'tasks-table' },
         h('thead', {}, h('tr', {}, ['ID', 'Capability', 'User', 'Status', 'Device', 'Created', 'Actions'].map((c) => h('th', { scope: 'col' }, c)))),
         h('tbody', {}, tasks.map((t) => h('tr', {},
           h('td', {}, h('code', {}, t.id.slice(0, 12))), h('td', {}, t.capability || '—'), h('td', {}, h('code', {}, t.user_id ? t.user_id.slice(0, 8) : '—')),
-          h('td', {}, statusChip(t.status || 'unknown')), h('td', {}, h('code', {}, t.device_id || '—')), h('td', { title: t.created_at || '' }, fmtDateTime(t.created_at)),
+          h('td', {}, statusChip(t.status || 'unknown')), h('td', {}, h('code', {}, t.device_id || '—')), h('td', { title: t.created_at || '' }, quiet ? fmtDayTime(t.created_at) : fmtDateTime(t.created_at)),
           h('td', {}, h('div', { class: 'row-actions' }, btn('', { size: 'sm', ic: 'info', title: 'View details', onclick: () => detail(t) }),
             t.trace_id && t.status === 'failed' ? btn('', { size: 'sm', ic: 'activity', title: 'Open the trace of this request', onclick: () => ctx.navigate(`traces/${t.trace_id}`) }) : null,
             t.status === 'running' ? btn('', { size: 'sm', variant: 'warn', ic: 'pause', title: 'Pause task', onclick: () => act('pause', t) }) : null,
             t.status === 'paused' ? btn('', { size: 'sm', variant: 'ok', ic: 'play', title: 'Resume task', onclick: () => act('resume', t) }) : null,
-            ['pending', 'running', 'paused'].includes(t.status) ? btn('', { size: 'sm', variant: 'danger', ic: 'stop', title: 'Cancel task', onclick: () => act('cancel', t) }) : null))))))));
+            ['pending', 'running', 'paused'].includes(t.status) ? btn('', { size: 'sm', variant: 'danger', ic: 'stop', title: 'Cancel task', onclick: () => act('cancel', t) }) : null))))))),
+        quiet && tasks.length >= 200 ? h('div', { class: 'q-table-note' }, 'Showing the newest 200. Filter by status or user to narrow the list.') : null);
     });
   }
 

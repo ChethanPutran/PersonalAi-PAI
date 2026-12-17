@@ -43,7 +43,7 @@ export async function mount(container, ctx) {
   canvas.append(legend, zoom, minimap);
   const detail = h('div', { class: 'dag-detail hidden', role: 'complementary', 'aria-label': 'Node details' });
   stage.append(detail);
-  container.append(h('div', { class: 'page' },
+  container.append(h('div', { class: 'page q-obs q-dags' },
     pageHead('DAG Runs', 'Watch a plan execute node by node. Click a node for details; kill one node without touching its independent siblings.'),
     h('div', { class: 'dag-layout' }, listCard, stage)));
 

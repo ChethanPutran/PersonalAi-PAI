@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 1.7 |
+| Version | 1.8 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -482,6 +482,32 @@ look. The HUD markup and sheets are unchanged (every placement change is behind 
 - **Settings.** The section list is a plain column beside one card of ruled rows (name, key, description, default and
   badges on the left, the control on the right; LLM providers and routes keep the full width); search, Discard, Save and
   Reload sit in the top bar. Section names stay the schema's labels ("Llm providers"), not the board's hand-written ones.
+### Phase 8b (A1), admin Observe views
+
+Branch `feat/admin-quiet-traces` (boards AdminTraces, AdminTraceDetail, AdminGraph, AdminDags, AdminEvents, AdminRaw,
+AdminActive, AdminTasks). Rules in the "A1" block at the end of `css/quiet.css`; pure helpers in
+`js/quiet_views_model.js` (node test `tests/admin/js/quiet_views_model.test.mjs`); every view root carries `q-obs`
+(plus `q-dags`, `q-events`, `q-raw`, `q-tasks`, `q-active`, `q-graph`) so the rules stay inside these views.
+
+- **Traces** is two pages in the quiet look: a full-width table (status dot, goal over id and mode, user, "Today 21:14",
+  duration, LLM calls, cost) under one filter bar (search over goal, id and user; All / Running / Completed / Failed
+  segments driving the same `#filter-status`; user; "With errors only"), and a trace's own page (`#/traces/<id>`,
+  breadcrumb back) with the status tile, the goal as title, one line ("Failed at step 3 of 4 · user · time"), Why did
+  this fail? / Ask AI / graph / download, a six-cell strip (Status, Duration, Steps, LLM calls, Tokens, Cost) and
+  Overview / Spans / Raw tabs. Overview sections are cards, Route and planner beside Memory. Raw (quiet only) is the
+  summary and every event as JSON. The HUD keeps its three resizable panes. The list's LLM calls column needed a count:
+  `TraceSummary.llm_calls` (llm.request events), rebuilt like the other totals from the stored events.
+- **Graph**: compact request rows (dot, goal, id · time), a light dotted canvas with white nodes, and "Why did this
+  fail?" (root cause, confidence, path, evidence, suggested fix, also considered, Ask AI / Open trace) and the node
+  detail as cards in a column beside it.
+- **Live DAGs**: light nodes, counts as coloured text, legend under the graph, zoom at the right, the node detail under
+  the canvas.
+- **Events, Raw JSON, Tasks, Active Tasks**: lower-case status pills, plain row icons, grey mono ids, "Today 19:42"
+  times, numbered and coloured JSON with its size under it, "Showing the newest 200" under a full Tasks list.
+- **Not as drawn, on purpose.** The trace overview keeps Tasks and Tool calls as two cards (the board merges them into
+  one table). Trace rows show the trace id and how the request arrived, not the channel and device (the list summary
+  does not carry them). Raw JSON's Copy stays beside Refresh, not in the top bar. Graph and DAG nodes keep their size.
+  The DAG minimap stays.
 
 ## 9. Testing and Validation
 
@@ -533,6 +559,7 @@ look. The HUD markup and sheets are unchanged (every placement change is behind 
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-17 | 1.8 | Phase 8b (A1): admin Observe views in the quiet look (Traces list and trace page, Graph, Live DAGs, Events, Raw JSON, Tasks, Active Tasks); `TraceSummary.llm_calls`; HUD unchanged. |
 | 2026-12-17 | 1.6 | Phase 8b (A2): admin Devices (selected device beside the list), Users (AI use, cloud server, limits below the table), Usage & Cost, Resources, Wake words, Artifacts, Memory and the Terminal page in the quiet look (`css/quiet_devices.css`); HUD unchanged. |
 | 2026-12-17 | 1.7 | Phase 8c (A3): admin Plugins with tiles, the plugin page (About, Users with Enable/Disable, Devices), the Plugin Lab as a right-hand sheet, LLM Test, Playground and Code Review side by side, Settings as a section list beside ruled rows; HUD unchanged. |
 | 2026-12-17 | 1.5 | Phase 8a: admin panel foundation in the quiet look (look stamped on the admin pages, `css/quiet.css`, shell, shared classes, sign-in, reset, session expired, overview, Ask AI, confirm dialogs); HUD unchanged. |

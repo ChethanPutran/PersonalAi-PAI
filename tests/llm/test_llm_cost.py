@@ -252,3 +252,4 @@ async def test_trace_events_and_summary_carry_tokens_cost_source_and_route():
     )
     assert summary.total_tokens == 1700 and summary.cost_usd == pytest.approx(0.0105 + 100e-6 + 500e-6)
     assert "total_tokens" in summary.to_dict() and "cost_usd" in summary.to_dict()
+    assert summary.llm_calls == 2  # the admin Traces list's "LLM calls" column

@@ -18,7 +18,7 @@ export async function mount(container, ctx) {
   const card = h('div', { class: 'card' },
     h('div', { class: 'card-head' }, h('h2', {}, 'Not finished yet'), count, h('div', { class: 'right' }, h('span', { class: 'conn' }, h('span', { class: 'dot live' }), 'live'))),
     h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search'), userIn), h('div', { class: 'search' }, icon('search'), capIn)), tbody);
-  container.append(h('div', { class: 'page' }, pageHead('Active Tasks', 'Every task that is queued, running, paused or retrying — across all users.', refresh), card));
+  container.append(h('div', { class: 'page q-obs q-active' }, pageHead('Active Tasks', 'Every task that is queued, running, paused or retrying — across all users.', refresh), card));
 
   async function act(task, action, button) {
     if (action === 'kill') {
