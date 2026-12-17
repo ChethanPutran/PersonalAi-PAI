@@ -4,6 +4,7 @@ import 'package:pai_mobile/appearance/app_look.dart';
 import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/home/home_overview.dart';
 import 'package:pai_mobile/models/device.dart';
+import 'package:pai_mobile/notifications/notification_feed_api.dart';
 import 'package:pai_mobile/plugins/permissions/permission_models.dart';
 import 'package:pai_mobile/tasks/task.dart';
 import 'package:pai_mobile/ui/home/home_screen.dart';
@@ -78,6 +79,115 @@ Future<HomeOverview> _overview() async {
   await o.refresh();
   return o;
 }
+
+/// The server's feed (PAI-COM-011) as a fake: what it lists, and every "read" call it got.
+class _Feed implements NotificationFeedApi {
+  _Feed(this.entries, {this.missing = false});
+  List<FeedEntry> entries;
+  final bool missing;
+  final reads = <String>[];
+
+  @override
+  Future<FeedPage> page({int limit = 50}) async {
+    if (missing) throw const FeedUnavailable();
+    return FeedPage(entries, entries.where((e) => !e.read).length);
+  }
+
+  @override
+  Future<void> markRead({List<String> ids = const [], bool all = false}) async {
+    reads.add(all ? 'all' : ids.join(','));
+    entries = [for (final e in entries) all || ids.contains(e.id) ? e.markedRead() : e];
+  }
+}
+
+FeedEntry _entry(
+  String id,
+  String kind,
+  String title,
+  String body,
+  Duration ago, {
+  String level = 'info',
+  bool read = false,
+  String? taskId,
+  String? deviceId,
+  String? subjectType,
+  String? subjectId,
+}) => FeedEntry(
+  id: id,
+  kind: kind,
+  level: level,
+  title: title,
+  body: body,
+  createdAt: testNow.subtract(ago),
+  read: read,
+  taskId: taskId,
+  deviceId: deviceId,
+  subjectType: subjectType,
+  subjectId: subjectId,
+);
+
+List<FeedEntry> _serverEntries() => [
+  _entry(
+    'a1',
+    'approval_needed',
+    'Delete 4 old backups needs your approval',
+    'Desk Linux is waiting for you',
+    const Duration(minutes: 1),
+    level: 'attention',
+    taskId: 't1',
+    subjectType: 'task',
+    subjectId: 't1',
+  ),
+  _entry(
+    'w1',
+    'watch',
+    'Training run failed',
+    'The log stopped with an error',
+    const Duration(minutes: 8),
+    level: 'error',
+    subjectType: 'watch',
+    subjectId: 'w-train',
+  ),
+  _entry(
+    'g1',
+    'agent',
+    'Research agent has a question',
+    'Open the agent to see it',
+    const Duration(minutes: 20),
+    level: 'attention',
+    subjectType: 'agent',
+    subjectId: 'ag1',
+  ),
+  _entry(
+    'd1',
+    'device_online',
+    'Home server is back online',
+    '',
+    const Duration(minutes: 40),
+    deviceId: 'home-server',
+    subjectType: 'device',
+    subjectId: 'home-server',
+  ),
+  _entry(
+    'p1',
+    'plugin_failed',
+    'Browser could not be installed',
+    'Desk Linux ran out of disk space',
+    const Duration(hours: 2),
+    level: 'error',
+    read: true,
+    deviceId: 'desk-linux',
+  ),
+  _entry(
+    'r1',
+    'request_finished',
+    'Summarize the quarterly report',
+    'Finished. The result is ready in Activity',
+    const Duration(hours: 3),
+    read: true,
+    taskId: 't2',
+  ),
+];
 
 void main() {
   setUpAll(loadPaiFonts);
@@ -229,6 +339,109 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byKey(const Key('home-notifications-dot')), findsNothing);
   });
+
+  group('server feed', () {
+    test('lists what the server recorded, unread from the server; a pushed frame is listed at once', () async {
+      final overview = await _overview();
+      addTearDown(overview.dispose);
+      final server = _Feed(_serverEntries());
+      final feed = PaiNotifications(overview: overview, server: server);
+      addTearDown(feed.dispose);
+      await feed.refresh();
+      expect(feed.fromServer, isTrue);
+      expect(feed.items.map((n) => n.id), ['a1', 'w1', 'g1', 'd1', 'p1', 'r1']);
+      expect(feed.items[1].kind, PaiNotificationKind.watch);
+      expect(feed.items[1].bad, isTrue);
+      expect(feed.items.first.taskId, 't1');
+      expect(feed.unread, 4);
+      feed.handleFrame({
+        'type': 'notification',
+        'notification': {
+          'id': 'x1',
+          'kind': 'device_offline',
+          'level': 'attention',
+          'title': 'Pixel 8 went offline',
+          'body': '',
+          'created_at': testNow.toIso8601String(),
+          'read': false,
+          'device_id': 'pixel-8',
+        },
+      });
+      expect(feed.items.first.id, 'x1');
+      expect(feed.items.first.kind, PaiNotificationKind.deviceOffline);
+      expect(feed.unread, 5);
+    });
+
+    test('opening one marks it read on the server; Mark all read marks everything', () async {
+      final overview = await _overview();
+      addTearDown(overview.dispose);
+      final server = _Feed(_serverEntries());
+      final feed = PaiNotifications(overview: overview, server: server);
+      addTearDown(feed.dispose);
+      await feed.refresh();
+      await feed.markRead(feed.items[1]);
+      expect(server.reads, ['w1']);
+      expect(feed.unread, 3);
+      await feed.markAllRead();
+      expect(server.reads.last, 'all');
+      expect(feed.unread, 0);
+    });
+
+    test('an older server without a feed (404) keeps the list built on this device', () async {
+      final overview = await _overview();
+      addTearDown(overview.dispose);
+      PaiClock.now = () => testNow;
+      addTearDown(() => PaiClock.now = DateTime.now);
+      final feed = PaiNotifications(overview: overview, server: _Feed(const [], missing: true));
+      addTearDown(feed.dispose);
+      await feed.refresh();
+      expect(feed.fromServer, isFalse);
+      expect(feed.items.map((n) => n.kind), [
+        PaiNotificationKind.approval,
+        PaiNotificationKind.finished,
+        PaiNotificationKind.deviceOffline,
+      ]);
+      feed.handleFrame({
+        'notification': {'id': 'x', 'kind': 'watch', 'created_at': testNow.toIso8601String()},
+      });
+      expect(feed.items.length, 3, reason: 'frames are ignored without a feed');
+    });
+  });
+
+  Future<void> pumpServerPage(WidgetTester t, {required Size size, required ThemeMode mode}) async {
+    final overview = await _overview();
+    addTearDown(overview.dispose);
+    final feed = PaiNotifications(overview: overview, server: _Feed(_serverEntries()));
+    addTearDown(feed.dispose);
+    await feed.refresh();
+    await pumpHud(
+      t,
+      QuietNotificationsPage(feed: feed, onOpen: (_) {}),
+      size: size,
+      mode: mode,
+      look: AppLook.quiet,
+    );
+    await t.pump(const Duration(milliseconds: 300));
+  }
+
+  testWidgets('server feed: every kind has its row, unread ones in New', (t) async {
+    await pumpServerPage(t, size: const Size(1280, 800), mode: ThemeMode.light);
+    for (final id in ['a1', 'w1', 'g1', 'd1', 'p1', 'r1']) {
+      expect(find.byKey(Key('notification-$id')), findsOneWidget, reason: id);
+    }
+    expect(find.byKey(const Key('notification-unread')), findsNWidgets(4));
+  });
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    testWidgets('golden server feed desktop ${mode.name}', (t) async {
+      await pumpServerPage(t, size: const Size(1280, 800), mode: mode);
+      await expectGolden(t, 'quiet_notifications_feed_desktop_${mode.name}');
+    });
+    testWidgets('golden server feed phone ${mode.name}', (t) async {
+      await pumpServerPage(t, size: const Size(390, 844), mode: mode);
+      await expectGolden(t, 'quiet_notifications_feed_phone_${mode.name}');
+    });
+  }
 
   for (final mode in [ThemeMode.light, ThemeMode.dark]) {
     testWidgets('golden desktop ${mode.name}', (t) async {

@@ -285,7 +285,14 @@ admin boards remain (phases 7b and 8):
   dialog (desktop) or sheet (phone), desktop Voice. Start-up and tablet Home already matched (goldens added).
 - Documents: Download fetches `GET /documents/uploads/{id}/download` and saves through the system save dialog.
 
-Differences kept on purpose in 1.0: no "Scan QR code" on the phone server picker (no scanner); Welcome steps explain,
+Phase 7c (branch `feat/notifications-history`, PAI-COM-011): the bell reads the server's notification feed (read state
+on the server, live `notification` frames; an older server without it keeps the on-device building); choosing a search
+result or a notification opens the exact item through `PaiLinks` (`core/pai_links.dart`): a task's page, the approval
+dialog, the note open, the file selected, the device selected; search ends with "Search files on your devices", which
+hands "Find files matching '<words>' on my devices" to the Assistant (`ChatHandoff.submit`, normal planning and
+approvals). The HUD look ignores links (it opens the tab as before).
+
+Differences kept on purpose in 1.0 (search now opens the exact item, phase 7c): no "Scan QR code" on the phone server picker (no scanner); Welcome steps explain,
 they are not buttons (no pairing flow); search finds uploaded documents, not device folders, and opens the tab only;
 Send a file's dialog only chooses the file (From / To / Send stay in the transfers form); agent recovery shows "Step N"
 only; the install dialog's folder list is the shared settings form; the editor's "approve now" view after saving is
@@ -368,6 +375,7 @@ links under each other, the page scrolls them in one row instead.
   wires them, at
   1280 x 800 and 390 x 844, light and dark, against goldens; sidebar groups, search, account menu, badge, tablet rail,
   phone tab bar and More page).
+- Phase 7c: `flutter test test/ui/quiet_links_test.dart test/ui/quiet_notifications_test.dart`.
 - App: `flutter test test/appearance test/ui/looks_test.dart` (parsing, service restore/refresh/offline, theme per look,
   contrast, every main screen built in both looks, dark and light, with no exception; the shell in both looks at phone,
   tablet and desktop sizes with every destination reachable).
@@ -397,6 +405,7 @@ links under each other, the page scrolls them in one row instead.
 | 2026-12-16 | 0.9 | Phases 5 and 6: Agents, Automations, Watches, Notes, Documents, Transfers, Settings, Help, Sign in, Voice, Test task, start-up screen; quiet empty/error/loading states and the offline banner. |
 | 2026-12-16 | 1.1 | Settings > Usage, the "Add a device" page (Welcome, Devices) with the server's QR code, "Scan QR code" on the phone server picker. |
 | 2026-12-16 | 1.0 | Every remaining app board: sign-in flow (server choice, sign up, admin-code password reset, welcome, sign out), search, notifications, Home re-matched, dialogs, settings sub-pages, automation editor, desktop voice, tablet Home; document download wired. |
+| 2026-12-16 | 1.1 | Phase 7c: server notification feed in the bell, deep links from search and notifications, device file search row (ISS-0365). |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 
 ## 12. References

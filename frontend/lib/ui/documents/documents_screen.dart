@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/pai_links.dart';
 import '../../documents/uploads_api.dart';
 import '../../transfer/transfer_tracker.dart' show formatBytes;
 import '../theme/theme.dart';
@@ -50,6 +51,7 @@ class DocumentsScreen extends StatefulWidget {
     this.onAsk,
     this.onDownload,
     this.saveFile = saveWithDialog,
+    this.links,
   });
   final DocumentUploadsApi api;
   final Future<PickedUpload?> Function() pickFile;
@@ -60,6 +62,9 @@ class DocumentsScreen extends StatefulWidget {
 
   /// Quiet look: replaces what Download does. Null = fetch the file from the server and save it with [saveFile].
   final Future<void> Function(UploadedDoc doc)? onDownload;
+
+  /// "Open this file" from search or a notification (quiet look); null = none.
+  final PaiLinks? links;
 
   /// Where a downloaded copy goes: the system save dialog by default; returns false when the user cancels.
   final Future<bool> Function(String name, Uint8List bytes) saveFile;
@@ -90,10 +95,12 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     _timer = Timer.periodic(widget.pollEvery, (_) {
       if (_docs.any((d) => d.active)) _load(quiet: true);
     });
+    widget.links?.addListener(_onLink);
   }
 
   @override
   void dispose() {
+    widget.links?.removeListener(_onLink);
     _timer?.cancel();
     _quietSearch.dispose();
     super.dispose();
@@ -108,6 +115,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         _loading = false;
         if (!quiet) _error = null;
       });
+      _onLink();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -115,6 +123,17 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         if (!quiet) _error = _plain(e, 'Could not load your documents');
       });
     }
+  }
+
+  /// Selects (desktop) or opens (phone) the file a search result asked for, once the list has it.
+  void _onLink() {
+    if (!mounted || context.design.brackets) return;
+    final link = widget.links?.take(const {PaiLinkKind.document}, canOpen: (l) => _docs.any((d) => d.id == l.id));
+    if (link == null) return;
+    final doc = _docs.firstWhere((d) => d.id == link.id);
+    _quietSearch.clear();
+    setState(() => _quietSelectedId = doc.id);
+    if (paiIsPhone(context)) _quietOpenPhone(doc);
   }
 
   String _plain(Object e, String fallback) {

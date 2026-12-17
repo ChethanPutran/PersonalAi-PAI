@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
@@ -18,19 +20,29 @@ class QuietNotificationsPage extends StatelessWidget {
   final String backLabel;
 
   /// Shows the page: on the Home tab's stack on desktop, over the whole app on phones.
-  static Future<void> open(BuildContext context, PaiNotifications feed, ValueChanged<PaiNotification> onOpen) =>
-      Navigator.of(context, rootNavigator: paiIsPhone(context)).push(
-        MaterialPageRoute<void>(
-          builder: (_) => QuietNotificationsPage(feed: feed, onOpen: onOpen),
-        ),
-      );
+  static Future<void> open(BuildContext context, PaiNotifications feed, ValueChanged<PaiNotification> onOpen) {
+    unawaited(feed.refresh()); // the server's feed may have entries no push brought (the app was closed)
+    return Navigator.of(context, rootNavigator: paiIsPhone(context)).push(
+      MaterialPageRoute<void>(
+        builder: (_) => QuietNotificationsPage(feed: feed, onOpen: onOpen),
+      ),
+    );
+  }
 
-  static (PaiGlyph, Color) _tile(PaiNotificationKind kind) => switch (kind) {
-    PaiNotificationKind.approval => (PaiGlyphs.shieldAlert, PaiTileColors.amber),
-    PaiNotificationKind.finished => (PaiGlyphs.activity, PaiTileColors.green),
-    PaiNotificationKind.failed => (PaiGlyphs.error, PaiTileColors.red),
-    PaiNotificationKind.deviceOffline => (PaiGlyphs.laptop, PaiTileColors.grey),
-  };
+  static (PaiGlyph, Color) _tile(PaiNotification n) {
+    final (glyph, color) = switch (n.kind) {
+      PaiNotificationKind.approval => (PaiGlyphs.shieldAlert, PaiTileColors.amber),
+      PaiNotificationKind.finished => (PaiGlyphs.activity, PaiTileColors.green),
+      PaiNotificationKind.failed => (PaiGlyphs.error, PaiTileColors.red),
+      PaiNotificationKind.deviceOffline => (PaiGlyphs.laptop, PaiTileColors.grey),
+      PaiNotificationKind.deviceOnline => (PaiGlyphs.laptop, PaiTileColors.green),
+      PaiNotificationKind.watch => (PaiGlyphs.eye, PaiTileColors.teal),
+      PaiNotificationKind.agent => (PaiGlyphs.agents, PaiTileColors.purple),
+      PaiNotificationKind.transfer => (PaiGlyphs.transfers, PaiTileColors.blue),
+      PaiNotificationKind.plugin => (PaiGlyphs.capabilities, PaiTileColors.red),
+    };
+    return (glyph, n.bad ? PaiTileColors.red : color);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -40,6 +52,7 @@ class QuietNotificationsPage extends StatelessWidget {
 
     void open(PaiNotification n) {
       Navigator.of(context).maybePop();
+      unawaited(feed.markRead(n));
       onOpen(n);
     }
 
@@ -245,7 +258,7 @@ class _NotificationRow extends StatelessWidget {
     final p = context.pai;
     final phone = paiIsPhone(context);
     final n = notification;
-    final (glyph, color) = QuietNotificationsPage._tile(n.kind);
+    final (glyph, color) = QuietNotificationsPage._tile(n);
     final row = Padding(
       padding: EdgeInsets.symmetric(horizontal: phone ? 14 : 16, vertical: 12),
       child: Row(

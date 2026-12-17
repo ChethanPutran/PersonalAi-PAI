@@ -271,6 +271,7 @@ class _ResultRow extends StatelessWidget {
     PaiSearchKind.file => (PaiGlyphs.folder, PaiTileColors.blue),
     PaiSearchKind.device => (PaiGlyphs.laptop, PaiTileColors.grey),
     PaiSearchKind.page => (PaiGlyphs.arrowUpRight, PaiTileColors.indigo),
+    PaiSearchKind.deviceFiles => (PaiGlyphs.search, PaiTileColors.teal),
   };
 
   @override

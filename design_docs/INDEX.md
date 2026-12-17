@@ -130,6 +130,7 @@
 | PAI-COM-008 | [SSE Streaming and the Per-User Task Event Log](04_communication/sse_streaming.md) | Approved | Verified |
 | PAI-COM-009 | [Channels: live streams from a device (long-form design)](04_communication/channels_design.md) | Approved as designed | Implemented and Verified for `log.tail` |
 | PAI-COM-010 | [Channels (log tail): work items](04_communication/channels_todo.md) | Approved work plan | Phase status inside the original below is not re-audited |
+| PAI-COM-011 | [Notification Feed](04_communication/notification_feed.md) | Approved | Implemented |
 
 ### 05 Memory And Context
 | ID | Document | Design status | Implementation status |

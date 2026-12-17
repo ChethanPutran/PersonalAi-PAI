@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/pai_links.dart';
 import '../../notes/notes_api.dart';
 import '../../plugins/builtin_plugins.dart';
 import '../theme/theme.dart';
@@ -21,8 +22,12 @@ class NotesScreen extends StatefulWidget {
     this.searchDelay = const Duration(milliseconds: 300),
     this.saveDelay = const Duration(milliseconds: 800),
     this.onPluginOff,
+    this.links,
   });
   final NotesApi api;
+
+  /// "Open this note" from search or a notification (quiet look); null = none.
+  final PaiLinks? links;
   final Duration searchDelay;
 
   /// Quiet look: how long after the last keystroke an open note is saved.
@@ -54,10 +59,12 @@ class _NotesScreenState extends State<NotesScreen> {
   void initState() {
     super.initState();
     unawaited(_load());
+    widget.links?.addListener(_onLink);
   }
 
   @override
   void dispose() {
+    widget.links?.removeListener(_onLink);
     _debounce?.cancel();
     _search.dispose();
     super.dispose();
@@ -77,6 +84,7 @@ class _NotesScreenState extends State<NotesScreen> {
         _loaded = true;
         _error = null;
       });
+      _onLink();
     } catch (e) {
       if (!mounted || seq != _seq) return;
       if (_isPluginOff(e)) widget.onPluginOff?.call();
@@ -84,6 +92,28 @@ class _NotesScreenState extends State<NotesScreen> {
         _loaded = true;
         _error = "Couldn't load your notes. Check your connection and try again.";
       });
+    }
+  }
+
+  /// Opens the note a search result asked for. A filtered list may not hold it: the filters are cleared first.
+  void _onLink() {
+    final links = widget.links;
+    if (links == null || !mounted || !_loaded || context.design.brackets) return;
+    final pending = links.pending;
+    if (pending == null || pending.kind != PaiLinkKind.note) return;
+    if (!_notes.any((n) => n.id == pending.id) && (_search.text.isNotEmpty || _tag.isNotEmpty)) {
+      _search.clear();
+      setState(() => _tag = '');
+      unawaited(_load());
+      return;
+    }
+    final link = links.take(const {PaiLinkKind.note}, canOpen: (l) => _notes.any((n) => n.id == l.id));
+    if (link == null) return;
+    final note = _notes.firstWhere((n) => n.id == link.id);
+    if (paiIsPhone(context)) {
+      unawaited(_openPhoneNote(note));
+    } else {
+      setState(() => _quietSelectedId = note.id);
     }
   }
 
@@ -422,9 +452,12 @@ class _NoteEditorState extends State<_NoteEditor> {
 /// The Notes tab: the notes screen while the user's Notes plugin is on, otherwise a plain "turned off" page with a
 /// button to turn it on. (The server refuses the notes routes while it is off, so this is not just cosmetic.)
 class NotesTab extends StatefulWidget {
-  const NotesTab({super.key, required this.api, required this.plugins});
+  const NotesTab({super.key, required this.api, required this.plugins, this.links});
   final NotesApi api;
   final BuiltinPluginsController plugins;
+
+  /// Passed to the notes screen ("open this note").
+  final PaiLinks? links;
 
   static const pluginId = 'notes';
 
@@ -454,11 +487,16 @@ class _NotesTabState extends State<NotesTab> {
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        return NotesScreen(api: widget.api, onPluginOff: () => unawaited(c.load()));
+        return NotesScreen(api: widget.api, links: widget.links, onPluginOff: () => unawaited(c.load()));
       }
       final on = c.plugins.any((p) => p.id == NotesTab.pluginId && p.enabled);
       if (!on) return quiet ? _QuietNotesOff(controller: c) : _off(context, c);
-      return NotesScreen(key: const ValueKey('notes-on'), api: widget.api, onPluginOff: () => unawaited(c.load()));
+      return NotesScreen(
+        key: const ValueKey('notes-on'),
+        api: widget.api,
+        links: widget.links,
+        onPluginOff: () => unawaited(c.load()),
+      );
     },
   );
 

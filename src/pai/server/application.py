@@ -19,6 +19,7 @@ from pai.api.routes import consents as consents_routes
 from pai.api.routes import documents as documents_routes
 from pai.api.routes import home as home_routes
 from pai.api.routes import notes as notes_routes
+from pai.api.routes import notifications as notifications_routes
 from pai.api.routes import observability as observability_routes
 from pai.api.routes import plans as plans_routes
 from pai.api.routes import saved_prompts as saved_prompts_routes
@@ -90,6 +91,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.include_router(agents_routes.router, prefix=config.api.prefix)
     app.include_router(watches_routes.router, prefix=config.api.prefix)
     app.include_router(notes_routes.router, prefix=config.api.prefix)
+    app.include_router(notifications_routes.router, prefix=config.api.prefix)
     app.include_router(plans_routes.router, prefix=config.api.prefix)
     app.include_router(saved_prompts_routes.router, prefix=config.api.prefix)
     app.include_router(servers_routes.router, prefix=config.api.prefix)

@@ -1355,6 +1355,7 @@ class TaskManager(Manager):
                 "task_id": task.id,
                 "user_id": task.user_id,
                 "session_id": task.session_id,
+                "title": task.name,  # the step's name, for the notification feed's "... needs your approval"
                 "capability": task.capability,
                 "parameters": task.parameters,
                 "reason": reason,
