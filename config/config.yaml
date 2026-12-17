@@ -139,10 +139,12 @@ memory:
     enabled: true
     min_confidence: 0.6
 
+  # People, places and facts per user (PAI-MEM-011), in the pai-neo4j container. The address and login come from .env
+  # (NEO4J__URL, set by compose to bolt://pai-neo4j:7687; NEO4J__USERNAME / NEO4J__PASSWORD), not from here. Optional: when
+  # Neo4j is down every other memory layer works, and the backend reconnects on the next write (at most every 30 s).
   knowledge_graph:
-    enabled: false
+    enabled: true
     backend: neo4j
-    uri: bolt://localhost:7687
     database: neo4j
 
 # ============================================================

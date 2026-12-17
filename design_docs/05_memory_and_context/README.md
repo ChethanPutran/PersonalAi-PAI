@@ -49,7 +49,7 @@ event bus (`memory.stored`, `memory.quarantined`, `memory.recalled`, `memory.con
 
 ## Known gaps (module level)
 
-- Knowledge graph is written but never read; default config has it off.
+- Knowledge graph is written but never read back into prompts. On by default since 2026-12-17 (`pai-neo4j` in compose, reconnects when Neo4j starts after the backend).
 - Per-user isolation is enforced by most stores but not by `VectorStore.search` or `LongTermMemory.retrieve`; safe today only because the sole callers filter.
 - `MemoryManager.clear_session` clears every user's short-term records when called with no id, and has no caller; `/clear` leaves memory untouched.
 - `memory_cleaner.py` is misnamed duplicate code; `agents/base.py` calls non-existent `MemoryManager.remember`/`recall(type, query)`.

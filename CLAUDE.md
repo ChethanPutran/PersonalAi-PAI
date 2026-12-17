@@ -247,9 +247,9 @@ LLM_PROVIDERS__<ID>__API_KEY=...         # every llm_providers entry reads ONLY 
 
 # Optional services
 NATS__URL=nats://localhost:4222
-NEO4J__URL=bolt://localhost:7687
+NEO4J__URL=bolt://localhost:7687        # compose sets bolt://pai-neo4j:7687 for the backend (the pai-neo4j service)
 NEO4J__USERNAME=neo4j
-NEO4J__PASSWORD=...
+NEO4J__PASSWORD=...                     # REQUIRED by compose (pai-neo4j, 8+ chars); stored by Neo4j on the volume's first start
 
 # Embedded device agent (optional; currently DISABLED: the startup block in server/lifespan.py is commented out)
 PAI_EMBED_AGENT=true
