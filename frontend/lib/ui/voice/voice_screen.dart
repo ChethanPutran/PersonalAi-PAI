@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../chat/chat_service.dart';
+import '../../services/voice/voice_call.dart';
 import '../../services/voice/voice_controller.dart';
 import '../../services/voice/voice_events.dart';
 import '../../services/voice/voice_socket.dart';
@@ -8,6 +12,7 @@ import '../../services/voice/voice_tuning.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
+import 'voice_call_bubble.dart';
 import 'voice_captions_view.dart';
 
 part 'voice_quiet.dart';
@@ -18,13 +23,20 @@ part 'voice_quiet.dart';
 /// your words while you say them, PAI's reply while it is being spoken. Both sides of every turn are also
 /// stored in the chat session by the server, so the text is in the chat when you come back.
 ///
-/// Push it with [VoiceScreen.open]; it returns when the user ends the call so the
-/// caller can refresh the chat (voice turns are stored in the same session).
+/// The call belongs to the app's [VoiceCall] (PAI-FE-012), not to this screen: going back or tapping the chevron
+/// leaves the call running behind a floating bubble (tap it to come back); End stops it. Without a [VoiceCall]
+/// (tests, embedding) the screen owns its controller and leaving it ends the call, as before.
+///
+/// Push it with [VoiceScreen.open]; it returns when the user leaves the screen so the caller can refresh the chat
+/// (voice turns are stored in the same session).
 class VoiceScreen extends StatefulWidget {
   final VoiceController? controller; // injectable for tests
   final ChatService? chat;
   final String deviceId;
   final VoiceTuning initialTuning;
+
+  /// The app's call holder: with it the call outlives this screen.
+  final VoiceCall? call;
 
   const VoiceScreen({
     super.key,
@@ -32,15 +44,18 @@ class VoiceScreen extends StatefulWidget {
     this.chat,
     required this.deviceId,
     this.initialTuning = const VoiceTuning(),
-  }) : assert(controller != null || chat != null, 'pass a controller, or a ChatService to build one');
+    this.call,
+  }) : assert(controller != null || chat != null || call != null, 'pass a controller, a ChatService or a VoiceCall');
 
   static Future<void> open(BuildContext context, {required ChatService chat, required String deviceId}) async {
+    final call = VoiceCallScope.maybeOf(context);
+    if (call != null && call.screenVisible) return; // already showing
     final tuning = await VoiceTuningStore.load(); // the user's saved choices go out in session.start
     if (!context.mounted) return;
     return Navigator.of(context).push<void>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => VoiceScreen(chat: chat, deviceId: deviceId, initialTuning: tuning),
+        builder: (_) => VoiceScreen(chat: chat, deviceId: deviceId, initialTuning: tuning, call: call),
       ),
     );
   }
@@ -54,25 +69,87 @@ class _VoiceScreenState extends State<VoiceScreen> {
   final _typed = TextEditingController();
   bool _showKeyboard = false;
 
+  bool _askOverlay = false; // ask once, on the first leave, whether the bubble may float over other apps
+
+  VoiceController _create() =>
+      widget.controller ??
+      VoiceController.create(
+        api: widget.chat!.api,
+        chat: widget.chat!,
+        deviceId: widget.deviceId,
+        tuning: widget.initialTuning,
+      );
+
   @override
   void initState() {
     super.initState();
-    _c =
-        widget.controller ??
-        VoiceController.create(
-          api: widget.chat!.api,
-          chat: widget.chat!,
-          deviceId: widget.deviceId,
-          tuning: widget.initialTuning,
-        );
-    _c.start();
+    final call = widget.call;
+    if (call == null) {
+      _c = _create();
+      _c.start();
+      return;
+    }
+    call.screenShown(); // before begin(): a call that fails to start must not be ended behind the screen's back
+    final running = call.controller;
+    _c = running ?? _create();
+    if (running == null) unawaited(call.begin(() => _c));
+    unawaited(_checkOverlayAsk(call));
+  }
+
+  static const overlayAskedKey = 'pai.voice.overlay_asked';
+
+  Future<void> _checkOverlayAsk(VoiceCall call) async {
+    if (!call.background.supportsOverlay) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(overlayAskedKey) ?? false) return;
+    if (await call.background.canDrawOverlays()) return;
+    if (mounted) setState(() => _askOverlay = true);
   }
 
   @override
   void dispose() {
     _typed.dispose();
-    _c.dispose();
+    final call = widget.call;
+    if (call == null) {
+      _c.dispose();
+    } else {
+      call.screenHidden(); // the call goes on behind the bubble
+    }
     super.dispose();
+  }
+
+  /// Back / the chevron: with a call holder the call keeps running behind the bubble; without one it ends.
+  Future<void> _leave() async {
+    final call = widget.call;
+    if (call == null || !_c.running) return _end();
+    if (_askOverlay) {
+      _askOverlay = false;
+      await _offerOverlay(call);
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  /// The first time a call is left on Android: explain the bubble over other apps and open the system setting.
+  Future<void> _offerOverlay(VoiceCall call) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(overlayAskedKey, true);
+    if (!mounted) return;
+    final allow = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('voice-overlay-ask'),
+        title: const Text('Keep the call bubble over other apps?'),
+        content: const Text(
+          'The call keeps running while you use other apps. To see it and end it from anywhere, Android needs '
+          'you to allow PAI to display over other apps. Without it, the call is in the notification.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Not now')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Open settings')),
+        ],
+      ),
+    );
+    if (allow ?? false) await call.background.requestOverlay();
   }
 
   void _openTuning() {
@@ -90,7 +167,12 @@ class _VoiceScreenState extends State<VoiceScreen> {
   }
 
   Future<void> _end() async {
-    await _c.stop();
+    final call = widget.call;
+    if (call != null && call.controller == _c) {
+      await call.end();
+    } else {
+      await _c.stop();
+    }
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -126,7 +208,16 @@ class _VoiceScreenState extends State<VoiceScreen> {
   void _set(VoidCallback change) => setState(change);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    // System back leaves the call running, like the chevron; it is only held back to ask about the bubble once.
+    canPop: widget.call == null || !_askOverlay,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) unawaited(_leave());
+    },
+    child: _screen(context),
+  );
+
+  Widget _screen(BuildContext context) {
     if (!context.design.brackets)
       return ListenableBuilder(listenable: _c, builder: (context, _) => _quietBuild(context));
     final scheme = Theme.of(context).colorScheme;
@@ -155,7 +246,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
                       padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
                       child: Row(
                         children: [
-                          HudIconButton(tooltip: 'Close', icon: Icons.keyboard_arrow_down, onPressed: _end),
+                          HudIconButton(
+                            tooltip: widget.call == null ? 'Close' : 'Leave the call running',
+                            icon: Icons.keyboard_arrow_down,
+                            onPressed: _leave,
+                          ),
                           const Spacer(),
                           Text(
                             'VOICE LINK',

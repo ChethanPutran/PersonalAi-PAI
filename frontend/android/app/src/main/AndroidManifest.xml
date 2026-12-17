@@ -47,6 +47,13 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Voice call: keeps a call with PAI running while the app is in the background (notification with End, and a
+             call bubble over other apps when the user allowed it). Started by the app when a call begins. -->
+        <service
+            android:name="com.example.pai_mobile.voice.VoiceCallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <!-- Opened from Android Settings > Accessibility > PAI computer control (the service's own settings). -->
         <activity
             android:name="com.pai.agent.accessibility.PaiOverlaySettingsActivity"
@@ -101,6 +108,8 @@
     <!-- Wake word: a foreground service of type microphone (see WakeWordService) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <!-- Voice call bubble over other apps (asked once, only when a call is first left; optional) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <!-- echo cancellation / audio routing for realtime voice -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>

@@ -129,7 +129,7 @@ extension _QuietVoice on _VoiceScreenState {
               customBorder: wide
                   ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))
                   : const CircleBorder(),
-              onTap: _end,
+              onTap: _leave,
               child: SizedBox(
                 width: wide ? 32 : 44,
                 height: wide ? 32 : 44,

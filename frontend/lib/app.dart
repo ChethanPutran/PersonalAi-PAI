@@ -32,6 +32,8 @@ import 'documents/uploads_api.dart';
 import 'overlay/overlay_controller.dart';
 import 'ui/agents/agents_screen.dart';
 import 'ui/voice/voice_screen.dart';
+import 'ui/voice/voice_call_bubble.dart';
+import 'services/voice/voice_call.dart';
 import 'services/voice/wake_word.dart';
 import 'services/voice/wake/openwakeword_detector.dart';
 import 'services/voice/wake/wake_models.dart';
@@ -153,6 +155,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   CloudServerController? _cloudServer; // the user's PAI-managed cloud server (Profile → Devices)
   WakeWordController? _wakeWord; // listens for the chosen wake word (also in the background on Android)
   BackgroundVoiceSession? _backgroundVoice; // a wake-word conversation running without opening the app
+  // The voice call outlives its screen: a floating bubble returns to it (PAI-FE-012).
+  final VoiceCall _voiceCall = VoiceCall();
   WakeBackground? _wakeBackground;
   OverlayController? _overlay;
   TaskService? _taskService;
@@ -221,6 +225,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _voiceCall.onOpenScreen = () => unawaited(_openVoiceFromOverlay());
+    _voiceCall.addListener(_onVoiceCallChanged);
     _settingsService.addListener(_onSettingsChanged);
     _appearance.addListener(_onSettingsChanged);
     unawaited(_restoreSettings());
@@ -341,8 +347,16 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     final chat = _chatService;
     final id = deviceId;
     if (context == null || !context.mounted || chat == null || id == null) return;
-    await VoiceScreen.open(context, chat: chat, deviceId: id);
+    if (_openingVoice) return; // the bubble, the notification and the panel can all ask at once
+    _openingVoice = true;
+    try {
+      await VoiceScreen.open(context, chat: chat, deviceId: id);
+    } finally {
+      _openingVoice = false;
+    }
   }
+
+  bool _openingVoice = false;
 
   /// The wake word: the detector listens on this device's microphone only while the app is in front and the user has switched
   /// it on and picked a word (Profile -> Preferences). Hearing it opens the voice screen, like the Talk button.
@@ -388,9 +402,38 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     }
   }
 
+  bool _appAway = false;
+  bool _voicePanelShown = false;
+
+  /// Keeps the wake word off during a call and, with the app in the background, shows the call in the accessibility
+  /// panel when the bubble over other apps is not allowed (the notification shows it either way).
+  void _onVoiceCallChanged() {
+    final c = _voiceCall.controller;
+    _wakeWord?.setCallActive(c != null);
+    final overlay = _overlay;
+    if (overlay == null || _backgroundVoice != null) return; // a wake-word turn owns the panel
+    if (c == null || !_appAway) {
+      if (_voicePanelShown) {
+        _voicePanelShown = false;
+        overlay.onVoiceEnd = null;
+        unawaited(overlay.clearVoice());
+      }
+      return;
+    }
+    unawaited(() async {
+      if (await _voiceCall.background.canDrawOverlays()) return; // the bubble over other apps shows it
+      _voicePanelShown = true;
+      overlay.onVoiceEnd = () => unawaited(_voiceCall.end());
+      final phase = VoiceCall.phaseOf(c);
+      await overlay.showVoice(phase == 'muted' ? 'listening' : phase, c.userCaption);
+    }());
+  }
+
   /// Back in the foreground: an agent may have been paused or finished while the app was away.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appAway = state == AppLifecycleState.paused || state == AppLifecycleState.hidden;
+    if (state == AppLifecycleState.resumed || _appAway) _onVoiceCallChanged();
     _wakeWord?.setForeground(state == AppLifecycleState.resumed); // no microphone in the background
     _overlay?.appLifecycleChanged(); // the floating panel asks only while the app is NOT in front
     if (state == AppLifecycleState.resumed) {
@@ -1283,6 +1326,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   // ----------------------------------------------------------------
 
   Future<void> _logout() async {
+    unawaited(_voiceCall.end()); // a call must not outlive the account that started it
     _stopDocumentIndexing();
     _connectionService?.dispose();
     _testTaskRunner?.dispose();
@@ -1449,6 +1493,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _voiceCall.removeListener(_onVoiceCallChanged);
+    _voiceCall.dispose();
     _settingsService.removeListener(_onSettingsChanged);
     _appearance.removeListener(_onSettingsChanged);
     _appearance.dispose();
@@ -1780,6 +1826,15 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       key: ValueKey('app-${appKey ?? "anon"}'),
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
+      // Above the navigator, so the running voice call's bubble floats over every screen.
+      builder: (context, child) => VoiceCallScope(
+        call: _voiceCall,
+        child: VoiceCallBubbleLayer(
+          call: _voiceCall,
+          onOpen: () => unawaited(_openVoiceFromOverlay()),
+          child: child ?? const SizedBox.shrink(),
+        ),
+      ),
       theme: PaiTheme.light(look: _appearance.look),
       darkTheme: PaiTheme.dark(look: _appearance.look),
       themeMode: _themeMode,
