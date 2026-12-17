@@ -247,6 +247,69 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
   .auth-card { padding: 26px 20px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+/* ---------- quiet look (PAI-FE-011 phase 7b; boards WebSettings / WebSettingsPhone) ----------
+   Only under :root[data-look="quiet"]: the HUD look keeps everything above as it is. The page gets the site top bar,
+   a page title over a section list card and the open section beside it (stacked on a phone). */
+.q-head { display: none; }
+:root[data-look="quiet"] body { font-size: 14px; }
+:root[data-look="quiet"] .shell { display: grid; min-height: 100vh; align-items: start; column-gap: 28px;
+  grid-template-columns: minmax(24px, 1fr) minmax(180px, 200px) minmax(0, 844px) minmax(24px, 1fr); grid-template-rows: auto auto 1fr; }
+:root[data-look="quiet"] .q-top { grid-column: 1 / -1; grid-row: 1; }
+:root[data-look="quiet"] .q-head { display: flex; flex-direction: column; gap: 2px; grid-column: 2 / 4; grid-row: 2; padding: 32px 0 24px; }
+.q-head h1 { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -.025em; }
+.q-head p { margin: 0; font-size: 15px; color: var(--muted); }
+:root[data-look="quiet"] .side { grid-column: 2; grid-row: 3; position: static; height: auto; display: block; padding: 6px; gap: 0;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+:root[data-look="quiet"] .side .brand, :root[data-look="quiet"] .side-help, :root[data-look="quiet"] .side-foot,
+:root[data-look="quiet"] .back-chat, :root[data-look="quiet"] .page-title, :root[data-look="quiet"] .page-sub { display: none; }
+:root[data-look="quiet"] .nav { gap: 2px; }
+:root[data-look="quiet"] .nav a { height: 36px; padding: 0 10px; gap: 10px; border-radius: 8px; font-size: 13.5px; color: var(--text); }
+:root[data-look="quiet"] .nav a svg { width: 18px; height: 18px; color: var(--muted); stroke-width: 1.75; }
+:root[data-look="quiet"] .nav a:hover { background: var(--q-field); color: var(--text); }
+:root[data-look="quiet"] .nav a[aria-current="true"] { background: var(--q-sel); color: var(--text); }
+:root[data-look="quiet"] .nav a[aria-current="true"] svg { color: var(--accent); }
+:root[data-look="quiet"] .main { grid-column: 3; grid-row: 3; padding: 0 0 64px; max-width: none; }
+:root[data-look="quiet"] section.panel { margin-bottom: 16px; }
+:root[data-look="quiet"] .panel > h2 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+:root[data-look="quiet"] .panel > p.lead { font-size: 14.5px; line-height: 1.5; max-width: 64ch; }
+:root[data-look="quiet"] .card { border-radius: 14px; box-shadow: none; }
+:root[data-look="quiet"] .card:hover { border-color: var(--line); }
+:root[data-look="quiet"] .card + .card { margin-top: 16px; }
+:root[data-look="quiet"] .pad { padding: 20px 22px; }
+:root[data-look="quiet"] .avatar { background: #7C3AED; color: #fff; }
+:root[data-look="quiet"] .avatar.lg { width: 56px; height: 56px; font-size: 20px; font-weight: 600; }
+:root[data-look="quiet"] .field { gap: 5px; margin-bottom: 12px; }
+:root[data-look="quiet"] #profile .row { margin-bottom: 16px !important; }
+:root[data-look="quiet"] .actions { margin-top: 4px; }
+:root[data-look="quiet"] .field label { font-size: 13.5px; }
+:root[data-look="quiet"] .field .hint { font-size: 12.5px; }
+:root[data-look="quiet"] .input, :root[data-look="quiet"] select.input { min-height: 36px; padding: 0 11px; border-radius: 8px; font-size: 14px; }
+:root[data-look="quiet"] textarea.input { padding: 9px 11px; }
+:root[data-look="quiet"] .input[readonly] { background: var(--surface); color: var(--muted); }
+:root[data-look="quiet"] .btn { height: 36px; padding: 0 16px; border-radius: 8px; font-size: 14px; }
+:root[data-look="quiet"] .btn.sm { height: 30px; padding: 0 11px; font-size: 13px; }
+:root[data-look="quiet"] .btn.primary, :root[data-look="quiet"] .btn.primary:hover { box-shadow: none; }
+:root[data-look="quiet"] .btn[disabled] { opacity: .45; }
+:root[data-look="quiet"] .seg { padding: 2px; border-radius: 9px; background: var(--q-field); }
+:root[data-look="quiet"] .seg button { height: 30px; padding: 0 14px; border-radius: 7px; font-size: 13px; font-weight: 500; }
+:root[data-look="quiet"] .seg button[aria-pressed="true"] { font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+:root[data-look="quiet"] .chip { height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12.5px; }
+:root[data-look="quiet"] #usage-card .chip:not(.ok):not(.warn):not(.bad) { background: var(--q-field); color: var(--text); }
+:root[data-look="quiet"] #u-bar { background: var(--line) !important; border-radius: 5px !important; margin-top: 6px; }
+:root[data-look="quiet"] #usage-card .row { margin-bottom: 16px !important; }
+:root[data-look="quiet"] #usage-card .grow { font-size: 15px; }
+:root[data-look="quiet"] #u-text { margin-top: 16px !important; }
+:root[data-look="quiet"] .callout { border-radius: 12px; }
+@media (max-width: 860px) {
+  :root[data-look="quiet"] .shell { display: block; }
+  :root[data-look="quiet"] .q-head { padding: 24px 24px 16px; }
+  :root[data-look="quiet"] .q-head h1 { font-size: 26px; }
+  :root[data-look="quiet"] .side { position: static; margin: 0 24px 24px; flex-direction: column; border-bottom: 1px solid var(--line); overflow: visible; }
+  :root[data-look="quiet"] .nav { flex-direction: column; overflow: visible; padding: 0; }
+  :root[data-look="quiet"] .nav a { padding: 0 10px; font-size: 13.5px; }
+  :root[data-look="quiet"] .nav svg { width: 18px; height: 18px; }
+  :root[data-look="quiet"] .main { padding: 0 24px 64px; }
+}
 </style>
 </head>
 <body>
@@ -268,6 +331,19 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
 
 <!-- ============ app ============ -->
 <div class="shell" id="app" hidden>
+  <header class="q-top" aria-label="PAI">
+    <div class="q-top-in">
+      <a class="q-brand" href="/"><span class="q-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5" fill="#fff"/></svg></span><span class="q-brand-t">PAI</span></a>
+      <nav class="q-links" aria-label="Site">
+        <a href="/">Home</a><a href="/chat">Chat</a><a href="help">Help</a><a href="settings" aria-current="page">Settings</a>
+      </nav>
+      <details class="q-acct" id="q-acct">
+        <summary aria-label="Account"><span class="q-av" id="q-av">?</span><span class="q-name" id="q-name"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="q-menu"><div class="q-who" id="q-who"></div><button type="button" id="q-signout">Sign out</button></div>
+      </details>
+    </div>
+  </header>
+  <div class="q-head"><h1>Settings</h1><p>Your profile, the devices connected to your assistant, and what is allowed to run on them.</p></div>
   <aside class="side">
     <a class="brand" href="/chat" title="Back to chat" style="color:inherit;text-decoration:none"><div class="logo">P</div><span>Settings</span></a>
     <nav class="nav" id="nav" aria-label="Settings sections"></nav>
@@ -510,7 +586,12 @@ const ICON = {
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',
+  grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+  laptop: '<path d="M5 6h14v9H5zM3 18h18"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
 };
+/** The quiet look (PAI-FE-011) words a few labels like its boards; the HUD keeps its own. */
+const QUIET = document.documentElement.dataset.look === "quiet";
 function icon(name) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor");
@@ -587,7 +668,8 @@ const SECTIONS = [["profile", "Profile", "user"], ["personal", "Personalization"
 function buildNav() {
   const nav = $("#nav"); nav.replaceChildren();
   for (const [id, label, ic] of SECTIONS) {
-    nav.append(h("a", { href: "#" + id, "data-id": id, onclick: e => { e.preventDefault(); showSection(id, true); } }, icon(ic), h("span", {}, label)));
+    const quietLabel = QUIET && id === "activity" ? "Recent activity" : label, quietIcon = !QUIET ? ic : ({ personal: "sparkle", devices: "laptop", plugins: "grid" })[id] || ic;
+    nav.append(h("a", { href: "#" + id, "data-id": id, onclick: e => { e.preventDefault(); showSection(id, true); } }, icon(quietIcon), h("span", {}, quietLabel)));
   }
   window.addEventListener("hashchange", () => showSection(location.hash.slice(1), false));
   showSection(location.hash.slice(1), false);
@@ -614,7 +696,12 @@ async function loadUsage() {
     fill.style.width = pct + "%";
     fill.style.background = u.exceeded ? "var(--danger,#ef5350)" : pct >= 80 ? "var(--warn,#f5a623)" : "var(--accent,#6aa6ff)";
     $("#u-bar").setAttribute("aria-valuenow", String(Math.round(pct)));
-    chip.textContent = u.exceeded ? "Limit reached" : u.unlimited ? "No limit" : Math.round(pct) + "% used";
+    chip.textContent = u.exceeded ? "Limit reached" : u.unlimited ? "No limit" : Math.round(pct) + (QUIET ? "%" : "% used");
+    if (QUIET) {
+      $("#u-text").textContent = u.unlimited ? `${money(u.used_usd)} used, no monthly limit` : `${money(u.used_usd)} of ${money(u.limit_usd)} used`;
+      $("#u-reset").textContent = u.period_end ? "Resets on " + new Date(u.period_end).toLocaleDateString(undefined, { month: "long", day: "numeric" }) : "";
+      card.hidden = false; return;
+    }
     $("#u-text").textContent = u.unlimited ? `${money(u.used_usd)} used. Your account has no monthly limit.`
       : `${money(u.used_usd)} of ${money(u.limit_usd)} used, ${money(u.remaining_usd)} left` + (u.limit_source === "default" ? " (the server default limit)." : ".");
     $("#u-reset").textContent = (u.calls || 0) + " model calls" + (u.period_end ? " · resets " + new Date(u.period_end).toLocaleDateString(undefined, { month: "long", day: "numeric" }) : "");
@@ -639,7 +726,8 @@ function renderProfile(p) {
   tz.value = p.timezone || "";
   const lc = $("#p-locale"); if (p.locale && ![...lc.options].some(o => o.value === p.locale)) lc.append(h("option", { value: p.locale }, p.locale));
   lc.value = p.locale || "";
-  $("#p-avatar").textContent = $("#side-avatar").textContent = initials(name);
+  $("#p-avatar").textContent = $("#side-avatar").textContent = $("#q-av").textContent = initials(name);
+  $("#q-name").textContent = name; $("#q-who").textContent = p.email;
   $("#p-title").textContent = $("#side-name").textContent = name; $("#side-email").textContent = p.email;
   $("#p-since").textContent = p.created_at ? "Member since " + new Date(p.created_at).toLocaleDateString(undefined, { year: "numeric", month: "long" }) : "";
   $("#p-admin").hidden = !p.is_admin; syncDirty();
@@ -1241,6 +1329,7 @@ $("#login-form").addEventListener("submit", async e => {
   finally { setBusy(b, false); }
 });
 $("#signout").addEventListener("click", () => signOut(false));
+$("#q-signout").addEventListener("click", () => { $("#q-acct").open = false; signOut(false); });
 $("#plugin-search").addEventListener("input", renderPlugins);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && store.get(TOKEN_KEY) && !$("#app").hidden) { loadCloud(); loadDevices(); loadActivity(); } });
 

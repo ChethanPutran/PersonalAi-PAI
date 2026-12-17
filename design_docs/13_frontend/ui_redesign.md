@@ -322,6 +322,24 @@ screen renders pixel-identical to `main` (compared render to render, since the c
 Flutter version used). Screens themselves are not redesigned yet: in the quiet look they inherit the new theme and shared
 widgets, but their own inline styles (Orbitron hero text, cyan install buttons, technical ids) remain until phases 2 to 5.
 
+### Phase 7b, settings and help
+
+Branch `feat/web-quiet-settings-help` (boards WebSettings, WebSettingsPhone, WebHelp, WebHelpPhone). Both user web
+pages are restyled only under `:root[data-look="quiet"]`; with `look: hud` they render pixel-identical to `main`
+(compared render to render at 1440 and 390 wide, both themes). Shared: the site top bar (brand, Home / Chat / Help /
+Settings with the current page marked, an account menu with sign-out) is markup in each page and CSS in one block
+appended to `site.css` ("settings and help (phase 7b)"); it is hidden in the HUD look. Settings
+(`api/user/settings.html`): the page title above a section list card (sparkle for Personalization, "Recent activity")
+and the open section beside it, flat 14 px cards, 36 px fields and buttons, a violet avatar, the usage card as the
+board words it (`42%` chip, "$4.20 of $10.00 used", "Resets on 1 January"; the HUD keeps its longer wording), the
+cloud server and device cards in the same cards; on a phone the list card stacks above the section with 24 px margins
+and the top bar scrolls sideways. Every id and behaviour the page script uses is kept. Help (`api/user/help.html`): a
+coloured tile per card, typographic quotes on the example lines, a search that filters cards and questions (with a "no
+match" line), the "How to talk to an agent" card and "Good to know" notes as a Questions list (first one open), and a
+"Something missing?" row to Settings > Plugins; the account menu is filled in the browser from the stored settings
+token, and the HUD's agent card and notes stay for the HUD look. Kept on purpose: the board's phone top bar wraps the
+links under each other, the page scrolls them in one row instead.
+
 ## 9. Testing and Validation
 
 - Backend: `.venv/bin/python -m pytest tests/server/test_appearance_api.py tests/admin/test_reload.py tests/admin/test_theme_tokens.py -q`
@@ -342,6 +360,9 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 - Phase 7a: `flutter test test/ui/quiet_auth_screens_test.dart test/ui/quiet_search_test.dart
   test/ui/quiet_notifications_test.dart test/ui/quiet_flows_dialogs_test.dart test/ui/quiet_settings_pages_test.dart
   test/ui/quiet_document_search_test.dart test/ui/quiet_automation_editor_test.dart test/ui/quiet_documents_test.dart`.
+- Phase 7b, settings and help: `.venv/bin/python -m pytest tests/server/test_web_quiet_settings_help.py -q` (quiet top
+  bar and title, every scripted id kept in both looks, quiet rules scoped to the look, help tiles / questions / search,
+  the HUD notes answered by the questions, the `site.css` block appended once).
 - Mockup match: `flutter test test/ui/quiet_mockup_test.dart test/ui/quiet_shell_test.dart test/ui/saved_prompts_page_test.dart
   test/chat/chat_stop_test.dart test/chat/chat_attach_test.dart` (Home, Assistant and Saved prompts, wired as `app.dart`
   wires them, at
@@ -366,6 +387,7 @@ widgets, but their own inline styles (Orbitron hero text, cyan install buttons, 
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-16 | 1.2 | Phase 7b, settings and help: the user Settings and Help web pages in the quiet look (top bar, section card, usage card, help tiles, search and questions); HUD unchanged. |
 | 2026-12-16 | 0.2 | Phase 2: components, motion primitives, shell, Home, Assistant; rail overflow fixed (ISS-0362). |
 | 2026-12-16 | 0.3 | Phase 2b: mockup-matched tokens, icons, building blocks, navigation, Home and Assistant. |
 | 2026-12-16 | 0.4 | Stop button while a reply streams (both looks); flat quiet backdrop (ISS-0363). |
