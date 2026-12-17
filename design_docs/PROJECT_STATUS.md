@@ -24,7 +24,7 @@ The audit itself changed no source. Three features were built afterwards and are
 | 05 Memory and context | [README](05_memory_and_context/README.md) | 69 passed |
 | 06 Executors | [README](06_executors/README.md) | covered by the 04 run |
 | 07 Observability | [README](07_observability/README.md) | observability 53, causal 56, admin AI 27 passed; trace chain test isolated from the process-wide tracer 2026-12-15 (ISS-0353) |
-| 08 Security | [README](08_security/README.md) | 153 passed, 2 skipped; admin-issued password reset codes [PAI-SEC-013](08_security/admin_password_reset.md) implemented 2026-12-16 (`tests/security` 214 passed) |
+| 08 Security | [README](08_security/README.md) | 153 passed, 2 skipped; admin-issued password reset codes [PAI-SEC-013](08_security/admin_password_reset.md) implemented 2026-12-16 (`tests/security` 214 passed); admin Audit log screen [PAI-SEC-014](08_security/admin_audit_log_screen.md) implemented 2026-12-17 (`tests/admin` + `tests/security` 505 passed) |
 | 09 API and server | [README](09_api_and_server/README.md) | 297 passed, 1 failed (missing `asyncpg` in venv); node 134 of 140 reported passed |
 | 10 LLM, voice, media | [README](10_llm_and_voice/README.md) | 265 passed (fakes, no live providers) |
 | 11 Agents and automation | [README](11_agents_and_automation/README.md) | 204 + 20 passed |

@@ -361,3 +361,11 @@ tr.plab-row:hover, tr.plab-row:focus-visible { background: var(--bg-2); }
 @media (max-width: 720px) { .rs-head { flex-direction: column; } .rs-pen-note { margin-left: 0; flex-basis: 100%; } }
 .choice { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .set-group.inactive { opacity: .6; }
+
+/* ---------------------------------------------------------------- Audit log (PAI-SEC-014; the quiet look is in quiet_audit.css) */
+.au-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-3); }
+.au-segs, .au-tools, .au-pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.au-segs .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.au-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-top: var(--s-3); }
+.au-row { cursor: pointer; }
+.au-note { margin-top: var(--s-3); }

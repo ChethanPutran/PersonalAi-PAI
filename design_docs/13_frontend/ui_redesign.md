@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 2.0 |
+| Version | 2.1 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -530,6 +530,21 @@ unchanged.
   confirm dialogs, Ask AI panel and Plugin Lab sheet fit the screen; wide tables scroll inside `.table-wrap` on a
   tablet.
 
+### Phase 8e, admin Audit log
+
+Branch `feat/admin-audit-log` (board AdminAudit), the read side and route in [PAI-SEC-014](../08_security/admin_audit_log_screen.md).
+Sidebar Manage > Audit log (after Settings, icon `clipboard`); `js/views/audit.js`, pure helpers in `js/audit_model.js`
+(node test `tests/admin/js/audit_model.test.mjs`), quiet rules in `css/quiet_audit.css` (every class starts `au-`),
+HUD layout rules at the end of `views.css`.
+
+- As drawn: Export in the top bar, the subtitle, pill segments All / Users / Devices / Plugins / Settings, one card with
+  When ("Today 14:52") / Who / Action (bold) / Target ("web_search for priya@example.com").
+- Added: Access and Runs segments (approvals, denials, terminals; executions and schedules) so nothing recorded is
+  hidden; a count on each segment; search, an outcome select and "Show routine checks"; Newer / Older paging; a row opens
+  its details; a denied row carries a "denied" pill; the note under the table that the log is kept in memory and cleared
+  on restart (ISS-0010). Below 760 px the rows use the shared one-card-per-row phone pattern.
+- Alerts, Backups and two-step verification are still not built (ISS-0369).
+
 ## 9. Testing and Validation
 
 - Backend: `.venv/bin/python -m pytest tests/server/test_appearance_api.py tests/admin/test_reload.py tests/admin/test_theme_tokens.py -q`
@@ -580,6 +595,7 @@ unchanged.
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-17 | 2.1 | Phase 8e: admin Audit log (board AdminAudit) over the in-memory audit log, with Export in the top bar, pill segments with counts (plus Access and Runs), search, outcome, routine checks, paging and the "kept in memory" note; `css/quiet_audit.css` ([PAI-SEC-014](../08_security/admin_audit_log_screen.md); ISS-0369 narrowed). |
 | 2026-12-17 | 2.0 | Phase 8d: admin panel fixed at phone and tablet width in the quiet look (`css/quiet_narrow.css`: page heads wrap, phone table cards grow with their content, the trace page stacks; ISS-0374). |
 | 2026-12-17 | 1.9 | Fix: Send a file chooses From (another device: typed path), its crumb starts at "Home", the phone's paused row is no longer cut off, and pausing on an older device is refused instead of failing the transfer (ISS-0373). |
 | 2026-12-17 | 1.8 | Phase 8b (A1): admin Observe views in the quiet look (Traces list and trace page, Graph, Live DAGs, Events, Raw JSON, Tasks, Active Tasks); `TraceSummary.llm_calls`; HUD unchanged. |

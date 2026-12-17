@@ -12,7 +12,7 @@
 | Owner | Security module (no named owner) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
-| Related Documents | [authorization_pipeline.md](authorization_pipeline.md), [consent_and_approval_binding.md](consent_and_approval_binding.md), [../07_observability/README.md](../07_observability/README.md) |
+| Related Documents | [admin_audit_log_screen.md](admin_audit_log_screen.md) (PAI-SEC-014, the admin screen that reads this log), [authorization_pipeline.md](authorization_pipeline.md), [consent_and_approval_binding.md](consent_and_approval_binding.md), [../07_observability/README.md](../07_observability/README.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/security/audit/logger.py`, `audit/models.py`, `audit/repository.py`, `src/pai/api/admin/audit_bridge.py`, `src/pai/app_context.py:264` |
 
