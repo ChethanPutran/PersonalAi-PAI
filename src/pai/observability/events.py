@@ -54,6 +54,7 @@ class TraceSummary:
     cost_usd: float = 0.0
     goal: str = ""  # the request text (from the trace.start attributes), so the admin list can show it
     mode: str = ""  # how the request arrived: "voice" for a spoken turn, else "" (from the trace.start attributes)
+    llm_calls: int = 0  # model calls made for this request (llm.request events), for the admin list's "LLM calls" column
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

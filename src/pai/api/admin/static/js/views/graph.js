@@ -7,6 +7,8 @@ import { statusChip, btn, emptyState, errorState, pageHead } from '../ui.js';
 import { fmtDuration, shortId, truncate } from '../format.js';
 import { layoutDag, NODE_W, NODE_H } from '../layout.js';
 import { diagnosisRows } from '../diagnosis.js';
+import { isQuiet } from '../look.js';
+import { fmtDayTime } from '../quiet_views_model.js';
 import { isFullscreen, toggleFullscreen, exitFullscreen } from '../fullscreen.js';
 import { computeDisabled, toggleBranch, branchEffect, sharedKept, highlightSets } from '../graph_focus.js';
 import { KINDS, DEFAULT_KINDS, isSideEffect, visibleGraph, layoutInput, nodeClass, nodeLabel, edgeClass, hotPath, summarize, timeConstraints, levelLabels } from '../causal_graph.js';
@@ -18,6 +20,9 @@ const KIND_LABEL = { goal: 'request', task: 'steps', decision: 'decisions', oper
 
 export async function mount(container, ctx) {
   let alive = true; let seq = 0;
+  // Quiet look (board AdminGraph): compact request rows, and "Why did this fail?" plus the node detail as cards in a
+  // column beside the canvas instead of a strip above it and a drawer over it.
+  const quiet = isQuiet();
   let traces = []; let id = ctx.param || null; let graph = null; let diag = null; let selected = null; let error = null; let loading = false;
   let kinds = new Set(DEFAULT_KINDS); let showSide = true; let lay = null; let vg = null; let view = { x: 0, y: 0, k: 1 }; let drag = null;
   const nodeEls = new Map(); const edgeEls = new Map();
@@ -40,9 +45,12 @@ export async function mount(container, ctx) {
     btn('', { ic: 'minus', size: 'sm', title: 'Zoom out', onclick: () => zoomBy(0.8) }), btn('', { ic: 'fit', size: 'sm', title: 'Fit to view', onclick: () => fit() }), fsBtn);
   const banner = h('div', { class: 'graph-why hidden', id: 'graph-why', role: 'region', 'aria-label': 'Why did this fail?' });
   const detail = h('aside', { class: 'dag-detail hidden', id: 'graph-detail', 'aria-label': 'Node details' });
-  const stage = h('div', { class: 'card dag-stage' }, h('div', { class: 'dag-toolbar' }, title, h('div', { class: 'grow' }), chips), banner, canvas, zoom, detail);
-  container.append(h('div', { class: 'page' }, pageHead('Graph', 'The complete causal graph of one request: its steps, the router’s decisions and, optionally, every traced span. Edges point from cause to effect.'),
-    h('div', { class: 'dag-layout' }, listCard, stage)));
+  const stage = quiet ? h('div', { class: 'card dag-stage' }, h('div', { class: 'dag-toolbar' }, title, h('div', { class: 'grow' }), chips), canvas, zoom)
+    : h('div', { class: 'card dag-stage' }, h('div', { class: 'dag-toolbar' }, title, h('div', { class: 'grow' }), chips), banner, canvas, zoom, detail);
+  const side = quiet ? h('div', { class: 'q-graph-side' }, banner, detail) : null;
+  if (quiet) banner.classList.add('card');
+  container.append(h('div', { class: `page q-obs${quiet ? ' q-graph' : ''}` }, pageHead('Graph', 'The complete causal graph of one request: its steps, the router’s decisions and, optionally, every traced span. Edges point from cause to effect.'),
+    h('div', { class: 'dag-layout' }, listCard, stage, side)));
 
   // ---- full screen (the whole stage: toolbar, canvas, zoom buttons and the node detail)
   function onFullscreenChange() {
@@ -64,6 +72,14 @@ export async function mount(container, ctx) {
   function renderList() {
     clear(list);
     if (!traces.length) { list.append(h('div', { class: 'empty-inline' }, 'No requests yet')); return; }
+    if (quiet) {
+      for (const t of traces) {
+        list.append(h('button', { class: 'trace-row q-req-row', type: 'button', role: 'option', 'aria-selected': String(t.trace_id === id), onclick: () => open(t.trace_id) },
+          h('div', { class: 'q-req-goal' }, h('span', { class: `q-dot ${t.status}`, 'aria-label': t.status }), h('span', { class: 'q-ellipsis' }, (t.goal || t.name || '(anonymous)').slice(0, 80))),
+          h('div', { class: 'q-sub mono' }, `${shortId(t.trace_id, 10)} · ${fmtDayTime(t.started_at).replace(/^Today /, '')}`)));
+      }
+      return;
+    }
     for (const t of traces) {
       list.append(h('button', { class: 'trace-row', type: 'button', role: 'option', 'aria-selected': String(t.trace_id === id), onclick: () => open(t.trace_id) },
         h('div', { class: 'top' }, statusChip(t.status), h('span', { class: 'time' }, shortId(t.trace_id))),
@@ -128,6 +144,19 @@ export async function mount(container, ctx) {
   function renderDiagnosis() {
     const r = diagRows(); if (!r) return;
     banner.classList.remove('hidden');
+    if (quiet) {
+      put(banner, h('div', { class: 'q-why-head' }, h('span', { class: 'q-why-ic', 'aria-hidden': 'true' }, icon('info')), h('h2', {}, 'Why did this fail?'), h('span', { class: 'faint' }, 'no model call')),
+        h('div', { class: 'q-why-headline' }, r.headline),
+        h('dl', { class: 'kv rows q-why-kv' }, r.cause ? [h('dt', {}, 'Root cause'), h('dd', {}, h('code', {}, r.cause))] : null,
+          h('dt', {}, 'Confidence'), h('dd', { class: r.tone === 'ok' ? 'why-ok' : 'why-warn' }, r.confidence),
+          r.path.length ? [h('dt', {}, 'Path'), h('dd', { class: 'mono' }, r.path.join(' → '))] : null),
+        r.evidence.length ? [h('div', { class: 'q-why-label' }, 'Evidence'), h('ul', { class: 'q-why-list' }, r.evidence.map((e) => h('li', {}, e)))] : null,
+        r.hint ? h('div', { class: 'callout info q-why-fix' }, h('b', {}, 'Suggested fix'), h('div', {}, r.hint)) : null,
+        r.alternatives.length ? [h('div', { class: 'q-why-label' }, 'Also considered'), ...r.alternatives.map((a) => h('div', { class: 'faint' }, h('code', {}, a.code), ` · ${a.strength}: ${a.message}`))] : null,
+        h('div', { class: 'q-why-actions' }, btn('Ask AI', { size: 'sm', onclick: () => ctx.openAi(id) }),
+          h('button', { type: 'button', class: 'linkish', onclick: () => ctx.navigate(`traces/${id}`) }, 'Open trace')));
+      return;
+    }
     banner.append(h('div', { class: `callout ${r.tone === 'ok' ? 'info' : r.tone === 'warn' ? 'warn' : ''}` },
       h('b', {}, 'Why did this fail? '), r.headline, r.hint ? h('div', { class: 'faint' }, r.hint) : null,
       h('div', { class: 'faint' }, `Confidence: ${r.confidence}${r.path.length ? ' · the cause path is highlighted' : ''}`)));

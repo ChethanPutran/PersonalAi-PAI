@@ -15,6 +15,8 @@ import { diagnosisRows } from '../diagnosis.js';
 import { highlightRows, repeatSummary, retrievalSummary, shownGroups } from '../span_highlights.js';
 import { buildOverview } from '../trace_overview_model.js';
 import { renderOverview } from './trace_overview.js';
+import { isQuiet } from '../look.js';
+import { fmtDayTime, filterTraces, traceSubline, stepSummary, traceHeadline, statusTile } from '../quiet_views_model.js';
 import { buildFlatTree, kindFamily, visibleRows, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, planVsReality } from '../trace_tree.js';
 
 const KIND_ICON = { trace: 'play', span: 'bolt', llm: 'chat', tool: 'wrench', error: 'xcircle', log: 'dot' };
@@ -65,6 +67,9 @@ function splitter(el, target, key, { min, max, invert }) {
 
 export async function mount(container, ctx) {
   let alive = true; let seq = 0;
+  // Quiet look (PAI-FE-011 phase 8, boards AdminTraces / AdminTraceDetail): the list is a full-width table and a trace
+  // opens as its own page (breadcrumb back to the list) instead of the HUD's three resizable panes. Same data, same ids.
+  const quiet = isQuiet(); let textQuery = '';
   let selectedTraceId = null; let selectedNodeId = null; let summary = null; let events = []; let flat = []; let expanded = new Set(); let treeFilter = '';
   let stream = null; let listTimer = null; let traceTimer = null; let traces = [];
 
@@ -106,16 +111,38 @@ export async function mount(container, ctx) {
   const planPanel = h('div', { class: 'plan-table hidden', id: 'trace-plan', 'aria-label': 'Plan versus what happened' });
   // Overview (what the request did, one page) or Spans (the tree and its detail pane). Remembered per browser.
   let view = 'overview';
-  try { view = localStorage.getItem(LS_VIEW) === 'spans' ? 'spans' : 'overview'; } catch { /* storage blocked: overview */ }
+  try { const v = localStorage.getItem(LS_VIEW); view = v === 'spans' || (v === 'raw' && quiet) ? v : 'overview'; } catch { /* storage blocked: overview */ }
   let chain = { forId: null, linked: [], truncated: false, failed: false };
   const overviewPanel = h('div', { class: 'trace-overview hidden', id: 'trace-overview', role: 'tabpanel', 'aria-label': 'Overview of this request' });
   const viewTab = (id, label, title) => h('button', { class: 'tab', type: 'button', role: 'tab', id: `trace-view-${id}`, title, 'aria-selected': String(view === id), onclick: () => setView(id) }, label);
   const viewTabs = h('div', { class: 'tabs trace-views hidden', role: 'tablist', 'aria-label': 'Trace view' },
     viewTab('overview', 'Overview', 'Tool calls, model calls, memory, tasks and what the planner saw, on one page'),
-    viewTab('spans', 'Spans', 'The span tree and the detail of each span'));
+    viewTab('spans', 'Spans', 'The span tree and the detail of each span'),
+    quiet ? viewTab('raw', 'Raw', 'Every recorded event of this trace as JSON') : null);
+  const rawPanel = h('div', { class: 'q-trace-raw hidden', id: 'trace-raw', role: 'tabpanel', 'aria-label': 'Raw events of this trace' });
   const traceBody = h('div', { class: 'trace-body' }, h('div', { class: 'tree-pane' }, h('div', { class: 'tree-toolbar' }, tSearch, expandBtn, collapseBtn, usageBtn), tree), sp2, detail, usagePanel);
-  const detailPanel = h('div', { class: 'card traces-detail' }, head, stats, whyPanel, viewTabs, overviewPanel, planPanel, traceBody);
-  container.append(h('div', { class: 'traces', id: 'view-traces-root' }, listPanel, sp1, detailPanel));
+  const crumb = quiet ? h('nav', { class: 'q-crumb', 'aria-label': 'Breadcrumb' },
+    h('button', { type: 'button', class: 'linkish', id: 'trace-back', onclick: () => closeTrace() }, icon('chevron'), 'Traces'), h('span', { class: 'faint' }, '/'), h('code', { id: 'trace-crumb-id' })) : null;
+  const detailPanel = h('div', { class: 'card traces-detail' }, crumb, head, stats, whyPanel, viewTabs, overviewPanel, planPanel, rawPanel, traceBody);
+  const root = h('div', { class: `traces${quiet ? ' q-traces q-list-mode' : ''}`, id: 'view-traces-root' }, listPanel, sp1, detailPanel);
+  if (quiet) {
+    // One filter bar above the table: search, status segments (they drive the same #filter-status select), user, errors only.
+    fStatus.classList.add('hidden'); fLive.closest?.('label')?.classList.add('hidden');
+    const seg = h('div', { class: 'q-seg', role: 'group', 'aria-label': 'Status' }, [['', 'All'], ['running', 'Running'], ['completed', 'Completed'], ['failed', 'Failed']].map(([v, l]) =>
+      h('button', { type: 'button', class: 'q-seg-btn', 'data-status': v, 'aria-pressed': String(fStatus.value === v), onclick: () => {
+        fStatus.value = v; seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.status === v))); loadTraces();
+      } }, l)));
+    const search = h('input', { class: 'input', id: 'trace-search', placeholder: 'Search goals, ids and users…', 'aria-label': 'Search traces by goal, id or user', oninput: (e) => { textQuery = e.target.value; renderList(); } });
+    fUser.placeholder = 'user_id';
+    const count = h('span', { class: 'q-count faint', id: 'trace-count' });
+    const bar = h('div', { class: 'q-filterbar' }, h('div', { class: 'search q-search' }, icon('search'), search), seg,
+      h('label', { class: 'q-userfield' }, h('span', { class: 'faint' }, 'User'), fUser), h('label', { class: 'check q-check', for: 'filter-errors' }, fErrors, 'With errors only'),
+      fStatus, h('label', { class: 'check hidden', for: 'filter-live' }, fLive, 'live'), count);
+    listPanel.replaceChildren(list);
+    root.prepend(bar);
+    list.removeAttribute('role');
+  }
+  container.append(root);
   const unsplit = [
     splitter(sp1, listPanel, LS_ASIDE, { min: 220, max: () => Math.max(300, window.innerWidth - 420), invert: false }),
     splitter(sp2, detail, LS_DETAIL, { min: 260, max: () => Math.max(300, window.innerWidth - 500), invert: true })];
@@ -141,6 +168,7 @@ export async function mount(container, ctx) {
   function renderList() { preserveScroll(list, buildList); }
   function buildList() {
     clear(list);
+    if (quiet) { buildQuietList(); return; }
     if (!traces.length) { list.append(h('div', { class: 'empty-inline' }, 'No traces yet')); return; }
     for (const t of traces) {
       const row = h('button', { class: 'trace-row', type: 'button', role: 'option', 'aria-selected': String(selectedTraceId === t.trace_id), 'data-id': t.trace_id, onclick: () => selectTrace(t.trace_id) },
@@ -155,6 +183,32 @@ export async function mount(container, ctx) {
     }
   }
 
+  function buildQuietList() {
+    const shown = filterTraces(traces, textQuery);
+    const count = document.getElementById('trace-count');
+    if (count) count.textContent = `${shown.length === traces.length ? traces.length : `${shown.length} of ${traces.length}`} trace${traces.length === 1 ? '' : 's'} · newest first`;
+    if (!shown.length) { list.append(h('div', { class: 'empty-inline' }, traces.length ? 'No trace matches the search' : 'No traces yet')); return; }
+    const open = (t) => selectTrace(t.trace_id);
+    list.append(h('table', { class: 'data q-trace-table' },
+      h('thead', {}, h('tr', {}, ['Status', 'Goal', 'User', 'Started', 'Duration', 'LLM calls', 'Cost', ''].map((x, i) => h('th', { class: i >= 4 && i <= 6 ? 'num' : '' }, x)))),
+      h('tbody', {}, shown.map((t) => h('tr', { class: 'trace-row clickable', tabindex: '0', 'data-id': t.trace_id, 'aria-selected': String(selectedTraceId === t.trace_id),
+        onclick: () => open(t), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(t); } } },
+        h('td', {}, h('span', { class: `q-dot-status ${t.status}` }, t.status)),
+        h('td', {}, h('div', { class: 'q-goal' }, (t.goal || t.name || '(no goal)').slice(0, 90)), h('div', { class: 'q-sub mono' }, traceSubline(t))),
+        h('td', { class: 'faint' }, t.user_id || '—'),
+        h('td', { class: 'faint' }, fmtDayTime(t.started_at)),
+        h('td', { class: 'num' }, t.duration_ms == null ? '—' : fmtMs(t.duration_ms)),
+        h('td', { class: 'num' }, t.llm_calls ? String(t.llm_calls) : t.has_llm ? '—' : '0'),
+        h('td', { class: 'num' }, t.cost_usd ? fmtCost(t.cost_usd) : '—'),
+        h('td', { class: 'q-chev' }, icon('chevron')))))));
+  }
+  /** Quiet look: back from a trace's page to the list. */
+  function closeTrace() {
+    selectedTraceId = null; summary = null; events = []; flat = [];
+    root.classList.add('q-list-mode'); root.classList.remove('q-detail-mode');
+    ctx.replace?.('traces'); renderList();
+  }
+
   // ---------------------------------------------------------------- one trace
   async function fetchTrace(id) {
     const data = await api('GET', `/system/traces/${id}`);
@@ -162,6 +216,11 @@ export async function mount(container, ctx) {
   }
   async function selectTrace(id) {
     selectedTraceId = id; selectedNodeId = null;
+    if (quiet) {
+      root.classList.remove('q-list-mode'); root.classList.add('q-detail-mode'); ctx.replace?.(`traces/${id}`);
+      const c = document.getElementById('trace-crumb-id'); if (c) c.textContent = id;
+      clear(rawPanel); rawPanel.classList.add('hidden');
+    }
     list.querySelectorAll('.trace-row').forEach((r) => r.setAttribute('aria-selected', String(r.dataset.id === id)));
     clear(head); head.append(h('div', { class: 'faint', role: 'status' }, 'Loading trace…')); clear(whyPanel); whyPanel.classList.add('hidden');
     stats.classList.add('hidden'); usagePanel.classList.add('hidden'); planPanel.classList.add('hidden'); viewTabs.classList.add('hidden'); clear(overviewPanel);
@@ -217,6 +276,7 @@ export async function mount(container, ctx) {
   function renderHead() {
     clear(head);
     if (!summary) { head.append(h('div', { class: 'faint' }, 'No summary')); return; }
+    if (quiet) { renderQuietHead(); return; }
     put(head, h('h2', {}, h('span', { class: 'play', 'aria-hidden': 'true' }, '▶'), summary.name, statusChip(summary.status)),
       summary.goal ? h('div', { class: 'goalq' }, `“${summary.goal}”`) : null,
       h('div', { class: 'sub' }, h('span', {}, 'trace ', h('code', {}, summary.trace_id)), h('span', {}, 'user ', h('code', {}, summary.user_id || '—')),
@@ -226,6 +286,21 @@ export async function mount(container, ctx) {
         (() => { const b = btn('Complete graph', { ic: 'dags', size: 'sm', variant: 'ghost', title: 'Open the complete causal graph of this request in the Graph tab' }); b.id = 'btn-trace-graph'; b.addEventListener('click', () => ctx.navigate(`graph/${summary.trace_id}`)); return b; })(),
         (() => { const b = btn('Download', { ic: 'code', size: 'sm', variant: 'ghost', title: 'Download this trace as JSON (full values included)' }); b.id = 'btn-trace-download'; b.addEventListener('click', () => downloadTrace(b)); return b; })()));
   }
+  function renderQuietHead() {
+    const failed = summary.status === 'failed' || summary.error_count > 0;
+    const pv = planVsReality(flat);
+    const tile = statusTile(summary.status);
+    const why = failed ? (() => { const b = btn('Why did this fail?', { ic: 'info', variant: 'primary', title: 'Explain the failure from what was recorded (no model call)' }); b.id = 'btn-trace-why'; b.addEventListener('click', () => showWhy(b)); return b; })() : null;
+    const ai = btn('Ask AI', { ic: 'sparkle', title: 'Ask the AI about this request (read-only)' }); ai.id = 'btn-trace-ai'; ai.addEventListener('click', () => ctx.openAi(summary.trace_id));
+    const graph = btn('', { ic: 'dags', title: 'Open the complete causal graph of this request in the Graph tab', ariaLabel: 'Complete graph' }); graph.id = 'btn-trace-graph'; graph.addEventListener('click', () => ctx.navigate(`graph/${summary.trace_id}`));
+    const dl = btn('', { ic: 'code', title: 'Download this trace as JSON (full values included)', ariaLabel: 'Download' }); dl.id = 'btn-trace-download'; dl.addEventListener('click', () => downloadTrace(dl));
+    put(head, h('div', { class: 'q-trace-head' },
+      h('span', { class: `q-mark tone-${tile.tone}`, 'aria-hidden': 'true' }, icon(tile.ic)),
+      h('div', { class: 'q-trace-title' }, h('h2', {}, summary.goal || summary.name),
+        h('div', { class: 'faint' }, traceHeadline(summary, pv?.rows, fmtDayTime(summary.started_at)), summary.goal ? h('span', { class: 'mono' }, ` · ${summary.name}`) : null)),
+      h('div', { class: 'q-trace-actions' }, why, ai, graph, dl)));
+  }
+
   // ---------------------------------------------------------------- overview
   function setView(v) {
     view = v;
@@ -233,11 +308,13 @@ export async function mount(container, ctx) {
     applyView();
   }
   function applyView() {
-    const ov = view === 'overview';
+    const ov = view === 'overview'; const raw = view === 'raw';
     viewTabs.classList.remove('hidden');
     viewTabs.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.id === `trace-view-${view}`)));
     overviewPanel.classList.toggle('hidden', !ov);
-    traceBody.classList.toggle('hidden', ov);
+    traceBody.classList.toggle('hidden', ov || raw);
+    rawPanel.classList.toggle('hidden', !raw);
+    if (raw) { planPanel.classList.add('hidden'); renderRaw(); return; }
     if (ov) planPanel.classList.add('hidden'); else renderPlan();
     if (ov) renderOverviewPanel();
   }
@@ -274,7 +351,14 @@ export async function mount(container, ctx) {
     tree.querySelector(`.tree-row[data-id="${CSS.escape(nodeId)}"]`)?.scrollIntoView({ block: 'center' });
   }
 
+  /** Quiet look's Raw tab: the summary and every event as JSON (values as stored, already masked). */
+  function renderRaw() {
+    clear(rawPanel);
+    const text = JSON.stringify({ summary, events }, null, 2);
+    put(rawPanel, h('div', { class: 'q-raw-head' }, h('span', { class: 'faint' }, `${events.length} events`), copyTextButton(() => text)), codeBlock(text, { cls: 'q-raw-code' }));
+  }
   function renderStats() {
+    if (quiet) { renderQuietStats(); return; }
     const st = traceStats(events);
     const chip = (cls, label, value) => h('span', { class: `stat-chip ${cls}` }, label, ' ', h('b', {}, value));
     clear(stats);
@@ -286,6 +370,17 @@ export async function mount(container, ctx) {
       (() => { const r = repeatSummary(events); return r ? chip('warn', 'Repeated data', `${r.count} value(s) · ${(r.bytes / 1024).toFixed(1)} KB written more than once`) : null; })(),
       st.errorCount ? chip('err', 'Errors', st.errorCount) : null);
     stats.classList.remove('hidden');
+  }
+
+  function renderQuietStats() {
+    const st = traceStats(events);
+    const pv = planVsReality(flat);
+    const cell = (label, value, cls = '') => h('div', { class: `q-stat-cell ${cls}` }, h('div', { class: 'faint' }, label), h('b', {}, value));
+    clear(stats);
+    put(stats, cell('Status', summary ? summary.status.charAt(0).toUpperCase() + summary.status.slice(1) : '—', `st-${summary?.status || ''}`),
+      cell('Duration', fmtMs(summary?.duration_ms)), cell('Steps', stepSummary(pv?.rows)), cell('LLM calls', String(st.llmCount)),
+      cell('Tokens', summary?.total_tokens ? summary.total_tokens.toLocaleString() : '—'), cell('Cost', summary?.cost_usd ? fmtCost(summary.cost_usd) : '—'));
+    stats.classList.add('q-statstrip'); stats.classList.remove('hidden');
   }
 
   // What the planner decided versus what happened to each step: status, device, time, error. Click a row to open its span.

@@ -23,7 +23,7 @@ export async function mount(container, ctx) {
   fillRange();
   const clr = btn('Clear', { ic: 'trash', onclick: () => { log = []; seen = 0; paint(); } });
 
-  container.append(h('div', { class: 'page' }, pageHead('Events', 'Task, DAG, device, plugin, cloud server, agent, user and audit events from every session: recent history, then live as it happens.', range, pause, clr),
+  container.append(h('div', { class: 'page q-obs q-events' }, pageHead('Events', 'Task, DAG, device, plugin, cloud server, agent, user and audit events from every session: recent history, then live as it happens.', range, pause, clr),
     h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Stream'), counter, h('div', { class: 'right' }, h('span', { class: 'conn' }, h('span', { class: 'dot live' }), 'live'))),
       h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search'), text), ...[['task', 'task.*'], ['dag', 'dag.*'], ['device', 'device.*'], ['plugin', 'plugin.*'], ['managed_server', 'server.*'], ['agent', 'agent.*'], ['user', 'user.*'], ['audit', 'audit.*']].map(([k, l]) => chip(k, l))), list)));
 

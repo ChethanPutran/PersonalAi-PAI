@@ -311,6 +311,7 @@ class TraceStore:
             s.error_count += 1
         if event.kind == "llm.request":
             s.has_llm = True
+            s.llm_calls += 1
         if event.kind == "tool.call":
             s.has_tool = True
         if event.kind == "span.end" and event.name in ("voice.stt", "voice.tts"):
