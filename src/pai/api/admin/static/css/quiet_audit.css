@@ -1,0 +1,40 @@
+/* PAI Admin, quiet look: Audit log (PAI-SEC-014; board AdminAudit). Loaded after quiet.css; every rule is scoped under
+   html[data-look="quiet"], so the HUD is untouched. Shared classes (card, table.data, kv, select, input) come from quiet.css. */
+
+html[data-look="quiet"] .au-page { gap: var(--s-4); }
+html[data-look="quiet"] .au-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2h) var(--s-4); }
+html[data-look="quiet"] .au-segs { display: flex; flex-wrap: wrap; gap: var(--s-1h); }
+html[data-look="quiet"] .au-seg { height: 28px; padding: 0 var(--s-3); border: 0; border-radius: 14px; background: var(--q-field); color: var(--text-dim); font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+html[data-look="quiet"] .au-seg[aria-pressed="true"] { background: var(--q-sel); color: var(--text); }
+html[data-look="quiet"] .au-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html[data-look="quiet"] .au-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+html[data-look="quiet"] .au-tools .au-search { width: 240px; height: 30px; }
+html[data-look="quiet"] .au-tools .au-outcome { width: auto; min-width: 140px; height: 30px; }
+html[data-look="quiet"] .au-routine { display: inline-flex; align-items: center; gap: var(--s-1h); font-size: var(--fs-sm); color: var(--text-dim); cursor: pointer; }
+
+html[data-look="quiet"] .au-card { padding: 0; overflow: hidden; }
+/* Wide windows: one line per event, fixed columns as on the board. Phones use the shared one-card-per-row tables
+   (shell.css, labels from main.js watchTables). */
+@media (min-width: 761px) {
+  html[data-look="quiet"] .au-table { table-layout: fixed; width: 100%; }
+  html[data-look="quiet"] .au-table th:nth-child(1) { width: 130px; }
+  html[data-look="quiet"] .au-table th:nth-child(2) { width: 22%; }
+  html[data-look="quiet"] .au-table th:nth-child(3) { width: 26%; }
+  html[data-look="quiet"] .au-table td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 760px) {
+  html[data-look="quiet"] .au-tools, html[data-look="quiet"] .au-tools .au-search { width: 100%; }
+}
+html[data-look="quiet"] .au-table .au-when { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+html[data-look="quiet"] .au-table .au-action strong { font-weight: 600; }
+html[data-look="quiet"] .au-table .au-action .chip { margin-left: var(--s-1); }
+html[data-look="quiet"] .au-table .au-target { color: var(--text-dim); }
+html[data-look="quiet"] .au-row { cursor: pointer; }
+html[data-look="quiet"] .au-row:hover > td { background: var(--q-hover); }
+html[data-look="quiet"] .au-row:focus-visible > td { background: var(--q-sel); outline: none; }
+
+html[data-look="quiet"] .au-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); font-size: var(--fs-sm); color: var(--text-faint); }
+html[data-look="quiet"] .au-foot:empty { display: none; }
+html[data-look="quiet"] .au-pager { display: flex; gap: var(--s-2); }
+html[data-look="quiet"] .au-note { margin: 0; font-size: var(--fs-sm); color: var(--text-faint); }
+html[data-look="quiet"] .au-detail dd { overflow-wrap: anywhere; }

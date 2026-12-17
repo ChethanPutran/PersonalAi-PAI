@@ -457,17 +457,31 @@ async def set_user_usage_limit(
     return {"user_id": user_id, "email": user.email, **await guard.status(user_id)}
 
 
-@router.put("/llm/credits", dependencies=[Depends(get_current_admin)], response_model=None)
-async def set_llm_credits(body: CreditsRequest, context: PAIAppContext = Depends(get_app_context)) -> Any:
+def _admin_audit(context: PAIAppContext, admin_id: str, action: str, **detail: Any) -> None:
+    """Record an admin change for the Audit log (ids and switches only; never a password or a token)."""
+    if context.admin is not None:
+        context.admin.audit(admin_id, action, **detail)
+
+
+@router.put("/llm/credits", response_model=None)
+async def set_llm_credits(
+    body: CreditsRequest, admin_id: str = Depends(get_current_admin), context: PAIAppContext = Depends(get_app_context)
+) -> Any:
     """Set the credits you have right now (USD). Remaining credits = this balance minus the cost of calls
     made from now on. Replaces the configured `llm_cost.initial_credits_usd` until reset."""
-    return _cost_tracker(context).set_credits(body.balance_usd)
+    result = _cost_tracker(context).set_credits(body.balance_usd)
+    _admin_audit(context, admin_id, "credits_set", balance_usd=body.balance_usd)
+    return result
 
 
-@router.delete("/llm/credits", dependencies=[Depends(get_current_admin)], response_model=None)
-async def reset_llm_credits(context: PAIAppContext = Depends(get_app_context)) -> Any:
+@router.delete("/llm/credits", response_model=None)
+async def reset_llm_credits(
+    admin_id: str = Depends(get_current_admin), context: PAIAppContext = Depends(get_app_context)
+) -> Any:
     """Drop the admin-set balance and go back to the configured initial credits (if any)."""
-    return _cost_tracker(context).clear_credits()
+    result = _cost_tracker(context).clear_credits()
+    _admin_audit(context, admin_id, "credits_clear")
+    return result
 
 
 @router.get("/tasks", dependencies=[Depends(get_current_admin)])
@@ -549,10 +563,12 @@ async def admin_cancel_task(task_id: str, context: PAIAppContext = Depends(get_a
 # ============================================================
 
 
-@router.post("/users", status_code=201, dependencies=[Depends(get_current_admin)])
+@router.post("/users", status_code=201)
 async def admin_create_user(
     payload: UserCreateRequest,
     session: AsyncSession = Depends(get_db),
+    context: PAIAppContext = Depends(get_app_context),
+    admin_id: str = Depends(get_current_admin),
 ) -> dict[str, Any]:
     repo = UserRepository(session)
 
@@ -566,16 +582,18 @@ async def admin_create_user(
         is_admin=payload.is_admin,
     )
     await session.commit()
+    _admin_audit(context, admin_id, "user_create", target_user=user.id, is_admin=bool(user.is_admin))
 
     return {"id": user.id, "email": user.email, "is_admin": user.is_admin}
 
 
-@router.patch("/users/{user_id}", dependencies=[Depends(get_current_admin)])
+@router.patch("/users/{user_id}")
 async def admin_update_user(
     user_id: str,
     payload: UserUpdateRequest,
     session: AsyncSession = Depends(get_db),
     context: PAIAppContext = Depends(get_app_context),
+    admin_id: str = Depends(get_current_admin),
 ) -> dict[str, Any]:
     repo = UserRepository(session)
 
@@ -598,6 +616,11 @@ async def admin_update_user(
 
     await session.commit()
     login_guard_for(context).forget(user_id)
+    changed = [n for n in ("email", "password", "is_admin") if getattr(payload, n) is not None]
+    _admin_audit(
+        context, admin_id, "user_update", target_user=user_id, changed=",".join(changed) or "-",
+        **({"is_admin": bool(payload.is_admin)} if payload.is_admin is not None else {}),
+    )
 
     # Invalidate per-user caches (capability map may include admin gates,
     # plugin enables, etc. — safest to always drop after any user write)
@@ -680,6 +703,7 @@ async def admin_delete_user(
     await user_repo.delete(user_id)
     await session.commit()
     login_guard_for(context).forget(user_id)  # its tokens stop working at once (F-SEC-A7)
+    _admin_audit(context, current_admin_id, "user_delete", target_user=user_id)
 
     if context.orchestrator.capability_router is not None:
         context.orchestrator.capability_router.invalidate(user_id)
@@ -692,28 +716,32 @@ async def admin_delete_user(
 # ============================================================
 
 
-@router.post("/devices/{device_id}/disconnect", dependencies=[Depends(get_current_admin)])
+@router.post("/devices/{device_id}/disconnect")
 async def admin_disconnect_device(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
+    admin_id: str = Depends(get_current_admin),
 ) -> dict[str, Any]:
     dm = context.orchestrator.device_manager
     try:
         await dm.disconnect(device_id)
     except Exception as exc:
         raise HTTPException(400, f"Disconnect failed: {exc}") from exc
+    _admin_audit(context, admin_id, "device_disconnect", device=device_id)
     return {"device_id": device_id, "disconnected": True}
 
 
-@router.delete("/devices/{device_id}", status_code=204, dependencies=[Depends(get_current_admin)])
+@router.delete("/devices/{device_id}", status_code=204)
 async def admin_delete_device(
     device_id: str,
     context: PAIAppContext = Depends(get_app_context),
+    admin_id: str = Depends(get_current_admin),
 ) -> Response:
     dm = context.orchestrator.device_manager
     removed = await dm.unregister(device_id)
     if not removed:
         raise HTTPException(404, "Device not found")
+    _admin_audit(context, admin_id, "device_delete", device=device_id)
     return Response(status_code=204)
 
 
@@ -722,12 +750,13 @@ async def admin_delete_device(
 # ============================================================
 
 
-@router.post("/users/{user_id}/plugins/{plugin_id}/toggle", dependencies=[Depends(get_current_admin)])
+@router.post("/users/{user_id}/plugins/{plugin_id}/toggle")
 async def admin_toggle_user_plugin(
     user_id: str,
     plugin_id: str,
     payload: PluginToggleRequest,
     context: PAIAppContext = Depends(get_app_context),
+    admin_id: str = Depends(get_current_admin),
 ) -> dict[str, Any]:
     pm = context.orchestrator.plugin_manager
     try:
@@ -739,6 +768,8 @@ async def admin_toggle_user_plugin(
         raise HTTPException(404, str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(500, str(exc)) from exc
+    action = "user_plugin_enable" if payload.enabled else "user_plugin_disable"
+    _admin_audit(context, admin_id, action, target_user=user_id, plugin=plugin_id)
 
     return {
         "user_id": user_id,
@@ -747,18 +778,20 @@ async def admin_toggle_user_plugin(
     }
 
 
-@router.delete("/users/{user_id}/plugins/{plugin_id}", status_code=204, dependencies=[Depends(get_current_admin)])
+@router.delete("/users/{user_id}/plugins/{plugin_id}", status_code=204)
 async def admin_delete_user_plugin(
     user_id: str,
     plugin_id: str,
     session: AsyncSession = Depends(get_db),
     context: PAIAppContext = Depends(get_app_context),
+    admin_id: str = Depends(get_current_admin),
 ) -> Response:
     repo = UserPluginRepository(session)
     deleted = await repo.delete(user_id, plugin_id)
     if not deleted:
         raise HTTPException(404, "Plugin record not found")
     await session.commit()
+    _admin_audit(context, admin_id, "user_plugin_delete", target_user=user_id, plugin=plugin_id)
 
     if context.orchestrator.capability_router is not None:
         context.orchestrator.capability_router.invalidate(user_id)

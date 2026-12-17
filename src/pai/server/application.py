@@ -102,6 +102,9 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.include_router(updates_routes.router, prefix=config.api.prefix)
     if config.admin.enabled:
         app.include_router(admin_routes.router, prefix=config.api.prefix)
+        from pai.api.routes import admin_audit as admin_audit_routes  # Audit log screen (read-only, admin only)
+
+        app.include_router(admin_audit_routes.router, prefix=config.api.prefix)
         # JS/CSS modules for the new tabs of the EXISTING admin page (GET {prefix}/system/admin).
         # The files are public (no data); every API call they make needs an admin bearer token.
         app.mount("/admin/static", AdminStaticFiles(directory=str(ADMIN_STATIC_DIR)), name="admin-static")

@@ -182,6 +182,7 @@
 | PAI-SEC-011 | [Security Code Sweep](08_security/security_code_sweep.md) | Audit record | Verified |
 | PAI-SEC-012 | [CI Security Scanning](08_security/ci_security_scanning.md) | Approved | Implemented |
 | PAI-SEC-013 | [Admin Password Reset Codes](08_security/admin_password_reset.md) | Approved | Implemented |
+| PAI-SEC-014 | [Admin Audit Log Screen](08_security/admin_audit_log_screen.md) | Approved | Implemented |
 
 ### 09 Api And Server
 | ID | Document | Design status | Implementation status |
