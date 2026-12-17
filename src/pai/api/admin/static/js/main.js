@@ -31,6 +31,7 @@ export const ROUTES = [
   { id: 'settings', label: 'Settings', ic: 'sliders', title: 'Settings', mod: 'settings' },
   { id: 'audit', label: 'Audit log', ic: 'clipboard', title: 'Audit log', mod: 'audit' },
   { id: 'alerts', label: 'Alerts', ic: 'alert', title: 'Alerts', mod: 'alerts' },
+  { id: 'backups', label: 'Backups', ic: 'database', title: 'Backups', mod: 'backups' },
   { group: 'Develop' },
   { id: 'playground', label: 'Playground', ic: 'flask', title: 'Playground', mod: 'playground' },
   { id: 'llmtest', label: 'LLM Test', ic: 'chat', title: 'LLM Test', mod: 'llm_test' },

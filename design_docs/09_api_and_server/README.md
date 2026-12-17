@@ -39,6 +39,7 @@
 | [user_accounts_and_settings.md](user_accounts_and_settings.md) | PAI-API-005 | Approved (as built) | Implemented with gaps (no token revocation, open registration) |
 | [authorization_review.md](authorization_review.md) | PAI-API-006 | Audit record | Findings, see doc |
 | [saved_prompts.md](saved_prompts.md) | PAI-API-007 | Approved | Backend implemented |
+| [backups.md](backups.md) | PAI-API-008 | Approved | Implemented (Verified: round-trip, route and node tests) |
 
 ## Related ADRs
 

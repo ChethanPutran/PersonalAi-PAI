@@ -129,6 +129,9 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
             event_bus=context.orchestrator._event_bus,
         )
         await context.alerts.start()
+        backups = getattr(context, "backups", None)
+        if backups is not None:
+            await backups.start()  # admin Backups: recovers an interrupted run, starts the schedule
 
         logger.info(
             "Startup complete: {} plugins, {} devices, {} executors, {} routes",
@@ -193,6 +196,8 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
             )  # tells viewers, stops devices reading
         if getattr(context, "transfers", None) is not None:
             await run_step(report, "transfers", context.transfers.shutdown, timeout=5.0)
+        if backups is not None:
+            await run_step(report, "backups", backups.shutdown, timeout=5.0)
         uploads = getattr(getattr(context.orchestrator, "documents", None), "uploads", None)
         if uploads is not None:
             await run_step(report, "document_uploads", uploads.shutdown, timeout=5.0)

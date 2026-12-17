@@ -415,7 +415,7 @@ AdminStateEmpty/Error/Loading, AdminAskAI, AdminDeleteUser, AdminRevokeDevice).
   `ic` (the tile icon) and `typeToConfirm` (the confirm button stays off until that text is typed; both looks). Delete
   user asks for the e-mail; the device dialog says what Delete does (the board's "Revoke" is the existing Delete).
 - **Not built here.** Two-step verification (AdminTwoFactor): the backend has no second factor, so the board is not
-  built (ISS-0369). The boards' Audit log, Alerts and Backups pages have no backend either and are not in the sidebar.
+  built (ISS-0369). The boards' Audit log, Alerts and Backups pages were built later (PAI-SEC-014, PAI-OBS-010, PAI-API-008).
   `terminal.html` carries the look but does not load `quiet.css` yet (AdminTerminal is a later piece).
 
 **How to port an admin view (phases 8b+).** Render the board with a copy of `impl/mock_shot.sh` that uses its own temp
@@ -461,7 +461,7 @@ resource bars, AI-use bar, cloud-server line, limit parsing, avatar initials and
   is kept under it. The wrappers are `display: contents` in the HUD, so its page is unchanged.
 - **Deliberate differences.** The board draws the terminal inside the admin shell; it stays its own tab (xterm.js needs
   its own CSP). The board's top-bar controls (Create user, Open | All, the Memory account picker) stay in the page head
-  (the shell is shared). The board's Audit log, Alerts and Backups rows are still absent (ISS-0369). Phone-type icons use
+  (the shell is shared). The board's Audit log, Alerts and Backups rows were added later (ISS-0369). Phone-type icons use
   the generic device glyph (the icon set has no phone or server glyph).
 ### Phase 8c (A3), admin plugins, dev tools and settings
 
@@ -552,7 +552,7 @@ HUD layout rules at the end of `views.css`.
   hidden; a count on each segment; search, an outcome select and "Show routine checks"; Newer / Older paging; a row opens
   its details; a denied row carries a "denied" pill; the note under the table saying how long events
   are kept (the log is in the main database since ISS-0010 was closed; the first version said a restart cleared it). Below 760 px the rows use the shared one-card-per-row phone pattern.
-- Alerts, Backups and two-step verification are still not built (ISS-0369).
+- Alerts (PAI-OBS-010), two-step verification (PAI-SEC-015) and Backups (PAI-API-008) were built afterwards (ISS-0369 closed).
 
 ## 9. Testing and Validation
 
