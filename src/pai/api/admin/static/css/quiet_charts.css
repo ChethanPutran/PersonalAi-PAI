@@ -1,0 +1,65 @@
+/* PAI Admin, quiet look: charts (PAI-FE-011, boards AdminUsage, AdminResources, AdminDevices). Loaded after quiet.css;
+   every rule is scoped under html[data-look="quiet"], so the HUD charts (.ch, views.css) are untouched.
+   js/charts.js builds .chq charts in the quiet look: bars are flex columns on one baseline (no y axis), lines are thin
+   polylines between three solid gridlines with the top value and zero at the left, three x labels at most. */
+
+/* Series colours (board palette): prompt = accent, completion = accent 40 %, cost = orange, running total = violet.
+   A second LINE is the warning amber (board "async tasks"), a second BAR stays the paler accent. */
+html[data-look="quiet"] { --chq-s0: var(--accent); --chq-s1: color-mix(in srgb, var(--accent) 40%, transparent); --chq-s1-line: var(--warn);
+  --chq-s2: var(--t-violet); --chq-s3: var(--t-orange); --fs-3xs: 10px; }   /* the boards' chart value labels */
+
+html[data-look="quiet"] .chq { position: relative; min-width: 0; }
+html[data-look="quiet"] .chq-bars .chq-plot { display: flex; align-items: flex-end; gap: calc(var(--s-0) + var(--s-px)); height: 150px; border-bottom: 1px solid var(--line); }
+html[data-look="quiet"] .chq-col { flex: 1 1 0; min-width: 2px; max-width: 64px; height: 100%; display: flex; flex-direction: column-reverse; }
+html[data-look="quiet"] .chq-bars .grouped .chq-col { flex-direction: row; align-items: flex-end; gap: var(--s-px); }
+html[data-look="quiet"] .chq-bars .grouped .chq-seg { flex: 1 1 0; }
+html[data-look="quiet"] .chq-col.clickable { cursor: pointer; }
+html[data-look="quiet"] .chq-col:hover .chq-seg { filter: brightness(1.08) saturate(1.1); }
+html[data-look="quiet"] .chq-seg { display: block; flex: none; min-height: 1px; background: var(--chq-s0); }
+html[data-look="quiet"] .chq-seg.top { border-radius: 2px 2px 0 0; }
+html[data-look="quiet"] .chq-seg.ch-s0 { background: var(--chq-s0); } html[data-look="quiet"] .chq-seg.ch-s1 { background: var(--chq-s1); }
+html[data-look="quiet"] .chq-seg.ch-s2 { background: var(--chq-s2); } html[data-look="quiet"] .chq-seg.ch-s3 { background: var(--chq-s3); opacity: .85; }
+
+html[data-look="quiet"] .chq-x { display: flex; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-1h); font-size: var(--fs-2xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+html[data-look="quiet"] .chq-x span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+html[data-look="quiet"] .chq-lines .chq-plot { position: relative; height: 130px; }
+html[data-look="quiet"] .chq-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+html[data-look="quiet"] .chq-grid { fill: none; stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+html[data-look="quiet"] .chq-line { fill: none; stroke: var(--chq-s0); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+html[data-look="quiet"] .chq-line.k0 { stroke-width: 2; }
+html[data-look="quiet"] .chq-line.ch-s0, html[data-look="quiet"] .chq-line.l1 { stroke: var(--chq-s0); }
+html[data-look="quiet"] .chq-line.ch-s1, html[data-look="quiet"] .chq-line.l2 { stroke: var(--chq-s1-line); }
+html[data-look="quiet"] .chq-line.ch-s2 { stroke: var(--chq-s2); } html[data-look="quiet"] .chq-line.ch-s3 { stroke: var(--chq-s3); }
+html[data-look="quiet"] .chq-hit { fill: transparent; stroke: none; }
+html[data-look="quiet"] .chq-hit:hover { fill: color-mix(in srgb, var(--text) 4%, transparent); }
+html[data-look="quiet"] .chq-y { position: absolute; left: 2px; font-size: var(--fs-3xs); line-height: 1; color: var(--text-faint); font-variant-numeric: tabular-nums; pointer-events: none; }
+html[data-look="quiet"] .chq-y.hi { top: 5%; } html[data-look="quiet"] .chq-y.lo { top: 71%; }
+
+/* Title left, legend right, chart below (board AdminUsage): the views write [title, chart, legend]; the grid reorders. */
+html[data-look="quiet"] :has(> .chq):has(> .ch-legend) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s-3); row-gap: var(--s-2h); }
+html[data-look="quiet"] :has(> .chq):has(> .ch-legend) > .faint { grid-area: 1 / 1; font-size: var(--fs-xs); color: var(--text-dim); }
+html[data-look="quiet"] :has(> .chq):has(> .ch-legend) > .ch-legend { grid-area: 1 / 2; margin: 0; }
+html[data-look="quiet"] :has(> .chq):has(> .ch-legend) > .chq { grid-column: 1 / -1; }
+html[data-look="quiet"] .ch-legend { gap: var(--s-3); font-size: var(--fs-xs); color: var(--text-dim); }
+html[data-look="quiet"] .ch-legend > span { display: inline-flex; align-items: center; }
+html[data-look="quiet"] .ch-legend .sw { width: 9px; height: 9px; border-radius: 2px; margin-right: calc(var(--s-1) + var(--s-px)); }
+html[data-look="quiet"] .ch-legend .sw.ch-s0 { background: var(--chq-s0); } html[data-look="quiet"] .ch-legend .sw.ch-s1 { background: var(--chq-s1); }
+html[data-look="quiet"] .ch-legend .sw.ch-s2 { background: var(--chq-s2); } html[data-look="quiet"] .ch-legend .sw.ch-s3 { background: var(--chq-s3); }
+html[data-look="quiet"] :has(> .chq-lines) > .ch-legend .sw { width: 12px; height: 2px; border-radius: 0; }
+
+/* Resources: process chart legend above the lines (12 x 2 swatches), sparklines without an area, the status bar. */
+html[data-look="quiet"] .legend-inline { gap: var(--s-3h); font-size: var(--fs-xs); color: var(--text-dim); }
+html[data-look="quiet"] .card-body > .legend-inline { margin: 0 0 var(--s-2); }
+html[data-look="quiet"] .legend-inline > span { display: inline-flex; align-items: center; }
+html[data-look="quiet"] .legend-inline i { width: 12px; height: 2px; margin-right: var(--s-1h); border-radius: 0; vertical-align: middle; }
+html[data-look="quiet"] .legend-inline i.l1 { background: var(--chq-s0); } html[data-look="quiet"] .legend-inline i.l2 { background: var(--chq-s1-line); }
+html[data-look="quiet"] .spark { width: 80px; height: 24px; }
+html[data-look="quiet"] .spark path.area { display: none; }
+html[data-look="quiet"] .spark path.line { stroke: var(--accent); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+html[data-look="quiet"] .q-dist { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--q-field); }
+html[data-look="quiet"] .q-dist-part { display: block; height: 100%; }
+html[data-look="quiet"] .q-dist-legend { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
+html[data-look="quiet"] .q-dist-legend > span { display: inline-flex; align-items: center; gap: var(--s-1h); font-size: var(--fs-sm); }
+html[data-look="quiet"] .q-dist-legend .sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+html[data-look="quiet"] .q-dist-legend b { font-variant-numeric: tabular-nums; }
