@@ -77,7 +77,7 @@ Implemented 2026-12-17, on by default. Short-term memory is unchanged apart from
 
 ## 10. Known Limitations and Future Work
 
-- The knowledge graph is still never read back into prompts, and it is off in the default config (needs Neo4j). Entities are only stored when it is on.
+- The knowledge graph is still never read back into prompts. It is on by default since 1.1 (`pai-neo4j`); a deployment without Neo4j just skips the graph writes.
 - `_supported` refuses paraphrases ("I don't eat meat" cannot become "vegetarian"); the prompt asks for the user's words, and a rejected paraphrase costs only that fact.
 - The first-person rule can drop a true fact stated without "I" ("Bengaluru is where we live").
 - `location.current_location` and a stated home city share one slot only if the model picks the same key; the prompt names the expected keys, nothing enforces them.
@@ -90,6 +90,7 @@ Implemented 2026-12-17, on by default. Short-term memory is unchanged apart from
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-17 | Added; on by default on the local model. Summary trigger lowered and asked for on every chat / voice turn |
+| 1.1 | 2026-12-17 | Knowledge graph on: `pai-neo4j` compose service, `NEO4J__URL` set by compose, reconnect after a failed start |
 
 ## 12. References
 

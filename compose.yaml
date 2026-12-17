@@ -34,6 +34,32 @@ services:
     ports:
       - "${DATABASE_ADMIN_BIND:-127.0.0.1}:${DATABASE_ADMIN_PORT:-8082}:8080"
 
+  # Knowledge graph (Neo4j 5): the people, places and facts memory learns about each user (PAI-MEM-011). The backend reaches it
+  # as bolt://pai-neo4j:7687 with NEO4J__USERNAME (neo4j) / NEO4J__PASSWORD from .env (8+ characters; Neo4j stores it on the
+  # first start of the volume, so change it later with ALTER USER, not by editing .env alone). Bolt is not published on the
+  # host; the browser is on this machine only (NEO4J_BROWSER_BIND / NEO4J_BROWSER_PORT, default 127.0.0.1:7474).
+  pai-neo4j:
+    image: neo4j:5.22
+    container_name: pai-neo4j
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J__PASSWORD:?set NEO4J__PASSWORD in .env (8+ characters)}
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    ports:
+      - "${NEO4J_BROWSER_BIND:-127.0.0.1}:${NEO4J_BROWSER_PORT:-7474}:7474"
+    volumes:
+      - pai-neo4j-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#neo4j/}\" 'RETURN 1' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: { max-size: "50m", max-file: "3" }
+
   pai-backend:
     build:
       context: .
@@ -45,6 +71,9 @@ services:
     environment:
       # The container sees the mounted path (empty when unset = push disabled), not the host path from .env.
       FIREBASE_CREDENTIALS: ${FIREBASE_CREDENTIALS:+/run/secrets/pai_sak.json}
+      # Knowledge graph (pai-neo4j). The backend reconnects on its own when Neo4j starts after it (no depends_on: the
+      # graph is optional and must never keep the backend down).
+      NEO4J__URL: bolt://pai-neo4j:7687
     depends_on:
       pai-database:
         condition: service_healthy
@@ -89,6 +118,7 @@ services:
 
 volumes:
   pai-db-data:
+  pai-neo4j-data:
   pai-https-data:
   pai-data:
   pai-logs:

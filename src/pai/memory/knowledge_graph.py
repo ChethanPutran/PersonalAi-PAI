@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import time
 from typing import Any
 
 from loguru import logger
@@ -14,6 +15,9 @@ from pai.config.models.memory import KnowledgeGraphBackend, KnowledgeGraphConfig
 from pai.observability.tracer import get_tracer
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# A graph that was down when the backend started (Neo4j still booting) is tried again on the next write, at most this
+# often, instead of staying off until a restart. A refused password is not retried: it will not fix itself.
+RECONNECT_SECONDS = 30.0
 
 
 class KnowledgeGraph:
@@ -28,6 +32,8 @@ class KnowledgeGraph:
         self.user = config.username
         self.password = config.password
         self.driver: Any = None  # neo4j AsyncDriver once connected
+        self._last_attempt: float | None = None  # monotonic time of the last connect attempt
+        self._clock = time.monotonic
         self._available = False
         self._auth_warned = False  # log the auth failure only once
 
@@ -47,6 +53,11 @@ class KnowledgeGraph:
             "knowledge_graph.initialize",
             uri=self.uri,
         ) as span:
+            self._last_attempt = self._clock()
+            if not self.uri:
+                span.set_attribute("available", False)
+                logger.warning("KnowledgeGraph enabled but no address: set NEO4J__URL (e.g. bolt://pai-neo4j:7687).")
+                return
             try:
                 self.driver = AsyncGraphDatabase.driver(
                     self.uri,
@@ -115,21 +126,32 @@ class KnowledgeGraph:
             "\n"
             "  Fix one of:\n"
             "    1. Set the real password in .env:\n"
-            "         NEO4J_PASSWORD=<your-password>\n"
+            "         NEO4J__PASSWORD=<your-password>\n"
             "\n"
             "    2. Reset the password (Docker):\n"
-            "         docker exec -it neo4j cypher-shell \\\n"
+            "         docker exec -it pai-neo4j cypher-shell \\\n"
             "           -u neo4j -p <old-password> \\\n"
             "           \"ALTER USER neo4j SET PASSWORD '<new-password>'\"\n"
             "\n"
             "    3. Disable the knowledge graph if you don't need it:\n"
-            "         ENABLE_KNOWLEDGE_GRAPH=false\n"
+            "         memory.knowledge_graph.enabled: false (config.yaml)\n"
             "\n"
             "  Knowledge graph is optional — all other memory backends\n"
             "  (short-term, long-term, episodic, vector) work without it.",
             self.uri,
             self.user,
         )
+
+    async def _ensure_available(self) -> bool:
+        """Connected, or reconnected now when the last attempt is old enough (Neo4j started after the backend)."""
+        if self._available:
+            return True
+        if self._auth_warned or not self.uri:
+            return False
+        if self._last_attempt is not None and self._clock() - self._last_attempt < RECONNECT_SECONDS:
+            return False
+        await self.initialize()
+        return self._available
 
     async def _close_silently(self) -> None:
         """Internal cleanup that never logs. Used when init fails before
@@ -159,7 +181,7 @@ class KnowledgeGraph:
             entity_id=entity_id,
             available=self._available,
         ) as span:
-            if not self._available:
+            if not await self._ensure_available():
                 span.set_attribute("skipped", "unavailable")
                 return False
             entity_type = self._validate_identifier(entity_type, "entity type")
@@ -194,7 +216,7 @@ class KnowledgeGraph:
             object_type=object_type,
             available=self._available,
         ) as span:
-            if not self._available:
+            if not await self._ensure_available():
                 span.set_attribute("skipped", "unavailable")
                 return False
             subject_type = self._validate_identifier(subject_type, "subject type")
@@ -224,7 +246,7 @@ class KnowledgeGraph:
             param_count=len(params or {}),
             available=self._available,
         ) as span:
-            if not self._available:
+            if not await self._ensure_available():
                 span.set_attribute("skipped", "unavailable")
                 return []
             try:
