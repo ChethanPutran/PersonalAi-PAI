@@ -86,6 +86,7 @@ class PAIAppContext:
     notes: Any | None = None  # NoteStore: the user's notes, read-only through GET /notes (pai.notes)
     login_guard: Any | None = None  # pai.security.tokens.login_revocation.LoginTokenGuard (created on first use)
     password_resets: PasswordResets | None = None  # admin-issued reset codes: lifetime + failure counter
+    two_factor: Any | None = None  # pai.security.two_factor.TwoFactorState: wrong-code counter (created on first use)
     device_resources: Any | None = (
         None  # DeviceResourceService: CPU/memory/battery/network figures devices report (pai.devices.resources)
     )

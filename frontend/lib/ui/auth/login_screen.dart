@@ -7,6 +7,7 @@ import '../widgets/pai/pai.dart';
 import 'auth_quiet_widgets.dart';
 import 'forgot_password_screen.dart';
 import 'server_picker_screen.dart';
+import 'two_factor_code_screen.dart';
 
 part 'login_quiet.dart';
 
@@ -96,7 +97,19 @@ class _LoginScreenState extends State<LoginScreen> {
         await widget.auth.register(email, password);
         widget.onRegistered?.call(_name.text.trim());
       } else {
-        await widget.auth.login(email, password, remember: _remember);
+        final challenge = await widget.auth.login(email, password, remember: _remember);
+        if (challenge != null) {
+          // Two-step verification is on: the code page signs in, or comes back to ask for the password again.
+          if (!mounted) return;
+          final signedIn = await Navigator.of(context).push<bool>(
+            MaterialPageRoute(
+              builder: (_) => TwoFactorCodeScreen(auth: widget.auth, challenge: challenge, remember: _remember),
+            ),
+          );
+          if (!mounted) return;
+          _password.clear();
+          if (signedIn != true) return;
+        }
       }
       if (!mounted) return;
       widget.onAuthenticated();

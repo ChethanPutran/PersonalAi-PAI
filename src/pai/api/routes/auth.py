@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -34,6 +34,17 @@ from pai.security.tokens.auth import (
     create_access_token,
 )
 from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now
+from pai.security.two_factor import (
+    CHALLENGE_TTL,
+    CodeKind,
+    TwoFactorRefusal,
+    admins_must_use_two_factor,
+    check_code,
+    create_challenge_token,
+    decode_challenge_token,
+    is_enabled,
+    two_factor_for,
+)
 from pai.storage.models import UserModel
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -72,6 +83,24 @@ class TokenResponse(BaseModel):
     user_id: str
     email: str
     is_admin: bool = False
+    # An admin account that must turn on two-step verification before the admin API answers it (PAI-SEC-014).
+    two_factor_setup_required: bool = False
+
+
+class TwoFactorChallenge(BaseModel):
+    """The password was right and the account uses two-step verification: send a code with this challenge to
+    ``POST /auth/login/two-factor`` (within ``expires_in`` seconds). Not a login token."""
+
+    two_factor_required: Literal[True] = True
+    challenge_token: str
+    methods: list[CodeKind]
+    expires_in: int
+    email: str
+
+
+class TwoFactorLoginRequest(BaseModel):
+    challenge_token: str = Field(min_length=1, max_length=2048)
+    code: str = Field(min_length=1, max_length=32)
 
 
 class MeResponse(BaseModel):
@@ -216,13 +245,35 @@ def _login_throttle(request: Request) -> LoginThrottle:
     return throttle
 
 
-@router.post("/login", response_model=TokenResponse)
+def _issue_login(request: Request, response: Response, user: UserModel) -> TokenResponse:
+    """The login token (and cookie) for ``user``, once every factor was checked."""
+    token = create_access_token(user.id)
+    response.set_cookie(
+        key="access_token",
+        value=token,
+        httponly=True,
+        secure=True,  # HTTPS only
+        samesite="lax",
+        max_age=60 * 60,  # 1 hour; align with JWT expiration
+        path="/",
+    )
+    context = getattr(request.app.state, "context", None)
+    return TokenResponse(
+        access_token=token,
+        user_id=user.id,
+        email=user.email,
+        is_admin=user.is_admin,
+        two_factor_setup_required=bool(user.is_admin and admins_must_use_two_factor(context) and not is_enabled(user)),
+    )
+
+
+@router.post("/login", response_model=TokenResponse | TwoFactorChallenge)
 async def login(
     request: Request,
     payload: LoginRequest,
     response: Response,
     session: AsyncSession = Depends(get_db),
-) -> TokenResponse:
+) -> TokenResponse | TwoFactorChallenge:
     tracer = get_tracer()
 
     email = normalize_email(payload.email)
@@ -279,28 +330,71 @@ async def login(
             span.set_attribute("promoted_to_admin", True)
 
         span.set_attribute("is_admin", user.is_admin)
-        span.set_attribute("outcome", "success")
         throttle.succeeded(address, email)
+
+        if is_enabled(user):
+            # The password alone is not enough: hand back a short-lived challenge, never a login token (PAI-SEC-014).
+            span.set_attribute("outcome", "two_factor_challenge")
+            await _announce(request, "user.login_challenge", user_id=user.id)
+            return TwoFactorChallenge(
+                challenge_token=create_challenge_token(user.id),
+                methods=[CodeKind.TOTP, CodeKind.RECOVERY],
+                expires_in=int(CHALLENGE_TTL.total_seconds()),
+                email=user.email,
+            )
+
+        span.set_attribute("outcome", "success")
         await _announce(request, "user.login", user_id=user.id, is_admin=user.is_admin)
+        return _issue_login(request, response, user)
 
-        token = create_access_token(user.id)
 
-        response.set_cookie(
-            key="access_token",
-            value=token,
-            httponly=True,
-            secure=True,  # HTTPS only
-            samesite="lax",
-            max_age=60 * 60,  # 1 hour; align with JWT expiration
-            path="/",
-        )
+@router.post("/login/two-factor", response_model=TokenResponse)
+async def login_two_factor(
+    request: Request,
+    payload: TwoFactorLoginRequest,
+    response: Response,
+    session: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    """Second step of sign-in: the challenge from ``POST /auth/login`` and a 6-digit code from the authenticator app
+    or one unused recovery code. Wrong code = 401 ``invalid_code``; five wrong codes for the account within 5 minutes
+    = 429 ``too_many_attempts``; an expired or forged challenge = 401 ``challenge_expired`` (sign in again)."""
+    tracer = get_tracer()
+    async with tracer.span("auth.login_two_factor") as span:
+        claims = decode_challenge_token(payload.challenge_token)
+        if claims is None:
+            span.set_attribute("outcome", "bad_challenge")
+            raise HTTPException(401, TwoFactorRefusal.CHALLENGE_EXPIRED.value)
+        user_id, issued_at = claims
+        span.set_attribute("user_id", user_id)
+        state = two_factor_for(request.app.state.context)
+        if state.attempts.locked(user_id):
+            span.set_attribute("outcome", "locked")
+            raise HTTPException(429, TwoFactorRefusal.TOO_MANY_ATTEMPTS.value)
 
-        return TokenResponse(
-            access_token=token,
-            user_id=user.id,
-            email=user.email,
-            is_admin=user.is_admin,
-        )
+        user = (await session.execute(select(UserModel).where(UserModel.id == user_id))).scalars().first()
+        # A challenge from before a password change / admin reset, or for an account that no longer uses two-step
+        # verification, is void: sign in again.
+        if user is None or not is_enabled(user) or issued_at < int(user.tokens_valid_after or 0):
+            span.set_attribute("outcome", "stale_challenge")
+            raise HTTPException(401, TwoFactorRefusal.CHALLENGE_EXPIRED.value)
+
+        kind = check_code(user, payload.code, state.now())
+        if kind is None:
+            used_up = state.attempts.failed(user.id)
+            span.set_attribute("outcome", "wrong_code")
+            await _announce(request, "user.login_failed", reason="wrong two-step code", user_id=user.id)
+            if used_up:
+                raise HTTPException(429, TwoFactorRefusal.TOO_MANY_ATTEMPTS.value)
+            raise HTTPException(401, TwoFactorRefusal.INVALID_CODE.value)
+
+        await session.commit()
+        state.attempts.succeeded(user.id)
+        span.set_attribute("outcome", "success")
+        span.set_attribute("code_kind", kind.value)
+        if kind is CodeKind.RECOVERY:
+            logger.info("Sign-in with a recovery code (user {}, {} left)", user.id, len(user.two_factor_recovery or []))
+        await _announce(request, "user.login", user_id=user.id, is_admin=user.is_admin, two_factor=kind.value)
+        return _issue_login(request, response, user)
 
 
 # ============================================================

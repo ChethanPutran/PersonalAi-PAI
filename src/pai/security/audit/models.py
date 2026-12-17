@@ -36,6 +36,10 @@ class AuditEventType(StrEnum):
     PLUGIN_POLICY_CHANGED = "plugin_policy_changed"  # an admin changed "Enabled for new users" / "Ask before each use"
     USAGE_LIMIT_CHANGED = "usage_limit_changed"  # an admin set or cleared an account's monthly LLM limit
     PASSWORD_RESET_CODE_ISSUED = "password_reset_code_issued"  # an admin issued a reset code (never the code)
+    TWO_FACTOR_ENABLED = "two_factor_enabled"  # a user turned on two-step verification (never the secret)
+    TWO_FACTOR_DISABLED = "two_factor_disabled"  # a user turned it off
+    TWO_FACTOR_RECOVERY_CODES = "two_factor_recovery_codes"  # a user made new recovery codes (never the codes)
+    TWO_FACTOR_RESET = "two_factor_reset"  # an admin turned it off for an account that lost its authenticator
     REMOTE_INSTALL_REQUESTED = "remote_install_requested"
     REMOTE_INSTALL_DENIED = "remote_install_denied"
     PLAN_AUTO_RESUMED = "plan_auto_resumed"  # the server resumed an interrupted plan by itself after a restart

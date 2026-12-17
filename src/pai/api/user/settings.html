@@ -88,6 +88,13 @@ section.panel[hidden] { display: none; }
 .btn[disabled] { opacity: .55; cursor: not-allowed; }
 .btn.sm { padding: 6px 11px; font-size: 13.5px; }
 .actions { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+.tf-title { margin: 22px 0 10px; font-size: 15px; }
+.tf-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.tf-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; letter-spacing: .06em; word-break: break-all;
+          padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg); border: 1px solid var(--line); }
+.tf-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; margin: 10px 0;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+.tf-step { margin: 0 0 12px; }
 
 /* ---------- switch ---------- */
 .switch { position: relative; width: 42px; height: 24px; flex: none; border-radius: 999px; border: none; padding: 0;
@@ -325,6 +332,8 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
       <input class="input" id="email" type="email" autocomplete="username" required></div>
     <div class="field"><label for="password">Password</label>
       <input class="input" id="password" type="password" autocomplete="current-password" required></div>
+    <div class="field" id="login-code-row" hidden><label for="login-code">Code from your authenticator app (or a recovery code)</label>
+      <input class="input" id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="9"></div>
     <button class="btn primary" style="width:100%" id="login-btn">Sign in</button>
   </form>
 </div>
@@ -504,7 +513,7 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
     <!-- Security -->
     <section class="panel" id="security">
       <h2>Security</h2>
-      <p class="lead">Change your password.</p>
+      <p class="lead">Change your password and turn on two-step verification.</p>
       <div class="card pad">
         <form id="pw-form" autocomplete="off">
           <div class="banner bad" id="pw-error" role="alert" hidden></div>
@@ -519,6 +528,13 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
           </div>
           <div class="actions"><button class="btn primary" id="pw-save">Update password</button></div>
         </form>
+      </div>
+      <h3 class="tf-title">Two-step verification</h3>
+      <div class="card pad" id="tf-card" aria-live="polite">
+        <div class="tf-head"><div><strong>Code from an authenticator app</strong>
+          <div class="hint" id="tf-status">Loading…</div></div><span class="chip" id="tf-chip"></span></div>
+        <div class="banner bad" id="tf-error" role="alert" hidden></div>
+        <div id="tf-body"></div>
       </div>
     </section>
 
@@ -1281,6 +1297,94 @@ function wirePassword() {
   });
 }
 
+/* ---- two-step verification (PAI-SEC-014) ---- */
+const TF_WORDS = {
+  wrong_password: "That password is not right.",
+  invalid_code: "That code is not right. Check the time on your phone and try the newest code.",
+  too_many_attempts: "Too many wrong codes. Wait five minutes and try again.",
+  challenge_expired: "This sign-in took too long. Sign in again.",
+  two_factor_required_for_admins: "This server requires two-step verification for administrators, so it cannot be turned off.",
+  two_factor_already_enabled: "Two-step verification is already on.",
+  two_factor_not_enabled: "Two-step verification is off.",
+  two_factor_setup_not_started: "Start again: the setup was not found.",
+};
+let loginChallenge = null;
+function resetLoginCode() { loginChallenge = null; $("#login-code-row").hidden = true; $("#login-code").value = ""; }
+function tfFail(x) { const e = $("#tf-error"); e.textContent = TF_WORDS[x.message] || x.message; e.hidden = false; }
+function tfField(id, label, attrs) {
+  return h("div", { class: "field" }, h("label", { for: id }, label), h("input", { class: "input", id, ...attrs }));
+}
+const pwField = () => tfField("tf-pw", "Password", { type: "password", autocomplete: "current-password", required: true });
+const codeField = (label) => tfField("tf-code", label || "Code from your app (or a recovery code)", { inputmode: "numeric", autocomplete: "one-time-code", maxlength: "9", required: true });
+function showRecoveryCodes(codes, note) {
+  const copy = h("button", { class: "btn", type: "button" }, "Copy");
+  copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(codes.join("\n")); toast("Copied"); } catch { toast("Copy failed: select the codes instead", true); } });
+  const done = h("button", { class: "btn primary", type: "button" }, "I saved them");
+  done.addEventListener("click", () => loadTwoFactor());
+  $("#tf-body").replaceChildren(
+    h("p", { class: "tf-step" }, note),
+    h("div", { class: "tf-codes", id: "tf-recovery" }, ...codes.map(c => h("span", {}, c))),
+    h("p", { class: "hint" }, "Each works once. Keep them somewhere safe, away from this device. They are not shown again."),
+    h("div", { class: "actions" }, done, copy));
+}
+function tfForm(intro, fields, label, onSubmit, danger) {
+  const form = h("form", { autocomplete: "off" }, h("p", { class: "tf-step" }, intro), ...fields);
+  const go = h("button", { class: "btn " + (danger ? "danger" : "primary") }, label);
+  const cancel = h("button", { class: "btn", type: "button" }, "Cancel");
+  cancel.addEventListener("click", () => loadTwoFactor());
+  form.append(h("div", { class: "actions" }, go, cancel));
+  form.addEventListener("submit", async e => {
+    e.preventDefault(); $("#tf-error").hidden = true; setBusy(go, true, "Working…");
+    try { await onSubmit(); } catch (x) { tfFail(x); } finally { setBusy(go, false); }
+  });
+  $("#tf-body").replaceChildren(form);
+  form.querySelector("input")?.focus();
+}
+function startSetup() {
+  tfForm("Enter your password to start. Keep your phone with an authenticator app (Google Authenticator, 1Password, Aegis…) at hand.",
+    [pwField(), h("p", { class: "hint" }, "Devices that sign in with your password (pai-device with PAI_SERVER_PASSWORD) cannot type a code: once this is on they stop signing in.")],
+    "Continue", async () => {
+      const setup = await api("/account/two-factor/setup", { method: "POST", body: { password: $("#tf-pw").value } });
+      const open = h("a", { class: "btn", href: setup.otpauth_uri }, "Open in an authenticator app");
+      tfForm("In your authenticator app, add an account and type this key (or open the link on your phone). Then enter the 6-digit code it shows.",
+        [h("div", { class: "tf-key", id: "tf-key" }, setup.secret), h("p", { class: "hint" }, "Account: " + setup.account + " · Time-based, 6 digits, 30 seconds."),
+         h("div", { class: "actions" }, open), codeField("6-digit code")],
+        "Turn on", async () => {
+          const done = await api("/account/two-factor/confirm", { method: "POST", body: { code: $("#tf-code").value.trim() } });
+          toast("Two-step verification is on");
+          showRecoveryCodes(done.recovery_codes, "Two-step verification is on. Save these recovery codes: each lets you sign in once if your phone is not at hand.");
+        });
+    });
+}
+async function loadTwoFactor() {
+  $("#tf-error").hidden = true;
+  let st;
+  try { st = await api("/account/two-factor"); } catch (x) { tfFail(x); return; }
+  const chip = $("#tf-chip");
+  chip.className = "chip " + (st.enabled ? "ok" : (st.required ? "warn" : ""));
+  chip.textContent = st.enabled ? "On" : "Off";
+  $("#tf-status").textContent = st.enabled
+    ? "On since " + new Date(st.enabled_at).toLocaleDateString() + " · " + st.recovery_codes_left + " recovery codes left"
+    : (st.required ? "Required for administrators on this server. Turn it on to use the admin panel." : "After your password, sign-in also asks for a code from your phone.");
+  if (!st.enabled) {
+    const on = h("button", { class: "btn primary", type: "button", id: "tf-on" }, "Turn on");
+    on.addEventListener("click", startSetup);
+    $("#tf-body").replaceChildren(h("div", { class: "actions" }, on));
+    return;
+  }
+  const fresh = h("button", { class: "btn", type: "button", id: "tf-new-codes" }, "New recovery codes");
+  fresh.addEventListener("click", () => tfForm("Make ten new recovery codes. The old ones stop working.", [pwField(), codeField()], "Make codes", async () => {
+    const r = await api("/account/two-factor/recovery-codes", { method: "POST", body: { password: $("#tf-pw").value, code: $("#tf-code").value.trim() } });
+    showRecoveryCodes(r.recovery_codes, "Your new recovery codes. The old ones no longer work.");
+  }));
+  const off = h("button", { class: "btn danger", type: "button", id: "tf-off", disabled: st.required }, "Turn off");
+  off.addEventListener("click", () => tfForm("Turn off two-step verification. Sign-in will ask only for your password.", [pwField(), codeField()], "Turn off", async () => {
+    await api("/account/two-factor/disable", { method: "POST", body: { password: $("#tf-pw").value, code: $("#tf-code").value.trim() } });
+    toast("Two-step verification is off"); loadTwoFactor();
+  }, true));
+  $("#tf-body").replaceChildren(h("div", { class: "actions" }, fresh, off));
+}
+
 /* ---- appearance ---- */
 function applyTheme(t) {
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
@@ -1304,15 +1408,30 @@ async function start() {
     renderProfile(await api("/account/profile")); loadUsage();
   } catch (e) { if (e.status !== 401) { $("#global-error").textContent = e.message; $("#global-error").hidden = false; } return; }
   if (window.PAIWebDevice) await PAIWebDevice.start(store.get(TOKEN_KEY));   // this browser appears under Devices, kept online by heartbeats
-  await loadCloud(); await loadDevices(); loadPersonal(); loadVoice(); loadWake(); loadPlugins(); loadActivity();
+  await loadCloud(); await loadDevices(); loadPersonal(); loadVoice(); loadWake(); loadPlugins(); loadActivity(); loadTwoFactor();
 }
 $("#login-form").addEventListener("submit", async e => {
   e.preventDefault(); const b = $("#login-btn"); setBusy(b, true, "Signing in…"); $("#login-error").hidden = true;
   try {
-    const r = await fetch(API + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: $("#email").value.trim(), password: $("#password").value }) });
+    let r;
+    if (loginChallenge) {   // second step: the code (PAI-SEC-014)
+      r = await fetch(API + "/auth/login/two-factor", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challenge_token: loginChallenge, code: $("#login-code").value.trim() }) });
+    } else {
+      r = await fetch(API + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: $("#email").value.trim(), password: $("#password").value }) });
+    }
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(errText(data));
+    if (!r.ok) {
+      const d = data && data.detail;
+      if (loginChallenge && (d === "challenge_expired" || d === "too_many_attempts")) resetLoginCode();
+      throw new Error(TF_WORDS[d] || errText(data));
+    }
+    if (data.two_factor_required) {
+      loginChallenge = data.challenge_token; $("#login-code-row").hidden = false; $("#login-code").value = "";
+      $("#password").value = ""; $("#login-code").focus(); return;
+    }
+    resetLoginCode();
     store.set(TOKEN_KEY, data.access_token); $("#password").value = ""; await start();
   } catch (x) { showAuth(x.message === "Failed to fetch" ? "Can't reach the server." : x.message); }
   finally { setBusy(b, false); }

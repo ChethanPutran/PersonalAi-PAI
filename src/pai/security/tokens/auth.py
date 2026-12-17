@@ -283,10 +283,12 @@ def decode_access_token(token: str) -> str | None:
             span.set_attribute("reason", f"invalid:{type(exc).__name__}")
             return None
 
-        if payload.get("typ") == "device":
-            # a device-scoped token (security/tokens/device_scope.py) is not a login token
+        if payload.get("typ") is not None:
+            # Login tokens carry no ``typ``. A device-scoped token (security/tokens/device_scope.py, ``typ=device``)
+            # and a two-step sign-in challenge (security/two_factor.py, ``typ=2fa``) are not login tokens: fail closed
+            # for any typed token.
             span.set_attribute("valid", False)
-            span.set_attribute("reason", "device_token")
+            span.set_attribute("reason", f"{payload.get('typ')}_token")
             return None
 
         user_id = payload.get("sub")

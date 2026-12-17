@@ -38,6 +38,7 @@ _PUBLIC_PATHS: set[str] = {
     f"{API_PREFIX}/appearance",  # which look the app uses (no data; the sign-in screen needs it)
     f"{API_PREFIX}/auth/register",
     f"{API_PREFIX}/auth/login",
+    f"{API_PREFIX}/auth/login/two-factor",  # second sign-in step: the challenge in the body is the credential
     f"{API_PREFIX}/auth/refresh",
     f"{API_PREFIX}/auth/forgot-password",
     f"{API_PREFIX}/auth/reset-password",

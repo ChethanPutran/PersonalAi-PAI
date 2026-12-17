@@ -20,6 +20,9 @@ class AuthenticationConfig(BaseModel):
     algorithm: str = Field(default="HS256")
     # How long an admin-issued password reset code works (pai.security.password_reset, PAI-SEC-013).
     password_reset_code_minutes: int = Field(default=DEFAULT_PASSWORD_RESET_CODE_MINUTES, ge=5, le=24 * 60)
+    # Admin accounts must turn on two-step verification before the admin API answers them (PAI-SEC-014). Off by
+    # default; an admin without it gets 403 ``two_factor_setup_required`` until they set it up in their Settings.
+    require_two_factor_for_admins: bool = Field(default=False)
 
 
 class AuthorizationPolicy(StrEnum):

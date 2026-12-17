@@ -27,6 +27,7 @@ from pai.api.routes import saved_prompts as saved_prompts_routes
 from pai.api.routes import servers as servers_routes
 from pai.api.routes import terminal as terminal_routes
 from pai.api.routes import transfers as transfers_routes
+from pai.api.routes import two_factor as two_factor_routes
 from pai.api.routes import updates as updates_routes
 from pai.api.routes import voice as voice_routes
 from pai.api.routes import watches as watches_routes
@@ -35,6 +36,7 @@ from pai.api.routes.schedules import router as schedules_router
 from pai.app_context import PAIAppContext
 from pai.config.app import Config
 from pai.security.tokens.auth import configure_jwt_secret
+from pai.security.two_factor import configure_encryption_key
 from pai.server.lifespan import create_lifespan
 
 
@@ -42,6 +44,8 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     # Login tokens are signed with SECURITY__JWT_SECRET. Refuse to start with a missing, placeholder or short one:
     # a guessable secret lets anyone forge a login.
     configure_jwt_secret(config.secrets.jwt_secret)
+    # Two-step verification secrets are stored encrypted with SECURITY__ENCRYPTION_KEY (PAI-SEC-014).
+    configure_encryption_key(config.secrets.encryption_key)
 
     app = FastAPI(
         title=config.app.name,
@@ -83,6 +87,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.include_router(auth.router, prefix=config.api.prefix)
     app.include_router(appearance_routes.router, prefix=config.api.prefix)  # public: the look clients use
     app.include_router(account_routes.router, prefix=config.api.prefix)
+    app.include_router(two_factor_routes.router, prefix=config.api.prefix)  # PAI-SEC-014
     app.include_router(devices.router, prefix=config.api.prefix)
     app.include_router(plugins.router, prefix=config.api.prefix)
     app.include_router(tasks.router, prefix=config.api.prefix)

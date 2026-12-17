@@ -56,6 +56,10 @@ MIGRATIONS: list[AddColumn] = [
     # admin-issued password reset code (hash + expiry, PAI-SEC-013)
     AddColumn("users", "password_reset_hash", "VARCHAR(64)"),
     AddColumn("users", "password_reset_expires_at", "BIGINT"),
+    AddColumn("users", "two_factor_secret", "TEXT"),
+    AddColumn("users", "two_factor_enabled_at", "BIGINT"),
+    AddColumn("users", "two_factor_recovery", "JSON"),
+    AddColumn("users", "two_factor_last_step", "BIGINT"),
     # per-device switches for remote plugin install / invocation (off by default)
     AddColumn("devices", "allow_remote_install", "BOOLEAN NOT NULL DEFAULT 0"),
     AddColumn("devices", "allow_remote_invoke", "BOOLEAN NOT NULL DEFAULT 0"),
