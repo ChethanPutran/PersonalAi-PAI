@@ -41,6 +41,7 @@ from pai.config.models.logging import LoggingConfig
 from pai.config.models.managed_servers import ManagedServersConfig
 from pai.config.models.maps import MapsConfig
 from pai.config.models.memory import MemoryConfig
+from pai.config.models.notification_feed import NotificationFeedConfig
 from pai.config.models.ocr import OcrConfig
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.config.models.plugin import PluginConfig
@@ -250,6 +251,7 @@ class Config(BaseSettings):
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
     tasks: TaskConfig = Field(default_factory=TaskConfig)
     task_events: TaskEventsConfig = Field(default_factory=TaskEventsConfig)
+    notification_feed: NotificationFeedConfig = Field(default_factory=NotificationFeedConfig)  # the app's bell
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
     resource_monitor: ResourceMonitorConfig = Field(default_factory=ResourceMonitorConfig)
     admin: AdminConfig = Field(default_factory=AdminConfig)

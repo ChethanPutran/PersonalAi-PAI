@@ -22,7 +22,7 @@ It does **not** own what devices are or how they are authorized ([03 Device mana
 | `src/pai/event_bus/` | `EventBus`, `Event`/`EventType`, per-user task event log (`task_log.py`, memory + JetStream) | Implemented |
 | `src/pai/channels/` | Generic live channels + `log.tail/1`, JSON Schema, tickets, ring buffer. No README in the package (design: `design_docs/04_communication/channels_design.md`) | Implemented |
 | `src/pai/protocol/` | **Empty** (only `__pycache__`, nothing tracked). The enums live in `src/pai/common/enums/device.py`, models in `src/pai/devices/models.py` | Dead directory |
-| `src/pai/notifications/` | `PushService` (FCM), `PushTokenRepository`, `push_tokens` table | Implemented, untested |
+| `src/pai/notifications/` | `PushService` (FCM), `PushTokenRepository`, `push_tokens` table; `NotificationFeed` + `NotificationRecorder` (per-user history, `notifications` table) | Push implemented, untested; feed implemented and tested |
 | `src/pai/transfer/` | `TransferService`, built-ins, staging, `ArtifactStore` (+ README) | Implemented |
 | `src/pai/terminal/` | `TerminalService` (+ README) | Implemented |
 | `src/pai/api/routes/devices.py` (WS part), `channels.py`, `terminal.py`, `transfers.py`, `task_stream.py`, `tasks.py` (stream routes), `chat.py` (`/chat/stream`), `push_tokens.py` | Transport surfaces | Implemented |
@@ -40,6 +40,7 @@ It does **not** own what devices are or how they are authorized ([03 Device mana
 | [channels_log_tail.md](channels_log_tail.md) | PAI-COM-005 | Channels control plane, state machine, `log.tail/1` | Approved (as built) | Verified (server + Python device) |
 | [live_terminal.md](live_terminal.md) | PAI-COM-006 | Terminal relay, gates, what is recorded | Approved (as built) | Verified (server API + Python device) |
 | [notifications.md](notifications.md) | PAI-COM-007 | FCM push, push tokens | Approved (as built) | Implemented (no tests) |
+| [notification_feed.md](notification_feed.md) | PAI-COM-011 | Per-user notification history from bus events, read state, `notification` frames | Approved | Implemented (tests with fakes) |
 | [sse_streaming.md](sse_streaming.md) | PAI-COM-008 | Chat SSE, session stream, per-user task event log | Approved (as built) | Verified |
 | [channels_design.md](channels_design.md) | PAI-COM-009 | Long-form channels design (moved from `docs/`; its 'nothing implemented' line is stale) | Approved | Implemented, Verified (see channels_log_tail) |
 | [channels_todo.md](channels_todo.md) | PAI-COM-010 | Channels work items (moved from `docs/`) | Approved plan | Feature Implemented |

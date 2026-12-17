@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/pai_links.dart';
 import '../../device/device_switches.dart';
 import '../../home/home_overview.dart';
 import '../../models/device.dart';
@@ -79,9 +80,13 @@ class QuietDevices extends StatefulWidget {
     this.openLiveLogIn,
     this.onOpenCapabilities,
     this.onStartCloudServer,
+    this.links,
   });
 
   final List<DeviceInfo> devices;
+
+  /// "Open this device" from search or a notification; null = none.
+  final PaiLinks? links;
   final HomeOverview overview;
   final bool loading;
 
@@ -109,6 +114,39 @@ class _QuietDevicesState extends State<QuietDevices> {
   bool _onlineOnly = false;
   String _query = '';
   String? _selectedId;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.links?.addListener(_onLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onLink());
+  }
+
+  @override
+  void didUpdateWidget(QuietDevices old) {
+    super.didUpdateWidget(old);
+    if (old.links != widget.links) {
+      old.links?.removeListener(_onLink);
+      widget.links?.addListener(_onLink);
+    }
+    if (widget.links?.pending != null) WidgetsBinding.instance.addPostFrameCallback((_) => _onLink());
+  }
+
+  @override
+  void dispose() {
+    widget.links?.removeListener(_onLink);
+    super.dispose();
+  }
+
+  /// Selects (desktop) or opens (phone) the device a search result or a notification asked for, once it is listed.
+  void _onLink() {
+    if (!mounted) return;
+    final link = widget.links?.take(const {
+      PaiLinkKind.device,
+    }, canOpen: (l) => widget.devices.any((d) => d.id == l.id));
+    if (link == null) return;
+    _open(context, widget.devices.firstWhere((d) => d.id == link.id));
+  }
 
   List<DeviceInfo> get _visible {
     final q = _query.trim().toLowerCase();

@@ -82,6 +82,17 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
         task_publisher = TaskEventPublisher(event_bus=context.orchestrator._event_bus, log=context.task_events)
         await task_publisher.start()
         app.state.task_event_publisher = task_publisher
+
+        # The app's bell (GET /notifications): entries from approvals, acting requests, devices, plugin installs.
+        feed = getattr(context, "notification_feed", None)
+        if feed is not None:
+            from pai.notifications.recorder import NotificationRecorder
+
+            recorder = NotificationRecorder(
+                event_bus=context.orchestrator._event_bus, feed=feed, devices=context.orchestrator.device_manager
+            )
+            await recorder.start()
+            app.state.notification_recorder = recorder
         logger.info("EventBus started")
 
         # ── 6. Orchestrator final flag ──
@@ -195,6 +206,9 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
         publisher = getattr(app.state, "task_event_publisher", None)
         if publisher is not None:
             await run_step(report, "task_event_publisher", publisher.stop, timeout=2.0)
+        running_recorder = getattr(app.state, "notification_recorder", None)
+        if running_recorder is not None:
+            await run_step(report, "notification_recorder", running_recorder.stop, timeout=2.0)
         if context.task_events is not None:
             await run_step(report, "task_event_log", context.task_events.close, timeout=5.0)
 

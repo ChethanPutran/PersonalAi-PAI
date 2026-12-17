@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:pai_mobile/ui/tasks/task_detail_screen.dart';
 
+import '../../../core/pai_links.dart';
 import '../../../tasks/task.dart';
 import '../plugins/permissions/confirmation_dialog.dart';
 import '../../../tasks/task_event_stream.dart';
@@ -33,7 +34,10 @@ class TasksScreen extends StatefulWidget {
   /// A device's display name by id, passed on to the task page.
   final String? Function(String? id)? deviceName;
 
-  const TasksScreen({super.key, required this.service, this.live, this.deviceName});
+  /// "Open this task" / "review this approval" from search or a notification (quiet look); null = none.
+  final PaiLinks? links;
+
+  const TasksScreen({super.key, required this.service, this.live, this.deviceName, this.links});
 
   @override
   State<TasksScreen> createState() => _TasksScreenState();
@@ -80,13 +84,38 @@ class _TasksScreenState extends State<TasksScreen> {
 
     // The one initial synchronization.
     load();
+    widget.links?.addListener(_onLink);
   }
 
   @override
   void dispose() {
+    widget.links?.removeListener(_onLink);
     _eventSub?.cancel();
     _connSub?.cancel();
     super.dispose();
+  }
+
+  /// Opens the task (or its approval) a search result or a notification asked for, once the list has it. A task the
+  /// list does not hold (older than the list) is read on its own; one that cannot be read is left alone.
+  void _onLink() {
+    final links = widget.links;
+    if (links == null || !mounted || !_loadedOnce || context.design.brackets) return;
+    final link = links.take(const {PaiLinkKind.task, PaiLinkKind.approval});
+    if (link == null) return;
+    final task = tasks.where((t) => t.id == link.id).firstOrNull;
+    if (task != null) {
+      unawaited(link.kind == PaiLinkKind.approval ? _resumeTask(task) : _openTask(task));
+      return;
+    }
+    unawaited(() async {
+      try {
+        final fetched = await widget.service.getTask(link.id);
+        if (!mounted) return;
+        await (link.kind == PaiLinkKind.approval ? _resumeTask(fetched) : _openTask(fetched));
+      } on Object catch (e) {
+        debugPrint('[TasksScreen] linked task ${link.id} not opened: $e');
+      }
+    }());
   }
 
   void _onLiveEvent(TaskStreamEvent event) {
@@ -146,6 +175,7 @@ class _TasksScreenState extends State<TasksScreen> {
         });
         unawaited(_loadGoals());
       } while (_refreshPending && mounted);
+      if (mounted) _onLink();
     } catch (e, st) {
       debugPrint('[TasksScreen] Load failed: ${e.runtimeType}: $e');
       debugPrintStack(stackTrace: st, label: '[TasksScreen] load', maxFrames: 10);

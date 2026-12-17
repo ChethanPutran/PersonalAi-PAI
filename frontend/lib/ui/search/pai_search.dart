@@ -3,8 +3,9 @@ import '../../models/device.dart';
 import '../../notes/notes_api.dart';
 import '../../tasks/task.dart';
 
-/// What a search result is; the groups are shown in this order (Tasks, Notes, Files, Devices, then app pages).
-enum PaiSearchKind { task, note, file, device, page }
+/// What a search result is; the groups are shown in this order (Tasks, Notes, Files, Devices, app pages, then the
+/// one "search files on your devices" row).
+enum PaiSearchKind { task, note, file, device, page, deviceFiles }
 
 /// One thing the search found.
 class PaiSearchResult {
@@ -12,7 +13,8 @@ class PaiSearchResult {
 
   final PaiSearchKind kind;
 
-  /// The task, note, upload or device id; for a page, its index in the app's destinations.
+  /// The task, note, upload or device id; for a page, its index in the app's destinations; for [PaiSearchKind.deviceFiles]
+  /// the words searched for.
   final String id;
   final String title;
   final String subtitle;
@@ -30,7 +32,12 @@ class PaiSearch {
     this.notes,
     this.documents,
     this.pages = const [],
+    this.searchDevices = false,
   });
+
+  /// Adds a last row that asks the Assistant to look for files on the user's devices (a normal request: planning and
+  /// approvals as for anything typed). The search itself never runs a capability.
+  final bool searchDevices;
 
   /// The tasks the app has loaded (Home's overview), newest first.
   final List<Task> Function() tasks;
@@ -144,6 +151,17 @@ class PaiSearch {
       for (var i = 0; i < pages.length; i++)
         if (hit(pages[i])) PaiSearchResult(kind: PaiSearchKind.page, id: '$i', title: pages[i], subtitle: 'Go to page'),
     ]);
+    if (searchDevices) {
+      final words = query.trim().split(RegExp(r'\s+')).join(' ');
+      out.add(
+        PaiSearchResult(
+          kind: PaiSearchKind.deviceFiles,
+          id: words,
+          title: 'Search files on your devices',
+          subtitle: 'Ask PAI to look for "$words"',
+        ),
+      );
+    }
     return out;
   }
 
@@ -173,4 +191,5 @@ String paiSearchGroupTitle(PaiSearchKind kind) => switch (kind) {
   PaiSearchKind.file => 'Files',
   PaiSearchKind.device => 'Devices',
   PaiSearchKind.page => 'Pages',
+  PaiSearchKind.deviceFiles => 'On your devices',
 };

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/pai_links.dart';
 import '../../device/device_switches.dart';
 import '../../device/repositories/device_repository.dart';
 import '../../home/home_overview.dart';
@@ -30,7 +31,11 @@ class DevicesScreen extends StatelessWidget {
     this.onOpenLiveLog,
     this.onOpenCapabilities,
     this.onStartCloudServer,
+    this.links,
   });
+
+  /// "Open this device" from search or a notification (quiet look); null = none.
+  final PaiLinks? links;
 
   /// The quiet look's per-device switches (install plugins, run capabilities, terminal); null hides them.
   final DeviceSwitchesApi? switches;
@@ -80,6 +85,7 @@ class DevicesScreen extends StatelessWidget {
             onOpenLiveLog: onOpenLiveLog,
             onOpenCapabilities: onOpenCapabilities,
             onStartCloudServer: onStartCloudServer,
+            links: links,
           ),
         ),
       );

@@ -108,6 +108,8 @@ import 'ui/shell/pai_shell.dart';
 import 'ui/shell/pai_tab.dart';
 import 'ui/shell/tab_switcher.dart';
 import 'appearance/appearance_service.dart';
+import 'core/pai_links.dart';
+import 'notifications/notification_feed_api.dart';
 import 'ui/notifications/pai_notifications.dart';
 import 'ui/search/pai_search.dart';
 import 'ui/theme/theme.dart';
@@ -201,6 +203,9 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
   /// Requests typed on Home, waiting for the Assistant screen to send them.
   final ChatHandoff _handoff = ChatHandoff();
+
+  /// "Open this item" from search and notifications: the screen that shows it takes the pending link.
+  final PaiLinks _links = PaiLinks();
 
   /// What Home lists besides its input; built once the services exist and dropped on sign-out.
   HomeOverview? _homeOverview;
@@ -853,6 +858,10 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       case 'plugin.operation':
         // Live status of a remote install/uninstall (replaces polling).
         _pluginManager?.handleOperationFrame(message);
+        return;
+      case 'notification':
+        // A new entry of the server's notification feed (the bell); nothing else happens.
+        _notifications?.handleFrame(message);
         return;
 
       case 'transfer.upload':
@@ -1608,9 +1617,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         savedPrompts: _savedPrompts ??= SavedPromptsController(api: api)..load(),
         onOpenAccount: () => setState(() => page = PaiTab.profile.index),
         notifications: notifications,
-        onOpenNotification: (n) => setState(
-          () => page = n.kind == PaiNotificationKind.deviceOffline ? PaiTab.devices.index : PaiTab.tasks.index,
-        ),
+        onOpenNotification: (n) => _openNotification(n, homeOverview),
       ),
       PaiTab.chat: ChatScreen(
         service: _chatService!,
@@ -1619,7 +1626,12 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         handoff: _handoff,
         devices: () => homeOverview.devices,
       ),
-      PaiTab.tasks: TasksScreen(service: _taskService!, live: _taskEventStream, deviceName: homeOverview.deviceName),
+      PaiTab.tasks: TasksScreen(
+        service: _taskService!,
+        live: _taskEventStream,
+        deviceName: homeOverview.deviceName,
+        links: _links,
+      ),
       PaiTab.agents: AgentsScreen(
         service: AgentService(api: api),
         deviceId: deviceId,
@@ -1642,9 +1654,10 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         channels: _channelApi!,
         devices: () => _deviceRepository?.devices ?? const [],
       ),
-      PaiTab.notes: NotesTab(api: HttpNotesApi(api), plugins: _builtinPlugins),
+      PaiTab.notes: NotesTab(api: HttpNotesApi(api), plugins: _builtinPlugins, links: _links),
       PaiTab.documents: DocumentsScreen(
         api: HttpDocumentUploadsApi(api),
+        links: _links,
         // "Ask about it" leaves the question for the user to finish; "Summarize" is a whole request. Both go
         // through the Assistant's normal path (planning, approvals, audit) and name the file for `document.*`.
         onAsk: (doc, request) {
@@ -1667,6 +1680,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       PaiTab.devices: DevicesScreen(
         repository: _deviceRepository!,
         overview: homeOverview,
+        links: _links,
         onManage: () => setState(() => page = PaiTab.profile.index),
         loadCapabilities: _pluginManager!.capabilitiesOnDevice,
         switches: HttpDeviceSwitchesApi(api),
@@ -1724,15 +1738,35 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       notes: () => HttpNotesApi(api).list(),
       documents: () => HttpDocumentUploadsApi(api).list(),
       pages: [for (final t in tabs) t.destination.label],
-      onOpen: (r) => setState(
-        () => page = switch (r.kind) {
-          PaiSearchKind.task => PaiTab.tasks.index,
-          PaiSearchKind.note => PaiTab.notes.index,
-          PaiSearchKind.file => PaiTab.documents.index,
-          PaiSearchKind.device => PaiTab.devices.index,
-          PaiSearchKind.page => tabs[int.parse(r.id)].index,
-        },
-      ),
+      searchDevices: true,
+      onOpen: (r) {
+        // A result opens its item in the tab that shows it (PaiLinks); "search files on your devices" is a normal
+        // request to the Assistant, so planning and approvals are exactly as if it had been typed.
+        switch (r.kind) {
+          case PaiSearchKind.task:
+            _links.open(PaiLink(PaiLinkKind.task, r.id));
+          case PaiSearchKind.note:
+            _links.open(PaiLink(PaiLinkKind.note, r.id));
+          case PaiSearchKind.file:
+            _links.open(PaiLink(PaiLinkKind.document, r.id));
+          case PaiSearchKind.device:
+            _links.open(PaiLink(PaiLinkKind.device, r.id));
+          case PaiSearchKind.deviceFiles:
+            _handoff.submit("Find files matching '${r.id}' on my devices");
+          case PaiSearchKind.page:
+            break;
+        }
+        setState(
+          () => page = switch (r.kind) {
+            PaiSearchKind.task => PaiTab.tasks.index,
+            PaiSearchKind.note => PaiTab.notes.index,
+            PaiSearchKind.file => PaiTab.documents.index,
+            PaiSearchKind.device => PaiTab.devices.index,
+            PaiSearchKind.deviceFiles => PaiTab.chat.index,
+            PaiSearchKind.page => tabs[int.parse(r.id)].index,
+          },
+        );
+      },
     );
     // Capture once; keep stable across frames.
     final appKey = _initialUserId ??= auth.userId;
@@ -1795,10 +1829,41 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     );
   }
 
+  /// Opens what a notification is about: the approval dialog, the task (a request opens its first acting step), the
+  /// device, or the watches / agents / transfers / capabilities page. Opening never approves anything.
+  void _openNotification(PaiNotification n, HomeOverview overview) {
+    var taskId = n.taskId;
+    final rid = n.requestId;
+    if (taskId == null && rid != null) taskId = overview.allTasks.where((t) => t.requestId == rid).firstOrNull?.id;
+    final PaiTab tab;
+    switch (n.kind) {
+      case PaiNotificationKind.approval:
+        if (taskId != null) _links.open(PaiLink(PaiLinkKind.approval, taskId));
+        tab = PaiTab.tasks;
+      case PaiNotificationKind.finished || PaiNotificationKind.failed:
+        if (taskId != null) _links.open(PaiLink(PaiLinkKind.task, taskId));
+        tab = PaiTab.tasks;
+      case PaiNotificationKind.deviceOffline || PaiNotificationKind.deviceOnline:
+        final device = n.deviceId;
+        if (device != null) _links.open(PaiLink(PaiLinkKind.device, device));
+        tab = PaiTab.devices;
+      case PaiNotificationKind.watch:
+        tab = PaiTab.watches;
+      case PaiNotificationKind.agent:
+        tab = PaiTab.agents;
+      case PaiNotificationKind.transfer:
+        tab = PaiTab.transfers;
+      case PaiNotificationKind.plugin:
+        tab = PaiTab.plugins;
+    }
+    setState(() => page = tab.index);
+  }
+
   /// The notifications built from [overview], with the "read" time kept in this device's preferences.
   PaiNotifications _createNotifications(HomeOverview overview) {
     final feed = PaiNotifications(
       overview: overview,
+      server: HttpNotificationFeedApi(api),
       saveReadAt: (at) async =>
           (await SharedPreferences.getInstance()).setString(_notificationsReadKey, at.toUtc().toIso8601String()),
     );

@@ -91,6 +91,7 @@ class PAIAppContext:
     session_summarizer: Any | None = (
         None  # SessionSummarizer: rolling per-chat summary of older turns (pai.memory.summary)
     )
+    notification_feed: Any | None = None  # NotificationFeed: the app's bell, GET /notifications (pai.notifications)
     watches: Any | None = None  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: object | None = None  # pai.updates.UpdateService (automatic updates)
     model_registry: ModelRegistry | None = None  # config/models.yaml (capabilities + prices)
@@ -413,7 +414,21 @@ def create_app_context(config: Config) -> PAIAppContext:
     # orchestrator.execute_action (so authorization/confirmation/audit are unchanged); their LLM
     # calls and everything they say are screened by the same PromptGuard as chat.
     observation_filter, response_filter = guard_filters(prompt_guard)
+    from pai.notifications.feed import NotificationFeed
+    from pai.notifications.recorder import RecordingNotifier
     from pai.watch.notifier import PushNotifier
+
+    # The app's bell: entries recorded from events the server already publishes (pai.notifications.recorder) and
+    # from the pushes below; each push notifier also writes a feed entry.
+    notification_feed = NotificationFeed(
+        session_factory=database.sessionmaker, config=config.notification_feed, devices=device_manager
+    )
+
+    def _notifier() -> RecordingNotifier:
+        return RecordingNotifier(
+            inner=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager),
+            feed=notification_feed,
+        )
 
     agent_runtime = AgentRuntime(
         event_bus=event_bus,
@@ -424,7 +439,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         observation_filter=observation_filter,
         response_filter=response_filter,
         # a push when an agent asks something, finishes or fails (the app may be closed)
-        notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager),
+        notifier=_notifier(),
     )
 
     # Watchers: "tell me when my training finishes or breaks". The device checks locally; the server keeps the
@@ -438,7 +453,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         path_placer=security_manager.place_device_path,
         context_retention_hours=config.watch.failure_context_retention_hours,
         finished_retention_days=config.watch.finished_retention_days,
-        notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager),
+        notifier=_notifier(),
     )
 
     # Resource figures devices report on their heartbeat: latest sample in memory, averaged buckets in the database.
@@ -474,7 +489,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         has_files_plugin=_has_files_plugin,
         path_placer=security_manager.place_device_path,
         artifacts=artifact_store,
-        notifier=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager),
+        notifier=_notifier(),
     )
     # Live log channels. NOT a capability: only a user's explicit action in the app (REST) starts one, never chat, a
     # schedule or an agent. The ``channel.`` prefix is also denied to agents.
@@ -704,6 +719,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         admin_ai=admin_ai,
         session_summarizer=session_summarizer,
         watches=watch_service,
+        notification_feed=notification_feed,
         device_resources=device_resources,
         notes=note_store,
         crash_reports=CrashReportStore(_Path("data/crash_reports")),
