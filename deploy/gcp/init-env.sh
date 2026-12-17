@@ -12,5 +12,5 @@ sed -e "s|^SECURITY__JWT_SECRET=.*|SECURITY__JWT_SECRET=${jwt}|" \
     -e "s|^SECURITY__ENCRYPTION_KEY=.*|SECURITY__ENCRYPTION_KEY=${enc}|" \
     .env.example > .env
 chmod 600 .env
-echo "Wrote .env (mode 600). Now edit it: set PAI_DOMAIN and LLM_PROVIDER__API_KEY."
+echo "Wrote .env (mode 600). Now edit it: set PAI_DOMAIN and LLM_PROVIDERS__AIROUTER__API_KEY."
 echo "Keep a private copy of the two SECURITY__ values: losing them can make stored data unreadable."

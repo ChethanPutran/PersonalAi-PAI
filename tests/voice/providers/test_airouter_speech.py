@@ -118,7 +118,7 @@ def test_missing_models_or_key_are_clear_configuration_errors(monkeypatch):
 def test_the_key_of_an_airouter_llm_provider_is_reused(monkeypatch):
     from pai.config.loader import load_config
 
-    monkeypatch.setenv("LLM_PROVIDER__API_KEY", "sk-air-v1-llm")
+    monkeypatch.setenv("LLM_PROVIDERS__AIROUTER__API_KEY", "sk-air-v1-llm")
     load_config.cache_clear()  # load_config is cached: another test may have loaded it without the key
     try:
         c = load_config()

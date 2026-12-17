@@ -53,7 +53,7 @@ llm_providers:
   airouter:                      # id: any [a-z0-9_-] name; the kind is a separate field
     kind: airouter               # openai | gemini | openrouter | airouter | kimi | local
     base_url: null               # null = the kind's own default endpoint
-    api_key_env: LLM_PROVIDER__API_KEY   # .env variable holding the key; null = no key (local)
+    api_key_env: null            # .env variable holding the key; null = LLM_PROVIDERS__AIROUTER__API_KEY (own per provider)
     temperature: 0.2
     max_tokens: 4096
     timeout: 60
@@ -131,7 +131,7 @@ adds its route here and to config.yaml in the same change. The old `orchestratio
 ### 4.5 Backward compatibility
 
 - `llm_provider` (old block) is still accepted: it becomes the provider with id = its kind (merged over a same-id entry),
-  its `model` fills `llm_routes.default` when that is missing, and its key is still `LLM_PROVIDER__API_KEY`.
+  its `model` fills `llm_routes.default` when that is missing, and its key is still `LLM_PROVIDER__API_KEY` (deprecated, warned at startup; ISS-0368).
 - A string route value means "this model on the legacy provider" (or on the only provider when there is one); otherwise
   it is an error naming the route.
 - Settings saves only the new shape and removes `llm_provider` from overrides.yaml when it saves `llm_providers`.
@@ -156,9 +156,13 @@ adds its route here and to config.yaml in the same change. The old `orchestratio
 - Prices are per model name; the same model name on two providers shares a `models.yaml` price unless the provider sets
   `cost_per_million_*` (used when the model has no entry).
 - No failover between providers on a route.
+- `LLM_PROVIDER__API_KEY` is still read, as a deprecated fallback, by the `airouter` provider (no `api_key_env`, own
+  variable unset) and by a provider converted from the old `llm_provider` block; it logs a warning once per provider and
+  Settings shows "key from the shared ...". Remove the fallback once deployments have moved their key (ISS-0368).
 
 ## 8. Change History
 
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 1.0 | Created (feature request after trace `0a63b445`). |
+| 2026-12-17 | 1.1 | Bugfix ISS-0368, every provider reads its own key. **Cause:** `config.yaml` pointed `airouter`'s `api_key_env` at the shared `LLM_PROVIDER__API_KEY`, and the docs told local-vLLM users to put their vLLM key in the same variable, so the vLLM key reached AIRouter (HTTP 401 "Missing or invalid API key" on every chat). **Change:** `airouter` uses its default `LLM_PROVIDERS__AIROUTER__API_KEY`, `local` its `LLM_PROVIDERS__LOCAL__API_KEY` (optional, none = no `Authorization` header); `Config.llm_api_key` reads only the provider's own variable, with the deprecated, warned fallback above (`LLMProviderEntry.legacy_key_fallback`), never for another provider; the catalog adds `key_from_legacy`; AIRouter speech reuses the airouter provider's own key; `pai-code-review` falls back to `LLM_PROVIDERS__LOCAL__API_KEY`. **Tests:** `tests/llm/test_llm_provider_own_keys.py` (own variable wins, no cross-provider leak, legacy fallback + one warning, local without key sends no header, speech key source), `tests/admin/test_llm_catalog_api.py`, `tests/voice/providers/test_airouter_speech.py`. |

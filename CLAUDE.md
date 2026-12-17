@@ -239,8 +239,11 @@ Key env vars (`.env` or environment):
 ```
 DATABASE__URL=postgresql+asyncpg://pai@pai-database:5432/pai   # password comes from DATABASE__PASSWORD
 DATABASE__PASSWORD=...
-LLM_PROVIDER__API_KEY=sk-...          # the key of the provider whose api_key_env names it (config.yaml: airouter)
-LLM_PROVIDERS__<ID>__API_KEY=...      # default key variable of any other llm_providers entry (or name one in api_key_env)
+LLM_PROVIDERS__AIROUTER__API_KEY=sk-...  # the airouter provider's own key
+LLM_PROVIDERS__LOCAL__API_KEY=...        # optional: only if the local vLLM server has --api-key (none = no Authorization header)
+LLM_PROVIDERS__<ID>__API_KEY=...         # every llm_providers entry reads ONLY its own variable (or the one its api_key_env names)
+# LLM_PROVIDER__API_KEY (deprecated, shared): read only by `airouter` while its own variable is unset, and by a provider
+# converted from the old llm_provider block, each with a startup warning (ISS-0368)
 
 # Optional services
 NATS__URL=nats://localhost:4222
@@ -275,7 +278,11 @@ PAI_PASSWORD=...
 
 - `llm_providers` is a map id -> provider: a CONNECTION (`kind` openai|gemini|openrouter|airouter|kimi|local, `base_url` (null = the kind's
   default), `api_key_env` (the NAME of the .env variable; default `LLM_PROVIDERS__<ID>__API_KEY`; the key never goes in YAML or Settings),
-  `models` (picker suggestions), timeouts, retries, `thinking`), not a model. Any number, local and hosted side by side, two of one kind fine.
+  `models` (picker suggestions), timeouts, retries, `thinking`), not a model. A provider reads ONLY its own key variable, never
+  another's (ISS-0368: one shared `LLM_PROVIDER__API_KEY` sent the vLLM key to AIRouter); the shared variable is a deprecated,
+  warned fallback for `airouter` (no `api_key_env`, own variable unset) and a converted `llm_provider` block only
+  (`LLMProviderEntry.legacy_key_fallback`, `Config.llm_api_key`); Settings shows "key from the shared ..." for it
+  (`key_from_legacy` in the catalog). AIRouter speech reuses the airouter provider's own key (`llm_key_for_kind`). Any number, local and hosted side by side, two of one kind fine.
 - `llm_routes` holds EVERY route of the catalogue (`pai.common.enums.llm.LLMRouteName`, specs in `pai/llm/routes.py`) as `{provider, model}`;
   `config/config.yaml` has a default for each (owner decision: no inheritance between routes). A missing route, an unknown route or a route on
   an unknown/disabled provider is refused at load and in Settings. Planner steps have their own routes (`planner`, `planner_correction`,

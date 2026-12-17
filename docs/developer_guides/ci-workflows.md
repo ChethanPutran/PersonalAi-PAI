@@ -36,7 +36,7 @@ The first six are the **checks** that gate a change. The last four **publish** t
   3. **Memory-growth tests**: `pytest tests/leaks`, in its own process because it measures process-wide heap growth and
      is order-sensitive.
 - Tests that start the app need settings to exist. The workflow sets throwaway values for `SECURITY__JWT_SECRET`,
-  `SECURITY__ENCRYPTION_KEY`, `LLM_PROVIDER__API_KEY` and `PAI_LLM_AIROUTER_KEY` at job level. They are not secrets.
+  `SECURITY__ENCRYPTION_KEY`, `LLM_PROVIDERS__AIROUTER__API_KEY` and `PAI_LLM_AIROUTER_KEY` at job level. They are not secrets.
   The JWT value must be at least 32 characters: the app refuses to start with a shorter one.
 - Only runs when something that can affect the tests changed: `src/**`, `tests/**`, `device/**`, `prompts/**`,
   `config/**`, `pyproject.toml`, `uv.lock`, `scripts/**` (except `check_commit_msg.py`) and the workflow itself.

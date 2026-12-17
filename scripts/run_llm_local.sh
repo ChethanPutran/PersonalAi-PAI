@@ -14,7 +14,7 @@
 #   GPU_UTIL=0.90               vLLM fraction of the GPU it may use
 #   THINKING=false              vLLM server default for Qwen3 "thinking" (true = think before answering). PAI sends its own
 #                               choice with every request (Settings: llm_providers.<id>.thinking), this is for other clients.
-#   VLLM_API_KEY=...            optional; then set LLM_PROVIDER__API_KEY to the same value in .env
+#   VLLM_API_KEY=...            optional; then set LLM_PROVIDERS__LOCAL__API_KEY to the same value in .env
 #
 # vLLM is not a PAI dependency (it is large and CUDA-specific): `pip install vllm` in its own venv, or put
 # VLLM_BIN=/path/to/vllm. Tool calling is enabled because the planner and agents need it.

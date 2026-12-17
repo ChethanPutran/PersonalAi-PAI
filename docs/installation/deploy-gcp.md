@@ -50,7 +50,7 @@ exit                                       # log out and back in so the docker g
 ```bash
 cd PersonalAi-PAI/deploy/gcp
 ./init-env.sh                # writes .env with random SECURITY__* secrets, mode 600
-nano .env                    # set PAI_DOMAIN and LLM_PROVIDER__API_KEY (and provider/model if different)
+nano .env                    # set PAI_DOMAIN and LLM_PROVIDERS__AIROUTER__API_KEY (one key variable per LLM provider)
 ```
 Keep a private copy of the two `SECURITY__` values. `.env` is gitignored; never commit it.
 

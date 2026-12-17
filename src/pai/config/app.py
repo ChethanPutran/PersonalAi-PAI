@@ -5,6 +5,7 @@
 import os
 from typing import Any
 
+from loguru import logger
 from pydantic import Field, model_validator
 from pydantic_settings import (
     BaseSettings,
@@ -36,6 +37,7 @@ from pai.config.models.llm import (
     RouteTarget,
     check_llm_wiring,
     convert_legacy_llm,
+    default_key_env,
 )
 from pai.config.models.logging import LoggingConfig
 from pai.config.models.managed_servers import ManagedServersConfig
@@ -67,6 +69,30 @@ def _dotenv_value(name: str) -> str | None:
     from dotenv import dotenv_values
 
     return dotenv_values(".env").get(name) or None
+
+
+_LEGACY_KEY_WARNED: set[str] = set()
+
+
+def _warn_legacy_key(provider_id: str, own_env: str, *, named: bool) -> None:
+    """Once per provider per process: its key came from the shared LLM_PROVIDER__API_KEY (ISS-0368)."""
+    if provider_id in _LEGACY_KEY_WARNED:
+        return
+    _LEGACY_KEY_WARNED.add(provider_id)
+    how = "names" if named else "has no key of its own and falls back to"
+    todo = (
+        f"move the key to {own_env} and drop its api_key_env (or the old llm_provider block)"
+        if named
+        else f"set {own_env} in .env"
+    )
+    logger.warning(
+        "LLM provider {!r} {} the shared variable {}: {} (each provider reads its own key variable; a shared one "
+        "sends one provider's key to another provider's host)",
+        provider_id,
+        how,
+        LEGACY_KEY_ENV,
+        todo,
+    )
 
 
 class SecretSettings(BaseSettings):
@@ -289,12 +315,34 @@ class Config(BaseSettings):
         return self
 
     def llm_api_key(self, provider_id: str) -> str | None:
-        """The key of one provider, read from the .env variable it names (never stored in YAML)."""
+        """The key of one provider, read ONLY from the .env variable it names (never stored in YAML, never another
+        provider's variable: ISS-0368). The shared `LLM_PROVIDER__API_KEY` is read for a provider that names it (one
+        converted from the old `llm_provider` block) and, while its own variable is unset, for the one provider the old
+        documentation tied to it (`LLMProviderEntry.legacy_key_fallback`); both log a warning naming the variable to set."""
+        key, from_legacy = self._resolve_llm_key(provider_id)
+        if key and from_legacy:
+            entry = self.llm_providers[provider_id]
+            named = entry.key_env(provider_id) == LEGACY_KEY_ENV
+            _warn_legacy_key(
+                provider_id, default_key_env(provider_id) if named else entry.key_env(provider_id), named=named
+            )
+        return key
+
+    def llm_key_from_legacy(self, provider_id: str) -> bool:
+        """True when this provider's key was found only in the shared `LLM_PROVIDER__API_KEY` (Settings shows it)."""
+        key, from_legacy = self._resolve_llm_key(provider_id)
+        return bool(key) and from_legacy
+
+    def _resolve_llm_key(self, provider_id: str) -> tuple[str | None, bool]:
+        """(key, came from the shared legacy variable). See `llm_api_key`."""
         entry = self.llm_providers[provider_id]
         name = entry.key_env(provider_id)
         if name == LEGACY_KEY_ENV:
-            return self.secrets.llm_api_key or None
-        return os.environ.get(name) or _dotenv_value(name)
+            return self.secrets.llm_api_key or None, True
+        own = os.environ.get(name) or _dotenv_value(name)
+        if own or not entry.legacy_key_fallback(provider_id):
+            return own, False
+        return self.secrets.llm_api_key or None, True
 
     def llm_key_for_kind(self, kind: str) -> str | None:
         """The key of the first enabled provider of `kind` that has one (voice and generation reuse it for the same

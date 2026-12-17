@@ -115,6 +115,7 @@ export async function mount(container, ctx) {
       const p = value[pid]; const k = kindInfo(p.kind); const key = keyInfo(pid); const used = routesUsing(llmRoutes(), pid);
       const keyChip = !k?.needs_key ? h('span', { class: 'chip neutral' }, 'no key needed')
         : !key ? h('span', { class: 'chip pending' }, 'key not checked yet: save, then reopen Settings')
+          : key.key_set && key.key_from_legacy ? h('span', { class: 'chip pending' }, `key from the shared LLM_PROVIDER__API_KEY: move it to ${key.api_key_env}`)
           : key.key_set ? h('span', { class: 'chip completed' }, `key set (${key.api_key_env})`) : h('span', { class: 'chip failed' }, `key missing: set ${key.api_key_env} in .env`);
       const remove = btn('Remove', { size: 'sm', ic: 'close', title: used.length ? `Used by ${used.join(', ')}` : 'Remove this provider', onclick: () => {
         if (used.length) { toast(`Move ${used.join(', ')} to another provider first.`, 'error'); return; }

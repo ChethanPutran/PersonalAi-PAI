@@ -29,7 +29,8 @@ Start from `example.env`: `cp example.env .env`, then replace **every** placehol
 |---|---|---|
 | `SECURITY__JWT_SECRET` | **yes** | signs login tokens (HS256) |
 | `SECURITY__ENCRYPTION_KEY` | **yes** | reserved: required to exist, nothing encrypts with it yet |
-| `LLM_PROVIDER__API_KEY` | for any LLM feature | the LLM provider's key |
+| `LLM_PROVIDERS__<ID>__API_KEY` | for any LLM feature | one per `llm_providers` entry, read ONLY by that provider (or the variable its `api_key_env` names): `LLM_PROVIDERS__AIROUTER__API_KEY` for `airouter`, `LLM_PROVIDERS__LOCAL__API_KEY` for `local` (optional; none = no `Authorization` header) |
+| `LLM_PROVIDER__API_KEY` | deprecated | the old shared key: read only by `airouter` while its own variable is unset, and by a provider from an old `llm_provider` block, each with a startup warning naming the variable to set |
 | `DATABASE__PASSWORD` | no (default empty) | database password, if the database has one |
 | `REDIS__PASSWORD` | no | Redis password |
 | `NATS__USERNAME`, `NATS__PASSWORD`, `NATS__TOKEN` | no | only if you use NATS |

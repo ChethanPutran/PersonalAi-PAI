@@ -5,7 +5,7 @@
     pai-code-review report --out data/code_review/mine --format md             # print a report
 
 Model: ``REVIEW_LLM_URL`` (default http://localhost:8001/v1), ``REVIEW_LLM_MODEL`` (default: the server's first model),
-``REVIEW_LLM_API_KEY`` (default: ``LLM_PROVIDER__API_KEY``). The key is read from the environment only, never saved.
+``REVIEW_LLM_API_KEY`` (default: ``LLM_PROVIDERS__LOCAL__API_KEY``, the local server's own key). The key is read from the environment only, never saved.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def _model_name(url: str, key: str) -> str:
 
 def _llm() -> HttpLLM:
     url = os.environ.get("REVIEW_LLM_URL", "http://localhost:8001/v1")
-    key = os.environ.get("REVIEW_LLM_API_KEY") or os.environ.get("LLM_PROVIDER__API_KEY", "")
+    key = os.environ.get("REVIEW_LLM_API_KEY") or os.environ.get("LLM_PROVIDERS__LOCAL__API_KEY", "")
     model = os.environ.get("REVIEW_LLM_MODEL") or _model_name(url, key)
     return HttpLLM(url, model, key)
 

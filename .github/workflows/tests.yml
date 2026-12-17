@@ -121,7 +121,7 @@ jobs:
     env:
       SECURITY__JWT_SECRET: ci-test-only-jwt-secret-not-a-real-secret-0123456789
       SECURITY__ENCRYPTION_KEY: cGFpLWNpLXRlc3Qtb25seS1lbmNyeXB0aW9uLWtleQ==
-      LLM_PROVIDER__API_KEY: ci-test-only-key
+      LLM_PROVIDERS__AIROUTER__API_KEY: ci-test-only-key
       PAI_LLM_AIROUTER_KEY: ci-test-only-key
     steps:
       - uses: actions/checkout@v7

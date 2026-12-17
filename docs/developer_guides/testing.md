@@ -27,7 +27,7 @@ Tests that start the app need these settings to exist. Throwaway values are fine
 ```bash
 export SECURITY__JWT_SECRET=ci-test-only-jwt-secret-not-a-real-secret-0123456789   # at least 32 characters
 export SECURITY__ENCRYPTION_KEY=cGFpLWNpLXRlc3Qtb25seS1lbmNyeXB0aW9uLWtleQ==
-export LLM_PROVIDER__API_KEY=ci-test-only-key
+export LLM_PROVIDERS__AIROUTER__API_KEY=ci-test-only-key
 ```
 A `SECURITY__JWT_SECRET` shorter than 32 characters, or a placeholder, makes the app refuse to start.
 

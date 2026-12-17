@@ -55,7 +55,8 @@ Weights are cached in `./models`. The port is published on `127.0.0.1:8001` only
 example the VPN or LAN address); then always set `LLM_API_KEY` as well, since the API has no other login and is plain HTTP.
 The healthcheck uses vLLM's `/health`, which needs no key (`/v1/models` does once a key is set). Use `base_url: "http://localhost:8001/v1"` when
 PAI runs on the host and `base_url: "http://llm-server:8000/v1"` when `pai-api` runs in the same compose project. If you set
-`LLM_API_KEY`, also put it in `.env` as `LLM_PROVIDER__API_KEY`.
+`LLM_API_KEY`, also put it in `.env` as `LLM_PROVIDERS__LOCAL__API_KEY` (the `local` provider's own variable; never
+`LLM_PROVIDER__API_KEY`, which would send it to the `airouter` provider). Without it no `Authorization` header is sent.
 
 **Context window.** `LLM_MAX_LEN` is vLLM's `--max-model-len` (default 16384). Qwen3-32B supports about 32K: with
 `LLM_MAX_LEN=32768` the KV cache must still fit the GPU at `LLM_GPU_UTIL`. Set the same number under `llm_context.windows`
