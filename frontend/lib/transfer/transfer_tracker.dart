@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/api/api_client.dart';
 
-const kActiveTransferStatuses = {'requested', 'uploading', 'ready', 'downloading'};
+const kActiveTransferStatuses = {'requested', 'uploading', 'ready', 'downloading', 'paused'};
 
 String formatBytes(num n) {
   const units = ['B', 'KB', 'MB', 'GB'];
@@ -66,6 +66,16 @@ class TransferTracker extends ChangeNotifier {
   Future<void> cancel(String id) async {
     await api.post('/transfers/$id/cancel', {});
     await refresh();
+  }
+
+  /// Stop moving bytes; what arrived is kept (`POST /transfers/{id}/pause`).
+  Future<void> pause(String id) async {
+    apply(await api.post('/transfers/$id/pause', {}));
+  }
+
+  /// Continue a paused transfer from where it stopped (`POST /transfers/{id}/resume`).
+  Future<void> resume(String id) async {
+    apply(await api.post('/transfers/$id/resume', {}));
   }
 
   void clear() {

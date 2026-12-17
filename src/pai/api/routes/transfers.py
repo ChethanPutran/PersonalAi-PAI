@@ -1,7 +1,8 @@
 """File transfers between the user's devices (see ``pai.transfer``).
 
 User-facing:  POST /transfers (the app's "Send a file": the user picked the file and the device, which is the approval),
-              GET /transfers, GET /transfers/{id}, POST /transfers/{id}/cancel
+              GET /transfers, GET /transfers/{id}, POST /transfers/{id}/cancel,
+              POST /transfers/{id}/pause, POST /transfers/{id}/resume (keep what arrived, continue from there)
 Device-facing (the device agents call these with the user's token and X-PAI-Device-Id; each is checked against the
 transfer's source / destination device, so the wrong device cannot read or write someone else's blob):
     POST /transfers/{id}/begin     size + sha256 + filename (the source device, after its own folder rules)
@@ -114,6 +115,28 @@ async def cancel_transfer(
         raise _err(exc) from None
 
 
+@router.post("/{tid}/pause")
+async def pause_transfer(
+    tid: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
+    """Stop moving bytes; what arrived is kept so Resume continues from there (owner only)."""
+    try:
+        return await _svc(context).pause(user_id, tid)
+    except TransferError as exc:
+        raise _err(exc) from None
+
+
+@router.post("/{tid}/resume")
+async def resume_transfer(
+    tid: str, user_id: str = Depends(get_current_user), context: PAIAppContext = Depends(get_app_context)
+) -> dict[str, Any]:
+    """Continue a paused transfer from the bytes already held; the device of the current leg must be online."""
+    try:
+        return await _svc(context).resume(user_id, tid)
+    except TransferError as exc:
+        raise _err(exc) from None
+
+
 @router.post("/{tid}/begin", response_model=None)
 async def begin(
     tid: str,
@@ -193,6 +216,8 @@ async def download(
         with open(path, "rb") as f:
             f.seek(start)
             while True:
+                if svc.is_paused(tid):  # the owner paused it: end the stream; the device keeps its partial copy
+                    return
                 b = await asyncio.to_thread(f.read, 1024 * 1024)
                 if not b:
                     return

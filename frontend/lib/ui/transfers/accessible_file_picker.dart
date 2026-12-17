@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -43,12 +44,13 @@ Future<PickedFile?> showAccessibleFilePicker(
   BuildContext context, {
   required TransferPolicy policy,
   DirLister lister = listDirectory,
+  SendChoice? send,
 }) {
   if (!context.design.brackets) {
     return showPaiDialog<PickedFile>(
       context,
       maxWidth: 520,
-      builder: (_) => AccessibleFilePicker(policy: policy, lister: lister),
+      builder: (_) => AccessibleFilePicker(policy: policy, lister: lister, send: send),
     );
   }
   return Navigator.of(context).push<PickedFile>(
@@ -58,13 +60,35 @@ Future<PickedFile?> showAccessibleFilePicker(
   );
 }
 
+/// The "Send a file" dialog's own parts (boards SendFile / PhoneSendFile): where the chosen file goes and the send.
+/// Only this device's files can be browsed, so From is always this device; getting a file from another device stays
+/// in the Transfers screen's form ([onGet]).
+class SendChoice {
+  const SendChoice({required this.fromName, required this.targets, required this.onSend, this.onGet});
+
+  /// This device's name ("Desk Linux").
+  final String fromName;
+
+  /// The user's other online devices as (id, name), in the order to offer them.
+  final List<(String, String)> targets;
+
+  /// Starts the transfer; returns null when it started, else the reason in plain words (shown in the dialog).
+  final Future<String?> Function(PickedFile file, String toDevice) onSend;
+
+  /// Opens the Transfers form's "Get" side instead (closes this dialog first). Null hides the link.
+  final VoidCallback? onGet;
+}
+
 /// A file browser that only lets the user open what the Files plugin allows on this device. Everything it refuses
 /// (not allowed, denied, system or secret folders, or the plugin is missing) is still listed so the user sees WHY a
 /// place is unavailable: greyed out with a lock and the reason, never hidden and never tappable.
 class AccessibleFilePicker extends StatefulWidget {
-  const AccessibleFilePicker({super.key, required this.policy, this.lister = listDirectory, this.topLevel});
+  const AccessibleFilePicker({super.key, required this.policy, this.lister = listDirectory, this.topLevel, this.send});
   final TransferPolicy policy;
   final DirLister lister;
+
+  /// Quiet look: the dialog also picks the destination and sends (the SendFile boards) instead of returning a file.
+  final SendChoice? send;
 
   /// Override of the top-level locations (tests).
   final Future<List<String>> Function()? topLevel;
@@ -88,11 +112,36 @@ class _AccessibleFilePickerState extends State<AccessibleFilePicker> {
   bool _loading = true;
   String? _error;
   FolderAccess _access = FolderAccess.unknown;
+  String? _to; // send mode: the destination device id
+  bool _sending = false;
+  String? _sendError;
 
   @override
   void initState() {
     super.initState();
+    final targets = widget.send?.targets ?? const [];
+    _to = targets.isEmpty ? null : targets.first.$1;
     _open(null);
+  }
+
+  Future<void> _sendChosen() async {
+    final send = widget.send, f = _selected, to = _to;
+    if (send == null || f == null || to == null || _sending) return;
+    setState(() {
+      _sending = true;
+      _sendError = null;
+    });
+    final file = PickedFile(f.path, f.name, f.size);
+    final problem = await send.onSend(file, to);
+    if (!mounted) return;
+    if (problem == null) {
+      Navigator.of(context).pop(file);
+    } else {
+      setState(() {
+        _sending = false;
+        _sendError = problem;
+      });
+    }
   }
 
   Future<List<String>> _locations() async {
@@ -169,6 +218,7 @@ class _AccessibleFilePickerState extends State<AccessibleFilePicker> {
   }
 
   void _select(FsEntry e) => setState(() => _selected = e);
+  void _chooseTarget(String? id) => setState(() => _to = id);
 
   Future<void> _pick(FsEntry e) async {
     final size = e.size;
@@ -264,6 +314,7 @@ extension _QuietPicker on _AccessibleFilePickerState {
   /// Board SendFile's file list: breadcrumbs (a back link on a phone), the folder's entries with their tile, size
   /// and date, the chosen file ticked, what the folder rules mean, then Cancel / Choose.
   Widget _quiet(BuildContext context) {
+    if (widget.send != null) return _quietSend(context, widget.send!);
     final pai = context.pai;
     final phone = paiIsPhone(context);
     final chosen = _selected;
@@ -294,6 +345,181 @@ extension _QuietPicker on _AccessibleFilePickerState {
           'become runnable.',
           style: TextStyle(fontSize: 12.5, height: 1.45, color: pai.muted),
         ),
+      ],
+    );
+  }
+
+  /// Boards SendFile / PhoneSendFile: From (this device) and To, the file list, what happens next, then Send.
+  Widget _quietSend(BuildContext context, SendChoice send) {
+    final pai = context.pai;
+    final d = context.design;
+    final phone = paiIsPhone(context);
+    final chosen = _selected;
+    final toName = [
+      for (final t in send.targets)
+        if (t.$1 == _to) t.$2,
+    ].firstOrNull;
+    final ready = chosen != null && _to != null && !_sending;
+    final primary = PaiDialogAction(
+      _sending ? 'Sending…' : (chosen == null ? 'Choose a file' : 'Send ${chosen.name}'),
+      ready ? () => unawaited(_sendChosen()) : null,
+      key: const Key('picker-send'),
+    );
+    Widget label(String text) => Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pai.muted),
+      ),
+    );
+    Widget box(Widget child) => Container(
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: d.raised,
+        border: Border.all(color: d.hairlineStrong),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: child,
+    );
+    final noTargets = send.targets.isEmpty;
+    final targetsMenu = noTargets
+        ? Text('No other device is online', style: TextStyle(fontSize: 14, color: pai.muted))
+        : DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              key: const Key('picker-to'),
+              value: _to,
+              isExpanded: true,
+              isDense: true,
+              // The menu's style replaces the inherited one, so start from the theme's (its font family included).
+              style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontSize: 14, color: pai.strong),
+              items: [for (final t in send.targets) DropdownMenuItem(value: t.$1, child: Text(t.$2))],
+              onChanged: _chooseTarget,
+            ),
+          );
+    final note = Text(
+      phone
+          ? 'Only folders you allowed in the Files plugin are listed. Received files never replace a file.'
+          : 'Only folders you allowed in the Files plugin are listed. Received files never replace a file or become '
+                'runnable.',
+      style: TextStyle(fontSize: 12.5, height: 1.45, color: pai.muted),
+    );
+    final error = _sendError == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              _sendError!,
+              key: const Key('picker-send-error'),
+              style: TextStyle(fontSize: 13, color: pai.red),
+            ),
+          );
+    final get = send.onGet == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: InkWell(
+              key: const Key('picker-get'),
+              onTap: () {
+                Navigator.of(context).pop();
+                send.onGet!();
+              },
+              child: Text(
+                'Get a file from another device instead',
+                style: TextStyle(fontSize: 13.5, color: d.accentText),
+              ),
+            ),
+          );
+    if (phone) {
+      return PaiDialogBody(
+        primary: primary,
+        children: [
+          _phoneHeader(context),
+          const SizedBox(height: 10),
+          _quietList(context),
+          const SizedBox(height: 14),
+          PaiGroup(
+            children: [
+              PopupMenuButton<String>(
+                key: const Key('picker-to'),
+                enabled: !noTargets,
+                onSelected: _chooseTarget,
+                itemBuilder: (_) => [for (final t in send.targets) PopupMenuItem(value: t.$1, child: Text(t.$2))],
+                child: PaiRow(
+                  title: 'Send to',
+                  trailing: Text(toName ?? 'No device online', style: TextStyle(fontSize: 16, color: pai.muted)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: note),
+          ?error,
+          ?get,
+        ],
+      );
+    }
+    return PaiDialogBody(
+      primary: primary,
+      secondary: PaiDialogAction('Cancel', () => Navigator.of(context).pop()),
+      children: [
+        Text(
+          'Send a file',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pai.strong),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  label('From'),
+                  box(
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${send.fromName} (this device)',
+                        key: const Key('picker-from'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14, color: pai.strong),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+              child: PaiIcon(PaiGlyphs.transfers, size: 16, color: pai.muted),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  label('To'),
+                  box(Align(alignment: Alignment.centerLeft, child: targetsMenu)),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        label('File'),
+        _crumbRow(context),
+        const SizedBox(height: 10),
+        _quietList(context),
+        const SizedBox(height: 10),
+        note,
+        const SizedBox(height: 12),
+        Text(
+          'The file moves in checked parts you can follow, pause or cancel in Transfers.',
+          style: TextStyle(fontSize: 13.5, height: 1.45, color: pai.muted),
+        ),
+        ?error,
+        ?get,
       ],
     );
   }
@@ -331,7 +557,7 @@ extension _QuietPicker on _AccessibleFilePickerState {
           ),
         ),
         Text(
-          _dir == null ? 'Choose a file' : _leaf(_dir!),
+          _dir == null ? (widget.send != null ? 'Send a file' : 'Choose a file') : _leaf(_dir!),
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: pai.strong),
         ),
         Expanded(

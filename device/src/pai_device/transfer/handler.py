@@ -25,6 +25,8 @@ MAX_BYTES = 1024**3
 CHUNK = 4 * 1024 * 1024
 SHA256_HEX_LEN = 64
 HTTP_SERVER_ERROR = 500
+HTTP_CONFLICT = 409
+PAUSED = "paused"
 RETRIES = 5
 DEFAULT_DIR = "~/PAI Transfers"
 
@@ -109,24 +111,57 @@ class TransferHandler:
         self._max = max_bytes
         self._sleep = sleep
         self._slots = asyncio.Semaphore(concurrency)
+        self._paused: set[str] = set()  # the owner paused these: stop between chunks, keep what arrived
+        self._running: set[str] = set()  # one send / receive per transfer at a time
+
+    def pause(self, tid: str) -> None:
+        """``transfer.pause``: the running send or receive of ``tid`` stops at its next chunk, without a failure."""
+        if tid:
+            self._paused.add(tid)
 
     async def handle(self, message: dict[str, Any]) -> None:
         tid = str(message.get("transfer_id") or "")
-        if not tid or message.get("type") not in ("transfer.upload", "transfer.download"):
+        kind = message.get("type")
+        if kind == "transfer.pause":
+            self.pause(tid)
             return
-        async with self._slots:
-            try:
-                if message.get("type") == "transfer.upload":
+        if not tid or kind not in ("transfer.upload", "transfer.download"):
+            return
+        self._paused.discard(tid)  # a new upload / download frame is the resume
+        if tid in self._running:  # still running (a resume that came before it noticed the pause): carry on
+            return
+        self._running.add(tid)
+        try:
+            async with self._slots:
+                if kind == "transfer.upload":
                     await self.upload(tid, str(message.get("path") or ""), message.get("max_bytes"))
                 else:
                     await self.download(tid, message)
-            except asyncio.CancelledError:
-                raise
-            except _Refused as exc:
-                await self._c.fail(tid, str(exc))
-            except Exception as exc:
+        except asyncio.CancelledError:
+            raise
+        except _Paused:
+            logger.info("transfer %s paused; what arrived is kept", tid)
+        except _Refused as exc:
+            await self._c.fail(tid, str(exc))
+        except Exception as exc:
+            if await self._is_paused_on_server(tid):
+                logger.info("transfer %s paused; what arrived is kept", tid)
+            else:
                 logger.exception("transfer %s failed", tid)
                 await self._c.fail(tid, f"{type(exc).__name__}: {exc}")
+        finally:
+            self._running.discard(tid)
+
+    def _check_paused(self, tid: str) -> None:
+        if tid in self._paused:
+            raise _Paused(tid)
+
+    async def _is_paused_on_server(self, tid: str) -> bool:
+        """A refused chunk or download may mean the owner paused it and this device missed the frame."""
+        try:
+            return (await self._c.get(tid)).get("status") == PAUSED
+        except Exception:  # noqa: BLE001 - unknown means "not paused": the failure is reported as before
+            return False
 
     def _limit(self, server_max: Any) -> int:
         return min(self._max, int(server_max)) if isinstance(server_max, int) and server_max > 0 else self._max
@@ -153,6 +188,7 @@ class TransferHandler:
         failures, last = 0, [0]
         with open(real, "rb") as f:
             while pos < st.st_size:
+                self._check_paused(tid)
                 f.seek(pos)
                 block = f.read(min(CHUNK, st.st_size - pos))
                 if not block:
@@ -162,6 +198,12 @@ class TransferHandler:
                     failures = 0
                     _log_progress("sending", tid, pos, st.st_size, last)
                 except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+                    if (
+                        isinstance(exc, httpx.HTTPStatusError)
+                        and exc.response.status_code == HTTP_CONFLICT
+                        and await self._is_paused_on_server(tid)
+                    ):
+                        raise _Paused(tid) from None
                     failures += 1
                     if failures > RETRIES or (
                         isinstance(exc, httpx.HTTPStatusError)
@@ -218,18 +260,28 @@ class TransferHandler:
             with open(part, "rb") as f:
                 for block in iter(lambda: f.read(1024 * 1024), b""):
                     h.update(block)
+        keep_part = False
         try:
             failures, last = 0, [0]
             while offset < size:
+                self._check_paused(tid)
                 try:
                     with open(part, "ab") as out:
                         async for block in self._c.download(tid, offset):
+                            if tid in self._paused:
+                                break
                             out.write(block)
                             h.update(block)
                             offset += len(block)
                             _log_progress("receiving", tid, offset, size, last)
                     failures = 0
                 except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+                    if (
+                        isinstance(exc, httpx.HTTPStatusError)
+                        and exc.response.status_code == HTTP_CONFLICT
+                        and await self._is_paused_on_server(tid)
+                    ):
+                        raise _Paused(tid) from None
                     failures += 1
                     if failures > RETRIES or (
                         isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < HTTP_SERVER_ERROR
@@ -253,11 +305,19 @@ class TransferHandler:
                 os.rename(part, final)
             os.chmod(final, 0o644)  # received files are never executable
             await self._c.complete(tid, final)
+        except _Paused:
+            keep_part = True  # Resume continues from it (a Range request from its size)
+            raise
         finally:
-            try:  # the partial copy never outlives this call
-                os.unlink(part)
-            except OSError:
-                pass
+            if not keep_part:
+                try:  # the partial copy never outlives this call, unless the transfer is paused
+                    os.unlink(part)
+                except OSError:
+                    pass
+
+
+class _Paused(Exception):
+    """The owner paused this transfer: stop quietly, nothing is reported as a failure."""
 
 
 class _Refused(Exception):

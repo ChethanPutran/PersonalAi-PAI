@@ -26,6 +26,7 @@ class TransfersScreen extends StatefulWidget {
     this.thisDeviceId,
     this.pickFile,
     this.policy,
+    this.lister = listDirectory,
   });
   final TransferTracker tracker;
 
@@ -39,6 +40,9 @@ class TransfersScreen extends StatefulWidget {
 
   /// This device's folder rules (Files plugin). Drives the file browser and the "Save in" choices on this device.
   final TransferPolicy? policy;
+
+  /// Lists a folder for the quiet "Send a file" dialog (a fake in tests).
+  final DirLister lister;
 
   /// Progress arrives by push; this only re-reads the list now and then in case a frame was missed.
   final Duration fallbackPoll;
@@ -96,6 +100,26 @@ class _TransfersScreenState extends State<TransfersScreen> {
       await widget.tracker.cancel(id);
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not cancel that.')));
+    }
+  }
+
+  /// Pause or resume one transfer (quiet look). What arrived is kept; Resume continues from there.
+  Future<void> _pauseOrResume(String id, {required bool resume}) async {
+    try {
+      await (resume ? widget.tracker.resume(id) : widget.tracker.pause(id));
+    } on ApiException catch (e) {
+      final detail = e.body is Map ? (e.body as Map)['detail'] : null;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(detail?.toString() ?? (resume ? 'Could not resume that.' : 'Could not pause that.'))),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(resume ? 'Could not resume that.' : 'Could not pause that.')));
+      }
     }
   }
 
@@ -709,6 +733,7 @@ class TransferCard extends StatelessWidget {
       'requested' => 'Starting',
       'uploading' => 'Sending',
       'ready' => 'Waiting for ${t['to_name']}',
+      'paused' => 'Paused',
       'downloading' => 'Receiving',
       'done' => 'Arrived',
       'failed' => 'Failed',

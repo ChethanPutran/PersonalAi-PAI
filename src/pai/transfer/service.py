@@ -28,9 +28,14 @@ SERVER = "server"  # destination of a transfer that ends in the ArtifactStore
 KEEP_FINISHED_PER_USER = 50
 READY_TTL = timedelta(minutes=30)  # uploaded but not picked up
 IDLE_TTL = timedelta(minutes=15)  # no progress while uploading / downloading
+PAUSED_TTL = timedelta(hours=2)  # paused this long: the relay copy is dropped and the transfer expires
 ID_RE = re.compile(r"^xfer_[0-9a-f]{16}$")
 
-ACTIVE = ("requested", "uploading", "ready", "downloading")
+PAUSED = "paused"
+ACTIVE = ("requested", "uploading", "ready", "downloading", PAUSED)
+# Where a resumed transfer goes back to: the leg it was on (a download restarts from "ready", the device asks for a
+# Range from what it already has).
+RESUME_TO = {"requested": "requested", "uploading": "uploading", "ready": "ready", "downloading": "ready"}
 DONE = ("done", "failed", "cancelled", "expired")
 
 
@@ -261,6 +266,9 @@ class TransferService:
             return f"{name} ({human_size(size or 0)}) arrived on {rec['to_name']} in {human_duration(took)}{avg}" + (
                 f" as {rec['saved_as']}" if rec.get("saved_as") else ""
             )
+        if s == PAUSED:
+            done = f" at {t['percent']:.0f}%" if t["percent"] is not None else ""
+            return f"{name}: paused{done} ({route})"
         if s == "failed":
             return f"{name}: failed ({rec.get('error') or 'unknown reason'})"
         return f"{name}: {s}"
@@ -294,6 +302,11 @@ class TransferService:
                     await self._devices.send(d.id, frame)
         except Exception as exc:  # one dead socket must not stop the transfer  # noqa: BLE001 - boundary, handled below
             logger.debug("transfer progress push failed: {}", exc)
+
+    def is_paused(self, tid: str) -> bool:
+        """True while the owner has this transfer paused (the download stream stops at its next block)."""
+        rec = self._t.get(tid)
+        return rec is not None and rec["status"] == PAUSED
 
     async def note_download(self, tid: str, sent: int) -> None:
         """The destination has been sent ``sent`` bytes so far (called as the download streams)."""
@@ -650,22 +663,23 @@ class TransferService:
         rec.update(status="ready", updated_at=self._clock(), speed=None, _win=None)
         await self._push(rec, force=True)
         try:
-            await self._devices.send(
-                rec["to_device"],
-                {
-                    "type": "transfer.download",
-                    "transfer_id": tid,
-                    "filename": rec["filename"],
-                    "size": rec["size"],
-                    "sha256": rec["sha256"],
-                    "dest_path": rec["dest_path"],
-                    "max_bytes": self._max,
-                },
-            )
+            await self._devices.send(rec["to_device"], self._download_frame(rec))
         except Exception as exc:
             await self._finish(rec, "failed", f"could not reach {rec['to_name']}: {exc}")
             raise TransferError(f"could not reach {rec['to_name']}", 409) from exc
         return self.view(rec)
+
+    def _download_frame(self, rec: dict[str, Any]) -> dict[str, Any]:
+        """What tells the destination to fetch the file (again, after a pause: it resumes from its partial copy)."""
+        return {
+            "type": "transfer.download",
+            "transfer_id": rec["id"],
+            "filename": rec["filename"],
+            "size": rec["size"],
+            "sha256": rec["sha256"],
+            "dest_path": rec["dest_path"],
+            "max_bytes": self._max,
+        }
 
     # ---- destination device
     def open_download(self, user_id: str, device_id: str | None, tid: str) -> tuple[Path, int]:
@@ -686,7 +700,9 @@ class TransferService:
     async def complete(self, user_id: str, device_id: str | None, tid: str, saved_as: str | None) -> dict[str, Any]:
         rec = self._own(user_id, tid)
         self._role(rec, device_id, "destination")
-        if rec["status"] not in ("ready", "downloading"):
+        # A download that ended just as the user paused it still counts: the file is already in place.
+        finishing = rec["status"] == PAUSED and rec.get("_resume_from") in ("ready", "downloading")
+        if rec["status"] not in ("ready", "downloading") and not finishing:
             raise TransferError(f"transfer is {rec['status']}", 409)
         rec["saved_as"] = (saved_as or "")[:500] or None
         await self._finish(rec, "done", None)
@@ -700,6 +716,59 @@ class TransferService:
         if rec["status"] in DONE:
             return self.view(rec)
         await self._finish(rec, "failed", (reason or "the device reported a failure")[:300])
+        return self.view(rec)
+
+    @_traced("transfer.pause")
+    async def pause(self, user_id: str, tid: str) -> dict[str, Any]:
+        """Stop moving bytes but keep what arrived: the relay copy and the destination's partial copy stay.
+
+        Both devices are told (``transfer.pause``) so they stop between chunks without reporting a failure; a chunk
+        or download asked for while paused is refused (409) so a device that missed the frame stops too."""
+        rec = self._own(user_id, tid)
+        if rec["status"] == PAUSED:
+            return self.view(rec)
+        if rec["status"] not in ACTIVE:
+            raise TransferError(f"transfer is {rec['status']}", 409)
+        rec.update(_resume_from=rec["status"], status=PAUSED, updated_at=self._clock(), speed=None, _win=None)
+        frame = {"type": "transfer.pause", "transfer_id": tid}
+        for dev in (rec["from_device"], rec["to_device"]):
+            if dev == SERVER:
+                continue
+            try:
+                await self._devices.send(dev, frame)
+            except Exception as exc:  # noqa: BLE001 - an offline device stops anyway: the server refuses its chunks
+                logger.debug("transfer {}: pause frame to {} not delivered: {}", tid, dev, exc)
+        await self._push(rec, force=True)
+        return self.view(rec)
+
+    @_traced("transfer.resume")
+    async def resume(self, user_id: str, tid: str) -> dict[str, Any]:
+        """Continue a paused transfer from where it stopped: the device of the current leg is asked again and
+        resumes from the bytes already held (the server's for an upload, its own partial copy for a download)."""
+        rec = self._own(user_id, tid)
+        if rec["status"] != PAUSED:
+            if rec["status"] in ACTIVE:
+                return self.view(rec)
+            raise TransferError(f"transfer is {rec['status']}", 409)
+        back = RESUME_TO.get(rec.get("_resume_from") or "", "requested")
+        upload_leg = back in ("requested", "uploading")
+        device = rec["from_device"] if upload_leg else rec["to_device"]
+        if not await self._devices.is_connected(device):
+            name = rec["from_name"] if upload_leg else rec["to_name"]
+            raise TransferError(f"{name} is offline: it must be online to continue", 409)
+        rec.update(status=back, updated_at=self._clock(), speed=None, _win=None)
+        rec.pop("_resume_from", None)
+        frame = (
+            {"type": "transfer.upload", "transfer_id": tid, "path": rec["path"], "max_bytes": self._max}
+            if upload_leg
+            else self._download_frame(rec)
+        )
+        try:
+            await self._devices.send(device, frame)
+        except Exception as exc:
+            rec.update(_resume_from=back, status=PAUSED)
+            raise TransferError("could not reach the device; it is still paused", 409) from exc
+        await self._push(rec, force=True)
         return self.view(rec)
 
     @_traced("transfer.cancel")
@@ -756,6 +825,10 @@ class TransferService:
             if rec["status"] not in ACTIVE:
                 continue
             idle = now - rec["updated_at"]
+            if rec["status"] == PAUSED:
+                if idle > PAUSED_TTL:
+                    await self._finish(rec, "expired", "it was paused for too long")
+                continue
             if rec["status"] == "ready" and idle > READY_TTL:
                 await self._finish(rec, "expired", f"{rec['to_name']} did not pick it up in time")
             elif rec["status"] in ("requested", "uploading", "downloading") and idle > IDLE_TTL:

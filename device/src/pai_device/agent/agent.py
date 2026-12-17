@@ -535,7 +535,7 @@ class DeviceAgent:
                 self._background.append(asyncio.create_task(self._sync_remote_access_from_config()))
             return
 
-        if msg_type in ("transfer.upload", "transfer.download"):
+        if msg_type in ("transfer.upload", "transfer.download", "transfer.pause"):
             task = asyncio.create_task(self.transfers.handle(message), name=f"transfer:{message.get('transfer_id')}")
             self._transfer_tasks.add(task)
             task.add_done_callback(self._transfer_tasks.discard)
