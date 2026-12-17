@@ -67,7 +67,8 @@ Audit and direction in [PAI-FE-011](13_frontend/ui_redesign.md). The owner keeps
 | Devices, Terminal, Live log, Capabilities, Capability configuration, Plugin settings, Plugin test, Permissions (phase 4) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
 | Agents, Automations, Watches, Notes, Documents, Transfers, Settings, Help, Sign in, Voice, Test task, start-up (phase 5); empty/error/loading states and offline banner (phase 6) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
 | Every remaining app board: sign-in flow, search, notifications, dialogs, settings sub-pages, automation editor (phase 7a) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Not run on a phone; compared with the mockups in widget goldens only |
-| User web pages and admin panel restyle (phases 7b and 8) | [PAI-FE-011](13_frontend/ui_redesign.md) | Planned | - |
+| User web pages: home, sign in / sign up, chat, approval dialog, "Reset your password" page (phase 7b) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Compared with the boards in headless Chromium only |
+| Admin panel restyle (phase 8) | [PAI-FE-011](13_frontend/ui_redesign.md) | Planned | - |
 
 ## Home and command-center work (2026-12-13)
 

@@ -37,6 +37,18 @@ async def chat_page(request: Request) -> HTMLResponse:
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
+_RESET_PAGE = _PAGE.with_name("reset.html")
+
+
+@router.get("/reset-password", response_class=HTMLResponse, include_in_schema=False)
+async def reset_password_page(request: Request) -> HTMLResponse:
+    """Public "Reset your password" page for an admin-issued code; it posts to ``/api/v1/auth/reset-password``."""
+    if not _RESET_PAGE.is_file():
+        return HTMLResponse("<h1>Reset page not installed</h1>", status_code=500)
+    page = stamp_look(_RESET_PAGE.read_text(encoding="utf-8"), look_of_app(request.app))
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+
+
 @router.get("/web-device.js", include_in_schema=False)
 async def web_device_script() -> Response:
     """Registers the signed-in browser as a 'Web' device and keeps it online. Static, public."""

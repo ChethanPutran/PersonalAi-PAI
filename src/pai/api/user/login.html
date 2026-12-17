@@ -4,80 +4,135 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
-    <title>PAI — Login</title>
+    <title>PAI — Sign in</title>
     <link rel="stylesheet" href="/theme/css/tokens.css">
     <link rel="stylesheet" href="/theme/css/fonts.css">
     <link rel="stylesheet" href="/site.css">
     <script>try{var t=localStorage.getItem("pai.settings.theme")||"dark";if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
     <style>
-        body { margin: 0; min-height: 100vh; display: grid; place-items: center; color: var(--text); font: 15px/1.5 var(--font); }
-        form { width: min(360px, calc(100% - 32px)); background: var(--surface); border: 1px solid var(--accent-line);
-               border-radius: var(--radius); padding: 28px; box-shadow: var(--shadow); }
-        label { display: block; font-size: .85rem; color: var(--muted); margin: 12px 0 4px; }
-        input { width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line);
-                background: var(--bg); color: var(--text); font: inherit; }
-        input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-        button { width: 100%; margin-top: 20px; padding: 11px; border: 0; border-radius: var(--radius-sm);
-                 background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
-        #message { color: var(--muted); min-height: 1.2em; margin: 0; text-align: center; }
-        .wrap { display: grid; gap: 14px; }
+        /* HUD look (and the base the quiet rules in site.css refine): one centred card. */
+        body { margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.5 var(--font); }
+        [hidden] { display: none !important; }
+        .qpage { min-height: 100vh; display: grid; align-content: center; }
+        .qcard { width: min(380px, calc(100% - 32px)); margin: 24px auto; background: var(--surface); border: 1px solid var(--accent-line);
+                 border-radius: var(--radius); padding: 28px; box-shadow: var(--shadow); box-sizing: border-box; }
+        .qcard h1 { margin: 0 0 4px; font-size: 1.4rem; }
+        .qsub { margin: 0; color: var(--muted); font-size: .9rem; }
+        .qlabel { display: block; font-size: .85rem; color: var(--muted); margin: 12px 0 4px; }
+        .qfield { width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line);
+                  background: var(--bg); color: var(--text); font: inherit; box-sizing: border-box; }
+        .qfield:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+        .qbtn { width: 100%; margin-top: 20px; padding: 11px; border: 0; border-radius: var(--radius-sm);
+                background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
+        .qhint { margin: 4px 0 0; color: var(--muted); font-size: .8rem; }
+        .qmsg { margin: 12px 0 0; font-size: .9rem; }
+        .qmsg.bad { color: var(--bad, #e5484d); }
+        .qmsg.ok { color: var(--ok, #30a46c); }
+        .qmsg:empty { display: none; }
+        .qfoot { margin: 16px 0 0; text-align: center; color: var(--muted); font-size: .9rem; }
+        .qrow { display: flex; justify-content: space-between; align-items: baseline; }
+        .qrow .qlink { font-size: .85rem; }
+        .qlink { color: var(--accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+        :root[data-look="quiet"] .qpage { display: block; align-content: normal; }
+        :root[data-look="quiet"] .qbtn { margin-top: 22px; }
+        :root[data-look="quiet"] .qhint { color: var(--faint); font-size: 12.5px; margin-top: 6px; }
+        :root[data-look="quiet"] .qlink { color: var(--accent-text); font-weight: 500; }
     </style>
 </head>
 <body>
-    <div class="wrap">
-    <form id="login-form">
-        <h1 style="margin:0 0 6px">PAI</h1>
-        <label for="email">Email</label>
-        <input type="email" id="email" name="email" required>
-        <label for="password">Password</label>
-        <input type="password" id="password" name="password" required>
-        <button type="submit">Login</button>
-    </form>
-    <p id="message"></p>
+<div class="qpage">
+    <div class="qpage-top q-only">
+        <a class="qbrand" href="/"><span class="qtile"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg></span><span class="qname">PAI</span></a>
     </div>
-    <script>
-        const form = document.getElementById("login-form");
-        const message = document.getElementById("message");
+    <form class="qcard" id="auth-form" novalidate>
+        <div class="qcard-head">
+            <span class="qtile big q-only"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg></span>
+            <div>
+                <h1 id="heading">Sign in to PAI</h1>
+            </div>
+        </div>
+        <div id="name-row" hidden>
+            <label class="qlabel" for="name">Name</label>
+            <input class="qfield" id="name" name="name" autocomplete="name" maxlength="80" placeholder="Your name">
+        </div>
+        <label class="qlabel" for="email">Email</label>
+        <input class="qfield" type="email" id="email" name="email" autocomplete="email" required placeholder="you@example.com">
+        <div class="qrow">
+            <label class="qlabel" for="password">Password</label>
+            <a class="qlink" id="forgot" href="/reset-password">Forgot password?</a>
+        </div>
+        <input class="qfield" type="password" id="password" name="password" autocomplete="current-password" required>
+        <button class="qbtn primary wide" type="submit" id="submit">Sign in</button>
+        <p class="qmsg bad" id="message" role="alert"></p>
+        <p class="qfoot" id="switch-login">New here? <a class="qlink" href="#register">Create an account</a></p>
+        <p class="qfoot" id="switch-register" hidden>Already have an account? <a class="qlink" href="#login">Sign in</a></p>
+    </form>
+</div>
+<script src="/web-device.js"></script>
+<script>
+const TOKEN_KEY = "pai.settings.token";   // the key the home, chat and settings pages read
+const $ = id => document.getElementById(id);
+let mode = "login";
 
-        form.addEventListener("submit", async (event) => {
-            event.preventDefault();
+function setMode(m) {
+    mode = m;
+    const reg = m === "register";
+    document.title = reg ? "PAI — Create account" : "PAI — Sign in";
+    $("heading").textContent = reg ? "Create your account" : "Sign in to PAI";
+    $("name-row").hidden = !reg;
+    $("password").placeholder = reg ? "At least 8 characters" : "";
+    $("forgot").hidden = reg;
+    $("switch-login").hidden = reg;
+    $("switch-register").hidden = !reg;
+    $("submit").textContent = reg ? "Create account" : "Sign in";
+    $("password").autocomplete = reg ? "new-password" : "current-password";
+    $("message").textContent = "";
+}
+function fromHash() { setMode(location.hash === "#register" ? "register" : "login"); }
+window.addEventListener("hashchange", fromHash);
+fromHash();
 
-            const email = document.getElementById("email").value;
-            const password = document.getElementById("password").value;
+function detailText(d) {
+    const x = d && d.detail;
+    if (typeof x === "string") return x;
+    if (Array.isArray(x) && x.length) return String(x[0].msg || "").replace(/^Value error, /, "") || "Check the form and try again.";
+    return "Something went wrong. Please try again.";
+}
 
-            message.textContent = "Logging in...";
-
-            try {
-                const response = await fetch("/api/v1/auth/login", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        email: email,
-                        password: password
-                    })
-                });
-
-                const data = await response.json();
-
-                if (!response.ok) {
-                    message.textContent = data.detail || "Login failed";
-                    return;
-                }
-
-                message.textContent = "Login successful!";
-
-                // Example: use the returned token
-                console.log("Access token:", data.access_token);
-                console.log("User ID:", data.user_id);
-                console.log("Admin:", data.is_admin);
-
-            } catch (error) {
-                message.textContent = "Unable to connect to the server.";
-                console.error(error);
-            }
+$("auth-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const email = $("email").value.trim(), pw = $("password").value, name = $("name").value.trim();
+    const message = $("message"), btn = $("submit");
+    message.textContent = "";
+    if (!email || !pw) { message.textContent = "Enter your email and password."; return; }
+    if (mode === "register" && (pw.length < 8 || pw.length > 72)) { message.textContent = "Password must be 8 to 72 characters."; return; }
+    btn.disabled = true;
+    try {
+        const r = await fetch("/api/v1/auth/" + (mode === "login" ? "login" : "register"), {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: pw }),
         });
-    </script>
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+            if (r.status === 409) throw new Error("That email is already registered. Try signing in.");
+            if (r.status === 401) throw new Error("Wrong email or password.");
+            if (r.status === 429) throw new Error("Too many tries. Wait a few minutes and try again.");
+            throw new Error(detailText(d));
+        }
+        try { sessionStorage.setItem(TOKEN_KEY, d.access_token); } catch (e) { /* storage blocked: the chat page asks again */ }
+        $("password").value = "";
+        if (mode === "register" && name) {
+            // The name is optional and set after the account exists; a failure here must not block signing in.
+            await fetch("/api/v1/account/profile", {
+                method: "PATCH", headers: { "Content-Type": "application/json", Authorization: "Bearer " + d.access_token },
+                body: JSON.stringify({ display_name: name }),
+            }).catch(() => null);
+        }
+        await (window.PAIWebDevice && PAIWebDevice.start(d.access_token));   // show this browser under Devices
+        location.href = "/chat";
+    } catch (x) {
+        message.textContent = x.message === "Failed to fetch" ? "Can't reach the server." : x.message;
+    } finally { btn.disabled = false; }
+});
+</script>
 </body>
 </html>

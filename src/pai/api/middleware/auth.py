@@ -25,6 +25,7 @@ _PUBLIC_PATHS: set[str] = {
     "/openapi.json",
     "/favicon.ico",
     "/chat",  # the web chat shell (no data; its API calls need a token)
+    "/reset-password",  # the web "Reset your password" page (no data; it posts to /api/v1/auth/reset-password)
     "/web-device.js",
     "/voice-prefs.js",
     "/prompt-tools.js",
