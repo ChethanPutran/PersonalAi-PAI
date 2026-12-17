@@ -30,7 +30,23 @@ def test_only_an_admin_reads_the_log(harness) -> None:
     assert c.get(AUDIT, headers=harness.user["h"]).status_code == 403
     assert c.get(AUDIT + "/export", headers=harness.user["h"]).status_code == 403
     page = _get(harness)
-    assert page["persisted"] is False and page["capacity"] == 10_000 and page["kept"] >= 0
+    # security.audit.persist is on by default: the page comes from the audit_events table (ISS-0010)
+    assert page["persisted"] is True and page["capacity"] is None and page["retention_days"] == 90
+
+
+def test_the_stored_log_survives_a_restart(harness) -> None:
+    """A new repository over the same database (what a restart builds) still shows the events."""
+    from pai.security.audit.db_repository import DbAuditRepository
+    from pai.security.audit.view import AuditNames, AuditQuery
+
+    mark = f"restart-{uuid.uuid4().hex[:8]}"
+    _logger(harness).record(AuditEventType.CHANNEL_DENIED, user_id=harness.user["id"], allowed=False, reason=mark)
+    assert [r["reason"] for r in _get(harness, q=mark)["rows"]] == [mark]
+
+    fresh = DbAuditRepository(harness.ctx.database.factory, retention_days=90)
+    assert fresh.events == []
+    page = harness.client.portal.call(fresh.page, AuditQuery(q=mark), AuditNames())  # on the app's event loop
+    assert [r.reason for r in page.rows] == [mark]
 
 
 def test_admin_changes_are_recorded_and_shown_with_names(harness) -> None:

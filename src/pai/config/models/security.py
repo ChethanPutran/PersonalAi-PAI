@@ -120,9 +120,34 @@ class EncryptionConfig(BaseModel):
     tag_length: int = Field(default=16)  # 16 bytes for GCM
 
 
+#: Default number of days the security audit log is kept in the database.
+DEFAULT_AUDIT_RETENTION_DAYS = 90
+
+
+class AuditConfig(BaseModel):
+    """The security audit log's database copy (PAI-SEC-014). Restart to change."""
+
+    retention_days: int = Field(
+        default=DEFAULT_AUDIT_RETENTION_DAYS,
+        ge=1,
+        le=3650,
+        description="Days an audit event is kept in the database; older ones are deleted once a day.",
+    )
+    flush_seconds: float = Field(
+        default=1.0,
+        ge=0.1,
+        le=60.0,
+        description="Longest wait before recorded events are written to the database (they are written in batches).",
+    )
+    persist: bool = Field(
+        default=True, description="Keep the audit log in the database. Off = memory only (cleared on restart)."
+    )
+
+
 class SecurityConfig(BaseModel):
     """Security configuration."""
 
     authentication: AuthenticationConfig = AuthenticationConfig()
     authorization: AuthorizationConfig = AuthorizationConfig()
     encryption: EncryptionConfig = EncryptionConfig()
+    audit: AuditConfig = AuditConfig()

@@ -11,7 +11,7 @@
 | Implementation status | Implemented (read side over the in-memory store) |
 | Owner | Security module (no named owner) |
 | Created / Updated | 2026-12-17 / 2026-12-17 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related Documents | [audit_log.md](audit_log.md) (PAI-SEC-008, the log itself), [../13_frontend/ui_redesign.md](../13_frontend/ui_redesign.md) (PAI-FE-011, board AdminAudit), [../07_observability/README.md](../07_observability/README.md) |
 | Related ADRs | none |
 | Implementation References | `src/pai/security/audit/view.py`, `src/pai/api/routes/admin_audit.py`, `src/pai/api/routes/system.py` (`_admin_audit`), `src/pai/api/admin/static/js/views/audit.js`, `src/pai/api/admin/static/js/audit_model.js`, `src/pai/api/admin/static/css/quiet_audit.css` |
@@ -31,10 +31,12 @@ deleting devices, switching a user's plugin) were not even recorded.
 - Filters by kind (the board's Users / Devices / Plugins / Settings, plus Access and Runs), outcome, event type,
   account, time range and text; paging; newest first; a JSON export of the matching rows.
 - Record the admin changes the board lists that were missing.
-- Say plainly on the screen that the log lives in memory and is cleared on restart.
+- Say plainly on the screen how long events are kept (1.1: in the database for `retention_days`; 1.0 said the log
+  lived in memory and was cleared on restart).
 
 ### Non-Goals
-- Persistence, retention settings or tamper evidence: the store stays `InMemoryAuditRepository` (ISS-0010 stays open).
+- Tamper evidence (signing or hash-chaining rows) and off-site copies. (1.0 also left out persistence and retention;
+  1.1 added them, ISS-0010.)
 - A user-facing view of one's own audit trail.
 - Alerts on audit events (board AdminAlerts, ISS-0369).
 
@@ -67,25 +69,50 @@ deleting devices, switching a user's plugin) were not even recorded.
   server changes were already recorded.
 - **Screen** (`js/views/audit.js`, nav "Audit log" under Manage after Settings, icon `clipboard`): segments with counts,
   search, outcome, "Show routine checks", a When / Who / Action / Target table (When as "Today 14:52"), a row opens its
-  details, Newer / Older paging, Export, and the memory note ("Kept in the server's memory: N of at most 10,000 events
-  since ... A restart clears it"). Quiet look in `css/quiet_audit.css` (Export in the top bar, pill segments, one card
-  table; below 720 px each row stacks When / Who over Action and Target); HUD layout rules in `views.css`.
+  details, Newer / Older paging, Export, and the note under the table: "N events since <oldest>. Each event is kept
+  for 90 days, then deleted." (with `persist: false` it is still the 1.0 memory note, "... A restart clears it"). Quiet look in `css/quiet_audit.css` (Export in the top bar, pill segments, one card
+  table; below 760 px the shared one-card-per-row phone pattern); HUD layout rules in `views.css`.
+- **Durable store (1.1, ISS-0010)** (`security/audit/db_repository.py`, table `audit_events` in the main database,
+  `storage/models.AuditEventModel`, created by `create_all` on SQLite and PostgreSQL; indexes on `at`,
+  `(category, at)`, `type`, `actor_id`, `target_id`). Config `security.audit`: `persist` (default true),
+  `retention_days` (default 90, 1..3650), `flush_seconds` (default 1.0).
+  - `app_context` swaps the `AuditLogger`'s repository for a `DbAuditRepository` that wraps the old in-memory one as
+    its RECENT view: `append` stays synchronous and never touches the database (memory + a pending list), so no
+    request waits on an audit write; `events` / `query` still read memory.
+  - A background task (`audit-log-writer`, started after the database in the lifespan, stopped and flushed before the
+    database closes, 5 s budget) writes pending events in batches of 500 every `flush_seconds` and prunes rows older
+    than `retention_days` once a day. A database error is logged, the batch stays pending for the next try
+    (`last_error`) and the memory copy is untouched; past 50 000 pending events the oldest pending ones are dropped from
+    the queue only (`dropped`, one warning).
+  - Each row stores the event's own fields, the derived `category` / `outcome` / `routine` / `actor_id` / `target_id`
+    the screen filters on, a lowercased `search` text (action, target, reason, type, ids; 2000 characters) and the same
+    scalar, secret-free `details` the screen shows (`view.details_of`). An authorization's raw request is never stored.
+  - `DbAuditRepository.page` (flushes first, then SQL): the same filters as `query_rows` (text also matches the ids
+    whose e-mail or device name contains it, resolved at read time), per-category counts with one GROUP BY, newest
+    first (`at`, then id), `kept` = rows stored, `oldest_at`, `persisted: true`, `capacity: null`, `retention_days`.
+    The route falls back to the in-memory view if the database read fails.
 
 ### Limitations and known issues
-- In memory only: a restart empties the log and the oldest events drop once 10 000 are kept (ISS-0010).
+- Events recorded in the last `flush_seconds` before a crash (not a clean stop) are lost; a clean stop writes them.
+- Names are resolved at read time, so a renamed account shows its new e-mail on old rows; a deleted one shows its id.
+- Rows are not tamper-evident: anyone with database access can change them.
 - Device names exist only for devices still registered; a deleted device shows its id.
 - `AuditEvent.timestamp` is the server's UTC time; the screen shows it in the browser's time zone.
 
 ## 5. Proposed Design
 
-As built (section 4). A durable repository (database table with retention) would slot in behind the same
-`repository.events` read without changing the screen.
+As built (section 4). 1.1 put the database table behind the same `AuditLogger.record` call: no caller changed, and
+the screen reads the table through `page()`.
 
 ## 6. Design Alternatives
 
 - Reading the loguru log file: lines are free text, not filterable, and may rotate away; rejected.
 - Persisting the log first: the larger change (schema, retention, migration); the owner asked for the screen over the
-  existing log now, persistence later.
+  existing log first, persistence as the next change (1.1).
+- Writing each event to the database inside `record()`: every authorization would wait on an INSERT (and fail with
+  the database); rejected for the batched background writer.
+- A separate SQLite file for the audit log: one more file to back up and no PostgreSQL; the main database already has
+  backups and an admin view.
 - Filtering in the browser: would ship up to 10 000 events with every visit; the server filters and pages instead.
 
 ## 7. Implementation Plan
@@ -96,11 +123,12 @@ As built (section 4). A durable repository (database table with retention) would
 | 2 | Admin routes (page + export) | Done | `routes/admin_audit.py`, `server/application.py` |
 | 3 | Record the missing admin changes | Done | `routes/system.py` |
 | 4 | Admin screen, quiet + HUD | Done | `views/audit.js`, `audit_model.js`, `quiet_audit.css`, `views.css` |
-| 5 | Durable store | Not started | ISS-0010 |
+| 5 | Durable store, retention, daily prune | Done (1.1) | `security/audit/db_repository.py`, ISS-0010 |
 
 ## 8. Implementation Status
 
-Implemented 2026-12-17 (branch feat/admin-audit-log).
+Implemented 2026-12-17 (branch feat/admin-audit-log, PR #475); durable store 2026-12-17 (branch
+feat/audit-log-persistence).
 
 ## 9. Testing and Validation
 
@@ -112,18 +140,28 @@ Implemented 2026-12-17 (branch feat/admin-audit-log).
   keeps the id; filters by text, outcome, type, category, time and routine; paging; `limit` over 200 is 422; secrets
   and raw requests never reach a row; the export is an attachment with every matching row.
 - `node --test tests/admin/js/audit_model.test.mjs`: segments, parameters, counts, who / target text, chips, range,
-  memory note, detail rows, export name.
+  memory and retention notes, detail rows, export name.
+- `tests/security/test_audit_db_repository.py` (SQLite): `append` only queues, `flush` writes; eleven filter
+  combinations give the same page from the table as `query_rows` from memory; paging newest first; a new repository
+  over the same database (a restart) still shows the events; a database failure keeps events pending and in memory
+  and the next flush writes them; the pending cap drops from the queue only; rows older than the retention are pruned;
+  no secret or raw request is stored; the background writer flushes and `stop()` writes the rest.
+- `tests/storage/test_postgres_container.py::test_the_audit_log_is_written_read_and_pruned_on_postgresql`: the same
+  on PostgreSQL 16 in Docker (skipped without Docker).
+- `tests/admin/test_admin_audit_api.py`: the page says `persisted: true`, `retention_days: 90`; an event survives a
+  fresh repository over the app's database.
 
 ## 10. Known Limitations and Future Work
 
-Persistence and retention (ISS-0010). Alerts, backups and two-step verification boards wait for their own backends (ISS-0369).
+Tamper evidence for stored rows. Alerts, backups and two-step verification boards wait for their own backends (ISS-0369).
 
 ## 11. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-17 | 1.0 | Initial document | Admin redesign phase 8: the AdminAudit board over the existing log |
+| 2026-12-17 | 1.1 | Durable store in the main database, `security.audit` retention and daily prune, route reads the table, note says how long events are kept | ISS-0010 |
 
 ## 12. References
 
-`CLAUDE.md` Security Notes ("All authorization decisions are written to the audit log, which is in memory only").
+`CLAUDE.md` Security Notes (the audit log line, updated in 1.1).

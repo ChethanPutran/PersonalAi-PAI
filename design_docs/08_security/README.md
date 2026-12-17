@@ -51,7 +51,7 @@ It does **not** decide what runs (that is [orchestration](../01_orchestration/RE
 | [remote_access_rule.md](remote_access_rule.md) | PAI-SEC-007 | `remote_access_denial` and its callers | Approved (as built) | Implemented |
 | [audit_log.md](audit_log.md) | PAI-SEC-008 | `AuditLogger`, event types, retention | Approved (as built) | Partially implemented (memory only) |
 | [taint_and_untrusted_data.md](taint_and_untrusted_data.md) | PAI-SEC-009 | Security view of taint; design is in module 01 | Approved | Implemented (flag default off) |
-| [admin_audit_log_screen.md](admin_audit_log_screen.md) | PAI-SEC-014 | Admin Audit log screen: who did what, filters, paging, export, over the in-memory log | Approved | Implemented |
+| [admin_audit_log_screen.md](admin_audit_log_screen.md) | PAI-SEC-014 | Admin Audit log screen: who did what, filters, paging, export; the log is kept in the main database (ISS-0010) | Approved | Implemented |
 | [admin_password_reset.md](admin_password_reset.md) | PAI-SEC-013 | Forgot password: one-time reset code issued by the admin, public `/auth/reset-password` | Approved | Implemented |
 
 Device credentials and enrollment are designed in [module 03](../03_device_management/README.md) (see also
@@ -111,6 +111,7 @@ partly elsewhere (`tests/voice`, `tests/chat`, `tests/server`, `tests/plugins`);
 | 2026-12-11 | 1.0 | Audited: nine feature documents, claim check, gap list |
 | 2026-12-16 | 1.1 | PAI-SEC-013 admin-issued password reset codes |
 | 2026-12-17 | 1.2 | PAI-SEC-014 admin Audit log screen |
+| 2026-12-17 | 1.3 | PAI-SEC-014 1.1 / PAI-SEC-008 1.1: durable audit log (ISS-0010) |
 
 ## Deep audit 2026-12-11
 

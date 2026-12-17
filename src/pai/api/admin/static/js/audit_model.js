@@ -62,12 +62,17 @@ export function rangeText(page) {
   return `Showing ${from}–${to} of ${page.matched}`;
 }
 
-/** The note that says where the log lives: in memory, newest `capacity` events, cleared on restart. */
+/** The note that says where the log lives: in the database for `retention_days` days (the default), or, when the
+ *  server keeps it in memory only (`security.audit.persist: false`), the newest `capacity` events until a restart. */
 export function memoryNote(page, fmtWhen) {
-  const kept = page?.kept ?? 0;
-  const cap = page?.capacity ?? 0;
+  const kept = (page?.kept ?? 0).toLocaleString('en');
   const since = page?.oldest_at ? ` since ${fmtWhen(page.oldest_at)}` : '';
-  return `Kept in the server's memory: ${kept.toLocaleString('en')} of at most ${cap.toLocaleString('en')} events${since}. `
+  if (page?.persisted) {
+    const days = page.retention_days ?? 0;
+    return `${kept} events${since}. Each event is kept for ${days} day${days === 1 ? '' : 's'}, then deleted.`;
+  }
+  const cap = (page?.capacity ?? 0).toLocaleString('en');
+  return `Kept in the server's memory: ${kept} of at most ${cap} events${since}. `
     + 'A restart clears it, and the oldest events drop off when it is full.';
 }
 

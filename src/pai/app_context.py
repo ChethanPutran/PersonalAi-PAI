@@ -150,6 +150,17 @@ def create_app_context(config: Config) -> PAIAppContext:
     security_manager = SecurityManager(
         session_factory=database.factory, event_bus=event_bus, authorization_config=config.security.authorization
     )
+    if config.security.audit.persist:
+        # The audit log survives restarts: events go to the audit_events table in batches (PAI-SEC-014, ISS-0010);
+        # the in-memory recent view stays as it was. Started/stopped by the lifespan once the database is up.
+        from pai.security.audit.db_repository import DbAuditRepository
+
+        security_manager.audit_logger.repository = DbAuditRepository(
+            database.factory,
+            retention_days=config.security.audit.retention_days,
+            flush_seconds=config.security.audit.flush_seconds,
+            recent=security_manager.audit_logger.repository,
+        )
 
     plugin_artifact_store = LocalArtifactStore(packages_root=config.plugins.plugin_local_artifact_path)
     packager = PluginPackager(packages_root=config.plugins.plugin_local_artifact_path)

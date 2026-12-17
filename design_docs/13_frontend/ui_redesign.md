@@ -541,8 +541,8 @@ HUD layout rules at the end of `views.css`.
   When ("Today 14:52") / Who / Action (bold) / Target ("web_search for priya@example.com").
 - Added: Access and Runs segments (approvals, denials, terminals; executions and schedules) so nothing recorded is
   hidden; a count on each segment; search, an outcome select and "Show routine checks"; Newer / Older paging; a row opens
-  its details; a denied row carries a "denied" pill; the note under the table that the log is kept in memory and cleared
-  on restart (ISS-0010). Below 760 px the rows use the shared one-card-per-row phone pattern.
+  its details; a denied row carries a "denied" pill; the note under the table saying how long events
+  are kept (the log is in the main database since ISS-0010 was closed; the first version said a restart cleared it). Below 760 px the rows use the shared one-card-per-row phone pattern.
 - Alerts, Backups and two-step verification are still not built (ISS-0369).
 
 ## 9. Testing and Validation

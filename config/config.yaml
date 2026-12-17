@@ -343,6 +343,12 @@ security:
     iv_length: 12
     tag_length: 16
 
+  # Audit log (PAI-SEC-014): kept in the main database as well as in memory; restart needed to change.
+  audit:
+    persist: true
+    retention_days: 90     # older events are deleted once a day
+    flush_seconds: 1.0     # how often recorded events are written (batched, never on the request path)
+
 # ============================================================
 # STORAGE
 # ============================================================
