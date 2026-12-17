@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 1.1 |
+| Version | 1.4 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -395,6 +395,7 @@ links under each other, the page scrolls them in one row instead.
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-17 | 1.4 | Fix: the Capabilities Available tab's rows open their plugin again (ISS-0366). |
 | 2026-12-16 | 1.2 | Phase 7b, settings and help: the user Settings and Help web pages in the quiet look (top bar, section card, usage card, help tiles, search and questions); HUD unchanged. |
 | 2026-12-16 | 0.2 | Phase 2: components, motion primitives, shell, Home, Assistant; rail overflow fixed (ISS-0362). |
 | 2026-12-16 | 0.3 | Phase 2b: mockup-matched tokens, icons, building blocks, navigation, Home and Assistant. |
@@ -405,7 +406,7 @@ links under each other, the page scrolls them in one row instead.
 | 2026-12-16 | 0.9 | Phases 5 and 6: Agents, Automations, Watches, Notes, Documents, Transfers, Settings, Help, Sign in, Voice, Test task, start-up screen; quiet empty/error/loading states and the offline banner. |
 | 2026-12-16 | 1.1 | Settings > Usage, the "Add a device" page (Welcome, Devices) with the server's QR code, "Scan QR code" on the phone server picker. |
 | 2026-12-16 | 1.0 | Every remaining app board: sign-in flow (server choice, sign up, admin-code password reset, welcome, sign out), search, notifications, Home re-matched, dialogs, settings sub-pages, automation editor, desktop voice, tablet Home; document download wired. |
-| 2026-12-16 | 1.1 | Phase 7c: server notification feed in the bell, deep links from search and notifications, device file search row (ISS-0365). |
+| 2026-12-16 | 1.3 | Phase 7c: server notification feed in the bell, deep links from search and notifications, device file search row (ISS-0366). |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 
 ## 12. References
