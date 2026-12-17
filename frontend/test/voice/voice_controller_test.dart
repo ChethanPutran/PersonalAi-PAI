@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pai_mobile/services/voice/voice_captions.dart';
 import 'package:pai_mobile/services/voice/voice_controller.dart';
 import 'package:pai_mobile/services/voice/voice_events.dart';
 import 'package:pai_mobile/services/voice/voice_socket.dart';
@@ -305,23 +306,68 @@ void main() {
     expect(r.player.configuredRate, 24000); // output rate from session.ready: no setup delay before the first word
   });
 
-  test('text nobody shows does not rebuild the UI: partials and reply tokens are silent, states are not', () async {
+  test('partials and reply tokens rebuild the UI: they are the live captions (ISS-0387)', () async {
     final r = Rig();
     await r.boot();
     var rebuilds = 0;
     r.c.addListener(() => rebuilds++);
 
     r.t.serverJson({'type': 'transcript.partial', 'turn_id': 't1', 'text': 'what is'});
+    await pump();
+    expect(rebuilds, 1);
+    expect(r.c.captions.lines.single.text, 'what is');
+    expect(r.c.captions.lines.single.live, isTrue);
+
+    r.t.serverJson({'type': 'transcript.final', 'turn_id': 't1', 'text': 'what is the weather'});
     r.t.serverJson({'type': 'assistant.text.delta', 'turn_id': 't1', 'response_id': 'r1', 'delta': 'It is '});
     r.t.serverJson({'type': 'assistant.text.delta', 'turn_id': 't1', 'response_id': 'r1', 'delta': 'sunny.'});
     await pump();
-    expect(rebuilds, 0);
-    expect(r.c.userPartial, 'what is'); // still tracked for the chat history / other consumers
-    expect(r.c.assistantText, 'It is sunny.');
-
-    r.t.serverJson({'type': 'state', 'state': 'thinking', 'turn_id': 't1'});
+    expect(rebuilds, 4);
+    expect(r.c.captions.lines.map((l) => (l.speaker, l.text, l.live)).toList(), [
+      (VoiceSpeaker.user, 'what is the weather', false),
+      (VoiceSpeaker.assistant, 'It is sunny.', true),
+    ]);
+    r.t.serverJson({'type': 'assistant.text.done', 'turn_id': 't1', 'response_id': 'r1', 'text': 'It is sunny.'});
     await pump();
-    expect(rebuilds, greaterThan(0));
+    expect(r.c.captions.lines.last.live, isFalse);
+  });
+
+  test('captions: echo partials while PAI speaks are hidden, a barge-in keeps only what was spoken', () async {
+    final r = Rig();
+    await r.boot();
+    r.t.serverJson({'type': 'transcript.final', 'turn_id': 't1', 'text': 'tell me a story'});
+    r.t.serverJson({
+      'type': 'assistant.text.delta',
+      'turn_id': 't1',
+      'response_id': 'r1',
+      'delta': 'Once upon a time there was',
+    });
+    r.t.serverJson({'type': 'state', 'state': 'speaking', 'turn_id': 't1'});
+    r.t.serverJson({'type': 'speech.started', 'turn_id': 't2'});
+    r.t.serverJson({'type': 'transcript.partial', 'turn_id': 't2', 'text': 'once upon'}); // our own voice
+    await pump();
+    expect(r.c.captions.lines.where((l) => l.id == 't2'), isEmpty);
+
+    r.t.serverJson({
+      'type': 'assistant.interrupted',
+      'response_id': 'r1',
+      'reason': 'barge_in',
+      'spoken_text': 'Once upon',
+    });
+    r.t.serverJson({'type': 'state', 'state': 'listening', 'turn_id': 't3'});
+    r.t.serverJson({'type': 'transcript.partial', 'turn_id': 't3', 'text': 'stop'});
+    // a late token of the cut-off reply must not reopen it
+    r.t.serverJson({'type': 'assistant.text.delta', 'turn_id': 't1', 'response_id': 'r1', 'delta': ' a dragon'});
+    await pump();
+    final pai = r.c.captions.lines.firstWhere((l) => l.speaker == VoiceSpeaker.assistant);
+    expect(pai.text, 'Once upon');
+    expect(pai.interrupted, isTrue);
+    expect(r.c.captions.lines.last.text, 'stop');
+
+    // speech that never became a request disappears when the session goes idle
+    r.t.serverJson({'type': 'state', 'state': 'idle'});
+    await pump();
+    expect(r.c.captions.lines.where((l) => l.live), isEmpty);
   });
 
   test('audio frames are played the moment they arrive after audio.start (no wait for text or the end)', () async {

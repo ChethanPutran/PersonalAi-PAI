@@ -106,6 +106,12 @@ mark.hit.cur{background:rgba(255,150,0,.65);outline:1px solid rgba(255,150,0,.9)
 .bubble ul,.bubble ol{margin:.4em 0 .7em;padding-left:1.4em}
 .bubble a{color:var(--acc)}
 .bubble.err{color:var(--bad)}
+/* voice call captions (ISS-0387): who is speaking above each line; a line still being said is lighter */
+.msg.voice::before{content:"YOU";font:600 .7rem/1 var(--font-hud,inherit);letter-spacing:.18em;color:var(--mut);margin:0 0 6px}
+.msg.bot.voice::before{content:"PAI";color:var(--acc)}
+.msg.voice.live .bubble{opacity:.62}
+.msg.user.voice.live .bubble::after{content:"…"}
+.msg.voice.cut .bubble > :last-child::after{content:" —"}
 .status{color:var(--mut);font-size:.9rem;display:flex;align-items:center;gap:8px}
 .dots{display:inline-flex;gap:3px}.dots i{width:6px;height:6px;border-radius:50%;background:var(--mut);animation:b 1.2s infinite}
 .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
@@ -232,6 +238,8 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 :root[data-look="quiet"] .msg.user .bubble{background:var(--accent);color:#fff;border-radius:18px;padding:10px 16px;max-width:85%}
 :root[data-look="quiet"] .msg.user .bubble a{color:#fff}
 :root[data-look="quiet"] .msg.bot::before{content:"PAI";font:600 12px/1 var(--font-ui);color:var(--muted);margin:0 0 10px}
+:root[data-look="quiet"] .msg.user.voice::before{content:"You";font:600 12px/1 var(--font-ui);letter-spacing:0;color:var(--muted);margin:0 0 6px}
+:root[data-look="quiet"] .msg.bot.voice::before{content:"PAI";letter-spacing:0;color:var(--accent-text,var(--accent))}
 :root[data-look="quiet"] .steps{align-self:flex-start;min-width:206px;max-width:100%;margin:0 0 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:0 14px;color:var(--text);font-size:14px}
 :root[data-look="quiet"] .steps>summary{padding:8px 0;font-weight:600;color:var(--muted)}
 :root[data-look="quiet"] .steps>summary::after{content:none}
@@ -352,6 +360,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 
 <script src="/web-device.js"></script>
 <script src="/voice-prefs.js"></script>
+<script src="/voice-captions.js"></script>
 <script src="/approval-dialog.js"></script>
 <script src="/prompt-tools.js"></script>
 <script>
@@ -818,23 +827,34 @@ function voicePlay(buf){
   const at = Math.max(voice.ctx.currentTime + 0.03, voice.next); src.start(at); voice.next = at + ab.duration;
   voice.srcs.push(src); src.onended = () => { voice.srcs = voice.srcs.filter(x => x !== src); };
 }
-function voiceBot(){ if (!voice.bot) { voice.bot = addBot(); voice.botText = ""; } return voice.bot; }
+/* Live captions (ISS-0387): both sides appear in the thread while they are said, like a call's captions. The rules
+   live in voice-captions.js; this draws its changes: one message per line, a line still being said drawn lighter. */
+function voiceCaption(ch){
+  if (ch.op === "remove") { const n = voice.nodes.get(ch.key); if (n) n.m.remove(); voice.nodes.delete(ch.key); return; }
+  const l = ch.line; let n = voice.nodes.get(l.key);
+  if (!n) {
+    if (!thread.querySelector(".msg")) thread.replaceChildren();
+    if (l.speaker === "user") { const m = addUser(""); n = { m, b: m.querySelector(".bubble") }; } else n = addBot();
+    n.m.classList.add("voice"); voice.nodes.set(l.key, n);
+  }
+  n.m.classList.toggle("live", l.live); n.m.classList.toggle("cut", l.interrupted);
+  if (l.speaker === "user") n.b.textContent = l.text; else n.b.innerHTML = markdown(l.text);
+  if (!l.live) voice.nodes.delete(l.key);   // settled: it is plain chat history now
+}
 function voiceEvent(d){
+  if (voice.captions) { for (const ch of voice.captions.apply(d)) voiceCaption(ch); }
   switch (d.type) {
     case "session.ready": voice.outRate = d.output_sample_rate || 24000; voiceLive("Listening…"); break;
     case "speech.started": $("mic").classList.add("hear"); voiceLive("Listening…"); break;
     case "speech.stopped": $("mic").classList.remove("hear"); break;
-    case "transcript.partial": voiceLive(d.text); break;
-    case "transcript.final":
-      voiceLive(""); showBanner(""); if (!d.text) break;
-      if (!thread.querySelector(".msg")) thread.replaceChildren();
-      voice.bot = null; addUser(d.text); stick = true; toBottom(true); break;
+    case "transcript.partial": voiceLive(""); stick = true; toBottom(true); break;
+    case "transcript.final": voiceLive(""); showBanner(""); stick = true; toBottom(true); break;
     case "assistant.status": voiceLive(d.message || ""); break;
-    case "assistant.text.delta": { const { b } = voiceBot(); voiceLive(""); voice.botText += d.delta; b.innerHTML = markdown(voice.botText); toBottom(); break; }
-    case "assistant.text.done": { const { b } = voiceBot(); b.innerHTML = markdown(d.text || voice.botText || "(no reply)"); voice.bot = null; toBottom(); break; }
+    case "assistant.text.delta": voiceLive(""); toBottom(); break;
+    case "assistant.text.done": toBottom(); break;
     case "assistant.audio.start": voice.inAudio = true; voice.next = 0; break;
     case "assistant.audio.end": voice.inAudio = false; break;
-    case "assistant.interrupted": voiceStopPlayback(); voice.bot = null; break;
+    case "assistant.interrupted": voiceStopPlayback(); break;
     case "approval.requested": askApproval(d); break;      // the answer is a click; saying "yes" never approves
     case "approval.resolved": approvalAnswered(d); break;
     case "error": showBanner(d.message || "Voice error."); break;
@@ -849,6 +869,7 @@ async function voiceStart(){
   if (!deviceId) deviceId = (window.PAIWebDevice && (PAIWebDevice.id() || await PAIWebDevice.start(token))) || null;
   if (!deviceId) { showBanner("Couldn't register this browser as a device. Reload and try again."); return; }
   showBanner(""); voice.on = true; voiceUi(true); voiceLive("Connecting…");
+  voice.captions = window.PAIVoiceCaptions ? PAIVoiceCaptions.create() : null; voice.nodes = new Map();
   try {
     const cap = await api("/voice/capabilities");
     if (!cap.available) throw new Error("Voice isn't available: " + (cap.reason || "not configured") );
@@ -897,7 +918,8 @@ function voiceStop(){
   voiceStopPlayback();
   if (voice.stream) voice.stream.getTracks().forEach(t => t.stop());
   if (voice.ctx) voice.ctx.close().catch(() => {});
-  Object.assign(voice, { ws: null, ctx: null, stream: null, node: null, inAudio: false, bot: null });
+  for (const [k, n] of voice.nodes || []) if (n.m.classList.contains("user")) n.m.remove(); else n.m.classList.remove("live");
+  Object.assign(voice, { ws: null, ctx: null, stream: null, node: null, inAudio: false, captions: null, nodes: new Map() });
   voiceUi(false); voiceLive(""); loadSessions();
 }
 $("mic").onclick = () => voice.on ? voiceStop() : voiceStart();

@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-17 |
-| Version | 2.6 |
+| Version | 2.7 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -640,6 +640,7 @@ HUD layout rules at the end of `views.css`.
 | 2026-12-17 | 1.5 | Phase 7b: user web pages in the quiet look (home, sign in / sign up, chat, approval dialog) and the web "Reset your password" page. |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 | 2026-12-17 | 2.6 | Admin charts follow the boards in the quiet look (Usage, Resources, trace usage, device resources); HUD charts unchanged (ISS-0384). |
+| 2026-12-17 | 2.7 | Voice screen (app, both looks) and web chat voice: live captions of both sides under a smaller orb, beyond the Voice/PhoneVoice boards, which showed only the last heard line (user request; ISS-0387). |
 
 ## 12. References
 

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../chat/chat_service.dart';
 import '../../core/api/api_client.dart';
 import 'audio_io.dart';
+import 'voice_captions.dart';
 import 'voice_events.dart';
 import 'voice_socket.dart';
 import 'voice_tuning.dart';
@@ -82,6 +83,9 @@ class VoiceController extends ChangeNotifier {
   String? error;
   String? chatSessionId;
   bool bargeInSupported = true;
+
+  /// Both speakers' words, live (call captions). Read [VoiceCaptions.lines].
+  final VoiceCaptions captions = VoiceCaptions();
 
   /// 0..1, smoothed: the user's mic while listening, the assistant's voice while speaking.
   double get level => state == VoiceState.speaking ? _outLevel : _inLevel;
@@ -161,27 +165,36 @@ class VoiceController extends ChangeNotifier {
         unawaited(_onReady(ev));
       case StateChanged():
         state = ev.state;
-        if (ev.state == VoiceState.idle) statusMessage = '';
+        if (ev.state == VoiceState.idle) {
+          statusMessage = '';
+          captions.dropLiveUser(); // speech that never became a request (noise, our own echo)
+        }
       case SpeechStarted():
         userPartial = '';
         error = null;
+        captions.dropLiveUser();
       case SpeechStopped():
         break;
       case TranscriptPartial():
         userPartial = ev.text;
-        return; // not displayed on the voice screen: no rebuild per partial
+        // Words picked up while PAI is talking are almost always its own voice coming back through the
+        // speaker: show them only once they turn into a real barge-in (the state then leaves `speaking`).
+        if (state == VoiceState.speaking) return;
+        captions.userPartial(ev.turnId, ev.text);
       case TranscriptFinal():
         userText = ev.text;
         userPartial = '';
         assistantText = ''; // a new turn begins: clear the previous reply caption
         statusMessage = '';
+        captions.userFinal(ev.turnId, ev.text);
       case AssistantStatus():
         statusMessage = ev.message.isNotEmpty ? ev.message : ev.stage;
       case AssistantTextDelta():
         assistantText += ev.delta;
-        return; // not displayed on the voice screen: no rebuild per token
+        captions.assistantDelta(ev.responseId, ev.delta);
       case AssistantTextDone():
         assistantText = ev.text;
+        captions.assistantDone(ev.responseId, ev.text);
       case AssistantAudioStart():
         _responseOpen = true;
         unawaited(_player.configure(ev.sampleRate));
@@ -192,6 +205,7 @@ class VoiceController extends ChangeNotifier {
         _responseOpen = false;
         unawaited(_player.flush()); // the user must hear silence immediately
         if (ev.spokenText.isNotEmpty) assistantText = ev.spokenText;
+        captions.assistantInterrupted(ev.responseId, ev.spokenText);
         _outLevel = 0;
       case VoiceError():
         error = ev.message;
@@ -283,6 +297,7 @@ class VoiceController extends ChangeNotifier {
     userText = t;
     userPartial = '';
     assistantText = '';
+    captions.userTyped(t);
     _socket.send(InputTextMsg(t));
     _notify();
   }
