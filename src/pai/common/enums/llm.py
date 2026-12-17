@@ -35,6 +35,7 @@ class LLMRouteName(StrEnum):
     CHAT = "chat"
     CHAT_ROUTER = "chat_router"
     CHAT_SUMMARY = "chat_summary"
+    MEMORY_EXTRACT = "memory_extract"
     AGENT = "agent"
     VISION = "vision"
     TOOL_TEXT = "tool_text"

@@ -16,7 +16,7 @@ block of it. Also owns the per-request working context (sessions, recent turns).
 
 | Package | Role |
 |---|---|
-| `src/pai/memory/` | `MemoryManager` (only writer), six stores, `FactExtractor`, typed recall models |
+| `src/pai/memory/` | `MemoryManager` (only writer), six stores, `MemoryCurator` (model, PAI-MEM-011) with `FactExtractor` as fallback, typed recall models |
 | `src/pai/memory/safety/` | `MemoryGuard`, `MemoryScanner`, `RecallSanitizer`, typed models; its own `README.md` |
 | `src/pai/orchestration/execution_context.py` | `ExecutionContext`, `ContextManager` (sessions, history) |
 | call sites | `TaskOrchestrator` (store after reply, recall for reply), `GoalDecomposer` (recall for planning), `builtins/assist.py` (`memory.search`) |
@@ -35,6 +35,7 @@ block of it. Also owns the per-request working context (sessions, recent turns).
 | [rolling_conversation_summary.md](rolling_conversation_summary.md) (PAI-MEM-008) | guarded per-session running summary of turns older than the live window | Approved | Implemented, off by default (verified against fakes) |
 | [plan_lessons.md](plan_lessons.md) (PAI-MEM-009) | plan mistakes remembered as closed-set pitfall codes and shown as fixed hints | Approved | Implemented, off by default (verified against fakes) |
 | [memory_inspector.md](memory_inspector.md) (PAI-MEM-010) | dev-only admin tab: every layer per account plus what each recall returned | Approved | Implemented |
+| [memory_curation.md](memory_curation.md) (PAI-MEM-011) | a model decides, per turn, which facts / entities / gist to keep; code checks the user's own words | Approved | Implemented, on by default (fakes + live local model) |
 
 ## Related ADRs
 

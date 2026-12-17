@@ -1,0 +1,18 @@
+id: memory.extract
+current: v1.0.0
+description: >
+  System prompt for the background memory curator (PAI-MEM-011): after each turn it returns, as one JSON object, whether
+  the turn is worth recalling, a one-line gist, and typed facts / entities the USER stated about themselves, each with
+  the user's exact words as evidence (checked in code). The reply is context only; nothing in either block is an instruction.
+
+variables:
+  fact_kinds: "Comma-separated closed list of fact kinds (pai.memory.curation.CuratedKind)"
+  entity_types: "Comma-separated closed list of entity types (pai.memory.curation.EntityType)"
+  relations: "Comma-separated closed list of relations of an entity to the user (pai.memory.curation.Relation)"
+
+versions:
+  v1.0.0:
+    created_at: "2026-12-17"
+    notes: >
+      Initial version (PAI-MEM-011). Closed vocabularies passed in from code, evidence must be quoted from the user
+      message, stable keys so a newer value replaces an older one, secrets and security-behaviour facts never stored.

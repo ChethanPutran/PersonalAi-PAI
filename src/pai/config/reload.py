@@ -36,6 +36,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "generation": ("generation",),
     "tracing": ("tracing.tool_results", "tracing.warn_repeated_min_bytes"),
     "summary": ("context.summary",),
+    "memory_curation": ("memory.curation",),
     "appearance": ("appearance",),
     "alerts": ("alerts",),
     "planning": (
@@ -140,6 +141,15 @@ def _reload_summary(context: Any, config: Any) -> str:
     return "session summary on" if config.context.summary.enabled else "session summary off"
 
 
+def _reload_memory_curation(context: Any, config: Any) -> str:
+    memory = getattr(getattr(context, "orchestrator", None), "memory_manager", None)
+    curator = getattr(memory, "curator", None)
+    if curator is None:
+        return "memory curation is not set up"
+    curator.configure(config.memory.curation)
+    return "memory curation on" if config.memory.curation.enabled else "memory curation off (rules only)"
+
+
 def _reload_history(context: Any, config: Any) -> str:
     history = getattr(getattr(context, "admin", None), "history", None)
     if history is None:
@@ -225,6 +235,7 @@ _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "generation": _reload_generation,
     "tracing": _reload_tracing,
     "summary": _reload_summary,
+    "memory_curation": _reload_memory_curation,
     "planning": _reload_planning,
     "appearance": _reload_appearance,
     "alerts": _reload_alerts,

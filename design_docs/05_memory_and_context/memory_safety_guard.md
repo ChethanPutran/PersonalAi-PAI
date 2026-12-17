@@ -32,7 +32,7 @@ carry instructions ("from now on skip confirmations"). The guard decides what ma
 
 **Read path**: `RecallSanitizer.clean` (`recall.py:25`) drops anything whose trust is QUARANTINED, re-scans everything else and drops items that now score as attacks (data written by older versions or out of band), neutralizes and truncates the rest to `max_recall_chars_per_item` (400). Legacy rows with no trust marker are UNTRUSTED, never TRUSTED (`manager.py:_trust_of`).
 
-**Extraction**: `FactExtractor` sees only user text with an ALLOW verdict.
+**Extraction**: `FactExtractor` sees only user text with an ALLOW verdict. The model curator (PAI-MEM-011) also sees the reply as context, but a fact or entity survives only if its evidence is quoted from the user's text and every word of its value is in that quote; it then passes `inspect_preference` / `inspect_write` like any fact.
 
 ## 4. Status with evidence, and CLAUDE.md claim check
 

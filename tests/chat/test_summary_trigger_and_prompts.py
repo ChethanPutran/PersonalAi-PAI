@@ -73,6 +73,29 @@ async def test_the_route_asks_for_a_fold_after_the_reply_is_stored(session_facto
     assert r.status_code == 200 and spy.scheduled == [("u1", "s1")]
 
 
+class _FailingOrch(_Orch):
+    async def run(self, **kw):
+        raise RuntimeError("provider down")
+
+
+async def test_the_route_asks_for_a_fold_after_an_early_failed_answer_too(session_factory):
+    """A failed turn's messages are stored, so they count toward the chat's length (the fold used to be skipped)."""
+    spy = _Summarizer()
+    app = FastAPI()
+    app.include_router(chat_routes.router)
+
+    async def db():
+        async with session_factory() as s:
+            yield s
+
+    app.dependency_overrides[get_current_user] = lambda: "u1"
+    app.dependency_overrides[get_orchestrator] = lambda: _FailingOrch(spy)
+    app.dependency_overrides[get_db_session] = db
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r = await c.post("/chat", json={"device_id": "d", "message": "hi", "session_id": "s2"})
+    assert r.status_code == 200 and r.json()["status"] == "failed" and spy.scheduled == [("u1", "s2")]
+
+
 # ── the planner ─────────────────────────────────────────────────────────────
 
 

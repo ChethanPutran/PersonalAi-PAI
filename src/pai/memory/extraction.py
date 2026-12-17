@@ -22,10 +22,19 @@ from pydantic import BaseModel, Field
 
 
 class FactKind(StrEnum):
+    """Closed vocabulary of what a stored fact is about (the rule extractor uses the first four; the model curator all)."""
+
     PROFILE = "profile"  # who the user is (name, city, ...)
     LIKES = "likes"
     DISLIKES = "dislikes"
     PREFERS = "prefers"
+    LOCATION = "location"  # where the user lives / is now
+    WORK = "work"  # employer, job title, studies
+    RELATIONSHIP = "relationship"  # people in the user's life
+    ROUTINE = "routine"  # recurring habits and schedules
+    CONSTRAINT = "constraint"  # must / must not (diet, accessibility, ...)
+    GOAL = "goal"  # longer-running aims
+    POSSESSION = "possession"  # things the user owns (car, laptop, ...)
 
 
 class ExtractedFact(BaseModel):

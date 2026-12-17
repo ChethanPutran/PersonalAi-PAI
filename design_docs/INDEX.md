@@ -145,6 +145,7 @@
 | PAI-MEM-008 | [Rolling Conversation Summary](05_memory_and_context/rolling_conversation_summary.md) | Approved | Implemented, off by default (verified against fakes) |
 | PAI-MEM-009 | [Plan Lessons](05_memory_and_context/plan_lessons.md) | Approved | Implemented, off by default (verified against fakes) |
 | PAI-MEM-010 | [Memory Inspector (dev-only admin tab)](05_memory_and_context/memory_inspector.md) | Approved | Implemented (page not rendered in a browser) |
+| PAI-MEM-011 | [Memory Curation (model decides what to remember, code checks)](05_memory_and_context/memory_curation.md) | Approved | Implemented, on by default (fakes + live local model) |
 
 ### 06 Executors
 | ID | Document | Design status | Implementation status |

@@ -38,7 +38,7 @@ running drop counters.
 
 **`recall_for_prompt`** (`manager.py:978`) builds the text:
 
-1. `KNOWN USER PREFERENCES` (long-term).
+1. `KNOWN ABOUT THE USER` (long-term: keyword matches, the user's most important facts whatever the query, and facts the vector index found; PAI-MEM-011).
 2. `RELEVANT PAST INTERACTIONS`: semantic then episodic (plus short-term when retrying), de-duplicated by the first 200 characters, each as `- <relative time>: <text[:240]>`. A turn marked failed (or `exclude_from_recall`) is skipped unless `include_failed`; then it is labelled `(PREVIOUS ATTEMPT FAILED)` with its per-step error lines from the stored `ToolOutcome`s. `include_failed=None` is derived from retry wording (`_looks_like_retry`: "again", "retry", "what happened", "didn't work" ...).
 3. **Stale-claim filter** (`_is_stale_given_capabilities`): a memory that says "I can't take a photo" is dropped when `camera.capture` is currently available, so a past refusal does not poison later turns. Keyword table `_CAPABILITY_KEYWORDS` is hard-coded for nine capabilities.
 4. `KNOWN PROCEDURE` with step list and success rate.

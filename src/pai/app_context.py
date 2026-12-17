@@ -265,6 +265,10 @@ def create_app_context(config: Config) -> PAIAppContext:
         config=config.context.summary,
     )
     planning_engine.goal_decomposer.session_summarizer = session_summarizer
+    # What to remember from each turn, decided by a model (PAI-MEM-011; config memory.curation, route memory_extract).
+    from pai.memory.curation import MemoryCurator
+
+    memory_manager.curator = MemoryCurator(llm=llm_router, prompts=prompt_registry, config=config.memory.curation)
     planning_engine.goal_decomposer.folder_facts = security_manager.device_folders  # folder block + plan-time paths
 
     # ── Task store —

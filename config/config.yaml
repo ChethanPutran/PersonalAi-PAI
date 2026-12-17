@@ -133,6 +133,12 @@ memory:
       max_tokens: 8191
       batch_size: 32
 
+  # What to remember from each turn, decided by a model (design PAI-MEM-011; route llm_routes.memory_extract). Facts must
+  # quote the user's own words and still pass the memory guard; any failure falls back to the rule-based extractor.
+  curation:
+    enabled: true
+    min_confidence: 0.6
+
   knowledge_graph:
     enabled: false
     backend: neo4j
@@ -188,6 +194,7 @@ llm_routes:
   chat:                      {provider: airouter, model: inclusionai/ling-3.0-flash}  # replies + voice: latency matters most
   chat_router:               {provider: airouter, model: inclusionai/ling-3.0-flash}  # fast path: chat only, or act?
   chat_summary:              {provider: airouter, model: inclusionai/ling-3.0-flash}  # rolling chat summary (keep local if chats must stay here)
+  memory_extract:            {provider: local, model: Qwen/Qwen3-32B-AWQ}             # what to remember from each turn (local: personal facts stay here)
   agent:                     {provider: airouter, model: alibaba/qwen3.7-flash}       # long-running ReAct agents
   vision:                    {provider: airouter, model: alibaba/qwen3.7-flash}       # image.describe, OCR vision (needs vision in models.yaml)
   tool_text:                 {provider: airouter, model: inclusionai/ling-3.0-flash}  # text.summarize, document.summarize / ask
