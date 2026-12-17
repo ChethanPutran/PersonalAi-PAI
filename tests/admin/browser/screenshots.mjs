@@ -92,7 +92,7 @@ try {
   await chrome.eval(`[...document.querySelectorAll('.dialog button')].find(b => b.textContent.trim() === 'Cancel').click()`);
   await chrome.eval(`(() => { const r = [...document.querySelectorAll('#users-table tbody tr')].find(x => x.textContent.includes('shot-user@example.com')); [...r.querySelectorAll('button')].find(b => b.textContent.trim() === 'Delete').click(); })()`);
   await check('users: delete asks for confirmation', `!!${q('.dialog')} && ${q('.dialog')}.textContent.includes('cannot be undone')`, 3000); await chrome.sleep(200); await snap('07-users-delete-confirm');
-  await chrome.eval(`[...document.querySelectorAll('.dialog button')].find(b => b.textContent.trim() === 'Delete').click()`);
+  await chrome.eval(`(() => { const i = document.querySelector('#dlg-type'); i.value = 'shot-user@example.com'; i.dispatchEvent(new Event('input')); [...document.querySelectorAll('.dialog button')].find(b => b.textContent.trim() === 'Delete user').click(); })()`);
   await check('users: deleted user disappears', `!${q('#users-table')}.textContent.includes('shot-user@example.com')`, 8000);
   // ---- Tasks (all) : filter + detail
   await tab('tasks'); await check('tasks: table renders', `!!${q('#tasks-table')}`);

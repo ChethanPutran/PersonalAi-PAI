@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 1.4 |
+| Version | 1.5 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -372,6 +372,55 @@ match" line), the "How to talk to an agent" card and "Good to know" notes as a Q
 token, and the HUD's agent card and notes stay for the HUD look. Kept on purpose: the board's phone top bar wraps the
 links under each other, the page scrolls them in one row instead.
 
+### Phase 8a, admin panel foundation
+
+Branch `feat/admin-quiet-foundation` (boards AdminOverview, AdminSignIn, AdminForgotPassword, AdminSessionExpired,
+AdminStateEmpty/Error/Loading, AdminAskAI, AdminDeleteUser, AdminRevokeDevice).
+
+- **How the console learns the look.** `GET /api/v1/system/admin` stamps `data-look` on `<html>` from the running
+  settings (`pai.appearance.stamp_look` + `current_look`), and `AdminStaticFiles` stamps every `*.html` it serves
+  (`terminal.html`), so the quiet look never flashes the HUD and a settings reload applies on the next page load.
+  Scripts ask `js/look.js` `isQuiet()` only where the board places things differently; colours and sizes never branch
+  in JS.
+- **One sheet.** `css/quiet.css`, loaded last, every selector under `html[data-look="quiet"]` (a test checks this), so
+  the HUD sheets are untouched. Its first block is the quiet token set (light, and dark through
+  `prefers-color-scheme`): `--q-win/--q-side/--q-card/--q-soft/--q-page/--q-field/--q-hover/--q-sel`, the HUD aliases
+  re-pointed (`--text*`, `--line*`, `--ok/--warn/--danger/--info` and their `-soft`), the type scale in px
+  (`--fs-*`, plus `--fs-cap`, `--fs-ui`, `--fs-auth`) and the spacing scale with the boards' half steps (`--s-px`,
+  `--s-1h`, `--s-2h`, `--s-3h`, `--s-4h`, `--s-5h`, `--s-6h`, `--s-8`, `--s-9`); `test_type_scale` keeps every size and
+  gap on a token.
+- **Shell.** 224 px sidebar (accent tile, "PAI", an "Admin" badge; groups; 29 px rows; live counts as accent pills,
+  totals as grey numbers), the account in the sidebar foot (avatar, e-mail over the environment, menu opening upwards),
+  a 52 px top bar with the page title, one "Live" field holding the connection dot and the refresh interval ("Every
+  5s", "Paused") and a plain refresh button. The page head shows only the description and the page's buttons (the
+  title is in the top bar); content is at most 1120 px wide.
+- **Shared classes restyled** (later views only need these): `.card`/`.card-head`/`.card-body` (12 px radius, no
+  brackets), `.stat` with `.tone-<blue|violet|orange|teal|green|red|gray>` icon tiles, `.btn` (30 px, primary accent,
+  danger solid red, an icon-only danger button stays a red glyph), `.chip` (tinted, capitalised), `table.data`,
+  `.kv` and `.kv.rows` (the boards' ruled label | value list), `.field`/`.input`/`.select`/`.textarea` (filled
+  32 px), `.tabs`/`.tab`, `.callout`, `.state` (tile, title, one line, one button), skeleton rows, `.dialog` (480 px
+  card, `.dialog-head` with a `.q-mark` tile), toasts, the dropdown list, checkboxes, `.filter-chip`, `.linkish`.
+  New helpers: `.q-mark` (32 px coloured icon tile; `.sm` 26, `.xs` 22), `.q-badge`, `.q-only` / `.hud-only` (markup
+  for one look only).
+- **Screens.** Sign-in card (accent tile, "Forgot password?"), "Reset admin password" (PAI sends no e-mail, so it says
+  to ask another administrator for a one-time code and links the public `/reset-password` page from phase 7b; the board
+  wording "Send reset link" is not used), "Your session expired" (quiet only: a card with "Sign in again" instead of a
+  toast), the Overview (stat tiles, Jump to, Summary as ruled rows), Ask AI (a pill "Ask AI" button, the panel docked
+  at the right under the top bar, the read-only note under the box), and the confirm dialog: `confirmDialog` takes
+  `ic` (the tile icon) and `typeToConfirm` (the confirm button stays off until that text is typed; both looks). Delete
+  user asks for the e-mail; the device dialog says what Delete does (the board's "Revoke" is the existing Delete).
+- **Not built here.** Two-step verification (AdminTwoFactor): the backend has no second factor, so the board is not
+  built (ISS-0369). The boards' Audit log, Alerts and Backups pages have no backend either and are not in the sidebar.
+  `terminal.html` carries the look but does not load `quiet.css` yet (AdminTerminal is a later piece).
+
+**How to port an admin view (phases 8b+).** Render the board with a copy of `impl/mock_shot.sh` that uses its own temp
+dir (`mock_shot_<you>.sh <Board> light|dark 1440 900 out.png`), run the isolated server in the quiet look
+(`APPEARANCE__LOOK=quiet .venv/bin/python tests/admin/serve_isolated.py --port <p>`, register `admin@example.com`),
+screenshot the view at 1440x900 in headless Chromium with `prefers-color-scheme` emulated light and dark (the
+`tests/admin/browser/cdp.mjs` driver; Node 20 needs `--experimental-websocket`), and compare side by side
+(`impl/sbs.py`). Put view rules in `quiet.css` under a comment naming the view; use the shared classes first, tokens
+for every size and gap, `isQuiet()` only for placement, and keep every id the tests and `screenshots.mjs` use.
+
 ## 9. Testing and Validation
 
 - Backend: `.venv/bin/python -m pytest tests/server/test_appearance_api.py tests/admin/test_reload.py tests/admin/test_theme_tokens.py -q`
@@ -422,6 +471,7 @@ links under each other, the page scrolls them in one row instead.
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-17 | 1.5 | Phase 8a: admin panel foundation in the quiet look (look stamped on the admin pages, `css/quiet.css`, shell, shared classes, sign-in, reset, session expired, overview, Ask AI, confirm dialogs); HUD unchanged. |
 | 2026-12-17 | 1.4 | Fix: the Capabilities Available tab's rows open their plugin again (ISS-0366). |
 | 2026-12-16 | 1.2 | Phase 7b, settings and help: the user Settings and Help web pages in the quiet look (top bar, section card, usage card, help tiles, search and questions); HUD unchanged. |
 | 2026-12-16 | 0.2 | Phase 2: components, motion primitives, shell, Home, Assistant; rail overflow fixed (ISS-0362). |

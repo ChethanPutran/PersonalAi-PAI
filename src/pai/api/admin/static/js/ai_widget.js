@@ -7,6 +7,7 @@ import { btn } from './ui.js';
 import { icon } from './icons.js';
 import { shortId } from './format.js';
 import { initialState, begin, reduce, finish, historyFor, stepLabel, parseBlocks, suggestions, refLabel, HISTORY_KEY, snapshot, restore } from './ai_chat.js';
+import { isQuiet } from './look.js';
 
 // The request a route is about: #/traces/<id> or #/graph/<id>.
 export function traceFromHash(hash) {
@@ -49,9 +50,11 @@ export function mountAiWidget(root, { navigate }) {
   const clearBtn = btn('', { ic: 'refresh', size: 'sm', variant: 'ghost', title: 'New conversation', onclick: () => { stop(); state = initialState(); render(); } });
   const closeBtn = btn('', { ic: 'close', size: 'sm', variant: 'ghost', title: 'Close (Esc)', onclick: () => toggle(false) });
   const panel = h('section', { class: 'ai-panel hidden', id: 'ai-panel', role: 'dialog', 'aria-label': 'Ask AI' },
-    h('div', { class: 'ai-panel-head' }, h('strong', {}, 'Ask AI'), h('span', { class: 'faint' }, 'read-only'), h('span', { class: 'topbar-spacer' }), clearBtn, closeBtn),
-    scope, transcript, h('div', { class: 'ai-compose' }, input, sendBtn));
-  const fab = h('button', { class: 'ai-fab', id: 'ai-fab', type: 'button', title: 'Ask AI about errors', 'aria-label': 'Ask AI', 'aria-expanded': 'false', onclick: () => toggle(!open) }, icon('chat'));
+    h('div', { class: 'ai-panel-head' }, isQuiet() ? h('span', { class: 'q-mark xs', 'aria-hidden': 'true' }, icon('sparkle')) : null, h('strong', {}, 'Ask AI'), h('span', { class: 'faint' }, 'read-only'), h('span', { class: 'topbar-spacer' }), clearBtn, closeBtn),
+    scope, transcript, h('div', { class: 'ai-compose' }, input, sendBtn,
+      isQuiet() ? h('p', { class: 'ai-note' }, 'Read-only: it explains and suggests, it changes nothing.') : null));
+  const fab = h('button', { class: 'ai-fab', id: 'ai-fab', type: 'button', title: 'Ask AI about errors', 'aria-label': 'Ask AI', 'aria-expanded': 'false', onclick: () => toggle(!open) },
+    isQuiet() ? [icon('sparkle'), h('span', { class: 'ai-fab-label' }, 'Ask AI')] : icon('chat'));
   root.append(fab, panel);
 
   function toggle(v) {

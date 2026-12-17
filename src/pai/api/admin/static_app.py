@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from http import HTTPStatus
 from pathlib import Path
 
-from starlette.responses import Response
+from starlette.responses import HTMLResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
+
+from pai.appearance import look_of_app, stamp_look
 
 ADMIN_STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -28,6 +31,10 @@ class AdminStaticFiles(StaticFiles):
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         response = await super().get_response(path, scope)
+        if path.endswith(".html") and response.status_code == HTTPStatus.OK:
+            # Pages carry the configured look on <html> (PAI-FE-011 phase 8), like the /admin page itself.
+            page = (ADMIN_STATIC_DIR / path).read_text(encoding="utf-8")
+            response = HTMLResponse(stamp_look(page, look_of_app(scope.get("app"))))
         response.headers["Content-Security-Policy"] = TERMINAL_CSP if path == "terminal.html" else CSP
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
