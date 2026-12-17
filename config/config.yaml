@@ -157,7 +157,7 @@ llm_providers:
   airouter:
     kind: airouter
     base_url: null                      # null = the kind's default endpoint (https://api.airouter.in/v1)
-    api_key_env: LLM_PROVIDER__API_KEY  # the .env variable with the key
+    api_key_env: null                   # null = LLM_PROVIDERS__AIROUTER__API_KEY in .env (each provider has its own)
     temperature: 0.2
     max_tokens: 4096
     timeout: 60

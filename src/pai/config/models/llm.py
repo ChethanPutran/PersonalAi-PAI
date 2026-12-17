@@ -138,6 +138,9 @@ class LLMProviderConfig(BaseModel):
 
 #: The .env variable the old single `llm_provider` block read its key from; a provider converted from that block keeps it.
 LEGACY_KEY_ENV = "LLM_PROVIDER__API_KEY"
+#: The one provider id the shipped config.yaml pointed at `LLM_PROVIDER__API_KEY` before every provider got its own variable
+#: (ISS-0368). Only it (and a provider converted from the old `llm_provider` block) may still fall back to that variable.
+LEGACY_KEY_PROVIDER_ID = "airouter"
 _PROVIDER_ID = r"^[a-z0-9][a-z0-9_-]{0,39}$"
 _ENV_NAME = r"^[A-Za-z_][A-Za-z0-9_]{0,127}$"
 
@@ -183,7 +186,17 @@ class LLMProviderEntry(BaseModel):
     extra: dict[str, Any] = Field(default_factory=dict)
 
     def key_env(self, provider_id: str) -> str:
+        """The NAME of the .env variable this provider's key is read from: its own `api_key_env`, else
+        `LLM_PROVIDERS__<ID>__API_KEY`. One provider's variable is never read for another (ISS-0368)."""
         return self.api_key_env or default_key_env(provider_id)
+
+    def legacy_key_fallback(self, provider_id: str) -> bool:
+        """True only for the provider the old documentation tied to `LLM_PROVIDER__API_KEY` (id `airouter`, kind
+        airouter, no `api_key_env` of its own): while its own variable is unset it may still read the shared one, with a
+        warning. Any other provider never does, so a key meant for one host is never sent to another."""
+        return (
+            self.api_key_env is None and provider_id == LEGACY_KEY_PROVIDER_ID and self.kind == LLMProviderName.AIROUTER
+        )
 
     def to_provider_config(self, api_key: str | None, model: str | None) -> LLMProviderConfig:
         """The per-kind provider classes take an `LLMProviderConfig`; `model` is only the provider's fallback model (every

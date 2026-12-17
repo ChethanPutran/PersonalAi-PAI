@@ -4,7 +4,7 @@
 # Run (secrets come from the environment, never from the image):
 #   docker run -d -p 8000:8000 \
 #     -e SECURITY__JWT_SECRET=...   -e SECURITY__ENCRYPTION_KEY=... \
-#     -e LLM_PROVIDER__API_KEY=...  \
+#     -e LLM_PROVIDERS__AIROUTER__API_KEY=...  \
 #     -v pai-data:/app/data -v pai-logs:/app/logs  pai-backend
 # or --env-file .env. SECURITY__JWT_SECRET and SECURITY__ENCRYPTION_KEY are required (the app refuses to
 # start without them). First start takes about a minute. If the build cannot reach PyPI (some networks

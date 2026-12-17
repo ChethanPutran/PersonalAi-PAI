@@ -1375,8 +1375,8 @@ class LocalProvider(OpenRouterProvider):
 
     The provider's `base_url` (`llm_providers.<id>.base_url`) is the server's `/v1` root (default `http://localhost:8001/v1`, vLLM started with
     `--port 8001`; Ollama is `http://localhost:11434/v1`). A route's `model` is the name the server serves
-    (`vllm serve <name>` / `ollama list`). A key is sent as `Bearer` only if `LLM_PROVIDER__API_KEY` is set
-    (vLLM `--api-key`). The provider's `thinking` (default off) is sent as `chat_template_kwargs.enable_thinking`.
+    (`vllm serve <name>` / `ollama list`). A key is sent as `Bearer` only if the provider's OWN key variable is
+    set (`api_key_env`, default `LLM_PROVIDERS__<ID>__API_KEY`, e.g. `LLM_PROVIDERS__LOCAL__API_KEY`; vLLM `--api-key`). The provider's `thinking` (default off) is sent as `chat_template_kwargs.enable_thinking`.
     """
 
     name = LLMProviderName.LOCAL

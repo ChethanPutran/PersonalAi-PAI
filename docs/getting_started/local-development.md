@@ -27,7 +27,7 @@ Edit `.env` and replace every placeholder. The two you must set:
 openssl rand -hex 32        # → SECURITY__JWT_SECRET      (at least 32 characters, not a placeholder)
 openssl rand -base64 32     # → SECURITY__ENCRYPTION_KEY
 ```
-Add `LLM_PROVIDER__API_KEY` for any LLM feature, and `PAI_ADMIN_EMAILS=you@example.com` so your account can open the
+Add each LLM provider's own key (`LLM_PROVIDERS__AIROUTER__API_KEY` for the shipped `airouter` provider; `LLM_PROVIDERS__<ID>__API_KEY` for any other) for any LLM feature, and `PAI_ADMIN_EMAILS=you@example.com` so your account can open the
 admin panel. All variables are explained in [`configuration-and-secrets.md`](../installation/configuration-and-secrets.md).
 
 ```bash

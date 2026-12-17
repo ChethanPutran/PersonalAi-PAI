@@ -199,6 +199,8 @@ class LLMProviderKeyInfo(BaseModel):
     kind: str
     api_key_env: str
     key_set: bool
+    # The key was found only in the shared legacy LLM_PROVIDER__API_KEY, not in `api_key_env` (ISS-0368).
+    key_from_legacy: bool = False
 
 
 class LLMCatalog(BaseModel):
@@ -237,7 +239,11 @@ async def llm_catalog() -> LLMCatalog:
     providers = (
         [
             LLMProviderKeyInfo(
-                id=pid, kind=str(e.kind), api_key_env=e.key_env(pid), key_set=bool(config.llm_api_key(pid))
+                id=pid,
+                kind=str(e.kind),
+                api_key_env=e.key_env(pid),
+                key_set=bool(config.llm_api_key(pid)),
+                key_from_legacy=config.llm_key_from_legacy(pid),
             )
             for pid, e in config.llm_providers.items()
         ]

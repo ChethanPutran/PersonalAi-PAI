@@ -210,7 +210,7 @@ port 8000, health check on `/api/v1/system/health`). `compose.dev.yaml` mounts t
 | `.env` | Secrets only. Copy from `example.env`. |
 
 Environment variables in `example.env` (values omitted here on purpose): `DATABASE__PASSWORD`, `REDIS__PASSWORD`,
-`LLM_PROVIDER__API_KEY`, `NATS__USERNAME` / `NATS__PASSWORD` / `NATS__TOKEN`, `NEO4J__USERNAME` / `NEO4J__PASSWORD`,
+`LLM_PROVIDERS__<ID>__API_KEY` (one per LLM provider, e.g. `LLM_PROVIDERS__AIROUTER__API_KEY`, `LLM_PROVIDERS__LOCAL__API_KEY`), `NATS__USERNAME` / `NATS__PASSWORD` / `NATS__TOKEN`, `NEO4J__USERNAME` / `NEO4J__PASSWORD`,
 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_DEFAULT_REGION`, `SECURITY__JWT_SECRET`, `SECURITY__ENCRYPTION_KEY`.
 Also read by the code: `PAI_ADMIN_EMAILS`, `PAI_JWT_EXPIRES_MINUTES` (default 7 days) and, for the optional embedded device
 agent, `PAI_EMBED_AGENT`, `PAI_BACKEND_URL`, `PAI_EMAIL`, `PAI_PASSWORD`. Nested settings use `__`, for example

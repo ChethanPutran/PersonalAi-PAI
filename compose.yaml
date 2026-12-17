@@ -1,7 +1,7 @@
 # PRODUCTION: built image, no source mounts, restarts on failure/reboot.
 #   docker compose up -d --build        # build + (re)create the container
 #   docker compose logs -f pai-backend
-# Secrets come from .env (SECURITY__JWT_SECRET, SECURITY__ENCRYPTION_KEY, LLM_PROVIDER__API_KEY, ...).
+# Secrets come from .env (SECURITY__JWT_SECRET, SECURITY__ENCRYPTION_KEY, LLM_PROVIDERS__<ID>__API_KEY per LLM provider, ...).
 services:
   # PostgreSQL main database (image built from docker/Dockerfile.database). Not published on the host; the backend
   # reaches it as pai-database:5432. The password is DATABASE__PASSWORD from .env (the same value the backend uses).
