@@ -90,11 +90,7 @@
 </style>
 </head>
 <body>
-<header class="qnav q-only">
-  <a class="qbrand" href="/"><span class="qtile"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg></span><span class="qname">PAI</span></a>
-  <nav class="qlinks" aria-label="PAI"><a class="on" href="/" aria-current="page">Home</a><a href="/chat">Chat</a><a href="/api/v1/account/help">Help</a><a href="/api/v1/account/settings">Settings</a></nav>
-  <a class="qacct out" id="qacct" href="#account"><span class="qav" id="qacct-av" hidden></span><span class="qacct-t" id="qacct-t">Sign in</span></a>
-</header>
+<!-- pai:site-header -->
 <div class="wrap">
   <nav class="hud-only">
     <span class="logo">PAI</span>
@@ -178,15 +174,13 @@ const $=id=>document.getElementById(id);
 (function(){
   let tok=null;
   try{tok=sessionStorage.getItem(TOKEN_KEY)||localStorage.getItem(TOKEN_KEY)}catch{}
+  PaiSiteHeader.signedOut('#account');   // the header's "Sign in" goes to the card on this page
   if(!tok)return;
   const show=on=>{
     $('account').style.display=on?'none':'';
     $('cta').textContent=on?'Open chat':'Sign in / Sign up';
     $('cta').href=on?'/chat':'#account';
-    $('qacct').classList.toggle('out',!on);
-    $('qacct').href=on?'/api/v1/account/settings':'#account';
-    $('qacct-t').textContent=on?'Your account':'Sign in';
-    $('qacct-av').hidden=!on;
+    if(on)PaiSiteHeader.signedIn({});else PaiSiteHeader.signedOut('#account');
   };
   show(true);
   fetch('/api/v1/account/profile',{headers:{Authorization:'Bearer '+tok}}).then(r=>{
@@ -198,8 +192,7 @@ const $=id=>document.getElementById(id);
     return r.ok?r.json():null;
   }).then(p=>{
     if(!p)return;
-    const nm=(p.display_name||p.email||'').trim();
-    $('qacct-av').textContent=nm.split(/[\s@.]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('')||'?';
+    PaiSiteHeader.signedIn(p);
   }).catch(()=>{});   // server unreachable: keep the signed-in view
 })();
 function setMode(m){

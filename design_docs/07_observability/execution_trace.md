@@ -22,9 +22,10 @@ The root span id is the literal `"root"`; other span ids are 16 hex characters. 
 `data/traces/<day>/<trace_id>.blobs/<ref>.txt` (`<ref>` = first 16 hex of sha1 of the redacted text).
 
 **`TraceStore`**: ring buffer of 500 traces (`max_traces`) with at most 2000 events each, a `TraceSummary` per trace (name, user id, status, event and error counts,
-`has_llm`, `has_tool`, summed tokens and cost, goal text 200 chars, voice mode), live SSE subscriber queues (512 events each, oldest dropped), and an
+`has_llm`, `has_tool`, summed tokens and cost, goal text 200 chars, voice mode, `channel` and `device_id`), live SSE subscriber queues (512 events each, oldest dropped), and an
 async writer: events go to a 5000-entry queue (overflow is silently dropped, best effort), flushed every 2 s or 200 events, appended to the day file chosen by the
 first event of the batch. `start()` sweeps old day folders and rehydrates up to `max_traces` files from the last `retention_days` (7). `stop()` wakes subscribers, flushes with a 5 s bound.
+`channel` (`trace_channel`: voice mode, else `origin` chat/schedule/agent/plugin, else the trace name: `agent.run` agent, `scheduler.run` schedule, `orchestrator.command` command, `orchestrator.execute_action` action, `managed_server.*` system; empty when unknown) and `device_id` (`source_device_id`, else `device_id`, 80 chars) come from the `trace.start` attributes as stored, never re-read; `GET /system/traces` adds `device_name` from the device registry (empty for a deleted device). ISS-0379.
 Retention deletes whole UTC day folders older than `retention_days` (blobs included); other folder names are left alone.
 
 **Blobs** (`put_blob`/`get_blob`/`restore_full`): ids validated by regex (no path traversal), 1 000 000 char cap, 8 MB in-memory LRU cache, redacted again on write.

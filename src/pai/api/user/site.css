@@ -94,50 +94,9 @@ code, pre, kbd { font-family: var(--font-mono); }
 :root[data-look="quiet"] .card { box-shadow: var(--shadow); }
 :root[data-look="quiet"] .card:hover { border-color: var(--accent-line-strong); }
 
-/* settings and help (phase 7b) -----------------------------------------------------------------------------------------
-   The quiet look's site top bar (brand, Home / Chat / Help / Settings, account menu) used by the settings and help pages
-   (boards WebSettings / WebHelp). Hidden in the HUD look, which keeps each page's own header. */
-.q-top { display: none; }
-:root[data-look="quiet"] { --q-sel: rgba(255,255,255,.08); --q-field: rgba(255,255,255,.07); }
-:root[data-look="quiet"][data-theme="light"] { --q-sel: rgba(0,0,0,.065); --q-field: rgba(0,0,0,.05); }
-@media (prefers-color-scheme: light) { :root[data-look="quiet"]:not([data-theme="dark"]) { --q-sel: rgba(0,0,0,.065); --q-field: rgba(0,0,0,.05); } }
-:root[data-look="quiet"] .q-top { display: block; border-bottom: 1px solid var(--line); background: var(--bg); position: sticky; top: 0; z-index: 20; }
-.q-top-in { max-width: 1120px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 8px 16px; }
-.q-brand { display: flex; align-items: center; gap: 10px; margin-right: 8px; color: var(--text); text-decoration: none;
-  font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
-.q-mark { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; flex: none; }
-.q-mark svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2.2; }
-.q-links { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.q-links::-webkit-scrollbar { display: none; }
-.q-links a { height: 32px; padding: 0 12px; border-radius: 8px; display: flex; align-items: center; font-size: 14px; font-weight: 500;
-  color: var(--muted); text-decoration: none; white-space: nowrap; flex: none; }
-.q-links a:hover { background: var(--q-field); color: var(--text); }
-.q-links a[aria-current="page"] { background: var(--q-sel); color: var(--text); font-weight: 600; }
-.q-acct { position: relative; flex: none; }
-.q-acct summary { list-style: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 4px; border-radius: 18px;
-  cursor: pointer; font-size: 13.5px; font-weight: 500; }
-.q-acct summary::-webkit-details-marker { display: none; }
-.q-acct summary:hover { background: var(--q-field); }
-.q-acct summary svg { width: 14px; height: 14px; fill: none; stroke: var(--faint); stroke-width: 1.75; }
-.q-av { width: 30px; height: 30px; border-radius: 50%; background: #7C3AED; color: #fff; font-size: 12px; font-weight: 600;
-  display: grid; place-items: center; flex: none; }
-.q-menu { position: absolute; right: 0; top: 42px; min-width: 200px; padding: 6px; border-radius: 12px; background: var(--surface);
-  border: 1px solid var(--line); box-shadow: var(--shadow); z-index: 30; }
-.q-menu .q-who { padding: 8px 10px 10px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.q-menu button, .q-menu a { display: flex; width: 100%; align-items: center; height: 34px; padding: 0 10px; border: 0; border-radius: 8px;
-  background: none; cursor: pointer; font-size: 14px; color: var(--text); text-decoration: none; }
-.q-menu button:hover, .q-menu a:hover { background: var(--q-field); }
-
-@media (max-width: 860px) {
-  :root[data-look="quiet"] .q-top-in { padding: 10px 16px; gap: 8px; }
-  :root[data-look="quiet"] .q-acct .q-name { display: none; }
-  :root[data-look="quiet"] .q-brand { margin-right: 0; }
-  :root[data-look="quiet"] .q-brand-t { display: none; }
-  :root[data-look="quiet"] .q-links a { padding: 0 10px; }
-}
 /* ── Quiet web pages, shared parts (phase 7b, boards WebHome / WebChat / WebSignIn / WebSignUp) ───────────────────
    Markup the HUD look never shows carries .q-only; HUD-only markup carries .hud-only. The site header (.qnav), the
-   brand, the account pill, fields, buttons and the centred sign-in card are reused by every user page. */
+   brand, fields, buttons and the centred sign-in card are reused by every user page. */
 .q-only { display: none !important; }
 :root[data-look="quiet"] .q-only { display: revert !important; }
 :root[data-look="quiet"] .qtile.q-only { display: grid !important; }
@@ -145,34 +104,58 @@ code, pre, kbd { font-family: var(--font-mono); }
 :root[data-look="quiet"] body { font-family: var(--font-ui); }
 :root[data-look="quiet"] body::before { background: var(--bg); }
 
-/* site header: brand, Home / Chat / Help / Settings, the account pill */
-:root[data-look="quiet"] .qnav { display: flex !important; align-items: center; gap: 24px; height: 58px; padding: 0 40px;
-  border-bottom: 1px solid var(--line); background: var(--bg); position: relative; z-index: 20; }
-:root[data-look="quiet"] .qbrand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none;
-  font: 700 17px/1 var(--font-ui); letter-spacing: -.01em; }
+/* The site header (one markup: site-header.html, served in place of <!-- pai:site-header -->; boards WebHome, WebChat,
+   WebSettings, WebHelp): brand, Home / Chat / Help / Settings, then "Sign in" or the account menu. A page may narrow
+   it to its own content width with --qnav-max (Settings and Help: 1120px). */
+:root[data-look="quiet"] { --q-sel: rgba(255,255,255,.08); --q-field: rgba(255,255,255,.07); }
+:root[data-look="quiet"][data-theme="light"] { --q-sel: rgba(0,0,0,.065); --q-field: rgba(0,0,0,.05); }
+@media (prefers-color-scheme: light) { :root[data-look="quiet"]:not([data-theme="dark"]) { --q-sel: rgba(0,0,0,.065); --q-field: rgba(0,0,0,.05); } }
+:root[data-look="quiet"] .qnav { display: block !important; height: 58px; box-sizing: border-box; border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 86%, transparent); -webkit-backdrop-filter: saturate(180%) blur(16px);
+  backdrop-filter: saturate(180%) blur(16px); position: sticky; top: 0; z-index: 20; }
+:root[data-look="quiet"] .qnav-in { max-width: var(--qnav-max, 1200px); height: 100%; margin: 0 auto; padding: 0 24px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 16px; }
+:root[data-look="quiet"] .qbrand { display: inline-flex; align-items: center; gap: 10px; margin-right: 8px; color: var(--text);
+  text-decoration: none; font: 650 16px/1 var(--font-ui); letter-spacing: -.02em; flex: none; }
 :root[data-look="quiet"] .qtile { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: #fff;
   display: grid; place-items: center; flex: none; }
 :root[data-look="quiet"] .qtile.big { width: 48px; height: 48px; border-radius: 12px; }
-:root[data-look="quiet"] .qlinks { display: flex; gap: 2px; min-width: 0; }
-:root[data-look="quiet"] .qlinks a { height: 32px; padding: 0 12px; border-radius: 8px; display: flex; align-items: center;
+:root[data-look="quiet"] .qlinks { display: flex; justify-content: flex-start; align-items: center; gap: 2px; flex: 1; min-width: 0; padding: 0;
+  overflow-x: auto; scrollbar-width: none; }
+:root[data-look="quiet"] .qlinks::-webkit-scrollbar { display: none; }
+:root[data-look="quiet"] .qlinks a { height: 32px; padding: 0 12px; border-radius: 8px; display: flex; align-items: center; flex: none;
   font: 500 14px/1 var(--font-ui); color: var(--muted); text-decoration: none; white-space: nowrap; margin: 0; }
-:root[data-look="quiet"] .qlinks a:hover { background: var(--field); color: var(--text); }
-:root[data-look="quiet"] .qlinks a.on { color: var(--text); background: var(--sel); }
-:root[data-look="quiet"] .qacct { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; height: 38px;
-  padding: 0 14px 0 4px; border: 1px solid var(--line); border-radius: 999px; color: var(--text); text-decoration: none;
-  font: 500 13px/1 var(--font-ui); background: var(--card); }
-:root[data-look="quiet"] .qacct:hover { border-color: var(--accent-line-strong); }
-:root[data-look="quiet"] .qacct.out { padding: 0 14px; }
+:root[data-look="quiet"] .qlinks a:hover { background: var(--q-field); color: var(--text); }
+:root[data-look="quiet"] .qlinks a.on { color: var(--text); background: var(--q-sel); font-weight: 600; }
+:root[data-look="quiet"] .qacct-in { display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: 18px;
+  border: 1px solid var(--line); color: var(--text); text-decoration: none; font: 500 13.5px/1 var(--font-ui); flex: none; }
+:root[data-look="quiet"] .qacct-in:hover { border-color: var(--accent-line-strong); }
+:root[data-look="quiet"] .qacct { position: relative; flex: none; }
+:root[data-look="quiet"] .qacct-in[hidden], :root[data-look="quiet"] .qacct[hidden] { display: none; }
+:root[data-look="quiet"] .qacct summary { list-style: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 4px;
+  border-radius: 18px; border: 1px solid var(--line); cursor: pointer; font: 500 13.5px/1 var(--font-ui); color: var(--text); }
+:root[data-look="quiet"] .qacct summary::-webkit-details-marker { display: none; }
+:root[data-look="quiet"] .qacct summary:hover { background: var(--q-field); }
+:root[data-look="quiet"] .qacct-t { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-look="quiet"] .qchev { width: 14px; height: 14px; fill: none; stroke: var(--faint); stroke-width: 1.75; flex: none; }
 :root[data-look="quiet"] .qav { width: 28px; height: 28px; border-radius: 50%; background: var(--avatar); color: #fff;
   display: grid; place-items: center; font: 600 11px/1 var(--font-ui); text-transform: uppercase; flex: none; }
+:root[data-look="quiet"] .qmenu { position: absolute; right: 0; top: 42px; min-width: 200px; padding: 6px; border-radius: 12px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); z-index: 30; }
+:root[data-look="quiet"] .qwho { padding: 8px 10px 10px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+:root[data-look="quiet"] .qwho:empty { display: none; }
+:root[data-look="quiet"] .qmenu button, :root[data-look="quiet"] .qmenu a { display: flex; width: 100%; align-items: center; height: 34px;
+  padding: 0 10px; border: 0; border-radius: 8px; background: none; cursor: pointer; font: 400 14px/1 var(--font-ui);
+  color: var(--text); text-decoration: none; margin: 0; }
+:root[data-look="quiet"] .qmenu button:hover, :root[data-look="quiet"] .qmenu a:hover { background: var(--q-field); }
 @media (max-width: 640px) {
-  :root[data-look="quiet"] .qnav { gap: 10px; padding: 0 14px; height: 54px; }
-  :root[data-look="quiet"] .qnav .qbrand span.qname { display: none; }
-  :root[data-look="quiet"] .qlinks { overflow-x: auto; scrollbar-width: none; }
+  :root[data-look="quiet"] .qnav { height: 54px; }
+  :root[data-look="quiet"] .qnav-in { padding: 0 14px; gap: 8px; }
+  :root[data-look="quiet"] .qbrand { margin-right: 0; }
+  :root[data-look="quiet"] .qbrand .qname { display: none; }
   :root[data-look="quiet"] .qlinks a { padding: 0 9px; }
-  :root[data-look="quiet"] .qacct { padding: 0 4px; border: 0; background: none; }
-  :root[data-look="quiet"] .qacct .qacct-t { display: none; }
-  :root[data-look="quiet"] .qacct.out .qacct-t { display: inline; }
+  :root[data-look="quiet"] .qacct summary { padding: 0 4px; border: 0; }
+  :root[data-look="quiet"] .qacct-t, :root[data-look="quiet"] .qchev { display: none; }
 }
 
 /* fields and buttons */

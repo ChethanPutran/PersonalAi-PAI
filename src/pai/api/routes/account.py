@@ -20,8 +20,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user, get_db
+from pai.api.user_pages import SitePage, render_user_page
 from pai.app_context import PAIAppContext, get_app_context
-from pai.appearance import look_of_app, stamp_look
 from pai.devices.models import DeviceStatus
 from pai.security.tokens.auth import ahash_password, averify_password, create_access_token
 from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now
@@ -46,7 +46,7 @@ async def help_page(request: Request) -> HTMLResponse:
     """What PAI can do, with examples. Static, public information (no user data)."""
     if not _HELP_PAGE.is_file():
         return HTMLResponse("<h1>Help page not installed</h1>", status_code=500)
-    page = stamp_look(_HELP_PAGE.read_text(encoding="utf-8"), look_of_app(request.app))
+    page = render_user_page(request.app, _HELP_PAGE, SitePage.HELP)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
@@ -54,7 +54,7 @@ async def help_page(request: Request) -> HTMLResponse:
 async def settings_page(request: Request) -> HTMLResponse:
     if not _PAGE.exists():
         return HTMLResponse(f"<h1>Settings page not installed</h1><p>Expected: {_PAGE}</p>", status_code=500)
-    page = stamp_look(_PAGE.read_text(encoding="utf-8"), look_of_app(request.app))
+    page = render_user_page(request.app, _PAGE, SitePage.SETTINGS, signed_in=True)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 

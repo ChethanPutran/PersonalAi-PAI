@@ -284,11 +284,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 </style>
 </head>
 <body>
-<header class="qnav q-only">
-  <a class="qbrand" href="/"><span class="qtile"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg></span><span class="qname">PAI</span></a>
-  <nav class="qlinks" aria-label="PAI"><a href="/">Home</a><a class="on" href="/chat" aria-current="page">Chat</a><a href="/api/v1/account/help">Help</a><a href="/api/v1/account/settings">Settings</a></nav>
-  <a class="qacct" id="qacct" href="/api/v1/account/settings"><span class="qav" id="qacct-av">?</span><span class="qacct-t">Your account</span></a>
-</header>
+<!-- pai:site-header -->
 <div class="app">
   <aside class="side" id="side">
     <div class="top"><a class="brand" href="/">PAI</a></div>
@@ -862,7 +858,7 @@ $("input").addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy && !runUi($("input").value)) send($("input").value); }
 });
 $("form").addEventListener("submit", e => { e.preventDefault(); if (busy) { abort && abort.abort(); } else if (!runUi($("input").value)) send($("input").value); });
-$("new").onclick = newChat; $("signout").onclick = signOut;
+$("new").onclick = newChat; $("signout").onclick = signOut; PaiSiteHeader.onSignOut(signOut);
 const openSide = () => document.body.classList.add("open"), closeSide = () => document.body.classList.remove("open");
 $("menu").onclick = openSide; $("scrim").onclick = closeSide;
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeSide(); });
@@ -873,7 +869,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeSide();
   try {
     const p = await api("/account/profile"); const nm = p.display_name || p.email.split("@")[0];
     $("who-name").textContent = nm; $("who-email").textContent = p.display_name ? p.email : ""; $("avatar").textContent = (nm[0] || "?");
-    $("qacct-av").textContent = nm.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("") || "?";
+    PaiSiteHeader.signedIn(p);
   } catch { return; }
   deviceId = window.PAIWebDevice ? await PAIWebDevice.start(token) : null;   // this browser is the source device; stays online while the page is open
   await Promise.all([loadSessions(), loadDevices(), loadCommands()]);

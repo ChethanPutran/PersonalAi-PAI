@@ -17,7 +17,6 @@ from pai.api.routes import account as account_routes
 from pai.common.constants import API_PREFIX
 
 USER_DIR = Path(__file__).resolve().parents[2] / "src/pai/api/user"
-SECTION_MARKER = "/* settings and help (phase 7b)"
 
 # Ids the settings page script reads (profile, usage, cloud server, sign-out): renaming one breaks the page.
 SETTINGS_IDS = (
@@ -61,8 +60,8 @@ def test_settings_page_keeps_every_scripted_id_and_adds_the_quiet_top_bar(look: 
     page = _page("settings", look)
     for element_id in SETTINGS_IDS:
         assert f'id="{element_id}"' in page, element_id
-    assert 'class="q-top"' in page and 'class="q-head"' in page
-    assert 'href="settings" aria-current="page"' in page and 'id="q-signout"' in page
+    assert 'class="qnav q-only"' in page and 'class="q-head"' in page
+    assert 'href="/api/v1/account/settings" aria-current="page"' in page and 'id="qacct-out"' in page
     # The HUD keeps its own header, sidebar foot and "Back to chat": the quiet look only hides them.
     for hud_part in ('class="side-foot"', 'class="side-help"', "back-chat", 'class="page-title"'):
         assert hud_part in page
@@ -95,12 +94,12 @@ def test_help_page_has_tiles_search_questions_and_keeps_the_hud_notes() -> None:
 
 def test_help_page_reads_no_user_data_on_the_server() -> None:
     page = _page("help", "hud")
-    assert 'id="q-name"></span>' in page and 'id="q-who"></div>' in page  # filled in the browser, if signed in
+    assert 'id="qacct-t">Your account</span>' in page and 'id="qacct-who"></div>' in page  # filled in the browser
 
 
-def test_shared_top_bar_block_is_appended_once_at_the_end_of_site_css() -> None:
+def test_site_css_styles_one_site_header_only_in_the_quiet_look() -> None:
     css = (USER_DIR / "site.css").read_text(encoding="utf-8")
-    assert css.count(SECTION_MARKER) == 1
-    block = css.split(SECTION_MARKER, 1)[1]
-    assert ".q-top { display: none; }" in block  # hidden in the HUD look
-    assert ':root[data-look="quiet"] .q-top { display: block;' in block
+    # The two old headers (.q-top for settings/help, the .qnav pill for home/chat) are one now (ISS-0379).
+    assert ".q-top" not in css and ".q-acct" not in css
+    assert css.count('\n:root[data-look="quiet"] .qnav {') == 1  # one rule set, plus its phone size
+    assert ".q-only { display: none !important; }" in css  # hidden in the HUD look

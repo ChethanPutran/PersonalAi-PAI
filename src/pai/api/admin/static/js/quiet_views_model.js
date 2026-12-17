@@ -18,16 +18,23 @@ export function fmtDayTime(when, now = new Date()) {
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${hm}`;
 }
 
-/** Traces whose goal, name, id or user contains `query` (case ignored); an empty query keeps them all. */
+/** Traces whose goal, name, id, user, channel or device contains `query` (case ignored); an empty query keeps them all. */
 export function filterTraces(traces, query) {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return traces;
-  return traces.filter((t) => [t.goal, t.name, t.trace_id, t.user_id].some((v) => v && String(v).toLowerCase().includes(q)));
+  return traces.filter((t) => [t.goal, t.name, t.trace_id, t.user_id, t.channel, t.device_name].some((v) => v && String(v).toLowerCase().includes(q)));
 }
 
-/** The grey line under a trace's goal: its id and how it arrived ("demo_e45 · voice"). */
+/** A device's label in a trace row: its name, else the start of its id ("" when the trace names none). */
+export function traceDevice(t) {
+  if (t.device_name) return t.device_name;
+  return t.device_id ? String(t.device_id).slice(0, 8) : '';
+}
+
+/** The grey line under a trace's goal, as on the board: id, channel and device ("req_8f2c41 · chat · Desk Linux").
+ *  Older summaries without a channel fall back to how it arrived (mode). */
 export function traceSubline(t) {
-  return [t.trace_id, t.mode || null].filter(Boolean).join(' · ');
+  return [t.trace_id, t.channel || t.mode || null, traceDevice(t) || null].filter(Boolean).join(' · ');
 }
 
 /** Step counts from planVsReality rows: "2 done · 1 failed" (the trace header's Steps cell). */
@@ -95,4 +102,52 @@ export function textStats(text) {
   const bytes = new TextEncoder().encode(s).length;
   const size = bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`;
   return `${lines} line${lines === 1 ? '' : 's'} · ${size}`;
+}
+
+/** A value as the short text of a table cell: "12 items", "path: ~/Reports, sort: modified", a cut string; "—" for
+ *  nothing. The full value stays in the row's details. */
+export function shortValue(v, max = 60) {
+  if (v == null || v === '') return '—';
+  const cut = (s) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+  if (typeof v === 'string') return cut(v.replace(/\s+/g, ' ').trim());
+  if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? '' : 's'}`;
+  if (typeof v === 'object') {
+    const part = (x) => (x == null ? 'null' : Array.isArray(x) ? `[${x.length}]` : typeof x === 'object' ? '{…}' : String(x));
+    const keys = Object.keys(v);
+    return keys.length ? cut(keys.map((k) => `${k}: ${part(v[k])}`).join(', ')) : '—';
+  }
+  return cut(String(v));
+}
+
+/** The quiet overview's one "Tasks and tool calls" table (board AdminTraceDetail): each planned or run task with
+ *  the tool call that ran it (device, input, output), then the tool calls no task owns (an agent's, a direct one).
+ *  A task and a call are the same step when they share the span or the task id, within one trace. */
+export function taskToolRows(ov) {
+  const tools = ov?.tools || [];
+  const used = new Set();
+  const rows = [];
+  for (const g of ov?.tasks || []) {
+    for (const t of g.tasks || []) {
+      const k = tools.findIndex((c, i) => !used.has(i) && c.traceId === t.traceId
+        && ((t.nodeId && (c.nodeId === t.nodeId || c.anchorNodeId === t.nodeId)) || (c.taskId && c.taskId === t.id)));
+      const call = k >= 0 ? tools[k] : null;
+      if (call) used.add(k);
+      rows.push({ step: t.id, capability: t.capability, deviceId: call?.deviceId ?? null, input: call?.input ?? null,
+        output: call?.output ?? null, status: call?.status ?? t.status, durationMs: call?.durationMs ?? t.durationMs,
+        error: call?.error ?? t.error, group: g.label, tainted: !!t.tainted, call, traceId: t.traceId, nodeId: call?.nodeId ?? t.nodeId });
+    }
+  }
+  tools.forEach((c, i) => {
+    if (used.has(i)) return;
+    rows.push({ step: c.taskId || null, capability: c.capability, deviceId: c.deviceId, input: c.input, output: c.output,
+      status: c.status, durationMs: c.durationMs, error: c.error, group: c.via || null, tainted: false, call: c, traceId: c.traceId, nodeId: c.nodeId });
+  });
+  return rows;
+}
+
+/** The line under "Tasks and tool calls": "Plan versus what happened · 2 stages · no replan". */
+export function taskToolHeadline(totals) {
+  const stages = 1 + Number(totals?.stages || 0);   // the first plan, plus each later stage
+  const replans = Number(totals?.replans || 0);
+  return ['Plan versus what happened', `${stages === 1 ? 'stage 1' : `${stages} stages`}`, replans ? `${replans} replan${replans === 1 ? '' : 's'}` : 'no replan'].join(' · ');
 }

@@ -10,8 +10,8 @@
 | Status | Approved |
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
-| Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 2.1 |
+| Created / Updated | 2026-12-16 / 2026-12-17 |
+| Version | 2.2 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -331,8 +331,13 @@ is kept and hidden only in quiet; quiet-only markup carries `.q-only`, HUD-only 
 - Deliberate gaps: the sign-in button says "Sign in" (the board's "Login"); the chat sidebar keeps its profile /
   settings / sign-out footer on desktop (the board shows it on phones only); on phones the chat list stays a drawer
   behind the menu button instead of the board's stacked list above the conversation; the chat's step card keeps its
-  existing text ("Done · 2 steps"); the settings and help pages draw the same site header with their own `.q-top`
-  classes (built in parallel), so the user pages have two header implementations to merge later.
+  existing text ("Done · 2 steps").
+- One site header (ISS-0379): every user page with a header (home, chat, settings, help) has the marker
+  `<!-- pai:site-header -->`, which `pai.api.user_pages.render_user_page` replaces with `user/site-header.html` (the
+  page's own link selected with `aria-current="page"`, account menu or "Sign in" shown first by whether the page needs a
+  sign-in). `/site-header.js` (`window.PaiSiteHeader`: `signedIn(profile)`, `signedOut(href)`, `onSignOut(fn)`) fills
+  the avatar, name and email and closes the menu; each page keeps its own sign-out. One set of `.qnav` classes in
+  `site.css` (the settings/help `.q-top` copy is gone); settings and help narrow it with `--qnav-max: 1120px`.
 
 Phase 2 (first version) implemented (branch `feat/ui-components-shell-home`, superseded by 2b above):
 
@@ -504,9 +509,13 @@ AdminActive, AdminTasks). Rules in the "A1" block at the end of `css/quiet.css`;
   the canvas.
 - **Events, Raw JSON, Tasks, Active Tasks**: lower-case status pills, plain row icons, grey mono ids, "Today 19:42"
   times, numbered and coloured JSON with its size under it, "Showing the newest 200" under a full Tasks list.
-- **Not as drawn, on purpose.** The trace overview keeps Tasks and Tool calls as two cards (the board merges them into
-  one table). Trace rows show the trace id and how the request arrived, not the channel and device (the list summary
-  does not carry them). Raw JSON's Copy stays beside Refresh, not in the top bar. Graph and DAG nodes keep their size.
+- **Trace rows and the merged table** (ISS-0379): a row's line under the goal is `id · channel · device`
+  (`TraceSummary.channel` / `device_id`, the list adds `device_name`; the id stays first). In the quiet look the trace
+  overview's Tasks and Tool calls are one "Tasks and tool calls" table (Step, Capability, Device, Input, Output, Status,
+  Time; a row opens its parameters, output, approval and "Open in spans"; `quiet_views_model.taskToolRows`,
+  `css/quiet_traces.css`); the HUD keeps the two sections.
+- **Not as drawn, on purpose.** The merged table's Device shows the device id shortened (a call records the id only).
+  Raw JSON's Copy stays beside Refresh, not in the top bar. Graph and DAG nodes keep their size.
   The DAG minimap stays.
 
 ### Phase 8d, admin panel at phone and tablet width
@@ -595,6 +604,7 @@ HUD layout rules at the end of `views.css`.
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-17 | 2.2 | Fix: one site header for the user web pages (`site-header.html` + `site-header.js`, the settings/help `.q-top` copy removed), trace rows show channel and device (`TraceSummary.channel` / `device_id`, `device_name` in the list), and the quiet trace overview merges Tasks and Tool calls into one table (ISS-0379). |
 | 2026-12-17 | 2.1 | Phase 8e: admin Audit log (board AdminAudit) over the in-memory audit log, with Export in the top bar, pill segments with counts (plus Access and Runs), search, outcome, routine checks, paging and the "kept in memory" note; `css/quiet_audit.css` ([PAI-SEC-014](../08_security/admin_audit_log_screen.md); ISS-0369 narrowed). |
 | 2026-12-17 | 2.0 | Phase 8d: admin panel fixed at phone and tablet width in the quiet look (`css/quiet_narrow.css`: page heads wrap, phone table cards grow with their content, the trace page stacks; ISS-0374). |
 | 2026-12-17 | 1.9 | Fix: Send a file chooses From (another device: typed path), its crumb starts at "Home", the phone's paused row is no longer cut off, and pausing on an older device is refused instead of failing the transfer (ISS-0373). |
