@@ -21,6 +21,26 @@ String formatBytes(num n) {
   return i == 0 ? '${v.toStringAsFixed(0)} B' : '${v.toStringAsFixed(1)} ${units[i]}';
 }
 
+/// "180 of 820 MB": what arrived out of the whole, in the whole's unit, as the boards write it (short enough for a
+/// phone row). Below 10 of that unit one decimal is kept ("0.9 of 1.4 GB").
+String bytesOf(num done, num total) {
+  const units = ['B', 'KB', 'MB', 'GB'];
+  var i = 0;
+  var scale = 1.0;
+  while (total / scale >= 1024 && i < units.length - 1) {
+    scale *= 1024;
+    i++;
+  }
+  String n(num v) {
+    final x = v / scale;
+    if (i == 0 || x >= 10) return x.round().toString();
+    final s = x.toStringAsFixed(1);
+    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
+  }
+
+  return '${n(done)} of ${n(total)} ${units[i]}';
+}
+
 String formatDuration(num seconds) {
   final s = seconds.round().clamp(0, 1 << 31);
   if (s < 90) return '$s s';

@@ -11,7 +11,7 @@
 | Implementation status | Verified for the backend broker and the Python device sender/receiver (tests run 2026-12-11); the Dart handler was not run |
 | Owner | Communication |
 | Created / Updated | 2026-12-11 / 2026-12-16 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related Documents | `src/pai/transfer/README.md` (feature README, kept in the code tree), [message_protocol.md](message_protocol.md), [03 remote access switches](../03_device_management/remote_access_switches.md), [01 task references](../01_orchestration/README.md) (staging) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/transfer/{service,builtins,staging,artifacts}.py`, `src/pai/api/routes/transfers.py`, `device/src/pai_device/transfer/{handler,client}.py`, `frontend/lib/transfer/` |
@@ -58,7 +58,13 @@ file can be large. The backend must relay it, verify it, never let one device to
 
 ### 4.5 Pause and resume (2026-12-16)
 
-`POST /transfers/{id}/pause` and `/resume` (owner's login token only: a device token cannot call them, `device_path_allowed`). `pause` (idempotent; 409 once finished) keeps the leg it stopped in (`_resume_from`), sets status `paused`, sends `{"type":"transfer.pause","transfer_id"}` to both devices and pushes a progress frame with the new status. While paused the relay moves nothing: `chunk` answers 409 and the download stream ends before its next block. The device (Python `TransferHandler`, Dart `TransferHandler`) stops between chunks on the frame, or on a 409 when the server says `paused` (a device that missed the frame), and keeps what it has: the upload resumes from `received`, the download keeps its `.part` and continues with a Range request. `resume` needs the device of the current leg online (409 "<name> is offline: it must be online to continue", the transfer stays paused) and re-sends that leg's `transfer.upload` / `transfer.download` frame; a duplicate frame for a transfer already running on the device is ignored. A paused transfer can be cancelled; it is not idle-failed, it expires after 2 h (`PAUSED_TTL`, "it was paused for too long") and still counts toward the 5 active. A device or app version that does not know `transfer.pause` sees a 409 it cannot explain and fails the transfer.
+`POST /transfers/{id}/pause` and `/resume` (owner's login token only: a device token cannot call them, `device_path_allowed`). `pause` (idempotent; 409 once finished) keeps the leg it stopped in (`_resume_from`), sets status `paused`, sends `{"type":"transfer.pause","transfer_id"}` to both devices and pushes a progress frame with the new status. While paused the relay moves nothing: `chunk` answers 409 and the download stream ends before its next block. The device (Python `TransferHandler`, Dart `TransferHandler`) stops between chunks on the frame, or on a 409 when the server says `paused` (a device that missed the frame), and keeps what it has: the upload resumes from `received`, the download keeps its `.part` and continues with a Range request. `resume` needs the device of the current leg online (409 "<name> is offline: it must be online to continue", the transfer stays paused) and re-sends that leg's `transfer.upload` / `transfer.download` frame; a duplicate frame for a transfer already running on the device is ignored. A paused transfer can be cancelled; it is not idle-failed, it expires after 2 h (`PAUSED_TTL`, "it was paused for too long") and still counts toward the 5 active.
+
+**Older devices (2026-12-17, ISS-0373).** A device or app version that does not know `transfer.pause` would see the paused 409 as a failure and fail the transfer, so `pause` first checks the device moving the bytes now (the source while `requested` / `uploading`, the destination while `ready` / `downloading`; the PAI server itself always can): it must list `"transfer.pause"` in `metadata.features`, which pai-device (`DEVICE_FEATURES`) and the app (`kDeviceFeatures`) send at every registration. Otherwise the pause is refused up front with 409 "<name> needs an update to pause transfers", nothing is sent to the devices and the transfer keeps moving. Registration metadata is merged, so a device downgraded to an older version keeps the flag it once reported (rare; it then fails the transfer as before).
+
+### 4.6 Send a file from another device (2026-12-17)
+
+The app's Send a file dialog (boards SendFile / PhoneSendFile) has a From choice: this device (browse its allowed folders, the path crumb starts at "Home") or any other online device. For another device the file is typed as a path there, starting from the folders that device's Files plugin allows (`GET /plugins/device/{id}/<files plugin>/config`, the same lookup as the Transfers form), and To defaults to this device. Send posts `POST /transfers {from_device, to_device, path}` like the form's Get; the source device checks its own folder rules again, and approval is unchanged. The dialog cannot list folders on another device (there is no remote directory listing without running a capability there).
 
 ## 5. Status with evidence
 
@@ -93,3 +99,4 @@ Verified (backend and Python device): `.venv/bin/python -m pytest tests/channels
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
 | 2026-12-16 | 1.1 | Pause and resume (4.5); the app's Send a file dialog chooses file, destination and sends | Transfers boards of the quiet look (PAI-FE-011) |
+| 2026-12-17 | 1.2 | Pause refused up front on a device too old to know it (4.5, ISS-0373, `tests/transfer/test_transfer_service.py` pause-refusal tests, `device/tests/test_device_features.py`); Send a file from another device (4.6) | Gaps left by the pause change |

@@ -123,6 +123,31 @@ extension _QuietTransfers on _TransfersScreenState {
           }
         },
         onGet: phone ? _quietOpenSendPage : null,
+        thisDeviceId: me,
+        // Another device may be the source too: the user types the file's path there (the Transfers form's Get).
+        sources: [
+          for (final d in devices)
+            if (d.id != me && d.connected) (d.id, d.name),
+        ],
+        loadFolders: (id) async {
+          final device = [
+            for (final d in devices)
+              if (d.id == id) d,
+          ].firstOrNull;
+          return device == null ? FolderAccess.unknown : fetchFolderAccess(widget.tracker.api, device);
+        },
+        onSendFrom: (from, path, to) async {
+          try {
+            await widget.tracker.api.post('/transfers', {'from_device': from, 'to_device': to, 'path': path});
+            await widget.tracker.refresh();
+            return null;
+          } on ApiException catch (e) {
+            final detail = e.body is Map ? (e.body as Map)['detail'] : null;
+            return detail?.toString() ?? 'Could not start the transfer (${e.statusCode}).';
+          } catch (e) {
+            return 'Could not start the transfer: $e';
+          }
+        },
       ),
     );
   }
@@ -353,13 +378,11 @@ extension _QuietTransfers on _TransfersScreenState {
     final paused = t['status'] == 'paused';
     final details = paused
         ? <String>[
-            if (phone && size != null && percent != null)
-              '${formatBytes(size * percent / 100)} of ${formatBytes(size)}',
+            if (phone && size != null && percent != null) bytesOf(size * percent / 100, size),
             phone ? 'paused by you' : 'Paused, resumes where it stopped',
           ]
         : <String>[
-            if (phone && size != null && percent != null)
-              '${formatBytes(size * percent / 100)} of ${formatBytes(size)}',
+            if (phone && size != null && percent != null) bytesOf(size * percent / 100, size),
             if (speed != null && !phone) '${formatBytes(speed)}/s',
             if (eta != null) phone ? '${formatDuration(eta)} left' : 'about ${formatDuration(eta)} left',
             if (elapsed != null && !phone) '${formatDuration(elapsed)} so far',
@@ -416,7 +439,8 @@ extension _QuietTransfers on _TransfersScreenState {
                       child: Text(
                         details.join(' · '),
                         key: const Key('transfer-details'),
-                        maxLines: 1,
+                        // The phone row is narrow beside its state pill: let it take a second line, never cut it.
+                        maxLines: phone ? 2 : 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12.5, color: p.muted),
                       ),

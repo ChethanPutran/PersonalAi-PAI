@@ -87,6 +87,9 @@ the transfer is the upload leg only. Used by task references when a server-side 
 devices get a `transfer.pause` frame, stop between chunks and keep what they have; resume re-sends the current leg's frame
 (its device must be online) and the leg continues from the last confirmed byte. A paused transfer expires after 2 h. The
 app's Transfers screen has Pause / Resume per row (desktop) and Pause all / Resume all (phone).
+Only a device that reports `"transfer.pause"` in its registration `metadata.features` (pai-device and the app do)
+can be paused while it moves the bytes; an older one gets 409 "<name> needs an update to pause transfers" and the
+transfer keeps going (it would otherwise take the paused 409 for a failure).
 
 ## Not yet
 * One file at a time (zip a folder first), 1 GiB cap, state is in memory (a server restart cancels what was in flight).
