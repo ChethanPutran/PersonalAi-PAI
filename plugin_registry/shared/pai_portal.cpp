@@ -17,6 +17,7 @@ const char* kScreenCast = "org.freedesktop.portal.ScreenCast";
 const char* kScreenshot = "org.freedesktop.portal.Screenshot";
 const char* kRequest = "org.freedesktop.portal.Request";
 const char* kSessionIface = "org.freedesktop.portal.Session";
+const char* kLocation = "org.freedesktop.portal.Location";
 
 struct GErr {
     GError* e = nullptr;
@@ -163,6 +164,171 @@ GVariantBuilder* NewOptions(const std::string& token) {
 std::string BusName() {
     const char* env = std::getenv("PAI_PORTAL_BUS_NAME");
     return (env && *env) ? env : "org.freedesktop.portal.Desktop";
+}
+
+// ------------------------------------------------------------------- location
+
+namespace {
+
+struct LocationWait {
+    GMainLoop* loop = nullptr;
+    std::string session;             // the session whose updates we take
+    bool responded = false;
+    uint32_t code = 2;
+    bool fixed = false;
+    bool timed_out = false;
+    LocationFix fix;
+};
+
+void OnLocationResponse(GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar*, GVariant* params,
+                        gpointer user) {
+    auto* w = static_cast<LocationWait*>(user);
+    if (w->responded) return;
+    guint32 code = 2;
+    GVariant* results = nullptr;
+    g_variant_get(params, "(u@a{sv})", &code, &results);
+    if (results) g_variant_unref(results);
+    w->responded = true;
+    w->code = code;
+    if (code != 0 || w->fixed) g_main_loop_quit(w->loop);   // refused, or the fix already came
+}
+
+// The fix can arrive before the Start response (both are signals), so it is accepted whenever it comes.
+void OnLocationUpdated(GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar*, GVariant* params,
+                       gpointer user) {
+    auto* w = static_cast<LocationWait*>(user);
+    if (w->fixed) return;
+    const gchar* session = nullptr;
+    GVariant* loc = nullptr;
+    g_variant_get(params, "(&o@a{sv})", &session, &loc);
+    if (!loc) return;
+    if (session && w->session != session) { g_variant_unref(loc); return; }   // someone else's session
+    double lat = 0, lon = 0;
+    if (g_variant_lookup(loc, "Latitude", "d", &lat) && g_variant_lookup(loc, "Longitude", "d", &lon)) {
+        w->fix.latitude = lat;
+        w->fix.longitude = lon;
+        double acc = -1, alt = 0;
+        if (g_variant_lookup(loc, "Accuracy", "d", &acc)) w->fix.accuracy_m = acc;
+        // GeoClue reports an unknown altitude as -DBL_MAX: anything below the Dead Sea's shore is not an altitude.
+        if (g_variant_lookup(loc, "Altitude", "d", &alt) && alt > -1000.0) {
+            w->fix.has_altitude = true;
+            w->fix.altitude_m = alt;
+        }
+        guint64 sec = 0, usec = 0;
+        if (g_variant_lookup(loc, "Timestamp", "(tt)", &sec, &usec))
+            w->fix.timestamp_ms = static_cast<int64_t>(sec) * 1000 + static_cast<int64_t>(usec / 1000);
+        const gchar* desc = nullptr;
+        if (g_variant_lookup(loc, "Description", "&s", &desc) && desc) w->fix.description = desc;
+        w->fixed = true;
+        g_main_loop_quit(w->loop);
+    }
+    g_variant_unref(loc);
+}
+
+gboolean OnLocationTimeout(gpointer user) {
+    auto* w = static_cast<LocationWait*>(user);
+    w->timed_out = true;
+    g_main_loop_quit(w->loop);
+    return G_SOURCE_REMOVE;
+}
+
+bool InterfaceMissing(const GError* e) {
+    return ServiceMissing(e) || (e && (g_error_matches(e, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD) ||
+                                       g_error_matches(e, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_INTERFACE) ||
+                                       g_error_matches(e, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_OBJECT)));
+}
+
+}  // namespace
+
+LocationFix Location(LocationAccuracy accuracy, int timeout_ms) {
+    LocationFix out;
+    std::string detail;
+    GDBusConnection* c = Connection(detail);
+    if (!c) { out.error = "portal_unavailable"; out.detail = detail; return out; }
+    const std::string bus = BusName();
+
+    GMainContext* ctx = g_main_context_new();
+    g_main_context_push_thread_default(ctx);          // signal callbacks are dispatched in the subscribing context
+    LocationWait w;
+    w.loop = g_main_loop_new(ctx, FALSE);
+    guint upd = g_dbus_connection_signal_subscribe(c, bus.c_str(), kLocation, "LocationUpdated", kObjectPath, nullptr,
+                                                   G_DBUS_SIGNAL_FLAGS_NONE, OnLocationUpdated, &w, nullptr);
+    guint resp = 0;
+
+    // 1. a session (returned directly, not through a request)
+    GVariantBuilder* opts = g_variant_builder_new(G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(opts, "{sv}", "session_handle_token", g_variant_new_string(NewToken().c_str()));
+    g_variant_builder_add(opts, "{sv}", "accuracy", g_variant_new_uint32(static_cast<uint32_t>(accuracy)));
+    g_variant_builder_add(opts, "{sv}", "distance-threshold", g_variant_new_uint32(0));
+    g_variant_builder_add(opts, "{sv}", "time-threshold", g_variant_new_uint32(0));
+    GErr err;
+    GVariant* created = g_dbus_connection_call_sync(c, bus.c_str(), kObjectPath, kLocation, "CreateSession",
+                                                    g_variant_new("(a{sv})", opts), G_VARIANT_TYPE("(o)"),
+                                                    G_DBUS_CALL_FLAGS_NONE, 10000, nullptr, err.out());
+    g_variant_builder_unref(opts);
+    if (!created) {
+        out.error = InterfaceMissing(err.e) ? "portal_unavailable" : "failed";
+        out.detail = err.msg();
+    } else {
+        const gchar* session = nullptr;
+        g_variant_get(created, "(&o)", &session);
+        w.session = session ? session : "";
+        g_variant_unref(created);
+
+        // 2. start: subscribe to the request's Response before calling (it can come before the call returns)
+        const std::string token = NewToken();
+        const std::string req = std::string("/org/freedesktop/portal/desktop/request/") + SenderToken(c) + "/" + token;
+        resp = g_dbus_connection_signal_subscribe(c, bus.c_str(), kRequest, "Response", req.c_str(), nullptr,
+                                                  G_DBUS_SIGNAL_FLAGS_NONE, OnLocationResponse, &w, nullptr);
+        GVariantBuilder* sopts = g_variant_builder_new(G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(sopts, "{sv}", "handle_token", g_variant_new_string(token.c_str()));
+        GErr serr;
+        GVariant* started = g_dbus_connection_call_sync(c, bus.c_str(), kObjectPath, kLocation, "Start",
+                                                        g_variant_new("(osa{sv})", w.session.c_str(), "", sopts),
+                                                        G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, 10000, nullptr,
+                                                        serr.out());
+        g_variant_builder_unref(sopts);
+        if (!started) {
+            out.error = "failed";
+            out.detail = serr.msg();
+        } else {
+            g_variant_unref(started);
+            if (!w.fixed && !(w.responded && w.code != 0)) {
+                GSource* timer = g_timeout_source_new(static_cast<guint>(timeout_ms > 0 ? timeout_ms : 1000));
+                g_source_set_callback(timer, OnLocationTimeout, &w, nullptr);
+                g_source_attach(timer, ctx);
+                g_main_loop_run(w.loop);       // returns on a fix, a refusal or the timeout
+                g_source_destroy(timer);
+                g_source_unref(timer);
+            }
+            if (w.fixed) {
+                out = w.fix;
+                out.ok = true;
+            } else if (w.responded && w.code == 1) {
+                out.error = "permission_denied";
+                out.detail = "location access was refused on this computer";
+            } else if (w.responded && w.code != 0) {
+                out.error = "failed";
+                out.detail = "portal response " + std::to_string(w.code);
+            } else if (w.responded) {
+                out.error = "no_fix";
+                out.detail = "access was allowed but the location service found no position in time";
+            } else {
+                out.error = "timeout";
+                out.detail = "no answer to the location request in time";
+            }
+        }
+        // 3. always end the session (stops the location service on this computer)
+        GVariant* closed = g_dbus_connection_call_sync(c, bus.c_str(), w.session.c_str(), kSessionIface, "Close",
+                                                       nullptr, nullptr, G_DBUS_CALL_FLAGS_NONE, 3000, nullptr, nullptr);
+        if (closed) g_variant_unref(closed);
+    }
+    if (upd) g_dbus_connection_signal_unsubscribe(c, upd);
+    if (resp) g_dbus_connection_signal_unsubscribe(c, resp);
+    g_main_loop_unref(w.loop);
+    g_main_context_pop_thread_default(ctx);
+    g_main_context_unref(ctx);
+    return out;
 }
 
 // ----------------------------------------------------------------- screenshot

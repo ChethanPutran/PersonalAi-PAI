@@ -1,5 +1,5 @@
 #pragma once
-// Client for the XDG desktop portals (org.freedesktop.portal.*) used by the screen and input plugins.
+// Client for the XDG desktop portals (org.freedesktop.portal.*) used by the screen, input and location plugins.
 //
 // Why portals: on a Wayland desktop (GNOME, KDE) programs may not grab the screen or inject
 // input behind the compositor's back. The portals are the sanctioned route: the compositor shows
@@ -28,6 +28,28 @@ struct ScreenshotResult {
 
 /// org.freedesktop.portal.Screenshot. Blocks up to `timeout_sec` (the compositor may ask first).
 ScreenshotResult Screenshot(int timeout_sec);
+
+// ------------------------------------------------------------------ location
+
+/// Where the computer is, from org.freedesktop.portal.Location (GeoClue behind it).
+struct LocationFix {
+    bool ok = false;
+    double latitude = 0, longitude = 0;
+    double accuracy_m = -1;          // radius in metres; < 0 = the portal did not say
+    bool has_altitude = false;
+    double altitude_m = 0;
+    int64_t timestamp_ms = 0;        // when the fix was taken (Unix ms); 0 = unknown
+    std::string description;         // a place name, when the location service gives one
+    std::string error;               // portal_unavailable | permission_denied | no_fix | timeout | failed
+    std::string detail;
+};
+
+/// Portal accuracy levels (the portal's own numbering).
+enum class LocationAccuracy : uint32_t { kCountry = 1, kCity = 2, kNeighborhood = 3, kStreet = 4, kExact = 5 };
+
+/// One fix: CreateSession -> Start (the desktop may ask the user) -> the first LocationUpdated -> Session.Close.
+/// Blocks up to `timeout_ms` in total.
+LocationFix Location(LocationAccuracy accuracy, int timeout_ms);
 
 // --------------------------------------------------------------------- input
 

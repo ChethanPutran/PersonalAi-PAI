@@ -101,6 +101,7 @@
 | PAI-PLG-015 | [File path resolution (folder names and aliases to device paths)](02_plugin_system/file_path_resolution.md) | Proposed | Partially Implemented |
 | PAI-PLG-016 | [Native plugin C ABI v2 (typed JSON, binary blobs, v1 dropped)](02_plugin_system/native_abi_v2.md) | Approved | Partially Implemented |
 | PAI-PLG-017 | [Admin plugin policies ("Enabled for new users", "Ask before each use")](02_plugin_system/admin_plugin_policies.md) | Implemented | Implemented |
+| PAI-PLG-018 | [Linux location and device info plugins](02_plugin_system/linux_location_device_info.md) | Implemented | Implemented |
 
 ### 03 Device Management
 | ID | Document | Design status | Implementation status |

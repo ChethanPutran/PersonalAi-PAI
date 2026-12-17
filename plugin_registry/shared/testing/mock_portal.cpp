@@ -16,6 +16,11 @@
 //   MOCK_DIE_AFTER_NOTIFY=N      after N Notify* calls the session "disappears" (UnknownObject)
 //   MOCK_FAIL_NOTIFY_AT=N        the Nth Notify* call alone fails (transient org.freedesktop.DBus.Error.Failed)
 //   MOCK_WAIT_FOR_SESSION=1      nothing special; reserved
+//   MOCK_LOCATION="lat,lon,acc[,alt]"  the fix Location.Start reports (default 12.9716,77.5946,35)
+//   MOCK_LOCATION_DESC=<text>    Description of that fix
+//   MOCK_LOCATION_CODE=0|1|2     response code of Location.Start (1 = the user refused)
+//   MOCK_LOCATION_NONE=1         answer Location.Start but never send a LocationUpdated (no fix)
+//   MOCK_LOCATION_EARLY=1        send the LocationUpdated BEFORE the Start response (the client must not miss it)
 #include <gio/gio.h>
 
 #include <cstdio>
@@ -30,6 +35,11 @@ const char* kXml = R"(
   <interface name="org.freedesktop.portal.Screenshot">
     <method name="Screenshot"><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/><arg type="o" direction="out"/></method>
     <property name="version" type="u" access="read"/>
+  </interface>
+  <interface name="org.freedesktop.portal.Location">
+    <method name="CreateSession"><arg type="a{sv}" direction="in"/><arg type="o" direction="out"/></method>
+    <method name="Start"><arg type="o" direction="in"/><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/><arg type="o" direction="out"/></method>
+    <signal name="LocationUpdated"><arg type="o"/><arg type="a{sv}"/></signal>
   </interface>
   <interface name="org.freedesktop.portal.ScreenCast">
     <method name="SelectSources"><arg type="o" direction="in"/><arg type="a{sv}" direction="in"/><arg type="o" direction="out"/></method>
@@ -135,9 +145,67 @@ GVariant* BuildStreams() {
     return g_variant_builder_end(&arr);
 }
 
+struct LocationUpdate { std::string sender, session; };
+
+gboolean EmitLocation(gpointer p) {
+    auto* u = static_cast<LocationUpdate*>(p);
+    double lat = 12.9716, lon = 77.5946, acc = 35, alt = -1.7976931348623157e308;   // GeoClue's "unknown altitude"
+    std::sscanf(Env("MOCK_LOCATION", "12.9716,77.5946,35").c_str(), "%lf,%lf,%lf,%lf", &lat, &lon, &acc, &alt);
+    std::vector<std::pair<const char*, GVariant*>> kv = {
+        {"Latitude", g_variant_new_double(lat)}, {"Longitude", g_variant_new_double(lon)},
+        {"Accuracy", g_variant_new_double(acc)}, {"Altitude", g_variant_new_double(alt)},
+        {"Speed", g_variant_new_double(-1)}, {"Heading", g_variant_new_double(-1)},
+        {"Timestamp", g_variant_new("(tt)", static_cast<guint64>(1765900000), static_cast<guint64>(250000))}};
+    const std::string desc = Env("MOCK_LOCATION_DESC");
+    if (!desc.empty()) kv.push_back({"Description", g_variant_new_string(desc.c_str())});
+    GError* err = nullptr;
+    g_dbus_connection_emit_signal(g_conn, u->sender.c_str(), "/org/freedesktop/portal/desktop",
+                                  "org.freedesktop.portal.Location", "LocationUpdated",
+                                  g_variant_new("(o@a{sv})", u->session.c_str(), Dict(kv)), &err);
+    if (err) g_error_free(err);
+    delete u;
+    return G_SOURCE_REMOVE;
+}
+
+void OnLocationCall(GDBusConnection* conn, const gchar* sender, const std::string& m, GVariant* params,
+                    GDBusMethodInvocation* inv) {
+    gchar* printed = g_variant_print(params, FALSE);
+    Log(std::string("{\"method\":\"Location.") + m + "\",\"params\":\"" + Esc(printed) + "\"}");
+    g_free(printed);
+    if (m == "CreateSession") {
+        GVariant* options = g_variant_get_child_value(params, 0);
+        const std::string session = "/org/freedesktop/portal/desktop/session/" + SenderToken(sender) + "/" +
+                                    Token(options, "session_handle_token");
+        g_variant_unref(options);
+        if (!g_session_info) g_session_info = g_dbus_node_info_new_for_xml(kSessionXml, nullptr);
+        GError* err = nullptr;
+        guint id = g_dbus_connection_register_object(conn, session.c_str(), g_session_info->interfaces[0],
+                                                     new GDBusInterfaceVTable{OnSessionCall, nullptr, nullptr, {}}, nullptr, nullptr, &err);
+        if (err) g_error_free(err);
+        g_session_regs.push_back(id);
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(o)", session.c_str()));
+        return;
+    }
+    // Start(o session, s parent_window, a{sv} options)
+    const gchar* session = nullptr;
+    GVariant* options = nullptr;
+    g_variant_get(params, "(&os@a{sv})", &session, nullptr, &options);
+    const std::string request_path = "/org/freedesktop/portal/desktop/request/" + SenderToken(sender) + "/" + Token(options);
+    const std::string session_path = session ? session : "";
+    g_variant_unref(options);
+    g_dbus_method_invocation_return_value(inv, g_variant_new("(o)", request_path.c_str()));
+    const guint code = static_cast<guint>(EnvInt("MOCK_LOCATION_CODE", 0));
+    const guint delay = static_cast<guint>(EnvInt("MOCK_DELAY_MS", 30));
+    const bool send_fix = code == 0 && !EnvInt("MOCK_LOCATION_NONE", 0);
+    const bool early = EnvInt("MOCK_LOCATION_EARLY", 0) != 0;
+    if (send_fix) g_timeout_add(early ? delay / 2 : delay + 20, EmitLocation, new LocationUpdate{sender, session_path});
+    g_timeout_add(delay, EmitResponse, new Resp{sender, request_path, code, Dict({})});
+}
+
 void OnCall(GDBusConnection* conn, const gchar* sender, const gchar* object_path, const gchar* iface, const gchar* method,
             GVariant* params, GDBusMethodInvocation* inv, gpointer) {
     const std::string m = method;
+    if (std::string(iface) == "org.freedesktop.portal.Location") { OnLocationCall(conn, sender, m, params, inv); return; }
     const bool request_style = m == "Screenshot" || m == "CreateSession" || m == "SelectDevices" || m == "SelectSources" || m == "Start";
     if (!request_style) {                                   // Notify* methods: record, maybe die
         ++g_notify_count;

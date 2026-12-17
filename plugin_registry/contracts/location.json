@@ -1,0 +1,36 @@
+{
+  "family": "location",
+  "capabilities": {
+    "location.get": {
+      "parameters": {
+        "precision": "string",
+        "timeout_ms": "integer"
+      },
+      "outputs": {
+        "accuracy_m": "number",
+        "age_ms": "integer",
+        "altitude_m": "number",
+        "description": "string",
+        "error": "string",
+        "hint": "string",
+        "latitude": "number",
+        "longitude": "number",
+        "message": "string",
+        "ok": "boolean",
+        "provider": "string",
+        "time_ms": "integer"
+      },
+      "always": [
+        "accuracy_m",
+        "age_ms",
+        "error",
+        "latitude",
+        "longitude",
+        "message",
+        "ok",
+        "provider",
+        "time_ms"
+      ]
+    }
+  }
+}

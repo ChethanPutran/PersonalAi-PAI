@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 3,
+  "id": "location",
+  "name": "Location",
+  "version": "1.0.4",
+  "description": "Find out where this computer is, through the desktop's location service (GeoClue) and its own permission prompt.",
+  "author": "PAI",
+  "license": "MIT",
+  "type": "native",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.location",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_location.so",
+      "entrypoint": "pai_plugin_module_create",
+      "abiVersion": 2
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [
+    "location"
+  ],
+  "capabilities": [
+    {
+      "id": "location.get",
+      "taskType": "one_shot",
+      "description": "Get this computer's current location (latitude, longitude, accuracy in metres, age of the fix) from the desktop's location service. Accuracy depends on the computer: Wi-Fi positioning is usually tens to hundreds of metres, a desktop without Wi-Fi may find nothing (error no_fix).",
+      "timeoutSeconds": 40,
+      "requireConfirmation": true,
+      "confirmationReason": "PAI wants to know where this computer is. Please confirm.",
+      "risk": "medium",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "precision": {
+            "type": "string",
+            "description": "high asks for the exact position, balanced for street level (faster, less precise), last_known returns the last position found in this session without asking the location service again (or asks, when there is none yet).",
+            "enum": [
+              "high",
+              "balanced",
+              "last_known"
+            ],
+            "default": "high"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "description": "How long to wait for a position, including the permission prompt.",
+            "default": 10000,
+            "minimum": 1000,
+            "maximum": 30000
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "accuracy_m": {
+            "type": "number"
+          },
+          "altitude_m": {
+            "type": "number"
+          },
+          "description": {
+            "type": "string",
+            "description": "A place name, when the location service gives one."
+          },
+          "provider": {
+            "type": "string",
+            "description": "geoclue (a fresh fix) or last_known."
+          },
+          "time_ms": {
+            "type": "integer"
+          },
+          "age_ms": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string",
+            "description": "On failure: portal_unavailable, permission_denied, no_fix, timeout, failed or bad_parameter."
+          },
+          "message": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "Linux desktop build: location.get through the desktop Location portal (GeoClue), same contract as Android.",
+    "features": [
+      "location.get on Linux desktops: precision high|balanced|last_known, timeout_ms, accuracy_m, altitude_m and a place description when available"
+    ],
+    "fixes": [],
+    "breaking": []
+  }
+}
