@@ -42,3 +42,23 @@ test('when: time of day today, date and time for earlier days', () => {
   assert.match(fmtWhen(earlier, now), /^11-21 \d{2}:\d{2}:\d{2}$/);
   assert.equal(fmtWhen(null), '—'); assert.equal(fmtWhen('nope'), '—');
 });
+
+// ISS-0382: the Events log could not be sorted; it is now ordered by time or by type, either way round.
+import { sortEvents } from '../../../src/pai/api/admin/static/js/history.js';
+
+test('sortEvents orders the log by time or type, both directions', () => {
+  const log = [
+    { event: 'task.updated', at: '2026-12-17T10:00:00Z' },
+    { event: 'dag.completed', at: '2026-12-17T10:05:00Z' },
+    { event: 'audit.admin_action', at: '2026-12-17T09:00:00Z' },
+    { event: 'dag.completed', at: '2026-12-17T11:00:00Z' },
+  ];
+  const at = (xs) => xs.map((e) => e.at.slice(11, 16));
+  assert.deepEqual(at(sortEvents(log)), ['11:00', '10:05', '10:00', '09:00']);                     // default: newest first
+  assert.deepEqual(at(sortEvents(log, { key: 'time', dir: 1 })), ['09:00', '10:00', '10:05', '11:00']);
+  const byType = sortEvents(log, { key: 'type', dir: 1 });
+  assert.deepEqual(byType.map((e) => e.event), ['audit.admin_action', 'dag.completed', 'dag.completed', 'task.updated']);
+  assert.deepEqual(at(byType).slice(1, 3), ['11:00', '10:05']);                                     // newest first within a type
+  assert.deepEqual(sortEvents(log, { key: 'type', dir: -1 })[0].event, 'task.updated');
+  assert.equal(log[0].event, 'task.updated');                                                      // the log itself is untouched
+});

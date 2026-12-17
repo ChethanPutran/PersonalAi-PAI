@@ -30,3 +30,14 @@ export function windowLabel(days, retentionDays) {
   if (days < 1) return `last ${Math.round(days * 24)} hour${Math.round(days * 24) === 1 ? '' : 's'}`;
   return days === 1 ? 'last 24 hours' : `last ${days} days`;
 }
+
+/** The Events log in display order (ISS-0382). `log` is oldest first as received; `sort` is `{ key: 'time' | 'type',
+ *  dir: 1 | -1 }`. Time uses the event's own time (history rows and live rows alike), so merged history and live
+ *  events interleave correctly; type sorts by name, newest first within a type. Stable for equal keys. */
+export function sortEvents(log, { key = 'time', dir = -1 } = {}) {
+  const at = (e) => { const t = Date.parse(e.at); return Number.isNaN(t) ? 0 : t; };
+  return log.map((e, i) => ({ e, i })).sort((a, b) => {
+    if (key === 'type') return (a.e.event.localeCompare(b.e.event) * dir) || (at(b.e) - at(a.e)) || (b.i - a.i);
+    return ((at(a.e) - at(b.e)) * dir) || ((a.i - b.i) * dir);
+  }).map((x) => x.e);
+}

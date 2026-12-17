@@ -85,6 +85,9 @@
 .ev .time { color: var(--text-faint); } .ev .type { font-weight: 600; } .ev .body { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev .type.task { color: var(--info); } .ev .type.dag { color: var(--accent); } .ev .type.device { color: var(--ok); } .ev .type.plugin { color: var(--warn, var(--info)); } .ev .type.managed_server { color: var(--accent); } .ev .type.user { color: var(--info); } .ev .type.audit { color: var(--text-dim, var(--info)); } .ev .type.agent { color: var(--accent); }
 .ev .type.bad { color: var(--danger); } .ev .type.ok { color: var(--ok); }
+.ev.ev-head:hover { background: var(--bg-2); }
+.ev.ev-head { position: sticky; top: 0; z-index: 1; background: var(--bg-2); color: var(--text-faint); font-family: var(--font-ui); font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .06em; cursor: default; }
+@media (max-width: 860px) { .ev.ev-head { display: flex; gap: var(--s-4); } .ev.ev-head .h-body { display: none; } }
 .ev.open .body { white-space: pre-wrap; word-break: break-all; }
 .filter-chip { height: var(--ctl-sm); padding: 0 var(--s-3); border-radius: var(--r-pill); border: 1px solid var(--line-strong); background: var(--bg-2); color: var(--text-dim); font-size: var(--fs-sm); }
 .filter-chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
@@ -221,6 +224,9 @@
 .picker-table { max-height: 320px; overflow: auto; }
 .th-sort { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; white-space: nowrap; }
 .th-sort:focus-visible { box-shadow: var(--focus-ring); }
+.th-sort { display: inline-flex; align-items: center; gap: var(--s-1); text-transform: inherit; letter-spacing: inherit; text-align: inherit; }
+.th-sort .sort-mark { font-size: var(--fs-xs); color: var(--text-dim); }
+th[aria-sort="ascending"] .th-sort, th[aria-sort="descending"] .th-sort { color: var(--text); }
 .pick-row { cursor: pointer; }
 .pick-row:hover, .pick-row:focus-visible { background: var(--accent-soft); outline: none; }
 .pick-row.selected { box-shadow: inset 3px 0 0 var(--accent); }
