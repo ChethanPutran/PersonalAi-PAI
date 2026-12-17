@@ -450,6 +450,10 @@ def create_app_context(config: Config) -> PAIAppContext:
     notification_feed = NotificationFeed(
         session_factory=database.sessionmaker, config=config.notification_feed, devices=device_manager
     )
+    # Fold status ("Compacting earlier messages...") goes to the chat owner's connected devices (PAI-MEM-008 UI status).
+    from pai.memory.compaction import CompactionBusPublisher, CompactionFanout, CompactionPusher
+
+    session_summarizer.notifier = CompactionFanout(CompactionPusher(device_manager), CompactionBusPublisher(event_bus))
 
     def _notifier() -> RecordingNotifier:
         return RecordingNotifier(

@@ -29,6 +29,7 @@ from pai.documents.uploads import UploadError
 from pai.event_bus.events import Event, EventType
 from pai.llm.context_window import ContextFull, PromptTooLarge
 from pai.llm.limits import UsageLimitExceeded
+from pai.memory.compaction import COMPACTION_FRAME_TYPE, ChatContextState
 from pai.orchestration.idempotency import IdempotencyKey, IdempotentRunAborted
 from pai.orchestration.orchestrator import (
     OrchestrationError,
@@ -847,9 +848,18 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
             except asyncio.QueueFull:
                 pass
 
+    async def _on_compaction(event: Event) -> None:
+        # Summary fold status (PAI-MEM-008 "UI status"): only this user's own session, counts only, never text.
+        d = event.data
+        if d.get("session_id") != session_id or d.get("user_id") != user_id:
+            return
+        with contextlib.suppress(asyncio.QueueFull):
+            local_queue.put_nowait({"event": COMPACTION_FRAME_TYPE, "compaction": d.get("compaction")})
+
     subscription_ids = [
         await event_bus.subscribe(pattern, _on_status) for pattern in ("chat.status", "chat.delta", "chat.reply_done")
     ]
+    subscription_ids.append(await event_bus.subscribe(COMPACTION_FRAME_TYPE, _on_compaction))
 
     await websocket.accept()
     await websocket.send_json({"type": "connected", "session_id": session_id})
@@ -926,6 +936,9 @@ class ChatSearchHit(BaseModel):
 class ChatSessionDetail(BaseModel):
     session: ChatSessionSummary
     messages: list[ChatMessageOut]
+    # How much of the chat the model reads word for word and how much as a summary (PAI-MEM-008 UI status); null when
+    # the server has no summarizer. Counts and times only, never the summary text.
+    context: ChatContextState | None = None
 
 
 class RenameRequest(BaseModel):
@@ -1016,6 +1029,7 @@ async def get_session(
     session_id: str,
     user_id: str = Depends(get_current_user),
     db_session: AsyncSession = Depends(get_db_session),
+    orchestrator: TaskOrchestrator = Depends(get_orchestrator),
 ) -> ChatSessionDetail:
     repo = ChatRepository(db_session)
     session = await repo.get_session_with_messages(session_id, user_id)
@@ -1039,7 +1053,9 @@ async def get_session(
         )
         for m in session.messages
     ]
-    return ChatSessionDetail(session=_session_summary(session), messages=messages)
+    summarizer = getattr(orchestrator, "session_summarizer", None)
+    context = await summarizer.state_for(user_id, session_id) if summarizer is not None else None
+    return ChatSessionDetail(session=_session_summary(session), messages=messages, context=context)
 
 
 @router.patch("/sessions/{session_id}", response_model=ChatSessionSummary)

@@ -147,6 +147,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2026-12-17 | Chat compaction status (PAI-MEM-008 UI status): fold start/end pushed to the chat's owner (device frame + chat status stream), `context` on `GET /chat/sessions/{id}`, status row, divider and failure line in the app and web chat, both looks |
 | 2026-12-17 | Admin Alerts (PAI-OBS-010): `AlertService` checks seven fixed rules over existing signals every minute (no model), keeps alerts in the `alerts` table, notifies admins through the feed and the admin event stream; `/admin/alerts` routes and the Manage > Alerts view (ISS-0369) |
 | 2026-12-17 | Admin Backups (PAI-API-008): archives of the database, memory files, overrides and uploads on a schedule or on demand; restore CLI `pai-restore-backup`; ISS-0369 closed (the last of its four boards) |
 | 2026-12-17 | Every LLM provider reads its own key variable (`LLM_PROVIDERS__<ID>__API_KEY`); the shared `LLM_PROVIDER__API_KEY` is a warned fallback for `airouter` and old `llm_provider` blocks only; ISS-0368 |
