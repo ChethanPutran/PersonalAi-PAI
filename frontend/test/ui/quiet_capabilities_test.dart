@@ -295,4 +295,28 @@ void main() {
     }
     expect(find.byKey(const ValueKey('plugin-page-desk-linux/files')), findsNothing);
   });
+
+  testWidgets('desktop: an available plugin row opens it beside the list', (t) async {
+    await pump(t, const Size(1280, 800), ThemeMode.light);
+    await t.tap(find.byKey(const Key('caps-available')));
+    await t.pump();
+    final first = find.byKey(const ValueKey('plugin-pane-desk-linux/clipboard'));
+    final second = find.byKey(const ValueKey('plugin-pane-desk-linux/computer_control'));
+    expect(first.evaluate().length + second.evaluate().length, 1, reason: 'one plugin is open beside the list');
+    final target = first.evaluate().isEmpty ? 'clipboard' : 'computer_control';
+    await t.tap(find.byKey(Key('plugin-desk-linux-$target')));
+    await t.pump();
+    expect(find.byKey(ValueKey('plugin-pane-desk-linux/$target')), findsOneWidget);
+  });
+
+  testWidgets('phone: an available plugin row opens its page', (t) async {
+    await pump(t, const Size(390, 844), ThemeMode.light);
+    await t.tap(find.byKey(const Key('caps-available')));
+    await t.pump();
+    await t.tap(find.byKey(const Key('plugin-desk-linux-computer_control')));
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const ValueKey('plugin-page-desk-linux/computer_control')), findsOneWidget);
+  });
 }

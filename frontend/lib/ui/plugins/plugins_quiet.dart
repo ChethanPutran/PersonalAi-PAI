@@ -504,7 +504,8 @@ extension _QuietPlugins on _PluginsScreenState {
       trailing: trailing,
       chevron: !_quietAvailable,
       selected: selected,
-      onTap: _quietAvailable ? null : () => _quietOpen(context, e),
+      // Available plugins open too: their details (what they can do, Install) sit beside the list as for installed ones.
+      onTap: () => _quietOpen(context, e),
     );
     if (!installed || online) return row;
     return Opacity(opacity: 0.6, child: row);
