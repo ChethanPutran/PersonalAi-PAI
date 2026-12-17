@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../../chat/chat_service.dart';
@@ -94,6 +95,9 @@ class VoiceController extends ChangeNotifier {
   String get userCaption => userPartial.isNotEmpty ? userPartial : userText;
 
   bool get active => ready && connection == VoiceConnection.connected;
+
+  /// Started and not yet stopped (a fatal error or the server ending the session stops it on its own).
+  bool get running => _started;
 
   // ---- internals -------------------------------------------------------------
   final List<StreamSubscription<Object?>> _subs = [];

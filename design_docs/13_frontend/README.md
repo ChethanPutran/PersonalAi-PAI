@@ -37,6 +37,7 @@ SSE and WebSocket API. It does not decide routing or authorization (modules 01 a
 | [parameterised_prompts.md](parameterised_prompts.md) | PAI-FE-009 | Saved prompts with fill-in blanks | Approved | Implemented |
 | [first_run_server_setup.md](first_run_server_setup.md) | PAI-FE-010 | Ask for the server on first run, say when it is unreachable | Proposed | Not started |
 | [ui_redesign.md](ui_redesign.md) | PAI-FE-011 | Two looks (quiet, HUD) chosen by the server, design tokens, motion, screen redesign | Approved | Partially Implemented (every app board; web and admin pending) |
+| [voice_call_bubble.md](voice_call_bubble.md) | PAI-FE-012 | Voice call kept running behind a floating bubble (app, Android background, over other apps) | Approved | Implemented (Android part compiled, not run on a device; web: limitation) |
 
 None is marked Verified: the full Dart suite was run (1108 passed, 28 golden failures) and `path_jail` was exercised, but nothing ran on a device.
 

@@ -133,4 +133,20 @@ void main() {
     expect((await WakeWordChoiceStore.load()).enabled, isFalse);
     expect(d.stops, greaterThan(0)); // the detector was stopped too
   });
+
+  test('a voice call that outlives its screen keeps the detector off until it ends', () async {
+    await WakeWordChoiceStore.save(const WakeWordChoice(enabled: true, wordId: 'hey_jarvis'));
+    await c.refresh();
+    c.setCallActive(true);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    d.started.clear();
+    await c.refresh();
+    expect(d.started, isEmpty); // the call has the microphone
+    d.fire?.call(); // a late detection during the call opens nothing
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(calls, isEmpty);
+    c.setCallActive(false);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(d.started, ['hey_jarvis']);
+  });
 }

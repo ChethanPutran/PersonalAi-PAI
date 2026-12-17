@@ -11,7 +11,7 @@
 | Implementation status | Verified against fakes and local test doubles; live OpenAI/AIRouter/Vosk/Piper not exercised |
 | Owner | Voice |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 2.5 |
+| Version | 2.6 |
 | Related Documents | [usage_limits_and_cost_tracking.md](usage_limits_and_cost_tracking.md), [llm_router_and_providers.md](llm_router_and_providers.md), `src/pai/voice/README.md` (wire protocol; linked, not copied), [orchestrator](../01_orchestration/README.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/voice/` (`session.py`, `service.py`, `runner.py`, `models.py`, `vad.py`, `chunker.py`, `usage.py`, `providers/`), `src/pai/api/routes/voice.py`, `src/pai/config/models/voice.py`, `src/pai/orchestration/orchestrator.py:464-465`, `src/pai/orchestration/streaming.py`, `src/pai/security/guards/stream_guard.py` |
@@ -162,6 +162,7 @@ Captions (ISS-0387): `frontend/test/voice/voice_captions_test.dart`, `voice_cont
 | 2026-12-12 | 2.3 | **Admin "Wake words" page** (Manage): lists users' wake-word requests (`GET /admin/voice/wake-requests`, open by default, user shown by e-mail), **Done** (asks for the model id, the file name in `voice.wake_word.custom_dir`, plus an optional note) or **Reject** (with a reason) through `POST /admin/voice/wake-requests/{id}/resolve`; the user sees the status and note in Settings → Voice. Training the model stays manual (openWakeWord). Test: `tests/voice/test_wake_words.py::test_admin_lists_and_resolves_requests_and_the_user_sees_the_outcome` | Requests were only reachable through the API |
 | 2026-12-14 | 2.4 | **Wake-word warm-up:** no detection until the mel and embedding buffers hold real audio (`WakePipeline.fillChunks`). Tests: `frontend/test/voice/wake/wake_pipeline_test.dart` | The detector fired right after being switched on |
 | 2026-12-17 | 2.5 | **Live captions in voice mode** (app and web, both looks): both speakers' words while they are said (`VoiceCaptions`, `voice-captions.js`, `VoiceCaptionsView`); echo partials hidden while PAI speaks, a cut reply keeps only what was spoken (ISS-0387) | The user saw no transcript of either side during a call |
+| 2026-12-17 | 2.6 | The app's voice call outlives its screen: floating bubble, Android microphone service, notification and bubble over other apps ([PAI-FE-012](../13_frontend/voice_call_bubble.md)); the web call still ends when the chat page is left | Leaving the voice screen ended the call |
 
 ## 8. Deep audit 2026-12-11
 

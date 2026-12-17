@@ -91,6 +91,7 @@ From the product note `ui.md`; design, audit and task list in [PAI-FE-008](13_fr
 | Saved prompts | PAI-API-007 (in PR #340) | Implemented, in review | mypy not run on the backend changes |
 | Saved prompts with blanks | PAI-FE-009 (in PR #342) | Implemented, in review | Not run on a phone |
 | Web chat parity | [PAI-FE-008](13_frontend/home_command_center.md) | Implemented, in review | Rendered once in headless Chromium against stubbed answers; not used signed in against a real server |
+| Voice call kept running behind a floating bubble (app, Android background, over other apps) | [PAI-FE-012](13_frontend/voice_call_bubble.md) | Implemented, in review | Android service and bubble compiled, not run on a phone; web call still ends when the chat page is left |
 
 Issues logged with this work: [ISS-0279 to ISS-0283](ISSUES.md). Getting these screens onto a phone needs a signed Android release (ISS-0283).
 

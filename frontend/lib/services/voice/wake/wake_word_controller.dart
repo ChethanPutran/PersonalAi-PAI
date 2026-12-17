@@ -29,6 +29,7 @@ class WakeWordController {
 
   bool _foreground = true;
   bool _inCall = false;
+  bool _callActive = false; // a voice call runs (it may outlive its screen): the detector stays off
   bool _disposed = false;
   bool _serviceRunning = false;
   String? error;
@@ -47,6 +48,14 @@ class WakeWordController {
   void setForeground(bool value) {
     if (_foreground == value) return;
     _foreground = value;
+    unawaited(refresh());
+  }
+
+  /// A voice call started or ended. The call keeps the microphone while it runs, even with its screen closed, so the
+  /// detector must not listen until it ends.
+  void setCallActive(bool value) {
+    if (_callActive == value) return;
+    _callActive = value;
     unawaited(refresh());
   }
 
@@ -71,7 +80,7 @@ class WakeWordController {
       await _stopService();
       return;
     }
-    if (_inCall) {
+    if (_inCall || _callActive) {
       await detector.stop(); // the voice session needs the microphone
       return;
     }
@@ -105,7 +114,7 @@ class WakeWordController {
   }
 
   void _heard() {
-    if (_inCall || _disposed) return;
+    if (_inCall || _callActive || _disposed) return;
     _inCall = true;
     final inBackground = !_foreground;
     unawaited(() async {
