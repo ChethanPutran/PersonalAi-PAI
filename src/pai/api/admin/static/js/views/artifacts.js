@@ -4,6 +4,9 @@ import { btn, errorState, pageHead } from '../ui.js';
 import { get } from '../api.js';
 import { fmtBytes } from '../resources_model.js';
 import { every } from '../poll.js';
+import { icon } from '../icons.js';
+import { isQuiet } from '../look.js';
+import { fileTone, expiresSoon } from '../admin_quiet_model.js';
 
 const left = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60 ? `${s % 60} s` : ''}`.trim() : `${s} s`);
 
@@ -30,13 +33,17 @@ export async function mount(container, ctx) {
       if (!data) { b.append(errorState(error, load)); return; }
       if (!data.enabled) { b.append(h('div', { class: 'empty-inline' }, 'The artifact store is not available.')); return; }
       if (!data.artifacts.length) { b.append(h('div', { class: 'empty-inline' }, 'No files are held right now.')); return; }
-      b.append(h('div', { class: 'sub-line' }, `${data.count} file(s), ${fmtBytes(data.total_bytes)} in all`),
+      const quiet = isQuiet();
+      b.append(quiet ? h('div', { class: 'ar-sum' }, h('strong', {}, `${data.count} file${data.count === 1 ? '' : 's'}, ${fmtBytes(data.total_bytes)} in all`), h('span', { class: 'faint' }, 'Refreshes every 10 s'))
+        : h('div', { class: 'sub-line' }, `${data.count} file(s), ${fmtBytes(data.total_bytes)} in all`),
         h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'artifacts-table' },
           h('thead', {}, h('tr', {}, ['Id', 'Name', 'Type', 'Size', 'Owner', 'Made by', 'Expires in', 'sha256'].map((c) => h('th', { scope: 'col', class: c === 'Size' ? 'num' : '' }, c)))),
           h('tbody', {}, data.artifacts.map((a) => h('tr', {},
-            h('td', {}, h('code', {}, a.id)), h('td', {}, a.name), h('td', {}, a.media_type),
+            h('td', {}, h('code', {}, a.id)),
+            h('td', {}, quiet ? h('div', { class: 'q-cell' }, h('span', { class: `q-mark xs tone-${fileTone(a.media_type)}`, 'aria-hidden': 'true' }, icon('copy')), h('strong', {}, a.name)) : a.name),
+            h('td', {}, a.media_type),
             h('td', { class: 'num' }, fmtBytes(a.size_bytes)), h('td', {}, h('code', {}, a.user_id)),
-            h('td', {}, madeBy(a.origin)), h('td', {}, left(a.expires_in_seconds)), h('td', {}, h('code', { title: a.sha256 }, `${a.sha256.slice(0, 12)}…`))))))));
+            h('td', {}, madeBy(a.origin)), h('td', { class: quiet && expiresSoon(a.expires_in_seconds) ? 'ar-soon' : null }, left(a.expires_in_seconds)), h('td', {}, h('code', { title: a.sha256 }, `${a.sha256.slice(0, 12)}…`))))))));
     });
   }
   await load();

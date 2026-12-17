@@ -3,6 +3,7 @@
 import { h, clear } from '../dom.js';
 import { get, api } from '../api.js';
 import { btn, toast, callout, pageHead, statusChip, emptyState, codeBlock, copyTextButton } from '../ui.js';
+import { isQuiet } from '../look.js';
 import { LAYERS, layerLabel, when, countsLine, layerSummary, filterItems, trustKind, recallRows, filteredLine } from '../memory_model.js';
 
 const BASE = '/system/dev/memory';
@@ -150,6 +151,7 @@ export async function mount(container) {
 
   function renderBody() {
     clear(body);
+    body.classList.toggle('mem-split', isQuiet() && tab === 'recalls' && Boolean(selectedRecall));   // board AdminMemory: the list beside the recall
     if (needsUser()) { body.append(emptyState('Pick an account', 'Stored memory is per account: choose one above.')); return; }
     if (tab === 'recalls') { renderRecalls(); if (selectedRecall) renderRecallDetail(); return; }
     if (tab === 'quarantine') {

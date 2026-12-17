@@ -10,12 +10,17 @@
   <link rel="stylesheet" href="/admin/static/css/base.css">
   <link rel="stylesheet" href="/admin/static/vendor/xterm.css">
   <link rel="stylesheet" href="/admin/static/css/terminal.css">
+  <link rel="stylesheet" href="/admin/static/css/quiet.css">
+  <link rel="stylesheet" href="/admin/static/css/quiet_devices.css">
 </head>
 <body class="term-body">
   <header class="term-bar">
-    <strong>Terminal</strong><span class="faint"> · </span><span id="device-name"></span>
+    <span class="q-mark sm q-only" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg></span>
+    <span class="term-title"><span class="term-name"><strong>Terminal</strong><span class="faint"> · </span><span id="device-name"></span></span>
+      <span class="term-sub q-only">Opens in its own browser tab. Only your own devices.</span></span>
     <span id="status" class="chip">Not connected</span>
     <span class="spacer"></span>
+    <span id="session-info" class="term-session q-only"></span>
     <button id="close-btn" class="btn hidden" type="button">Close session</button>
     <button id="reopen-btn" class="btn hidden" type="button">Open a new session</button>
   </header>
@@ -30,8 +35,12 @@
         <button id="enable-btn" class="btn hidden" type="button">Turn terminal on for this device</button>
       </div>
     </form>
-    <div id="screen" class="term-screen hidden"></div>
+    <div class="term-frame">
+      <div class="term-titlebar q-only" aria-hidden="true"><span class="term-dots"><i></i><i></i><i></i></span><span id="term-caption"></span></div>
+      <div id="screen" class="term-screen hidden"></div>
+    </div>
   </main>
+  <p class="term-note q-only">Nothing typed or printed is stored or logged. The session ends when you leave, the device disconnects, its owner turns the terminal off, after 15 min without input, or after 8 h.</p>
   <noscript>The terminal needs JavaScript.</noscript>
   <script src="/admin/static/vendor/xterm.js"></script>
   <script src="/admin/static/vendor/addon-fit.js"></script>

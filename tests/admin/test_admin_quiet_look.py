@@ -55,8 +55,12 @@ def test_static_admin_pages_are_served_with_the_look(look: str) -> None:
 def test_quiet_sheet_is_loaded_last_and_only_styles_the_quiet_look() -> None:
     index = (ADMIN_STATIC_DIR / "index.html").read_text(encoding="utf-8")
     sheets = re.findall(r'href="/admin/static/css/([\w-]+)\.css"', index)
-    assert sheets[-1] == "quiet"
-    css = re.sub(r"/\*.*?\*/", "", QUIET_CSS.read_text(encoding="utf-8"), flags=re.S)
+    # quiet.css comes after every HUD sheet; only the quiet view sheets (quiet_<views>.css) may follow it
+    assert all(name.startswith("quiet_") for name in sheets[sheets.index("quiet") + 1 :]), sheets
+    css = "\n".join(
+        re.sub(r"/\*.*?\*/", "", f.read_text(encoding="utf-8"), flags=re.S)
+        for f in [QUIET_CSS, *sorted(QUIET_CSS.parent.glob("quiet_*.css"))]
+    )
     selectors = [s.strip() for s in re.findall(r"([^{}@]+)\{", css)]
     for sel in selectors:
         if sel.startswith('html:not([data-look="quiet"])'):

@@ -1,0 +1,187 @@
+/* PAI Admin, quiet look: Devices, Device detail, Users, Usage & Cost, Resources, Wake words, Artifacts, Memory
+   (PAI-FE-011 phase 8, boards AdminDevices, AdminDeviceDetail, AdminUsers, AdminUsage, AdminResources,
+   AdminWakeWords, AdminArtifacts, AdminMemory). Loaded after quiet.css; every rule is scoped under
+   html[data-look="quiet"], so the HUD is untouched. Shared classes come from quiet.css; only these views' parts are here. */
+
+/* ---------------------------------------------------------------- shared bits of these views */
+html[data-look="quiet"] table.data :is(th, td).right { text-align: right; }
+html[data-look="quiet"] table.data td.right .row-actions { justify-content: flex-end; }
+html[data-look="quiet"] table.data tr.sel > td { background: var(--q-sel); }
+html[data-look="quiet"] .q-cell { display: flex; align-items: center; gap: var(--s-2h); min-width: 0; }
+html[data-look="quiet"] .q-cell .sub-line { display: block; color: var(--text-faint); font-size: var(--fs-xs); }
+html[data-look="quiet"] .q-bar-track { position: relative; height: 4px; border-radius: 2px; background: var(--q-field); overflow: hidden; }
+html[data-look="quiet"] .q-bar-fill { height: 100%; border-radius: 2px; background: var(--accent); }
+html[data-look="quiet"] .q-bar-fill.warn { background: var(--t-orange); }
+html[data-look="quiet"] .q-bar-fill.danger { background: var(--danger); }
+html[data-look="quiet"] .q-bar-fill.none { background: transparent; }
+html[data-look="quiet"] .q-seg { display: inline-flex; padding: var(--s-0); gap: var(--s-0); border-radius: var(--r-md); background: var(--q-field); }
+html[data-look="quiet"] .q-seg .btn { height: 26px; border: 0; background: transparent; box-shadow: none; color: var(--text-dim); }
+html[data-look="quiet"] .q-seg .btn:is([aria-pressed="true"], .on) { background: var(--q-card); color: var(--text); box-shadow: var(--shadow-1); }
+
+/* ---------------------------------------------------------------- Devices (list + the selected device beside it) */
+html[data-look="quiet"] .dv-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: var(--s-4); align-items: start; }
+html[data-look="quiet"] .dv-main { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+@media (max-width: 1100px) { html[data-look="quiet"] .dv-split { grid-template-columns: minmax(0, 1fr); } }
+html[data-look="quiet"] .dv-table tbody tr { cursor: pointer; }
+html[data-look="quiet"] .dv-table tbody tr:hover > td { background: var(--q-hover); }
+html[data-look="quiet"] .dv-table tbody tr.sel:hover > td { background: var(--q-sel); }
+html[data-look="quiet"] .dv-name { display: flex; align-items: center; gap: var(--s-2h); }
+html[data-look="quiet"] .dv-name .link { color: var(--text); text-decoration: none; }
+html[data-look="quiet"] .dv-name .sub-line { display: block; color: var(--text-faint); font-size: var(--fs-xs); }
+html[data-look="quiet"] .dv-pane { position: sticky; top: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); max-height: calc(100vh - var(--topbar-h) - var(--s-6h)); overflow: auto; }
+html[data-look="quiet"] .dv-pane-head { display: flex; align-items: center; gap: var(--s-2h); }
+html[data-look="quiet"] .dv-pane-title { flex: 1; min-width: 0; }
+html[data-look="quiet"] .dv-pane-title h2 { margin: 0; font-size: var(--fs-lg); }
+html[data-look="quiet"] .dv-pane-title code { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); }
+html[data-look="quiet"] .dv-pane h4 { margin: var(--s-2) 0 var(--s-1h); font-size: var(--fs-ui); }
+html[data-look="quiet"] .dv-pane .kv.rows { grid-template-columns: max-content minmax(0, 1fr); padding: 0 var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); }
+html[data-look="quiet"] .dv-pane .kv.rows dd { overflow-wrap: anywhere; }
+html[data-look="quiet"] .dv-switches { display: flex; flex-wrap: wrap; gap: var(--s-1h); }
+html[data-look="quiet"] .dv-switches .chip { text-transform: none; }
+html[data-look="quiet"] .dv-switches .chip::before { display: none; }
+html[data-look="quiet"] .dv-switches p { flex-basis: 100%; margin: var(--s-1) 0 0; font-size: var(--fs-xs); }
+html[data-look="quiet"] .dv-sec-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-2); }
+html[data-look="quiet"] .dv-sec-head h3 { margin: 0; font-size: var(--fs-h4); }
+html[data-look="quiet"] .dv-sec-head select { height: var(--ctl-md); padding: 0 var(--s-2); border: 1px solid var(--line); border-radius: var(--field-r); background: var(--q-card); color: var(--text); font: inherit; font-size: var(--fs-ui); }
+html[data-look="quiet"] .dv-bars { display: flex; flex-direction: column; gap: var(--s-2h); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); }
+html[data-look="quiet"] .dv-bar-head { display: flex; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-1); font-size: var(--fs-sm); }
+html[data-look="quiet"] .dv-bar-head span { color: var(--text-dim); }
+html[data-look="quiet"] .dv-bar-track { height: 4px; border-radius: 2px; background: var(--q-field); overflow: hidden; }
+html[data-look="quiet"] .dv-bar-fill { height: 100%; border-radius: 2px; background: var(--accent); }
+html[data-look="quiet"] .dv-bar-fill.warn { background: var(--t-orange); }
+html[data-look="quiet"] .dv-bar-fill.danger { background: var(--danger); }
+html[data-look="quiet"] .btn.danger-text { color: var(--danger); }
+html[data-look="quiet"] .dv-actions { gap: var(--s-2); margin: 0; }
+
+/* ---------------------------------------------------------------- Users (AI use and cloud server columns, the selected account below) */
+html[data-look="quiet"] .us-avatar { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--tone, var(--t-gray)); color: #fff; font-size: var(--fs-2xs); font-weight: 650; }
+html[data-look="quiet"] .us-table tbody tr { cursor: pointer; }
+html[data-look="quiet"] .us-table tbody tr:hover > td { background: var(--q-hover); }
+html[data-look="quiet"] .us-table tbody tr.sel:hover > td { background: var(--q-sel); }
+html[data-look="quiet"] .us-table .sub-line code { color: var(--text-faint); }
+html[data-look="quiet"] .us-use { min-width: 200px; }
+html[data-look="quiet"] .us-use-line { display: flex; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-1); font-size: var(--fs-ui); }
+html[data-look="quiet"] .us-srv { min-width: 140px; }
+html[data-look="quiet"] .us-srv .chip { width: 100%; justify-content: flex-start; text-transform: none; }
+html[data-look="quiet"] .us-srv .chip::before { display: none; }
+html[data-look="quiet"] .us-detail { display: flex; flex-direction: column; gap: var(--s-3); margin-top: var(--s-4); }
+html[data-look="quiet"] .us-detail:empty { display: none; }
+html[data-look="quiet"] .us-detail-head { display: flex; align-items: center; gap: var(--s-2h); }
+html[data-look="quiet"] .us-detail-head h2 { margin: 0; font-size: var(--fs-lg); }
+html[data-look="quiet"] .us-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--s-3h); align-items: start; }
+html[data-look="quiet"] .us-card { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3h) var(--s-4); }
+html[data-look="quiet"] .us-card .card-title { margin: 0; font-size: var(--fs-h4); }
+html[data-look="quiet"] .us-card p { margin: 0; font-size: var(--fs-sm); }
+html[data-look="quiet"] .us-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
+html[data-look="quiet"] .us-card-head .chip::before { display: none; }
+html[data-look="quiet"] .us-big strong { font-size: var(--fs-h1); font-weight: 700; letter-spacing: -0.02em; }
+html[data-look="quiet"] .us-label { margin-top: var(--s-1); font-size: var(--fs-sm); font-weight: 600; }
+html[data-look="quiet"] .us-form { flex-wrap: nowrap; gap: var(--s-1h); }
+html[data-look="quiet"] .us-form .input { flex: 1; min-width: 0; }
+html[data-look="quiet"] .us-plugins { padding-bottom: var(--s-1); }
+html[data-look="quiet"] .us-plist { list-style: none; margin: 0 calc(-1 * var(--s-4)); padding: 0; }
+html[data-look="quiet"] .us-plist li { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1h) var(--s-4); border-top: 1px solid var(--line); }
+html[data-look="quiet"] .us-plist li code { flex: 1; min-width: 0; font-size: var(--fs-ui); }
+html[data-look="quiet"] .us-plist .chip { text-transform: none; }
+html[data-look="quiet"] .us-plist .chip::before { display: none; }
+
+/* ---------------------------------------------------------------- Usage & Cost (credits beside the three figures, charts, tables side by side) */
+html[data-look="quiet"] .ug-top { grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); align-items: stretch; }
+@media (max-width: 1100px) { html[data-look="quiet"] .ug-top { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+html[data-look="quiet"] .usage-page .stat .stat-label svg { display: none; }
+html[data-look="quiet"] .usage-page .credits { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3h) var(--s-4); }
+html[data-look="quiet"] .usage-page .credits .stat-label svg { display: inline; width: 14px; height: 14px; padding: 0; background: none; color: var(--text-dim); }
+html[data-look="quiet"] .usage-page .credit-form { display: flex; gap: var(--s-1h); }
+html[data-look="quiet"] .usage-page .credit-form .input { flex: 1; min-width: 0; }
+html[data-look="quiet"] .usage-page .credit-ok { color: var(--ok); }
+html[data-look="quiet"] .usage-page .chart-controls { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
+html[data-look="quiet"] .usage-page .card > .card-title, html[data-look="quiet"] .usage-page .chart-controls .card-title { margin: 0; font-size: var(--fs-h4); }
+html[data-look="quiet"] .usage-page .card:not(.stat):not(.credits) { padding: var(--s-3h) var(--s-4); }
+html[data-look="quiet"] .usage-page .voice-card .grid.stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+html[data-look="quiet"] .usage-page .voice-stat { padding: var(--s-2h) var(--s-3); background: var(--q-soft); border: 0; box-shadow: none; }
+html[data-look="quiet"] .usage-page .voice-stat .stat-value { font-size: var(--fs-h2); }
+html[data-look="quiet"] .usage-page .voice-stat .stat-label svg { display: none; }
+html[data-look="quiet"] .usage-page .faint { font-size: var(--fs-sm); }
+html[data-look="quiet"] .usage-page .card > p.faint { margin: var(--s-1) 0 var(--s-2); }
+/* the board's chart colours: prompt accent, completion a light accent, cost orange */
+html[data-look="quiet"] .usage-page .ch-s1 { fill: color-mix(in srgb, var(--accent) 40%, var(--q-card)); stroke: color-mix(in srgb, var(--accent) 40%, var(--q-card)); }
+html[data-look="quiet"] .usage-page .ch-s3 { fill: var(--t-orange); stroke: var(--t-orange); }
+html[data-look="quiet"] .usage-page .ch-legend .sw.ch-s1 { background: color-mix(in srgb, var(--accent) 40%, var(--q-card)); }
+html[data-look="quiet"] .usage-page .ch-legend .sw.ch-s3 { background: var(--t-orange); }
+
+/* ---------------------------------------------------------------- Resources (four figures a row, database beside providers) */
+html[data-look="quiet"] .resources-page .rs-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { html[data-look="quiet"] .resources-page .rs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+html[data-look="quiet"] .resources-page .stat-label svg { width: 15px; height: 15px; padding: 0; border-radius: 0; background: none; color: var(--accent); }
+html[data-look="quiet"] .resources-page .stat-value { font-size: var(--fs-h1); }
+html[data-look="quiet"] .resources-page .stat-value small { margin-left: var(--s-1); font-size: var(--fs-sm); font-weight: 400; color: var(--text-faint); }
+html[data-look="quiet"] .resources-page .stat-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-2); }
+html[data-look="quiet"] .resources-page .rs-db { grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); align-items: start; }
+@media (max-width: 1100px) { html[data-look="quiet"] .resources-page .rs-db { grid-template-columns: minmax(0, 1fr); } }
+html[data-look="quiet"] .resources-page .kv { grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); gap: var(--s-1h) var(--s-4); font-size: var(--fs-ui); }
+html[data-look="quiet"] .resources-page .kv dt { color: var(--text-dim); }
+html[data-look="quiet"] .resources-page .kv dd { text-align: left; overflow-wrap: anywhere; }
+html[data-look="quiet"] .resources-page .card-head { display: flex; align-items: center; gap: var(--s-2); padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); }
+html[data-look="quiet"] .resources-page .card-head .right { margin-left: auto; }
+html[data-look="quiet"] .resources-page .card-head .chip::before { display: none; }
+html[data-look="quiet"] .resources-page .card-head .chip { text-transform: none; }
+html[data-look="quiet"] .resources-page .provider-family .kv-title { margin: 0 0 var(--s-1h); font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
+html[data-look="quiet"] .resources-page .provider-family + .provider-family { margin-top: var(--s-4); }
+html[data-look="quiet"] .resources-page #providers-card .chip { text-transform: none; }
+html[data-look="quiet"] .resources-page #providers-card .chip::before { display: none; }
+html[data-look="quiet"] .resources-page #providers-card td .faint { font-size: var(--fs-xs); overflow-wrap: anywhere; }
+html[data-look="quiet"] .resources-page #providers-card table.data :is(th, td) { padding: var(--s-1h) var(--s-2h); }
+
+/* ---------------------------------------------------------------- Wake words (segmented Open | All, a tile per phrase) */
+html[data-look="quiet"] .q-seg > button { height: 26px; padding: 0 var(--s-2h); border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer; }
+html[data-look="quiet"] .q-seg > button[aria-pressed="true"] { background: var(--q-card); color: var(--text); box-shadow: var(--shadow-1); }
+html[data-look="quiet"] #wake-requests-table .chip { text-transform: none; }
+html[data-look="quiet"] #wake-requests-table .chip::before { display: none; }
+
+/* ---------------------------------------------------------------- Artifacts (a tile per file, expiring soon in orange) */
+html[data-look="quiet"] .ar-sum { display: flex; align-items: baseline; gap: var(--s-2h); padding: var(--s-2h) var(--s-3h) var(--s-1h); font-size: var(--fs-ui); }
+html[data-look="quiet"] .ar-sum .faint { font-size: var(--fs-sm); }
+html[data-look="quiet"] #artifacts-table td.ar-soon { color: var(--t-orange); }
+html[data-look="quiet"] #artifacts-table code { color: var(--text-dim); }
+
+/* ---------------------------------------------------------------- Memory (layer cards in a row, the recall beside the list) */
+html[data-look="quiet"] .memory-page .mem-bar:has(.mem-card) { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s-2h); }
+html[data-look="quiet"] .memory-page .mem-card { max-width: none; padding: var(--s-2h) var(--s-3); border-radius: var(--r-lg); background: var(--q-card); }
+html[data-look="quiet"] .memory-page .mem-card strong { display: block; font-size: var(--fs-ui); }
+html[data-look="quiet"] .memory-page .mem-card .hint { font-size: var(--fs-xs); color: var(--text-faint); }
+html[data-look="quiet"] .memory-page .mem-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+html[data-look="quiet"] .memory-page .stack.mem-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-3h); align-items: start; }
+@media (max-width: 1100px) { html[data-look="quiet"] .memory-page .stack.mem-split { grid-template-columns: minmax(0, 1fr); } }
+html[data-look="quiet"] .memory-page #recalls-table tr.selected > td { background: var(--q-sel); }
+html[data-look="quiet"] .memory-page .mem-item { border-radius: var(--r-md); box-shadow: none; }
+html[data-look="quiet"] .memory-page .mem-item .chip { text-transform: none; }
+html[data-look="quiet"] .memory-page .mem-item .chip::before { display: none; }
+html[data-look="quiet"] .memory-page .card-head { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); }
+html[data-look="quiet"] .memory-page .card-head .btn { margin-left: auto; }
+
+/* ---------------------------------------------------------------- Terminal page (terminal.html: a header with the device, the shell in a window frame) */
+html[data-look="quiet"] .term-body { background: var(--q-win); }
+html[data-look="quiet"] .term-bar { gap: var(--s-2h); padding: var(--s-2h) var(--s-5h); border-bottom: 1px solid var(--line); }
+html[data-look="quiet"] .term-title { display: flex; flex-direction: column; min-width: 0; }
+html[data-look="quiet"] .term-name { display: inline; font-size: var(--fs-md); }
+html[data-look="quiet"] .term-name .faint { color: var(--text); }
+html[data-look="quiet"] .term-name strong, html[data-look="quiet"] #device-name { font-weight: 650; }
+html[data-look="quiet"] .term-sub { font-size: var(--fs-xs); color: var(--text-dim); }
+html[data-look="quiet"] .term-bar .chip::before { display: none; }
+html[data-look="quiet"] .term-bar .chip.bad { background: var(--danger-soft); color: var(--danger); }
+html[data-look="quiet"] .term-session { font-size: var(--fs-sm); color: var(--text-dim); }
+html[data-look="quiet"] .term-main { flex-direction: column; padding: var(--s-4) var(--s-5h) 0; }
+html[data-look="quiet"] .term-frame { display: flex; flex: 1; flex-direction: column; min-height: 0; border-radius: var(--r-lg); overflow: hidden; background: #0B0F17; box-shadow: var(--shadow-2); }
+html[data-look="quiet"] .term-frame:has(> .term-screen.hidden) { display: none; }
+html[data-look="quiet"] .term-titlebar { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-bottom: 1px solid rgba(255, 255, 255, .08); color: #94A3B8; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fs-xs); }
+html[data-look="quiet"] .term-titlebar #term-caption { flex: 1; text-align: center; }
+html[data-look="quiet"] .term-dots { display: inline-flex; gap: var(--s-1h); }
+html[data-look="quiet"] .term-dots i { width: 10px; height: 10px; border-radius: 50%; background: #3F4654; }
+html[data-look="quiet"] .term-screen { padding: var(--s-2h) var(--s-3); background: #0B0F17; }
+html[data-look="quiet"] .term-gate { padding: var(--s-5h); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--q-card); box-shadow: var(--shadow-1); font-size: var(--fs-ui); }
+html[data-look="quiet"] .term-gate p { margin: 0; color: var(--text-dim); }
+html[data-look="quiet"] .term-gate label { font-weight: 600; }
+html[data-look="quiet"] .term-note { margin: 0; padding: var(--s-2) var(--s-5h) var(--s-3); font-size: var(--fs-xs); color: var(--text-faint); }
+html[data-look="quiet"] .term-bar .q-mark { background: var(--text); color: var(--q-win); }
+html[data-look="quiet"] .term-bar .chip { text-transform: none; }
+html[data-look="quiet"] .term-main:has(> .term-gate:not(.hidden)) + .term-note { display: none; }

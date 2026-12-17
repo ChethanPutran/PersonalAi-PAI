@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 1.5 |
+| Version | 1.6 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -421,6 +421,44 @@ screenshot the view at 1440x900 in headless Chromium with `prefers-color-scheme`
 (`impl/sbs.py`). Put view rules in `quiet.css` under a comment naming the view; use the shared classes first, tokens
 for every size and gap, `isQuiet()` only for placement, and keep every id the tests and `screenshots.mjs` use.
 
+### Phase 8b (A2), admin Devices, Users, Usage, Resources, Wake words, Artifacts, Memory, Terminal
+
+Branch `feat/admin-quiet-devices` (boards AdminDevices, AdminDeviceDetail, AdminTerminal, AdminUsers, AdminUsage,
+AdminResources, AdminWakeWords, AdminArtifacts, AdminMemory). View rules are in `css/quiet_devices.css`, loaded after
+`quiet.css` (every selector under `html[data-look="quiet"]`; the quiet-look test now checks every `quiet*.css` and that
+only `quiet_*` sheets follow `quiet.css`). Pure helpers in `js/admin_quiet_model.js` (device tile, switch chips,
+resource bars, AI-use bar, cloud-server line, limit parsing, avatar initials and colour, file tile) are node-tested
+(`tests/admin/js/admin_quiet_model.test.mjs`).
+
+- **Devices.** The list on the left, the selected device beside it (`#device-pane`: tile, name, id, status; ruled
+  details; Open terminal / Delete device; owner switches as chips; CPU / memory / disk as bars over the existing charts;
+  History). The first device is selected on load. Rows carry a tile per device type and "last seen" as a relative time.
+  The HUD keeps its dialog (`openDetail(d, ctx)` without a host).
+- **Device detail (AdminDeviceDetail).** Not a separate page: the same content is the pane beside the list (one place for
+  it, and the list stays in view). Its "Revoke device" is the existing Delete.
+- **Users.** Avatar, "Plugins n / m", an "AI use this month" bar (from `GET /system/users/usage`) and a "Cloud server"
+  column (from `GET /servers/admin/all`); the selected account below the table: its plugins with Enable/Disable, its
+  monthly AI limit (`PUT /system/users/{id}/usage-limit`, Clear = the default) and its cloud server (size, hours bar,
+  monthly hours `PUT /servers/admin/{id}/hours-limit`, Stop, Delete). These routes existed; the panel did not use them
+  before. The HUD keeps its plugins dialog.
+- **Usage & Cost.** Credits beside the three figures, then Usage over time with a segmented window (Last 60 minutes /
+  24 hours / 30 days), By role beside By model (column headers named), Prompt tokens by part beside Voice cost, then
+  Models & prices, cost per goal and recent calls. Chart colours follow the board (completion a light accent, cost orange).
+- **Resources.** Four figures a row (plain icons, small units), Database beside Providers, Voice beside Component
+  health; label | value lists left-aligned.
+- **Wake words.** Open | All as a segmented control, a tile per phrase, "open" in orange, actions right-aligned.
+- **Artifacts.** A coloured file tile per name (by media type), "N files, X in all · Refreshes every 10 s", the expiry in
+  orange under five minutes.
+- **Memory.** Layer cards in one row; on Recalls the selected recall sits beside the list.
+- **Terminal (`terminal.html`).** Now loads `quiet.css` and `quiet_devices.css`: a header with a dark tile, "Terminal ·
+  device", "Opens in its own browser tab. Only your own devices.", the status chip, "Session N min · ends after 15 min
+  without input" and Close session; the shell in a window frame with a caption (device · columns×rows); the note on what
+  is kept under it. The wrappers are `display: contents` in the HUD, so its page is unchanged.
+- **Deliberate differences.** The board draws the terminal inside the admin shell; it stays its own tab (xterm.js needs
+  its own CSP). The board's top-bar controls (Create user, Open | All, the Memory account picker) stay in the page head
+  (the shell is shared). The board's Audit log, Alerts and Backups rows are still absent (ISS-0369). Phone-type icons use
+  the generic device glyph (the icon set has no phone or server glyph).
+
 ## 9. Testing and Validation
 
 - Backend: `.venv/bin/python -m pytest tests/server/test_appearance_api.py tests/admin/test_reload.py tests/admin/test_theme_tokens.py -q`
@@ -471,6 +509,7 @@ for every size and gap, `isQuiet()` only for placement, and keep every id the te
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-17 | 1.6 | Phase 8b (A2): admin Devices (selected device beside the list), Users (AI use, cloud server, limits below the table), Usage & Cost, Resources, Wake words, Artifacts, Memory and the Terminal page in the quiet look (`css/quiet_devices.css`); HUD unchanged. |
 | 2026-12-17 | 1.5 | Phase 8a: admin panel foundation in the quiet look (look stamped on the admin pages, `css/quiet.css`, shell, shared classes, sign-in, reset, session expired, overview, Ask AI, confirm dialogs); HUD unchanged. |
 | 2026-12-17 | 1.4 | Fix: the Capabilities Available tab's rows open their plugin again (ISS-0366). |
 | 2026-12-16 | 1.2 | Phase 7b, settings and help: the user Settings and Help web pages in the quiet look (top bar, section card, usage card, help tiles, search and questions); HUD unchanged. |
