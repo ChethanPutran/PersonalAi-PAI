@@ -66,6 +66,14 @@ export async function mount(container, ctx) {
       h('p', { class: 'muted' }, resetCodeMessage(u.email, res.expires_at))),
     actions: [copy, btn('Done', { variant: 'primary', onclick: () => m.close() })] });
   }
+  // Two-step verification (PAI-SEC-014): a chip when it is on, and a reset for an account that lost its authenticator.
+  const twoStepChip = (u) => (u.two_factor ? h('span', { class: 'chip completed', title: 'Two-step verification is on' }, '2-step') : null);
+  const resetTwoStepBtn = (u) => (u.two_factor ? btn('', { size: 'sm', ic: 'shield', title: 'Reset two-step verification', onclick: () => resetTwoStep(u) }) : null);
+  async function resetTwoStep(u) {
+    if (!(await confirmDialog({ title: 'Reset two-step verification?', message: `Turn two-step verification off for "${u.email || u.id}"? They will be signed out everywhere and can sign in with the password alone, then set it up again. Do this only when they lost their authenticator app and their recovery codes.`,
+      confirmLabel: 'Reset', danger: true, ic: 'shield' }))) return;
+    try { await api('POST', `/system/users/${u.id}/two-factor/reset`); done('Two-step verification reset'); } catch (e) { ctx.toast(e.message, 'error'); }
+  }
   async function del(u) {
     if (!(await confirmDialog({ title: `Delete ${u.email || u.id}?`, message: 'This removes the account, its devices and its plugin choices, and signs it out everywhere. This cannot be undone.',
       confirmLabel: 'Delete user', danger: true, ic: 'trash', typeToConfirm: u.email || u.id }))) return;
@@ -106,11 +114,12 @@ export async function mount(container, ctx) {
         h('thead', {}, h('tr', {}, ['User', 'Created', 'Enabled', 'Total plugins', 'Details', 'Actions'].map((c) => h('th', { scope: 'col', class: c === 'Enabled' || c === 'Total plugins' ? 'num' : '' }, c)))),
         h('tbody', {}, users.map((u) => {
           return h('tr', {},
-            h('td', {}, h('strong', {}, u.email || u.id), ' ', u.is_admin ? statusChip('admin') : null, h('span', { class: 'sub-line' }, h('code', {}, u.id))),
+            h('td', {}, h('strong', {}, u.email || u.id), ' ', u.is_admin ? statusChip('admin') : null, ' ', twoStepChip(u), h('span', { class: 'sub-line' }, h('code', {}, u.id))),
             h('td', { title: u.created_at || '' }, fmtDateTime(u.created_at)), h('td', { class: 'num' }, String(u.plugins_enabled ?? 0)), h('td', { class: 'num' }, String(u.plugins_total ?? 0)),
             h('td', {}, btn('', { size: 'sm', ic: 'info', title: 'Plugins of this user', onclick: () => showPlugins(u.id) })),
             h('td', {}, h('div', { class: 'row-actions' }, btn('', { size: 'sm', ic: 'edit', title: 'Edit user', onclick: () => openEdit(u) }),
               btn('', { size: 'sm', ic: 'lock', title: 'Reset password (one-time code)', onclick: () => resetCode(u) }),
+              resetTwoStepBtn(u),
               btn('', { size: 'sm', variant: 'danger', ic: 'trash', title: 'Delete user', onclick: () => del(u) }))));
         })))));
     });
@@ -124,13 +133,14 @@ export async function mount(container, ctx) {
       h('tbody', {}, users.map((u) => {
         const ub = usageBar(usage[u.id], fmtCost); const sl = serverLine(servers[u.id]);
         return h('tr', { 'data-user': u.id, class: u.id === selected ? 'sel' : null, onclick: (e) => { if (!e.target.closest('button, a')) selectUser(u.id); } },
-          h('td', {}, h('div', { class: 'q-cell' }, avatar(u), h('div', {}, h('strong', {}, u.email || u.id), ' ', u.is_admin ? statusChip('admin') : null, h('span', { class: 'sub-line' }, h('code', { title: u.id }, u.id.length > 14 ? `${u.id.slice(0, 13)}…` : u.id))))),
+          h('td', {}, h('div', { class: 'q-cell' }, avatar(u), h('div', {}, h('strong', {}, u.email || u.id), ' ', u.is_admin ? statusChip('admin') : null, ' ', twoStepChip(u), h('span', { class: 'sub-line' }, h('code', { title: u.id }, u.id.length > 14 ? `${u.id.slice(0, 13)}…` : u.id))))),
           h('td', { title: u.created_at || '' }, u.created_at ? new Date(u.created_at).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '—'),
           h('td', { class: 'num' }, pluginCount(u)),
           h('td', { class: 'us-use' }, ub ? [h('div', { class: 'us-use-line' }, h('span', {}, ub.used), h('span', { class: 'faint' }, ub.of)), bar(ub.pct, ub.tone)] : h('span', { class: 'faint' }, '—')),
           h('td', { class: 'us-srv' }, statusChip(sl.chipKind, sl.state), h('span', { class: 'sub-line' }, sl.hours)),
           h('td', { class: 'right' }, h('div', { class: 'row-actions' }, btn('', { size: 'sm', ic: 'edit', title: 'Edit user', onclick: () => openEdit(u) }),
             btn('', { size: 'sm', ic: 'lock', title: 'Reset password (one-time code)', onclick: () => resetCode(u) }),
+            resetTwoStepBtn(u),
             btn('', { size: 'sm', variant: 'danger', ic: 'trash', title: 'Delete user', onclick: () => del(u) }))));
       }))));
   }

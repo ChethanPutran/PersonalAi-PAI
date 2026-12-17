@@ -1,0 +1,6 @@
+/* Quiet look: the two-step verification step of the admin sign-in (board AdminTwoFactor, PAI-SEC-014). */
+html[data-look="quiet"] .tf-digits { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s-2); }
+html[data-look="quiet"] .tf-digit { width: 100%; min-width: 0; height: 46px; text-align: center; border-radius: 8px; border: 1px solid var(--line); background: var(--q-soft); color: var(--text); font-family: var(--font-ui); font-size: var(--fs-h1); font-weight: 600; font-variant-numeric: tabular-nums; }
+html[data-look="quiet"] .tf-digit:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+html[data-look="quiet"] .login-card .login-links { gap: var(--s-0); }
+html[data-look="quiet"] .login-card .login-links .login-link { min-height: 32px; font-size: var(--fs-ui); font-weight: 500; color: var(--accent); }

@@ -17,6 +17,8 @@ export class ApiError extends Error {
 }
 
 export const AUTH_EVENT = 'admin:unauthorized';
+/** The server requires two-step verification for administrators and this one has not turned it on (PAI-SEC-014). */
+export const TWO_FACTOR_SETUP_EVENT = 'admin:two-factor-setup';
 
 export const session = {
   get token() { try { return localStorage.getItem(TOKEN_KEY) || null; } catch { return null; } },
@@ -70,7 +72,8 @@ export async function api(method, path, { body, params, signal, headers = {}, ra
   if (!res.ok) {
     const { message, issues } = describeError(res.status, data);
     console.error(`[admin] ${method} ${path} -> ${res.status}`, data);
-    if (res.status === 401 || res.status === 403) { window.dispatchEvent(new CustomEvent(AUTH_EVENT)); }
+    if (res.status === 403 && data && data.detail === 'two_factor_setup_required') window.dispatchEvent(new CustomEvent(TWO_FACTOR_SETUP_EVENT));
+    else if (res.status === 401 || res.status === 403) { window.dispatchEvent(new CustomEvent(AUTH_EVENT)); }
     throw new ApiError(res.status, message, { issues, body: data });
   }
   return data;
@@ -103,11 +106,26 @@ export function streamPost(path, body, onEvent, signal) {
   });
 }
 
-/** Sign in through the same endpoint the legacy page used; only administrators get a session. */
+/** Sign in through the same endpoint the legacy page used; only administrators get a session. An account with
+ *  two-step verification gets `{ two_factor_required, challenge_token }` back instead: finish with loginTwoFactor. */
 export async function login(email, password) {
   const res = await fetch(`${BASE}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, describeError(res.status, body).message);
+  if (body.two_factor_required) return body;
+  return finishLogin(body, email);
+}
+
+/** Second sign-in step (PAI-SEC-014): the challenge and a 6-digit code or a recovery code. Errors carry the API's
+ *  refusal (`invalid_code`, `too_many_attempts`, `challenge_expired`) as their message. */
+export async function loginTwoFactor(challengeToken, code, email) {
+  const res = await fetch(`${BASE}/auth/login/two-factor`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ challenge_token: challengeToken, code }) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, describeError(res.status, body).message);
+  return finishLogin(body, email);
+}
+
+function finishLogin(body, email) {
   if (!body.is_admin) throw new ApiError(403, 'Account does not have admin access.');
   session.save(body.access_token, body.email || email);
   return body;

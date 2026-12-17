@@ -203,6 +203,14 @@ class UserModel(Base):
     # NULL when there is none (pai.security.password_reset). The code itself is never stored.
     password_reset_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     password_reset_expires_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Two-step verification (pai.security.two_factor, PAI-SEC-014). The TOTP secret is stored encrypted with
+    # SECURITY__ENCRYPTION_KEY; it is set while setting up (enabled_at NULL) and stays while on. enabled_at = epoch
+    # second it was turned on (NULL = off). recovery = SHA-256 hashes of the unused recovery codes. last_step = the
+    # last accepted 30-second step (a code is never accepted twice).
+    two_factor_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    two_factor_enabled_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    two_factor_recovery: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    two_factor_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

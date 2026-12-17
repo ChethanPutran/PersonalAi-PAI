@@ -33,6 +33,8 @@
         .qrow { display: flex; justify-content: space-between; align-items: baseline; }
         .qrow .qlink { font-size: .85rem; }
         .qlink { color: var(--accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+        .qtile.teal { background: #0E7490; }
+        .qcode { font-size: 1.3rem; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
         :root[data-look="quiet"] .qpage { display: block; align-content: normal; }
         :root[data-look="quiet"] .qbtn { margin-top: 22px; }
         :root[data-look="quiet"] .qhint { color: var(--faint); font-size: 12.5px; margin-top: 6px; }
@@ -66,6 +68,21 @@
         <p class="qmsg bad" id="message" role="alert"></p>
         <p class="qfoot" id="switch-login">New here? <a class="qlink" href="#register">Create an account</a></p>
         <p class="qfoot" id="switch-register" hidden>Already have an account? <a class="qlink" href="#login">Sign in</a></p>
+    </form>
+    <form class="qcard" id="code-form" novalidate hidden>
+        <div class="qcard-head">
+            <span class="qtile big teal q-only"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span>
+            <div>
+                <h1>Two-step verification</h1>
+                <p class="qsub" id="code-sub">Enter the 6-digit code from your authenticator app.</p>
+            </div>
+        </div>
+        <label class="qlabel" for="code" id="code-label">Code</label>
+        <input class="qfield qcode" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="123456">
+        <button class="qbtn primary wide" type="submit" id="code-submit">Verify</button>
+        <p class="qmsg bad" id="code-message" role="alert"></p>
+        <p class="qfoot"><button class="qlink" type="button" id="code-swap">Use a recovery code</button></p>
+        <p class="qfoot"><button class="qlink" type="button" id="code-back">Back to sign in</button></p>
     </form>
 </div>
 <script src="/web-device.js"></script>
@@ -118,8 +135,9 @@ $("auth-form").addEventListener("submit", async event => {
             if (r.status === 429) throw new Error("Too many tries. Wait a few minutes and try again.");
             throw new Error(detailText(d));
         }
-        try { sessionStorage.setItem(TOKEN_KEY, d.access_token); } catch (e) { /* storage blocked: the chat page asks again */ }
         $("password").value = "";
+        if (d.two_factor_required) { askCode(d.challenge_token); return; }   // two-step verification (PAI-SEC-014)
+        try { sessionStorage.setItem(TOKEN_KEY, d.access_token); } catch (e) { /* storage blocked: the chat page asks again */ }
         if (mode === "register" && name) {
             // The name is optional and set after the account exists; a failure here must not block signing in.
             await fetch("/api/v1/account/profile", {
@@ -127,10 +145,71 @@ $("auth-form").addEventListener("submit", async event => {
                 body: JSON.stringify({ display_name: name }),
             }).catch(() => null);
         }
-        await (window.PAIWebDevice && PAIWebDevice.start(d.access_token));   // show this browser under Devices
-        location.href = "/chat";
+        await finish(d.access_token);
     } catch (x) {
         message.textContent = x.message === "Failed to fetch" ? "Can't reach the server." : x.message;
+    } finally { btn.disabled = false; }
+});
+
+async function finish(token) {
+    try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) { /* storage blocked: the chat page asks again */ }
+    await (window.PAIWebDevice && PAIWebDevice.start(token));   // show this browser under Devices
+    location.href = "/chat";
+}
+
+// ---- second step: a code from the authenticator app, or a recovery code (PAI-SEC-014) ----
+let challenge = null, recovery = false;
+const CODE_MESSAGES = {
+    invalid_code: "That code is not right. Check the time on your phone and try the newest code.",
+    too_many_attempts: "Too many wrong codes. Wait five minutes, then sign in again.",
+    challenge_expired: "This sign-in took too long. Sign in again.",
+};
+function setRecovery(on) {
+    recovery = on;
+    $("code").value = ""; $("code-message").textContent = "";
+    $("code-label").textContent = on ? "Recovery code" : "Code";
+    $("code").placeholder = on ? "XXXX-XXXX" : "123456";
+    $("code").inputMode = on ? "text" : "numeric";
+    $("code").autocomplete = on ? "off" : "one-time-code";
+    $("code-sub").textContent = on ? "Enter one of the recovery codes you saved when you turned this on. Each works once."
+                                   : "Enter the 6-digit code from your authenticator app.";
+    $("code-swap").textContent = on ? "Use the code from your app" : "Use a recovery code";
+    $("code").focus();
+}
+function askCode(token) {
+    challenge = token;
+    $("auth-form").hidden = true; $("code-form").hidden = false;
+    document.title = "PAI — Two-step verification";
+    setRecovery(false);
+}
+function backToSignIn(text) {
+    challenge = null;
+    $("code-form").hidden = true; $("auth-form").hidden = false;
+    fromHash();
+    $("message").textContent = text || "";
+}
+$("code-swap").addEventListener("click", () => setRecovery(!recovery));
+$("code-back").addEventListener("click", () => backToSignIn());
+$("code-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const code = $("code").value.trim(), message = $("code-message"), btn = $("code-submit");
+    message.textContent = "";
+    if (!code) { message.textContent = recovery ? "Type a recovery code." : "Type the 6-digit code."; return; }
+    btn.disabled = true;
+    try {
+        const r = await fetch("/api/v1/auth/login/two-factor", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ challenge_token: challenge, code }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+            const detail = d && d.detail;
+            if (detail === "challenge_expired" || detail === "too_many_attempts") { backToSignIn(CODE_MESSAGES[detail]); return; }
+            throw new Error(CODE_MESSAGES[detail] || detailText(d));
+        }
+        await finish(d.access_token);
+    } catch (x) {
+        message.textContent = x.message === "Failed to fetch" ? "Can't reach the server." : x.message;
+        $("code").select();
     } finally { btn.disabled = false; }
 });
 </script>

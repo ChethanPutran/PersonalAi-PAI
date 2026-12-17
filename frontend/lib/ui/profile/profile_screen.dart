@@ -21,6 +21,8 @@ import '../devices/device_tile.dart';
 import 'account_sections.dart';
 import 'cloud_server_section.dart';
 import 'password_section.dart';
+import 'two_factor_section.dart';
+import '../../auth/two_factor.dart';
 import 'server_section.dart';
 import 'usage_section.dart';
 import '../../config/server_address.dart';
@@ -487,6 +489,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           if (widget.serverSection != null) _CollapsibleSection(title: 'PAI server', children: [widget.serverSection!]),
+          if (widget.account != null)
+            _CollapsibleSection(
+              title: 'Two-step verification',
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
+                  child: TwoFactorSection(service: TwoFactorService(widget.account!.api)),
+                ),
+              ],
+            ),
           const SizedBox(height: PaiSpacing.xl),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),

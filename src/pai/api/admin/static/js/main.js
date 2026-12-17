@@ -1,7 +1,8 @@
 // App shell: login gate (same token key as the legacy page), sidebar + top bar, hash router, shared live connections.
 import { h, s as svg, clear } from './dom.js';
 import { icon } from './icons.js';
-import { session, login, whoAmI, get, openAdminEvents, ApiError, AUTH_EVENT } from './api.js';
+import { session, login, loginTwoFactor, whoAmI, get, openAdminEvents, ApiError, AUTH_EVENT, TWO_FACTOR_SETUP_EVENT } from './api.js';
+import { DIGITS, digitsAfterInput, codeOf, normalizeRecovery, twoFactorMessage } from './two_factor_model.js';
 import { every } from './poll.js';
 import { toast, btn, busy } from './ui.js';
 import { initials } from './format.js';
@@ -69,7 +70,7 @@ function renderLogin(message = '') {
   const form = h('form', { class: 'stack', onsubmit: async (e) => {
     e.preventDefault(); err.classList.add('hidden');
     await busy(submit, async () => {
-      try { await login(email.value.trim(), pass.value); pass.value = ''; start(); }
+      try { const body = await login(email.value.trim(), pass.value); pass.value = ''; afterSignIn(body, email.value.trim()); }
       catch (ex) { err.textContent = ex instanceof ApiError ? ex.message : 'Sign-in failed'; err.classList.remove('hidden'); }
     });
   } },
@@ -80,6 +81,80 @@ function renderLogin(message = '') {
     h('div', {}, h('h1', {}, 'PAI Admin'), h('p', { class: 'sub' }, message || 'Sign in with an administrator account.')), form, forgot)));
   document.title = 'Sign in · PAI Admin';
   email.focus();
+}
+
+/** After the password: ask for the second step, say two-step verification must be set up first, or open the console. */
+function afterSignIn(body, email) {
+  if (body.two_factor_required) { renderTwoFactor(body.challenge_token, body.email || email); return; }
+  if (body.two_factor_setup_required) { session.clear(); renderSetupRequired(); return; }
+  start();
+}
+
+/** Two-step verification (PAI-SEC-014): six digit boxes in the quiet look (one field in the HUD), or a recovery code. */
+function renderTwoFactor(challenge, email, useRecovery = false) {
+  stopLive(); clear(root);
+  const err = h('div', { class: 'callout danger hidden', id: 'tf-error', role: 'alert' });
+  const fail = (msg) => { err.textContent = msg; err.classList.remove('hidden'); };
+  const submit = btn('Verify', { variant: 'primary' }); submit.type = 'submit'; submit.id = 'tf-verify';
+  let digits = Array(DIGITS).fill('');
+  let field; let readCode;
+  if (useRecovery) {
+    const input = h('input', { class: 'input tf-recovery', id: 'tf-recovery', autocomplete: 'off', spellcheck: 'false', placeholder: 'XXXX-XXXX', 'aria-label': 'Recovery code' });
+    input.addEventListener('input', () => { input.value = normalizeRecovery(input.value); });
+    field = h('div', { class: 'field' }, h('label', { for: 'tf-recovery' }, 'Recovery code'), input);
+    readCode = () => input.value;
+  } else if (isQuiet()) {
+    const boxes = digits.map((_, i) => h('input', { class: 'tf-digit', inputmode: 'numeric', autocomplete: i === 0 ? 'one-time-code' : 'off', maxlength: i === 0 ? String(DIGITS) : '1', 'aria-label': `Digit ${i + 1}`, 'data-i': String(i) }));
+    const paint = () => boxes.forEach((b, i) => { b.value = digits[i]; });
+    boxes.forEach((b, i) => {
+      b.addEventListener('input', () => {
+        const r = digitsAfterInput(digits, i, b.value); digits = r.digits; paint(); boxes[r.focus].focus();
+        if (codeOf(digits)) form.requestSubmit();
+      });
+      b.addEventListener('keydown', (e) => { if (e.key === 'Backspace' && !b.value && i > 0) { digits[i - 1] = ''; paint(); boxes[i - 1].focus(); e.preventDefault(); } });
+    });
+    field = h('div', { class: 'tf-digits', role: 'group', 'aria-label': 'Verification code', id: 'tf-digits' }, boxes);
+    readCode = () => codeOf(digits);
+  } else {
+    const input = h('input', { class: 'input', id: 'tf-code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '7', placeholder: '123456', 'aria-label': 'Verification code' });
+    field = h('div', { class: 'field' }, h('label', { for: 'tf-code' }, 'Code'), input);
+    readCode = () => input.value.replace(/\D/g, '');
+  }
+  const form = h('form', { class: 'stack', onsubmit: async (e) => {
+    e.preventDefault(); err.classList.add('hidden');
+    const code = readCode();
+    if (!code) { fail(useRecovery ? 'Type a recovery code.' : 'Type all six digits.'); return; }
+    await busy(submit, async () => {
+      try { const body = await loginTwoFactor(challenge, code, email); afterSignIn(body, email); }
+      catch (ex) {
+        const detail = ex instanceof ApiError ? ex.message : '';
+        if (detail === 'challenge_expired' || detail === 'too_many_attempts') { renderLogin(twoFactorMessage(detail)); return; }
+        fail(twoFactorMessage(detail)); digits = Array(DIGITS).fill('');
+        root.querySelectorAll('.tf-digit').forEach((b) => { b.value = ''; });
+        root.querySelector('.tf-digit, #tf-code, #tf-recovery')?.focus();
+      }
+    });
+  } }, field, err, submit);
+  const swap = h('button', { class: 'linkish login-link', type: 'button', id: 'tf-swap', onclick: () => renderTwoFactor(challenge, email, !useRecovery) },
+    useRecovery ? 'Use the code from your app' : 'Use a recovery code');
+  const back = h('button', { class: 'linkish login-link', type: 'button', id: 'tf-back', onclick: () => renderLogin() }, 'Back to sign in');
+  root.append(h('main', { class: 'login', id: 'two-factor-overlay' }, h('div', { class: 'card login-card' }, brandMark('lock', 'teal'),
+    h('div', {}, h('h1', {}, 'Two-step verification'),
+      h('p', { class: 'sub' }, useRecovery ? 'Enter one of the recovery codes you saved when you turned this on. Each works once.' : 'Enter the 6-digit code from your authenticator app.')),
+    form, h('div', { class: 'login-links' }, swap, back))));
+  document.title = 'Two-step verification · PAI Admin';
+  root.querySelector('.tf-digit, #tf-code, #tf-recovery')?.focus();
+}
+
+/** The server requires two-step verification for administrators and this account has not turned it on. */
+function renderSetupRequired() {
+  stopLive(); clear(root);
+  const back = h('button', { class: 'linkish login-link', type: 'button', id: 'tf-setup-back', onclick: () => renderLogin() }, 'Back to sign in');
+  root.append(h('main', { class: 'login', id: 'two-factor-setup-overlay' }, h('div', { class: 'card login-card' }, brandMark('lock', 'orange'),
+    h('div', {}, h('h1', {}, 'Turn on two-step verification'),
+      h('p', { class: 'sub' }, twoFactorMessage('two_factor_setup_required'))),
+    h('a', { class: 'btn primary', id: 'tf-setup-open', href: '/settings#security' }, 'Open Settings'), back)));
+  document.title = 'Two-step verification required · PAI Admin';
 }
 
 /** The sign-in card's mark: the HUD's arc reactor, or the quiet look's accent tile. */
@@ -272,6 +347,7 @@ window.addEventListener(AUTH_EVENT, () => {
   if (isQuiet()) { renderExpired(); return; }
   toast('Your session expired — please sign in again.', 'error'); renderLogin('Session expired.');
 });
+window.addEventListener(TWO_FACTOR_SETUP_EVENT, () => { session.clear(); started = false; renderSetupRequired(); });
 window.addEventListener('unhandledrejection', (e) => console.error('[admin] unhandled rejection', e.reason));
 
 installSelects();                                     // styled option lists for every <select class="select"> (the browser's own cannot be styled)

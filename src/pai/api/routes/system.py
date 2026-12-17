@@ -678,6 +678,38 @@ async def admin_password_reset_code(
     return PasswordResetCode(code=code, expires_at=datetime.fromtimestamp(expires_at, UTC).isoformat())
 
 
+@router.post("/users/{user_id}/two-factor/reset", status_code=204)
+async def admin_reset_two_factor(
+    user_id: str,
+    session: AsyncSession = Depends(get_db),
+    context: PAIAppContext = Depends(get_app_context),
+    admin_id: str = Depends(get_current_admin),
+) -> Response:
+    """Turn two-step verification off for an account that lost its authenticator and its recovery codes (admin only,
+    audited). The account's existing sessions end; the user signs in with the password alone and may set it up
+    again (PAI-SEC-014)."""
+    user = await UserRepository(session).get(user_id)
+    if user is None:
+        raise HTTPException(404, "User not found")
+    was_on = bool(user.two_factor_enabled_at)
+    user.two_factor_secret = None
+    user.two_factor_enabled_at = None
+    user.two_factor_recovery = None
+    user.two_factor_last_step = None
+    revoke_before_now(user)
+    await session.commit()
+    login_guard_for(context).forget(user_id)
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.TWO_FACTOR_RESET,
+        user_id=admin_id,
+        capability="account.two_factor",
+        allowed=True,
+        reason=f"two-step verification reset for account {user_id}",
+        metadata={"target_user": user_id, "was_on": was_on},
+    )
+    return Response(status_code=204)
+
+
 @router.delete("/users/{user_id}", status_code=204)
 async def admin_delete_user(
     user_id: str,
@@ -1406,6 +1438,7 @@ def _collect_users(users: list[Any], plugin_records: list[Any]) -> list[dict[str
                 "id": u.id,
                 "email": getattr(u, "email", None),
                 "is_admin": getattr(u, "is_admin", False),
+                "two_factor": bool(getattr(u, "two_factor_enabled_at", None)),  # PAI-SEC-014
                 "created_at": _iso(getattr(u, "created_at", None)),
                 "plugins_total": len(user_plugins),
                 "plugins_enabled": sum(1 for p in user_plugins if p.is_enabled),

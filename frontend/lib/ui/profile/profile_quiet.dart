@@ -44,6 +44,12 @@ enum _QuietSection {
     'Change the password you sign in with. This device stays signed in; every other session signs out.',
     PaiGlyphs.lock,
     phoneSubtitle: '',
+  ),
+  twoFactor(
+    'Two-step verification',
+    'After your password, signing in also asks for a code from an authenticator app on your phone.',
+    PaiGlyphs.shield,
+    phoneSubtitle: '',
   );
 
   const _QuietSection(this.title, this.subtitle, this.glyph, {this.phoneSubtitle});
@@ -63,6 +69,7 @@ enum _QuietSection {
     devices => PaiTileColors.green,
     usage => const Color(0xFFEA580C),
     appearance || password => const Color(0xFF52525B),
+    twoFactor => PaiTileColors.teal,
   };
 }
 
@@ -78,7 +85,7 @@ extension _QuietProfile on _ProfileScreenState {
       _QuietSection.devices,
       if (widget.account != null) _QuietSection.usage,
     ],
-    [_QuietSection.appearance, if (widget.account != null) _QuietSection.password],
+    [_QuietSection.appearance, if (widget.account != null) ...[_QuietSection.password, _QuietSection.twoFactor]],
   ];
 
   _QuietSection get _quietSelected =>
@@ -372,7 +379,7 @@ extension _QuietProfile on _ProfileScreenState {
         if (widget.account != null) ...[
           const SizedBox(height: 20),
           _pLabel(context, 'Security'),
-          PaiGroup(dividerIndent: 14, children: [open(_QuietSection.password)]),
+          PaiGroup(dividerIndent: 14, children: [open(_QuietSection.password), open(_QuietSection.twoFactor)]),
         ],
         const SizedBox(height: 24),
         Material(
@@ -444,6 +451,8 @@ extension _QuietProfile on _ProfileScreenState {
         ];
       case _QuietSection.password:
         return [PasswordSection(service: widget.account!)];
+      case _QuietSection.twoFactor:
+        return [TwoFactorSection(service: TwoFactorService(widget.account!.api))];
       case _QuietSection.usage:
         return [UsageSection(service: widget.account!)];
       case _QuietSection.appearance:

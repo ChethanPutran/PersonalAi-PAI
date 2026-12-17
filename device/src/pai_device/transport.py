@@ -272,6 +272,14 @@ class APIClient:
                 except ValueError as e:
                     raise RuntimeError(f"Login returned non-JSON body: {r.text[:300]}") from e
 
+                if data.get("two_factor_required"):
+                    # The account uses two-step verification: a device cannot type a code, so it must be added with
+                    # a device enrollment token instead of the owner's password (never retried; never logs the body).
+                    logger.error("Login needs a two-step code: add this device with an enrollment token instead")
+                    raise RuntimeError(
+                        "This account uses two-step verification, so this device cannot sign in with a password. "
+                        "Add it from the app (Devices > Add a device) and start it with PAI_ENROLL_TOKEN."
+                    )
                 token = data.get("access_token")
                 if not token:
                     raise RuntimeError(f"Login response missing access_token: {data!r}")

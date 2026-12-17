@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
 import '../core/api/api_client.dart';
+import 'two_factor.dart';
 
 /// Authentication service.
 ///
@@ -164,7 +165,9 @@ class AuthService extends ChangeNotifier {
   // -----------------------------------------------------------------
 
   /// Signs in. [remember] false keeps the session for this run only (the quiet sign-in's "Keep me signed in").
-  Future<void> login(String email, String password, {bool remember = true}) async {
+  /// When the account has two-step verification on, nobody is signed in yet: the returned challenge goes to
+  /// [completeTwoFactor] with the code (PAI-SEC-014). Null = signed in.
+  Future<TwoFactorChallenge?> login(String email, String password, {bool remember = true}) async {
     if (_loginInFlight) {
       throw AuthException('Another login/register is in progress');
     }
@@ -174,6 +177,11 @@ class AuthService extends ChangeNotifier {
       debugPrint('$_tag login email=$email');
 
       final body = await _api.post('/auth/login', {'email': email, 'password': password}) as Map<String, dynamic>;
+      final challenge = TwoFactorChallenge.fromLoginBody(body);
+      if (challenge != null) {
+        debugPrint('$_tag login needs the two-step code');
+        return challenge;
+      }
 
       await _persist(
         body['access_token'] as String,
@@ -182,6 +190,7 @@ class AuthService extends ChangeNotifier {
         remember: remember,
       );
       debugPrint('$_tag login ok: user=$_userId');
+      return null;
     } on UnauthorizedException catch (e) {
       // Backend returns 401 for both "user not found" and "wrong password".
       // The API's own message is already generic and safe to surface.
@@ -190,6 +199,32 @@ class AuthService extends ChangeNotifier {
       throw AuthException(_detailFrom(e) ?? 'HTTP ${e.statusCode}');
     } finally {
       _loginInFlight = false;
+    }
+  }
+
+  /// The second step: the code from the authenticator app (or a recovery code) for [challenge]. Throws
+  /// [TwoFactorException]; its [TwoFactorException.restart] says the challenge is gone (expired, or too many wrong
+  /// codes) and the person must sign in with the password again.
+  Future<void> completeTwoFactor(TwoFactorChallenge challenge, String code, {bool remember = true}) async {
+    try {
+      final body =
+          await _api.post('/auth/login/two-factor', {
+                'challenge_token': challenge.token,
+                'code': normalizeTwoFactorCode(code),
+              })
+              as Map<String, dynamic>;
+      await _persist(
+        body['access_token'] as String,
+        body['user_id'] as String,
+        body['email'] as String,
+        remember: remember,
+      );
+      debugPrint('$_tag two-step ok: user=$_userId');
+    } on UnauthorizedException catch (e) {
+      final restart = e.message == 'challenge_expired';
+      throw TwoFactorException(twoFactorMessage(e), restart: restart);
+    } on ApiException catch (e) {
+      throw TwoFactorException(twoFactorMessage(e), restart: e.statusCode == 429);
     }
   }
 
@@ -243,6 +278,12 @@ class AuthService extends ChangeNotifier {
     }
     return detail.toString();
   }
+}
+
+/// A refused two-step code. [restart] = go back to the password step.
+class TwoFactorException extends AuthException {
+  TwoFactorException(super.message, {this.restart = false});
+  final bool restart;
 }
 
 class AuthException implements Exception {
