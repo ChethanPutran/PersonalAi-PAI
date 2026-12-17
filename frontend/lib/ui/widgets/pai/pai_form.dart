@@ -167,12 +167,16 @@ class PaiTextBox extends StatelessWidget {
     this.enabled = true,
     this.autofillHints,
     this.bare = false,
+    this.autofocus = false,
   });
 
   final TextEditingController controller;
 
   /// No box at all: the phone boards' value-at-the-right fields inside a grouped row.
   final bool bare;
+
+  /// Takes the keyboard focus when shown (a dialog's only field).
+  final bool autofocus;
   final String? hint;
   final double? width;
   final bool alignRight;
@@ -204,6 +208,7 @@ class PaiTextBox extends StatelessWidget {
     final vertical = phone ? 12.0 : (large ? 9.0 : 6.0);
     final field = TextField(
       controller: controller,
+      autofocus: autofocus,
       obscureText: obscure,
       enabled: enabled,
       textAlign: alignRight ? TextAlign.right : TextAlign.left,

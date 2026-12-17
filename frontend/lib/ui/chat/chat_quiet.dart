@@ -51,6 +51,8 @@ class QuietChatsPane extends StatefulWidget {
     required this.onNew,
     required this.now,
     this.onVoice,
+    this.onRename,
+    this.onDelete,
   });
 
   final List<ChatSessionSummary> sessions;
@@ -61,6 +63,12 @@ class QuietChatsPane extends StatefulWidget {
 
   /// Shown as a button beside "New chat" where the conversation has no header of its own (phone drawer).
   final VoidCallback? onVoice;
+
+  /// Renames a conversation (asks for the new name). Null hides the action.
+  final ValueChanged<ChatSessionSummary>? onRename;
+
+  /// Deletes a conversation (asks first). Null hides the action.
+  final ValueChanged<ChatSessionSummary>? onDelete;
 
   @override
   State<QuietChatsPane> createState() => _QuietChatsPaneState();
@@ -201,44 +209,206 @@ class _QuietChatsPaneState extends State<QuietChatsPane> {
     );
   }
 
-  Widget _row(BuildContext context, ChatSessionSummary s) {
+  Widget _row(BuildContext context, ChatSessionSummary s) => QuietChatRow(
+    key: ValueKey('chat-row-${s.id}'),
+    session: s,
+    selected: s.id == widget.currentId,
+    now: widget.now,
+    onOpen: () => widget.onOpen(s),
+    onRename: widget.onRename == null ? null : () => widget.onRename!(s),
+    onDelete: widget.onDelete == null ? null : () => widget.onDelete!(s),
+  );
+}
+
+/// One conversation in the list: its title over its last line. Rename and Delete sit at its right: on a desktop
+/// they appear while the pointer is over the row or the keyboard is inside it (and a right click opens them as a
+/// menu); on a phone a "more" button opens them, and so does a long press.
+class QuietChatRow extends StatefulWidget {
+  const QuietChatRow({
+    super.key,
+    required this.session,
+    required this.selected,
+    required this.now,
+    required this.onOpen,
+    this.onRename,
+    this.onDelete,
+  });
+
+  final ChatSessionSummary session;
+  final bool selected;
+  final DateTime now;
+  final VoidCallback onOpen;
+  final VoidCallback? onRename;
+  final VoidCallback? onDelete;
+
+  @override
+  State<QuietChatRow> createState() => _QuietChatRowState();
+}
+
+class _QuietChatRowState extends State<QuietChatRow> {
+  bool _hover = false;
+  bool _focus = false;
+
+  bool get _hasActions => widget.onRename != null || widget.onDelete != null;
+
+  Future<void> _menuAt(Offset global) async {
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final p = context.pai;
+    final picked = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(global & const Size(1, 1), Offset.zero & overlay.size),
+      items: [
+        if (widget.onRename != null)
+          PopupMenuItem(
+            key: Key('chat-row-menu-rename-${widget.session.id}'),
+            value: 'rename',
+            child: Row(
+              children: [
+                PaiIcon(PaiGlyphs.edit, size: 16, color: p.muted),
+                const SizedBox(width: 10),
+                const Text('Rename'),
+              ],
+            ),
+          ),
+        if (widget.onDelete != null)
+          PopupMenuItem(
+            key: Key('chat-row-menu-delete-${widget.session.id}'),
+            value: 'delete',
+            child: Row(
+              children: [
+                PaiIcon(PaiGlyphs.trash, size: 16, color: p.red),
+                const SizedBox(width: 10),
+                Text('Delete', style: TextStyle(color: p.red)),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (picked == 'rename') widget.onRename?.call();
+    if (picked == 'delete') widget.onDelete?.call();
+  }
+
+  void _menuBelow(BuildContext buttonContext) {
+    final box = buttonContext.findRenderObject()! as RenderBox;
+    _menuAt(box.localToGlobal(Offset(0, box.size.height)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final d = context.design;
     final p = context.pai;
-    final selected = s.id == widget.currentId;
+    final s = widget.session;
+    final phone = paiIsPhone(context);
+    final showIcons = _hasActions && !phone && (_hover || _focus);
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 13.5, height: 1.25, fontWeight: FontWeight.w500, color: p.strong),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          chatSnippet(s, widget.now),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12, height: 1.25, color: p.muted),
+        ),
+      ],
+    );
+    final rowColor = widget.selected ? d.selection : (_hover ? d.field : d.sunken);
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
-      child: Semantics(
-        selected: selected,
-        button: true,
-        child: Material(
-          color: selected ? d.selection : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            key: Key('chat-session-${s.id}'),
-            borderRadius: BorderRadius.circular(8),
-            hoverColor: d.field,
-            onTap: () => widget.onOpen(s),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13.5, height: 1.25, fontWeight: FontWeight.w500, color: p.strong),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (f) => setState(() => _focus = f),
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: Stack(
+            // The row keeps the list's full width (a loose Stack would shrink the highlight to the text).
+            fit: StackFit.passthrough,
+            children: [
+              Semantics(
+                selected: widget.selected,
+                button: true,
+                child: Material(
+                  color: widget.selected ? d.selection : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  child: InkWell(
+                    key: Key('chat-session-${s.id}'),
+                    borderRadius: BorderRadius.circular(8),
+                    hoverColor: d.field,
+                    onTap: widget.onOpen,
+                    onLongPress: _hasActions ? () => _menuBelow(context) : null,
+                    onSecondaryTapDown: _hasActions && !phone ? (e) => _menuAt(e.globalPosition) : null,
+                    child: Padding(padding: EdgeInsets.fromLTRB(10, 8, phone && _hasActions ? 36 : 10, 8), child: text),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    chatSnippet(s, widget.now),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, height: 1.25, color: p.muted),
-                  ),
-                ],
+                ),
               ),
-            ),
+              if (_hasActions && phone)
+                Positioned(
+                  right: 2,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: Builder(
+                      builder: (bc) => PaiIconButton(
+                        key: Key('chat-row-more-${s.id}'),
+                        glyph: PaiGlyphs.more,
+                        tooltip: 'Rename or delete "${s.title}"',
+                        onPressed: () => _menuBelow(bc),
+                        size: 30,
+                        round: false,
+                      ),
+                    ),
+                  ),
+                ),
+              if (_hasActions && !phone)
+                Positioned(
+                  right: 4,
+                  top: 0,
+                  bottom: 0,
+                  // Hidden but still in the focus order, so a keyboard user can reach them; shown on hover/focus.
+                  child: IgnorePointer(
+                    ignoring: !showIcons,
+                    child: Opacity(
+                      opacity: showIcons ? 1 : 0,
+                      child: Center(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(color: rowColor, borderRadius: BorderRadius.circular(6)),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.onRename != null)
+                                PaiIconButton(
+                                  key: Key('chat-row-rename-${s.id}'),
+                                  glyph: PaiGlyphs.edit,
+                                  tooltip: 'Rename "${s.title}"',
+                                  onPressed: widget.onRename,
+                                  size: 26,
+                                  round: false,
+                                ),
+                              if (widget.onDelete != null)
+                                PaiIconButton(
+                                  key: Key('chat-row-delete-${s.id}'),
+                                  glyph: PaiGlyphs.trash,
+                                  tooltip: 'Delete "${s.title}"',
+                                  onPressed: widget.onDelete,
+                                  size: 26,
+                                  round: false,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -292,6 +462,7 @@ class QuietChatHeader extends StatelessWidget {
     required this.title,
     required this.onVoice,
     required this.onNew,
+    this.onRename,
     this.onDelete,
     this.onShowChats,
   });
@@ -299,6 +470,9 @@ class QuietChatHeader extends StatelessWidget {
   final String title;
   final VoidCallback onVoice;
   final VoidCallback onNew;
+
+  /// Renames the open chat (asks for the name); null while it has no messages on the server.
+  final VoidCallback? onRename;
 
   /// Deletes the open chat (asks first); null while it has no messages on the server.
   final VoidCallback? onDelete;
@@ -364,6 +538,12 @@ class QuietChatHeader extends StatelessWidget {
                 child: const Text('New chat'),
               ),
               MenuItemButton(
+                key: const Key('chat-menu-rename'),
+                leadingIcon: PaiIcon(PaiGlyphs.edit, size: 16, color: onRename == null ? p.faint : p.muted),
+                onPressed: onRename,
+                child: const Text('Rename this chat'),
+              ),
+              MenuItemButton(
                 key: const Key('chat-menu-delete'),
                 leadingIcon: PaiIcon(PaiGlyphs.trash, size: 16, color: onDelete == null ? p.faint : p.red),
                 onPressed: onDelete,
@@ -379,10 +559,21 @@ class QuietChatHeader extends StatelessWidget {
 
 /// The phone's conversation header (56 px): the list button, "Assistant" over the chat's title, and New chat.
 class QuietPhoneChatHeader extends StatelessWidget {
-  const QuietPhoneChatHeader({super.key, required this.subtitle, required this.onShowChats, required this.onNew});
+  const QuietPhoneChatHeader({
+    super.key,
+    required this.subtitle,
+    required this.onShowChats,
+    required this.onNew,
+    this.onRename,
+    this.onDelete,
+  });
   final String subtitle;
   final VoidCallback onShowChats;
   final VoidCallback onNew;
+
+  /// Rename / delete the open chat, from a "more" menu; both null (a new, empty chat) hides the menu.
+  final VoidCallback? onRename;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -425,6 +616,29 @@ class QuietPhoneChatHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
+          if (onRename != null || onDelete != null)
+            MenuAnchor(
+              builder: (context, controller, _) => _AccentIconButton(
+                key: const Key('chat-more'),
+                glyph: PaiGlyphs.more,
+                tooltip: 'More',
+                onPressed: () => controller.isOpen ? controller.close() : controller.open(),
+              ),
+              menuChildren: [
+                MenuItemButton(
+                  key: const Key('chat-menu-rename'),
+                  leadingIcon: PaiIcon(PaiGlyphs.edit, size: 16, color: p.muted),
+                  onPressed: onRename,
+                  child: const Text('Rename this chat'),
+                ),
+                MenuItemButton(
+                  key: const Key('chat-menu-delete'),
+                  leadingIcon: PaiIcon(PaiGlyphs.trash, size: 16, color: p.red),
+                  onPressed: onDelete,
+                  child: Text('Delete this chat', style: TextStyle(color: p.red)),
+                ),
+              ],
+            ),
           _AccentIconButton(key: const Key('chat-new'), glyph: PaiGlyphs.edit, tooltip: 'New chat', onPressed: onNew),
         ],
       ),
