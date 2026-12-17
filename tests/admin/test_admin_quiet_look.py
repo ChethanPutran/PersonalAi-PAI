@@ -69,3 +69,21 @@ def test_quiet_sheet_is_loaded_last_and_only_styles_the_quiet_look() -> None:
         for part in flat.split(","):
             if part.strip() and not part.strip().startswith(('html[data-look="quiet"]', "media")):
                 pytest.fail(f"quiet.css selector not scoped to the quiet look: {part.strip()!r}")
+
+
+def test_narrow_width_sheet_is_last_and_only_inside_width_queries() -> None:
+    """quiet_narrow.css (ISS-0374) must win over the view sheets, and must not change the quiet look on a wide screen."""
+    index = (ADMIN_STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    sheets = re.findall(r'href="/admin/static/css/([\w-]+)\.css"', index)
+    assert sheets[-1] == "quiet_narrow", sheets
+    css = re.sub(r"/\*.*?\*/", "", (QUIET_CSS.parent / "quiet_narrow.css").read_text(encoding="utf-8"), flags=re.S)
+    depth, outside = 0, ""
+    for ch in css:  # text at brace depth 0 may only be @media (max-width: ...) preludes
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        elif depth == 0:
+            outside += ch
+    preludes = [p.strip() for p in outside.split("\n") if p.strip()]
+    assert preludes and all(re.fullmatch(r"@media \(max-width: \d+px\)", p) for p in preludes), preludes

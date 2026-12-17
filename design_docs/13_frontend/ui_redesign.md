@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 1.9 |
+| Version | 2.0 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -509,6 +509,27 @@ AdminActive, AdminTasks). Rules in the "A1" block at the end of `css/quiet.css`;
   does not carry them). Raw JSON's Copy stays beside Refresh, not in the top bar. Graph and DAG nodes keep their size.
   The DAG minimap stays.
 
+### Phase 8d, admin panel at phone and tablet width
+
+Branch `fix/admin-quiet-narrow` (ISS-0374). Every admin view was screenshot in the quiet look at 390x844 and 768x1024
+(light), after phases 8a to 8c had only been compared at 1440x900. The fixes are one sheet, `css/quiet_narrow.css`,
+linked last and made only of `@media (max-width: ...)` blocks (a test checks both), so the wide layout and the HUD are
+unchanged.
+
+- **Page heads (phone).** The quiet page head never wrapped while the shell's phone rule gives the actions the whole
+  row, so the description was squeezed to one word per line under the actions. The head now wraps: description on its
+  own row, actions under it.
+- **Tables (phone).** The shell turns tables into one card per row below 760 px, but the quiet cell height (40 px, 46 px
+  on Plugins) and the narrow chevron column still applied, so multi-line cells overlapped the next row (Users) and a
+  label was laid out one letter per line (Plugins "Details"). Cells now grow with their content and the labels use the
+  quiet type, sentence case.
+- **Trace page.** Phone: the title takes its own row and the buttons wrap under it; the six figures go two by two.
+  Tablet: three by three, and Route and planner / Memory stack below 1000 px (side by side, each table was a few
+  letters wide).
+- Checked and left as they are: the sidebar becomes the drawer (phone) and the icon rail (tablet) as in the HUD; the
+  confirm dialogs, Ask AI panel and Plugin Lab sheet fit the screen; wide tables scroll inside `.table-wrap` on a
+  tablet.
+
 ## 9. Testing and Validation
 
 - Backend: `.venv/bin/python -m pytest tests/server/test_appearance_api.py tests/admin/test_reload.py tests/admin/test_theme_tokens.py -q`
@@ -559,6 +580,7 @@ AdminActive, AdminTasks). Rules in the "A1" block at the end of `css/quiet.css`;
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-17 | 2.0 | Phase 8d: admin panel fixed at phone and tablet width in the quiet look (`css/quiet_narrow.css`: page heads wrap, phone table cards grow with their content, the trace page stacks; ISS-0374). |
 | 2026-12-17 | 1.9 | Fix: Send a file chooses From (another device: typed path), its crumb starts at "Home", the phone's paused row is no longer cut off, and pausing on an older device is refused instead of failing the transfer (ISS-0373). |
 | 2026-12-17 | 1.8 | Phase 8b (A1): admin Observe views in the quiet look (Traces list and trace page, Graph, Live DAGs, Events, Raw JSON, Tasks, Active Tasks); `TraceSummary.llm_calls`; HUD unchanged. |
 | 2026-12-17 | 1.6 | Phase 8b (A2): admin Devices (selected device beside the list), Users (AI use, cloud server, limits below the table), Usage & Cost, Resources, Wake words, Artifacts, Memory and the Terminal page in the quiet look (`css/quiet_devices.css`); HUD unchanged. |

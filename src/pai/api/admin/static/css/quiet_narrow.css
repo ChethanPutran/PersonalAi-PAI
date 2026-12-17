@@ -1,0 +1,35 @@
+/* Quiet look at narrow widths (PAI-FE-011 phase 8, ISS-0374): phone and tablet fixes, loaded after every other quiet sheet.
+   The HUD look is untouched: every rule is scoped to html[data-look="quiet"]. */
+
+/* Tablet: the trace page's six figures go three by three */
+@media (max-width: 1100px) {
+  html[data-look="quiet"] .q-traces .trace-stats.q-statstrip { grid-template-columns: repeat(3, 1fr); row-gap: var(--s-2); }
+  html[data-look="quiet"] .q-statstrip .q-stat-cell { border-left-width: 1px; border-radius: 10px; }
+}
+@media (max-width: 1000px) {
+  /* the trace overview's Route and planner / Memory pair stacks: two columns leave each table a few letters wide */
+  html[data-look="quiet"] .q-traces .trace-overview { grid-template-columns: minmax(0, 1fr); }
+  html[data-look="quiet"] .q-traces .trace-overview > :is(#ov-route, #ov-memory) { grid-column: 1; grid-row: auto; }
+}
+
+/* Phone */
+@media (max-width: 760px) {
+  /* page head: the description takes the whole row and the actions wrap under it (it was squeezed to one word per line) */
+  html[data-look="quiet"] .page-head { flex-wrap: wrap; align-items: flex-start; }
+  html[data-look="quiet"] .page-head > div:first-child { flex: 1 1 100%; }
+  html[data-look="quiet"] .page-actions { flex-wrap: wrap; justify-content: flex-start; }
+
+  /* tables are one card per row here (shell.css): cells grow with their content, labels in the quiet type */
+  html[data-look="quiet"] table.data td, html[data-look="quiet"] .plugins-card .data td, html[data-look="quiet"] td.row-go { height: auto; width: 100%; min-height: 30px; padding: var(--s-1) 0; border-bottom: 0; text-align: right; }
+  html[data-look="quiet"] table.data td[data-label]::before { font: 500 var(--fs-xs) var(--font-ui); letter-spacing: 0; text-transform: none; }
+  html[data-look="quiet"] table.data tbody tr { border-bottom: 1px solid var(--line); }
+  html[data-look="quiet"] table.data tbody tr:last-child { border-bottom: 0; }
+
+  /* trace page: the title gets its own row, the buttons wrap under it, the six figures go two by two */
+  html[data-look="quiet"] .q-trace-head { flex-wrap: wrap; }
+  html[data-look="quiet"] .q-trace-title { flex: 1 1 0; }
+  html[data-look="quiet"] .q-trace-title h2 { font-size: var(--fs-h2); overflow-wrap: anywhere; }
+  html[data-look="quiet"] .q-trace-actions { flex: 1 1 100%; flex-wrap: wrap; }
+  html[data-look="quiet"] .q-traces .trace-head { padding: var(--s-4) var(--s-4); }
+  html[data-look="quiet"] .q-traces .trace-stats.q-statstrip { grid-template-columns: repeat(2, 1fr); padding: 0 var(--s-4) var(--s-4); }
+}
