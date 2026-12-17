@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 1.8 |
+| Version | 1.9 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -294,7 +294,7 @@ approvals). The HUD look ignores links (it opens the tab as before).
 
 Differences kept on purpose in 1.0 (search now opens the exact item, phase 7c): no "Scan QR code" on the phone server picker (no scanner); Welcome steps explain,
 they are not buttons (no pairing flow); search finds uploaded documents, not device folders, and opens the tab only;
-Send a file's dialog has the file list, To and Send, but From is this device (no swap; getting a file from another device stays in the transfers form and the phone's Get link) and the path crumb starts at "Folders"; agent recovery shows "Step N"
+Send a file's dialog lists files only on this device (from another device the path is typed, starting from its allowed folders: PAI-COM-004 4.6); agent recovery shows "Step N"
 only; the install dialog's folder list is the shared settings form; the editor's "approve now" view after saving is
 still HUD and it shows the parameter, catch-up and grace rows the board leaves out; no Usage section in Settings.
 
@@ -559,6 +559,7 @@ AdminActive, AdminTasks). Rules in the "A1" block at the end of `css/quiet.css`;
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-17 | 1.9 | Fix: Send a file chooses From (another device: typed path), its crumb starts at "Home", the phone's paused row is no longer cut off, and pausing on an older device is refused instead of failing the transfer (ISS-0373). |
 | 2026-12-17 | 1.8 | Phase 8b (A1): admin Observe views in the quiet look (Traces list and trace page, Graph, Live DAGs, Events, Raw JSON, Tasks, Active Tasks); `TraceSummary.llm_calls`; HUD unchanged. |
 | 2026-12-17 | 1.6 | Phase 8b (A2): admin Devices (selected device beside the list), Users (AI use, cloud server, limits below the table), Usage & Cost, Resources, Wake words, Artifacts, Memory and the Terminal page in the quiet look (`css/quiet_devices.css`); HUD unchanged. |
 | 2026-12-17 | 1.7 | Phase 8c (A3): admin Plugins with tiles, the plugin page (About, Users with Enable/Disable, Devices), the Plugin Lab as a right-hand sheet, LLM Test, Playground and Code Review side by side, Settings as a section list beside ruled rows; HUD unchanged. |

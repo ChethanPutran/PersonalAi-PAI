@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pai_mobile/appearance/app_look.dart';
 import 'package:pai_mobile/core/api/api_client.dart';
@@ -86,7 +87,9 @@ class _Api extends ApiClient {
   Future<dynamic> get(String path, {Map<String, String>? query}) async => path == '/transfers'
       ? {'transfers': rows}
       : {
-          'effective': {'allowedPaths': <String>[]},
+          'effective': {
+            'allowedPaths': path.startsWith('/plugins/device/srv/') ? ['/srv/models'] : <String>[],
+          },
         };
   @override
   Future<dynamic> post(String path, Map<String, dynamic> body, {Map<String, String>? headers}) async {
@@ -347,7 +350,10 @@ void main() {
   testWidgets('send a file dialog: the file and the device, then Send posts the transfer and closes', (t) async {
     final api = await pump(t, const Size(1280, 800), ThemeMode.light, withPolicy: true);
     await openSendDialog(t);
-    expect(t.widget<Text>(find.byKey(const Key('picker-from'))).data, 'Desk Linux (this device)');
+    expect(
+      find.descendant(of: find.byKey(const Key('picker-from')), matching: find.text('Desk Linux (this device)')),
+      findsOneWidget,
+    );
     expect(find.text('Send Q3 review.pdf'), findsOneWidget);
     await t.tap(find.byKey(const Key('picker-to')));
     await t.pumpAndSettle();
@@ -374,7 +380,7 @@ void main() {
     expect(find.text('Pixel 8 does not have the Files plugin'), findsOneWidget);
   });
 
-  testWidgets('phone send sheet: Send to picks the device; Get opens the form page', (t) async {
+  testWidgets('phone send sheet: Send to picks the device; From is in the sheet, so no Get link', (t) async {
     final api = await pump(t, const Size(390, 844), ThemeMode.light, withPolicy: true);
     await openSendDialog(t);
     await t.tap(find.byKey(const Key('picker-to')));
@@ -390,11 +396,82 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    await t.ensureVisible(find.byKey(const Key('picker-get')));
-    await t.tap(find.byKey(const Key('picker-get')));
-    for (var i = 0; i < 10; i++) {
+    expect(find.byKey(const Key('picker-from')), findsOneWidget);
+    expect(find.byKey(const Key('picker-get')), findsNothing);
+  });
+
+  testWidgets('send a file dialog: the folder path starts at Home, as on the boards', (t) async {
+    await pump(t, const Size(1280, 800), ThemeMode.light, withPolicy: true);
+    await openSendDialog(t);
+    final first = find.byKey(const Key('picker-crumb-0'));
+    expect(find.descendant(of: first, matching: find.text('Home')), findsOneWidget);
+    expect(find.text('Folders'), findsNothing);
+    await t.tap(first);
+    await t.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const Key('open-/home/me/Documents')), findsOneWidget);
+  });
+
+  testWidgets('send a file dialog: From another device types its path and sends it here', (t) async {
+    final api = await pump(t, const Size(1280, 800), ThemeMode.light, withPolicy: true);
+    await openSendDialog(t);
+    await t.tap(find.byKey(const Key('picker-from')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Home server').last);
+    await t.pumpAndSettle();
+    expect(find.text('File on Home server'), findsOneWidget);
+    // To now offers this device, and never the source itself.
+    expect(
+      find.descendant(of: find.byKey(const Key('picker-to')), matching: find.text('Desk Linux (this device)')),
+      findsOneWidget,
+    );
+    expect(t.widget<DropdownButton<String>>(find.byKey(const Key('picker-to'))).items!.map((i) => i.value), [
+      'desk',
+      'pixel',
+    ]);
+    // Send stays off until a usable path is typed; a relative path says why.
+    expect(t.widget<InkWell>(find.byKey(const Key('picker-send'))).onTap, isNull);
+    await t.enterText(find.byKey(const Key('picker-remote-path')), 'model.bin');
+    await t.pump();
+    expect(find.byKey(const Key('picker-remote-problem')), findsOneWidget);
+    await t.tap(find.byKey(const Key('picker-remote-folder-/srv/models')));
+    await t.pump();
+    await t.enterText(find.byKey(const Key('picker-remote-path')), '/srv/models/model.bin');
+    await t.pump();
+    expect(find.byKey(const Key('picker-remote-problem')), findsNothing);
+    expect(find.text('Send model.bin'), findsOneWidget);
+    await t.tap(find.byKey(const Key('picker-send')));
+    for (var i = 0; i < 6; i++) {
       await t.pump(const Duration(milliseconds: 100));
     }
-    expect(find.byKey(const Key('send-form')), findsOneWidget);
+    expect(api.posts.single.$2, {'from_device': 'srv', 'to_device': 'desk', 'path': '/srv/models/model.bin'});
+    expect(find.byKey(const Key('picker-send')), findsNothing);
+  });
+
+  testWidgets('phone send sheet: From another device, then Send', (t) async {
+    final api = await pump(t, const Size(390, 844), ThemeMode.light, withPolicy: true);
+    await openSendDialog(t);
+    await t.ensureVisible(find.byKey(const Key('picker-from')));
+    await t.tap(find.byKey(const Key('picker-from')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Pixel 8').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('picker-remote-path')), '~/DCIM/a.jpg');
+    await t.pump();
+    await t.tap(find.byKey(const Key('picker-send')));
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(api.posts.single.$2, {'from_device': 'pixel', 'to_device': 'desk', 'path': '~/DCIM/a.jpg'});
+  });
+
+  testWidgets('phone: a paused row shows its sizes and "paused by you" in full', (t) async {
+    await pump(t, const Size(390, 844), ThemeMode.light);
+    final details = find.descendant(
+      of: find.byKey(const Key('transfer-b')),
+      matching: find.byKey(const Key('transfer-details')),
+    );
+    expect(t.widget<Text>(details).data, '221 of 820 MB · paused by you');
+    final paragraph = t.renderObject<RenderParagraph>(find.descendant(of: details, matching: find.byType(RichText)));
+    expect(paragraph.didExceedMaxLines, isFalse);
   });
 }

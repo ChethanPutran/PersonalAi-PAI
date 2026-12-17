@@ -6,6 +6,9 @@ import '../core/api/api_client.dart';
 import '../core/app_version.dart';
 import '../models/device.dart';
 
+/// Features this app reports at registration (`metadata.features`).
+const List<String> kDeviceFeatures = ['transfer.pause'];
+
 class DeviceRegistration {
   final ApiClient api;
 
@@ -31,7 +34,9 @@ class DeviceRegistration {
         'architecture': _architecture(),
         'hostname': Platform.localHostname,
         'capabilities': [],
-        'metadata': {},
+        // What this app understands beyond the base protocol: the server pauses a transfer only on a device
+        // that lists "transfer.pause" (an older app would take the paused answer for a failure).
+        'metadata': {'features': kDeviceFeatures},
       },
     };
 

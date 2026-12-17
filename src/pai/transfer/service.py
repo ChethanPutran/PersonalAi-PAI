@@ -37,6 +37,16 @@ ACTIVE = ("requested", "uploading", "ready", "downloading", PAUSED)
 # Range from what it already has).
 RESUME_TO = {"requested": "requested", "uploading": "uploading", "ready": "ready", "downloading": "ready"}
 DONE = ("done", "failed", "cancelled", "expired")
+# A device that understands the `transfer.pause` frame says so at registration (`metadata.features`). One that does
+# not (an older app or pai-device) treats the 409 a paused transfer answers as a failure, so pausing it is refused.
+PAUSE_FEATURE = "transfer.pause"
+
+
+def device_features(device: object) -> list[str]:
+    """The features a device reported at registration (`metadata.features`); empty when it reported none."""
+    meta = getattr(device, "metadata", None)
+    features = meta.get("features") if isinstance(meta, dict) else None
+    return [str(f) for f in features] if isinstance(features, list) else []
 
 
 def utcnow() -> datetime:
@@ -729,6 +739,7 @@ class TransferService:
             return self.view(rec)
         if rec["status"] not in ACTIVE:
             raise TransferError(f"transfer is {rec['status']}", 409)
+        await self._check_can_pause(rec)
         rec.update(_resume_from=rec["status"], status=PAUSED, updated_at=self._clock(), speed=None, _win=None)
         frame = {"type": "transfer.pause", "transfer_id": tid}
         for dev in (rec["from_device"], rec["to_device"]):
@@ -740,6 +751,19 @@ class TransferService:
                 logger.debug("transfer {}: pause frame to {} not delivered: {}", tid, dev, exc)
         await self._push(rec, force=True)
         return self.view(rec)
+
+    async def _check_can_pause(self, rec: dict[str, Any]) -> None:
+        """Refuse (409) when the device moving the bytes now is too old to know the pause frame: it would take the
+        server's "paused" answer for a failure and fail the whole transfer."""
+        upload_leg = rec["status"] in ("requested", "uploading")
+        dev = rec["from_device"] if upload_leg else rec["to_device"]
+        if dev == SERVER:
+            return
+        device = await self._devices.get(dev)
+        if device is not None and PAUSE_FEATURE in device_features(device):
+            return
+        name = (rec["from_name"] if upload_leg else rec["to_name"]) or "This device"
+        raise TransferError(f"{name} needs an update to pause transfers", 409)
 
     @_traced("transfer.resume")
     async def resume(self, user_id: str, tid: str) -> dict[str, Any]:

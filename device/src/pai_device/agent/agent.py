@@ -71,6 +71,9 @@ logger = logging.getLogger(__name__)
 MAX_CONCURRENT_INVOKES = 8
 # A cancel waits this long for the invoke to unwind before it reports ``failure`` (the backend gives up after 3 s).
 CANCEL_WAIT_SECONDS = 2.0
+# What this agent understands beyond the base protocol, sent at registration (`metadata.features`). The backend
+# pauses a transfer only on a device that lists "transfer.pause".
+DEVICE_FEATURES = ("transfer.pause",)
 
 
 def _deadline(value: Any) -> float | None:
@@ -348,7 +351,7 @@ class DeviceAgent:
             architecture=self.config.architecture,
             hostname=self.config.hostname,
             capabilities=[],
-            metadata={"agent": "pai-device-agent/1.0"},
+            metadata={"agent": "pai-device-agent/1.0", "features": list(DEVICE_FEATURES)},
         )
         payload = RegisterRequest(device=info, device_id=existing_id)
 

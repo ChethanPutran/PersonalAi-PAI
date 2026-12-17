@@ -32,10 +32,20 @@ class Devices:
         self.online = {"srv": True, "phone": True, "locked": True}
         self.table = {
             "srv": SimpleNamespace(
-                id="srv", name="GPU server", device_type="server", user_id="u1", allow_remote_invoke=True
+                id="srv",
+                name="GPU server",
+                device_type="server",
+                user_id="u1",
+                allow_remote_invoke=True,
+                metadata={"features": ["transfer.pause"]},
             ),
             "phone": SimpleNamespace(
-                id="phone", name="Phone", device_type="phone", user_id="u1", allow_remote_invoke=True
+                id="phone",
+                name="Phone",
+                device_type="phone",
+                user_id="u1",
+                allow_remote_invoke=True,
+                metadata={"features": ["transfer.pause"]},
             ),
             "locked": SimpleNamespace(
                 id="locked", name="Locked", device_type="server", user_id="u1", allow_remote_invoke=False
@@ -702,6 +712,41 @@ async def test_a_paused_download_is_refused_and_resume_sends_the_download_again(
     assert did == "phone" and frame["sha256"] == SHA
     path, _ = svc.open_download("u1", "phone", tid)
     assert path.read_bytes() == DATA
+
+
+@pytest.mark.asyncio
+async def test_pausing_is_refused_up_front_when_the_sending_device_is_too_old_to_know_the_pause_frame(env):
+    """An older app or pai-device does not list "transfer.pause" and would fail the transfer on the server's 409,
+    so the pause is refused with a plain reason and the transfer keeps moving (ISS-0373)."""
+    svc, devs, *_ = env
+    devs.table["srv"].metadata = {}
+    v = await start(svc)
+    tid = v["id"]
+    await svc.begin("u1", "srv", tid, size=len(DATA), sha256=SHA, filename="model.bin")
+    devs.sent.clear()
+    with pytest.raises(TransferError) as err:
+        await svc.pause("u1", tid)
+    assert err.value.status == 409 and str(err.value) == "GPU server needs an update to pause transfers"
+    assert svc.get("u1", tid)["status"] == "uploading"
+    assert not [f for _, f in devs.sent if f["type"] == "transfer.pause"]
+    await svc.put_chunk("u1", "srv", tid, 0, DATA)  # still moving
+
+
+@pytest.mark.asyncio
+async def test_the_pause_check_looks_at_the_device_moving_the_bytes_now(env):
+    """While downloading, the destination is the one that would see the 409; an old source no longer matters."""
+    svc, devs, *_ = env
+    v = await start(svc)
+    tid = v["id"]
+    await svc.begin("u1", "srv", tid, size=len(DATA), sha256=SHA, filename="model.bin")
+    await svc.put_chunk("u1", "srv", tid, 0, DATA)
+    await svc.finish_upload("u1", "srv", tid)
+    devs.table["srv"].metadata = {"features": []}
+    devs.table["phone"].metadata = {"features": ["something.else"]}
+    with pytest.raises(TransferError, match="Phone needs an update to pause transfers"):
+        await svc.pause("u1", tid)
+    devs.table["phone"].metadata = {"features": ["transfer.pause"]}
+    assert (await svc.pause("u1", tid))["status"] == "paused"
 
 
 @pytest.mark.asyncio
