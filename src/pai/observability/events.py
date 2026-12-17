@@ -20,6 +20,49 @@ class EventKind(StrEnum):
     ERROR = "error"
 
 
+class TraceChannel(StrEnum):
+    """How a traced request arrived, as the admin Traces list shows it."""
+
+    CHAT = "chat"
+    VOICE = "voice"
+    SCHEDULE = "schedule"
+    AGENT = "agent"
+    PLUGIN = "plugin"
+    COMMAND = "command"
+    ACTION = "action"
+    SYSTEM = "system"
+
+
+# trace.start names whose channel the name alone decides (they carry no origin attribute).
+_CHANNEL_BY_TRACE_NAME: dict[str, TraceChannel] = {
+    "agent.run": TraceChannel.AGENT,
+    "scheduler.run": TraceChannel.SCHEDULE,
+    "orchestrator.command": TraceChannel.COMMAND,
+    "orchestrator.execute_action": TraceChannel.ACTION,
+}
+_CHANNEL_BY_ORIGIN: dict[str, TraceChannel] = {
+    "user_direct": TraceChannel.CHAT,
+    "voice": TraceChannel.VOICE,
+    "scheduled": TraceChannel.SCHEDULE,
+    "agent_autonomous": TraceChannel.AGENT,
+    "plugin": TraceChannel.PLUGIN,
+}
+
+
+def trace_channel(name: str, attributes: dict[str, Any]) -> str:
+    """The channel of a trace from its trace.start name and attributes; "" when nothing says (never guessed)."""
+    if str(attributes.get("mode") or "") == TraceChannel.VOICE:
+        return TraceChannel.VOICE
+    origin = _CHANNEL_BY_ORIGIN.get(str(attributes.get("origin") or ""))
+    if origin is not None:
+        return origin
+    if name in _CHANNEL_BY_TRACE_NAME:
+        return _CHANNEL_BY_TRACE_NAME[name]
+    if name.startswith("managed_server."):
+        return TraceChannel.SYSTEM
+    return ""
+
+
 @dataclass
 class TraceEvent:
     trace_id: str
@@ -55,6 +98,10 @@ class TraceSummary:
     goal: str = ""  # the request text (from the trace.start attributes), so the admin list can show it
     mode: str = ""  # how the request arrived: "voice" for a spoken turn, else "" (from the trace.start attributes)
     llm_calls: int = 0  # model calls made for this request (llm.request events), for the admin list's "LLM calls" column
+    # Where the request came from (TraceChannel value) and the device that sent it, both read from the trace.start
+    # attributes the trace already records (ISS-0379), for the admin list's "id · channel · device" line.
+    channel: str = ""
+    device_id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

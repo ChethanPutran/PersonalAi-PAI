@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
-from pai.appearance import look_of_app, stamp_look
+from pai.api.user_pages import SitePage, render_user_page
 
 router = APIRouter()
 
@@ -17,7 +17,7 @@ async def home_page(request: Request) -> HTMLResponse:
     """Static landing page. No user data; ``/`` is already in the auth middleware's public paths."""
     if not _PAGE.is_file():
         return HTMLResponse("<h1>PAI</h1><p>Home page not installed.</p>", status_code=500)
-    page = stamp_look(_PAGE.read_text(encoding="utf-8"), look_of_app(request.app))
+    page = render_user_page(request.app, _PAGE, SitePage.HOME)
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
@@ -25,6 +25,7 @@ _CHAT_PAGE = _PAGE.with_name("chat.html")
 _WEB_DEVICE_JS = _PAGE.with_name("web-device.js")
 _VOICE_PREFS_JS = _PAGE.with_name("voice-prefs.js")
 _APPROVAL_DIALOG_JS = _PAGE.with_name("approval-dialog.js")
+_SITE_HEADER_JS = _PAGE.with_name("site-header.js")
 _PROMPT_TOOLS_JS = _PAGE.with_name("prompt-tools.js")
 
 
@@ -33,7 +34,7 @@ async def chat_page(request: Request) -> HTMLResponse:
     """The web chat shell. No data in it: every API call it makes needs the user's bearer token."""
     if not _CHAT_PAGE.is_file():
         return HTMLResponse("<h1>Chat page not installed</h1>", status_code=500)
-    page = stamp_look(_CHAT_PAGE.read_text(encoding="utf-8"), look_of_app(request.app))
+    page = render_user_page(request.app, _CHAT_PAGE, SitePage.CHAT, signed_in=True)
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
@@ -45,7 +46,7 @@ async def reset_password_page(request: Request) -> HTMLResponse:
     """Public "Reset your password" page for an admin-issued code; it posts to ``/api/v1/auth/reset-password``."""
     if not _RESET_PAGE.is_file():
         return HTMLResponse("<h1>Reset page not installed</h1>", status_code=500)
-    page = stamp_look(_RESET_PAGE.read_text(encoding="utf-8"), look_of_app(request.app))
+    page = render_user_page(request.app, _RESET_PAGE)
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
@@ -80,6 +81,18 @@ async def prompt_tools_script() -> Response:
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
     return Response(
         _PROMPT_TOOLS_JS.read_text(encoding="utf-8"),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.get("/site-header.js", include_in_schema=False)
+async def site_header_script() -> Response:
+    """The site header's account menu, shared by every user web page. Static, public."""
+    if not _SITE_HEADER_JS.is_file():
+        return Response("/* not installed */", media_type="application/javascript", status_code=500)
+    return Response(
+        _SITE_HEADER_JS.read_text(encoding="utf-8"),
         media_type="application/javascript",
         headers={"Cache-Control": "no-cache"},
     )

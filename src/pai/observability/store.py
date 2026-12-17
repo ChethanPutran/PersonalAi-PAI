@@ -14,7 +14,7 @@ from typing import Any
 
 from loguru import logger
 
-from pai.observability.events import TraceEvent, TraceSummary
+from pai.observability.events import TraceEvent, TraceSummary, trace_channel
 from pai.observability.redact import redact_text
 
 # Cap the write queue so a slow disk can't grow memory unboundedly.
@@ -306,6 +306,10 @@ class TraceStore:
         if event.kind == "trace.start" and not s.mode:
             s.mode = str(event.attributes.get("mode") or "")
             s.goal = str(event.attributes.get("goal") or "")[:200]
+        if event.kind == "trace.start" and not s.channel:
+            s.channel = str(trace_channel(event.name, event.attributes))
+            device = event.attributes.get("source_device_id") or event.attributes.get("device_id")
+            s.device_id = str(device or "")[:80]
         s.event_count += 1
         if event.error:
             s.error_count += 1

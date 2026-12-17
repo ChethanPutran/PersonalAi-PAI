@@ -39,6 +39,7 @@ code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--ac
 :root[data-look="quiet"] .quiet-only { display: revert; }
 :root[data-look="quiet"] .say.quiet-only { display: block; }
 :root[data-look="quiet"] main { max-width: 1120px; padding: 40px 24px 72px; }
+:root[data-look="quiet"] .qnav { --qnav-max: 1120px; }
 :root[data-look="quiet"] h1 { font-size: 34px; font-weight: 700; letter-spacing: -.028em; margin: 0 0 8px; }
 :root[data-look="quiet"] .lead { font-size: 16px; max-width: 720px; margin: 0 0 18px; }
 :root[data-look="quiet"] .q-search { display: flex; align-items: center; gap: 10px; max-width: 720px; height: 44px; padding: 0 14px; margin: 0 0 28px;
@@ -90,18 +91,7 @@ code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--ac
 </style>
 </head>
 <body>
-<header class="q-top" aria-label="PAI">
-  <div class="q-top-in">
-    <a class="q-brand" href="/"><span class="q-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5" fill="#fff"/></svg></span><span class="q-brand-t">PAI</span></a>
-    <nav class="q-links" aria-label="Site">
-      <a href="/">Home</a><a href="/chat">Chat</a><a href="help" aria-current="page">Help</a><a href="settings">Settings</a>
-    </nav>
-    <details class="q-acct" id="q-acct" hidden>
-      <summary aria-label="Account"><span class="q-av" id="q-av">?</span><span class="q-name" id="q-name"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-      <div class="q-menu"><div class="q-who" id="q-who"></div><a href="settings">Settings</a><button type="button" id="q-signout">Sign out</button></div>
-    </details>
-  </div>
-</header>
+<!-- pai:site-header -->
 <main>
   <h1>What you can ask PAI</h1>
   <p class="lead">Type or say a goal in plain words. PAI plans the steps and runs them on the right device,
@@ -211,14 +201,11 @@ code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--ac
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (p) {
       if (!p) return;
-      var name = p.display_name || p.email.split("@")[0];
-      var ini = name.trim().split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map(function (x) { return x[0].toUpperCase(); }).join("") || "?";
-      document.getElementById("q-av").textContent = ini; document.getElementById("q-name").textContent = name;
-      document.getElementById("q-who").textContent = p.email; document.getElementById("q-acct").hidden = false;
+      PaiSiteHeader.signedIn(p);
     }).catch(function () {});
-  document.getElementById("q-signout").addEventListener("click", function () {
+  PaiSiteHeader.onSignOut(function () {
     try { sessionStorage.removeItem(KEY); localStorage.removeItem(KEY); } catch (e) { /* storage off: nothing kept to remove */ }
-    document.getElementById("q-acct").hidden = true;
+    PaiSiteHeader.signedOut();
   });
 })();
 </script>

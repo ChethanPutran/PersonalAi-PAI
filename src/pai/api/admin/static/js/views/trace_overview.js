@@ -7,6 +7,8 @@ import { statusChip, btn } from '../ui.js';
 import { jsonTree, prettyText } from '../pretty.js';
 import { fmtMs, fmtCost, fmtTokens } from '../format.js';
 import { STATUS_CHIP, valueSize, isLongValue, memoryByOp, offeredFamilies } from '../trace_overview_model.js';
+import { isQuiet } from '../look.js';
+import { shortValue, taskToolRows, taskToolHeadline } from '../quiet_views_model.js';
 
 const STATUS_LABEL = { awaiting_confirmation: 'awaiting approval' };
 const chip = (status) => statusChip(STATUS_CHIP[status] || 'neutral', STATUS_LABEL[status] || status);
@@ -150,9 +152,42 @@ function memorySection(ov, onOpen) {
     h('div', { class: 'faint' }, `Writes (${writes.length})`), memoryTable(writes, onOpen, 'write'));
 }
 
+/** Quiet look: the plan's tasks and the tool calls that ran them as ONE table (board AdminTraceDetail). A row opens its
+ *  details underneath (full input, output or error, approval, the span); the HUD keeps its two sections. */
+function tasksToolsSection(ov, onOpen) {
+  const rows = taskToolRows(ov);
+  if (!rows.length) return section('ov-tasks', 'Tasks and tool calls', null, empty('No plan recorded and no tool was called.'));
+  const body = h('tbody', {});
+  for (const r of rows) {
+    const c = r.call;
+    const detail = h('tr', { class: 'q-tt-detail', hidden: true }, h('td', { colspan: '7' }, h('div', { class: 'ov-io' },
+      valueBlock('Parameters (input)', r.input, { open: true }),
+      r.error ? valueBlock('Error', r.error, { cls: 'err', open: true }) : null,
+      r.error && r.output == null ? null : valueBlock('Output', r.output),
+      c && c.confirmation ? h('div', { class: 'faint' }, `Approval: ${c.confirmation.outcome || '?'}${c.confirmation.reason ? ` · ${c.confirmation.reason}` : ''}`) : null,
+      r.nodeId ? (() => { const b = btn('Open in spans', { size: 'sm', variant: 'ghost', ic: 'chevron' }); b.addEventListener('click', () => onOpen(r.traceId, r.nodeId)); return b; })() : null)));
+    const row = h('tr', { class: 'clickable', tabindex: '0', 'aria-expanded': 'false' },
+      h('td', {}, r.step ? h('code', {}, r.step) : h('span', { class: 'faint' }, r.group || '—'), r.tainted ? h('span', { class: 'hl-warn', title: 'reads untrusted data: asks again' }, ' tainted') : null),
+      h('td', { class: 'mono' }, r.capability),
+      h('td', { class: 'faint', title: r.deviceId || '' }, shortId(r.deviceId)),
+      h('td', { class: 'q-tt-val', title: shortValue(r.input, 400) }, shortValue(r.input)),
+      h('td', { class: `q-tt-val${r.error ? ' q-tt-err' : ''}`, title: r.error || shortValue(r.output, 400) }, r.error ? shortValue(r.error) : shortValue(r.output)),
+      h('td', {}, chip(r.status)),
+      h('td', { class: 'num' }, r.durationMs == null ? '—' : fmtMs(r.durationMs)));
+    const toggle = () => { detail.hidden = !detail.hidden; row.setAttribute('aria-expanded', String(!detail.hidden)); };
+    row.addEventListener('click', (e) => { if (!e.target.closest('details, summary, button, a')) toggle(); });
+    row.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); toggle(); } });
+    body.append(row, detail);
+  }
+  return section('ov-tasks', 'Tasks and tool calls', null, h('div', { class: 'faint q-tt-sub' }, taskToolHeadline(ov.totals)),
+    h('table', { class: 'data ov-table q-tt-table' },
+      h('thead', {}, h('tr', {}, ['Step', 'Capability', 'Device', 'Input', 'Output', 'Status', 'Time'].map((x, i) => h('th', { class: i === 6 ? 'num' : '' }, x)))), body));
+}
+
 /** Fill `container` with the overview. */
 export function renderOverview(container, ov, { onOpen, onOpenTrace, chainNote = null }) {
   const parts = [totalsStrip(ov.totals, ov.links, onOpenTrace), chainNote && h('div', { class: 'faint' }, chainNote),
-    routeSection(ov, onOpen), tasksSection(ov, onOpen), toolsSection(ov, onOpen), llmSection(ov, onOpen), memorySection(ov, onOpen)];
+    routeSection(ov, onOpen), ...(isQuiet() ? [tasksToolsSection(ov, onOpen)] : [tasksSection(ov, onOpen), toolsSection(ov, onOpen)]),
+    llmSection(ov, onOpen), memorySection(ov, onOpen)];
   container.append(...parts.filter(Boolean));
 }

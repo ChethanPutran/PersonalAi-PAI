@@ -74,13 +74,13 @@ def test_sign_in_page_signs_in_signs_up_and_links_the_reset_page() -> None:
 def test_home_links_the_reset_page_and_carries_the_site_header() -> None:
     page = _client().get("/").text
     assert 'href="/reset-password"' in page
-    assert '<header class="qnav q-only">' in page
+    assert '<header class="qnav q-only" aria-label="PAI">' in page
     assert "hud-only" in page  # the HUD navigation stays for the HUD look
 
 
 def test_chat_page_carries_the_site_header_with_chat_selected() -> None:
     page = _client().get("/chat").text
-    assert '<header class="qnav q-only">' in page
+    assert '<header class="qnav q-only" aria-label="PAI">' in page
     assert '<a class="on" href="/chat" aria-current="page">Chat</a>' in page
     assert 'id="qacct-av"' in page
 

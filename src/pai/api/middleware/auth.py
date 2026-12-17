@@ -30,6 +30,7 @@ _PUBLIC_PATHS: set[str] = {
     "/voice-prefs.js",
     "/prompt-tools.js",
     "/approval-dialog.js",
+    "/site-header.js",  # the site header's account menu (no data)
     "/site.css",  # shared theme of the web pages (no data)
     f"{API_PREFIX}/health",
     f"{API_PREFIX}/system/health",

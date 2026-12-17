@@ -34,8 +34,25 @@ router = APIRouter(prefix="/system/traces", tags=["observability"])
 # ============================================================
 
 
+async def _device_names(request: Request, device_ids: set[str]) -> dict[str, str]:
+    """Names of the devices that sent the listed requests, from the device registry (best effort: an unknown or
+    deleted device, or a server without a context, simply has no name and the list shows its id)."""
+    context = getattr(request.app.state, "context", None)
+    manager = getattr(getattr(context, "orchestrator", None), "device_manager", None)
+    registry = getattr(manager, "registry", None)
+    if registry is None:
+        return {}
+    names: dict[str, str] = {}
+    for device_id in device_ids:
+        device = await registry.get(device_id)
+        if device is not None and device.name:
+            names[device_id] = device.name
+    return names
+
+
 @router.get("", dependencies=[Depends(get_current_admin)])
 async def list_traces(
+    request: Request,
     user_id: str | None = Query(None),
     status: str | None = Query(None),
     has_error: bool | None = Query(None),
@@ -57,8 +74,10 @@ async def list_traces(
         limit=limit,
         offset=offset,
     )
+    names = await _device_names(request, {t.device_id for t in traces if t.device_id})
+    rows = [t.to_dict() | {"device_name": names.get(t.device_id, "")} for t in traces]
     return {
-        "traces": [t.to_dict() for t in traces],
+        "traces": rows,
         "total": len(traces),
         "offset": offset,
     }
