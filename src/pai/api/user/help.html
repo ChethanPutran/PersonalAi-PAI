@@ -29,77 +29,198 @@ h1 { font-size: 26px; letter-spacing: -.02em; margin: 0 0 6px; }
 .note ul { margin: 0; padding-left: 18px; }
 h3 { margin: 30px 0 10px; font-size: 18px; }
 code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--accent-soft); padding: 1px 5px; border-radius: 5px; }
+.hd .ic, .quiet-only { display: none; }
+/* ---------- quiet look (PAI-FE-011 phase 7b; boards WebHelp / WebHelpPhone) ----------
+   Only under :root[data-look="quiet"]: the HUD look above is unchanged. Coloured tiles on the cards, a search that
+   filters them, the "Good to know" notes as questions, and a way to the plugins when something is missing. */
+:root[data-look="quiet"] .hud-only { display: none !important; }
+:root[data-look="quiet"] body { line-height: 1.5; }
+:root[data-look="quiet"] .card li { margin: 2px 0; }
+:root[data-look="quiet"] .quiet-only { display: revert; }
+:root[data-look="quiet"] .say.quiet-only { display: block; }
+:root[data-look="quiet"] main { max-width: 1120px; padding: 40px 24px 72px; }
+:root[data-look="quiet"] h1 { font-size: 34px; font-weight: 700; letter-spacing: -.028em; margin: 0 0 8px; }
+:root[data-look="quiet"] .lead { font-size: 16px; max-width: 720px; margin: 0 0 18px; }
+:root[data-look="quiet"] .q-search { display: flex; align-items: center; gap: 10px; max-width: 720px; height: 44px; padding: 0 14px; margin: 0 0 28px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 12px -6px rgba(0,0,0,.12); }
+.q-search svg { width: 17px; height: 17px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; flex: none; }
+.q-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font: 15px var(--font-ui, var(--font)); }
+.q-search:focus-within { border-color: var(--accent); }
+:root[data-look="quiet"] .grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+:root[data-look="quiet"] .card { border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: none; }
+:root[data-look="quiet"] .card:hover { border-color: var(--line); }
+:root[data-look="quiet"] .card[hidden] { display: none; }
+:root[data-look="quiet"] .hd { display: flex; gap: 12px; align-items: flex-start; }
+:root[data-look="quiet"] .hd .ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; flex: none; }
+.hd .ic svg { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
+:root[data-look="quiet"] .card h2 { font-size: 15.5px; font-weight: 650; margin: 0; line-height: 1.3; }
+:root[data-look="quiet"] .card .need { margin: 1px 0 0; line-height: 1.35; }
+:root[data-look="quiet"] .card ul { font-size: 14px; }
+:root[data-look="quiet"] .say { margin: auto 0 0; padding: 9px 12px; border-radius: 10px; font-size: 13.5px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent); }
+:root[data-look="quiet"] .q-faq { display: block; margin: 40px 0 0; }
+:root[data-look="quiet"] .q-faq[hidden] { display: none; }
+.q-faq h2 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 14px; }
+.q-faq-list { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); }
+.q-faq details + details { border-top: 1px solid var(--line); }
+.q-faq details[hidden] { display: none; }
+.q-faq summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 22px;
+  font-size: 15px; font-weight: 600; cursor: pointer; }
+.q-faq summary::-webkit-details-marker { display: none; }
+.q-faq summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chev { width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .15s; }
+.q-faq details[open] .chev { transform: rotate(180deg); }
+.q-faq details p { margin: 0; padding: 0 22px 18px; font-size: 14.5px; color: var(--muted); max-width: 75ch; }
+:root[data-look="quiet"] .q-none { display: block; margin: 20px 0 0; color: var(--muted); }
+:root[data-look="quiet"] .q-none[hidden] { display: none; }
+:root[data-look="quiet"] .q-missing { display: flex; align-items: center; gap: 12px; margin: 28px 0 0; padding: 14px 18px; border-radius: 14px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--text); text-decoration: none; }
+.q-missing:hover { border-color: var(--accent); }
+.q-missing .grow { flex: 1; min-width: 0; }
+.q-missing b { display: block; font-size: 14px; font-weight: 600; }
+.q-missing .grow span { display: block; font-size: 13px; color: var(--muted); }
+.q-mic { width: 28px; height: 28px; border-radius: 8px; background: #71717A; display: grid; place-items: center; flex: none; }
+.q-mic svg { width: 15px; height: 15px; fill: none; stroke: #fff; stroke-width: 1.9; }
+@media (max-width: 560px) {
+  :root[data-look="quiet"] main { padding: 28px 24px 56px; }
+  :root[data-look="quiet"] h1 { font-size: 28px; }
+  :root[data-look="quiet"] .lead { font-size: 15px; }
+  :root[data-look="quiet"] .grid { grid-template-columns: 1fr; }
+}
 </style>
 </head>
 <body>
+<header class="q-top" aria-label="PAI">
+  <div class="q-top-in">
+    <a class="q-brand" href="/"><span class="q-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5" fill="#fff"/></svg></span><span class="q-brand-t">PAI</span></a>
+    <nav class="q-links" aria-label="Site">
+      <a href="/">Home</a><a href="/chat">Chat</a><a href="help" aria-current="page">Help</a><a href="settings">Settings</a>
+    </nav>
+    <details class="q-acct" id="q-acct" hidden>
+      <summary aria-label="Account"><span class="q-av" id="q-av">?</span><span class="q-name" id="q-name"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <div class="q-menu"><div class="q-who" id="q-who"></div><a href="settings">Settings</a><button type="button" id="q-signout">Sign out</button></div>
+    </details>
+  </div>
+</header>
 <main>
   <h1>What you can ask PAI</h1>
   <p class="lead">Type or say a goal in plain words. PAI plans the steps and runs them on the right device,
   which does not have to be the one you are talking to. What is available depends on the plugins installed
   and enabled, and on which of your devices are online.</p>
+  <label class="q-search quiet-only"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+    <input type="search" id="q-search" placeholder="Search help, e.g. camera, files, agents" aria-label="Search help" autocomplete="off"></label>
 
   <div class="grid">
-    <section class="card"><h2>Chat and answers</h2><p class="need">Always available</p>
-      <ul><li>Questions, explanations, advice, rough guesses</li><li>"What can you do?"</li></ul>
-      <span class="say">"I'm feeling hot. Can you guess the temperature?"</span></section>
+    <section class="card"><div class="hd"><span class="ic" style="background:#2563EB" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span><div><h2>Chat and answers</h2><p class="need">Always available</p></div></div>
+      <ul><li>Questions, explanations, advice, rough guesses</li><li class="hud-only">"What can you do?"</li></ul>
+      <span class="say hud-only">"I'm feeling hot. Can you guess the temperature?"</span><span class="say quiet-only">"What can you do?"</span></section>
 
-    <section class="card"><h2>Reminders and schedules</h2><p class="need">Built in. The target device must allow remote use.</p>
+    <section class="card"><div class="hd"><span class="ic" style="background:#EA580C" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 7v5l3 2"/></svg></span><div><h2>Reminders and schedules</h2><p class="need">Built in. The target device must allow remote use.</p></div></div>
       <ul><li>One-time, repeating (every N minutes or hours) and cron schedules</li><li>Create, list and delete them</li>
       <li>Check your running and past tasks</li></ul>
       <span class="say">"Remind me to call mom at 6pm tomorrow."</span></section>
 
-    <section class="card"><h2>Camera</h2><p class="need">Camera plugin on the phone. Asks every time.</p>
+    <section class="card"><div class="hd"><span class="ic" style="background:#71717A" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4zM15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z"/></svg></span><div><h2>Camera</h2><p class="need">Camera plugin on the phone. Asks every time.</p></div></div>
       <ul><li>Take a photo or record a video</li><li>Save a copy to the gallery</li></ul>
       <span class="say">"Take a photo with the back camera and save it to my gallery."</span></section>
 
-    <section class="card"><h2>Location, contacts, device</h2><p class="need">Plugins on the device</p>
+    <section class="card"><div class="hd"><span class="ic" style="background:#DB2777" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/></svg></span><div><h2>Location, contacts, device</h2><p class="need">Plugins on the device</p></div></div>
       <ul><li>Where you are now</li><li>Search or get a contact</li><li>Battery, model and other device info</li></ul>
       <span class="say">"Where am I?"</span></section>
 
-    <section class="card"><h2>Notifications, flashlight, volume, media</h2><p class="need">Plugins on the device</p>
+    <section class="card"><div class="hd"><span class="ic" style="background:#B45309" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></svg></span><div><h2>Notifications, flashlight, volume, media</h2><p class="need">Plugins on the device</p></div></div>
       <ul><li>Send a notification to a device</li><li>Flashlight on or off</li><li>Set the volume, control playback</li></ul>
       <span class="say">"Turn on the flashlight on my phone."</span></section>
 
-    <section class="card"><h2>Clipboard</h2><p class="need">Clipboard plugin</p>
+    <section class="card"><div class="hd"><span class="ic" style="background:#0D9488" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 4h6v3H9zM7 5.5H5.5V21h13V5.5H17"/></svg></span><div><h2>Clipboard</h2><p class="need">Clipboard plugin</p></div></div>
       <ul><li>Read what is on the clipboard</li><li>Copy text to it</li></ul>
       <span class="say">"Copy this address to my phone's clipboard."</span></section>
 
-    <section class="card"><h2>Apps</h2><p class="need">Apps plugin</p>
+    <section class="card"><div class="hd"><span class="ic" style="background:#16A34A" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></span><div><h2>Apps</h2><p class="need">Apps plugin</p></div></div>
       <ul><li>List, launch and open apps</li></ul>
       <span class="say">"Open the calculator on my phone."</span></section>
 
-    <section class="card"><h2>Files</h2><p class="need">Files plugin. Limited to the folders you allowed.</p>
+    <section class="card"><div class="hd"><span class="ic" style="background:#2563EB" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg></span><div><h2>Files</h2><p class="need">Files plugin. Limited to the folders you allowed.</p></div></div>
       <ul><li>List, read, write, copy and move files; check file info</li><li>Delete files (asks first)</li></ul>
       <span class="say">"List the PDFs in my downloads folder on the server."</span></section>
 
-    <section class="card"><h2>Browser</h2><p class="need">Browser plugin on a device</p>
+    <section class="card"><div class="hd"><span class="ic" style="background:#4F46E5" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></span><div><h2>Browser</h2><p class="need">Browser plugin on a device</p></div></div>
       <ul><li>Open a page, fill in a form, make a booking</li></ul>
       <span class="say">"Open the browser on the server and go to wikipedia.org."</span></section>
 
-    <section class="card"><h2>Computer control</h2><p class="need">Computer control plugin, ready on the device</p>
+    <section class="card"><div class="hd"><span class="ic" style="background:#C2410C" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H4zM2 19h20M10 9l5 2.5-2 .8-.8 2z"/></svg></span><div><h2>Computer control</h2><p class="need">Computer control plugin, ready on the device</p></div></div>
       <ul><li>Look at the screen; click, long-press, type, press keys, scroll, swipe</li>
       <li>List, launch and check the foreground app</li><li>Ask for its status to see what is missing</li></ul>
       <span class="say">"Check if computer control is ready on my phone."</span></section>
 
-    <section class="card"><h2>Agents</h2><p class="need">Turn on the Agent plugin first</p>
+    <section class="card"><div class="hd"><span class="ic" style="background:#7C3AED" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg></span><div><h2>Agents</h2><p class="need">Turn on the Agent plugin first</p></div></div>
       <ul><li>Start a long-running agent for a multi-step goal</li><li>Message it, check on it, list your agents, stop it</li>
       <li>Agents only use what you already have, and approvals still apply</li></ul>
       <span class="say">"Start an agent to open Settings on my phone and turn on Bluetooth."</span></section>
   </div>
 
-  <h3>How to talk to an agent</h3>
-  <div class="card"><ul>
+  <h3 class="hud-only">How to talk to an agent</h3>
+  <div class="card hud-only"><ul>
     <li><b>Start:</b> "Start an agent called Researcher to find the cheapest flight tomorrow."</li>
     <li><b>Talk to it:</b> "Tell agent Researcher to look only at morning flights." Also use this to answer its questions.</li>
     <li><b>Check:</b> "How is my agent doing?" or "List my agents."</li>
     <li><b>Stop:</b> "Stop the Researcher agent."</li>
     <li>Default budget is 25 steps, up to 100. An agent can never start other agents.</li></ul></div>
 
-  <div class="note"><h2>Good to know</h2><ul>
+  <div class="note hud-only"><h2>Good to know</h2><ul>
     <li>Risky actions (camera, keyboard and mouse control, shell commands, deleting files) ask for your approval, and voice can never approve them. Confirm on screen.</li>
     <li>Each device has its own switches for remote install and remote use, off by default. With remote use off, that device refuses plugin requests from your other devices, including schedules.</li>
     <li>Scheduled actions that need approval run only after you approve them in Automations (Reminders).</li>
     <li>If something is missing, install and enable its plugin from the Plugins screen or Settings.</li></ul></div>
+  <section class="q-faq quiet-only" aria-labelledby="q-faq-h"><h2 id="q-faq-h">Questions</h2>
+  <div class="q-faq-list">
+    <details open><summary>Why does PAI ask before some actions?<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><p>Risky actions (camera, keyboard and mouse control, shell commands, deleting files) ask for your approval, and voice can never approve them. Confirm on screen.</p></details>
+    <details><summary>Why did another device refuse my request?<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><p>Each device has its own switches for remote install and remote use, off by default. With remote use off, that device refuses plugin requests from your other devices, including schedules.</p></details>
+    <details><summary>Why is a scheduled action waiting?<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><p>Scheduled actions that need approval run only after you approve them in Automations (Reminders).</p></details>
+    <details><summary>How do I start and talk to an agent?<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><p>Start: “Start an agent called Researcher to find the cheapest flight tomorrow.” Talk to it: “Tell agent Researcher to look only at morning flights.” Also use this to answer its questions.</p></details>
+    <details><summary>How do I check on or stop an agent?<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><p>Check: “How is my agent doing?” or “List my agents.” Stop: “Stop the Researcher agent.”</p></details>
+    <details><summary>How long can an agent run?<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><p>Default budget is 25 steps, up to 100. An agent can never start other agents.</p></details>
+  </div></section>
+  <p class="q-none quiet-only" id="q-none" hidden>Nothing in help matches that. Try another word, or ask PAI in chat.</p>
+  <a class="q-missing quiet-only" href="settings#plugins"><span class="q-mic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></span>
+    <span class="grow"><b>Something missing?</b><span>Install and enable its plugin from the Plugins screen or Settings.</span></span>
+    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
 </main>
+<script>
+/* Quiet look only: the help search filters cards and questions; the account menu shows who is signed in on this browser. */
+(function () {
+  if (document.documentElement.dataset.look !== "quiet") return;
+  document.querySelectorAll(".say").forEach(function (el) {      // typographic quotes, as on the boards
+    el.textContent = el.textContent.replace(/^"/, "\u201C").replace(/"$/, "\u201D");
+  });
+  var q = document.getElementById("q-search"), none = document.getElementById("q-none");
+  var cards = Array.prototype.slice.call(document.querySelectorAll(".grid > .card"));
+  var faqs = Array.prototype.slice.call(document.querySelectorAll(".q-faq details")), faq = document.querySelector(".q-faq");
+  q.addEventListener("input", function () {
+    var words = q.value.toLowerCase().split(/\s+/).filter(Boolean), shown = 0;
+    var match = function (el) { var t = el.textContent.toLowerCase(); return words.every(function (w) { return t.indexOf(w) >= 0; }); };
+    cards.forEach(function (c) { c.hidden = !match(c); if (!c.hidden) shown++; });
+    var faqShown = 0;
+    faqs.forEach(function (d) { d.hidden = !match(d); if (!d.hidden) { faqShown++; if (words.length) d.open = true; } });
+    faq.hidden = !faqShown; none.hidden = shown + faqShown > 0;
+  });
+  var KEY = "pai.settings.token", token = null;
+  try { token = sessionStorage.getItem(KEY) || localStorage.getItem(KEY); } catch (e) { token = null; }
+  if (!token) return;
+  fetch("/api/v1/account/profile", { headers: { Authorization: "Bearer " + token } })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (p) {
+      if (!p) return;
+      var name = p.display_name || p.email.split("@")[0];
+      var ini = name.trim().split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map(function (x) { return x[0].toUpperCase(); }).join("") || "?";
+      document.getElementById("q-av").textContent = ini; document.getElementById("q-name").textContent = name;
+      document.getElementById("q-who").textContent = p.email; document.getElementById("q-acct").hidden = false;
+    }).catch(function () {});
+  document.getElementById("q-signout").addEventListener("click", function () {
+    try { sessionStorage.removeItem(KEY); localStorage.removeItem(KEY); } catch (e) { /* storage off: nothing kept to remove */ }
+    document.getElementById("q-acct").hidden = true;
+  });
+})();
+</script>
 </body>
 </html>

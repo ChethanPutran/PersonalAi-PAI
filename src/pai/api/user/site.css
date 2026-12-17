@@ -90,3 +90,45 @@ code, pre, kbd { font-family: var(--font-mono); }
 :root[data-look="quiet"] .btn.primary, :root[data-look="quiet"] .btn.primary:hover { box-shadow: 0 4px 12px -4px var(--accent-soft); }
 :root[data-look="quiet"] .card { box-shadow: var(--shadow); }
 :root[data-look="quiet"] .card:hover { border-color: var(--accent-line-strong); }
+
+/* settings and help (phase 7b) -----------------------------------------------------------------------------------------
+   The quiet look's site top bar (brand, Home / Chat / Help / Settings, account menu) used by the settings and help pages
+   (boards WebSettings / WebHelp). Hidden in the HUD look, which keeps each page's own header. */
+.q-top { display: none; }
+:root[data-look="quiet"] { --q-sel: rgba(255,255,255,.08); --q-field: rgba(255,255,255,.07); }
+:root[data-look="quiet"][data-theme="light"] { --q-sel: rgba(0,0,0,.065); --q-field: rgba(0,0,0,.05); }
+@media (prefers-color-scheme: light) { :root[data-look="quiet"]:not([data-theme="dark"]) { --q-sel: rgba(0,0,0,.065); --q-field: rgba(0,0,0,.05); } }
+:root[data-look="quiet"] .q-top { display: block; border-bottom: 1px solid var(--line); background: var(--bg); position: sticky; top: 0; z-index: 20; }
+.q-top-in { max-width: 1120px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 8px 16px; }
+.q-brand { display: flex; align-items: center; gap: 10px; margin-right: 8px; color: var(--text); text-decoration: none;
+  font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+.q-mark { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; flex: none; }
+.q-mark svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2.2; }
+.q-links { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.q-links::-webkit-scrollbar { display: none; }
+.q-links a { height: 32px; padding: 0 12px; border-radius: 8px; display: flex; align-items: center; font-size: 14px; font-weight: 500;
+  color: var(--muted); text-decoration: none; white-space: nowrap; flex: none; }
+.q-links a:hover { background: var(--q-field); color: var(--text); }
+.q-links a[aria-current="page"] { background: var(--q-sel); color: var(--text); font-weight: 600; }
+.q-acct { position: relative; flex: none; }
+.q-acct summary { list-style: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 4px; border-radius: 18px;
+  cursor: pointer; font-size: 13.5px; font-weight: 500; }
+.q-acct summary::-webkit-details-marker { display: none; }
+.q-acct summary:hover { background: var(--q-field); }
+.q-acct summary svg { width: 14px; height: 14px; fill: none; stroke: var(--faint); stroke-width: 1.75; }
+.q-av { width: 30px; height: 30px; border-radius: 50%; background: #7C3AED; color: #fff; font-size: 12px; font-weight: 600;
+  display: grid; place-items: center; flex: none; }
+.q-menu { position: absolute; right: 0; top: 42px; min-width: 200px; padding: 6px; border-radius: 12px; background: var(--surface);
+  border: 1px solid var(--line); box-shadow: var(--shadow); z-index: 30; }
+.q-menu .q-who { padding: 8px 10px 10px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.q-menu button, .q-menu a { display: flex; width: 100%; align-items: center; height: 34px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: none; cursor: pointer; font-size: 14px; color: var(--text); text-decoration: none; }
+.q-menu button:hover, .q-menu a:hover { background: var(--q-field); }
+
+@media (max-width: 860px) {
+  :root[data-look="quiet"] .q-top-in { padding: 10px 16px; gap: 8px; }
+  :root[data-look="quiet"] .q-acct .q-name { display: none; }
+  :root[data-look="quiet"] .q-brand { margin-right: 0; }
+  :root[data-look="quiet"] .q-brand-t { display: none; }
+  :root[data-look="quiet"] .q-links a { padding: 0 10px; }
+}
