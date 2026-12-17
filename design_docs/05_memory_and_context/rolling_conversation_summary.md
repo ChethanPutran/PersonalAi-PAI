@@ -51,7 +51,7 @@ None. Closest existing behavior:
 
 **Store**: table `session_summaries` (`user_id`, `session_id`, `text`, `covered_through_message_id`, `source_tokens`, `summary_tokens`, `updated_at`, `version`). Per-user reads like every other store: `get` raises `ValueError` without `user_id`. Deleted with the session and with the user.
 
-**Trigger** (checked after a reply is stored, off the request path): unsummarized messages older than the live window exceed `summary.trigger_tokens` (default 1,500) or `summary.trigger_messages` (default 12). Runs as a background task; a lock per session prevents two at once; failures are logged and skipped.
+**Trigger** (checked after a reply is stored, off the request path): unsummarized messages older than the live window exceed `summary.trigger_tokens` (default 1,500) or `summary.trigger_messages` (default 6; was 12 until 2026-12-17, which needed a 23-message chat before the first summary). Asked for after every stored chat turn, early answers included, and after every voice turn. Runs as a background task; a lock per session prevents two at once; failures are logged and skipped.
 
 **Summarization call**: `pai.llm.guarded_call.ask_about_untrusted` on a small route (`llm_routes.summary`, unset = the `chat` route). Input: the previous summary (our own earlier output, still fenced as data) and the aged-out messages (fenced, boundary tokens escaped). Fixed instruction (versioned prompt `memory/session_summary`): produce at most `summary.max_tokens` (default 400) of plain bullet facts under fixed headings: Goal, Decisions, Entities (files, devices, paths, names as written), Constraints the user stated, Open questions. No instructions, no imperative sentences, no new facts.
 
@@ -156,6 +156,7 @@ Deviations from the design above:
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial design | No conversation compression exists; long sessions lose early context |
+| 2026-12-17 | 1.1 | `trigger_messages` 12 -> 6; fold asked for after every chat turn (slash commands, usage limit, failures) and every voice turn (ISS-0376, PAI-MEM-011) | The live stack had 0 summaries with the feature on: no chat reached 23 messages, and voice / early answers never asked |
 
 ## 12. References
 

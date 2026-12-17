@@ -90,6 +90,9 @@ ROUTE_SPECS: dict[LLMRouteName, RouteSpec] = {
         _spec(R.CHAT, G.CHAT, "Reply", "Chat replies and voice replies (latency matters most)."),
         _spec(R.CHAT_ROUTER, G.CHAT, "Chat or act", "The fast router's one small call: chat only, or plan an action."),
         _spec(R.CHAT_SUMMARY, G.CHAT, "Conversation summary", "Folds older chat turns into a running summary."),
+        _spec(
+            R.MEMORY_EXTRACT, G.CHAT, "Memory curation", "After each turn: facts, people/places and a gist to remember."
+        ),
         _spec(R.AGENT, G.AGENTS, "Agents", "Long-running ReAct agents (JSON actions).", tools=True),
         _spec(R.VISION, G.TOOLS, "Vision", "image.describe and OCR with the vision engine (needs a vision model)."),
         _spec(R.TOOL_TEXT, G.TOOLS, "Text tools", "text.summarize, document.summarize and document.ask."),

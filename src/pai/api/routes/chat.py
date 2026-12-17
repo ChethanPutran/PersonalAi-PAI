@@ -232,6 +232,29 @@ async def _run_chat(
     request_id: str | None,
     reply_sink: ReplySink | None = None,
 ) -> ChatResponse:
+    """One chat turn, then the background fold of older turns into the running summary (PAI-MEM-008).
+
+    The fold is asked for on EVERY stored turn, the early answers (slash commands, usage limit, failures) included:
+    those messages count toward the chat's length too. It is a no-op while the feature is off or nothing is pending."""
+    response = await _run_chat_turn(
+        request, user_id, orchestrator, db_session, uploads=uploads, request_id=request_id, reply_sink=reply_sink
+    )
+    summarizer = getattr(orchestrator, "session_summarizer", None)
+    if summarizer is not None and response.session_id:
+        summarizer.maybe_schedule(user_id, response.session_id)
+    return response
+
+
+async def _run_chat_turn(
+    request: ChatRequest,
+    user_id: str,
+    orchestrator: TaskOrchestrator,
+    db_session: AsyncSession,
+    *,
+    uploads: Any = None,
+    request_id: str | None,
+    reply_sink: ReplySink | None = None,
+) -> ChatResponse:
     logger.info(
         "chat: user={} device={} goal={!r}",
         user_id,
@@ -431,11 +454,6 @@ async def _run_chat(
         metadata={"tasks": [t.model_dump() for t in tasks]},
     )
     await db_session.commit()
-
-    # Fold older turns into the running summary in the background (PAI-MEM-008; no-op while the feature is off).
-    summarizer = getattr(orchestrator, "session_summarizer", None)
-    if summarizer is not None:
-        summarizer.maybe_schedule(user_id, session_id)
 
     return ChatResponse(
         message=message,

@@ -15,6 +15,7 @@ llm_routes:
   chat:                      {provider: local, model: Qwen/Qwen3-32B-AWQ}
   chat_router:               {provider: local, model: Qwen/Qwen3-32B-AWQ}
   chat_summary:              {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  memory_extract:            {provider: local, model: Qwen/Qwen3-32B-AWQ}
   agent:                     {provider: local, model: Qwen/Qwen3-32B-AWQ}
   vision:                    {provider: local, model: Qwen/Qwen3-32B-AWQ}
   tool_text:                 {provider: local, model: Qwen/Qwen3-32B-AWQ}

@@ -18,6 +18,7 @@ from pai.common.manager import Manager
 from pai.config.models.memory import MemoryConfig
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
+from pai.memory.curation import CuratedEntity, MemoryCurator, TurnDigest
 from pai.memory.episodic import create_episodic_memory
 from pai.memory.extraction import ExtractedFact, FactExtractor, FactKind
 from pai.memory.knowledge_graph import KnowledgeGraph, create_knowledge_graph
@@ -373,7 +374,25 @@ _GRAPH_MAP = {
     FactKind.LIKES: ("Preference", "LIKES"),
     FactKind.DISLIKES: ("Preference", "DISLIKES"),
     FactKind.PREFERS: ("Preference", "PREFERS"),
+    FactKind.LOCATION: ("LocationFact", "HAS_LOCATION"),
+    FactKind.WORK: ("WorkFact", "HAS_WORK"),
+    FactKind.RELATIONSHIP: ("RelationshipFact", "HAS_RELATIONSHIP"),
+    FactKind.ROUTINE: ("Routine", "HAS_ROUTINE"),
+    FactKind.CONSTRAINT: ("Constraint", "HAS_CONSTRAINT"),
+    FactKind.GOAL: ("Goal", "HAS_GOAL"),
+    FactKind.POSSESSION: ("Possession", "HAS_POSSESSION"),
 }
+# Entity labels for the graph (closed: interpolated into Cypher). The relation type is the Relation value, upper-cased.
+_ENTITY_LABELS = {
+    "person": "Person",
+    "place": "Place",
+    "organization": "Organization",
+    "pet": "Pet",
+    "thing": "Thing",
+}
+_ENTITY_NAME_CHARS = 60
+_SKIPPED_IMPORTANCE = 0.2  # a turn the curator judged not worth recalling: kept in the log, never recalled
+_FACT_SEPARATOR = ": "
 
 
 def _valid_pitfalls(codes: Iterable[str] | None) -> list[Pitfall]:
@@ -441,6 +460,8 @@ class MemoryManager(Manager):
         self.guard = guard or MemoryGuard(config.safety)
         self.recall_sanitizer = RecallSanitizer(config.safety, self.guard.scanner)
         self.extractor = extractor or FactExtractor()
+        # Model-based curation (PAI-MEM-011); set by app_context once the LLM router exists. None = rules only.
+        self.curator: MemoryCurator | None = None
         self.quarantine_log: deque[QuarantineRecord] = deque(maxlen=500)
         self.recall_log = RecallLog()  # what each recall returned; read only by the dev-only admin Memory tab
         self._writes_since_maintenance = 0
@@ -698,7 +719,26 @@ class MemoryManager(Manager):
                 meta["failed"] = True
                 meta["exclude_from_recall"] = True
 
-            content = {"query": qv.text, "response": rv.text}
+            # ---- 0. curation: what of this turn is worth keeping (model; None = rules + transcript as before) ----
+            digest: TurnDigest | None = None
+            if self.curator is not None and not quarantined:
+                digest = await self.curator.curate(qv.text, rv.text, success=success)
+            gist = ""
+            if digest is not None:
+                meta["curated"] = True
+                meta["topics"] = digest.topics
+                if digest.gist:
+                    gv = self.guard.inspect_write(
+                        digest.gist, provenance=by_assistant, layer=MemoryLayer.EPISODIC, max_chars=400
+                    )
+                    gist = gv.text if gv.verdict == Verdict.ALLOW else ""
+                if not digest.keep:
+                    meta["exclude_from_recall"] = True
+                    meta["curator_skipped"] = True
+
+            content: dict[str, Any] = {"query": qv.text, "response": rv.text}
+            if gist:
+                content["gist"] = gist
             episode_id: str | None = None
 
             # ---- 1. short-term (never holds quarantined content) ----
@@ -715,19 +755,20 @@ class MemoryManager(Manager):
                     user_id=user_id,
                     session_id=session_id,
                     metadata=meta,
-                    importance=0.0 if quarantined else 0.5,
+                    importance=0.0 if quarantined else (_SKIPPED_IMPORTANCE if meta.get("curator_skipped") else 0.5),
                 )
                 episode_id = getattr(episode, "id", None)
             except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 logger.warning("episodic add failed: {}", exc)
 
-            # ---- 3. semantic index: clean + successful turns only ----
-            if self.vector_store is not None and episode_id and success and not quarantined:
-                sv = self.guard.inspect_write(rv.text, provenance=by_assistant, layer=MemoryLayer.SEMANTIC)
+            # ---- 3. semantic index: clean + successful turns the curator did not skip; the gist when there is one ----
+            keep = digest is None or digest.keep
+            if self.vector_store is not None and episode_id and success and not quarantined and keep:
+                sv = self.guard.inspect_write(gist or rv.text, provenance=by_assistant, layer=MemoryLayer.SEMANTIC)
                 if sv.allowed:
                     try:
                         await self.vector_store.add_document(
-                            text=f"User: {qv.text}\nAssistant: {rv.text}",
+                            text=f"User: {qv.text}\nGist: {gist}" if gist else f"User: {qv.text}\nAssistant: {rv.text}",
                             metadata={
                                 "memory_type": "episodic",
                                 "memory_id": episode_id,
@@ -744,7 +785,9 @@ class MemoryManager(Manager):
 
             # ---- 4. long-term + knowledge graph: learned from what the USER said ----
             if self.config.safety.extraction_enabled and qv.verdict == Verdict.ALLOW:
-                await self._learn_from_user(qv.text, user_id=user_id, session_id=session_id, request_id=request_id)
+                await self._learn_from_user(
+                    qv.text, user_id=user_id, session_id=session_id, request_id=request_id, digest=digest
+                )
 
             self._emit(
                 EventType.MEMORY_STORED,
@@ -759,6 +802,7 @@ class MemoryManager(Manager):
             )
             span.set_attribute("episode_id", episode_id)
             span.set_attribute("quarantined", quarantined)
+            span.set_attribute("curated", digest is not None)
 
             await self._maybe_maintain()
             return episode_id
@@ -838,12 +882,17 @@ class MemoryManager(Manager):
         user_id: str,
         session_id: str | None,
         request_id: str | None,
+        digest: TurnDigest | None = None,
     ) -> int:
+        """Store the facts of one user message: the curator's checked facts and entities when it ran, else the rules'."""
         stored = 0
         provenance = Provenance(source=MemorySource.USER, user_id=user_id, session_id=session_id, request_id=request_id)
-        for fact in self.extractor.extract(user_text):
-            if await self._store_fact(fact, provenance):
+        facts = digest.facts if digest is not None else self.extractor.extract(user_text)
+        for fact in facts:
+            if await self._store_fact(fact, provenance, curated=digest is not None):
                 stored += 1
+        for entity in digest.entities if digest is not None else []:
+            await self._store_entity(entity, provenance)
         return stored
 
     async def _store_fact(
@@ -852,6 +901,7 @@ class MemoryManager(Manager):
         provenance: Provenance,
         *,
         importance: float | None = None,
+        curated: bool = False,
     ) -> bool:
         user_id = provenance.user_id or ""
         verdict = self.guard.inspect_preference(
@@ -882,6 +932,8 @@ class MemoryManager(Manager):
                     "inferred": not fact.explicit,
                     "kind": fact.kind.value,
                     "content_sha256": verdict.content_sha256,
+                    "extracted_by": "model" if curated else "rules",
+                    "evidence": fact.evidence,
                 },
             )
         except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
@@ -891,7 +943,7 @@ class MemoryManager(Manager):
         if self.vector_store is not None:
             try:
                 await self.vector_store.add_document(
-                    text=f"{fact.key}: {verdict.text}",
+                    text=f"{fact.key}{_FACT_SEPARATOR}{verdict.text}",
                     metadata={
                         "memory_type": "long_term",
                         "memory_id": record.id,
@@ -931,6 +983,41 @@ class MemoryManager(Manager):
             await kg.add_relationship("User", user_id, relation, label, node_id)
         except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
             logger.warning("knowledge_graph mirror failed: {}", exc)
+
+    async def _store_entity(self, entity: CuratedEntity, provenance: Provenance) -> bool:
+        """A person / place / thing the user named, into the knowledge graph (user-namespaced node, closed label and
+        relation). The curator already checked the user's own words state it; the guard still vets the name."""
+        kg = self.knowledge_graph
+        if kg is None:
+            return False
+        verdict = self.guard.inspect_write(
+            entity.name, provenance=provenance, layer=MemoryLayer.KNOWLEDGE_GRAPH, max_chars=_ENTITY_NAME_CHARS
+        )
+        if not verdict.allowed or not verdict.text.strip():
+            if verdict.verdict != Verdict.ALLOW:
+                self._quarantine(verdict, provenance=provenance, layer=MemoryLayer.KNOWLEDGE_GRAPH)
+            return False
+        user_id = provenance.user_id or ""
+        label = _ENTITY_LABELS[entity.type.value]
+        node_id = f"{user_id}:{entity.type.value}:{_slug(entity.name)}"
+        try:
+            await kg.add_entity("User", user_id, {"user_id": user_id})
+            await kg.add_entity(
+                label,
+                node_id,
+                {
+                    "user_id": user_id,
+                    "name": verdict.text.strip(),
+                    "trust": verdict.trust.value,
+                    "source": provenance.source.value,
+                    "updated_at": datetime.now(UTC).isoformat(),
+                },
+            )
+            await kg.add_relationship("User", user_id, entity.relation.value.upper(), label, node_id)
+        except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
+            logger.warning("knowledge_graph entity write failed: {}", exc)
+            return False
+        return True
 
     async def remember_preference(
         self,
@@ -981,33 +1068,36 @@ class MemoryManager(Manager):
     # READ
     # ------------------------------------------------------------------
 
-    _ENVELOPE = re.compile(r"^User: (?P<q>.*?)\nAssistant: (?P<r>.*)$", re.DOTALL)
+    _ENVELOPE = re.compile(r"^User: (?P<q>.*?)\n(?P<label>Assistant|Gist): (?P<r>.*)$", re.DOTALL)
 
     @staticmethod
-    def _raw_parts(doc: Any, text: str) -> list[str]:
-        """The separately-authored pieces of a stored interaction.
+    def _raw_parts(doc: Any, text: str) -> tuple[list[str], str]:
+        """The separately-authored pieces of a stored interaction, and the label of the second one.
 
         Scanning the formatted "User: …\nAssistant: …" envelope as a whole would trip the
-        role-injection pattern on our own labels, so each piece is checked on its own.
+        role-injection pattern on our own labels, so each piece is checked on its own. A curated turn
+        (PAI-MEM-011) is recalled as the user's words plus the one-line gist instead of the whole reply.
         """
         raw = doc.get("content") if isinstance(doc, dict) else getattr(doc, "content", None)
+        if isinstance(raw, dict) and raw.get("gist"):
+            return [_flatten_content(raw.get("query")), _flatten_content(raw.get("gist"))], "Gist"
         if isinstance(raw, dict) and ("query" in raw or "response" in raw):
-            return [_flatten_content(raw.get("query")), _flatten_content(raw.get("response"))]
+            return [_flatten_content(raw.get("query")), _flatten_content(raw.get("response"))], "Assistant"
         m = MemoryManager._ENVELOPE.match(text)
         if m:
-            return [m.group("q"), m.group("r")]
-        return [text]
+            return [m.group("q"), m.group("r")], m.group("label")
+        return [text], ""
 
     def _as_recalled(self, doc: Any, layer: MemoryLayer) -> RecalledMemory | None:
         text, ts, meta = _doc_fields(doc)
         if not text:
             return None
         trust = Trust.QUARANTINED if meta.get("quarantined") else _trust_of(meta)
-        parts = self._raw_parts(doc, text)
+        parts, label = self._raw_parts(doc, text)
         cleaned = [self.recall_sanitizer.clean(p, trust=trust) if p else "" for p in parts]
         if any(c is None for c in cleaned):  # any part quarantined / attack-like: drop all
             return None
-        clean = f"User: {cleaned[0]} | Assistant: {cleaned[1]}" if len(cleaned) == _USER_ASSISTANT_PARTS else cleaned[0]
+        clean = f"User: {cleaned[0]} | {label}: {cleaned[1]}" if len(cleaned) == _USER_ASSISTANT_PARTS else cleaned[0]
         if not clean:
             return None
         outcomes: list[ToolOutcome] = []
@@ -1073,15 +1163,23 @@ class MemoryManager(Manager):
             except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 logger.warning("short_term read failed: {}", exc)
 
+            # Facts about the user: the ones whose words match the query, then the user's most important ones
+            # whatever the query says (their name, where they are, how they want answers must not depend on a
+            # keyword overlap). Facts found by meaning are added from the vector index below.
             try:
-                for rec in await self.long_term.get_relevant(query, limit=limit, user_id=user_id):
+                relevant = await self.long_term.get_relevant(query, limit=limit, user_id=user_id)
+                core = await self.long_term.get_relevant("", limit=limit, user_id=user_id) if query.strip() else []
+                for rec in [*relevant, *core]:
+                    if rec.metadata.get("quarantined"):
+                        continue
                     text = self.recall_sanitizer.clean(str(rec.content), trust=_trust_of(rec.metadata))
                     key = self.recall_sanitizer.clean(rec.key or "", trust=_trust_of(rec.metadata))
                     if text and key:
-                        result.long_term.append(
+                        self._add_preference(
+                            result,
                             RecalledPreference(
                                 key=key, value=text, importance=rec.importance, trust=_trust_of(rec.metadata)
-                            )
+                            ),
                         )
             except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 logger.warning("long_term read failed: {}", exc)
@@ -1104,6 +1202,9 @@ class MemoryManager(Manager):
                     if exclude_session and session_id:
                         raw = [d for d in raw if (d.get("metadata") or {}).get("session_id") != session_id]
                     for doc in raw[:limit]:
+                        if (doc.get("metadata") or {}).get("memory_type") == "long_term":
+                            self._add_fact_doc(result, doc)  # a fact found by meaning ("where am I?" -> location)
+                            continue
                         item = self._as_recalled(doc, MemoryLayer.SEMANTIC)
                         if item:
                             result.semantic.append(item)
@@ -1152,6 +1253,25 @@ class MemoryManager(Manager):
             self.recall_log.add(record)
             return result, record
 
+    @staticmethod
+    def _add_preference(result: RecallResult, pref: RecalledPreference) -> None:
+        if all(p.key != pref.key for p in result.long_term):
+            result.long_term.append(pref)
+
+    def _add_fact_doc(self, result: RecallResult, doc: dict[str, Any]) -> None:
+        """A long-term fact the vector search found ("key: value"), re-sanitized like any recalled item."""
+        text, _ts, meta = _doc_fields(doc)
+        key, sep, value = text.partition(_FACT_SEPARATOR)
+        if not sep:
+            return
+        trust = _trust_of(meta)
+        clean_key = self.recall_sanitizer.clean(key, trust=trust)
+        clean_value = self.recall_sanitizer.clean(value, trust=trust)
+        if clean_key and clean_value:
+            self._add_preference(
+                result, RecalledPreference(key=clean_key, value=clean_value, importance=0.5, trust=trust)
+            )
+
     # ------------------------------------------------------------------
     # Convenience — format recall into a prompt-ready string
     # ------------------------------------------------------------------
@@ -1184,7 +1304,8 @@ class MemoryManager(Manager):
 
         if memories.long_term:
             sections.append(
-                "KNOWN USER PREFERENCES:\n" + "\n".join(f"- {p.key}: {p.value}" for p in memories.long_term[:limit])
+                "KNOWN ABOUT THE USER (what they told you; newer values replace older ones):\n"
+                + "\n".join(f"- {p.key}: {p.value}" for p in memories.long_term[: limit * 2])
             )
 
         candidates: list[RecalledMemory] = [*memories.semantic, *memories.episodic]
@@ -1197,10 +1318,13 @@ class MemoryManager(Manager):
         cap = limit * 2 if include_failed else limit
         for item in candidates:
             key = item.text[:200]
-            if key in seen:
+            # one episode can come back from several layers (vector index and episodic log share its id)
+            if key in seen or (item.id and f"id:{item.id}" in seen):
                 skipped_dup += 1
                 continue
             seen.add(key)
+            if item.id:
+                seen.add(f"id:{item.id}")
             failed = item.failed or 'status": "failed"' in item.text or "': failed" in item.text
             if failed and not include_failed:
                 skipped_failed += 1

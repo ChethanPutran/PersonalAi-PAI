@@ -28,7 +28,7 @@
 Notes:
 - The two SQLite memory databases are separate from the main PostgreSQL database (CLAUDE.md "Main database").
 - Short-term records and episodic records share the `MemoryRecord` dataclass; `content` is the dict `{"query", "response"}` for turns.
-- `FactExtractor` (`extraction.py`) is rule-based and closed-vocabulary: names, city, a few profile keys, likes/dislikes/prefers,
+- Facts come from `MemoryCurator` (`curation.py`, a model, PAI-MEM-011) with code-checked evidence; when it is off or fails, from `FactExtractor`. `FactExtractor` (`extraction.py`) is rule-based and closed-vocabulary: names, city, a few profile keys, likes/dislikes/prefers,
   at most 5 facts per message, statements only, clause-like values dropped. Only user-authored text is passed to it
   (`manager.py:677-678`, only when the user verdict is ALLOW).
 - `models.py:MemoryRecord` clamps importance to 0..1.

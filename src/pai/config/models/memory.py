@@ -146,6 +146,35 @@ class MemorySafetyConfig(BaseModel):
     inferred_importance_cap: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
+class MemoryCurationConfig(BaseModel):
+    """Model-based curation of each turn (design PAI-MEM-011): what is worth remembering, as typed facts, entities and a gist.
+
+    Runs after the reply, in the background, on the ``memory_extract`` route. Every fact must quote the user's own words
+    (checked in code) and still passes the MemoryGuard; any failure falls back to the rule-based extractor.
+    """
+
+    enabled: bool = Field(
+        default=True,
+        description="Ask a model, after each turn, which facts about the user, which people/places and what gist to keep. Off = the rule-based extractor only.",
+    )
+    min_confidence: float = Field(
+        default=0.6,
+        ge=0.0,
+        le=1.0,
+        description="Facts and entities the model is less sure of than this are not stored.",
+    )
+    max_facts: int = Field(default=8, ge=1, le=20, description="Most facts kept from one turn.")
+    max_entities: int = Field(default=8, ge=0, le=20, description="Most people/places/things kept from one turn.")
+    input_max_chars: int = Field(
+        default=4000,
+        ge=500,
+        description="Most characters of the user's message (and as many of the reply) sent to the model.",
+    )
+    timeout_seconds: float = Field(
+        default=45.0, gt=0, description="Longest wait for the model; then the rule-based extractor is used."
+    )
+
+
 class MemoryConfig(BaseModel):
     """Memory system configuration."""
 
@@ -156,3 +185,4 @@ class MemoryConfig(BaseModel):
     procedural: ProceduralMemoryConfig = ProceduralMemoryConfig()
     knowledge_graph: KnowledgeGraphConfig = KnowledgeGraphConfig()
     safety: MemorySafetyConfig = MemorySafetyConfig()
+    curation: MemoryCurationConfig = MemoryCurationConfig()

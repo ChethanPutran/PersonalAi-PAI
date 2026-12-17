@@ -18,7 +18,7 @@ class SessionSummaryConfig(BaseModel):
         default=1500, ge=100, description="Fold when this many tokens of older turns are not summarized yet."
     )
     trigger_messages: int = Field(
-        default=12, ge=2, description="...or when this many older messages are not summarized yet."
+        default=6, ge=2, description="...or when this many older messages are not summarized yet."
     )
     max_tokens: int = Field(default=400, ge=100, le=2000, description="Longest summary, in tokens.")
     route: LLMRouteName | None = Field(

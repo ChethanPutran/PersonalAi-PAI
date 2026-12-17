@@ -40,6 +40,12 @@ class OrchestratorTurnRunner:
         except Exception as exc:  # noqa: BLE001 - history is best-effort; never break the call
             logger.warning("voice: could not persist {} message: {}", role, exc)
 
+    def _fold_summary(self, user_id: str, session_id: str) -> None:
+        """Voice turns are chat messages too: ask for the background summary fold (PAI-MEM-008) after each reply."""
+        summarizer = getattr(self.orchestrator, "session_summarizer", None)
+        if summarizer is not None:
+            summarizer.maybe_schedule(user_id, session_id)
+
     # --------------------------------------------------------------------- the turn
 
     async def run_turn(
@@ -76,12 +82,14 @@ class OrchestratorTurnRunner:
             )
         except TimeoutError:
             await self._append(session_id, "assistant", _TIMEOUT_REPLY, status="failed")
+            self._fold_summary(user_id, session_id)
             return TurnOutcome(reply=_TIMEOUT_REPLY, status="failed")
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - turn failure is logged and answered with an error reply
             logger.exception("voice turn failed: {}", exc)
             await self._append(session_id, "assistant", _ERROR_REPLY, status="failed")
+            self._fold_summary(user_id, session_id)
             return TurnOutcome(reply=_ERROR_REPLY, status="failed")
         finally:
             with contextlib.suppress(Exception):
@@ -91,6 +99,7 @@ class OrchestratorTurnRunner:
         replies = [r["reply"] for r in (result.get("results") or []) if isinstance(r, dict) and r.get("reply")]
         reply = "\n".join(replies) or ("Done." if status == "completed" else "I couldn't complete that.")
         await self._append(session_id, "assistant", reply, status=status, plan_id=result.get("plan_id"))
+        self._fold_summary(user_id, session_id)
         return TurnOutcome(reply=reply, status=status)
 
     async def on_interrupted(

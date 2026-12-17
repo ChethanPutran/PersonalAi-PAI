@@ -307,6 +307,26 @@ async def test_runner_times_out_gracefully_and_interrupt_keeps_only_spoken_text(
         await r.ensure_chat_session("u", "foreign")
 
 
+async def test_runner_asks_for_the_summary_fold_after_every_reply_failures_included(monkeypatch):
+    """Voice turns are chat messages too (PAI-MEM-008): they must count toward the running summary."""
+    monkeypatch.setattr(runner_mod, "ChatRepository", FakeChatRepo)
+    scheduled = []
+    for behaviour in ("ok", "hang"):
+        orch = FakeOrchestrator(behaviour)
+        orch.session_summarizer = SimpleNamespace(maybe_schedule=lambda u, s: scheduled.append((u, s)))
+        r = runner_mod.OrchestratorTurnRunner(orch, FakeDB(), timeout=0.05)
+        await r.run_turn(
+            user_id="u",
+            session_id="s",
+            device_id=None,
+            text="x",
+            turn_id="t",
+            sink=QueueReplySink(),
+            on_status=lambda *a: asyncio.sleep(0),
+        )
+    assert scheduled == [("u", "s"), ("u", "s")]
+
+
 def test_real_speech_audio_flows_over_the_wire_with_espeak():
     from pai.voice.audio import rms
     from pai.voice.providers.espeak_tts import EspeakTTS
