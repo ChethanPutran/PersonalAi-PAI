@@ -298,7 +298,7 @@ async function route() {
   try {
     const mod = await import(`./views/${def.mod}.js`);
     if (route.ticket !== ticket) return;
-    const view = await mod.mount(container, { bus, store, adminData, navigate, replace: (p) => history.replaceState(null, '', `#/${p}`), param: rest[0] || null, toast, openAi: (id) => aiWidget?.open(id) });
+    const view = await mod.mount(container, { bus, store, adminData, navigate, replace: (p) => history.replaceState(null, '', `#/${p}`), param: rest[0] || null, params: rest, toast, openAi: (id) => aiWidget?.open(id) });
     if (route.ticket !== ticket) { view?.unmount?.(); return; }
     current = view;
     container.focus({ preventScroll: true });

@@ -11,7 +11,7 @@
 | Implementation status | Implemented for Linux/desktop/server agents (tests); Android code written, Dart side tested, Kotlin NOT compiled or run on a device; routing does not use the figures yet |
 | Owner | Device management |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Version | 1.4 |
 | Related Documents | [presence_history.md](presence_history.md), [remote_access_switches.md](remote_access_switches.md), [device_architecture.md](device_architecture.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/devices/resources.py` (`sanitize_sample`, `sanitize_profile`, `DeviceResourceService`), `storage/models.py` (`DeviceResourceSampleModel`, `DeviceModel.allow_resource_reporting`, `resource_profile`), `storage/repositories/device.py` (`upsert_resource_bucket`, `prune_resource_samples`), `api/routes/devices.py` (`_ingest_resources`, `/devices/{id}/resource-reporting`), `api/routes/system.py` (`/system/devices/{id}`, `/resources`), `config/models/devices.py`; device: `device/src/pai_device/resources.py`, `agent/agent.py` (`_resource_extra`); app: `frontend/lib/device/resource_reporter.dart`, `resource_sharing.dart`, `android/.../resources/ResourceProbe.kt`; admin: `static/js/device_resources.js`, `views/devices.js` |
@@ -63,6 +63,22 @@ heartbeat while the switch is on; Profile has a "Share resource usage" switch.
 
 **Admin.** `GET /system/devices/{id}` adds the latest sample, the profile and the switch; `GET /system/devices/{id}/resources?range=
 
+**Admin live view (v1.4).** While a device is open on the admin Devices page (the column beside the list or the device's own
+page in the quiet look, the dialog in the HUD), its figures follow the heartbeats (every 20 s from `pai-device`, 30 s from the
+app). `DeviceResourceService.ingest` publishes the newest sample as `device.resources` (`EventType.DEVICE_RESOURCES`, data
+`{device_id, latest}`: only the figures the device already reported) on the event bus, at most once per device every
+`LIVE_MIN_INTERVAL_SECONDS` (10 s), and only for samples that were stored, so never while the owner's switch is off. Only the
+admin SSE stream subscribes to `device.*` figures (`ADMIN_PATTERNS`); the session task stream, the per-user task log and the
+notification feed listen to task/dag/connect events only, and the admin history skips it (`HISTORY_SKIP`, the buckets are the
+stored record). Fallback: when no event came for 20 s the page asks `GET /system/devices/{id}/resources/latest` (admin only,
+`{device_id, sharing, latest}`, no buckets; `latest` is `null` while sharing is off). The browser side is `js/device_live.js`
+(`createLiveFeed`: bus listener, polling timer, `visibilitychange` pause, one `stop()` for all of it, called on another
+device, on leaving the view and on closing the dialog) and `js/device_pane_model.js` (`appendLivePoint` puts the sample into the
+newest stored bucket, weighted like the server's open bucket, or starts a new one; nothing is refetched and stored buckets keep
+their 5-minute meaning). A "Live · updated HH:MM:SS" note sits beside the Resources heading; "Paused" while the tab is hidden.
+Tests: `tests/admin/test_device_resources_live.py` (throttle, admin-only stream, no user stream, not in history, switch off,
+latest route), `node --test tests/admin/js/device_live.test.mjs tests/admin/js/device_pane_model.test.mjs`.
+
 **Owner.** `GET /devices/{id}/resources/latest` (`api/routes/devices.py`, `devices/resource_summary.py`, PAI-FE-008 T7) returns a short summary of one of YOUR devices for the app's Devices tab: `state` (`live` | `stale` | `unavailable` | `off`, a `StrEnum`), `cpu_percent`, `memory_used_pct`, `disk_used_pct`, `battery_percent`, `charging`, `network_kind`, `age_seconds`. Owner only (someone else's device is 404); the resource-reporting switch off gives `off` and no figures; no sample gives `unavailable`, an old one `stale`; unknown figures are `null`, never 0. Tests: `tests/devices/test_resource_summary.py`.
 1h|24h|7d|10d` returns the stored points. The device dialog shows the latest figures, the hardware line and line charts
 (CPU/memory/GPU, PAI's own CPU, battery, network), shrunk to at most 72 points in the browser.
@@ -74,6 +90,8 @@ heartbeat while the switch is on; Profile has a "Share resource usage" switch.
 - The Kotlin probe was reviewed but not compiled or run on a device; no test drives the real heartbeat timer in the app.
 - Desktop agents report `network.kind: unknown` and `metered: null`; no thermal data; GPUs only for NVIDIA.
 - The latest sample lives in memory: after a backend restart it is empty until the next heartbeat.
+- The live view is per backend instance: with several instances behind a balancer the event travels over NATS only when it is
+  configured, and the polling fallback reads the instance the browser reached.
 - A 5-minute bucket cannot show spikes shorter than it except through its `max` columns.
 - The owner's switch is in the app's Profile, the web Settings page ("Share resource usage" on each device card; turning it off asks first) and the REST API.
 - Retention is one global value; there is no per-user override and no export.
@@ -93,6 +111,7 @@ the switch (including server-side enforcement and deletion), the admin endpoints
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-17 | 1.4 | Admin live view: throttled admin-only `device.resources` event, `GET /system/devices/{id}/resources/latest`, the quiet Devices column and device page from the AdminDevices / AdminDeviceDetail boards (ISS-0386) |
 | 2026-12-13 | 1.3 | Added the owner-readable `GET /devices/{id}/resources/latest` (summary, switch honoured, stale and unavailable states) |
 | 2026-12-11 | 1.0 | Created |
 | 2026-12-11 | 1.2 | Web Settings page (`api/user/settings.html`) got the "Share resource usage" switch (`PUT /devices/{id}/resource-reporting`, confirm before turning off). Checked by rendering the page in headless Chrome against a mocked API |

@@ -10,6 +10,7 @@ from typing import Any
 from loguru import logger
 
 from pai.api.routes.task_stream import StreamedEvent
+from pai.event_bus.events import EventType
 
 ADMIN_PATTERNS = (
     "task.*",
@@ -22,6 +23,9 @@ ADMIN_PATTERNS = (
     "audit.*",
     "alert.*",
 )
+# Streamed live but NOT kept in the admin history: they repeat every heartbeat and the figures are stored as resource
+# buckets already (PAI-DEV-021).
+HISTORY_SKIP: frozenset[str] = frozenset({EventType.DEVICE_RESOURCES.value})
 HEARTBEAT_SECONDS = 15.0
 
 

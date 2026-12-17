@@ -611,6 +611,7 @@ HUD layout rules at the end of `views.css`.
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-17 | 2.7 | Fix: admin Devices matches the AdminDevices / AdminDeviceDetail boards: the selected device in a full-height column (meters, one line of figures, 24-bar CPU chart, history figures and strip; `#/devices/<id>` keeps the choice, a connected device is picked first), the device's own page `#/devices/<id>/page` (About, Running here, large charts, history); figures update live in both looks (ISS-0386). |
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
 | 2026-12-17 | 2.6 | Chat shows the rolling summary at work in both looks (app and web): "Compacting earlier messages…" row, "Earlier messages summarized · N messages" divider with its explanation, a muted line when a fold fails (PAI-MEM-008 UI status). |
 | 2026-12-17 | 2.5 | Goldens: the two `quiet send_file desktop` images now show the "Home" crumb from #474 (ISS-0383). CI skips goldens (`PAI_SKIP_GOLDENS=1`), so a PR that changes a shared widget must run the full `flutter test` locally to catch other tests' images. |

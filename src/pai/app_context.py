@@ -494,6 +494,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         database.sessionmaker,
         bucket_seconds=config.devices.resource_bucket_seconds,
         retention_days=config.devices.resource_retention_days,
+        event_bus=event_bus,
     )
     device_manager.resource_service = device_resources
     device_selector.resources = device_resources  # shadow scorer reads the latest figures

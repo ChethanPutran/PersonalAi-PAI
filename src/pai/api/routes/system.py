@@ -1067,6 +1067,26 @@ async def get_device_resources(
     }
 
 
+@router.get("/devices/{device_id}/resources/latest", dependencies=[Depends(get_current_admin)])
+async def get_device_resources_latest(
+    device_id: str,
+    context: PAIAppContext = Depends(get_app_context),
+    session: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Only the newest figures of a device (no stored buckets): what the admin page polls while a device is open and no
+    live ``device.resources`` event arrived (PAI-DEV-021 live view). Nothing while the owner's sharing switch is off."""
+    row = await DeviceRepository(session).get(device_id)
+    if row is None:
+        raise HTTPException(404, f"Device '{device_id}' not found")
+    sharing = bool(row.allow_resource_reporting)
+    service = getattr(context, "device_resources", None)
+    return {
+        "device_id": device_id,
+        "sharing": sharing,
+        "latest": service.latest(device_id) if service is not None and sharing else None,
+    }
+
+
 _HISTORY_RANGES = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400}
 
 
