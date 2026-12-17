@@ -34,14 +34,16 @@ Source: manifests read 2026-12-11. "Confirm" = capabilities with `requireConfirm
 | `computer_control_linux` | computer_control/linux | 1.0.2 (3) | native/device | desktop | 11 | 8 of 11 | screen, input | - |
 | `contacts` | contacts/android | 1.0.2 (3) | kotlin/device | phone, tablet | 2 | 2 of 2 | contacts | - |
 | `desktop` | desktop/linux | 1.2.3 (6) | native/device | desktop | 13 | 7 of 13 | clipboard, notifications, network | - |
-| `device_info` | device_info/android | 1.0.2 (3) | kotlin/device | phone, tablet | 1 | 0 of 1 | none | - |
+| `device_info` | device_info/android | 1.0.3 (4) | kotlin/device | phone, tablet | 1 | 0 of 1 | none | - |
+| `device_info` | device_info/linux | 1.0.3 (4) | native/device | desktop | 1 | 0 of 1 | none | - ([PAI-PLG-018](linux_location_device_info.md)) |
 | `docker_server` | docker_server/linux | 1.0.0 (1) | python/server | server | 7 | 5 of 7 | process, server | stdlib only |
 | `files` | files/linux | 1.2.3 (8) | native/device | desktop | 14 | 13 of 14 | filesystem | - |
 | `files_android` | files/android | 1.2.3 (5) | kotlin/device | phone, tablet | 7 | 6 of 7 | filesystem | - |
 | `files_server` | files_server/linux | 1.1.7 (8) | python/server | server | 15 | 14 of 15 | filesystem | stdlib only |
 | `git_server` | git_server/linux | 1.0.0 (1) | python/server | server | 5 | 3 of 5 | filesystem | stdlib only |
 | `input` | input/linux | 1.0.1 (2) | native/device | desktop | 8 | 6 of 8 | input | - |
-| `location` | location/android | 1.0.2 (3) | kotlin/device | phone, tablet | 1 | 1 of 1 | location | - |
+| `location` | location/android | 1.0.4 (5) | kotlin/device | phone, tablet | 1 | 1 of 1 | location | - |
+| `location` | location/linux | 1.0.4 (5) | native/device | desktop | 1 | 1 of 1 | location | gio; XDG Location portal ([PAI-PLG-018](linux_location_device_info.md)) |
 | `phone` | phone/android | 1.0.2 (3) | kotlin/device | phone, tablet | 9 | 4 of 9 | clipboard, notifications | - |
 | `screen` | screen/linux | 1.1.2 (4) | native/device | desktop | 1 | 1 of 1 | screen | - |
 | `shell` | shell/linux | 1.0.2 (3) | native/device | desktop | 1 | 1 of 1 | shell | - |

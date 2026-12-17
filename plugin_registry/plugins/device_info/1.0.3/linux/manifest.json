@@ -1,0 +1,225 @@
+{
+  "schemaVersion": 3,
+  "id": "device_info",
+  "name": "Device info",
+  "version": "1.0.3",
+  "description": "Battery, network, storage and system facts about this computer.",
+  "author": "PAI",
+  "license": "MIT",
+  "type": "native",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.device",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_device_info.so",
+      "entrypoint": "pai_plugin_module_create",
+      "abiVersion": 2
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [],
+  "capabilities": [
+    {
+      "id": "device.info",
+      "taskType": "one_shot",
+      "description": "Battery level and charging, network connection (Wi-Fi or wired, interface, IPv4), free disk space, and computer model / Linux distribution / kernel / CPU / memory / uptime of this computer. Read-only and local; a desktop without a battery reports battery.present false.",
+      "requireConfirmation": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "system",
+                "battery",
+                "network",
+                "storage"
+              ]
+            },
+            "description": "Which parts to return (default: all)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "description": "Only the sections asked for are present.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "battery": {
+            "type": "object",
+            "properties": {
+              "present": {
+                "type": "boolean"
+              },
+              "percent": {
+                "type": "integer"
+              },
+              "charging": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              },
+              "plugged": {
+                "type": "string",
+                "description": "ac, usb or none."
+              },
+              "temperature_c": {
+                "type": "number"
+              },
+              "count": {
+                "type": "integer"
+              }
+            }
+          },
+          "network": {
+            "type": "object",
+            "properties": {
+              "connected": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "description": "wifi, ethernet, cellular, vpn or none."
+              },
+              "internet": {
+                "type": "boolean",
+                "description": "Has a default route (no server is contacted to check)."
+              },
+              "interface": {
+                "type": "string"
+              },
+              "ipv4": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "storage": {
+            "type": "object",
+            "properties": {
+              "internal": {
+                "type": "object",
+                "properties": {
+                  "total_bytes": {
+                    "type": "integer"
+                  },
+                  "free_bytes": {
+                    "type": "integer"
+                  },
+                  "used_percent": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "string"
+                  },
+                  "free": {
+                    "type": "string"
+                  }
+                }
+              },
+              "home": {
+                "type": "object",
+                "properties": {
+                  "total_bytes": {
+                    "type": "integer"
+                  },
+                  "free_bytes": {
+                    "type": "integer"
+                  },
+                  "used_percent": {
+                    "type": "integer"
+                  },
+                  "total": {
+                    "type": "string"
+                  },
+                  "free": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "manufacturer": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "os": {
+                "type": "string"
+              },
+              "kernel": {
+                "type": "string"
+              },
+              "arch": {
+                "type": "string"
+              },
+              "hostname": {
+                "type": "string"
+              },
+              "locale": {
+                "type": "string"
+              },
+              "time_zone": {
+                "type": "string"
+              },
+              "uptime_hours": {
+                "type": "number"
+              },
+              "cpu_model": {
+                "type": "string"
+              },
+              "cpu_cores": {
+                "type": "integer"
+              },
+              "memory_total_bytes": {
+                "type": "integer"
+              },
+              "memory_available_bytes": {
+                "type": "integer"
+              },
+              "desktop": {
+                "type": "string"
+              },
+              "session_type": {
+                "type": "string"
+              }
+            }
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "Linux desktop build: device.info with system, battery, network and storage sections, same contract as Android.",
+    "features": [
+      "device.info on Linux desktops, read from /proc, /sys, /etc, uname and statvfs; no program is started"
+    ],
+    "fixes": [],
+    "breaking": []
+  }
+}
