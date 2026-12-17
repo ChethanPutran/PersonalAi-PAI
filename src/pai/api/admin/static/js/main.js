@@ -10,6 +10,7 @@ import { createStore } from './state.js';
 import { createAdminData, fmtInterval } from './admindata.js';
 import { installSelects } from './select.js';
 import { isQuiet } from './look.js';
+import { enableTableSorting } from './table_sort.js';
 
 let aiWidget = null;   // the floating Ask AI bot (js/ai_widget.js), mounted once per signed-in shell
 export const ROUTES = [
@@ -199,7 +200,7 @@ function watchTables(view) {
   const label = () => {
     queued = false;
     view.querySelectorAll('table.data').forEach((t) => {
-      const heads = [...(t.tHead?.rows[0]?.cells || [])].map((th) => th.textContent.trim());
+      const heads = [...(t.tHead?.rows[0]?.cells || [])].map((th) => th.dataset.sortLabel || th.textContent.trim());   // not the sort arrow
       t.querySelectorAll('tbody tr').forEach((tr) => [...tr.cells].forEach((td, i) => {
         if (heads[i] && td.getAttribute('data-label') !== heads[i]) td.setAttribute('data-label', heads[i]);
       }));
@@ -265,6 +266,7 @@ function renderShell() {
       h('span', { class: 'conn', role: 'status' }, dot, connText), userMenu);
   if (quiet) foot.append(userMenu);
   root.append(h('div', { class: 'app', id: 'app' }, sidebar, topbar, h('main', { class: 'main', id: 'view', tabindex: '-1' }), scrim));
+  enableTableSorting(document.getElementById('view'));            // click a column header to sort any data table (ISS-0382)
   watchTables(document.getElementById('view'));
   import('./ai_widget.js').then((m) => { aiWidget = m.mountAiWidget(document.getElementById('app'), { navigate }); }).catch((e) => console.error('[admin] Ask AI failed to load', e));
 }
