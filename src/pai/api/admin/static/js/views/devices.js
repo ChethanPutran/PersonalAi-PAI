@@ -182,7 +182,7 @@ export async function mount(container, ctx) {
     try { await fn(); ctx.toast(ok, 'success'); ctx.adminData.refresh(); } catch (e) { ctx.toast(e.message, 'error'); }
   }
   async function del(d) {
-    if (await confirmDialog({ title: 'Delete device?', message: `Delete device "${d.name}"?`, confirmLabel: 'Delete', danger: true }))
+    if (await confirmDialog({ title: `Delete ${d.name}?`, message: 'The device is disconnected and removed. It cannot run tasks until it is paired again.', confirmLabel: 'Delete device', danger: true, ic: 'power' }))
       act(() => api('DELETE', `/system/devices/${d.id}`), 'Device deleted');
   }
   function render({ data, error }) {

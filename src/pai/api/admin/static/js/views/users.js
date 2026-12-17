@@ -52,7 +52,8 @@ export async function mount(container, ctx) {
     actions: [copy, btn('Done', { variant: 'primary', onclick: () => m.close() })] });
   }
   async function del(u) {
-    if (!(await confirmDialog({ title: 'Delete user?', message: `Delete user "${u.email || u.id}"? This cannot be undone.`, confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await confirmDialog({ title: `Delete ${u.email || u.id}?`, message: 'This removes the account, its devices and its plugin choices, and signs it out everywhere. This cannot be undone.',
+      confirmLabel: 'Delete user', danger: true, ic: 'trash', typeToConfirm: u.email || u.id }))) return;
     try { await api('DELETE', `/system/users/${u.id}`); done('User deleted'); } catch (e) { ctx.toast(e.message, 'error'); }
   }
   function pluginList(u) {                                   // handlers look the plugin up when clicked: the list is refreshed in place

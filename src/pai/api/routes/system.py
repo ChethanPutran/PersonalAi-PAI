@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_admin, get_db
 from pai.app_context import PAIAppContext, get_app_context
+from pai.appearance import current_look, stamp_look
 from pai.plugins.manifest_info import PluginInfo
 from pai.security.audit.models import AuditEventType
 from pai.security.password_reset import password_resets_for
@@ -803,8 +804,10 @@ async def admin_panel(context: PAIAppContext = Depends(get_app_context)) -> HTML
             f"<h1>Admin panel not installed</h1><p>Expected file: {_ADMIN_HTML}</p>",
             status_code=500,
         )
+    # The look goes on <html> before any script runs, so the quiet look never flashes the HUD (PAI-FE-011 phase 8).
+    page = stamp_look(_ADMIN_HTML.read_text(encoding="utf-8"), current_look(context.running_settings))
     return HTMLResponse(
-        _ADMIN_HTML.read_text(encoding="utf-8"),
+        page,
         headers={"Content-Security-Policy": CSP, "Cache-Control": "no-cache", **SECURITY_HEADERS},
     )
 

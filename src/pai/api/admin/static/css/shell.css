@@ -62,6 +62,10 @@
 .login-card .reactor { width: 84px; height: 84px; margin: 0 auto; }
 .login-card h1 { font-family: var(--font-display); font-size: var(--fs-h1); letter-spacing: 0.28em; text-align: center; color: var(--accent); }
 .login-card .sub { color: var(--text-dim); font-size: var(--fs-sm); text-align: center; margin-top: var(--s-2); }
+/* "Forgot password?" / "Back to sign in": a text button under the form */
+.linkish { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; }
+.linkish:hover { text-decoration: underline; }
+.login-link { align-self: center; font-size: var(--fs-sm); }
 
 /* Tablet: icon rail */
 @media (max-width: 1100px) {

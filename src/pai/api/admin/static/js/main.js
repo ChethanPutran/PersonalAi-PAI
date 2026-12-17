@@ -8,6 +8,7 @@ import { initials } from './format.js';
 import { createStore } from './state.js';
 import { createAdminData, fmtInterval } from './admindata.js';
 import { installSelects } from './select.js';
+import { isQuiet } from './look.js';
 
 let aiWidget = null;   // the floating Ask AI bot (js/ai_widget.js), mounted once per signed-in shell
 export const ROUTES = [
@@ -72,10 +73,40 @@ function renderLogin(message = '') {
   } },
   h('div', { class: 'field' }, h('label', { for: 'login-email' }, 'Email'), email),
   h('div', { class: 'field' }, h('label', { for: 'login-password' }, 'Password'), pass), err, submit);
-  root.append(h('main', { class: 'login', id: 'login-overlay' }, h('div', { class: 'card login-card' }, reactor(),
-    h('div', {}, h('h1', {}, 'PAI Admin'), h('p', { class: 'sub' }, message || 'Sign in with an administrator account.')), form)));
+  const forgot = h('button', { class: 'linkish login-link', type: 'button', id: 'login-forgot', onclick: () => renderForgot() }, 'Forgot password?');
+  root.append(h('main', { class: 'login', id: 'login-overlay' }, h('div', { class: 'card login-card' }, brandMark(),
+    h('div', {}, h('h1', {}, 'PAI Admin'), h('p', { class: 'sub' }, message || 'Sign in with an administrator account.')), form, forgot)));
   document.title = 'Sign in · PAI Admin';
   email.focus();
+}
+
+/** The sign-in card's mark: the HUD's arc reactor, or the quiet look's accent tile. */
+function brandMark(ic = 'target', tone = '') {
+  return isQuiet() ? h('span', { class: `q-mark${tone ? ` tone-${tone}` : ''}`, 'aria-hidden': 'true' }, icon(ic)) : reactor();
+}
+
+/** "Forgot password?": PAI sends no e-mail, so another administrator makes a one-time code (Users, Reset password)
+ *  and the person sets a new password with it on the public reset page (PAI-SEC-013). */
+function renderForgot() {
+  stopLive(); clear(root);
+  const back = h('button', { class: 'linkish login-link', type: 'button', id: 'forgot-back', onclick: () => renderLogin() }, 'Back to sign in');
+  root.append(h('main', { class: 'login', id: 'forgot-overlay' }, h('div', { class: 'card login-card' }, brandMark(),
+    h('div', {}, h('h1', {}, 'Reset admin password'),
+      h('p', { class: 'sub' }, 'PAI does not send e-mail. Ask another administrator for a one-time reset code (Users, then Reset password), then set a new password with it.')),
+    h('a', { class: 'btn primary', id: 'forgot-open', href: '/reset-password' }, 'Open the reset page'), back)));
+  document.title = 'Reset password · PAI Admin';
+  back.focus();
+}
+
+/** Quiet look: the session ended (a 401/403 from the API or the event stream), so say so before asking to sign in. */
+function renderExpired() {
+  stopLive(); clear(root);
+  const again = btn('Sign in again', { variant: 'primary', onclick: () => renderLogin() }); again.id = 'expired-signin';
+  root.append(h('main', { class: 'login', id: 'expired-overlay' }, h('div', { class: 'card login-card' }, brandMark('clock', 'orange'),
+    h('div', {}, h('h1', {}, 'Your session expired'),
+      h('p', { class: 'sub' }, 'For your security you were signed out. Sign in again to continue.')), again)));
+  document.title = 'Session expired · PAI Admin';
+  again.focus();
 }
 
 // ------------------------------------------------------------------ shell
@@ -105,18 +136,25 @@ function renderShell() {
     ? h('div', { class: 'nav-label' }, r.group)
     : h('a', { class: 'nav-item', href: `#/${r.id}`, 'data-view': r.id, 'data-route': r.id, title: r.label, hidden: r.dev ? true : null, 'data-dev': r.dev ? '1' : null },
       icon(r.ic), h('span', { class: 'label' }, r.label), r.badge ? h('span', { class: `nav-badge${r.hot ? ' hot' : ''}`, 'data-badge': r.badge, id: `count-${r.id}` }) : null)));
-  const sidebar = h('aside', { class: 'sidebar', id: 'sidebar' },
-    h('div', { class: 'brand' }, reactor(), h('div', { class: 'brand-text' }, h('span', { class: 'brand-name' }, 'PAI'), h('span', { class: 'brand-sub' }, 'Admin console'))),
-    nav, h('div', { class: 'sidebar-foot' }, 'Personal AI runtime'));
+  const quiet = isQuiet();
+  const brand = quiet
+    ? h('div', { class: 'brand' }, h('span', { class: 'q-mark sm', 'aria-hidden': 'true' }, icon('target')), h('span', { class: 'brand-name' }, 'PAI'), h('span', { class: 'q-badge' }, 'Admin'))
+    : h('div', { class: 'brand' }, reactor(), h('div', { class: 'brand-text' }, h('span', { class: 'brand-name' }, 'PAI'), h('span', { class: 'brand-sub' }, 'Admin console')));
+  const foot = h('div', { class: 'sidebar-foot' }, quiet ? null : 'Personal AI runtime');
+  const sidebar = h('aside', { class: 'sidebar', id: 'sidebar' }, brand, nav, foot);
 
   const dot = h('span', { class: 'dot', id: 'live-dot' }); const connText = h('span', { class: 'txt', id: 'live-text' }, 'Connecting…');
   const interval = h('select', { class: 'select', id: 'refresh-interval', 'aria-label': 'Auto-refresh interval', title: 'Auto-refresh interval for admin data',
     onchange: (e) => { const ms = parseInt(e.target.value, 10) || 0; adminData.setInterval(ms); toast(ms ? `Polling every ${fmtInterval(ms)}` : 'Polling disabled — use refresh', 'success'); } },
-  INTERVALS.map((ms) => h('option', { value: String(ms) }, ms ? fmtInterval(ms) : 'off')));
+  INTERVALS.map((ms) => h('option', { value: String(ms) }, quiet ? (ms ? `Every ${fmtInterval(ms)}` : 'Paused') : (ms ? fmtInterval(ms) : 'off'))));
   interval.value = String(adminData.interval());
-  const refreshNow = btn('', { ic: 'refresh', title: 'Refresh now', size: 'sm', onclick: () => adminData.refresh() }); refreshNow.id = 'btn-refresh-now'; refreshNow.setAttribute('aria-label', 'Refresh now');
+  const refreshNow = btn('', { ic: 'refresh', title: 'Refresh now', size: 'sm', variant: quiet ? 'ghost' : '', onclick: () => adminData.refresh() }); refreshNow.id = 'btn-refresh-now'; refreshNow.setAttribute('aria-label', 'Refresh now');
   const email = session.user?.email || 'admin';
-  const menuBtn = h('button', { class: 'user-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', id: 'user-btn' }, h('span', { class: 'avatar' }, initials(email)), h('span', { id: 'admin-email' }, email));
+  // Quiet look: the account sits in the sidebar foot (name over the environment), its menu opens upwards.
+  const menuBtn = quiet
+    ? h('button', { class: 'user-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', id: 'user-btn' }, h('span', { class: 'avatar' }, initials(email)),
+      h('span', { class: 'user-text' }, h('span', { id: 'admin-email' }, email), h('span', { class: 'user-sub', id: 'env-pill' }, '—')), icon('updown'))
+    : h('button', { class: 'user-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', id: 'user-btn' }, h('span', { class: 'avatar' }, initials(email)), h('span', { id: 'admin-email' }, email));
   const menu = h('div', { class: 'menu hidden', role: 'menu' }, h('div', { class: 'menu-head' }, email),
     h('a', { class: 'menu-item', role: 'menuitem', href: '/api/v1/system/admin/legacy' }, icon('code'), 'Legacy admin page'),
     h('button', { class: 'menu-item', role: 'menuitem', id: 'logout-btn', onclick: signOut }, icon('logout'), 'Sign out'));
@@ -138,10 +176,16 @@ function renderShell() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setNav(false); });
   window.addEventListener('hashchange', () => setNav(false));
 
-  const topbar = h('header', { class: 'topbar' }, navToggle, h('h1', { class: 'topbar-title', id: 'page-title' }), h('div', { class: 'topbar-spacer' }),
-    h('span', { class: 'env-pill', id: 'env-pill' }, '—'),
-    h('label', { class: 'poll', for: 'refresh-interval' }, h('span', { class: 'lbl' }, 'Poll'), interval, refreshNow),
-    h('span', { class: 'conn', role: 'status' }, dot, connText), h('div', { class: 'user-menu' }, menuBtn, menu));
+  const userMenu = h('div', { class: 'user-menu' }, menuBtn, menu);
+  const topbar = quiet
+    // Quiet: one "Live" field holding the connection state and the refresh interval, then a plain refresh button.
+    ? h('header', { class: 'topbar' }, navToggle, h('h1', { class: 'topbar-title', id: 'page-title' }), h('div', { class: 'topbar-spacer' }),
+      h('label', { class: 'q-live', for: 'refresh-interval' }, h('span', { class: 'conn', role: 'status' }, dot, connText), interval), refreshNow)
+    : h('header', { class: 'topbar' }, navToggle, h('h1', { class: 'topbar-title', id: 'page-title' }), h('div', { class: 'topbar-spacer' }),
+      h('span', { class: 'env-pill', id: 'env-pill' }, '—'),
+      h('label', { class: 'poll', for: 'refresh-interval' }, h('span', { class: 'lbl' }, 'Poll'), interval, refreshNow),
+      h('span', { class: 'conn', role: 'status' }, dot, connText), userMenu);
+  if (quiet) foot.append(userMenu);
   root.append(h('div', { class: 'app', id: 'app' }, sidebar, topbar, h('main', { class: 'main', id: 'view', tabindex: '-1' }), scrim));
   watchTables(document.getElementById('view'));
   import('./ai_widget.js').then((m) => { aiWidget = m.mountAiWidget(document.getElementById('app'), { navigate }); }).catch((e) => console.error('[admin] Ask AI failed to load', e));
@@ -220,7 +264,12 @@ adminData.subscribe(({ data }) => {
   const sm = data?.summary; if (sm) store.set({ devicesTotal: sm.devices_total ?? null, pluginsTotal: sm.plugins_catalog ?? null, usersTotal: sm.users_total ?? null });
 });
 
-window.addEventListener(AUTH_EVENT, () => { if (started || session.token) { session.clear(); toast('Your session expired — please sign in again.', 'error'); renderLogin('Session expired.'); } });
+window.addEventListener(AUTH_EVENT, () => {
+  if (!(started || session.token)) return;
+  session.clear();
+  if (isQuiet()) { renderExpired(); return; }
+  toast('Your session expired — please sign in again.', 'error'); renderLogin('Session expired.');
+});
 window.addEventListener('unhandledrejection', (e) => console.error('[admin] unhandled rejection', e.reason));
 
 installSelects();                                     // styled option lists for every <select class="select"> (the browser's own cannot be styled)

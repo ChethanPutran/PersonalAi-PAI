@@ -14,6 +14,9 @@ import httpx
 import pytest
 from admin_helpers import start_isolated_server, stop_server
 
+from pai.appearance import stamp_look
+from pai.common.enums.appearance import AppLook
+
 ADMIN = Path(__file__).parent.parent.parent / "src" / "pai" / "api" / "admin"
 STATIC = ADMIN / "static"
 LEGACY_SRC = ADMIN / "admin_legacy.html"
@@ -92,7 +95,8 @@ def http(server):
 def test_console_is_served_at_the_original_url_with_a_strict_csp_and_no_token(server):
     r = httpx.get(server["url"] + f"{P}/admin")
     assert r.status_code == 200 and "text/html" in r.headers["content-type"]
-    assert r.text == (STATIC / "index.html").read_text(encoding="utf-8")
+    # the page as shipped, with the configured look stamped on <html> (PAI-FE-011 phase 8; default quiet)
+    assert r.text == stamp_look((STATIC / "index.html").read_text(encoding="utf-8"), AppLook.QUIET)
     csp = r.headers["content-security-policy"]
     assert (
         "script-src 'self'" in csp

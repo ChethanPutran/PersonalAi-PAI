@@ -1,5 +1,6 @@
 import { h, s, clear } from './dom.js';
 import { icon } from './icons.js';
+import { isQuiet } from './look.js';
 
 // ---------------------------------------------------------------- toasts
 let toastRoot = null;
@@ -23,25 +24,34 @@ export function toast(message, type = 'info', { title = '', timeout = 5000 } = {
 }
 
 // ----------------------------------------------------------- confirm dialog
-export function confirmDialog({ title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false }) {
+/** Ask before acting. `typeToConfirm` (e.g. an e-mail) keeps the confirm button off until exactly that text is typed;
+ *  `ic` is the icon the quiet look draws beside the title (the HUD shows no icon). */
+export function confirmDialog({ title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, typeToConfirm = '', ic = '' }) {
   return new Promise((resolve) => {
     const previous = portalNode().activeElement || document.activeElement;
     const finish = (value) => { scrim.remove(); document.removeEventListener('keydown', onKey, true); previous?.focus?.(); resolve(value); };
     const cancel = h('button', { class: 'btn', onclick: () => finish(false) }, cancelLabel);
-    const ok = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, onclick: () => finish(true) }, confirmLabel);
-    const dialog = h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-title', 'aria-describedby': 'dlg-msg' },
-      h('h2', { id: 'dlg-title' }, title), h('p', { id: 'dlg-msg' }, message), h('div', { class: 'row' }, cancel, ok));
+    const ok = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, onclick: () => finish(true), disabled: typeToConfirm ? true : null }, confirmLabel);
+    const typed = typeToConfirm ? h('input', { class: 'input', id: 'dlg-type', type: 'text', autocomplete: 'off', spellcheck: 'false',
+      oninput: (e) => { ok.disabled = e.target.value.trim() !== typeToConfirm; },
+      onkeydown: (e) => { if (e.key === 'Enter' && !ok.disabled) { e.preventDefault(); finish(true); } } }) : null;
+    const text = [h('h2', { id: 'dlg-title' }, title), message ? h('p', { id: 'dlg-msg' }, message) : null];
+    const quiet = isQuiet();
+    const dialog = h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-title', 'aria-describedby': message ? 'dlg-msg' : null },
+      quiet ? h('div', { class: 'dialog-head' }, h('span', { class: `q-mark${danger ? ' tone-red' : ''}`, 'aria-hidden': 'true' }, icon(ic || (danger ? 'alert' : 'info'))), h('div', {}, text)) : text,
+      typed ? h('div', { class: 'field' }, h('label', { for: 'dlg-type' }, 'Type ', h('b', {}, typeToConfirm), ' to confirm'), typed) : null,
+      h('div', { class: 'row' }, cancel, ok));
     const scrim = h('div', { class: 'scrim', onclick: (e) => { if (e.target === scrim) finish(false); } }, dialog);
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); finish(false); }
       if (e.key === 'Tab') {                                // focus trap
-        const f = [cancel, ok]; const i = f.indexOf(portalNode().activeElement || document.activeElement);
+        const f = [typed, cancel, ok].filter((x) => x && !x.disabled); const i = f.indexOf(portalNode().activeElement || document.activeElement);
         e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
       }
     };
     document.addEventListener('keydown', onKey, true);
     portalNode().append(scrim);
-    (danger ? cancel : ok).focus();
+    (typed || (danger ? cancel : ok)).focus();
   });
 }
 
