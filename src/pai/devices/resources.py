@@ -23,6 +23,9 @@ SCHEMA_VERSION = 1
 #: Heartbeats come every ~20-30 s; a sample older than this is "unknown", not "current".
 STALE_AFTER_SECONDS = 90.0
 PRUNE_INTERVAL_SECONDS = 3600
+# At most one live ``device.resources`` event per device in this many seconds (heartbeats come every 20 to 30 s; a
+# misbehaving device that sends more often must not flood the admin stream).
+LIVE_MIN_INTERVAL_SECONDS = 10.0
 _MAX_GPUS = 16
 _THERMAL = {"none", "light", "moderate", "severe", "critical"}
 _NET_KINDS = {"wifi", "cellular", "ethernet", "other", "none", "unknown"}
@@ -264,8 +267,15 @@ class DeviceResourceService:
         bucket_seconds: int = 300,
         retention_days: float = 10.0,
         clock: Callable[[], float] = time.time,
+        event_bus: Any | None = None,
+        live_min_interval: float = LIVE_MIN_INTERVAL_SECONDS,
     ) -> None:
         self._sf = session_factory
+        # Publishes the newest figures as ``device.resources`` for the admin live view (only the admin stream subscribes
+        # to ``device.*`` figures; user streams listen to task/dag events only).
+        self._bus = event_bus
+        self._live_min_interval = float(live_min_interval)
+        self._last_live: dict[str, float] = {}
         self.bucket_seconds = int(bucket_seconds)
         self.retention_days = float(retention_days)
         self._clock = clock
@@ -328,7 +338,26 @@ class DeviceResourceService:
         if cur is None:
             cur = self._open[device_id] = _Bucket(start=start)
         cur.add(sample)
+        await self._publish_live(device_id, now)
         return True
+
+    async def _publish_live(self, device_id: str, now: float) -> None:
+        """Push the sample just stored to the admin live view, at most once per ``live_min_interval`` per device. It
+        carries only figures the device already reported (the ``latest`` view)."""
+        if self._bus is None:
+            return
+        last = self._last_live.get(device_id)
+        if last is not None and now - last < self._live_min_interval:
+            return
+        self._last_live[device_id] = now
+        from pai.event_bus.events import EventType
+
+        # publish() only queues the event locally (a NATS failure is logged inside the bus), so nothing to catch here.
+        await self._bus.publish(
+            EventType.DEVICE_RESOURCES,
+            {"device_id": device_id, "latest": self.latest(device_id)},
+            source="device_resources",
+        )
 
     def latest(self, device_id: str) -> dict[str, Any] | None:
         """The newest sample with its age; ``stale`` when no heartbeat brought one recently (treat as unknown)."""
@@ -393,6 +422,7 @@ class DeviceResourceService:
         self._latest.pop(device_id, None)
         self._open.pop(device_id, None)
         self._profile_sent.pop(device_id, None)
+        self._last_live.pop(device_id, None)
         if delete_stored:
             from pai.storage.repositories.device import DeviceRepository
 

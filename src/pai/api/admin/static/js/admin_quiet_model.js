@@ -23,7 +23,8 @@ export function switchChips(switches) {
 }
 
 /** A bar's colour: red at 90 % and over, orange at 75 %, else the accent. */
-export const barTone = (pct) => (pct == null ? 'none' : pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : 'ok');
+// Board AdminDevices: accent up to 70 %, orange above, red above 85 %.
+export const barTone = (pct) => (pct == null ? 'none' : pct > 85 ? 'danger' : pct > 70 ? 'warn' : 'ok');
 
 /** CPU, memory and disk of a device's latest report as bars: [{label, pct, text, tone}]; a missing figure is left out. */
 export function resourceBars(latest) {

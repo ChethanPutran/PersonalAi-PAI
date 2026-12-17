@@ -57,6 +57,8 @@ class EventType(StrEnum):
     DEVICE_REMOTE_ACCESS_CHANGED = "device.remote_access_changed"
     DEVICE_LOG_STREAMING_CHANGED = "device.log_streaming_changed"
     DEVICE_TERMINAL_CHANGED = "device.terminal_changed"
+    # Newest resource figures of a device (admin live view; throttled per device, never recorded in admin history)
+    DEVICE_RESOURCES = "device.resources"
 
     # Execution
     EXECUTION_STARTED = "execution.started"

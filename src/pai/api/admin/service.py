@@ -15,7 +15,7 @@ from typing import Any
 from loguru import logger
 
 from pai.api.admin.demos import DEMOS, build_demo
-from pai.api.admin.events import ADMIN_PATTERNS
+from pai.api.admin.events import ADMIN_PATTERNS, HISTORY_SKIP
 from pai.api.admin.models import (
     AdminTask,
     CapabilityInfo,
@@ -147,10 +147,11 @@ class AdminService:
         bus = self.orchestrator.event_bus
 
         async def record(event: Any) -> None:
+            name = str(getattr(event.event_type, "value", event.event_type))
+            if name in HISTORY_SKIP:
+                return
             try:
-                self.history.append_event(
-                    str(getattr(event.event_type, "value", event.event_type)), dict(event.data or {})
-                )
+                self.history.append_event(name, dict(event.data or {}))
             except Exception as exc:  # noqa: BLE001 - never let history break the bus
                 logger.debug("admin history record failed: {}", exc)
 
