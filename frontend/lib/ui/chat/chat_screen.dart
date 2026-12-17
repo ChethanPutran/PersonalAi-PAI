@@ -23,6 +23,7 @@ import '../../chat/dictation.dart';
 import '../../chat/dropped_files.dart';
 import 'chat_drop_zone.dart';
 import 'chat_quiet.dart';
+import 'rename_chat_dialog.dart';
 import 'package:cross_file/cross_file.dart' show XFile;
 import '../../documents/uploads_api.dart';
 import '../documents/documents_screen.dart' show PickedUpload, browseForDocument;
@@ -756,23 +757,88 @@ class _ChatScreenState extends State<ChatScreen> {
     await _reconnectStatusService();
   }
 
-  Future<void> _quietDeleteCurrent() async {
+  /// The open chat's summary, or null for a new chat that has no messages on the server yet.
+  ChatSessionSummary? get _currentSummary {
     final id = widget.service.sessionId;
-    if (id == null) return;
+    if (id == null || messages.isEmpty) return null;
+    for (final s in sessions) {
+      if (s.id == id) return s;
+    }
+    return ChatSessionSummary(id: id, title: _currentTitle, messageCount: messages.length);
+  }
+
+  Future<void> _refreshSessions() async {
+    try {
+      final refreshed = await widget.service.listSessions();
+      if (mounted) setState(() => sessions = refreshed);
+    } catch (e) {
+      debugPrint('[ChatScreen] listSessions failed: $e');
+    }
+  }
+
+  void _showProblem(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Asks for a new name for [s] and saves it; the list and the header show it at once.
+  Future<void> _renameSession(ChatSessionSummary s) async {
+    final title = await showRenameChatDialog(context, current: s.title);
+    if (title == null || !mounted) return;
+    try {
+      await widget.service.renameSession(s.id, title);
+    } catch (e) {
+      _showProblem('Could not rename the chat: $e');
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      sessions = [
+        for (final x in sessions)
+          x.id == s.id
+              ? ChatSessionSummary(
+                  id: x.id,
+                  title: title,
+                  messageCount: x.messageCount,
+                  lastMessageAt: x.lastMessageAt,
+                  preview: x.preview,
+                )
+              : x,
+      ];
+    });
+    await _refreshSessions();
+  }
+
+  /// Asks, then deletes [s]; deleting the open chat starts a new one.
+  Future<void> _deleteSession(ChatSessionSummary s) async {
     if (!await confirmDestructive(
       context,
       title: 'Delete this chat?',
-      message: '"$_currentTitle" and its messages will be deleted.',
+      message: '"${s.title}" and its messages will be deleted.',
       confirmLabel: 'Delete',
     )) {
       return;
     }
-    await widget.service.deleteSession(id);
-    await _quietNew();
     try {
-      final refreshed = await widget.service.listSessions();
-      if (mounted) setState(() => sessions = refreshed);
-    } catch (_) {}
+      await widget.service.deleteSession(s.id);
+    } catch (e) {
+      _showProblem('Could not delete the chat: $e');
+      return;
+    }
+    if (!mounted) return;
+    setState(
+      () => sessions = [
+        for (final x in sessions)
+          if (x.id != s.id) x,
+      ],
+    );
+    if (widget.service.sessionId == s.id) {
+      await widget.service.startNewSession();
+      if (!mounted) return;
+      setState(() => messages.clear());
+      await _reconnectStatusService();
+    }
+    await _refreshSessions();
   }
 
   Widget _buildQuiet(BuildContext context) {
@@ -781,12 +847,21 @@ class _ChatScreenState extends State<ChatScreen> {
     return LayoutBuilder(
       builder: (context, c) {
         final wide = c.maxWidth >= _paneBreakpoint;
+        final current = _currentSummary;
         Widget pane({required bool drawer}) => QuietChatsPane(
           sessions: sessions,
           currentId: widget.service.sessionId,
           now: PaiClock.now(),
           onOpen: (s) => _quietOpen(s, fromDrawer: drawer),
           onNew: () => _quietNew(fromDrawer: drawer),
+          onRename: (s) {
+            if (drawer) Navigator.of(context).pop();
+            _renameSession(s);
+          },
+          onDelete: (s) {
+            if (drawer) Navigator.of(context).pop();
+            _deleteSession(s);
+          },
           onVoice: phone
               ? () {
                   Navigator.of(context).pop();
@@ -803,13 +878,16 @@ class _ChatScreenState extends State<ChatScreen> {
                   subtitle: _currentTitle,
                   onShowChats: () => Scaffold.of(context).openDrawer(),
                   onNew: _quietNew,
+                  onRename: current == null ? null : () => _renameSession(current),
+                  onDelete: current == null ? null : () => _deleteSession(current),
                 )
               else
                 QuietChatHeader(
                   title: _currentTitle,
                   onVoice: _openVoice,
                   onNew: _quietNew,
-                  onDelete: widget.service.sessionId == null || messages.isEmpty ? null : _quietDeleteCurrent,
+                  onRename: current == null ? null : () => _renameSession(current),
+                  onDelete: current == null ? null : () => _deleteSession(current),
                   onShowChats: wide ? null : () => Scaffold.of(context).openDrawer(),
                 ),
               Expanded(child: _buildQuietMessages(context)),
@@ -1060,31 +1138,22 @@ class _ChatScreenState extends State<ChatScreen> {
                           subtitle: Text('${s.messageCount} messages'),
                           selected: s.id == widget.service.sessionId,
                           onTap: () => _openSession(s),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () async {
-                              if (!await confirmDestructive(
-                                context,
-                                title: 'Delete this chat?',
-                                message: '"${s.title}" and its ${s.messageCount} messages will be deleted.',
-                                confirmLabel: 'Delete',
-                              )) {
-                                return;
-                              }
-                              await widget.service.deleteSession(s.id);
-                              if (widget.service.sessionId == s.id) {
-                                await widget.service.startNewSession();
-                                if (!mounted) return;
-                                setState(() => messages.clear());
-                                await _reconnectStatusService();
-                              }
-                              try {
-                                final refreshed = await widget.service.listSessions();
-                                if (mounted) {
-                                  setState(() => sessions = refreshed);
-                                }
-                              } catch (_) {}
-                            },
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                key: Key('chat-row-rename-${s.id}'),
+                                tooltip: 'Rename',
+                                icon: const Icon(Icons.edit_outlined),
+                                onPressed: () => _renameSession(s),
+                              ),
+                              IconButton(
+                                key: Key('chat-row-delete-${s.id}'),
+                                tooltip: 'Delete',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () => _deleteSession(s),
+                              ),
+                            ],
                           ),
                         );
                       },
