@@ -95,6 +95,9 @@ class EventType(StrEnum):
     # Managed cloud servers
     MANAGED_SERVER_UPDATED = "managed_server.updated"
 
+    # Admin alerts (pai.alerts): fired, acknowledged or resolved
+    ALERT_CHANGED = "alert.changed"
+
     # Chat
     CHAT_DELTA = "chat.delta"
     CHAT_REPLY_DONE = "chat.reply_done"

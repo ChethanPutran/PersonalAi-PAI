@@ -113,6 +113,18 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
             await context.managed_servers.initialize()  # reconciles containers with the records, starts the idle timer
         if getattr(context, "admin", None) is not None:
             await context.admin.start_history()  # persistent task/DAG event + DAG run history
+        # Admin alerts (PAI-OBS-010): rules checked on a timer over signals the server already has.
+        from pai.alerts.service import AlertService
+        from pai.alerts.signals import ContextSignals
+
+        context.alerts = AlertService(
+            session_factory=context.database.sessionmaker,
+            config=config.alerts,
+            signals=ContextSignals(context),
+            feed=getattr(context, "notification_feed", None),
+            event_bus=context.orchestrator._event_bus,
+        )
+        await context.alerts.start()
 
         logger.info(
             "Startup complete: {} plugins, {} devices, {} executors, {} routes",
@@ -184,6 +196,8 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
             await run_step(report, "managed_servers", context.managed_servers.shutdown, timeout=5.0)
         if getattr(context, "session_summarizer", None) is not None:
             await run_step(report, "session_summarizer", context.session_summarizer.shutdown, timeout=5.0)
+        if getattr(context, "alerts", None) is not None:
+            await run_step(report, "alerts", context.alerts.stop, timeout=2.0)
         if getattr(context, "watches", None) is not None:
             await run_step(report, "watches", context.watches.shutdown, timeout=5.0)
         if getattr(context, "device_resources", None) is not None:

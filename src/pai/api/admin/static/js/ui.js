@@ -169,7 +169,7 @@ export function modal({ title, body, actions = [], wide = false, onClose = () =>
 
 /**
  * Form dialog. fields: [{ name, label, type='text', value, placeholder, autocomplete, hint }]
- * (type 'checkbox' yields a boolean). onSubmit(values) may throw — its message is shown inline.
+ * (type 'checkbox' yields a boolean; type 'select' takes options: [{ value, label }]). onSubmit(values) may throw — its message is shown inline.
  */
 export function formDialog({ title, fields, submitLabel = 'Save', onSubmit }) {
   const inputs = {};
@@ -179,6 +179,11 @@ export function formDialog({ title, fields, submitLabel = 'Save', onSubmit }) {
     if (f.type === 'checkbox') {
       inputs[f.name] = h('input', { type: 'checkbox', id, checked: !!f.value });
       return h('label', { class: 'check', for: id }, inputs[f.name], f.label);
+    }
+    if (f.type === 'select') {
+      inputs[f.name] = h('select', { class: 'select', id, 'aria-describedby': f.hint ? `${id}-h` : null },
+        (f.options || []).map((o) => h('option', { value: o.value, selected: o.value === f.value }, o.label ?? o.value)));
+      return h('div', { class: 'field' }, h('label', { for: id }, f.label), inputs[f.name], f.hint ? h('div', { class: 'hint', id: `${id}-h` }, f.hint) : null);
     }
     inputs[f.name] = h('input', { class: 'input', id, type: f.type || 'text', value: f.value ?? '', placeholder: f.placeholder, autocomplete: f.autocomplete || 'off', 'aria-describedby': f.hint ? `${id}-h` : null });
     return h('div', { class: 'field' }, h('label', { for: id }, f.label), inputs[f.name], f.hint ? h('div', { class: 'hint', id: `${id}-h` }, f.hint) : null);

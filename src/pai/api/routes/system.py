@@ -277,6 +277,31 @@ class SettingsChange(BaseModel):
 _settings_lock = asyncio.Lock()
 
 
+async def save_settings_changes(
+    context: PAIAppContext, set_values: Mapping[str, Any], reset: list[str]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Validate (with the real Config model) and save changes to the overrides file; returns (old, new) overrides.
+    Nothing is written if any value is invalid (HTTP 400/422 with the errors). Shared by the Settings page and the
+    pages that save one setting of their own (admin Alerts rules)."""
+    from pai.config import settings_admin as S
+    from pai.config.app import Config
+
+    async with _settings_lock:
+        base = S.load_base(context.settings_base_path)
+        old = S.load_yaml_dict(context.settings_overrides_path)
+        try:
+            new = S.apply_changes(Config, Config.model_json_schema(), base, old, dict(set_values), list(reset))
+        except S.SettingsError as exc:
+            raise HTTPException(status_code=exc.status, detail={"message": str(exc), "errors": exc.errors}) from exc
+        try:
+            S.write_overrides(context.settings_overrides_path, new)
+        except OSError as exc:
+            raise HTTPException(
+                status_code=500, detail={"message": f"could not save settings: {exc}", "errors": []}
+            ) from exc
+    return old, new
+
+
 def provider_settings_warnings(context: Any, settings: Mapping[str, Any]) -> list[dict[str, str]]:
     """Warnings (not errors: the value is saved) for families set to ``provider: auto`` whose order has no READY
     provider: every request would fail until a key or URL is set (PAI-BIP-010). Reads configuration only."""
@@ -330,21 +355,8 @@ async def update_settings(
     """Validate (with the real Config model) and save changes to the overrides file. Nothing is written if any value is
     invalid. Changes apply on the next start. Secrets cannot be changed here (they live in .env)."""
     from pai.config import settings_admin as S
-    from pai.config.app import Config
 
-    async with _settings_lock:
-        base = S.load_base(context.settings_base_path)
-        old = S.load_yaml_dict(context.settings_overrides_path)
-        try:
-            new = S.apply_changes(Config, Config.model_json_schema(), base, old, body.set, body.reset)
-        except S.SettingsError as exc:
-            raise HTTPException(status_code=exc.status, detail={"message": str(exc), "errors": exc.errors}) from exc
-        try:
-            S.write_overrides(context.settings_overrides_path, new)
-        except OSError as exc:
-            raise HTTPException(
-                status_code=500, detail={"message": f"could not save settings: {exc}", "errors": []}
-            ) from exc
+    old, new = await save_settings_changes(context, body.set, body.reset)
     changed = [
         {"path": p, "old": S.get_path(old, p), "new": S.get_path(new, p)}
         for p in sorted(set(S.flatten(old)) | set(S.flatten(new)))

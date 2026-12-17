@@ -12,6 +12,7 @@ from pai.api.routes import account as account_routes
 from pai.api.routes import admin as admin_routes
 from pai.api.routes import admin_ai as admin_ai_routes
 from pai.api.routes import agents as agents_routes
+from pai.api.routes import alerts as alerts_routes
 from pai.api.routes import appearance as appearance_routes
 from pai.api.routes import auth, chat, devices, plugins, system, tasks
 from pai.api.routes import channels as channels_routes
@@ -105,6 +106,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
         from pai.api.routes import admin_audit as admin_audit_routes  # Audit log screen (read-only, admin only)
 
         app.include_router(admin_audit_routes.router, prefix=config.api.prefix)
+        app.include_router(alerts_routes.router, prefix=config.api.prefix)
         # JS/CSS modules for the new tabs of the EXISTING admin page (GET {prefix}/system/admin).
         # The files are public (no data); every API call they make needs an admin bearer token.
         app.mount("/admin/static", AdminStaticFiles(directory=str(ADMIN_STATIC_DIR)), name="admin-static")

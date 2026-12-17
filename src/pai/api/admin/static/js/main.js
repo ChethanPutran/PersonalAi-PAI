@@ -29,6 +29,7 @@ export const ROUTES = [
   { id: 'wakewords', label: 'Wake words', ic: 'mic', title: 'Wake-word requests', mod: 'wake_requests' },
   { id: 'settings', label: 'Settings', ic: 'sliders', title: 'Settings', mod: 'settings' },
   { id: 'audit', label: 'Audit log', ic: 'clipboard', title: 'Audit log', mod: 'audit' },
+  { id: 'alerts', label: 'Alerts', ic: 'alert', title: 'Alerts', mod: 'alerts' },
   { group: 'Develop' },
   { id: 'playground', label: 'Playground', ic: 'flask', title: 'Playground', mod: 'playground' },
   { id: 'llmtest', label: 'LLM Test', ic: 'chat', title: 'LLM Test', mod: 'llm_test' },

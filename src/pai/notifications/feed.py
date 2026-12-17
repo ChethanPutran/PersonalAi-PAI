@@ -44,6 +44,7 @@ class NotificationKind(StrEnum):
     AGENT = "agent"
     TRANSFER = "transfer"
     PLUGIN_FAILED = "plugin_failed"
+    ALERT = "alert"  # an admin alert fired or cleared (admins only; pai.alerts)
 
 
 REQUEST_KINDS = (NotificationKind.REQUEST_FINISHED, NotificationKind.REQUEST_FAILED)
@@ -67,6 +68,7 @@ class SubjectType(StrEnum):
     AGENT = "agent"
     TRANSFER = "transfer"
     PLUGIN_OPERATION = "plugin_operation"
+    ALERT = "alert"
 
 
 class NewNotification(BaseModel):
