@@ -620,6 +620,19 @@ class _QuietSchedulePane extends StatelessWidget {
             children: [
               Expanded(
                 child: PaiPillButton(
+                  key: const Key('automation-run-now'),
+                  label: state._runningNow.contains(s.id) ? 'Starting…' : 'Run now',
+                  filled: false,
+                  outlined: true,
+                  radius: 8,
+                  height: 34,
+                  expand: true,
+                  onPressed: state._runningNow.contains(s.id) ? null : () => state._runNow(s),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: PaiPillButton(
                   key: const Key('automation-edit'),
                   label: 'Edit',
                   filled: false,

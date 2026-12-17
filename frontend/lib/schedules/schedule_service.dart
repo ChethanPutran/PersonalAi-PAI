@@ -151,4 +151,42 @@ class ScheduleService {
   Future<void> delete(String id) async {
     await _guard('DELETE', '$_base/$id', () => api.delete('$_base/$id'));
   }
+
+  /// "Run now": one run outside the timetable (`POST /schedules/{id}/run`), with the same checks as a timed run.
+  /// Throws [RunNowException] when the server says why it did not start (needs approval, device offline, ...).
+  Future<void> runNow(String id) async {
+    try {
+      await api.post('$_base/$id/run', {});
+    } on ApiException catch (e) {
+      throw RunNowException.fromBody(e.statusCode, e.body);
+    }
+  }
+}
+
+/// Why a "Run now" did not start, from the server's `{"detail": {"code", "message"}}`.
+class RunNowException implements Exception {
+  const RunNowException(this.code, this.message);
+
+  /// needs_approval | device_offline | already_running | denied | unavailable | (empty: unknown)
+  final String code;
+  final String message;
+
+  factory RunNowException.fromBody(int status, Object? body) {
+    final detail = body is Map ? body['detail'] : null;
+    if (detail is Map) {
+      return RunNowException(detail['code']?.toString() ?? '', detail['message']?.toString() ?? '');
+    }
+    return RunNowException('', detail is String ? detail : 'The server answered $status.');
+  }
+
+  /// What to tell the person.
+  String get words => switch (code) {
+    'needs_approval' => 'Approve it to run on its own first, then run it now.',
+    'device_offline' => 'Its device is not connected. Try again when it is online.',
+    'already_running' => 'It is already running.',
+    _ => message.isNotEmpty ? message : 'It could not run now.',
+  };
+
+  @override
+  String toString() => 'RunNowException($code): $message';
 }

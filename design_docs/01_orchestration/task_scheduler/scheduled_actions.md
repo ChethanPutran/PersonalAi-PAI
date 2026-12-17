@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented; Verified for validation, consent, misfire and firing; audit now line by line (ISS-0005 closed); defects F2, F18-F24 |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-16 |
+| Version | 1.2 |
 | Implementation references | `src/pai/scheduler/scheduler_service.py` (`SchedulerService`, `FireJob`), `validation.py` (`ScheduleValidator`, `ScheduleSpec`, `Preflight`, `SchedulableCapability`), `consent.py` (standing consent), `orchestration/builtins/schedule.py` (`schedule.*` capabilities) |
 
 ## 2. Current implementation (from module docstrings, tests listing and class layout)
@@ -19,6 +19,8 @@
 - One validator (`ScheduleValidator`) serves REST, the chat builtin, consent and firing: the capability must exist in the user's live index and be schedulable, the target device must belong to the user and provide it, parameters must satisfy the schema; reasons are returned as field errors.
 - A schedule needing approval runs unattended only under a **standing consent**: per schedule, bound to the sha256 of (user, capability, canonical parameters, target device), time-limited (default 30 days, max 90), revocable; editing anything clears it.
 - Nobody is present to approve, so `shell.exec` and other pinned/high-risk capabilities cannot be scheduled (`ScheduleValidator.preflight`, per CLAUDE.md). A schedule cannot hold a `$ref` (no plan to read from).
+
+- **Run now** (`POST /api/v1/schedules/{id}/run`, owner only; `SchedulerService.run_now`): one run outside the timetable, `next_fire_at` unchanged. It is still a SCHEDULED run with the same checks as a timed one: capability and device re-resolved, a disconnected device is refused (`device_offline`, nothing queued), a blocked action is `denied` (403, recorded), and an action that needs approval runs only under the schedule's valid standing consent, else `needs_approval` (409, nothing runs, nothing recorded); the route cannot grant consent. One run at a time per schedule (`already_running`). A reminder is shown on its connected device (no push). The outcome is recorded like a timed run; the run's task metadata and the audit event carry `manual: true`, its request id is `schedule:<id>:manual:<time>`. 202 `ManualRunResult` (`outcome`, `request_id`, `task_id`). Tests: `tests/scheduler/test_run_now.py`.
 
 ## 3. Implementation status
 
@@ -44,3 +46,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
+| 2026-12-16 | 1.2 | Run now (`POST /schedules/{id}/run`) | The Automations screen's "Run now" (PAI-FE-011) |

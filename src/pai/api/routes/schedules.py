@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pai.api.dependencies import get_current_user, get_db
 from pai.app_context import PAIAppContext, get_app_context
 from pai.scheduler import consent as consent_mod
+from pai.scheduler.scheduler_service import ManualRunOutcome, ManualRunResult
 from pai.scheduler.validation import (
     FieldError,
     SchedulableCapability,
@@ -287,6 +288,40 @@ async def revoke_consent(
     await session.commit()
     _audit(context, AuditEventType.SCHEDULE_CONSENT_REVOKED, row, user_id, "revoked by user")
     return ScheduleOut.from_row(row)
+
+
+# Why a "Run now" did not start -> HTTP status (409 = the schedule's state, 503 = not set up here).
+_RUN_NOW_STATUS = {
+    ManualRunOutcome.ALREADY_RUNNING: 409,
+    ManualRunOutcome.DEVICE_OFFLINE: 409,
+    ManualRunOutcome.NEEDS_APPROVAL: 409,
+    ManualRunOutcome.DENIED: 403,
+    ManualRunOutcome.UNAVAILABLE: 503,
+}
+
+
+@router.post("/{schedule_id}/run", response_model=ManualRunResult, status_code=202)
+async def run_schedule_now(
+    schedule_id: str,
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    context: PAIAppContext = Depends(get_app_context),
+) -> ManualRunResult:
+    """Run this automation once now ("Run now"), owner only; its timetable does not change.
+
+    Same safety as a timed run (`SchedulerService.run_now`): an action that needs approval runs only under the
+    schedule's standing consent, and nothing here can grant one. Errors: 409 ``{"code", "message"}`` for
+    already_running / device_offline / needs_approval, 403 denied, 503 unavailable.
+    """
+    repo = ScheduleRepository(session)
+    row = await _owned(repo, schedule_id, user_id)
+    result: ManualRunResult = await context.orchestrator.scheduler_service.run_now(row, repo)
+    await session.commit()
+    if result.outcome != ManualRunOutcome.STARTED:
+        raise HTTPException(
+            _RUN_NOW_STATUS[result.outcome], detail={"code": result.outcome.value, "message": result.detail}
+        )
+    return result
 
 
 @router.delete("/{schedule_id}", status_code=204)

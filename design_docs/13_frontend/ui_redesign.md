@@ -243,7 +243,7 @@ TestTask and StatesEmpty / StatesError / StatesLoading boards (phone versions to
 
 Differences from these boards that are deliberate or wait for data (details in the tests' comments):
 - Agents: no device on a tool call, no answer buttons on a question, an indeterminate progress bar (no step total).
-- Automations: no "Run now" (no API); history counts only the runs loaded (50).
+- Automations: "Run now" since 1.1 (`POST /schedules/{id}/run`); history counts only the runs loaded (50).
 - Watches: no CPU / memory / progress bars and no "Tell me when" choices (not in the watch data); a watch is
   started by asking PAI, so there is no New watch button.
 - Documents: no upload date, preview or page count (not in the upload list). Download is wired since 1.0.

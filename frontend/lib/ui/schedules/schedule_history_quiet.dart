@@ -31,6 +31,15 @@ String? _took(Task t) {
 }
 
 extension _QuietHistory on _ScheduleHistoryScreenState {
+  /// Phone "Run now": the screen's own run (it says what happened), then the history is read again.
+  Future<void> _runNowHere() async {
+    _set(() => _runningNow = true);
+    await widget.onRunNow!(_quietSchedule);
+    if (!mounted) return;
+    _set(() => _runningNow = false);
+    await _load();
+  }
+
   /// Runs one of the Automations screen's actions, then reads this schedule again.
   Future<void> _act(Future<void> Function(Schedule)? action) async {
     if (action == null) return;
@@ -609,11 +618,19 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
               ),
             ),
           ],
-          if (widget.onEdit != null || widget.onToggle != null) ...[
+          if (widget.onEdit != null || widget.onToggle != null || widget.onRunNow != null) ...[
             const SizedBox(height: 18),
             PaiGroup(
               dividerIndent: 16,
               children: [
+                if (widget.onRunNow != null)
+                  PaiRow(
+                    key: const Key('history-run-now'),
+                    title: _runningNow ? 'Starting…' : 'Run now',
+                    leading: PaiIcon(PaiGlyphs.play, size: 16, color: context.design.accentText),
+                    chevron: false,
+                    onTap: _runningNow ? null : _runNowHere,
+                  ),
                 if (widget.onEdit != null)
                   PaiRow(key: const Key('history-edit'), title: 'Edit', onTap: () => _act(widget.onEdit)),
                 if (widget.onToggle != null)
