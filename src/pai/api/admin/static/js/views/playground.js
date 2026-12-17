@@ -1,3 +1,4 @@
+import { isQuiet } from '../look.js';
 import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { get, post } from '../api.js';
@@ -88,7 +89,8 @@ export async function mount(container, ctx) {
 
   // --------------------------------------------------------- 4. tools
   page.append(pageHead('Playground', 'Run things on purpose: goals, demo DAGs, your own DAGs.'),
-    goalCard, demoCard, editorCard);
+    ...(isQuiet() ? [h('div', { class: 'pg-layout' }, h('div', { class: 'stack' }, goalCard, demoCard), editorCard)]   // quiet: the editor beside the rest (board AdminPlayground)
+      : [goalCard, demoCard, editorCard]));
   recheck();
   return { unmount() { alive = false; } };
 }

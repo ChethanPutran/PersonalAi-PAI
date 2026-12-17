@@ -2,6 +2,7 @@
 // ranges on numbers, defaults with a reset). Saved to config/overrides.yaml (merged over config.yaml); secrets stay in .env.
 // "Reload system" applies the saved settings to the RUNNING server without a restart and without touching this page.
 import { h, clear } from '../dom.js';
+import { isQuiet } from '../look.js';
 import { icon } from '../icons.js';
 import { get, post, api } from '../api.js';
 import { btn, busy, toast, confirmDialog, errorState, pageHead, callout, skeletonRows } from '../ui.js';
@@ -32,8 +33,14 @@ export async function mount(container, ctx) {
     oninput: (e) => { query = e.target.value.trim(); renderBody(); } });
   const banner = h('div', { class: 'stack', id: 'settings-banner' });
   const body = h('div', { class: 'settings-layout' }, h('div', { class: 'card' }, skeletonRows(6, 3)));
-  page.append(pageHead('Settings', 'Every setting, from the schema the server validates with. Saved values go to config/overrides.yaml and win over config.yaml; secrets stay in .env.',
-    search, discardBtn, saveBtn, reloadBtn), banner, body);
+  // Quiet look (board AdminSettings): search and the three buttons sit in the top bar, the description alone above the form.
+  const quiet = isQuiet();
+  const topActions = quiet ? h('div', { class: 'topbar-actions', id: 'settings-actions' }, search, discardBtn, saveBtn, reloadBtn) : null;
+  if (topActions) document.querySelector('.topbar .q-live')?.before(topActions);
+  page.append(quiet ? pageHead('Settings', 'Every setting, from the schema the server validates with. Saved values go to config/overrides.yaml and win over config.yaml; secrets stay in .env.')
+    : pageHead('Settings', 'Every setting, from the schema the server validates with. Saved values go to config/overrides.yaml and win over config.yaml; secrets stay in .env.',
+      search, discardBtn, saveBtn, reloadBtn), banner, body);
+  if (topActions && !topActions.isConnected) page.querySelector('.page-head')?.append(topActions);   // no top bar (an old shell): keep them reachable
 
   // ------------------------------------------------------------------ data
   async function load() {
@@ -471,5 +478,5 @@ export async function mount(container, ctx) {
   }
 
   await load();
-  return { unmount() { rememberView(); alive = false; } };
+  return { unmount() { rememberView(); alive = false; topActions?.remove(); } };
 }
