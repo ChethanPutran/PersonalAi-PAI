@@ -16,6 +16,7 @@ from pai.observability.logging import shutdown_logging
 from pai.observability.resources import ResourceMonitor
 from pai.observability.sensitive import configure_result_capture
 from pai.observability.tracer import configure_repeat_warning, get_tracer
+from pai.security.audit.db_repository import DbAuditRepository
 from pai.server.shutdown import ShutdownReport, leftover_task_names, run_step
 
 
@@ -41,6 +42,9 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
         # ── 2. Database schema ──
         logger.info("Creating database schema...")
         await context.database.initialize()
+        audit_store = context.orchestrator.security_manager.audit_logger.repository
+        if isinstance(audit_store, DbAuditRepository):
+            await audit_store.start()  # the audit log's database writer (PAI-SEC-014)
 
         # ── 3. Event bus ──
         #
@@ -234,6 +238,9 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
         await run_step(report, "app_session", context.session.close, timeout=2.0)
         await run_step(report, "trace_store", store.stop, timeout=3.0)
         set_tracer(previous_tracer)  # without this every later span in the process piled up in a stopped store
+        audit_store = orch.security_manager.audit_logger.repository
+        if isinstance(audit_store, DbAuditRepository):
+            await run_step(report, "audit_log", audit_store.stop, timeout=5.0)  # writes what is still waiting
         await run_step(report, "database", context.database.close, timeout=5.0)
         context._task_event_subscription = None
 

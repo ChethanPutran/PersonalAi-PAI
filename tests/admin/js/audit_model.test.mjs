@@ -48,6 +48,10 @@ test('range and memory note', () => {
   assert.match(note, /1,234 of at most 10,000 events since Today 09:00/);
   assert.match(note, /A restart clears it/);
   assert.match(memoryNote(null, () => ''), /0 of at most 0 events\./);
+  const kept = memoryNote({ persisted: true, kept: 52000, retention_days: 90, oldest_at: 'x' }, () => '2 Oct 08:00');
+  assert.equal(kept, '52,000 events since 2 Oct 08:00. Each event is kept for 90 days, then deleted.');
+  assert.doesNotMatch(kept, /restart/);
+  assert.match(memoryNote({ persisted: true, kept: 1, retention_days: 1 }, () => ''), /kept for 1 day, then/);
 });
 
 test('detail rows skip empty values and list details in key order', () => {

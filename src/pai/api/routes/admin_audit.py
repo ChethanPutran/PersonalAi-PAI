@@ -1,14 +1,15 @@
 """Admin Audit log: GET /api/v1/admin/audit (PAI-SEC-014).
 
-Reads the security audit log (``SecurityManager.audit_logger.repository``), which today is the IN-MEMORY bounded
-store (10 000 events, cleared on restart: design_docs ISS-0010). Admin only; read-only; rows carry only what the
-events already hold (ids, reasons, scalar metadata without secret-looking keys), plus e-mails and device names the
-admin can already see elsewhere in the panel.
+Reads the security audit log (``SecurityManager.audit_logger.repository``): from the ``audit_events`` table when the
+log is persisted (``security.audit.persist``, kept ``retention_days``), else (or when the database cannot be read)
+from the bounded in-memory store. Admin only; read-only; rows carry only what the events already hold (ids, reasons,
+scalar metadata without secret-looking keys), plus e-mails and device names the admin can already see in the panel.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
@@ -17,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from pai.api.dependencies import get_current_admin
 from pai.app_context import PAIAppContext, get_app_context
+from pai.security.audit.db_repository import DbAuditRepository
 from pai.security.audit.models import AuditEvent, AuditEventType
 from pai.security.audit.repository import InMemoryAuditRepository
 from pai.security.audit.view import (
@@ -35,12 +37,23 @@ from pai.storage.repositories.user import UserRepository
 router = APIRouter(prefix="/admin/audit", tags=["admin"], dependencies=[Depends(get_current_admin)])
 
 
-def _events(context: PAIAppContext) -> tuple[list[AuditEvent], int]:
+def _repository(context: PAIAppContext) -> Any:
     security = getattr(context.orchestrator, "security_manager", None)
-    repo = getattr(getattr(security, "audit_logger", None), "repository", None)
-    if repo is None:
-        return [], InMemoryAuditRepository.MAX_EVENTS
-    return list(getattr(repo, "events", [])), int(getattr(repo, "max_events", InMemoryAuditRepository.MAX_EVENTS))
+    return getattr(getattr(security, "audit_logger", None), "repository", None)
+
+
+async def _page(context: PAIAppContext, query: AuditQuery, *, offset: int, limit: int) -> AuditPage:
+    """The page from the database when the log is persisted; the in-memory events otherwise or on a database error."""
+    repo = _repository(context)
+    names = await _names(context)
+    if isinstance(repo, DbAuditRepository):
+        try:
+            return await repo.page(query, names, offset=offset, limit=limit)
+        except SQLAlchemyError as exc:
+            logger.warning("audit log: database unreadable, showing the in-memory events: {}", exc)
+    events: list[AuditEvent] = list(getattr(repo, "events", []) or [])
+    capacity = int(getattr(repo, "max_events", InMemoryAuditRepository.MAX_EVENTS))
+    return query_rows(events, query, names, offset=offset, limit=limit, capacity=capacity)
 
 
 async def _names(context: PAIAppContext) -> AuditNames:
@@ -92,10 +105,9 @@ async def audit_log(
     limit: int = Query(50, ge=1, le=AUDIT_PAGE_MAX),
     context: PAIAppContext = Depends(get_app_context),
 ) -> AuditPage:
-    """The audit log, newest first, filtered and paged. Kept in memory only: cleared on restart (ISS-0010)."""
-    events, capacity = _events(context)
+    """The audit log, newest first, filtered and paged (from the database when persisted)."""
     query = _query(category, outcome, kind, user, since, until, q, routine)
-    return query_rows(events, query, await _names(context), offset=offset, limit=limit, capacity=capacity)
+    return await _page(context, query, offset=offset, limit=limit)
 
 
 @router.get("/export", response_model=AuditPage)
@@ -110,10 +122,9 @@ async def audit_export(
     routine: bool = False,
     context: PAIAppContext = Depends(get_app_context),
 ) -> JSONResponse:
-    """Every row matching the filters as a JSON download (the same rows the screen shows)."""
-    events, capacity = _events(context)
+    """The rows matching the filters as a JSON download (the newest 10 000 at most)."""
     query = _query(category, outcome, kind, user, since, until, q, routine)
-    page = query_rows(events, query, await _names(context), offset=0, limit=AUDIT_EXPORT_MAX, capacity=capacity)
+    page = await _page(context, query, offset=0, limit=AUDIT_EXPORT_MAX)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     return JSONResponse(
         page.model_dump(mode="json"),

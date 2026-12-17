@@ -1,6 +1,6 @@
 // Audit log (PAI-SEC-014): the security audit log, newest first. Who did what to what, with filters by kind,
-// outcome and text, paging and a JSON export. Read-only. The log lives in the server's memory (cleared on restart,
-// ISS-0010): the page says so.
+// outcome and text, paging and a JSON export. Read-only. The note under the table says where the log is kept
+// (the database for security.audit.retention_days, or memory only when persistence is off).
 import { h, patchInto } from '../dom.js';
 import { btn, statusChip, errorState, emptyState, callout, pageHead, infoDialog, skeletonRows, toast } from '../ui.js';
 import { api } from '../api.js';

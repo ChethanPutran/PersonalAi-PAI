@@ -116,3 +116,44 @@ async def test_a_sqlite_file_is_copied_with_counts_checked_and_a_second_copy_is_
 
     with pytest.raises(RuntimeError):  # the target now holds rows and --force was not given
         await copy_sqlite_to_postgres(source, postgres_url)
+
+
+async def test_the_audit_log_is_written_read_and_pruned_on_postgresql(postgres_url: str) -> None:
+    """ISS-0010: the audit table works on PostgreSQL too (timezone-aware times, JSON details, LIKE search)."""
+    from datetime import UTC, datetime, timedelta
+
+    from pai.security.audit.db_repository import DbAuditRepository
+    from pai.security.audit.logger import AuditLogger
+    from pai.security.audit.models import AuditEventType
+    from pai.security.audit.view import AuditNames, AuditOutcome, AuditQuery
+    from pai.storage.models import AuditEventModel
+
+    db = create_database(DatabaseConfig(url=postgres_url))
+    try:
+        await db.initialize()
+        tag = uuid.uuid4().hex[:8]
+        repo = DbAuditRepository(db.factory, retention_days=30)
+        log = AuditLogger(repo)
+        uid = f"u{tag}"
+        log.record(AuditEventType.TERMINAL_DENIED, user_id=uid, allowed=False, reason=f"{tag} switch off")
+        log.record(AuditEventType.ADMIN_ACTION, user_id="a1", metadata={"action": "user_delete", "target_user": uid})
+        await repo.stop()
+
+        again = DbAuditRepository(db.factory, retention_days=30)  # a restart
+        names = AuditNames({uid: "priya@example.test"}, {})
+        page = await again.page(AuditQuery(q=tag), names)
+        assert [r.action for r in page.rows] == ["Deleted user", "Terminal refused"]
+        assert page.rows[0].target == "priya@example.test" and page.persisted
+        assert (await again.page(AuditQuery(q=tag, outcome=AuditOutcome.DENIED), names)).matched == 1
+        assert (await again.page(AuditQuery(q="PRIYA@", user=uid), names)).matched == 2
+
+        async with db.session() as s:
+            old = (
+                await s.execute(select(AuditEventModel).where(AuditEventModel.reason == f"{tag} switch off"))
+            ).scalar_one()
+            old.at = datetime.now(UTC) - timedelta(days=31)
+            await s.commit()
+        assert await again.prune() >= 1
+        assert (await again.page(AuditQuery(q=tag), names)).matched == 1
+    finally:
+        await db.close()

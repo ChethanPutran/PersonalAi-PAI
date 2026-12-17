@@ -1021,3 +1021,41 @@ class AlertModel(Base):
     acknowledged_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     resolved_by: Mapped[str | None] = mapped_column(String(128), nullable=True)  # an admin id, or "auto"
+
+
+class AuditEventModel(Base):
+    """One security audit event, kept ``security.audit.retention_days`` (PAI-SEC-014; ISS-0010). Written in batches by
+    ``pai.security.audit.db_repository.DbAuditRepository``. ``category`` / ``outcome`` / ``routine`` / ``actor_id`` /
+    ``target_id`` / ``search`` are derived at write time so the admin Audit log filters in SQL. Metadata holds what
+    the event held (ids, counts, reasons; an authorization's redacted request), never raw parameters."""
+
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        Index("ix_audit_events_at", "at"),
+        Index("ix_audit_events_category_at", "category", "at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(16), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    routine: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    actor_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    target_id: Mapped[str | None] = mapped_column(String(256), nullable=True, index=True)
+    search: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    subject: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    action: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    permission: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    resource: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    effect: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    risk_level: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    policies: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    plugin_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    capability: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    device_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)

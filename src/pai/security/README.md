@@ -3,7 +3,7 @@
 A modular authorization starter package for plugin/task/device execution.
 
 ## Important
-This is a baseline implementation, not a production security boundary yet. The default consent and audit stores are in-memory; persist them, protect the signing secret, harden scope checks, and add tests before production deployment. Authorization requests should be rechecked immediately before execution.
+This is a baseline implementation, not a production security boundary yet. The default consent store is in-memory (the audit log is also written to the main database, `audit/db_repository.py`); persist consent, protect the signing secret, harden scope checks, and add tests before production deployment. Authorization requests should be rechecked immediately before execution.
 
 ## Quick start
 ```python

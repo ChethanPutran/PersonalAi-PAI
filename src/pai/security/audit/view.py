@@ -229,10 +229,11 @@ class AuditPage(BaseModel):
     matched: int = Field(description="Rows matching the filters")
     offset: int
     limit: int
-    kept: int = Field(description="Events held in memory right now")
-    capacity: int = Field(description="Most events held; older ones are dropped")
+    kept: int = Field(description="Events held right now (in memory, or in the database when persisted)")
+    capacity: int | None = Field(description="Most events held in memory; None when read from the database")
     oldest_at: datetime | None = None
-    persisted: bool = Field(False, description="False: the log lives in memory and is cleared on restart")
+    persisted: bool = Field(False, description="True: read from the database (kept retention_days); False: memory only")
+    retention_days: int | None = Field(None, description="Days the database keeps an event (persisted only)")
     counts: dict[AuditCategory, int] = Field(description="Rows per category under every filter but category")
 
 
@@ -263,7 +264,7 @@ def _outcome(event: AuditEvent) -> AuditOutcome:
     return AuditOutcome.NONE
 
 
-def _details(meta: Mapping[str, Any]) -> dict[str, str | int | float | bool | None]:
+def details_of(meta: Mapping[str, Any]) -> dict[str, str | int | float | bool | None]:
     out: dict[str, str | int | float | bool | None] = {}
     for key, value in meta.items():
         if _SECRET_KEY.search(str(key)) or not isinstance(value, _SCALARS):
@@ -347,7 +348,7 @@ def to_row(event: AuditEvent, names: AuditNames) -> AuditRow:
         capability=event.capability,
         device_id=event.device_id,
         task_id=event.task_id,
-        details=_details(meta),
+        details=details_of(meta),
     )
 
 
