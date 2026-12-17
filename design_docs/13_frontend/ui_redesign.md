@@ -598,6 +598,14 @@ HUD layout rules at the end of `views.css`.
   goldens included, passes on `main`.
 - The test renderer draws blurred shadows as flat bands, so the quiet goldens show a hard edge under raised cards that
   the running app does not.
+- Admin charts (ISS-0384): in the quiet look `js/charts.js` draws the boards' charts (`css/quiet_charts.css`): bars as
+  flex columns on one baseline with no y axis, the top segment rounded, three x labels (first, middle, last), title left
+  and legend right above; lines as polylines between three solid gridlines with the top value and zero on the left, the
+  hover text on full-height strips. Resources draws its process chart with `normalizedLineChart` (each series on its own
+  scale, the first one's max/min labelled), sparklines without an area and the task status as a 12 px rounded bar. The
+  HUD output is byte-identical to the snapshot in `tests/admin/js/fixtures/charts_hud_snapshot.json`. `dom.morph` now
+  copies a `style` attribute through `style.cssText` (the CSP refuses `setAttribute('style')`), so live refreshes keep
+  bar and meter sizes.
 
 ## 11. Change History
 
@@ -629,6 +637,7 @@ HUD layout rules at the end of `views.css`.
 | 2026-12-16 | 1.3 | Phase 7c: server notification feed in the bell, deep links from search and notifications, device file search row (ISS-0366). |
 | 2026-12-17 | 1.5 | Phase 7b: user web pages in the quiet look (home, sign in / sign up, chat, approval dialog) and the web "Reset your password" page. |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
+| 2026-12-17 | 2.6 | Admin charts follow the boards in the quiet look (Usage, Resources, trace usage, device resources); HUD charts unchanged (ISS-0384). |
 
 ## 12. References
 

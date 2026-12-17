@@ -7,6 +7,7 @@ import { resourceGroups, fmtBytes } from '../resources_model.js';
 import { every } from '../poll.js';
 import { providerRows, modeText } from '../providers_model.js';
 import { isQuiet } from '../look.js';
+import { normalizedLineChart } from '../charts.js';
 
 const MAX_POINTS = 60;
 const STATUS_ORDER = ['running', 'queued', 'initialized', 'created', 'pending', 'paused', 'retrying', 'completed', 'failed', 'cancelled'];
@@ -286,18 +287,32 @@ export async function mount(container, ctx) {
 
     // task status distribution
     const total = STATUS_ORDER.reduce((a, k) => a + (t[k] || 0), 0) || 1;
-    const bar = s('svg', { viewBox: '0 0 100 3', preserveAspectRatio: 'none', width: '100%', height: 12, role: 'img', 'aria-label': 'Task status distribution' });
-    let x = 0;
-    STATUS_ORDER.forEach((k) => { const w = ((t[k] || 0) / total) * 100; if (w > 0) { bar.append(s('rect', { x, y: 0, width: w, height: 3, fill: STATUS_COLOR[k] })); x += w; } });
+    let bar; let distLegend;
+    if (isQuiet()) {                                     // board AdminResources: a rounded 12 px bar, 8 px swatches with counts
+      const swatch = (k, cls) => { const el = h('span', { class: cls }); el.style.background = STATUS_COLOR[k]; return el; };
+      bar = h('div', { class: 'q-dist', role: 'img', 'aria-label': 'Task status distribution' },
+        STATUS_ORDER.filter((k) => t[k] > 0).map((k) => { const el = swatch(k, 'q-dist-part'); el.style.width = `${(t[k] / total) * 100}%`; el.title = `${k}: ${fmtNumber(t[k])}`; return el; }));
+      distLegend = h('div', { class: 'q-dist-legend' }, STATUS_ORDER.filter((k) => t[k]).map((k) => h('span', {}, swatch(k, 'sw'), k, ' ', h('b', {}, fmtNumber(t[k])))));
+    } else {
+      bar = s('svg', { viewBox: '0 0 100 3', preserveAspectRatio: 'none', width: '100%', height: 12, role: 'img', 'aria-label': 'Task status distribution' });
+      let x = 0;
+      STATUS_ORDER.forEach((k) => { const w = ((t[k] || 0) / total) * 100; if (w > 0) { bar.append(s('rect', { x, y: 0, width: w, height: 3, fill: STATUS_COLOR[k] })); x += w; } });
+      distLegend = h('div', { class: 'row' }, STATUS_ORDER.filter((k) => t[k]).map((k) => h('span', { class: 'row' }, h('span', { class: `chip ${k}` }, k), h('b', {}, fmtNumber(t[k])))));
+    }
     const dist = h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Task status'), h('span', { class: 'sub' }, `${fmtNumber(total)} total`)),
-      h('div', { class: 'card-body stack' }, bar,
-        h('div', { class: 'row' }, STATUS_ORDER.filter((k) => t[k]).map((k) => h('span', { class: 'row' }, h('span', { class: `chip ${k}` }, k), h('b', {}, fmtNumber(t[k])))))));
+      h('div', { class: 'card-body stack' }, bar, distLegend));
 
-    const chart = h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Process resources'), h('span', { class: 'sub' }, 'last ~3 min'),
-      h('div', { class: 'right legend-inline' }, h('span', {}, h('i', { class: 'l1' }), 'RSS MB'), h('span', {}, h('i', { class: 'l2' }), 'async tasks'))),
-      h('div', { class: 'card-body' }, hist.rss.length < 2
-        ? h('div', { class: 'state chart-wait' }, icon('activity'), h('p', {}, 'Collecting samples — the chart fills in every few seconds.'))
-        : lineChart([{ label: 'RSS MB', values: hist.rss, digits: 0 }, { label: 'async tasks', values: hist.tasks }])));
+    const procLegend = () => h('div', { class: 'right legend-inline' }, h('span', {}, h('i', { class: 'l1' }), 'RSS MB'), h('span', {}, h('i', { class: 'l2' }), 'async tasks'));
+    const procSeries = [{ label: 'RSS MB', values: hist.rss, digits: 0 }, { label: 'async tasks', values: hist.tasks }];
+    const chart = isQuiet()                              // board AdminResources: legend above the chart, inside the body
+      ? h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Process resources'), h('span', { class: 'sub' }, 'last ~3 min')),
+        h('div', { class: 'card-body' }, hist.rss.length < 2
+          ? h('div', { class: 'state chart-wait' }, icon('activity'), h('p', {}, 'Collecting samples — the chart fills in every few seconds.'))
+          : [procLegend(), normalizedLineChart({ series: procSeries.map((x, i) => ({ ...x, cls: `l${i + 1}` })), slots: MAX_POINTS, ariaLabel: 'Process resources over the last 3 minutes' })]))
+      : h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Process resources'), h('span', { class: 'sub' }, 'last ~3 min'), procLegend()),
+        h('div', { class: 'card-body' }, hist.rss.length < 2
+          ? h('div', { class: 'state chart-wait' }, icon('activity'), h('p', {}, 'Collecting samples — the chart fills in every few seconds.'))
+          : lineChart(procSeries)));
 
     const dot = (ok) => h('span', { class: `dot ${ok ? 'ok' : 'bad'}` });
     const comps = h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Components')),

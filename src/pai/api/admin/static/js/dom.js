@@ -76,7 +76,12 @@ export function morph(oldNode, newNode) {
   const busy = oldNode.getAttribute('aria-busy') === 'true';
   const keep = (name) => name === 'data-label' || (busy && (name === 'disabled' || name === 'aria-busy'));   // data-label is added by the phone-table watcher
   for (const a of [...oldNode.attributes]) if (!newNode.hasAttribute(a.name) && !keep(a.name)) oldNode.removeAttribute(a.name);
-  for (const a of newNode.attributes) if (!keep(a.name) && oldNode.getAttribute(a.name) !== a.value) oldNode.setAttribute(a.name, a.value);
+  // A style attribute written with setAttribute is refused by the admin CSP (style-src 'self'); CSSOM writes are allowed,
+  // so styles set through el.style (chart bars, meters) are copied that way or a refresh would leave them stale.
+  for (const a of newNode.attributes) {
+    if (keep(a.name) || oldNode.getAttribute(a.name) === a.value) continue;
+    if (a.name === 'style' && oldNode.style) oldNode.style.cssText = a.value; else oldNode.setAttribute(a.name, a.value);
+  }
   for (const [type, fn] of oldNode.__on || []) oldNode.removeEventListener(type, fn);
   for (const [type, fn] of newNode.__on || []) oldNode.addEventListener(type, fn);
   oldNode.__on = newNode.__on;
