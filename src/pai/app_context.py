@@ -41,6 +41,7 @@ from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.planner import Planner
 from pai.plugins.manager import PluginManager
 from pai.plugins.packager import PluginPackager
+from pai.plugins.policies import PluginPolicyService
 from pai.plugins.store import LocalArtifactStore
 from pai.prompts.registry import PromptRegistry
 from pai.prompts.tracker import PromptVersionTracker
@@ -314,6 +315,14 @@ def create_app_context(config: Config) -> PAIAppContext:
         ),
     )
     task_manager.attempt_repo = TaskAttemptRepository(session_factory=database.sessionmaker)
+    # Admin plugin policies ("Enabled for new users", "Ask before each use"; pai.plugins.policies, PAI-PLG-017): one
+    # instance read by the task gate, the confirmation dialog, agent grants and schedule preflight.
+    plugin_policies = PluginPolicyService(
+        database.factory,
+        builtin_plugin_of=lambda cap: (c.plugin_id if (c := builtin_registry.get(cap)) is not None else None),
+    )
+    task_manager.plugin_policies = plugin_policies
+    security_manager.plugin_policies = plugin_policies
 
     # Audit events (plugin enabled, device switches, cloud servers, terminals, denials, ...) also go on the bus so the
     # admin Events tab shows them next to task and device events.

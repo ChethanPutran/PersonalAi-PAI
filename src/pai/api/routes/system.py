@@ -20,6 +20,7 @@ from pai.api.dependencies import get_current_admin, get_db
 from pai.app_context import PAIAppContext, get_app_context
 from pai.appearance import current_look, stamp_look
 from pai.plugins.manifest_info import PluginInfo
+from pai.plugins.policies import PluginPolicy, PluginPolicyService, apply_new_account_defaults
 from pai.security.audit.models import AuditEventType
 from pai.security.password_reset import password_resets_for
 from pai.security.tokens.auth import ahash_password
@@ -593,10 +594,12 @@ async def admin_create_user(
         hashed_password=hashed,
         is_admin=payload.is_admin,
     )
+    # Built-in plugins an admin marked "Enabled for new users" (pai.plugins.policies), same transaction.
+    defaults = await apply_new_account_defaults(context, session, user.id)
     await session.commit()
     _admin_audit(context, admin_id, "user_create", target_user=user.id, is_admin=bool(user.is_admin))
 
-    return {"id": user.id, "email": user.email, "is_admin": user.is_admin}
+    return {"id": user.id, "email": user.email, "is_admin": user.is_admin, "plugins_enabled": defaults}
 
 
 @router.patch("/users/{user_id}")
@@ -1118,6 +1121,97 @@ async def list_plugins_admin(
     install_rows = await session.execute(select(DevicePluginModel))
     installs = list(install_rows.scalars().all())
     return _collect_plugins(context.orchestrator, installs)
+
+
+class PluginPolicyView(PluginPolicy):
+    """A plugin's admin policy plus what may be set on it."""
+
+    builtin: bool = False  # "Enabled for new users" applies to built-in plugins only
+
+
+class PluginPolicyUpdate(BaseModel):
+    """Body of PUT /system/plugins/{id}/policy: fields left out keep their value."""
+
+    model_config = {"extra": "forbid"}
+
+    enabled_for_new_users: bool | None = None
+    ask_each_use: bool | None = None
+
+
+def _policies(context: PAIAppContext) -> PluginPolicyService:
+    service: PluginPolicyService | None = getattr(context.orchestrator.security_manager, "plugin_policies", None)
+    if service is None:
+        raise HTTPException(status_code=503, detail="Plugin policies are not available")
+    return service
+
+
+def _known_plugin(context: PAIAppContext, plugin_id: str) -> bool:
+    pm = context.orchestrator.plugin_manager
+    return pm.get_plugin(plugin_id) is not None
+
+
+@router.get("/plugin-policies", dependencies=[Depends(get_current_admin)])
+async def list_plugin_policies(context: PAIAppContext = Depends(get_app_context)) -> list[PluginPolicyView]:
+    """Every plugin that has an admin policy (a plugin without one has both switches off)."""
+    pm = context.orchestrator.plugin_manager
+    return [
+        PluginPolicyView(**p.model_dump(), builtin=pm.is_builtin_plugin(p.plugin_id))
+        for p in await _policies(context).all_policies()
+    ]
+
+
+@router.get("/plugins/{plugin_id}/policy", dependencies=[Depends(get_current_admin)])
+async def get_plugin_policy(plugin_id: str, context: PAIAppContext = Depends(get_app_context)) -> PluginPolicyView:
+    """One plugin's "Enabled for new users" and "Ask before each use" switches."""
+    if not _known_plugin(context, plugin_id):
+        raise HTTPException(status_code=404, detail="Plugin not found")
+    policy = await _policies(context).get(plugin_id)
+    return PluginPolicyView(
+        **policy.model_dump(), builtin=context.orchestrator.plugin_manager.is_builtin_plugin(plugin_id)
+    )
+
+
+@router.put("/plugins/{plugin_id}/policy")
+async def set_plugin_policy(
+    plugin_id: str,
+    body: PluginPolicyUpdate,
+    context: PAIAppContext = Depends(get_app_context),
+    admin_id: str = Depends(get_current_admin),
+) -> PluginPolicyView:
+    """Change a plugin's admin policy (pai.plugins.policies). "Enabled for new users" affects accounts created from
+    now on only; "Ask before each use" makes every use of the plugin ask, for that run only, from the next action."""
+    if not _known_plugin(context, plugin_id):
+        raise HTTPException(status_code=404, detail="Plugin not found")
+    builtin = context.orchestrator.plugin_manager.is_builtin_plugin(plugin_id)
+    if body.enabled_for_new_users and not builtin:
+        raise HTTPException(
+            status_code=422,
+            detail="Only built-in plugins can be on for new users; a device plugin needs an install on each device",
+        )
+    service = _policies(context)
+    before = await service.get(plugin_id)
+    policy = await service.set(
+        plugin_id,
+        admin_id=admin_id,
+        enabled_for_new_users=body.enabled_for_new_users,
+        ask_each_use=body.ask_each_use,
+    )
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.PLUGIN_POLICY_CHANGED,
+        user_id=admin_id,
+        plugin_id=plugin_id,
+        capability="plugin.policy",
+        allowed=True,
+        reason=(
+            f"enabled_for_new_users {before.enabled_for_new_users} -> {policy.enabled_for_new_users}, "
+            f"ask_each_use {before.ask_each_use} -> {policy.ask_each_use}"
+        ),
+        metadata={
+            "enabled_for_new_users": policy.enabled_for_new_users,
+            "ask_each_use": policy.ask_each_use,
+        },
+    )
+    return PluginPolicyView(**policy.model_dump(), builtin=builtin)
 
 
 @router.get("/plugins/{plugin_id}/installations", dependencies=[Depends(get_current_admin)])

@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from pai.common.enums.permission import Origin
 from pai.planning.references import contains_reference
+from pai.plugins.policies import ASK_EACH_USE_SCHEDULE_REASON
 from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import DecisionEffect
 from pai.security.consent.binding import BOUND_PARAMETERS
@@ -303,6 +304,10 @@ class ScheduleValidator:
         if capability in BOUND_PARAMETERS:
             # Approved per command, once or for a session: nobody is there to approve a scheduled run.
             return Preflight(effect="deny", risk="high", reason="it needs your approval every time it runs")
+        policies = getattr(self.security, "plugin_policies", None)
+        if policies is not None and await policies.asks_each_use(plugin_id, capability):
+            # The admin asks for approval each time this plugin is used: nobody is there to approve a scheduled run.
+            return Preflight(effect="deny", risk="high", reason=ASK_EACH_USE_SCHEDULE_REASON)
         manifest_risk = self._manifest_risk(plugin_id, capability)
         if executor_id != DEVICE_EXECUTOR:
             # Server plugins and built-ins skip device authorization in TaskManager.run too.

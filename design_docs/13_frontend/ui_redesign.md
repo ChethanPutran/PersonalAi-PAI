@@ -478,7 +478,7 @@ look. The HUD markup and sheets are unchanged (every placement change is behind 
   plugin's own page in place, with the "Plugins › id" breadcrumb in the top bar: About (description, name, version,
   where it runs, capability count), and for a built-in plugin a Users card with each account's state and Enable / Disable
   (the existing admin `POST /system/users/{id}/plugins/{plugin}/toggle`), else a Devices card with the installations.
-  The board's "Enabled for new users" and "Ask before each use" switches are not built: the backend has neither setting (ISS-0372).
+  The board's "Enabled for new users" and "Ask before each use" switches were not built at first (ISS-0372); they are now, in the About card, backed by the admin plugin policies ([PAI-PLG-017](../02_plugin_system/admin_plugin_policies.md)).
 - **Plugin Lab.** A sheet docked on the right (820 px, full height) instead of a centred dialog, with the tile, the name,
   a "Plugin Lab · dev only" badge, "id · version · device types" and a close button; the tabs and panels are unchanged.
 - **LLM Test, Playground, Code Review.** Card heads with a hairline under them; the button's note beside it. Playground

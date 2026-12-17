@@ -51,3 +51,13 @@ test('per-user states: enabled first, then by e-mail; a user without a record is
   assert.equal(enabledLine(s), '2 of 4 enabled');
   assert.deepEqual(userStates(undefined, 'x'), []);
 });
+
+test('policySwitches: board order, built-in only for new users, disabled until loaded', async () => {
+  const { policySwitches } = await import('../../../src/pai/api/admin/static/js/plugins_model.js');
+  const on = policySwitches({ enabled_for_new_users: true, ask_each_use: false }, true);
+  assert.deepEqual(on.map((s) => [s.key, s.checked, s.disabled]), [['enabled_for_new_users', true, false], ['ask_each_use', false, false]]);
+  const device = policySwitches({ enabled_for_new_users: false, ask_each_use: true }, false);
+  assert.equal(device[0].disabled, true);
+  assert.equal(device[1].checked, true);
+  assert.ok(policySwitches(null, true).every((s) => s.disabled && !s.checked));
+});

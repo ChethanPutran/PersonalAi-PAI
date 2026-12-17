@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pai.api.dependencies import get_current_user, get_db
 from pai.appearance import look_of_app, stamp_look
 from pai.observability.tracer import get_tracer
+from pai.plugins.policies import apply_new_account_defaults
 from pai.security.login_throttle import LoginThrottle
 from pai.security.password_reset import ResetRefusal, code_matches, password_resets_for
 from pai.security.tokens.auth import (
@@ -177,6 +178,9 @@ async def register(
             span.set_attribute("outcome", "duplicate_email")
             raise HTTPException(409, "Email already registered") from exc
 
+        # Built-in plugins an admin marked "Enabled for new users" (pai.plugins.policies), same transaction.
+        defaults = await apply_new_account_defaults(getattr(request.app.state, "context", None), session, user.id)
+        span.set_attribute("default_plugins", defaults)
         span.set_attribute("user_id", user.id)
         span.set_attribute("is_admin", user.is_admin)
         span.set_attribute("outcome", "created")
