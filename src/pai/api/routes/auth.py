@@ -365,7 +365,8 @@ async def login_panel(request: Request) -> HTMLResponse:
             f"<h1>Login panel not installed</h1><p>Expected file: {_LOGIN_HTML}</p>",
             status_code=500,
         )
-    return HTMLResponse(stamp_look(_LOGIN_HTML.read_text(encoding="utf-8"), look_of_app(request.app)))
+    page = stamp_look(_LOGIN_HTML.read_text(encoding="utf-8"), look_of_app(request.app))
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
 # ============================================================

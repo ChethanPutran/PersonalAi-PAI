@@ -3,9 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pai_mobile/appearance/app_look.dart';
 import 'package:pai_mobile/core/api/api_client.dart';
 import 'package:pai_mobile/models/device.dart';
+import 'package:pai_mobile/transfer/transfer_policy.dart';
 import 'package:pai_mobile/transfer/transfer_tracker.dart';
 import 'package:pai_mobile/ui/shell/pai_shell.dart';
 import 'package:pai_mobile/ui/shell/pai_tab.dart';
+import 'package:pai_mobile/ui/transfers/accessible_file_picker.dart';
 import 'package:pai_mobile/ui/transfers/transfers_screen.dart';
 
 import 'golden_harness.dart';
@@ -34,7 +36,7 @@ class _Api extends ApiClient {
     },
     {
       'id': 'b',
-      'status': 'ready',
+      'status': 'paused',
       'filename': 'Photos Dec.zip',
       'from_device': 'pixel',
       'from_name': 'Pixel 8',
@@ -89,8 +91,17 @@ class _Api extends ApiClient {
   @override
   Future<dynamic> post(String path, Map<String, dynamic> body, {Map<String, String>? headers}) async {
     posts.add((path, body));
+    if (refuse != null) throw ApiException(409, {'detail': refuse});
+    final m = RegExp(r'^/transfers/(\w+)/(pause|resume)$').firstMatch(path);
+    if (m != null) {
+      final row = rows.firstWhere((r) => r['id'] == m.group(1));
+      row['status'] = m.group(2) == 'pause' ? 'paused' : 'uploading';
+      return Map<String, dynamic>.from(row);
+    }
     return {};
   }
+
+  String? refuse;
 }
 
 DeviceInfo _device(String id, String name, String platform, {String type = 'desktop'}) => DeviceInfo(
@@ -112,10 +123,33 @@ final _devices = [
   _device('srv', 'Home server', 'linux', type: 'server'),
 ];
 
+TransferPolicy _policy() => TransferPolicy(
+  config: () async => {
+    'allowedPaths': ['~/Documents'],
+  },
+  filesInstalled: () => true,
+  isAndroid: false,
+  home: '/home/me',
+  appRoots: () async => const [],
+  canonicalize: (p) => p,
+);
+
+final _fs = <String, List<FsEntry>>{
+  '/home/me/Documents': [const FsEntry('/home/me/Documents/Reports', isDir: true)],
+  '/home/me/Documents/Reports': [
+    const FsEntry('/home/me/Documents/Reports/2026', isDir: true),
+    FsEntry('/home/me/Documents/Reports/Q3 review.pdf', isDir: false, size: 2516582, modified: DateTime(2026, 11, 12)),
+    FsEntry('/home/me/Documents/Reports/Budget 2027.xlsx', isDir: false, size: 325632, modified: DateTime(2026, 12, 2)),
+    FsEntry('/home/me/Documents/Reports/notes-week-49.md', isDir: false, size: 6144, modified: DateTime(2026, 12, 5)),
+  ],
+};
+
+Future<List<FsEntry>> _lister(String d) async => _fs[d] ?? const [];
+
 void main() {
   setUpAll(loadPaiFonts);
 
-  Future<_Api> pump(WidgetTester t, Size size, ThemeMode mode) async {
+  Future<_Api> pump(WidgetTester t, Size size, ThemeMode mode, {bool withPolicy = false}) async {
     final api = _Api();
     final tracker = TransferTracker(api: api);
     await pumpHud(
@@ -138,6 +172,8 @@ void main() {
                 thisDeviceId: 'desk',
                 fallbackPoll: const Duration(hours: 1),
                 pickFile: () async => const PickedFile('/home/me/Documents/report.pdf', 'report.pdf', 2411724),
+                policy: withPolicy ? _policy() : null,
+                lister: _lister,
               ),
             ),
           ],
@@ -168,7 +204,7 @@ void main() {
     await pump(t, const Size(1280, 800), ThemeMode.light);
     expect(find.text('62%'), findsOneWidget);
     expect(find.textContaining('about 15 s left'), findsOneWidget);
-    expect(find.textContaining('Waiting for Desk Linux'), findsOneWidget);
+    expect(find.textContaining('Paused, resumes where it stopped'), findsOneWidget);
     expect(find.textContaining('saved as Q3 notes (1).pdf'), findsOneWidget);
     expect(find.textContaining('Home server went offline at 48%'), findsOneWidget);
     expect(find.text('Failed'), findsWidgets);
@@ -237,5 +273,128 @@ void main() {
       await t.pump(const Duration(milliseconds: 100));
     }
     expect(find.byKey(const Key('send-form')), findsNothing);
+  });
+
+  testWidgets('Pause and Resume go through the transfer API and the row follows', (t) async {
+    final api = await pump(t, const Size(1280, 800), ThemeMode.light);
+    expect(find.byKey(const Key('resume-b')), findsOneWidget);
+    await t.tap(find.byKey(const Key('pause-a')));
+    for (var i = 0; i < 3; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(api.posts.single.$1, '/transfers/a/pause');
+    expect(find.byKey(const Key('resume-a')), findsOneWidget);
+    await t.tap(find.byKey(const Key('resume-b')));
+    for (var i = 0; i < 3; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(api.posts.last.$1, '/transfers/b/resume');
+    expect(find.byKey(const Key('pause-b')), findsOneWidget);
+  });
+
+  testWidgets('a refused resume says why', (t) async {
+    final api = await pump(t, const Size(1280, 800), ThemeMode.light);
+    api.refuse = 'Pixel 8 is offline: it must be online to continue';
+    await t.tap(find.byKey(const Key('resume-b')));
+    for (var i = 0; i < 3; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('Pixel 8 is offline: it must be online to continue'), findsOneWidget);
+  });
+
+  testWidgets('phone: Pause all pauses what is moving, then Resume all resumes everything', (t) async {
+    final api = await pump(t, const Size(390, 844), ThemeMode.light);
+    expect(find.text('Paused'), findsWidgets);
+    expect(find.textContaining('paused by you'), findsOneWidget);
+    await t.tap(find.byKey(const Key('pause-all')));
+    for (var i = 0; i < 3; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect([for (final p in api.posts) p.$1], ['/transfers/a/pause']);
+    await t.tap(find.byKey(const Key('resume-all')));
+    for (var i = 0; i < 3; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect([for (final p in api.posts) p.$1], ['/transfers/a/pause', '/transfers/a/resume', '/transfers/b/resume']);
+  });
+
+  Future<void> openSendDialog(WidgetTester t) async {
+    await t.tap(find.byKey(const Key('transfers-send-toggle')));
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    await t.tap(find.byKey(const Key('open-/home/me/Documents')));
+    await t.pump(const Duration(milliseconds: 200));
+    await t.tap(find.byKey(const Key('open-/home/me/Documents/Reports')));
+    await t.pump(const Duration(milliseconds: 200));
+    await t.tap(find.byKey(const Key('open-/home/me/Documents/Reports/Q3 review.pdf')));
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+    for (final (name, size) in [('desktop', const Size(1280, 800)), ('phone', const Size(390, 844))]) {
+      testWidgets('send a file dialog, $name, ${mode.name}', (t) async {
+        await pump(t, size, mode, withPolicy: true);
+        await openSendDialog(t);
+        expect(t.takeException(), isNull);
+        await expectGolden(t, 'quiet_send_dialog_${name}_${mode.name}');
+      });
+    }
+  }
+
+  testWidgets('send a file dialog: the file and the device, then Send posts the transfer and closes', (t) async {
+    final api = await pump(t, const Size(1280, 800), ThemeMode.light, withPolicy: true);
+    await openSendDialog(t);
+    expect(t.widget<Text>(find.byKey(const Key('picker-from'))).data, 'Desk Linux (this device)');
+    expect(find.text('Send Q3 review.pdf'), findsOneWidget);
+    await t.tap(find.byKey(const Key('picker-to')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Home server').last);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('picker-send')));
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(api.posts.single.$1, '/transfers');
+    expect(api.posts.single.$2, {'to_device': 'srv', 'path': '/home/me/Documents/Reports/Q3 review.pdf'});
+    expect(find.byKey(const Key('picker-send')), findsNothing);
+  });
+
+  testWidgets('send a file dialog: a refusal stays in the dialog', (t) async {
+    final api = await pump(t, const Size(1280, 800), ThemeMode.light, withPolicy: true);
+    api.refuse = 'Pixel 8 does not have the Files plugin';
+    await openSendDialog(t);
+    await t.tap(find.byKey(const Key('picker-send')));
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const Key('picker-send-error')), findsOneWidget);
+    expect(find.text('Pixel 8 does not have the Files plugin'), findsOneWidget);
+  });
+
+  testWidgets('phone send sheet: Send to picks the device; Get opens the form page', (t) async {
+    final api = await pump(t, const Size(390, 844), ThemeMode.light, withPolicy: true);
+    await openSendDialog(t);
+    await t.tap(find.byKey(const Key('picker-to')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Home server').last);
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('picker-send')));
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(api.posts.single.$2['to_device'], 'srv');
+    await t.tap(find.byKey(const Key('transfers-send-toggle')));
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    await t.ensureVisible(find.byKey(const Key('picker-get')));
+    await t.tap(find.byKey(const Key('picker-get')));
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const Key('send-form')), findsOneWidget);
   });
 }

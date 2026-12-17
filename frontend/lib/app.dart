@@ -866,6 +866,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
       case 'transfer.upload':
       case 'transfer.download':
+      case 'transfer.pause':
         // The backend asks THIS device to send / receive one file (it checked the owner's rules; the handler
         // applies this device's own). Runs in the background and reports back; never blocks the socket.
         unawaited(_transfers?.handle(message) ?? Future<void>.value());

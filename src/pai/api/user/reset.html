@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>PAI — Reset your password</title>
+    <link rel="stylesheet" href="/theme/css/tokens.css">
+    <link rel="stylesheet" href="/theme/css/fonts.css">
+    <link rel="stylesheet" href="/site.css">
+    <script>try{var t=localStorage.getItem("pai.settings.theme")||"dark";if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+    <style>
+        /* HUD look (and the base the quiet rules in site.css refine): one centred card. */
+        body { margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.5 var(--font); }
+        [hidden] { display: none !important; }
+        .qpage { min-height: 100vh; display: grid; align-content: center; }
+        .qcard { width: min(380px, calc(100% - 32px)); margin: 24px auto; background: var(--surface); border: 1px solid var(--accent-line);
+                 border-radius: var(--radius); padding: 28px; box-shadow: var(--shadow); box-sizing: border-box; }
+        .qcard h1 { margin: 0 0 4px; font-size: 1.4rem; }
+        .qsub { margin: 0; color: var(--muted); font-size: .9rem; }
+        .qlabel { display: block; font-size: .85rem; color: var(--muted); margin: 12px 0 4px; }
+        .qfield { width: 100%; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--line);
+                  background: var(--bg); color: var(--text); font: inherit; box-sizing: border-box; }
+        .qfield:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+        .qbtn { width: 100%; margin-top: 20px; padding: 11px; border: 0; border-radius: var(--radius-sm);
+                background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
+        .qhint { margin: 4px 0 0; color: var(--muted); font-size: .8rem; }
+        .qmsg { margin: 12px 0 0; font-size: .9rem; }
+        .qmsg.bad { color: var(--bad, #e5484d); }
+        .qmsg.ok { color: var(--ok, #30a46c); }
+        .qmsg:empty { display: none; }
+        .qfoot { margin: 16px 0 0; text-align: center; color: var(--muted); font-size: .9rem; }
+        .qrow { display: flex; justify-content: space-between; align-items: baseline; }
+        .qrow .qlink { font-size: .85rem; }
+        .qlink { color: var(--accent); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+        .qshow { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: .85rem; color: var(--muted); cursor: pointer; }
+        :root[data-look="quiet"] .qpage { display: block; align-content: normal; }
+        :root[data-look="quiet"] .qbtn { margin-top: 22px; }
+        :root[data-look="quiet"] .qhint { color: var(--faint); font-size: 12.5px; margin-top: 6px; }
+        :root[data-look="quiet"] .qlink { color: var(--accent-text); font-weight: 500; }
+    </style>
+</head>
+<body>
+<div class="qpage">
+    <div class="qpage-top q-only">
+        <a class="qbrand" href="/"><span class="qtile"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg></span><span class="qname">PAI</span></a>
+    </div>
+    <form class="qcard" id="reset-form" novalidate>
+        <div class="qcard-head">
+            <span class="qtile big q-only"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M16 7l3 3M14 9l2 2"/></svg></span>
+            <div>
+                <h1>Reset your password</h1>
+                <p class="qsub">Ask your PAI admin for a reset code, then choose a new password.</p>
+            </div>
+        </div>
+        <div id="fields">
+            <label class="qlabel" for="email">Email</label>
+            <input class="qfield" type="email" id="email" name="email" autocomplete="email" required placeholder="you@example.com">
+            <label class="qlabel" for="code">Reset code</label>
+            <input class="qfield" id="code" name="code" autocomplete="one-time-code" maxlength="32" required spellcheck="false" placeholder="From your admin">
+            <label class="qlabel" for="password">New password</label>
+            <input class="qfield" type="password" id="password" name="password" autocomplete="new-password" required>
+            <p class="qhint">8 to 72 characters.</p>
+            <label class="qlabel" for="confirm">Confirm new password</label>
+            <input class="qfield" type="password" id="confirm" name="confirm" autocomplete="new-password" required>
+            <label class="qshow"><input type="checkbox" id="show"> Show passwords</label>
+            <button class="qbtn primary wide" type="submit" id="submit">Change password</button>
+        </div>
+        <p class="qmsg bad" id="message" role="alert"></p>
+        <p class="qmsg ok" id="done" role="status"></p>
+        <p class="qfoot">Remembered it? <a class="qlink" href="/api/v1/auth/login">Sign in</a></p>
+    </form>
+</div>
+<script>
+// Same messages as the app's reset screen (PAI-SEC-013): every wrong answer is one 400, five give 429.
+const $ = id => document.getElementById(id);
+$("show").addEventListener("change", () => {
+    const type = $("show").checked ? "text" : "password";
+    $("password").type = type;
+    $("confirm").type = type;
+});
+function refusal(status, d) {
+    if (status === 400) return "That code is wrong or has expired. Ask your admin for a new one.";
+    if (status === 429) return "Too many tries. Ask your admin for a new code.";
+    if (status === 404) return "This server does not support password reset codes yet. Ask your admin.";
+    if (status === 422) {
+        const x = d && d.detail;
+        const first = Array.isArray(x) && x.length ? String(x[0].msg || "").replace(/^Value error, /, "") : "";
+        return first || "Choose a stronger password.";
+    }
+    return "Something went wrong. Please try again.";
+}
+$("reset-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const email = $("email").value.trim(), code = $("code").value.trim(), pw = $("password").value;
+    const message = $("message"), btn = $("submit");
+    message.textContent = "";
+    if (!email || !code || !pw) { message.textContent = "Enter your email, the reset code and a new password."; return; }
+    if (pw.length < 8 || pw.length > 72) { message.textContent = "Password must be 8 to 72 characters."; return; }
+    if (pw !== $("confirm").value) { message.textContent = "Passwords do not match."; return; }
+    btn.disabled = true;
+    try {
+        const r = await fetch("/api/v1/auth/reset-password", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, code, new_password: pw }),
+        });
+        if (!r.ok) throw new Error(refusal(r.status, await r.json().catch(() => ({}))));
+        $("password").value = $("confirm").value = $("code").value = "";
+        $("fields").hidden = true;
+        $("done").textContent = "Password changed. Sign in with your new password.";
+    } catch (x) {
+        message.textContent = x.message === "Failed to fetch" ? "Can't reach the server." : x.message;
+    } finally { btn.disabled = false; }
+});
+</script>
+</body>
+</html>

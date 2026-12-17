@@ -292,3 +292,97 @@ async def test_plugin_without_allowed_folders_sends_nothing_but_still_receives_i
     c4 = FakeClient()
     await handler(c4, ro).handle(recv_msg())
     assert c4.completed is None and c4.failed  # read-only still wins
+
+
+# ------------------------------------------------------------------ pause and resume
+
+TID = "xfer_0123456789abcdef"
+
+
+class PausingClient(FakeClient):
+    """Pauses the handler (as a ``transfer.pause`` frame would) after ``after`` blocks or chunks."""
+
+    def __init__(self, after: int, **kw):
+        super().__init__(**kw)
+        self.after = after
+        self.handler = None
+        self.status = "uploading"
+
+    async def get(self, tid):
+        return {"received": len(self.uploaded), "status": self.status}
+
+    async def put_chunk(self, tid, offset, data):
+        received = await super().put_chunk(tid, offset, data)
+        self.after -= 1
+        if self.after == 0:
+            await self.handler.handle({"type": "transfer.pause", "transfer_id": tid})
+        return received
+
+    async def download(self, tid, offset=0, block=1024 * 1024):
+        async for b in super().download(tid, offset, block):
+            yield b
+            self.after -= 1
+            if self.after == 0:
+                await self.handler.handle({"type": "transfer.pause", "transfer_id": tid})
+
+
+@pytest.mark.asyncio
+async def test_a_paused_download_keeps_its_partial_copy_and_resumes_from_it(home):
+    c = PausingClient(after=2)
+    h = c.handler = handler(c)
+    await h.handle(recv_msg())
+    assert c.failed is None and c.completed is None  # a pause is not a failure
+    parts = list((home / "PAI Transfers").glob(".pai-*.part"))
+    assert len(parts) == 1 and 0 < parts[0].stat().st_size < len(DATA)
+    kept = parts[0].stat().st_size
+    await h.handle(recv_msg())  # Resume: the server sends the download frame again
+    assert c.completed and (home / "PAI Transfers" / "model.bin").read_bytes() == DATA
+    assert c.downloads[-1] == kept  # continued with a Range from what it already had
+    assert not list((home / "PAI Transfers").glob(".pai-*"))
+
+
+@pytest.mark.asyncio
+async def test_a_paused_upload_stops_between_chunks_and_resumes_where_the_server_got_to(home, monkeypatch):
+    import pai_device.transfer.handler as mod
+
+    monkeypatch.setattr(mod, "CHUNK", 5000)
+    f = home / "m.bin"
+    f.write_bytes(DATA)
+    c = PausingClient(after=2)
+    h = c.handler = handler(c)
+    await h.handle(upload_msg(f))
+    assert c.failed is None and not c.finished and len(c.uploaded) == 10000
+    await h.handle(upload_msg(f))  # Resume
+    assert bytes(c.uploaded) == DATA and c.finished and c.failed is None
+
+
+@pytest.mark.asyncio
+async def test_a_device_that_missed_the_pause_frame_stops_quietly_when_the_server_refuses(home):
+    f = home / "m.bin"
+    f.write_bytes(DATA)
+
+    class Refusing(PausingClient):
+        async def put_chunk(self, tid, offset, data):
+            self.status = "paused"
+            req = httpx.Request("PUT", "http://x/transfers/t/chunk")
+            raise httpx.HTTPStatusError("conflict", request=req, response=httpx.Response(409, request=req))
+
+    c = Refusing(after=99)
+    await handler(c).handle(upload_msg(f))
+    assert c.failed is None and not c.finished
+
+
+@pytest.mark.asyncio
+async def test_a_conflict_that_is_not_a_pause_still_fails_the_transfer(home):
+    f = home / "m.bin"
+    f.write_bytes(DATA)
+
+    class Refusing(PausingClient):
+        async def put_chunk(self, tid, offset, data):
+            req = httpx.Request("PUT", "http://x/transfers/t/chunk")
+            raise httpx.HTTPStatusError("conflict", request=req, response=httpx.Response(409, request=req))
+
+    c = Refusing(after=99)
+    c.status = "cancelled"
+    await handler(c).handle(upload_msg(f))
+    assert c.failed and not c.finished

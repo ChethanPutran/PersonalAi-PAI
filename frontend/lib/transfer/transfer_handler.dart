@@ -107,6 +107,26 @@ class TransferHandler {
   int _running = 0;
   final _waiting = <Completer<void>>[];
 
+  /// The owner paused these (`transfer.pause`): the running send or receive stops at its next chunk, keeping what
+  /// arrived, and is not reported as a failure.
+  final _paused = <String>{};
+
+  /// One send or receive per transfer at a time (a resume that arrives before the old run noticed the pause).
+  final _active = <String>{};
+
+  /// Whether the server holds [tid] paused (a refused chunk or download may mean this device missed the frame).
+  Future<bool> _pausedOnServer(String tid) async {
+    try {
+      return (await api.get(tid))['status'] == 'paused';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _checkPaused(String tid) {
+    if (_paused.contains(tid)) throw _Paused();
+  }
+
   Future<void> _acquire() async {
     if (_running < concurrency) {
       _running++;
@@ -125,11 +145,19 @@ class TransferHandler {
     }
   }
 
-  /// A `transfer.upload` / `transfer.download` frame. Never throws: a failure is reported to the backend.
+  /// A `transfer.upload` / `transfer.download` / `transfer.pause` frame. Never throws: a failure is reported to
+  /// the backend. A new upload / download frame for a paused transfer is its resume.
   Future<void> handle(Map<String, dynamic> message) async {
     final type = message['type']?.toString();
     final tid = message['transfer_id']?.toString() ?? '';
-    if (tid.isEmpty || (type != 'transfer.upload' && type != 'transfer.download')) return;
+    if (tid.isEmpty) return;
+    if (type == 'transfer.pause') {
+      _paused.add(tid);
+      return;
+    }
+    if (type != 'transfer.upload' && type != 'transfer.download') return;
+    _paused.remove(tid);
+    if (!_active.add(tid)) return; // still running: it simply carries on
     await _acquire();
     try {
       if (type == 'transfer.upload') {
@@ -137,14 +165,21 @@ class TransferHandler {
       } else {
         await download(tid, message);
       }
+    } on _Paused {
+      debugPrint('[Transfer] $tid paused; what arrived is kept');
     } on _Refused catch (e) {
       await api.fail(tid, e.message);
     } on FileSystemException catch (e) {
       await api.fail(tid, _plainFs(e));
     } catch (e, st) {
-      debugPrint('[Transfer] $tid failed: $e\n$st');
-      await api.fail(tid, '${e.runtimeType}: $e');
+      if (e is ApiException && e.statusCode == 409 && await _pausedOnServer(tid)) {
+        debugPrint('[Transfer] $tid paused; what arrived is kept');
+      } else {
+        debugPrint('[Transfer] $tid failed: $e\n$st');
+        await api.fail(tid, '${e.runtimeType}: $e');
+      }
     } finally {
+      _active.remove(tid);
       _release();
     }
   }
@@ -192,6 +227,7 @@ class TransferHandler {
     final raf = await File(real).open();
     try {
       while (pos < before.size) {
+        _checkPaused(tid);
         await raf.setPosition(pos);
         final block = await raf.read(before.size - pos < _chunk ? before.size - pos : _chunk);
         if (block.isEmpty) throw _Refused('the file got shorter while it was being sent');
@@ -204,6 +240,7 @@ class TransferHandler {
             debugPrint('[Transfer] $tid sending: ${tenth * 10}%');
           }
         } catch (e) {
+          if (e is ApiException && e.statusCode == 409 && await _pausedOnServer(tid)) throw _Paused();
           if (!_transient(e, const {409, 500, 502, 503, 504})) rethrow;
           failures++;
           if (failures > _retries) rethrow;
@@ -273,6 +310,7 @@ class TransferHandler {
       return h;
     }
 
+    var keepPart = false;
     try {
       var offset = File(part).existsSync() ? File(part).lengthSync() : 0;
       if (offset > size) {
@@ -283,9 +321,11 @@ class TransferHandler {
       var failures = 0;
       var lastTenth = 0;
       while (offset < size) {
+        _checkPaused(tid);
         final sink = File(part).openWrite(mode: FileMode.append);
         try {
           await for (final block in api.download(tid, offset: offset)) {
+            if (_paused.contains(tid)) break;
             sink.add(block);
             hash.add(block);
             offset += block.length;
@@ -297,6 +337,7 @@ class TransferHandler {
           }
           failures = 0;
         } catch (e) {
+          if (e is ApiException && e.statusCode == 409 && await _pausedOnServer(tid)) throw _Paused();
           if (!_transient(e, const {500, 502, 503, 504})) rethrow;
           failures++;
           if (failures > _retries) rethrow;
@@ -309,6 +350,8 @@ class TransferHandler {
           offset = File(part).lengthSync(); // keep what was written; the hash must match it
           hash = await rehash();
         } else if (offset < size && failures == 0) {
+          // The server ends the stream when the owner pauses: keep the partial copy for Resume.
+          if (_paused.contains(tid) || await _pausedOnServer(tid)) throw _Paused();
           break; // the stream ended early without an error
         }
       }
@@ -328,11 +371,16 @@ class TransferHandler {
       }
       await File(part).rename(finalPath);
       await api.complete(tid, finalPath);
+    } on _Paused {
+      keepPart = true; // Resume continues from it with a Range request
+      rethrow;
     } finally {
-      try {
-        final f = File(part);
-        if (f.existsSync()) f.deleteSync(); // the partial copy never outlives this call
-      } catch (_) {}
+      if (!keepPart) {
+        try {
+          final f = File(part);
+          if (f.existsSync()) f.deleteSync(); // the partial copy never outlives this call, unless paused
+        } catch (_) {}
+      }
     }
   }
 }
@@ -343,3 +391,6 @@ bool _transient(Object e, Set<int> retryStatus) =>
     e is http.ClientException ||
     e is TimeoutException ||
     (e is ApiException && retryStatus.contains(e.statusCode));
+
+/// The owner paused the transfer: stop quietly, nothing is reported as a failure.
+class _Paused implements Exception {}

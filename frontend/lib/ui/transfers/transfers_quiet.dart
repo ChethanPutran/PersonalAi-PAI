@@ -16,6 +16,7 @@ String _quietRoute(Map<String, dynamic> t) => '${t['from_name'] ?? 'a device'} â
     'uploading' ||
     'downloading' => (percent == null ? 'Moving' : '${percent.toStringAsFixed(0)}%', context.design.accentText),
     'ready' => ('Waiting for ${t['to_name'] ?? 'the device'}', p.amber),
+    'paused' => ('Paused', p.amber),
     'done' => ('Done', p.green),
     'failed' => ('Failed', p.red),
     'cancelled' => ('Cancelled', p.muted),
@@ -54,6 +55,76 @@ extension _QuietTransfers on _TransfersScreenState {
     for (final t in active) {
       await _cancel(t['id'].toString());
     }
+  }
+
+  /// Phone: "Pause all" while anything is moving, "Resume all" once everything is paused.
+  Widget _quietPauseAll(BuildContext context, List<Map<String, dynamic>> active) {
+    final d = context.design;
+    final p = context.pai;
+    final running = [
+      for (final t in active)
+        if (t['status'] != 'paused') t,
+    ];
+    final resume = running.isEmpty;
+    return SizedBox(
+      height: 44,
+      child: OutlinedButton(
+        key: Key(resume ? 'resume-all' : 'pause-all'),
+        style: OutlinedButton.styleFrom(
+          backgroundColor: d.raised,
+          side: BorderSide(color: d.hairline),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+        onPressed: () async {
+          for (final t in resume ? active : running) {
+            await _pauseOrResume(t['id'].toString(), resume: resume);
+          }
+        },
+        child: Text(
+          resume ? 'Resume all' : 'Pause all',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.strong),
+        ),
+      ),
+    );
+  }
+
+  /// Boards SendFile / PhoneSendFile: the file, the device it goes to and Send in one dialog (a sheet on a phone).
+  /// Same request as the form (`POST /transfers`); the user's own choices are the approval, as there.
+  Future<void> _quietSendDialog() async {
+    final policy = widget.policy;
+    if (policy == null) return;
+    final me = widget.thisDeviceId;
+    final devices = widget.devices?.call() ?? const <DeviceInfo>[];
+    final fromName = [
+      for (final d in devices)
+        if (d.id == me) d.name,
+    ].firstOrNull;
+    final phone = paiIsPhone(context);
+    await showAccessibleFilePicker(
+      context,
+      policy: policy,
+      lister: widget.lister,
+      send: SendChoice(
+        fromName: fromName ?? 'This device',
+        targets: [
+          for (final d in devices)
+            if (d.id != me && d.connected) (d.id, d.name),
+        ],
+        onSend: (file, to) async {
+          try {
+            await widget.tracker.api.post('/transfers', {'to_device': to, 'path': file.path});
+            await widget.tracker.refresh();
+            return null;
+          } on ApiException catch (e) {
+            final detail = e.body is Map ? (e.body as Map)['detail'] : null;
+            return detail?.toString() ?? 'Could not start the transfer (${e.statusCode}).';
+          } catch (e) {
+            return 'Could not start the transfer: $e';
+          }
+        },
+        onGet: phone ? _quietOpenSendPage : null,
+      ),
+    );
   }
 
   void _quietOpenSendPage() => Navigator.of(context).push(
@@ -183,7 +254,10 @@ extension _QuietTransfers on _TransfersScreenState {
                       glyph: PaiGlyphs.plus,
                       radius: 8,
                       height: 30,
-                      onPressed: () => _set(() => _quietSendOpen = !_quietSendOpen),
+                      // The board's dialog when this device's folder rules are known; else the form beside.
+                      onPressed: widget.policy != null
+                          ? () => unawaited(_quietSendDialog())
+                          : () => _set(() => _quietSendOpen = !_quietSendOpen),
                     ),
                 ],
               ),
@@ -276,20 +350,28 @@ extension _QuietTransfers on _TransfersScreenState {
     final size = t['size'] as num?;
     final (state, color) = _quietTransferState(context, t);
     final moving = t['status'] == 'uploading' || t['status'] == 'downloading';
-    final details = <String>[
-      if (phone && size != null && percent != null) '${formatBytes(size * percent / 100)} of ${formatBytes(size)}',
-      if (speed != null && !phone) '${formatBytes(speed)}/s',
-      if (eta != null) phone ? '${formatDuration(eta)} left' : 'about ${formatDuration(eta)} left',
-      if (elapsed != null && !phone) '${formatDuration(elapsed)} so far',
-      if (!moving) state,
-    ];
+    final paused = t['status'] == 'paused';
+    final details = paused
+        ? <String>[
+            if (phone && size != null && percent != null)
+              '${formatBytes(size * percent / 100)} of ${formatBytes(size)}',
+            phone ? 'paused by you' : 'Paused, resumes where it stopped',
+          ]
+        : <String>[
+            if (phone && size != null && percent != null)
+              '${formatBytes(size * percent / 100)} of ${formatBytes(size)}',
+            if (speed != null && !phone) '${formatBytes(speed)}/s',
+            if (eta != null) phone ? '${formatDuration(eta)} left' : 'about ${formatDuration(eta)} left',
+            if (elapsed != null && !phone) '${formatDuration(elapsed)} so far',
+            if (!moving) state,
+          ];
     final bar = ClipRRect(
       borderRadius: BorderRadius.circular(3),
       child: LinearProgressIndicator(
         key: const Key('transfer-progress'),
         value: percent == null ? null : percent / 100,
         minHeight: phone ? 4 : 5,
-        color: d.accent,
+        color: paused ? (phone ? p.amber : p.faint) : d.accent,
         backgroundColor: d.field,
       ),
     );
@@ -339,7 +421,24 @@ extension _QuietTransfers on _TransfersScreenState {
                         style: TextStyle(fontSize: 12.5, color: p.muted),
                       ),
                     ),
-                    if (!phone)
+                    if (!phone) ...[
+                      OutlinedButton(
+                        key: Key(paused ? 'resume-$id' : 'pause-$id'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 28),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          backgroundColor: d.raised,
+                          side: BorderSide(color: d.hairlineStrong),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                        ),
+                        onPressed: () => unawaited(_pauseOrResume(id, resume: paused)),
+                        child: Text(
+                          paused ? 'Resume' : 'Pause',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.strong),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       OutlinedButton(
                         key: Key('cancel-$id'),
                         style: OutlinedButton.styleFrom(
@@ -356,6 +455,7 @@ extension _QuietTransfers on _TransfersScreenState {
                           style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.red),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ],
@@ -363,7 +463,7 @@ extension _QuietTransfers on _TransfersScreenState {
           ),
           if (phone) ...[
             const SizedBox(width: 10),
-            _QuietPill(label: moving ? state : (t['status'] == 'ready' ? 'Waiting' : state), color: color),
+            _QuietPill(label: moving || paused ? state : (t['status'] == 'ready' ? 'Waiting' : state), color: color),
           ],
         ],
       ),
@@ -465,7 +565,8 @@ extension _QuietTransfers on _TransfersScreenState {
                     child: InkResponse(
                       key: const Key('transfers-send-toggle'),
                       radius: 22,
-                      onTap: _quietOpenSendPage,
+                      // The board's sheet when this device's folder rules are known; else the form as a page.
+                      onTap: widget.policy != null ? () => unawaited(_quietSendDialog()) : _quietOpenSendPage,
                       child: SizedBox(
                         width: 44,
                         height: 44,
@@ -482,21 +583,29 @@ extension _QuietTransfers on _TransfersScreenState {
               _quietHeading(context, 'In progress', left: 16),
               _quietGroup(context, [for (final t in active) _quietActive(context, t)]),
               const SizedBox(height: 12),
-              SizedBox(
-                height: 44,
-                child: OutlinedButton(
-                  key: const Key('cancel-all'),
-                  style: OutlinedButton.styleFrom(
-                    backgroundColor: d.raised,
-                    side: BorderSide(color: d.hairline),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              Row(
+                children: [
+                  Expanded(child: _quietPauseAll(context, active)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SizedBox(
+                      height: 44,
+                      child: OutlinedButton(
+                        key: const Key('cancel-all'),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: d.raised,
+                          side: BorderSide(color: d.hairline),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () => unawaited(_quietCancelAll(active)),
+                        child: Text(
+                          'Cancel all',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.red),
+                        ),
+                      ),
+                    ),
                   ),
-                  onPressed: () => unawaited(_quietCancelAll(active)),
-                  child: Text(
-                    'Cancel all',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: p.red),
-                  ),
-                ),
+                ],
               ),
             ],
             if (past.isNotEmpty) ...[

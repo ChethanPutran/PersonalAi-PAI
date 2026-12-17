@@ -192,14 +192,109 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
   textarea{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ── quiet look (board WebChat / WebChatPhone / WebApproval): site header, title bar, accent bubbles, step cards ── */
+:root[data-look="quiet"] body{display:flex;flex-direction:column;height:100dvh;font-size:15px}
+:root[data-look="quiet"] .app{flex:1;height:auto;min-height:0;grid-template-columns:290px minmax(0,1fr)}
+:root[data-look="quiet"] .side .top{display:none}
+:root[data-look="quiet"] .btn{border-radius:10px;font-weight:600;font-size:14px}
+:root[data-look="quiet"] #new{margin:16px 12px 10px;height:36px;display:flex;align-items:center;justify-content:center;gap:6px}
+:root[data-look="quiet"] .sbox{margin:0 12px 12px}
+:root[data-look="quiet"] .sbox input{height:34px;border:0;background:var(--field);padding-left:34px;font-size:14px}
+:root[data-look="quiet"] .sbox .sic{position:absolute;left:11px;top:9px;color:var(--faint);pointer-events:none}
+:root[data-look="quiet"] .list{padding:0 12px 8px}
+:root[data-look="quiet"] .item{border-radius:8px;padding:0 4px 0 10px;margin-bottom:2px}
+:root[data-look="quiet"] .item:hover{background:var(--field)}
+:root[data-look="quiet"] .item.on{background:var(--sel)}
+:root[data-look="quiet"] .item .t{font-size:14.5px;font-weight:500;padding:6px 0}
+:root[data-look="quiet"] .item .x{opacity:1;color:var(--faint);padding:5px 6px}
+:root[data-look="quiet"] .item .x svg{width:14px;height:14px}
+:root[data-look="quiet"] .avatar{background:var(--avatar,var(--accent));color:#fff;font-size:13px;width:32px;height:32px}
+:root[data-look="quiet"] .bar{display:flex;height:52px;padding:0 64px 0 20px;background:var(--bg);border-bottom:1px solid var(--line)}
+:root[data-look="quiet"] .bar .title{font-size:16px;font-weight:600}
+:root[data-look="quiet"] .fbtn{top:9px;right:16px;border:0;background:none;color:var(--muted);border-radius:8px}
+:root[data-look="quiet"] .fbtn:hover{background:var(--field);color:var(--text)}
+:root[data-look="quiet"] .find{background:var(--bg)}
+:root[data-look="quiet"] .thread{max-width:792px;padding:24px 16px 12px}
+:root[data-look="quiet"] .msg.user .bubble{background:var(--accent);color:#fff;border-radius:18px;padding:10px 16px;max-width:85%}
+:root[data-look="quiet"] .msg.user .bubble a{color:#fff}
+:root[data-look="quiet"] .msg.bot::before{content:"PAI";font:600 12px/1 var(--font-ui);color:var(--muted);margin:0 0 10px}
+:root[data-look="quiet"] .steps{align-self:flex-start;min-width:206px;max-width:100%;margin:0 0 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:0 14px;color:var(--text);font-size:14px}
+:root[data-look="quiet"] .steps>summary{padding:8px 0;font-weight:600;color:var(--muted)}
+:root[data-look="quiet"] .steps>summary::after{content:none}
+:root[data-look="quiet"] .steps[open]>summary{border-bottom:1px solid var(--line);margin-bottom:6px}
+:root[data-look="quiet"] .steps:not(.bad):not(:has(.dots))>summary::before{content:"\2713";color:var(--ok)}
+:root[data-look="quiet"] .steps.bad>summary::before{content:"\2717";color:var(--bad)}
+:root[data-look="quiet"] .steps .st{border-left:0;margin:0;padding:3px 0;font:13px/1.5 var(--font-mono);color:var(--text)}
+:root[data-look="quiet"] .steps .st:last-child{padding-bottom:9px}
+:root[data-look="quiet"] .steps .st[data-s=run] .ic{color:var(--accent)}
+:root[data-look="quiet"] .dots i{background:var(--accent)}
+:root[data-look="quiet"] .task{border-color:var(--line);background:var(--soft);border-radius:10px}
+:root[data-look="quiet"] .bubble code{background:none;padding:0}
+:root[data-look="quiet"] .bubble pre{background:var(--soft);border-color:var(--line)}
+:root[data-look="quiet"] .chips button{border-color:var(--line);color:var(--text)}
+:root[data-look="quiet"] .chips button:hover{background:var(--field);border-color:var(--line)}
+:root[data-look="quiet"] .extras h2{text-transform:none;letter-spacing:0;font-size:13px;color:var(--muted)}
+:root[data-look="quiet"] .composer{padding:8px 16px calc(12px + env(safe-area-inset-bottom))}
+:root[data-look="quiet"] .box{max-width:760px;flex-wrap:wrap;gap:8px;border:1px solid var(--line);border-radius:16px;padding:12px 10px 10px 16px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.05)}
+:root[data-look="quiet"] .box:focus-within{border-color:var(--accent-line-strong)}
+:root[data-look="quiet"] .box textarea{flex:1 0 100%;padding:0;font-size:15px}
+:root[data-look="quiet"] .box textarea::placeholder{color:var(--faint)}
+:root[data-look="quiet"] .mic{margin-left:auto;border:0;background:none;color:var(--muted);width:36px;height:36px}
+:root[data-look="quiet"] .mic:hover{background:var(--field);color:var(--text)}
+:root[data-look="quiet"] .mic.on{background:var(--accent);color:#fff}
+:root[data-look="quiet"] #savebtn,:root[data-look="quiet"] .send{height:36px;padding:0 14px}
+:root[data-look="quiet"] .fine{color:var(--faint);font-size:12px;margin-top:8px}
+:root[data-look="quiet"] .cmds{border-color:var(--line);box-shadow:var(--shadow)}
+:root[data-look="quiet"] .cmds code{color:var(--accent-text)}
+/* approval dialog in the quiet look */
+:root[data-look="quiet"] .dlg-back{background:rgba(0,0,0,.28);backdrop-filter:blur(8px)}
+:root[data-look="quiet"] .dlg{border-color:var(--line);border-radius:16px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.25)}
+:root[data-look="quiet"] .dlg-title{font:600 18px/1.3 var(--font-ui)}
+:root[data-look="quiet"] .dlg-body{font-size:15px;line-height:1.55}
+:root[data-look="quiet"] .dlg-risk{text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:600;border-radius:8px;padding:3px 10px}
+:root[data-look="quiet"] .dlg-what{gap:6px 14px;font-size:14.5px}
+:root[data-look="quiet"] .dlg-k{text-transform:none;letter-spacing:0;font-size:14.5px}
+:root[data-look="quiet"] .dlg-what>:not(.dlg-k){font-weight:600}
+:root[data-look="quiet"] .dlg-cap{justify-self:start;font-weight:400!important;font-size:13px;color:var(--text);background:var(--field);border-radius:6px;padding:2px 8px}
+:root[data-look="quiet"] .dlg-params{padding:0;gap:0;background:var(--soft);border-color:var(--line);border-radius:10px}
+:root[data-look="quiet"] .dlg-params dt,:root[data-look="quiet"] .dlg-params dd{padding:9px 12px;border-top:1px solid var(--line)}
+:root[data-look="quiet"] .dlg-params dt:first-of-type,:root[data-look="quiet"] .dlg-params dt:first-of-type+dd{border-top:0}
+:root[data-look="quiet"] .dlg-params dd{font-size:13px}
+:root[data-look="quiet"] .dlg-scopes{gap:8px}
+:root[data-look="quiet"] .dlg-scope{border-color:var(--line);border-radius:10px;padding:10px 12px}
+:root[data-look="quiet"] .dlg-scope:hover{border-color:var(--accent-line-strong)}
+:root[data-look="quiet"] .dlg-scope:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+:root[data-look="quiet"] .dlg-scope-t b,:root[data-look="quiet"] .dlg-scope-t strong{font-weight:600;font-size:14.5px}
+:root[data-look="quiet"] .dlg-scope-t small{font-size:13px}
+:root[data-look="quiet"] .dlg-actions .btn{height:38px;padding:0 16px}
+:root[data-look="quiet"] .dlg-actions .btn:not(.primary):not(.danger){border:1.5px solid var(--text);background:var(--card)}
+@media(min-width:821px){:root[data-look="quiet"] .bar #menu,:root[data-look="quiet"] .bar a.btn{display:none}}
+@media(max-width:820px){
+  :root[data-look="quiet"] .app{grid-template-columns:1fr}
+  :root[data-look="quiet"] .bar{padding:0 56px 0 8px}
+  :root[data-look="quiet"] .bar a.btn{display:none}
+  :root[data-look="quiet"] .fbtn{top:9px}
+  :root[data-look="quiet"] .side{top:58px}
+  :root[data-look="quiet"] .msg.user .bubble{max-width:90%}
+  :root[data-look="quiet"] .side{box-shadow:none}
+  :root[data-look="quiet"] body.open .side{box-shadow:var(--shadow)}
+  :root[data-look="quiet"] .dlg-actions{flex-direction:row}
+  :root[data-look="quiet"] .dlg-actions .btn{width:auto}
+}
 </style>
 </head>
 <body>
+<header class="qnav q-only">
+  <a class="qbrand" href="/"><span class="qtile"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg></span><span class="qname">PAI</span></a>
+  <nav class="qlinks" aria-label="PAI"><a href="/">Home</a><a class="on" href="/chat" aria-current="page">Chat</a><a href="/api/v1/account/help">Help</a><a href="/api/v1/account/settings">Settings</a></nav>
+  <a class="qacct" id="qacct" href="/api/v1/account/settings"><span class="qav" id="qacct-av">?</span><span class="qacct-t">Your account</span></a>
+</header>
 <div class="app">
   <aside class="side" id="side">
     <div class="top"><a class="brand" href="/">PAI</a></div>
     <button class="btn primary" id="new">+ New chat</button>
     <div class="sbox" role="search">
+      <svg class="sic q-only" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" type="search" placeholder="Search chats" aria-label="Search your conversations" autocomplete="off" maxlength="200">
       <button class="clr" id="qclr" type="button" aria-label="Clear search" hidden><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
@@ -778,6 +873,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeSide();
   try {
     const p = await api("/account/profile"); const nm = p.display_name || p.email.split("@")[0];
     $("who-name").textContent = nm; $("who-email").textContent = p.display_name ? p.email : ""; $("avatar").textContent = (nm[0] || "?");
+    $("qacct-av").textContent = nm.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("") || "?";
   } catch { return; }
   deviceId = window.PAIWebDevice ? await PAIWebDevice.start(token) : null;   // this browser is the source device; stays online while the page is open
   await Promise.all([loadSessions(), loadDevices(), loadCommands()]);

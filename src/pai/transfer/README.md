@@ -82,6 +82,12 @@ triggers a real `transfer.send` (approval and all) before it runs; see `staging.
 `transfer.stage` (asks first) copies a device's file to the server's `ArtifactStore` (`artifacts.py`, `data/artifacts/`, 1 h, owner only);
 the transfer is the upload leg only. Used by task references when a server-side capability (`artifact.inspect`) takes a file. Held files survive a server restart until their hour is up (a `art_<id>.json` sidecar next to each file; a bad or expired one is removed at start).
 
+## Pause and resume
+`POST /transfers/{id}/pause` / `/resume` (owner only). Paused = nothing moves (chunk 409, the download stream ends); the
+devices get a `transfer.pause` frame, stop between chunks and keep what they have; resume re-sends the current leg's frame
+(its device must be online) and the leg continues from the last confirmed byte. A paused transfer expires after 2 h. The
+app's Transfers screen has Pause / Resume per row (desktop) and Pause all / Resume all (phone).
+
 ## Not yet
 * One file at a time (zip a folder first), 1 GiB cap, state is in memory (a server restart cancels what was in flight).
 * A phone has no free-space pre-check (a full disk fails the transfer with a plain message); a transfer longer than the

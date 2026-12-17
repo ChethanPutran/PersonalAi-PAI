@@ -43,11 +43,60 @@
   .err{color:var(--bad);font-size:.9rem;margin-top:12px;min-height:1.2em}
   .hint{color:var(--mut);font-size:.8rem;margin-top:4px}
   footer{border-top:1px solid var(--bd);padding:24px 0;color:var(--mut);font-size:.9rem;text-align:center}
+  .forgot{text-align:center;margin-top:10px;font-size:.9rem}
+  [hidden]{display:none!important}
+  /* quiet look (boards WebHome / WebHomePhone): header bar, hero beside the sign-in card, cards with icon tiles */
+  :root[data-look="quiet"] body{font-size:15px;line-height:1.5}
+  :root[data-look="quiet"] .wrap{max-width:1280px;padding:0 64px}
+  :root[data-look="quiet"] .top{display:grid;grid-template-columns:minmax(0,560px) 340px;justify-content:space-between;align-items:start;gap:40px;padding:56px 0 48px}
+  :root[data-look="quiet"] .hero{text-align:left;padding:0}
+  :root[data-look="quiet"] .hero h1{font-size:56px;line-height:1.08;letter-spacing:-.035em;font-weight:700;margin:0 0 20px}
+  :root[data-look="quiet"] .hero p{margin:0 0 22px;max-width:none;font-size:18px;line-height:1.55;color:var(--muted)}
+  :root[data-look="quiet"] .hero p strong{color:var(--text);font-weight:600}
+  :root[data-look="quiet"] .hero .btn{display:inline-flex;align-items:center;height:42px;padding:0 18px;border-radius:10px;margin:0 8px 0 0;font-size:15px;font-weight:600;color:var(--text);background:var(--card);border:1px solid var(--line)}
+  :root[data-look="quiet"] .hero .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:none}
+  :root[data-look="quiet"] .status{margin-top:18px;height:28px;padding:0 12px;border-radius:999px;background:var(--field);font-size:13px;font-weight:600;color:var(--muted)}
+  :root[data-look="quiet"] .status.ok{background:var(--ok-soft);color:var(--ok)}
+  :root[data-look="quiet"] .status.bad{background:var(--bad-soft);color:var(--bad)}
+  :root[data-look="quiet"] .dot{width:7px;height:7px}
+  :root[data-look="quiet"] .auth{max-width:none;margin:0;padding:22px;border-radius:16px;border:1px solid var(--line);background:var(--card);box-shadow:var(--shadow)}
+  :root[data-look="quiet"] .tabs{background:var(--field);border:0;border-radius:10px;padding:3px;margin-bottom:6px}
+  :root[data-look="quiet"] .tabs button{height:32px;padding:0;font-size:14px;font-weight:500;color:var(--muted);border-radius:8px}
+  :root[data-look="quiet"] .tabs button[aria-selected=true]{background:var(--card);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+  :root[data-look="quiet"] .auth label{font-size:13px;font-weight:600;color:var(--text);margin:14px 0 6px}
+  :root[data-look="quiet"] .auth input{height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:15px}
+  :root[data-look="quiet"] .auth input:focus{outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:1px}
+  :root[data-look="quiet"] .auth .btn{height:42px;margin-top:16px;border-radius:10px;font-size:15px;box-shadow:none}
+  :root[data-look="quiet"] .forgot{text-align:right;margin-top:8px;font-size:13px}
+  :root[data-look="quiet"] .forgot a{color:var(--accent-text)}
+  :root[data-look="quiet"] h2{text-align:left;font-size:24px;font-weight:700;letter-spacing:-.02em;margin:24px 0 16px}
+  :root[data-look="quiet"] .grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding-bottom:48px}
+  :root[data-look="quiet"] .grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+  :root[data-look="quiet"] .card{border-radius:12px;padding:18px;box-shadow:none;border-color:var(--line)}
+  :root[data-look="quiet"] .card:hover{border-color:var(--accent-line-strong)}
+  :root[data-look="quiet"] .card h3{font-size:16px;font-weight:600;margin:0 0 6px}
+  :root[data-look="quiet"] .card p{font-size:14px;line-height:1.5;color:var(--muted)}
+  :root[data-look="quiet"] .qico{width:28px;height:28px;border-radius:8px;background:var(--c);color:#fff;display:grid!important;place-items:center;margin-bottom:14px}
+  :root[data-look="quiet"] .start{text-align:left!important}
+  :root[data-look="quiet"] footer{text-align:left;font-size:13px}
+  @media(max-width:900px){
+    :root[data-look="quiet"] .wrap{padding:0 24px}
+    :root[data-look="quiet"] .top{grid-template-columns:1fr;padding:36px 0 32px;gap:32px}
+    :root[data-look="quiet"] .hero h1{font-size:36px}
+    :root[data-look="quiet"] .hero p{font-size:17px}
+    :root[data-look="quiet"] .grid,:root[data-look="quiet"] .grid.three{grid-template-columns:1fr 1fr}
+  }
+  @media(max-width:520px){:root[data-look="quiet"] .grid,:root[data-look="quiet"] .grid.three{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
+<header class="qnav q-only">
+  <a class="qbrand" href="/"><span class="qtile"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg></span><span class="qname">PAI</span></a>
+  <nav class="qlinks" aria-label="PAI"><a class="on" href="/" aria-current="page">Home</a><a href="/chat">Chat</a><a href="/api/v1/account/help">Help</a><a href="/api/v1/account/settings">Settings</a></nav>
+  <a class="qacct out" id="qacct" href="#account"><span class="qav" id="qacct-av" hidden></span><span class="qacct-t" id="qacct-t">Sign in</span></a>
+</header>
 <div class="wrap">
-  <nav>
+  <nav class="hud-only">
     <span class="logo">PAI</span>
     <div>
       <a href="/chat">Chat</a>
@@ -60,12 +109,13 @@
     </div>
   </nav>
 
+  <div class="top">
   <section class="hero">
     <h1>All you need is one.</h1>
     <p><strong>Just ask. PAI makes it happen.</strong> One assistant for your phone, laptop, desktop and server: tell it what you want in plain language and it plans the steps and runs them on whichever of your devices is best suited.</p>
     <a class="btn primary" id="cta" href="#account">Sign in / Sign up</a>
     <a class="btn" href="#what">What can PAI do?</a>
-    <div><span class="status"><span class="dot" id="dot"></span><span id="st">Checking server…</span></span></div>
+    <div><span class="status" id="status"><span class="dot" id="dot"></span><span id="st">Checking server…</span></span></div>
   </section>
 
   <section class="card auth" id="account">
@@ -85,19 +135,21 @@
       </div>
       <button class="btn primary" id="submit" type="submit">Sign in</button>
       <div class="err" id="err" role="alert"></div>
+      <div class="forgot" id="forgot"><a href="/reset-password">Forgot password?</a></div>
     </form>
   </section>
+  </div>
 
   <h2 id="what">What PAI can do</h2>
   <section class="grid">
-    <div class="card"><h3>Know</h3><p>Search the web and maps, read your documents, check a device or a repository, and get the answer in one reply.</p></div>
-    <div class="card"><h3>Build</h3><p>Create and change files and notes, run commands and manage containers on your own devices.</p></div>
-    <div class="card"><h3>Control</h3><p>Take a photo, look at a screen, drive a browser or an app, with approval for anything that acts on a device.</p></div>
-    <div class="card"><h3>Automate</h3><p>Schedule work, watch a long job and tell you when it finishes, or start an agent that keeps going.</p></div>
+    <div class="card"><span class="qico q-only" style="--c:#2563EB"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><h3>Know</h3><p>Search the web and maps, read your documents, check a device or a repository, and get the answer in one reply.</p></div>
+    <div class="card"><span class="qico q-only" style="--c:#EA580C"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span><h3>Build</h3><p>Create and change files and notes, run commands and manage containers on your own devices.</p></div>
+    <div class="card"><span class="qico q-only" style="--c:#7C3AED"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg></span><h3>Control</h3><p>Take a photo, look at a screen, drive a browser or an app, with approval for anything that acts on a device.</p></div>
+    <div class="card"><span class="qico q-only" style="--c:#0D9488"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><h3>Automate</h3><p>Schedule work, watch a long job and tell you when it finishes, or start an agent that keeps going.</p></div>
   </section>
 
   <h2 id="how">How it works</h2>
-  <section class="grid">
+  <section class="grid three">
     <div class="card"><h3>1. You ask</h3><p>Type or speak a goal. You do not pick tools or plugins.</p></div>
     <div class="card"><h3>2. PAI plans</h3><p>It breaks the goal into steps and checks that each one can really run.</p></div>
     <div class="card"><h3>3. Your devices act</h3><p>The best connected device does each step. Risky actions ask you first, and remote access is off until you turn it on per device.</p></div>
@@ -112,7 +164,7 @@
   </section>
 
   <h2 id="start">Get started</h2>
-  <p style="text-align:center;color:var(--mut);margin:0 0 56px">Create an account above, open PAI on a device and ask for something. <a href="/api/v1/account/help">Read the help</a> for what to try first.</p>
+  <p class="start" style="text-align:center;color:var(--mut);margin:0 0 56px">Create an account above, open PAI on a device and ask for something. <a href="/api/v1/account/help">Read the help</a> for what to try first.</p>
 
   <footer>PAI · Personal AI Runtime <span id="ver"></span></footer>
 </div>
@@ -131,13 +183,23 @@ const $=id=>document.getElementById(id);
     $('account').style.display=on?'none':'';
     $('cta').textContent=on?'Open chat':'Sign in / Sign up';
     $('cta').href=on?'/chat':'#account';
+    $('qacct').classList.toggle('out',!on);
+    $('qacct').href=on?'/api/v1/account/settings':'#account';
+    $('qacct-t').textContent=on?'Your account':'Sign in';
+    $('qacct-av').hidden=!on;
   };
   show(true);
   fetch('/api/v1/account/profile',{headers:{Authorization:'Bearer '+tok}}).then(r=>{
     if(r.status===401){
       try{sessionStorage.removeItem(TOKEN_KEY);localStorage.removeItem(TOKEN_KEY)}catch{}
       show(false);
+      return null;
     }
+    return r.ok?r.json():null;
+  }).then(p=>{
+    if(!p)return;
+    const nm=(p.display_name||p.email||'').trim();
+    $('qacct-av').textContent=nm.split(/[\s@.]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('')||'?';
   }).catch(()=>{});   // server unreachable: keep the signed-in view
 })();
 function setMode(m){
@@ -148,6 +210,7 @@ function setMode(m){
   $('submit').textContent=m==='login'?'Sign in':'Create account';
   $('password').autocomplete=m==='login'?'current-password':'new-password';
   $('err').textContent='';
+  $('forgot').hidden=m!=='login';
 }
 $('tab-login').onclick=()=>setMode('login');
 $('tab-register').onclick=()=>setMode('register');
@@ -183,9 +246,11 @@ $('auth-form').addEventListener('submit',async e=>{
 });
 fetch('/api/v1/system/health').then(r=>r.ok?r.json().catch(()=>({})):Promise.reject()).then(d=>{
   document.getElementById('dot').className='dot ok';
+  document.getElementById('status').className='status ok';
   document.getElementById('st').textContent='Server online';
 }).catch(()=>{
   document.getElementById('dot').className='dot bad';
+  document.getElementById('status').className='status bad';
   document.getElementById('st').textContent='Server unreachable';
 });
 </script>

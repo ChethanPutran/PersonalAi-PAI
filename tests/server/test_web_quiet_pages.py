@@ -1,0 +1,91 @@
+"""The user web pages in the quiet look (PAI-FE-011 phase 7b): the shared site header, the sign-in / sign-up page and
+the public "Reset your password" page for an admin-issued code."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from pai.api.middleware.auth import _PUBLIC_PATHS
+from pai.api.routes import auth as auth_routes
+from pai.api.routes import home as home_routes
+from pai.common.constants import API_PREFIX
+
+USER_DIR = Path(__file__).resolve().parents[2] / "src" / "pai" / "api" / "user"
+
+
+def _client(look: str | None = None) -> TestClient:
+    app = FastAPI()
+    app.include_router(home_routes.router)
+    app.include_router(auth_routes.router, prefix=API_PREFIX)
+    if look is not None:
+        app.state.context = SimpleNamespace(running_settings={"appearance": {"look": look}})
+    return TestClient(app)
+
+
+@pytest.mark.parametrize("path", ["/reset-password", f"{API_PREFIX}/auth/login"])
+@pytest.mark.parametrize("look", ["quiet", "hud"])
+def test_auth_pages_are_served_with_the_look(path: str, look: str) -> None:
+    response = _client(look).get(path)
+    assert response.status_code == 200
+    assert f'data-look="{look}"' in response.text
+    assert response.headers["cache-control"] == "no-cache"
+
+
+def test_reset_page_is_public() -> None:
+    assert "/reset-password" in _PUBLIC_PATHS
+
+
+def test_reset_page_posts_the_code_and_says_what_the_app_says() -> None:
+    page = _client().get("/reset-password").text
+    assert "<h1>Reset your password</h1>" in page
+    assert '"/api/v1/auth/reset-password"' in page
+    assert "new_password: pw" in page
+    for status, text in (
+        (400, "That code is wrong or has expired. Ask your admin for a new one."),
+        (429, "Too many tries. Ask your admin for a new code."),
+    ):
+        assert f"status === {status}" in page and text in page
+    assert "status === 422" in page and "Choose a stronger password." in page
+    assert "Password changed. Sign in with your new password." in page
+    assert 'href="/api/v1/auth/login"' in page
+
+
+def test_sign_in_page_signs_in_signs_up_and_links_the_reset_page() -> None:
+    page = _client().get(f"{API_PREFIX}/auth/login").text
+    for needle in (
+        "Sign in to PAI",
+        "Create your account",
+        'href="/reset-password"',
+        'href="#register"',
+        '"/api/v1/account/profile"',
+        "PAIWebDevice.start",
+        'location.href = "/chat"',
+        '"pai.settings.token"',
+    ):
+        assert needle in page, needle
+    assert "console.log" not in page  # the old page only logged the token
+
+
+def test_home_links_the_reset_page_and_carries_the_site_header() -> None:
+    page = _client().get("/").text
+    assert 'href="/reset-password"' in page
+    assert '<header class="qnav q-only">' in page
+    assert "hud-only" in page  # the HUD navigation stays for the HUD look
+
+
+def test_chat_page_carries_the_site_header_with_chat_selected() -> None:
+    page = _client().get("/chat").text
+    assert '<header class="qnav q-only">' in page
+    assert '<a class="on" href="/chat" aria-current="page">Chat</a>' in page
+    assert 'id="qacct-av"' in page
+
+
+def test_quiet_only_markup_is_hidden_in_the_hud_look() -> None:
+    css = (USER_DIR / "site.css").read_text(encoding="utf-8")
+    assert ".q-only { display: none !important; }" in css
+    assert ':root[data-look="quiet"] .hud-only { display: none !important; }' in css

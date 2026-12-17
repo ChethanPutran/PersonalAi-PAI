@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 1.1 |
+| Version | 1.4 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -247,8 +247,8 @@ Differences from these boards that are deliberate or wait for data (details in t
 - Watches: no CPU / memory / progress bars and no "Tell me when" choices (not in the watch data); a watch is
   started by asking PAI, so there is no New watch button.
 - Documents: no upload date, preview or page count (not in the upload list). Download is wired since 1.0.
-- Transfers: no Pause (the transfers API has none), only Cancel / Cancel all.
 - Settings: no settings search (Usage since 1.1); Appearance is Light / Dark (the setting is a yes/no).
+- Transfers: Pause / Resume (desktop rows) and Pause all / Resume all (phone) since the transfer pause API (PAI-COM-004 4.5).
 - Sign in: "Keep me signed in" added in 1.0. Voice: the desktop board was added in 1.0.
 - States: the "usage limit reached", "run on another device instead" and "permission denied" cards are not built:
   the chat response carries no error code for the limit, a task cannot be moved to another device, and a denial is
@@ -294,7 +294,7 @@ approvals). The HUD look ignores links (it opens the tab as before).
 
 Differences kept on purpose in 1.0 (search now opens the exact item, phase 7c): no "Scan QR code" on the phone server picker (no scanner); Welcome steps explain,
 they are not buttons (no pairing flow); search finds uploaded documents, not device folders, and opens the tab only;
-Send a file's dialog only chooses the file (From / To / Send stay in the transfers form); agent recovery shows "Step N"
+Send a file's dialog has the file list, To and Send, but From is this device (no swap; getting a file from another device stays in the transfers form and the phone's Get link) and the path crumb starts at "Folders"; agent recovery shows "Step N"
 only; the install dialog's folder list is the shared settings form; the editor's "approve now" view after saving is
 still HUD and it shows the parameter, catch-up and grace rows the board leaves out; no Usage section in Settings.
 
@@ -308,6 +308,31 @@ account (never a password). The phone server picker has "Scan QR code" (`ui/auth
 Android and iOS only, behind the `QrScanner` seam); the scanned text goes through the same `ServerAddress.parse` and
 connection check as a typed address. Still open: a one-time enrollment code on that page (the server mints enrollment
 tokens only for a managed cloud server's pre-created device; an owner route would need a device record first).
+
+Phase 7b, user web pages (branch `feat/web-quiet-pages`; settings and help are in "Phase 7b, settings and help" below): in the
+quiet look the pages follow the WebHome, WebSignIn, WebSignUp, WebChat and WebApproval boards (desktop and phone),
+compared side by side with board renders at 1280x800 and 390x844, light and dark. The HUD look is unchanged (its markup
+is kept and hidden only in quiet; quiet-only markup carries `.q-only`, HUD-only `.hud-only`).
+- `site.css` gains quiet tokens (`--sel`, `--field`, `--soft`, `--accent-text`, `--avatar`) and shared parts every user
+  page reuses: site header `.qnav` (brand `.qbrand` / `.qtile`, links `.qlinks`, account pill `.qacct` + `.qav`),
+  fields `.qlabel` / `.qfield`, buttons `.qbtn`, the centred auth card `.qpage` / `.qcard` / `.qmsg`.
+- Home: site header, hero beside the sign-in card, "What PAI can do" cards with coloured icon tiles, status pill,
+  "Forgot password?" link.
+- Sign in / sign up (`GET /api/v1/auth/login`, `#register`): replaces the old page that only logged the token. It
+  stores the token like the home page, starts the web device, sets the optional name through `PATCH /account/profile`
+  after sign-up and opens the chat. Served `no-cache`.
+- "Reset your password" (`GET /reset-password`, public, `reset.html`): email, admin-issued code, new password twice;
+  posts `POST /api/v1/auth/reset-password` with the app's messages (400 wrong or expired code, 422 first validation
+  message, 429 too many tries, ask for a new code). Linked from the home page and the sign-in page.
+- Chat: site header with Chat selected, a title bar with the find button, accent user bubbles, a "PAI" label over
+  replies, steps as a bordered card with monospaced rows, the composer as one card (input above, mic / Save / Send
+  below); the approval dialog has a light blurred backdrop, a sentence-case risk pill, a code pill for the action,
+  bordered parameter rows, radio-card scopes and an outlined Deny (side by side on phones too).
+- Deliberate gaps: the sign-in button says "Sign in" (the board's "Login"); the chat sidebar keeps its profile /
+  settings / sign-out footer on desktop (the board shows it on phones only); on phones the chat list stays a drawer
+  behind the menu button instead of the board's stacked list above the conversation; the chat's step card keeps its
+  existing text ("Done · 2 steps"); the settings and help pages draw the same site header with their own `.q-top`
+  classes (built in parallel), so the user pages have two header implementations to merge later.
 
 Phase 2 (first version) implemented (branch `feat/ui-components-shell-home`, superseded by 2b above):
 
@@ -375,6 +400,8 @@ links under each other, the page scrolls them in one row instead.
   wires them, at
   1280 x 800 and 390 x 844, light and dark, against goldens; sidebar groups, search, account menu, badge, tablet rail,
   phone tab bar and More page).
+- Phase 7b, home / sign in / chat / reset: `.venv/bin/python -m pytest tests/server/test_web_quiet_pages.py
+  tests/server/test_appearance_api.py tests/server/test_web_approval_dialog.py -q`.
 - Phase 7c: `flutter test test/ui/quiet_links_test.dart test/ui/quiet_notifications_test.dart`.
 - App: `flutter test test/appearance test/ui/looks_test.dart` (parsing, service restore/refresh/offline, theme per look,
   contrast, every main screen built in both looks, dark and light, with no exception; the shell in both looks at phone,
@@ -395,6 +422,7 @@ links under each other, the page scrolls them in one row instead.
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-17 | 1.4 | Fix: the Capabilities Available tab's rows open their plugin again (ISS-0366). |
 | 2026-12-16 | 1.2 | Phase 7b, settings and help: the user Settings and Help web pages in the quiet look (top bar, section card, usage card, help tiles, search and questions); HUD unchanged. |
 | 2026-12-16 | 0.2 | Phase 2: components, motion primitives, shell, Home, Assistant; rail overflow fixed (ISS-0362). |
 | 2026-12-16 | 0.3 | Phase 2b: mockup-matched tokens, icons, building blocks, navigation, Home and Assistant. |
@@ -405,7 +433,8 @@ links under each other, the page scrolls them in one row instead.
 | 2026-12-16 | 0.9 | Phases 5 and 6: Agents, Automations, Watches, Notes, Documents, Transfers, Settings, Help, Sign in, Voice, Test task, start-up screen; quiet empty/error/loading states and the offline banner. |
 | 2026-12-16 | 1.1 | Settings > Usage, the "Add a device" page (Welcome, Devices) with the server's QR code, "Scan QR code" on the phone server picker. |
 | 2026-12-16 | 1.0 | Every remaining app board: sign-in flow (server choice, sign up, admin-code password reset, welcome, sign out), search, notifications, Home re-matched, dialogs, settings sub-pages, automation editor, desktop voice, tablet Home; document download wired. |
-| 2026-12-16 | 1.1 | Phase 7c: server notification feed in the bell, deep links from search and notifications, device file search row (ISS-0365). |
+| 2026-12-16 | 1.3 | Phase 7c: server notification feed in the bell, deep links from search and notifications, device file search row (ISS-0366). |
+| 2026-12-17 | 1.5 | Phase 7b: user web pages in the quiet look (home, sign in / sign up, chat, approval dialog) and the web "Reset your password" page. |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 
 ## 12. References
