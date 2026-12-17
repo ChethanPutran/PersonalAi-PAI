@@ -21,6 +21,7 @@ from typing import Any
 from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.storage.models import PluginPolicyModel, utc_now
@@ -75,7 +76,7 @@ class PluginPolicyService:
             try:
                 async with self._session_factory() as session:
                     rows = (await session.execute(select(PluginPolicyModel))).scalars().all()
-            except Exception as exc:  # noqa: BLE001 - unreadable: every action asks until it can be read
+            except (SQLAlchemyError, OSError) as exc:  # unreadable: every action asks until it can be read
                 logger.error("plugin policies unreadable, every plugin action will ask: {}", exc)
                 return None
             self._policies = {r.plugin_id: _to_policy(r) for r in rows}
@@ -170,6 +171,6 @@ async def apply_new_account_defaults(context: Any, session: AsyncSession, user_i
         return []
     try:
         return await policies.apply_new_user_defaults(session, user_id, plugin_manager.is_builtin_plugin)
-    except Exception as exc:  # noqa: BLE001 - the account is created without the defaults; logged
+    except SQLAlchemyError as exc:  # the account is created without the defaults; logged
         logger.error("could not switch on the default plugins for new account {}: {}", user_id, exc)
         return []

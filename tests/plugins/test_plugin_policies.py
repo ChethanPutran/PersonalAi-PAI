@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from pai.plugins.policies import ADMIN_ASKS_KEY, ASK_EACH_USE_REASON, PluginPolicyService
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
@@ -57,7 +58,7 @@ async def test_policies_are_stored_and_off_by_default(session_factory):
 @pytest.mark.asyncio
 async def test_an_unreadable_policy_table_makes_every_action_ask():
     def broken():
-        raise RuntimeError("database down")
+        raise OperationalError("SELECT plugin_policies", {}, ConnectionRefusedError("database down"))
 
     svc = PluginPolicyService(broken)  # type: ignore[arg-type]
     assert await svc.asks_each_use("files", "files.read") is True
