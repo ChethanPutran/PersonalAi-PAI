@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-17 |
-| Version | 2.4 |
+| Version | 2.5 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -604,6 +604,7 @@ HUD layout rules at the end of `views.css`.
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
+| 2026-12-17 | 2.5 | Goldens: the two `quiet send_file desktop` images now show the "Home" crumb from #474 (ISS-0383). CI skips goldens (`PAI_SKIP_GOLDENS=1`), so a PR that changes a shared widget must run the full `flutter test` locally to catch other tests' images. |
 | 2026-12-17 | 2.4 | Fix: the admin Events log can be sorted (Time and Type header buttons, ascending/descending, `aria-sort`, keyboard; default newest first), its text filter also searches older events on the server (`/admin/events/history?text=`, debounced) and says how many older matches it found, and every admin `table.data` gets click-to-sort headers (`js/table_sort.js`: numbers, durations, sizes and the console's time formats compared as values, empty cells last, detail rows kept with their row, the order kept across polling repaints; Actions/Details columns not sortable; phone cell labels without the arrow). Same in both looks (ISS-0382). |
 | 2026-12-17 | 2.3 | Fix: chats can be renamed and deleted in both looks: quiet desktop rows show rename/delete icons on hover or keyboard focus and a right-click / long-press menu, phone rows have a more button, the desktop header menu has "Rename this chat", the phone conversation header has a more menu (Rename, Delete), HUD rows have rename next to delete; rename is a small dialog (Enter saves, Esc cancels, empty refused, trimmed, 256 characters like the server), delete asks first, deleting the open chat starts a new one, failures show a snackbar (ISS-0381). |
 | 2026-12-17 | 2.2 | Fix: one site header for the user web pages (`site-header.html` + `site-header.js`, the settings/help `.q-top` copy removed), trace rows show channel and device (`TraceSummary.channel` / `device_id`, `device_name` in the list), and the quiet trace overview merges Tasks and Tool calls into one table (ISS-0379). |
