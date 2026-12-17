@@ -37,6 +37,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "tracing": ("tracing.tool_results", "tracing.warn_repeated_min_bytes"),
     "summary": ("context.summary",),
     "appearance": ("appearance",),
+    "alerts": ("alerts",),
     "planning": (
         "orchestration.planning_strategy",
         "orchestration.staged_planning",
@@ -205,6 +206,15 @@ def _reload_planning(context: Any, config: Any) -> str:
     return f"planning strategy: {registry.default.value}"
 
 
+def _reload_alerts(context: Any, config: Any) -> str:
+    """Hand the new rules to the running alert checks (PAI-OBS-010); the next check uses them."""
+    service = getattr(context, "alerts", None)
+    if service is not None:
+        service.apply_config(config.alerts)
+    on = sum(1 for name in type(config.alerts.rules).model_fields if getattr(config.alerts.rules, name).enabled)
+    return f"alerts: {'on' if config.alerts.enabled else 'off'}, {on} rule(s) on"
+
+
 _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "llm": _reload_llm,
     "voice": _reload_voice,
@@ -217,6 +227,7 @@ _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "summary": _reload_summary,
     "planning": _reload_planning,
     "appearance": _reload_appearance,
+    "alerts": _reload_alerts,
 }
 
 

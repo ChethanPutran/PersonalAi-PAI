@@ -16,6 +16,7 @@ from pydantic_settings import (
 
 from pai.common.enums.llm import LLMProviderName, LLMRouteName
 from pai.config.models.admin import AdminConfig
+from pai.config.models.alerts import AlertsConfig
 from pai.config.models.app import APIConfig, AppConfig, SeverConfig
 from pai.config.models.appearance import AppearanceConfig
 from pai.config.models.channels import ChannelsConfig
@@ -278,6 +279,7 @@ class Config(BaseSettings):
     tasks: TaskConfig = Field(default_factory=TaskConfig)
     task_events: TaskEventsConfig = Field(default_factory=TaskEventsConfig)
     notification_feed: NotificationFeedConfig = Field(default_factory=NotificationFeedConfig)  # the app's bell
+    alerts: AlertsConfig = Field(default_factory=AlertsConfig)  # admin alerts (PAI-OBS-010)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
     resource_monitor: ResourceMonitorConfig = Field(default_factory=ResourceMonitorConfig)
     admin: AdminConfig = Field(default_factory=AdminConfig)

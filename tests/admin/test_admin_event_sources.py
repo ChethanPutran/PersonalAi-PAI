@@ -19,7 +19,7 @@ class FakeBus:
 
 
 def test_every_family_is_streamed_and_recorded():
-    for family in ("task", "dag", "device", "plugin", "managed_server", "agent", "user", "audit"):
+    for family in ("task", "dag", "device", "plugin", "managed_server", "agent", "user", "audit", "alert"):
         assert f"{family}.*" in ADMIN_PATTERNS
 
 

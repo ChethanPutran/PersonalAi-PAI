@@ -92,6 +92,7 @@ class PAIAppContext:
         None  # SessionSummarizer: rolling per-chat summary of older turns (pai.memory.summary)
     )
     notification_feed: Any | None = None  # NotificationFeed: the app's bell, GET /notifications (pai.notifications)
+    alerts: Any | None = None  # AlertService: admin alerts, /admin/alerts (pai.alerts); started by the lifespan
     watches: Any | None = None  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: object | None = None  # pai.updates.UpdateService (automatic updates)
     model_registry: ModelRegistry | None = None  # config/models.yaml (capabilities + prices)

@@ -164,6 +164,7 @@
 | PAI-OBS-008 | [Code Review](07_observability/code_review.md) | Approved | Implemented |
 | PAI-OBS-006 | [Logging, Resource Monitoring and Component Health](07_observability/logging_and_health.md) | Approved | Partially Implemented |
 | PAI-OBS-009 | [Trace Overview (admin Traces: one page per request, linked traces)](07_observability/trace_overview.md) | Approved | Implemented |
+| PAI-OBS-010 | [Admin Alerts (fixed rules, history, notification feed)](07_observability/admin_alerts.md) | Approved | Implemented |
 | PAI-OBS-007 | [Trace Diagnostics (tool results, repeat warnings, failure fields, code references)](07_observability/trace_diagnostics.md) | Approved | Implemented |
 
 ### 08 Security

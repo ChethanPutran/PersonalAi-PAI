@@ -1,0 +1,31 @@
+/* PAI Admin, quiet look: Alerts (PAI-OBS-010, board AdminAlerts). Loaded after quiet.css; like it, every rule is scoped
+   under html[data-look="quiet"], so the HUD is untouched. The layout itself is in views.css (both looks). */
+
+html[data-look="quiet"] .alerts-page .alerts-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 0.83fr); gap: var(--s-4); }
+@media (max-width: 1000px) { html[data-look="quiet"] .alerts-page .alerts-grid { grid-template-columns: 1fr; } }
+html[data-look="quiet"] .alerts-page .card { overflow: hidden; }
+html[data-look="quiet"] .alerts-page .card-head { padding-bottom: var(--s-1h); }
+html[data-look="quiet"] .alerts-recent .card-head .sub { font-size: var(--fs-sm); }
+html[data-look="quiet"] .alert-rule { padding: var(--s-2) var(--s-3h); min-height: 56px; }
+html[data-look="quiet"] .alert-rule:hover { background: var(--q-hover); }
+html[data-look="quiet"] .alert-rule-text strong { font-weight: 600; font-size: var(--fs-md); color: var(--text); line-height: 1.25; }
+html[data-look="quiet"] .alert-rule.off .alert-rule-text strong { color: var(--text); }
+html[data-look="quiet"] .alert-rule .sub-line,
+html[data-look="quiet"] .alert-text .sub-line { margin: 0; font-size: var(--fs-sm); color: var(--text-dim); line-height: 1.3; }
+html[data-look="quiet"] .alert-delivery { font-size: var(--fs-sm); color: var(--text-dim); }
+html[data-look="quiet"] .alert-item { padding: var(--s-2) var(--s-3h); min-height: 37px; }
+html[data-look="quiet"] .alert-title { font-size: var(--fs-ui); color: var(--text); }
+html[data-look="quiet"] .alert-text .sub-line:empty { display: none; }
+html[data-look="quiet"] .alert-dot { width: 7px; height: 7px; background: var(--info); }
+html[data-look="quiet"] .alert-dot.tone-ok { background: var(--ok); }
+html[data-look="quiet"] .alert-dot.tone-warn { background: var(--warn); }
+html[data-look="quiet"] .alert-dot.tone-danger { background: var(--danger); }
+html[data-look="quiet"] .alert-time { font-size: var(--fs-sm); color: var(--text-dim); }
+html[data-look="quiet"] .alerts-empty { padding: var(--s-3h); font-size: var(--fs-ui); color: var(--text-faint); }
+
+/* the board's switch: a filled track with a white knob */
+html[data-look="quiet"] .alert-rule .switch .knob { width: 36px; height: 20px; border: 0; background: var(--line-strong); }
+html[data-look="quiet"] .alert-rule .switch .knob::after { top: 2px; left: 2px; width: 16px; height: 16px; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
+html[data-look="quiet"] .alert-rule .switch input:checked + .knob { background: var(--accent); }
+html[data-look="quiet"] .alert-rule .switch input:checked + .knob::after { transform: translateX(16px); background: #fff; }
+html[data-look="quiet"] .alert-item .row-actions .btn { height: 26px; }

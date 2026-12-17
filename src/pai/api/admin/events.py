@@ -1,5 +1,5 @@
-"""Admin-scoped live event stream: task, DAG, device, plugin, cloud-server, agent, user and audit events of ALL
-sessions as SSE."""
+"""Admin-scoped live event stream: task, DAG, device, plugin, cloud-server, agent, user, audit and alert events of
+ALL sessions as SSE."""
 
 from __future__ import annotations
 
@@ -11,7 +11,17 @@ from loguru import logger
 
 from pai.api.routes.task_stream import StreamedEvent
 
-ADMIN_PATTERNS = ("task.*", "dag.*", "device.*", "plugin.*", "managed_server.*", "agent.*", "user.*", "audit.*")
+ADMIN_PATTERNS = (
+    "task.*",
+    "dag.*",
+    "device.*",
+    "plugin.*",
+    "managed_server.*",
+    "agent.*",
+    "user.*",
+    "audit.*",
+    "alert.*",
+)
 HEARTBEAT_SECONDS = 15.0
 
 
