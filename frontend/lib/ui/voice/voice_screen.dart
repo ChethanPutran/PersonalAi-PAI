@@ -8,15 +8,15 @@ import '../../services/voice/voice_tuning.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
+import 'voice_captions_view.dart';
 
 part 'voice_quiet.dart';
 
 /// Full-screen, hands-free voice conversation (ChatGPT-voice style).
 ///
-/// It shows NO transcript and NO reply text: you talk, PAI answers out loud, and the screen only
-/// says what state it is in (listening / thinking / speaking) with the orb. Showing the words first
-/// made the answer feel late. Both sides of every turn are stored in the chat session by the server,
-/// so the text is in the chat when you come back.
+/// Like the captions of a video call, it shows both sides live under the orb ([VoiceCaptionsView], ISS-0387):
+/// your words while you say them, PAI's reply while it is being spoken. Both sides of every turn are also
+/// stored in the chat session by the server, so the text is in the chat when you come back.
 ///
 /// Push it with [VoiceScreen.open]; it returns when the user ends the call so the
 /// caller can refresh the chat (voice turns are stored in the same session).
@@ -136,7 +136,9 @@ class _VoiceScreenState extends State<VoiceScreen> {
         final speaking = _c.state == VoiceState.speaking;
         final orb = _orbState;
         final shortest = MediaQuery.sizeOf(context).shortestSide;
-        final orbSize = (shortest * 0.72).clamp(200.0, 340.0);
+        final captioned = !_c.captions.isEmpty;
+        // Once there are captions the orb makes room for them.
+        final orbSize = captioned ? (shortest * 0.44).clamp(150.0, 230.0) : (shortest * 0.72).clamp(200.0, 340.0);
         final labelColor = _c.error != null && !_c.active
             ? scheme.error
             : _c.muted
@@ -173,7 +175,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
                       ),
                     ),
                     Expanded(
-                      flex: 5,
+                      flex: captioned ? 3 : 5,
                       child: Center(
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
@@ -195,8 +197,13 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     ),
                     const SizedBox(height: 14),
                     Expanded(
-                      flex: 3,
-                      child: Center(child: _ErrorNote(error: _c.error)),
+                      flex: captioned ? 5 : 3,
+                      child: Column(
+                        children: [
+                          _ErrorNote(error: _c.error),
+                          Expanded(child: VoiceCaptionsView(lines: _c.captions.lines)),
+                        ],
+                      ),
                     ),
                     if (_showKeyboard)
                       Padding(
@@ -243,7 +250,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   }
 }
 
-/// The only text besides the state label: something went wrong (no microphone, connection lost...).
+/// Shown above the captions when something went wrong (no microphone, connection lost...).
 class _ErrorNote extends StatelessWidget {
   final String? error;
   const _ErrorNote({required this.error});

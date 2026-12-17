@@ -1,8 +1,9 @@
 part of 'voice_screen.dart';
 
 // The quiet look's voice screen (board PhoneVoice, PAI-FE-011): the state in words over a calm accent orb whose
-// rings follow the voice level, what you said once PAI heard it (never the reply, which is spoken), the safety
-// line, and Mute / Stop / End. Everything goes through the same controller as the HUD screen.
+// rings follow the voice level, the live captions of both sides (ISS-0387: the board showed only the user's last
+// line; the user asked for call captions), the safety line, and Mute / Stop / End. Everything goes through the
+// same controller as the HUD screen.
 
 extension _QuietVoice on _VoiceScreenState {
   Widget _quietBuild(BuildContext context) {
@@ -16,12 +17,16 @@ extension _QuietVoice on _VoiceScreenState {
         : _c.muted
         ? p.amber
         : d.accentText;
-    final heard = _c.userText.trim();
+    final lines = _c.captions.lines;
+    final captioned = lines.isNotEmpty;
     final level = _c.muted || !_c.active ? 0.0 : _c.level.clamp(0.0, 1.0);
     final shortest = MediaQuery.sizeOf(context).shortestSide;
     // Board Voice (desktop): a full-width bar with a hairline, a 230 px orb and 56 px buttons; PhoneVoice: larger.
     final wide = !paiIsPhone(context);
-    final orb = wide ? 230.0 : (shortest * 0.56).clamp(180.0, 260.0);
+    // Once there are captions the orb makes room for them.
+    final orb = captioned
+        ? (wide ? 150.0 : (shortest * 0.34).clamp(110.0, 150.0))
+        : (wide ? 230.0 : (shortest * 0.56).clamp(180.0, 260.0));
     final button = wide ? 56.0 : 64.0;
 
     Widget round({
@@ -183,9 +188,12 @@ extension _QuietVoice on _VoiceScreenState {
                       if (!wide) topBar,
                       Expanded(
                         child: Column(
-                          mainAxisAlignment: wide ? MainAxisAlignment.start : MainAxisAlignment.center,
+                          mainAxisAlignment: wide || captioned ? MainAxisAlignment.start : MainAxisAlignment.center,
                           children: [
-                            if (wide) const SizedBox(height: 70),
+                            if (wide)
+                              SizedBox(height: captioned ? 28 : 70)
+                            else if (captioned)
+                              const SizedBox(height: 8),
                             GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTap: speaking ? _c.interrupt : null,
@@ -201,24 +209,6 @@ extension _QuietVoice on _VoiceScreenState {
                                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: labelColor),
                               ),
                             ),
-                            if (heard.isNotEmpty && !failed)
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-                                child: Text(
-                                  '“$heard”',
-                                  key: const Key('voice-heard'),
-                                  textAlign: TextAlign.center,
-                                  maxLines: 4,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.3,
-                                    letterSpacing: -0.4,
-                                    color: p.strong,
-                                  ),
-                                ),
-                              ),
                             if (_c.error != null)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(28, 14, 28, 0),
@@ -229,6 +219,7 @@ extension _QuietVoice on _VoiceScreenState {
                                   style: TextStyle(fontSize: 14, height: 1.4, color: p.red),
                                 ),
                               ),
+                            if (captioned) Expanded(child: VoiceCaptionsView(lines: lines)),
                           ],
                         ),
                       ),

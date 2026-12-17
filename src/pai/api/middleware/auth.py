@@ -28,6 +28,7 @@ _PUBLIC_PATHS: set[str] = {
     "/reset-password",  # the web "Reset your password" page (no data; it posts to /api/v1/auth/reset-password)
     "/web-device.js",
     "/voice-prefs.js",
+    "/voice-captions.js",  # the web voice call's live captions (no data)
     "/prompt-tools.js",
     "/approval-dialog.js",
     "/site-header.js",  # the site header's account menu (no data)

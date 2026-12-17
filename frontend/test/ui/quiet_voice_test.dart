@@ -9,8 +9,8 @@ import 'package:pai_mobile/ui/voice/voice_screen.dart';
 import '../voice/fakes.dart';
 import 'golden_harness.dart';
 
-/// The quiet voice screen against the PhoneVoice board: the state over a calm orb, what you said once heard, the
-/// safety line, Mute / End (and Stop while PAI thinks or speaks). Same controller as the HUD screen.
+/// The quiet voice screen against the PhoneVoice board: the state over a calm orb, the live captions of both sides
+/// (ISS-0387), the safety line, Mute / End (and Stop while PAI thinks or speaks). Same controller as the HUD screen.
 const _ready = SessionReady(
   voiceSessionId: 'v',
   chatSessionId: 'c',
@@ -57,7 +57,10 @@ void main() {
     testWidgets('voice, phone, ${mode.name}', (t) async {
       final c = await open(t, const Size(390, 844), mode);
       c.handleEvent(const TranscriptFinal('t', 'Remind me to call the bank at five tomorrow'));
+      c.handleEvent(const AssistantTextDelta('t', 'r', 'Done. I will remind you at 5 pm tomorrow to call the bank.'));
+      c.handleEvent(const AssistantTextDone('t', 'r', 'Done. I will remind you at 5 pm tomorrow to call the bank.'));
       c.handleEvent(const StateChanged(VoiceState.listening));
+      c.handleEvent(const TranscriptPartial('t2', 'And add milk to'));
       await settle(t);
       expect(t.takeException(), isNull);
       await expectGolden(t, 'quiet_voice_phone_${mode.name}');
@@ -67,14 +70,15 @@ void main() {
     testWidgets('voice, desktop, ${mode.name}', (t) async {
       final c = await open(t, const Size(1280, 800), mode);
       c.handleEvent(const TranscriptFinal('t', 'What is using the most disk on my desktop?'));
-      c.handleEvent(const StateChanged(VoiceState.listening));
+      c.handleEvent(const AssistantTextDelta('t', 'r', 'Your Downloads folder, at 48 GB. Most of it is'));
+      c.handleEvent(const StateChanged(VoiceState.speaking));
       await settle(t);
       expect(t.takeException(), isNull);
       await expectGolden(t, 'quiet_voice_desktop_${mode.name}');
     });
   }
 
-  testWidgets('shows the state and what was heard; Stop only while PAI works', (t) async {
+  testWidgets('shows the state and the captions; Stop only while PAI works', (t) async {
     final c = await open(t, const Size(390, 844), ThemeMode.dark);
     c.handleEvent(const StateChanged(VoiceState.listening));
     await settle(t);
@@ -83,7 +87,8 @@ void main() {
     c.handleEvent(const TranscriptFinal('t', 'What is the weather in Berlin?'));
     c.handleEvent(const StateChanged(VoiceState.thinking));
     await settle(t);
-    expect(find.text('“What is the weather in Berlin?”'), findsOneWidget);
+    expect(find.text('What is the weather in Berlin?'), findsOneWidget);
+    expect(find.byKey(const Key('voice-caption-label-user')), findsOneWidget);
     expect(find.byKey(const Key('voice-stop')), findsOneWidget);
     await t.runAsync(() => c.stop().timeout(const Duration(seconds: 2)));
   });
