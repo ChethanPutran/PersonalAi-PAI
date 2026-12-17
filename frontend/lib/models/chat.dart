@@ -81,10 +81,86 @@ class ChatMessage {
 class ChatSessionDetail {
   final ChatSessionSummary session;
   final List<ChatMessage> messages;
-  ChatSessionDetail({required this.session, required this.messages});
+
+  /// How much of the chat is summarized (null from a server that predates it).
+  final ChatContextState? context;
+  ChatSessionDetail({required this.session, required this.messages, this.context});
   factory ChatSessionDetail.fromJson(Map<String, dynamic> j) => ChatSessionDetail(
     session: ChatSessionSummary.fromJson(j['session']),
     messages: (j['messages'] as List).map((e) => ChatMessage.fromJson(e)).toList(),
+    context: j['context'] is Map ? ChatContextState.fromJson(Map<String, dynamic>.from(j['context'] as Map)) : null,
+  );
+}
+
+/// Where a fold of older messages into the session summary is (PAI-MEM-008 "UI status").
+enum CompactionPhase {
+  started,
+  folded,
+  rejected,
+  failed,
+  skipped;
+
+  static CompactionPhase? fromWire(Object? v) {
+    for (final p in values) {
+      if (p.name == v) return p;
+    }
+    return null;
+  }
+}
+
+/// One step of a fold, pushed over the chat status stream (`chat.compaction`). Counts only, never the summary text.
+class ChatCompaction {
+  final String sessionId;
+  final CompactionPhase phase;
+  final int foldedMessages;
+  final int summarizedMessages;
+
+  const ChatCompaction({
+    required this.sessionId,
+    required this.phase,
+    this.foldedMessages = 0,
+    this.summarizedMessages = 0,
+  });
+
+  static ChatCompaction? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final phase = CompactionPhase.fromWire(raw['phase']);
+    final sid = raw['session_id'];
+    if (phase == null || sid is! String) return null;
+    return ChatCompaction(
+      sessionId: sid,
+      phase: phase,
+      foldedMessages: (raw['folded_messages'] as num?)?.toInt() ?? 0,
+      summarizedMessages: (raw['summarized_messages'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+/// The session detail's `context`: what the model reads word for word and how much as a summary.
+class ChatContextState {
+  final bool enabled;
+  final int historyWindow;
+  final int summarizedMessages;
+  final DateTime? summaryUpdatedAt;
+  final bool compacting;
+  final CompactionPhase? lastPhase;
+
+  const ChatContextState({
+    this.enabled = false,
+    this.historyWindow = 10,
+    this.summarizedMessages = 0,
+    this.summaryUpdatedAt,
+    this.compacting = false,
+    this.lastPhase,
+  });
+
+  factory ChatContextState.fromJson(Map<String, dynamic> j) => ChatContextState(
+    enabled: j['enabled'] == true,
+    historyWindow: (j['history_window'] as num?)?.toInt() ?? 10,
+    summarizedMessages: (j['summarized_messages'] as num?)?.toInt() ?? 0,
+    summaryUpdatedAt: j['summary_updated_at'] is String ? DateTime.tryParse(j['summary_updated_at'] as String) : null,
+    compacting: j['compacting'] == true,
+    lastPhase: CompactionPhase.fromWire(j['last_phase']),
   );
 }
 

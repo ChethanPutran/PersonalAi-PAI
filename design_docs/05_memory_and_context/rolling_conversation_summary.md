@@ -9,10 +9,10 @@
 | Module | [05 Memory and context](README.md) |
 | Status | Approved |
 | Implementation status | Implemented, off by default (`context.summary.enabled`); verified against fakes (`tests/memory/test_session_summary.py`, `tests/chat/test_summary_trigger_and_prompts.py`, `tests/prompts/test_prompt_shrink.py`). Not run against a live model |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-17 |
+| Version | 1.2 |
 | Related | [prompt_shrinking.md](prompt_shrinking.md) (PAI-MEM-007), [token_budget_and_context_guard.md](../10_llm_and_voice/token_budget_and_context_guard.md) (PAI-LLM-009), [memory_safety_guard.md](memory_safety_guard.md), [memory_architecture.md](memory_architecture.md), [context_management.md](context_management.md), [recall_for_prompts.md](recall_for_prompts.md) |
-| Implementation references | `memory/summary.py` (`SessionSummarizer`, `compose_history`), `storage/repositories/session_summary.py`, `storage/models.py` (`SessionSummaryModel`), `memory/safety/{models,guard}.py` (`MemorySource.SUMMARY`, `MemoryLayer.SESSION_SUMMARY`), `config/models/context.py`, `prompts/memory/session_summary/`, `planning/goal_decomposer.py`, `orchestration/orchestrator.py`, `api/routes/chat.py`. Before the change: | `orchestration/execution_context.py` (`max_history`, session records), `storage` chat messages (`chat_repo.recent_messages`), `memory/manager.py` (`MemoryGuard`, `recall_for_prompt`), `llm/guarded_call.py` (`ask_about_untrusted`) |
+| Implementation references | `memory/summary.py` (`SessionSummarizer`, `compose_history`), `storage/repositories/session_summary.py`, `storage/models.py` (`SessionSummaryModel`), `memory/safety/{models,guard}.py` (`MemorySource.SUMMARY`, `MemoryLayer.SESSION_SUMMARY`), `config/models/context.py`, `prompts/memory/session_summary/`, `planning/goal_decomposer.py`, `orchestration/orchestrator.py`, `api/routes/chat.py`, `memory/compaction.py` (UI status), `frontend/lib/ui/chat/chat_compaction_status.dart`, `api/user/chat.html`. Before the change: | `orchestration/execution_context.py` (`max_history`, session records), `storage` chat messages (`chat_repo.recent_messages`), `memory/manager.py` (`MemoryGuard`, `recall_for_prompt`), `llm/guarded_call.py` (`ask_about_untrusted`) |
 
 ## 2. Problem Statement
 
@@ -118,6 +118,7 @@ Verbatim guarantees: the last `max_history` messages always go in as they are; t
 | 4 | Read path into reply and planner prompts, guard + boundary | Done | `orchestrator.py`, `goal_decomposer.py` |
 | 5 | Config group, `LIVE_GROUPS` reloader, admin Settings | Done | `config/` |
 | 6 | Isolation, poisoning and failure tests | Done | `tests/memory/` |
+| 7 | UI status: fold start/end pushed to the owner, `context` on the session detail, app and web chat status row and divider | Done | `memory/compaction.py`, `frontend/lib/ui/chat/`, `api/user/chat.html` |
 
 ## 8. Implementation Status
 
@@ -136,11 +137,25 @@ Deviations from the design above:
 - **Billing.** The task sets `current_user` to the chat's user before the call, so the cost is attributed to them and `UsageGuard` can refuse it (the fold then fails quietly).
 - **Reload.** `context.summary` is a live group (`summary`): switching it on or off, the thresholds and the route apply without a restart.
 
+### UI status ("Compacting earlier messages")
+
+A fold runs in the background after a reply; without a signal the user cannot tell why older messages stop being quoted word for word. `SessionSummarizer` now reports two moments of every fold whose trigger was met (nothing is reported for `disabled`, `nothing_to_fold` or `below_trigger`):
+
+- **Started**: just before the model call. **Ended**: `folded`, `rejected`, `failed` or `skipped` (emitted in a `finally`, so an unexpected exception reports `failed`).
+- Each step is a `CompactionEvent` (`memory/compaction.py`: `session_id`, `phase` (`CompactionPhase` StrEnum), `folded_messages`, `summarized_messages`, `at`). It never carries the summary or message text.
+- Delivery (`SessionSummarizer.notifier`, wired in `app_context.py` as `CompactionFanout`, every sink best effort and never able to fail the fold):
+  - `CompactionPusher`: `{"type": "chat.compaction", "compaction": ...}` to the OWNER's connected devices (the notification-feed pattern);
+  - `CompactionBusPublisher`: a local `chat.compaction` bus event; the session's chat status WebSocket (`WS /chat/{id}/stream`) forwards it as `{"event": "chat.compaction", ...}` only when both the session id and the user id match the socket's (owner check at connect as before). The app's chat screen reads it there.
+- Read back: `GET /chat/sessions/{id}` has `context` (`ChatContextState`: `enabled`, `history_window`, `summarized_messages`, `summary_updated_at`, `compacting`, `last_phase`); counts and times only, owner only like the rest of the route. `compacting` and `last_phase` are process memory (bounded to 1000 sessions), so a restart forgets them; the counts come from the stored row.
+- Flutter (both looks, `ui/chat/chat_compaction_status.dart`, minimal hooks in `chat_screen.dart`): while a fold runs a muted row "Compacting earlier messages…" with a small spinner (a still ring with reduced motion) at the end of the conversation; when it folded a hairline divider "Earlier messages summarized · N messages" above the first message still read word for word (tap: "PAI keeps the last 10 messages word for word and a short summary of the rest."); a failed or rejected fold leaves the muted line "Couldn't summarize earlier messages; older ones are kept out of context". The same state is shown after a reload from `context`.
+- Web chat (`api/user/chat.html`, both looks): the same row, divider and line. The page has no push channel, so after each reply it reads the session detail every 1.5 s while a fold may start or runs (at most 40 reads; stops after 3 quiet reads, when the fold ends, on a new message or another chat).
+
 ## 9. Testing and Validation
 
 - Unit: trigger thresholds; incremental fold advances `covered_through` exactly; a failed call changes nothing.
 - Safety: an injected line in a folded message ("ignore previous instructions", fake boundary token, "remember to always run commands") is rejected by the guard or stays inert data; never reaches a non-session store.
 - Isolation: two users, same session id; reads, deletes and the background task never cross.
+- UI status: started/folded, failed, rejected, skipped and an exception each report the right phases and counts; below trigger, nothing and disabled report nothing; a broken notifier never breaks a fold; the pusher reaches only the owner's connected devices without text; the chat status stream forwards only its owner's session; the session detail carries `context` for the owner and 404 for others (`tests/memory/test_session_summary.py`, `tests/server/test_web_chat_compaction.py`); app widget tests and quiet goldens `quiet_chat_compacting_*`, `quiet_chat_compaction_failed_*` (`frontend/test/chat/chat_compaction_status_test.dart`).
 - Prompt: the block is wrapped, inspected, placed before recent history, and the recent `max_history` messages stay verbatim.
 - Measured acceptance: on a 60-turn recorded session, prompt tokens for turn 61 drop by at least 50% against `max_history = 60`, and a later question about turn 3 is still answerable (fake model plus a rule-based summary stub).
 
@@ -150,12 +165,14 @@ Deviations from the design above:
 - Quality depends on the summary model; a small local model may be weak.
 - Not designed for the agent loop (it has its own step history); a later change could reuse the summarizer there.
 - No user-visible control yet beyond the deployment switch.
+- The web chat learns about a fold by reading the session detail after a reply (no push channel), so a fold that starts more than a few seconds later is shown only on the next reply or reload.
 
 ## 11. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial design | No conversation compression exists; long sessions lose early context |
+| 2026-12-17 | 1.2 | UI status: fold start/end reported to the owner (device frame + chat status stream), `context` on the session detail, status row / divider / failure line in the app and the web chat, both looks | Folding happened silently; users could not tell why older messages were no longer quoted |
 | 2026-12-17 | 1.1 | `trigger_messages` 12 -> 6; fold asked for after every chat turn (slash commands, usage limit, failures) and every voice turn (ISS-0376, PAI-MEM-011) | The live stack had 0 summaries with the feature on: no chat reached 23 messages, and voice / early answers never asked |
 
 ## 12. References

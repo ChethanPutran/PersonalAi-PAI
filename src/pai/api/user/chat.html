@@ -110,6 +110,20 @@ mark.hit.cur{background:rgba(255,150,0,.65);outline:1px solid rgba(255,150,0,.9)
 .dots{display:inline-flex;gap:3px}.dots i{width:6px;height:6px;border-radius:50%;background:var(--mut);animation:b 1.2s infinite}
 .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
 @keyframes b{0%,60%,100%{opacity:.25}30%{opacity:1}}
+/* summary fold status (PAI-MEM-008): a quiet row while older messages are folded, a divider where the summary ends */
+.cmp-row{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 0 18px;color:var(--mut);font-size:.8rem;letter-spacing:.06em;text-transform:uppercase}
+.cmp-row.bad{color:var(--faint);text-align:center}
+.cmp-spin{width:11px;height:11px;border-radius:50%;border:1.5px solid var(--bd);border-top-color:var(--mut);animation:cmpspin .9s linear infinite}
+@keyframes cmpspin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.cmp-spin{animation:none;border-color:var(--mut)}}
+.cmp-div{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 18px;padding:4px 0;border:0;background:none;cursor:pointer;color:var(--faint);font:inherit;font-size:.74rem;letter-spacing:.06em;text-transform:uppercase}
+.cmp-div::before,.cmp-div::after{content:"";flex:1;height:1px;background:var(--bd)}
+.cmp-div:hover,.cmp-div:focus-visible{color:var(--mut)}
+.cmp-why{margin:-12px 0 18px;text-align:center;color:var(--mut);font-size:.82rem}
+:root[data-look="quiet"] .cmp-row,:root[data-look="quiet"] .cmp-div{text-transform:none;letter-spacing:0;font-size:12px;font-weight:500}
+:root[data-look="quiet"] .cmp-row.bad{font-weight:400}
+:root[data-look="quiet"] .cmp-div::before,:root[data-look="quiet"] .cmp-div::after{background:var(--line)}
+:root[data-look="quiet"] .cmp-why{font-size:12px}
 .tasks{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .task{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:1px solid var(--bd);background:var(--card);border-radius:10px;padding:8px 12px;font-size:.88rem}
 .task b{font-weight:600}.task .m{color:var(--mut)}
@@ -531,6 +545,46 @@ function addHistoryBot(msg){
   if (msg.status === "paused" || msg.status === "awaiting_confirmation") m.append(el("div", "note", "This is waiting for your approval. Approve it in the PAI app."));
 }
 
+
+/* ---------- summary fold status (PAI-MEM-008): counts from the session detail, never the summary text ---------- */
+let cmpWatch = 0;
+function compactionUi(c){
+  for (const x of thread.querySelectorAll(".cmp-row,.cmp-div,.cmp-why")) x.remove();
+  if (!c || !c.enabled) return;
+  const msgs = thread.querySelectorAll(".msg"), n = c.summarized_messages || 0;
+  if (n > 0 && n < msgs.length) {
+    const d = el("button", "cmp-div", "Earlier messages summarized \u00b7 " + n + (n === 1 ? " message" : " messages"));
+    d.type = "button"; d.setAttribute("aria-expanded", "false");
+    d.onclick = () => {
+      const open = d.nextElementSibling && d.nextElementSibling.classList.contains("cmp-why");
+      if (open) d.nextElementSibling.remove();
+      else d.after(el("div", "cmp-why", "PAI keeps the last " + (c.history_window || 10) + " messages word for word and a short summary of the rest."));
+      d.setAttribute("aria-expanded", String(!open));
+    };
+    thread.insertBefore(d, msgs[n]);
+  }
+  if (c.compacting) {
+    const r = el("div", "cmp-row"); r.setAttribute("role", "status");
+    r.append(el("span", "cmp-spin"), el("span", null, "Compacting earlier messages\u2026")); thread.append(r);
+  } else if (c.last_phase === "failed" || c.last_phase === "rejected") {
+    thread.append(el("div", "cmp-row bad", "Couldn't summarize earlier messages; older ones are kept out of context"));
+  }
+}
+/* The web chat has no push channel: after a reply, look at the session a few times while a fold may start or runs. */
+async function watchCompaction(id){
+  const me = ++cmpWatch; let seen = false, idle = 0;
+  for (let i = 0; i < 40 && me === cmpWatch && id === sessionId && !busy; i++) {
+    await new Promise(r => setTimeout(r, 1500));
+    if (me !== cmpWatch || id !== sessionId || busy) return;
+    let c; try { c = (await api("/chat/sessions/" + encodeURIComponent(id))).context; } catch { return; }
+    if (me !== cmpWatch || id !== sessionId || busy) return;
+    compactionUi(c);
+    if (!c || !c.enabled) return;
+    if (c.compacting) { seen = true; toBottom(); continue; }
+    if (seen || ++idle >= 3) return;
+  }
+}
+
 /* ---------- sessions ---------- */
 let deviceNames = {};
 async function loadDevices(){ try { const { devices } = await api("/account/devices"); deviceNames = Object.fromEntries(devices.map(d => [d.id, d.name || "device"])); } catch {} }
@@ -556,6 +610,7 @@ async function openSession(id, term){ if (typeof voiceStop === "function") voice
     const d = await api("/chat/sessions/" + encodeURIComponent(id));
     sessionId = id; thread.replaceChildren();
     for (const m of d.messages) m.role === "user" ? addUser(m.content) : addHistoryBot(m);
+    compactionUi(d.context); cmpWatch++; if (d.context && d.context.compacting) watchCompaction(id);
     setTitle(d.session.title); history.replaceState(null, "", "?s=" + encodeURIComponent(id));
     renderList();
     stick = true; toBottom(true);
@@ -679,6 +734,7 @@ async function send(text){
   if (!deviceId) { showBanner("Couldn't register this browser as a device, so PAI can't tell where the request came from. Reload and try again."); return; }
   showBanner("");
   if (!thread.querySelector(".msg")) thread.replaceChildren();
+  cmpWatch++; for (const x of thread.querySelectorAll(".cmp-row")) x.remove();
   const fresh = !sessionId; if (fresh) sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).replace(/-/g, "");
   addUser(text); const { m, b } = addBot();
   const steps = stepsBox(); m.insertBefore(steps.box, b);
@@ -716,6 +772,7 @@ async function send(text){
   toBottom();
   if (fresh) { setTitle(text.slice(0, 60)); history.replaceState(null, "", "?s=" + encodeURIComponent(sessionId)); }
   loadSessions();
+  if (!failed) watchCompaction(sessionId);
 }
 
 

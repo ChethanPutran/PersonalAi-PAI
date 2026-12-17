@@ -45,6 +45,9 @@ class ChatStatusService extends ChangeNotifier {
 
   ChatStatus? get current => _current;
 
+  /// The newest step of a summary fold for this session (null until one happens while the stream is open).
+  final ValueNotifier<ChatCompaction?> compaction = ValueNotifier(null);
+
   /// True while a status is live and non-terminal.
   ///
   /// Declared exactly once. The previous version declared it twice —
@@ -167,6 +170,12 @@ class ChatStatusService extends ChangeNotifier {
         return;
       }
       if (type == 'ping') return;
+      if (data['event'] == 'chat.compaction') {
+        // Older messages are being folded into the summary (counts only): the chat shows a quiet status row.
+        final step = ChatCompaction.fromJson(data['compaction']);
+        if (step != null && step.sessionId == sessionId) compaction.value = step;
+        return;
+      }
 
       final status = ChatStatus.fromJson(data);
       if (status.sessionId != sessionId) return;
@@ -268,6 +277,7 @@ class ChatStatusService extends ChangeNotifier {
       // Already closed or transport gone — nothing to do, the socket
       // will be GC'd.
     }
+    compaction.dispose();
     super.dispose();
   }
 }

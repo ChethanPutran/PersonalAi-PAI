@@ -21,6 +21,7 @@ import '../../chat/chat_stream.dart';
 import '../../chat/request_progress.dart';
 import '../../chat/dictation.dart';
 import '../../chat/dropped_files.dart';
+import 'chat_compaction_status.dart';
 import 'chat_drop_zone.dart';
 import 'chat_quiet.dart';
 import 'rename_chat_dialog.dart';
@@ -106,6 +107,9 @@ class _ChatScreenState extends State<ChatScreen> {
   /// The composer's mic: dictation into the box where the device can recognise speech, else the voice conversation.
   void _speak() => _dictation.supported ? _toggleDictation() : _openVoice();
   final List<ChatMessage> messages = [];
+
+  /// Whether older messages are being (or were) folded into the session summary: a status row and a divider.
+  final _compaction = ChatCompactionTracker();
   List<ChatSessionSummary> sessions = [];
   bool loading = false;
 
@@ -196,6 +200,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _authListener?.removeListener(_onAuthChanged);
     widget.handoff?.removeListener(_onHandoff);
     _statusService?.dispose();
+    _compaction.dispose();
     _confirmationService?.removeListener(_onConfirmationChanged);
     _confirmationService?.dispose();
     _dictation.stop();
@@ -246,6 +251,11 @@ class _ChatScreenState extends State<ChatScreen> {
     _statusService =
         widget.statusServiceFactory?.call(widget.service.api, sid) ??
         ChatStatusService(api: widget.service.api, sessionId: sid);
+    final status = _statusService!;
+    status.compaction.addListener(() {
+      final step = status.compaction.value;
+      if (step != null) _compaction.apply(step);
+    });
 
     _confirmationService =
         widget.confirmationServiceFactory?.call(widget.service.api, sid) ??
@@ -292,6 +302,7 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Tear down the old WS, open a new one for the new session id.
   /// Called after every session change (switch or new chat).
   Future<void> _reconnectStatusService() async {
+    _compaction.reset();
     _statusService?.dispose();
     _statusService = null;
     _confirmationService?.removeListener(_onConfirmationChanged);
@@ -318,6 +329,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ..clear()
             ..addAll(detail.messages),
         );
+        _compaction.applyContext(detail.context);
         _scrollToBottom();
       }
       if (mounted) setState(() {});
@@ -341,6 +353,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ..addAll(detail.messages);
     });
     await _reconnectStatusService();
+    _compaction.applyContext(detail.context);
     _scrollToBottom();
   }
 
@@ -718,7 +731,9 @@ class _ChatScreenState extends State<ChatScreen> {
             constraints: const BoxConstraints(maxWidth: 860),
             child: Column(
               children: [
-                Expanded(child: _buildMessageList(context)),
+                Expanded(
+                  child: ListenableBuilder(listenable: _compaction, builder: (c, _) => _buildMessageList(c)),
+                ),
                 _buildInputRow(context),
               ],
             ),
@@ -890,7 +905,9 @@ class _ChatScreenState extends State<ChatScreen> {
                   onDelete: current == null ? null : () => _deleteSession(current),
                   onShowChats: wide ? null : () => Scaffold.of(context).openDrawer(),
                 ),
-              Expanded(child: _buildQuietMessages(context)),
+              Expanded(
+                child: ListenableBuilder(listenable: _compaction, builder: (c, _) => _buildQuietMessages(c)),
+              ),
               _buildQuietComposer(context),
             ],
           ),
@@ -926,6 +943,15 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  /// Index of the first message the model still reads word for word, when an earlier part is summarized (else null).
+  int? _summarizedBoundary() {
+    final n = _compaction.summarizedMessages;
+    return n > 0 && n < messages.length ? n : null;
+  }
+
+  Widget _compactionDivider() =>
+      ChatCompactionDivider(summarized: _compaction.summarizedMessages, historyWindow: _compaction.historyWindow);
+
   Widget _buildQuietMessages(BuildContext context) {
     if (messages.isEmpty && !loading) return _buildQuietEmpty(context);
     final phone = paiIsPhone(context);
@@ -933,10 +959,12 @@ class _ChatScreenState extends State<ChatScreen> {
     final items = <Widget>[];
     int? assistantRow;
     DateTime? lastDay;
+    final summarizedUpTo = _summarizedBoundary();
     for (var i = 0; i < messages.length; i++) {
       final m = messages[i];
       final isLast = i == messages.length - 1;
       final at = m.createdAt.toLocal();
+      if (i == summarizedUpTo) items.add(_compactionDivider());
       if (phone && (lastDay == null || at.day != lastDay.day || at.month != lastDay.month || at.year != lastDay.year)) {
         items.add(QuietDayStamp(chatDayLabel(at, now)));
         lastDay = at;
@@ -979,6 +1007,7 @@ class _ChatScreenState extends State<ChatScreen> {
         items.add(QuietAssistantMessage(message: null, approval: approval));
       }
     }
+    if (_compaction.running || _compaction.failed) items.add(ChatCompactionStatusRow(tracker: _compaction));
     final gap = phone ? 14.0 : 18.0;
     return ListView.separated(
       controller: scrollController,
@@ -1186,7 +1215,13 @@ class _ChatScreenState extends State<ChatScreen> {
       itemCount: messages.length + 1,
       itemBuilder: (_, i) {
         if (i == messages.length) {
-          return _buildStatusBubble();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ChatCompactionStatusRow(tracker: _compaction),
+              _buildStatusBubble(),
+            ],
+          );
         }
         final m = messages[i];
         final isLast = i == messages.length - 1;
@@ -1196,11 +1231,13 @@ class _ChatScreenState extends State<ChatScreen> {
           streaming: loading && isLast && m.role != 'user',
         );
         final done = _progressByMessage[m.id];
-        if (done == null) return bubble;
+        final divider = i == _summarizedBoundary() ? _compactionDivider() : null;
+        if (done == null && divider == null) return bubble;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _StatusLine.progress(done, onTap: () => _showProgress(done)),
+            ?divider,
+            if (done != null) _StatusLine.progress(done, onTap: () => _showProgress(done)),
             bubble,
           ],
         );
