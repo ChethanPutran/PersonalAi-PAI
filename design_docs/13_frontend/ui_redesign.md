@@ -309,6 +309,31 @@ Android and iOS only, behind the `QrScanner` seam); the scanned text goes throug
 connection check as a typed address. Still open: a one-time enrollment code on that page (the server mints enrollment
 tokens only for a managed cloud server's pre-created device; an owner route would need a device record first).
 
+Phase 7b, user web pages (branch `feat/web-quiet-pages`; settings and help are in "Phase 7b, settings and help" below): in the
+quiet look the pages follow the WebHome, WebSignIn, WebSignUp, WebChat and WebApproval boards (desktop and phone),
+compared side by side with board renders at 1280x800 and 390x844, light and dark. The HUD look is unchanged (its markup
+is kept and hidden only in quiet; quiet-only markup carries `.q-only`, HUD-only `.hud-only`).
+- `site.css` gains quiet tokens (`--sel`, `--field`, `--soft`, `--accent-text`, `--avatar`) and shared parts every user
+  page reuses: site header `.qnav` (brand `.qbrand` / `.qtile`, links `.qlinks`, account pill `.qacct` + `.qav`),
+  fields `.qlabel` / `.qfield`, buttons `.qbtn`, the centred auth card `.qpage` / `.qcard` / `.qmsg`.
+- Home: site header, hero beside the sign-in card, "What PAI can do" cards with coloured icon tiles, status pill,
+  "Forgot password?" link.
+- Sign in / sign up (`GET /api/v1/auth/login`, `#register`): replaces the old page that only logged the token. It
+  stores the token like the home page, starts the web device, sets the optional name through `PATCH /account/profile`
+  after sign-up and opens the chat. Served `no-cache`.
+- "Reset your password" (`GET /reset-password`, public, `reset.html`): email, admin-issued code, new password twice;
+  posts `POST /api/v1/auth/reset-password` with the app's messages (400 wrong or expired code, 422 first validation
+  message, 429 too many tries, ask for a new code). Linked from the home page and the sign-in page.
+- Chat: site header with Chat selected, a title bar with the find button, accent user bubbles, a "PAI" label over
+  replies, steps as a bordered card with monospaced rows, the composer as one card (input above, mic / Save / Send
+  below); the approval dialog has a light blurred backdrop, a sentence-case risk pill, a code pill for the action,
+  bordered parameter rows, radio-card scopes and an outlined Deny (side by side on phones too).
+- Deliberate gaps: the sign-in button says "Sign in" (the board's "Login"); the chat sidebar keeps its profile /
+  settings / sign-out footer on desktop (the board shows it on phones only); on phones the chat list stays a drawer
+  behind the menu button instead of the board's stacked list above the conversation; the chat's step card keeps its
+  existing text ("Done · 2 steps"); the settings and help pages draw the same site header with their own `.q-top`
+  classes (built in parallel), so the user pages have two header implementations to merge later.
+
 Phase 2 (first version) implemented (branch `feat/ui-components-shell-home`, superseded by 2b above):
 
 Phase 2 implemented (branch `feat/ui-components-shell-home`, stacked on phase 1):
@@ -375,6 +400,8 @@ links under each other, the page scrolls them in one row instead.
   wires them, at
   1280 x 800 and 390 x 844, light and dark, against goldens; sidebar groups, search, account menu, badge, tablet rail,
   phone tab bar and More page).
+- Phase 7b, home / sign in / chat / reset: `.venv/bin/python -m pytest tests/server/test_web_quiet_pages.py
+  tests/server/test_appearance_api.py tests/server/test_web_approval_dialog.py -q`.
 - Phase 7c: `flutter test test/ui/quiet_links_test.dart test/ui/quiet_notifications_test.dart`.
 - App: `flutter test test/appearance test/ui/looks_test.dart` (parsing, service restore/refresh/offline, theme per look,
   contrast, every main screen built in both looks, dark and light, with no exception; the shell in both looks at phone,
@@ -407,6 +434,7 @@ links under each other, the page scrolls them in one row instead.
 | 2026-12-16 | 1.1 | Settings > Usage, the "Add a device" page (Welcome, Devices) with the server's QR code, "Scan QR code" on the phone server picker. |
 | 2026-12-16 | 1.0 | Every remaining app board: sign-in flow (server choice, sign up, admin-code password reset, welcome, sign out), search, notifications, Home re-matched, dialogs, settings sub-pages, automation editor, desktop voice, tablet Home; document download wired. |
 | 2026-12-16 | 1.3 | Phase 7c: server notification feed in the bell, deep links from search and notifications, device file search row (ISS-0366). |
+| 2026-12-17 | 1.5 | Phase 7b: user web pages in the quiet look (home, sign in / sign up, chat, approval dialog) and the web "Reset your password" page. |
 | 2026-12-16 | 0.5 | Board inventory closed for Home, Assistant, More and Saved prompts: bell, attach/mic/device chip, file chips and drop frame, step progress, Saved prompts page and fill-in dialog/sheet; chips leave the box on send. |
 
 ## 12. References
