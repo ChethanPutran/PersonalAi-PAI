@@ -7,6 +7,8 @@ import { jsonTree } from './pretty.js';
 import { metaRows, capabilityCards, defaultParams, parseParams, runChips, askVerdict, matchesQuery, riskKind,
   isActive, liveChips, canExplain, caseChip, caseExpectation, casesSummary, caseWhy } from './plugin_lab_model.js';
 import { diagnosisRows } from './diagnosis.js';
+import { isQuiet } from './look.js';
+import { pluginMark } from './plugin_mark.js';
 
 const TABS = ['Overview', 'Manifest', 'Capabilities', 'Devices', 'Test', 'Ask AI', 'Cases'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -279,6 +281,8 @@ export async function openPluginLab(pluginId, title) {
   const body = h('div', { class: 'plab' }, h('div', { class: 'empty-inline', role: 'status' }, 'Loading…'));
   const m = modal({ title: title || pluginId, body, wide: true, actions: [btn('Close', { onclick: () => m.close() })] });
   m.el.classList.add('plab-dialog');
+  const quiet = isQuiet();
+  if (quiet) m.el.parentElement?.classList.add('plab-scrim');       // quiet look: a sheet docked on the right (board AdminPluginLab)
   closeLab = m.close;
   let d;
   try { d = await get(`${LAB}/${encodeURIComponent(pluginId)}`); } catch (e) { clear(body); body.append(errorState(e)); return; }
@@ -292,8 +296,17 @@ export async function openPluginLab(pluginId, title) {
     clear(panel); panel.append(panels[name]());
   };
   for (const name of TABS) tabs.append(h('button', { class: 'tab', role: 'tab', type: 'button', dataset: { name }, onclick: () => show(name) }, name));
-  clear(body); body.append(h('div', { class: 'row-wrap plab-head' }, h('code', {}, d.info.id), statusChip('pending', `v${d.info.version}`),
-    d.builtin ? statusChip('running', 'built-in') : null, statusChip('paused', 'dev tool')), tabs, panel);
+  clear(body);
+  if (quiet) {
+    const where = [`v${d.info.version}`, d.builtin ? 'built-in' : `${(d.manifest?.deviceTypes || d.info.deviceTypes || []).join(', ') || 'any'} devices`];
+    body.append(h('div', { class: 'plab-qhead' }, pluginMark(d.info.id),
+      h('div', { class: 'plab-qtitle' }, h('div', { class: 'plab-qname' }, h('span', {}, d.info.name || title || pluginId), h('span', { class: 'q-badge' }, 'Plugin Lab · dev only')),
+        h('div', { class: 'plab-qsub' }, h('code', {}, d.info.id), ` · ${where.join(' · ')}`)),
+      btn('', { size: 'sm', ic: 'close', ariaLabel: 'Close the Plugin Lab', title: 'Close', onclick: () => m.close() })), tabs, panel);
+  } else {
+    body.append(h('div', { class: 'row-wrap plab-head' }, h('code', {}, d.info.id), statusChip('pending', `v${d.info.version}`),
+      d.builtin ? statusChip('running', 'built-in') : null, statusChip('paused', 'dev tool')), tabs, panel);
+  }
   show('Overview');
 }
 export { riskKind };

@@ -1,0 +1,154 @@
+/* PAI Admin, quiet look: Plugins, plugin page, Plugin Lab, LLM Test, Playground, Code Review and Settings
+   (PAI-FE-011 phase 8, boards AdminPlugins, AdminPluginDetail, AdminPluginLab, AdminLlmTest, AdminPlayground,
+   AdminCodeReview, AdminSettings). Loaded after quiet.css; like it, every rule is scoped under html[data-look="quiet"],
+   so the HUD is untouched. Shared classes come from quiet.css; this sheet only places these views. */
+
+/* extra tile colours for plugin families */
+html[data-look="quiet"] .tone-ink { --tone: #27272A; }
+html[data-look="quiet"] .tone-sky { --tone: #0284C7; }
+html[data-look="quiet"] .tone-amber { --tone: #B45309; }
+@media (prefers-color-scheme: dark) { html[data-look="quiet"] .tone-ink { --tone: #3F3F46; } }
+
+/* top-bar breadcrumb (the plugin page) and top-bar actions (Settings) */
+html[data-look="quiet"] .topbar-title { display: flex; align-items: center; gap: var(--s-1h); }
+html[data-look="quiet"] .crumb-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 500; color: var(--text-dim); cursor: pointer; }
+html[data-look="quiet"] .crumb-link:hover { color: var(--text); }
+html[data-look="quiet"] .crumb-sep { width: 14px; height: 14px; color: var(--text-faint); flex: none; }
+html[data-look="quiet"] .topbar-actions { display: flex; align-items: center; gap: var(--s-2); margin-right: var(--s-2); }
+html[data-look="quiet"] .topbar-actions .input { width: 220px; height: 30px; }
+
+/* ---------------------------------------------------------------- Plugins */
+html[data-look="quiet"] .plugins-counts { font-size: var(--fs-ui); color: var(--text-faint); white-space: nowrap; }
+html[data-look="quiet"] .plugins-dev-note:empty { display: none; }
+html[data-look="quiet"] .plugins-card { overflow: hidden; }
+html[data-look="quiet"] .plugins-card .data td { height: 46px; }
+html[data-look="quiet"] .plugin-cell { display: flex; align-items: center; gap: var(--s-2h); }
+html[data-look="quiet"] .plugin-cell strong { display: block; font-weight: 600; line-height: 1.2; }
+html[data-look="quiet"] .plugin-cell .sub-line { display: block; margin: 0; line-height: 1.2; }
+html[data-look="quiet"] .plugin-cell .sub-line code { padding: 0; background: none; color: var(--text-dim); font-size: var(--fs-xs); }
+html[data-look="quiet"] .plab-row { cursor: pointer; }
+html[data-look="quiet"] td.row-go { width: 46px; text-align: right; }
+
+/* the plugin's own page (it and the list swap with [hidden], which .page's display would otherwise win over) */
+html[data-look="quiet"] .page[hidden] { display: none; }
+html[data-look="quiet"] .plugin-title { display: flex; align-items: center; gap: var(--s-2h); }
+html[data-look="quiet"] .plugin-id { padding: 0; background: none; font-size: var(--fs-lg); font-weight: 650; color: var(--text); }
+html[data-look="quiet"] .plugin-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: var(--s-4); align-items: start; }
+@media (max-width: 1000px) { html[data-look="quiet"] .plugin-grid { grid-template-columns: 1fr; } }
+html[data-look="quiet"] .plugin-detail .chip { text-transform: none; }
+html[data-look="quiet"] .plugin-about { margin: 0; font-size: var(--fs-ui); color: var(--text-dim); }
+html[data-look="quiet"] .plugin-detail .card-head { display: flex; align-items: baseline; gap: var(--s-2); padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); }
+html[data-look="quiet"] .plugin-detail .card-head .right { margin-left: auto; }
+html[data-look="quiet"] .q-list { list-style: none; margin: 0; padding: 0; }
+html[data-look="quiet"] .q-list > li { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; padding: var(--s-1h) var(--s-3h); border-top: 1px solid var(--line); font-size: var(--fs-ui); }
+html[data-look="quiet"] .q-list > li:first-child { border-top: 0; }
+html[data-look="quiet"] .q-list-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- Plugin Lab: a sheet docked on the right */
+html[data-look="quiet"] .scrim.plab-scrim { place-items: stretch end; padding: 0; }
+html[data-look="quiet"] .scrim.plab-scrim .dialog.wide.plab-dialog { width: min(820px, 100vw); max-height: none; height: 100vh; padding: 0; gap: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; overflow: auto; background: var(--q-win); }
+html[data-look="quiet"] .plab-scrim .plab-dialog > h2, html[data-look="quiet"] .plab-scrim .plab-dialog > .row { display: none; }
+html[data-look="quiet"] .plab-scrim .plab { gap: 0; }
+html[data-look="quiet"] .plab-qhead { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-4h) var(--s-5h) var(--s-2); }
+html[data-look="quiet"] .plab-qhead .q-mark { width: 40px; height: 40px; border-radius: 10px; }
+html[data-look="quiet"] .plab-qhead .q-mark svg { width: 20px; height: 20px; }
+html[data-look="quiet"] .plab-qtitle { flex: 1; min-width: 0; }
+html[data-look="quiet"] .plab-qname { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-h2); font-weight: 650; letter-spacing: -0.01em; }
+html[data-look="quiet"] .plab-qsub { font-size: var(--fs-ui); color: var(--text-dim); }
+html[data-look="quiet"] .plab-qsub code { padding: 0; background: none; color: var(--text-dim); }
+html[data-look="quiet"] .plab-scrim .tabs { padding: 0 var(--s-5h); }
+html[data-look="quiet"] .plab-scrim .plab-panel { padding: var(--s-4h) var(--s-5h) var(--s-6); }
+html[data-look="quiet"] .plab h4 { font-size: var(--fs-ui); font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--text); }
+html[data-look="quiet"] .plab-dl dt { color: var(--text-dim); font-size: var(--fs-ui); }
+html[data-look="quiet"] .plab-dl dd { font-size: var(--fs-ui); }
+html[data-look="quiet"] .plab-cap { border-color: var(--line); border-radius: 10px; background: var(--q-card); }
+html[data-look="quiet"] .plab-result { padding: var(--s-3h) var(--s-4); border: 1px solid var(--line); border-radius: 12px; }
+html[data-look="quiet"] .plab-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+html[data-look="quiet"] .plab-history > li { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-ui); }
+html[data-look="quiet"] .plab-history > li .btn { margin-left: auto; color: var(--text); border-color: var(--line); }
+html[data-look="quiet"] .plab-json { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fs-xs); background-color: var(--q-card); border-color: var(--line); }
+
+/* ---------------------------------------------------------------- the dev pages' cards: a head with a hairline under it */
+html[data-look="quiet"] :is(.llmtest-page, .pg-layout, .cr-layout) .card > .card-head { display: flex; align-items: baseline; gap: var(--s-2h); padding: var(--s-3h) var(--s-4h); border-bottom: 1px solid var(--line); }
+html[data-look="quiet"] :is(.llmtest-page, .pg-layout, .cr-layout) .card > .card-head .right { margin-left: auto; }
+html[data-look="quiet"] :is(.llmtest-page, .pg-layout, .cr-layout) .card > .card-body { padding: var(--s-4) var(--s-4h) var(--s-4h); }
+/* a button with its note beside it (Send, Run goal, Run DAG, Start review) */
+html[data-look="quiet"] :is(.llmtest-page, .pg-layout, .cr-layout) .card-body > .row:has(> .hint) { flex-wrap: nowrap; align-items: center; gap: var(--s-3); }
+html[data-look="quiet"] :is(.llmtest-page, .pg-layout, .cr-layout) .card-body > .row > .hint { flex: 1; min-width: 0; line-height: 1.4; }
+
+/* LLM Test: the request at 420 px, the result beside it */
+html[data-look="quiet"] .llmtest-layout { grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: var(--s-3h); }
+html[data-look="quiet"] .llm-section { border: 1px solid var(--line); border-radius: 10px; background: var(--q-card); }
+html[data-look="quiet"] .llm-section > summary { padding: var(--s-2h) var(--s-3h); font-size: var(--fs-ui); font-weight: 600; cursor: pointer; }
+html[data-look="quiet"] .llm-section[open] > summary { border-bottom: 1px solid var(--line); }
+html[data-look="quiet"] .llm-section > :not(summary) { margin: var(--s-2) var(--s-3h); }
+html[data-look="quiet"] .llm-history-item { justify-content: flex-start; height: auto; min-height: 30px; padding: var(--s-1) 0; }
+
+/* Playground: Run a goal and the demos on the left, the custom DAG on the right */
+html[data-look="quiet"] .pg-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-3h); align-items: start; }
+@media (max-width: 1100px) { html[data-look="quiet"] .pg-layout { grid-template-columns: 1fr; } }
+html[data-look="quiet"] .pg-layout .demo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2h); }
+html[data-look="quiet"] .pg-layout .demo-grid > * { padding: var(--s-3) var(--s-3h); border: 1px solid var(--line); border-radius: 10px; background: var(--q-soft); }
+html[data-look="quiet"] .pg-layout .demo-grid .btn { width: auto; align-self: flex-start; background: var(--q-card); }
+html[data-look="quiet"] .pg-layout .editor { border-color: var(--line); border-radius: 10px; background: var(--q-soft); }
+
+/* Code Review: the form and the runs on the left, the findings on the right */
+html[data-look="quiet"] .cr-layout { display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); gap: var(--s-3h); align-items: start; }
+@media (max-width: 1100px) { html[data-look="quiet"] .cr-layout { grid-template-columns: 1fr; } }
+html[data-look="quiet"] .codereview-page .row > .field { flex: 1 1 0; min-width: 0; }
+html[data-look="quiet"] .cr-finding { border-radius: 10px; }
+
+/* ---------------------------------------------------------------- Settings: a section list beside one card of rows */
+html[data-look="quiet"] .settings-page { display: grid; grid-template-columns: 188px minmax(0, 1fr); column-gap: var(--s-6); row-gap: var(--s-4); align-items: start; }
+html[data-look="quiet"] .settings-page > :not(.settings-layout) { grid-column: 2; }
+html[data-look="quiet"] .settings-page > .settings-layout { display: contents; }
+html[data-look="quiet"] .settings-page .set-nav { grid-column: 1; grid-row: 1 / span 3; flex-direction: column; gap: var(--s-px); position: sticky; top: 0; max-height: calc(100vh - var(--topbar-h) - 40px); overflow: auto; padding: 0; border: 0; background: none; }
+html[data-look="quiet"] .settings-page .set-content { grid-column: 2; }
+html[data-look="quiet"] .set-nav-item { height: 29px; padding: 0 var(--s-2h); gap: var(--s-2); border: 0; border-radius: 7px; font-size: var(--fs-ui); font-weight: 500; color: var(--text); }
+html[data-look="quiet"] .set-nav-item svg { display: none; }
+html[data-look="quiet"] .set-nav-item:hover { background: var(--q-hover); color: var(--text); }
+html[data-look="quiet"] .set-nav-item[aria-current="true"] { background: var(--q-sel); color: var(--text); border-color: transparent; }
+html[data-look="quiet"] .set-nav-label { flex: 1; text-align: left; }
+html[data-look="quiet"] .set-nav-item .badge { min-width: 18px; height: 18px; padding: 0 var(--s-1h); border-radius: 9px; background: var(--q-field); color: var(--text-dim); font-size: var(--fs-2xs); display: inline-flex; align-items: center; justify-content: center; }
+html[data-look="quiet"] .set-nav-item .badge.hot { background: var(--accent); color: #fff; }
+html[data-look="quiet"] .set-content { min-height: 0; padding: 0; gap: 0; overflow: hidden; }
+html[data-look="quiet"] .set-content > .card-title { margin: 0; padding: var(--s-4h) var(--s-5) 0; font-size: var(--fs-h2); font-weight: 650; color: var(--text); }
+html[data-look="quiet"] .set-content > p.faint { margin: 0; padding: var(--s-1) var(--s-5) var(--s-3h); font-size: var(--fs-ui); color: var(--text-dim); border-bottom: 1px solid var(--line); }
+html[data-look="quiet"] .set-content > .empty-inline { padding: var(--s-4) var(--s-5); }
+html[data-look="quiet"] .set-group { border-left: 0; padding: 0; gap: 0; }
+html[data-look="quiet"] .set-group > h4 { margin: 0; padding: var(--s-3h) var(--s-5) var(--s-1); font-size: var(--fs-ui); font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--text); border-top: 1px solid var(--line); }
+html[data-look="quiet"] .set-group > p.faint { margin: 0; padding: 0 var(--s-5) var(--s-2); font-size: var(--fs-sm); }
+/* one setting = one ruled row: name, key, description and badges on the left, the control on the right */
+html[data-look="quiet"] .set-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--s-5h); row-gap: var(--s-1); align-items: start; padding: var(--s-3h) var(--s-5); border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+html[data-look="quiet"] .set-field > .set-head { grid-column: 1; grid-row: 1; }
+html[data-look="quiet"] .set-field > .set-meta { grid-column: 1; grid-row: 2; }
+html[data-look="quiet"] .set-field > :nth-child(2) { grid-column: 2; grid-row: 1 / span 2; min-width: 0; max-width: 420px; }
+html[data-look="quiet"] .set-field:is([data-path="llm_providers"], [data-path="llm_routes"]) { grid-template-columns: minmax(0, 1fr); }
+html[data-look="quiet"] .set-field:is([data-path="llm_providers"], [data-path="llm_routes"]) > :nth-child(2) { grid-column: 1; grid-row: 3; max-width: none; }
+html[data-look="quiet"] .set-field.modified { background: color-mix(in srgb, var(--accent) 5%, transparent); border-color: var(--line); box-shadow: inset 3px 0 0 var(--accent); }
+html[data-look="quiet"] .set-label { font-size: var(--fs-md); font-weight: 650; }
+html[data-look="quiet"] .set-path { font-size: var(--fs-xs); color: var(--text-faint); }
+html[data-look="quiet"] .set-desc { font-size: var(--fs-sm); color: var(--text-dim); }
+html[data-look="quiet"] .set-default { font-size: var(--fs-sm); color: var(--text-dim); }
+html[data-look="quiet"] .set-default code { font-size: var(--fs-xs); }
+html[data-look="quiet"] .set-meta { gap: var(--s-1h); }
+html[data-look="quiet"] .set-badges:empty, html[data-look="quiet"] .set-actions:empty { display: none; }
+html[data-look="quiet"] .set-field .chip { text-transform: none; }
+html[data-look="quiet"] .set-field .switch { align-self: start; }
+/* ordered provider list and LLM provider cards */
+html[data-look="quiet"] .ordered-list { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+html[data-look="quiet"] .ordered-item { padding: var(--s-2) var(--s-3); border-top: 1px solid var(--line); background: var(--q-card); }
+html[data-look="quiet"] .ordered-item:first-child { border-top: 0; }
+html[data-look="quiet"] .llm-provider { border-radius: 10px; }
+html[data-look="quiet"] .llm-provider > .card-head { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; padding: var(--s-3) var(--s-3h); border-bottom: 1px solid var(--line); }
+html[data-look="quiet"] .llm-provider > .card-head h4 { display: flex; align-items: baseline; gap: var(--s-2); margin: 0 auto 0 0; font-size: var(--fs-md); font-weight: 650; letter-spacing: 0; text-transform: none; }
+html[data-look="quiet"] .llm-provider .llm-grid, html[data-look="quiet"] .llm-provider > p { padding: var(--s-3) var(--s-3h); margin: 0; }
+html[data-look="quiet"] .llm-provider .llm-grid { gap: var(--s-2h) var(--s-3); }
+html[data-look="quiet"] .route-row { gap: var(--s-2h); }
+@media (max-width: 1000px) {
+  html[data-look="quiet"] .settings-page { grid-template-columns: 1fr; }
+  html[data-look="quiet"] .settings-page > :not(.settings-layout), html[data-look="quiet"] .settings-page .set-nav, html[data-look="quiet"] .settings-page .set-content { grid-column: 1; grid-row: auto; }
+  html[data-look="quiet"] .settings-page .set-nav { position: static; flex-direction: row; overflow-x: auto; max-height: none; }
+  html[data-look="quiet"] .set-field { grid-template-columns: 1fr; }
+  html[data-look="quiet"] .set-field > :nth-child(2) { grid-column: 1; grid-row: 3; max-width: none; }
+}

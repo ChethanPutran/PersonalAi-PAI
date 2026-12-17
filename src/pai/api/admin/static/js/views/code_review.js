@@ -1,5 +1,6 @@
 // Code Review (dev tools only, PAI-OBS-008): start an overnight model review of a codebase, watch it, stop/resume it, read the findings.
 // Every model-written string is put on the page with textContent (h() children), never as HTML.
+import { isQuiet } from '../look.js';
 import { h, clear } from '../dom.js';
 import { api, get, post } from '../api.js';
 import { every } from '../poll.js';
@@ -53,7 +54,8 @@ export async function mount(container) {
   // ------------------------------------------------------------------ runs and detail
   const runsBox = h('div', { class: 'card' }); const detailBox = h('div', { class: 'stack' });
   page.append(pageHead('Code Review', 'An overnight, resumable review of a codebase with the model you have configured. Findings are checked before they are shown, and are leads, not proof.'),
-    h('div', { class: 'stack' }, form, runsBox, detailBox));
+    isQuiet() ? h('div', { class: 'cr-layout' }, h('div', { class: 'stack' }, form, runsBox), detailBox)   // quiet: findings beside the form and runs (board AdminCodeReview)
+      : h('div', { class: 'stack' }, form, runsBox, detailBox));
 
   async function download(run, format) {
     try {
@@ -84,7 +86,11 @@ export async function mount(container) {
 
   const filters = { verdict: 'yes', severity: '', path: '' };
   async function renderDetail() {
-    if (!selected) { clear(detailBox); return; }
+    if (!selected) {                                               // quiet: the findings column says what will appear there
+      clear(detailBox);
+      if (isQuiet()) detailBox.append(h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Findings')), h('div', { class: 'card-body' }, emptyState('No run selected', 'Start a review, or open a run\'s Report: its findings show up here.', 'code'))));
+      return;
+    }
     let list; try { list = (await get(`/system/dev/code-review/runs/${selected}/findings`, { params: { ...filters, limit: 300 } })).findings; } catch (e) { clear(detailBox); detailBox.append(callout('warn', e.message)); return; }
     if (!alive) return;
     const sel = (key, opts) => h('select', { class: 'select', 'aria-label': key, onchange: (e) => { filters[key] = e.target.value; renderDetail(); } },

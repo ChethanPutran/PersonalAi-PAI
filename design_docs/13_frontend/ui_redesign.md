@@ -11,7 +11,7 @@
 | Implementation status | Partially Implemented (phases 1 to 6: every app screen with a board, the shared empty/error/loading states and the offline banner; web pages and admin panel remain; see section 8) |
 | Owner | Frontend |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 1.6 |
+| Version | 1.7 |
 | Related Documents | [app_architecture.md](app_architecture.md), [testing_and_goldens.md](testing_and_goldens.md), [home_command_center.md](home_command_center.md), `feature-work/ui-redesign/` (audit and direction, local) |
 | Related ADRs | none |
 | Implementation References | `src/pai/appearance/`, `src/pai/api/routes/appearance.py`, `frontend/lib/appearance/`, `frontend/lib/ui/theme/pai_design.dart`, `frontend/lib/ui/theme/pai_quiet_theme.dart`, `frontend/lib/ui/theme/pai_motion.dart`, `src/pai/api/user/site.css` |
@@ -458,6 +458,30 @@ resource bars, AI-use bar, cloud-server line, limit parsing, avatar initials and
   its own CSP). The board's top-bar controls (Create user, Open | All, the Memory account picker) stay in the page head
   (the shell is shared). The board's Audit log, Alerts and Backups rows are still absent (ISS-0369). Phone-type icons use
   the generic device glyph (the icon set has no phone or server glyph).
+### Phase 8c (A3), admin plugins, dev tools and settings
+
+Branch `feat/admin-quiet-plugins` (boards AdminPlugins, AdminPluginDetail, AdminPluginLab, AdminLlmTest, AdminPlayground,
+AdminCodeReview, AdminSettings). View rules are in `css/quiet_plugins.css`, loaded after `quiet.css` and scoped the same
+way; `test_admin_quiet_look` now checks every `quiet*.css` sheet is loaded after the HUD sheets and only styles the quiet
+look. The HUD markup and sheets are unchanged (every placement change is behind `isQuiet()`).
+
+- **Plugins.** Each row has its family's tile (`js/plugins_model.js` `tileFor`, glyphs drawn by `js/plugin_mark.js`;
+  extra tones `ink`, `sky`, `amber`), name over id, "built-in" / "server" for a backend plugin, and a chevron; the head
+  shows "N plugins · M installs" on the right instead of a Refresh button (the top bar refreshes); a development server
+  shows the board's "Development server" note.
+- **Plugin page** (outside development; a development server opens the Plugin Lab as before). The row opens the
+  plugin's own page in place, with the "Plugins › id" breadcrumb in the top bar: About (description, name, version,
+  where it runs, capability count), and for a built-in plugin a Users card with each account's state and Enable / Disable
+  (the existing admin `POST /system/users/{id}/plugins/{plugin}/toggle`), else a Devices card with the installations.
+  The board's "Enabled for new users" and "Ask before each use" switches are not built: the backend has neither setting (ISS-0372).
+- **Plugin Lab.** A sheet docked on the right (820 px, full height) instead of a centred dialog, with the tile, the name,
+  a "Plugin Lab · dev only" badge, "id · version · device types" and a close button; the tabs and panels are unchanged.
+- **LLM Test, Playground, Code Review.** Card heads with a hairline under them; the button's note beside it. Playground
+  puts Run a goal and the demos (2 x 2) beside the custom DAG; Code Review puts the form and the runs beside the findings,
+  with a "No run selected" card until a run is opened.
+- **Settings.** The section list is a plain column beside one card of ruled rows (name, key, description, default and
+  badges on the left, the control on the right; LLM providers and routes keep the full width); search, Discard, Save and
+  Reload sit in the top bar. Section names stay the schema's labels ("Llm providers"), not the board's hand-written ones.
 
 ## 9. Testing and Validation
 
@@ -510,6 +534,7 @@ resource bars, AI-use bar, cloud-server line, limit parsing, avatar initials and
 |---|---|---|
 | 2026-12-16 | 0.1 | Audit, direction, phase 1 (look setting and theme infrastructure). |
 | 2026-12-17 | 1.6 | Phase 8b (A2): admin Devices (selected device beside the list), Users (AI use, cloud server, limits below the table), Usage & Cost, Resources, Wake words, Artifacts, Memory and the Terminal page in the quiet look (`css/quiet_devices.css`); HUD unchanged. |
+| 2026-12-17 | 1.7 | Phase 8c (A3): admin Plugins with tiles, the plugin page (About, Users with Enable/Disable, Devices), the Plugin Lab as a right-hand sheet, LLM Test, Playground and Code Review side by side, Settings as a section list beside ruled rows; HUD unchanged. |
 | 2026-12-17 | 1.5 | Phase 8a: admin panel foundation in the quiet look (look stamped on the admin pages, `css/quiet.css`, shell, shared classes, sign-in, reset, session expired, overview, Ask AI, confirm dialogs); HUD unchanged. |
 | 2026-12-17 | 1.4 | Fix: the Capabilities Available tab's rows open their plugin again (ISS-0366). |
 | 2026-12-16 | 1.2 | Phase 7b, settings and help: the user Settings and Help web pages in the quiet look (top bar, section card, usage card, help tiles, search and questions); HUD unchanged. |
