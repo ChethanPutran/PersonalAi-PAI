@@ -597,6 +597,16 @@ admin:
   history_dir: ./data/admin_history
   history_retention_days: 7     # events + finished DAG runs older than this are deleted
 
+# Server backups (admin panel > Backups; design_docs/09_api_and_server/backups.md). Restore: pai-restore-backup, backend stopped.
+backups:
+  enabled: false                # the schedule; "Back up now" works either way
+  schedule: daily               # daily | weekly
+  at: "03:00"                   # UTC
+  weekday: 0                    # weekly backups: 0 = Monday
+  keep_last: 7                  # successful archives kept; older ones are deleted
+  include_files: true           # uploaded documents and note files
+  directory: null               # null = <storage.data_directory>/backups
+
 # Automatic updates (signed manifests published by GitHub Actions; see device/src/pai_update/README.md).
 # Nothing is installed until a trusted signing key exists (device/src/pai_update/trusted_keys.json or trusted_keys below).
 update:

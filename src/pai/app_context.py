@@ -95,6 +95,7 @@ class PAIAppContext:
     )
     notification_feed: Any | None = None  # NotificationFeed: the app's bell, GET /notifications (pai.notifications)
     alerts: Any | None = None  # AlertService: admin alerts, /admin/alerts (pai.alerts); started by the lifespan
+    backups: Any | None = None  # BackupService: admin Backups page (pai.backups, PAI-API-008)
     watches: Any | None = None  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: object | None = None  # pai.updates.UpdateService (automatic updates)
     model_registry: ModelRegistry | None = None  # config/models.yaml (capabilities + prices)
@@ -746,6 +747,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         session_summarizer=session_summarizer,
         watches=watch_service,
         notification_feed=notification_feed,
+        backups=_build_backups(config, database),
         device_resources=device_resources,
         notes=note_store,
         crash_reports=CrashReportStore(_Path("data/crash_reports")),
@@ -758,6 +760,30 @@ def create_app_context(config: Config) -> PAIAppContext:
         running_settings=running_settings,
         model_roles={**model_roles, "stt": air_stt.model or "", "tts": air_tts.model or ""},
     )
+
+
+def _build_backups(config: Any, database: Any) -> Any:
+    """The admin Backups service (PAI-API-008): the main database through its engine, plus the files the
+    configuration places (memory stores, overrides.yaml, documents and note files)."""
+    from pai.backups.archive import Sources
+    from pai.backups.locations import resolve_locations
+    from pai.backups.service import BackupService
+    from pai.config.models.backups import BackupsConfig
+    from pai.config.paths import OVERRIDES_FILE
+
+    locations = resolve_locations(config, OVERRIDES_FILE)
+
+    def sources(cfg: BackupsConfig) -> Sources:
+        return Sources(
+            engine=database.engine,
+            database_backend=database.engine.dialect.name,
+            memory_dbs=locations.memory_dbs,
+            overrides_file=locations.overrides_file,
+            file_dirs=locations.file_dirs,
+            include_files=cfg.include_files,
+        )
+
+    return BackupService(config.backups, locations.backups_dir, sources)
 
 
 def get_app_context_from_state(app: FastAPI) -> PAIAppContext:

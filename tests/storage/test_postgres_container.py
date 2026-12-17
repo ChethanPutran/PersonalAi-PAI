@@ -157,3 +157,45 @@ async def test_the_audit_log_is_written_read_and_pruned_on_postgresql(postgres_u
         assert (await again.page(AuditQuery(q=tag), names)).matched == 1
     finally:
         await db.close()
+
+
+async def test_a_backup_restores_into_postgresql_and_moves_the_id_sequences(postgres_url: str, tmp_path: Path) -> None:
+    """PAI-API-008: rows exported from SQLite land in PostgreSQL, and a new row after restore gets the next id."""
+    from datetime import UTC, datetime
+
+    from pai.backups.archive import export_database
+    from pai.backups.models import BackupPart, Manifest
+    from pai.backups.restore import restore_database
+    from pai.storage.models import PluginAuditModel
+
+    source = create_database(DatabaseConfig(url=f"sqlite+aiosqlite:///{tmp_path / 'pai.db'}"))
+    try:
+        await source.initialize()
+        async with source.session() as s:
+            s.add(UserModel(id="bk1", email="bk1@example.test", hashed_password="x"))
+            s.add_all(
+                PluginAuditModel(user_id="bk1", device_id="d1", capability="files.list", result_status="completed")
+                for _ in range(3)
+            )
+            await s.commit()
+        out = tmp_path / "extracted"
+        tables = await export_database(source.engine, out)
+    finally:
+        await source.close()
+    manifest = Manifest(
+        created_at=datetime.now(UTC), pai_version="test", database_backend="sqlite", parts=[BackupPart.DATABASE],
+        tables=tables,
+    )  # fmt: skip
+
+    counts = await restore_database(manifest, out, postgres_url, force=True)  # --force: earlier tests left rows
+    assert counts["users"] == 1 and counts["plugin_audit"] == 3
+
+    target = create_database(DatabaseConfig(url=postgres_url))
+    try:
+        async with target.session() as s:
+            s.add(PluginAuditModel(user_id="bk1", device_id="d1", capability="files.read", result_status="completed"))
+            await s.commit()
+            ids = (await s.execute(select(PluginAuditModel.id).order_by(PluginAuditModel.id))).scalars().all()
+        assert ids == [1, 2, 3, 4]  # the sequence was moved past the restored ids
+    finally:
+        await target.close()

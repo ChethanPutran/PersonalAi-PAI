@@ -19,6 +19,7 @@ from pai.config.models.admin import AdminConfig
 from pai.config.models.alerts import AlertsConfig
 from pai.config.models.app import APIConfig, AppConfig, SeverConfig
 from pai.config.models.appearance import AppearanceConfig
+from pai.config.models.backups import BackupsConfig
 from pai.config.models.channels import ChannelsConfig
 from pai.config.models.context import ContextConfig
 from pai.config.models.database import DatabaseConfig
@@ -280,6 +281,7 @@ class Config(BaseSettings):
     task_events: TaskEventsConfig = Field(default_factory=TaskEventsConfig)
     notification_feed: NotificationFeedConfig = Field(default_factory=NotificationFeedConfig)  # the app's bell
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)  # admin alerts (PAI-OBS-010)
+    backups: BackupsConfig = Field(default_factory=BackupsConfig)  # admin Backups page (PAI-API-008)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
     resource_monitor: ResourceMonitorConfig = Field(default_factory=ResourceMonitorConfig)
     admin: AdminConfig = Field(default_factory=AdminConfig)

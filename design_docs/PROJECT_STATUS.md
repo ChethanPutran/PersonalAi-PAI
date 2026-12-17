@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | PAI-STATUS-001 |
-| Last updated | 2026-12-16 |
+| Last updated | 2026-12-17 |
 | Basis | All 14 modules audited by reading source and running the relevant tests; depth per module is in each module README ("not audited"). |
 
 ## Overall
@@ -76,6 +76,7 @@ Audit and direction in [PAI-FE-011](13_frontend/ui_redesign.md). The owner keeps
 | Admin Observe views in the quiet look (phase 8b A1: Traces list + trace page, Graph, Live DAGs, Events, Raw JSON, Tasks, Active Tasks; trace list LLM calls count) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented, in review | Compared with the boards in headless Chromium, light and dark at 1440x900; not checked on a phone width |
 | Admin panel at phone and tablet width in the quiet look (phase 8d: page heads wrap, phone table cards, trace page stacks; ISS-0374) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented | Checked in headless Chromium at 390x844 and 768x1024, light only; not on a real phone |
 | One site header for the user web pages; channel and device on trace rows; one Tasks and tool calls table in the quiet trace overview (ISS-0379) | [PAI-FE-011](13_frontend/ui_redesign.md) | Implemented | Web pages compared before/after at 1280x800 and 390x844, light and dark; admin at 1440x900 and 390 wide, light; HUD not re-shot (markup and HUD path unchanged) |
+| Admin Backups: scheduled and on-demand `.tar.gz` archives (database rows as JSONL, memory SQLite files, overrides, optional uploads; manifest + sha256), list/download/delete in the admin panel (quiet + HUD), restore only through `pai-restore-backup` with the backend stopped | [PAI-API-008](09_api_and_server/backups.md) | Implemented, in review | Restore into PostgreSQL tested on a throwaway PostgreSQL 16 container, not through the compose stack; page not compared with the board in a browser |
 
 ## Home and command-center work (2026-12-13)
 
@@ -144,6 +145,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 | Date | Change |
 |---|---|
 | 2026-12-17 | Admin Alerts (PAI-OBS-010): `AlertService` checks seven fixed rules over existing signals every minute (no model), keeps alerts in the `alerts` table, notifies admins through the feed and the admin event stream; `/admin/alerts` routes and the Manage > Alerts view (ISS-0369) |
+| 2026-12-17 | Admin Backups (PAI-API-008): archives of the database, memory files, overrides and uploads on a schedule or on demand; restore CLI `pai-restore-backup`; ISS-0369 closed (the last of its four boards) |
 | 2026-12-17 | Every LLM provider reads its own key variable (`LLM_PROVIDERS__<ID>__API_KEY`); the shared `LLM_PROVIDER__API_KEY` is a warned fallback for `airouter` and old `llm_provider` blocks only; ISS-0368 |
 | 2026-12-16 | Several LLM providers and every model call on a named route (PAI-LLM-011): `llm_providers` (id -> connection, key from a named .env variable), `llm_routes` for all 17 catalogue routes incl. 7 planner steps, router keyed by provider id, Settings editors, `GET /system/llm/catalog`; ISS-0361 |
 | 2026-12-15 | Admin Traces Overview (PAI-OBS-009): one tab with tool calls (input/output/status), model calls, memory reads/writes, tasks per planning round and planner input; linked agent traces through `GET /system/traces/{id}/chain` |

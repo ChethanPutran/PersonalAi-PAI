@@ -105,6 +105,7 @@ pai-prune-plugins = "pai.plugins.prune:main"
 # Configuration management
 pai-validate-config = "pai.config.strict:main"
 pai-migrate-sqlite-to-postgres = "pai.storage.sqlite_to_postgres:main"
+pai-restore-backup = "pai.backups.restore:main"
 
 
 # =============================================================================

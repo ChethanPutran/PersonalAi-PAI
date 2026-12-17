@@ -54,6 +54,8 @@ def isolated_config(tmp: Path, *, test_capabilities: bool = True, history: int =
     cfg.voice.local_models.directory = str(tmp / "voice_models")
     cfg.llm_cost.ledger_path = str(tmp / "llm_usage.jsonl")  # never write into the real ./data
     cfg.admin.history_dir = str(tmp / "admin_history")
+    cfg.backups.directory = str(tmp / "backups")  # never the real ./data/backups
+    cfg.backups.include_files = False  # the documents folder is relative to the working directory
     cfg.llm_cost.credits_path = str(tmp / "llm_credits.json")
     cfg.llm_cost.initial_credits_usd = None  # tests must not inherit the real balance from config.yaml
     cfg.admin.test_capabilities = test_capabilities

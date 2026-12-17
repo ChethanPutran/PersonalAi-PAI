@@ -39,6 +39,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "memory_curation": ("memory.curation",),
     "appearance": ("appearance",),
     "alerts": ("alerts",),
+    "backups": ("backups.enabled", "backups.schedule", "backups.at", "backups.weekday", "backups.keep_last", "backups.include_files"),
     "planning": (
         "orchestration.planning_strategy",
         "orchestration.staged_planning",
@@ -197,6 +198,16 @@ def _reload_appearance(context: Any, config: Any) -> str:
     return f"app look: {config.appearance.look.value} (clients pick it up on their next start or resume)"
 
 
+def _reload_backups(context: Any, config: Any) -> str:
+    """Hand the new schedule and retention to the running BackupService (PAI-API-008); the folder stays."""
+    service = getattr(context, "backups", None)
+    if service is None:
+        return "backups are not running on this server"
+    service.update_config(config.backups)
+    b = config.backups
+    return f"backups: {'on' if b.enabled else 'off'}, {b.schedule.value} at {b.at} UTC, keep {b.keep_last}"
+
+
 def _reload_planning(context: Any, config: Any) -> str:
     """Swap the planning strategy registry (PAI-ORCH-031). A request already running keeps the strategy it started
     with (it holds its own reference); the new registry is built completely before the single assignment."""
@@ -239,6 +250,7 @@ _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "planning": _reload_planning,
     "appearance": _reload_appearance,
     "alerts": _reload_alerts,
+    "backups": _reload_backups,
 }
 
 

@@ -1,0 +1,19 @@
+/* PAI Admin, quiet look: Backups (PAI-API-008, board AdminBackups). Loaded after quiet.css; every rule is scoped under
+   html[data-look="quiet"], so the HUD is untouched. Shared classes (card, btn, chip, table.data, select) come from quiet.css. */
+
+html[data-look="quiet"] .bk-page { display: flex; flex-direction: column; gap: var(--s-4); }
+html[data-look="quiet"] .bk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3h); align-items: start; }
+@media (max-width: 1100px) { html[data-look="quiet"] .bk-grid { grid-template-columns: minmax(0, 1fr); } }
+html[data-look="quiet"] .bk-card { display: flex; flex-direction: column; gap: var(--s-2h); padding: var(--s-3h); }
+html[data-look="quiet"] .bk-head { display: flex; align-items: center; gap: var(--s-2); }
+html[data-look="quiet"] .bk-head h3 { flex: 1; margin: 0; font-size: var(--fs-sm); font-weight: 650; }
+html[data-look="quiet"] .bk-big { font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.02em; }
+html[data-look="quiet"] .bk-card > .btn { align-self: flex-start; }
+html[data-look="quiet"] .bk-field { display: flex; flex-direction: column; gap: var(--s-1h); }
+html[data-look="quiet"] .bk-field > span { font-size: var(--fs-xs); font-weight: 600; color: var(--text-dim); }
+html[data-look="quiet"] .bk-check { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); }
+html[data-look="quiet"] .bk-note { margin: 0; font-size: var(--fs-xs); line-height: 1.45; color: var(--text-dim); }
+html[data-look="quiet"] .bk-note.bad, html[data-look="quiet"] .sub-line.bad { color: var(--danger); }
+html[data-look="quiet"] .bk-cmd { display: block; padding: var(--s-2) var(--s-2h); border-radius: var(--r-md); background: var(--q-field); font-size: var(--fs-xs); white-space: pre-wrap; word-break: break-all; }
+html[data-look="quiet"] #backups-table .chip { text-transform: none; border-radius: 11px; }
+html[data-look="quiet"] #backups-table td.right .row-actions { justify-content: flex-end; }
