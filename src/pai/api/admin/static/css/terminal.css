@@ -6,3 +6,4 @@
 .term-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; }
 .term-screen { flex: 1; min-width: 0; padding: var(--s-2); background: #05090f; }
 .hidden { display: none !important; }
+.term-title, .term-name, .term-frame { display: contents; }   /* quiet-look wrappers (css/quiet_devices.css); no box in the HUD */

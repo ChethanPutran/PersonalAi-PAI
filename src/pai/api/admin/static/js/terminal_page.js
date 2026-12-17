@@ -13,6 +13,15 @@ $('device-name').textContent = deviceName || 'device';
 document.title = `Terminal — ${deviceName || 'device'}`;
 
 let term = null; let fit = null; let ws = null; let sessionId = null; let ping = null; let ended = false;
+// Quiet look only (the elements are hidden in the HUD): how long the session has run, and the screen's caption.
+const sessionInfo = $('session-info'); const caption = $('term-caption');
+let startedAt = 0; let clock = null;
+function showSession() {
+  if (!startedAt) { sessionInfo.textContent = ''; return; }
+  const min = Math.floor((Date.now() - startedAt) / 60000);
+  sessionInfo.textContent = `Session ${min} min · ends after 15 min without input`;
+}
+function showCaption() { caption.textContent = term ? `${deviceName || 'device'} · ${term.cols}×${term.rows}` : ''; }
 
 function showError(text, canEnable = false) {
   errBox.textContent = text; errBox.classList.remove('hidden');
@@ -28,6 +37,7 @@ function begin() {
   term.loadAddon(fit);
   screen.replaceChildren();
   term.open(screen); fit.fit(); term.focus();
+  showCaption();
 }
 
 async function connect(password) {
@@ -49,18 +59,18 @@ async function connect(password) {
   ws.onmessage = (ev) => {
     const f = parseFrame(ev.data);
     if (!f) return;
-    if (f.type === 'ready') setStatus('Connected', 'ok');
+    if (f.type === 'ready') { setStatus('Connected', 'ok'); startedAt = Date.now(); showSession(); clearInterval(clock); clock = setInterval(showSession, 30000); }
     else if (f.type === 'output') term.write(f.bytes);
     else if (f.type === 'exit') finish(f.reason);
   };
   ws.onclose = () => finish('The connection closed.');
   term.onData((d) => ws && ws.readyState === 1 && ws.send(inputFrame(d)));
-  term.onResize(({ cols, rows }) => ws && ws.readyState === 1 && ws.send(resizeFrame(cols, rows)));
+  term.onResize(({ cols, rows }) => { showCaption(); if (ws && ws.readyState === 1) ws.send(resizeFrame(cols, rows)); });
 }
 
 function finish(reason) {
   if (ended) return;
-  ended = true; clearInterval(ping);
+  ended = true; clearInterval(ping); clearInterval(clock); startedAt = 0; showSession();
   setStatus('Closed', 'bad');
   if (term) term.write(`\r\n\x1b[2m[${reason}]\x1b[0m\r\n`);
   closeBtn.classList.add('hidden'); reopenBtn.classList.remove('hidden');

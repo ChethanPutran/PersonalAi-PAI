@@ -6,6 +6,7 @@ import { fmtDuration, fmtNumber } from '../format.js';
 import { resourceGroups, fmtBytes } from '../resources_model.js';
 import { every } from '../poll.js';
 import { providerRows, modeText } from '../providers_model.js';
+import { isQuiet } from '../look.js';
 
 const MAX_POINTS = 60;
 const STATUS_ORDER = ['running', 'queued', 'initialized', 'created', 'pending', 'paused', 'retrying', 'completed', 'failed', 'cancelled'];
@@ -42,7 +43,7 @@ function lineChart(series, { width = 640, height = 160, pad = 28 } = {}) {
 export async function mount(container, ctx) {
   const hist = { rss: [], tasks: [], active: [], cpu: [] };
   let sys = null; let db = null; let voice = null; let providers = null;
-  const page = h('div', { class: 'page' });
+  const page = h('div', { class: 'page resources-page' });
   container.append(page);
   let timer = null; let alive = true;
 
@@ -314,7 +315,12 @@ export async function mount(container, ctx) {
         ...resourceGroups(o.resources).map((g) => h('div', { class: 'kv-group' }, h('h3', { class: 'kv-title' }, g.title),
           h('dl', { class: 'kv' }, g.rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))))));
 
-    fresh.append(stats, ...[databaseCard(), voiceCard(), providersCard(), healthCard()].filter(Boolean), h('div', { class: 'grid two' }, chart, dist), h('div', { class: 'grid two' }, [componentsCard(), llmCard()].filter(Boolean)), h('div', { class: 'grid two' }, [gpuCard()].filter(Boolean)), h('div', { class: 'grid two' }, comps, vit));
+    if (isQuiet()) {                                         // board AdminResources: database beside providers, voice beside health
+      stats.classList.add('rs-stats');
+      const pair = (cls, ...cards) => { const c = cards.filter(Boolean); return c.length ? h('div', { class: `grid ${cls}` }, c) : null; };
+      fresh.append(stats, ...[pair('rs-db', databaseCard(), providersCard()), pair('two', voiceCard(), healthCard())].filter(Boolean));
+    } else fresh.append(stats, ...[databaseCard(), voiceCard(), providersCard(), healthCard()].filter(Boolean));
+    fresh.append(h('div', { class: 'grid two' }, chart, dist), h('div', { class: 'grid two' }, [componentsCard(), llmCard()].filter(Boolean)), h('div', { class: 'grid two' }, [gpuCard()].filter(Boolean)), h('div', { class: 'grid two' }, comps, vit));
     morph(body, fresh);
     refreshDetail();
   }

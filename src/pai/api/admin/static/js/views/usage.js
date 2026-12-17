@@ -9,6 +9,7 @@ import { fmtCost, fmtTokens, fmtNumber, fmtEpoch, sectionShares, sectionLabel, f
 import { barChart } from '../charts.js';
 import { seriesArrays, goalBars } from '../usage_data.js';
 import { every } from '../poll.js';
+import { isQuiet } from '../look.js';
 
 const REFRESH_MS = 10000;
 const LIVE_REFRESH_MS = 3000;          // while a voice session is active the voice card updates every 3 s
@@ -31,9 +32,9 @@ function barRows(rows) {
   }));
 }
 
-function totalsTable(title, map, empty) {
+function totalsTable(title, map, empty, first = '') {
   const keys = Object.keys(map || {}).sort((a, b) => (map[b].total_tokens || 0) - (map[a].total_tokens || 0));
-  const head = h('thead', {}, h('tr', {}, ['', 'Calls', 'Tokens', 'Cost'].map((t, i) => h('th', { class: i ? 'num' : '' }, t))));
+  const head = h('thead', {}, h('tr', {}, [first, 'Calls', 'Tokens', 'Cost'].map((t, i) => h('th', { class: i ? 'num' : '' }, t))));
   const body = h('tbody', {}, keys.map((k) => {
     const t = map[k];
     return h('tr', {}, h('td', { class: 'mono', title: k }, k), h('td', { class: 'num' }, fmtNumber(t.calls)), h('td', { class: 'num' }, fmtTokens(t.total_tokens)),
@@ -167,10 +168,13 @@ export async function mount(container) {
           })))) : h('div', { class: 'empty-inline' }, 'No calls yet'));
 
       const sa = seriesArrays(series);
+      const windowSeg = h('div', { class: 'q-seg', role: 'group', 'aria-label': 'Time window', id: 'usage-window-seg' },
+        WINDOWS.map(([label], i) => btn(label, { size: 'sm', onclick: () => { windowIdx = i; load(); } })));
+      windowSeg.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === windowIdx)));
       const windowSel = h('select', { class: 'select', id: 'usage-window', 'aria-label': 'Time window',
         onchange: (e) => { windowIdx = Number(e.target.value); load(); } },
         WINDOWS.map(([label], i) => h('option', { value: String(i), selected: i === windowIdx }, label)));
-      const overTime = h('div', { class: 'card' }, h('div', { class: 'chart-controls' }, h('h3', { class: 'card-title' }, 'Usage over time'), windowSel),
+      const overTime = h('div', { class: 'card' }, h('div', { class: 'chart-controls' }, h('h3', { class: 'card-title' }, 'Usage over time'), isQuiet() ? windowSeg : windowSel),
         h('div', { class: 'grid two' },
           h('div', {}, h('div', { class: 'faint' }, 'Tokens per period'),
             barChart({ labels: sa.labels, titles: sa.titles, ariaLabel: 'Tokens over time', fmt: fmtTokens,
@@ -188,6 +192,12 @@ export async function mount(container) {
           h('div', {}, h('div', { class: 'faint' }, 'Tokens'), barChart({ labels: gb.labels, titles: gb.titles, ariaLabel: 'Tokens per goal', fmt: fmtTokens, series: [{ name: 'Tokens', values: gb.tokens, cls: 'ch-s0' }] })))
           : h('div', { class: 'empty-inline' }, 'No goals with LLM usage yet'));
 
+      if (isQuiet()) {                                       // board AdminUsage: figures first, then charts, tables, voice, prices
+        body.append(h('div', { class: 'grid ug-top' }, creditsCard(u.credits), ...stats.children), overTime,
+          h('div', { class: 'grid two' }, totalsTable('By role', u.by_route, 'No calls yet', 'Role'), totalsTable('By model', u.by_model, 'No calls yet', 'Model')),
+          h('div', { class: 'grid two' }, sectionCard, ...[voiceCard(u.voice)].filter(Boolean)), ...[modelsCard(models)].filter(Boolean), perGoal, recentCard);
+        return;
+      }
       body.append(creditsCard(u.credits), ...[voiceCard(u.voice)].filter(Boolean), stats, ...[modelsCard(models)].filter(Boolean), overTime, perGoal,
         h('div', { class: 'grid two' }, totalsTable('By role', u.by_route, 'No calls yet'), totalsTable('By model', u.by_model, 'No calls yet')),
         sectionCard, recentCard);

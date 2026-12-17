@@ -4,13 +4,17 @@ import { h, patchInto } from '../dom.js';
 import { btn, statusChip, formDialog, errorState, pageHead, callout, emptyState } from '../ui.js';
 import { api } from '../api.js';
 import { fmtDateTime } from '../format.js';
+import { icon } from '../icons.js';
+import { isQuiet } from '../look.js';
+import { avatarTone } from '../admin_quiet_model.js';
 
 const LABEL = { open: 'open', done: 'done', rejected: 'rejected' };
 
 export async function mount(container, ctx) {
   let state = { loading: true, error: null, items: [], filter: 'open' };
   const body = h('div', { class: 'card' });
-  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' },
+  const quiet = isQuiet();
+  const seg = h('div', { class: quiet ? 'seg q-seg' : 'seg', role: 'group', 'aria-label': 'Show' },
     ['open', 'all'].map((v) => h('button', { type: 'button', 'data-v': v, onclick: () => { state.filter = v; render(); } }, v === 'open' ? 'Open' : 'All')));
   container.append(h('div', { class: 'page' },
     pageHead('Wake-word requests', 'Phrases users asked for. Train a model with openWakeWord, add it, then mark the request done.',
@@ -55,15 +59,15 @@ export async function mount(container, ctx) {
         return;
       }
       el.replaceChildren(h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'wake-requests-table' },
-        h('thead', {}, h('tr', {}, ['Phrase', 'User', 'Requested', 'Status', 'Note', 'Action'].map((c) => h('th', { scope: 'col' }, c)))),
+        h('thead', {}, h('tr', {}, ['Phrase', 'User', 'Requested', 'Status', 'Note', 'Action'].map((c) => h('th', { scope: 'col', class: quiet && c === 'Action' ? 'right' : null }, c)))),
         h('tbody', {}, rows.map((r) => h('tr', {},
-          h('td', {}, h('strong', {}, r.phrase)),
+          h('td', {}, quiet ? h('div', { class: 'q-cell' }, h('span', { class: `q-mark xs tone-${avatarTone(r.phrase)}`, 'aria-hidden': 'true' }, icon('mic')), h('strong', {}, r.phrase)) : h('strong', {}, r.phrase)),
           h('td', {}, emailOf(r.user_id)),
           h('td', {}, fmtDateTime(r.created_at * 1000)),
-          h('td', {}, statusChip(r.status === 'done' ? 'completed' : r.status === 'rejected' ? 'failed' : 'pending', LABEL[r.status] || r.status)),
+          h('td', {}, statusChip(r.status === 'done' ? 'completed' : r.status === 'rejected' ? 'failed' : quiet ? 'warn' : 'pending', LABEL[r.status] || r.status)),
           h('td', {}, [r.word_id ? h('code', {}, r.word_id) : null, r.word_id && r.note ? ' ' : null, r.note || null]),
-          h('td', {}, r.status === 'open'
-            ? h('div', { class: 'row' }, btn('Done', { size: 'sm', variant: 'primary', onclick: () => resolve(r, 'done') }), btn('Reject', { size: 'sm', onclick: () => resolve(r, 'rejected') }))
+          h('td', { class: quiet ? 'right' : null }, r.status === 'open'
+            ? h('div', { class: quiet ? 'row-actions' : 'row' }, btn('Done', { size: 'sm', variant: 'primary', onclick: () => resolve(r, 'done') }), btn('Reject', { size: 'sm', onclick: () => resolve(r, 'rejected') }))
             : null)))))));
     });
   }
