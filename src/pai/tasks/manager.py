@@ -32,6 +32,7 @@ from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.foreach import FOREACH_CHILD_KEY, ForeachErrorCode
 from pai.planning.models import TaskSpec
 from pai.planning.taint import TAINTED_INPUTS_KEY
+from pai.plugins.policies import ADMIN_ASKS_KEY, ASK_EACH_USE_REASON, PluginPolicyService
 from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
 from pai.security.manager import SecurityManager
@@ -99,6 +100,8 @@ class TaskManager(Manager):
         self._pre_approved_ids: set[str] = set()  # tasks the SERVER pre-approved (flag is never persisted)
         # Built-in capabilities that must be approved by the user before they run: id -> why (shown in the dialog).
         self.confirming_builtins: dict[str, str] = {}
+        # Admin "Ask before each use" policies (pai.plugins.policies); None = no policies (tests, tools).
+        self.plugin_policies: PluginPolicyService | None = None
         # Copies a file taken from an earlier task onto the chosen device (transfer.staging.FileStager); None = off.
         self.file_stager: Any = None
         self._pause_events: dict[str, asyncio.Event] = {}
@@ -659,6 +662,23 @@ class TaskManager(Manager):
         """Parameters holding values from untrusted content (set by the DAG scheduler, never by the planner)."""
         return list((task.metadata or {}).get(TAINTED_INPUTS_KEY) or [])
 
+    @staticmethod
+    def _admin_asks(task: Task) -> bool:
+        """An admin policy makes this task ask each time (set by the server in run(), never by a plan)."""
+        return bool((task.metadata or {}).get(ADMIN_ASKS_KEY))
+
+    def _must_ask(self, task: Task) -> bool:
+        """Nothing remembered or pre-approved may answer for this task: untrusted inputs or an admin policy."""
+        return bool(self._tainted(task)) or self._admin_asks(task)
+
+    async def _mark_admin_asks(self, task: Task, plugin_id: str | None) -> None:
+        """Stamp the task when the plugin's admin policy says "Ask before each use" (fail-closed lookup)."""
+        policies = getattr(self, "plugin_policies", None)  # absent on test doubles built without __init__
+        if policies is None:
+            return
+        if await policies.asks_each_use(plugin_id or task.plugin, task.capability):
+            task.metadata = {**dict(task.metadata or {}), ADMIN_ASKS_KEY: True}
+
     def _approval_was_skipped(self, task: Task, decision: Any, context: ExecutionContext) -> bool:
         """True when this action asks for approval but a remembered grant or a pre-approval answered for it."""
         if getattr(decision, "consent_grant_id", None):
@@ -680,7 +700,7 @@ class TaskManager(Manager):
                               minted only after the user approves.
         ALLOW              -> mint tokens bound to this task.
         """
-        tainted = self._tainted(task)
+        tainted = self._must_ask(task)  # untrusted inputs or an admin policy: no pre-approval carries over
         task.authorization = TaskAuthorization(
             required=True,
             agent_id=context.agent_id,
@@ -699,7 +719,12 @@ class TaskManager(Manager):
             decision = await self.authorizer.authorize_task(task)
         if decision.effect == DecisionEffect.DENY:
             raise PermissionError(f"Authorization denied: {decision.reason}")
-        if tainted and decision.effect == DecisionEffect.ALLOW and self._approval_was_skipped(task, decision, context):
+        if (
+            self._tainted(task)
+            and not self._admin_asks(task)
+            and decision.effect == DecisionEffect.ALLOW
+            and self._approval_was_skipped(task, decision, context)
+        ):
             # A remembered approval or a pre-approval covered this action, but a value from untrusted content is now
             # in its parameters: ask the person again, for this run only (planning/taint.py).
             decision = dataclasses.replace(
@@ -708,6 +733,15 @@ class TaskManager(Manager):
                 consent_grant_id=None,
                 confirmation_reason="Part of this action comes from content written by someone else "
                 f"({', '.join(self._tainted(task))}). Check it before you approve.",
+            )
+        if self._admin_asks(task) and decision.effect == DecisionEffect.ALLOW:
+            # The admin asks for approval each time this plugin is used: whatever allowed it (no approval needed, a
+            # remembered approval, a pre-approval), the person is asked for this run only (pai.plugins.policies).
+            decision = dataclasses.replace(
+                decision,
+                effect=DecisionEffect.APPROVAL_REQUIRED,
+                consent_grant_id=None,
+                confirmation_reason=ASK_EACH_USE_REASON,
             )
         if decision.effect == DecisionEffect.APPROVAL_REQUIRED:
             task.authorization.pending = True
@@ -987,15 +1021,25 @@ class TaskManager(Manager):
                 )
                 create_span.set_attribute("task", task_view(runtime_task))
 
+                await self._mark_admin_asks(runtime_task, resolution.plugin_id)
                 if authorization is not None:
                     runtime_task.plugin = runtime_task.plugin or resolution.plugin_id
                     await self.apply_authorization(runtime_task, authorization, context)
                 elif resolution.capability in self.confirming_builtins and (
-                    not context.pre_approved or self._tainted(runtime_task)
+                    not context.pre_approved or self._must_ask(runtime_task)
                 ):
                     # A built-in that opted in to approval: pause behind the same gate as a plugin action.
                     runtime_task.requires_confirmation = True
-                    runtime_task.confirmation_reason = self.confirming_builtins[resolution.capability]
+                    runtime_task.confirmation_reason = (
+                        ASK_EACH_USE_REASON
+                        if self._admin_asks(runtime_task)
+                        else self.confirming_builtins[resolution.capability]
+                    )
+                    await self.store.save(runtime_task)
+                elif self._admin_asks(runtime_task):
+                    # A built-in that never asks on its own, but the admin asks each time its plugin is used.
+                    runtime_task.requires_confirmation = True
+                    runtime_task.confirmation_reason = ASK_EACH_USE_REASON
                     await self.store.save(runtime_task)
 
             # ---- 5. Submit through TaskManager ----
@@ -1306,14 +1350,16 @@ class TaskManager(Manager):
 
         sec = self.authorizer
 
-        # 1. Trusted pre-approval.
-        if task.authorization.pre_approved and hasattr(sec, "audit_auto_approved"):
+        # 1. Trusted pre-approval (never for a task an admin policy makes ask each time).
+        if task.authorization.pre_approved and not self._admin_asks(task) and hasattr(sec, "audit_auto_approved"):
             sec.audit_auto_approved(task, "pre-approved by trusted server code")
             span.set_attribute("outcome", "pre_approved")
             return
 
         # 2. A standing grant.
-        if self._tainted(task):
+        if self._admin_asks(task):
+            span.set_attribute("admin_asks_each_use", True)  # the admin asks each time: no remembered approval applies
+        elif self._tainted(task):
             span.set_attribute("tainted_inputs", True)
             pass  # untrusted content in the parameters: no remembered approval applies
         elif task.authorization.grant_id is not None:
@@ -1664,7 +1710,7 @@ class TaskManager(Manager):
         applies the remote-access switches of the NEW device) with a plain ALLOW. A decision that would ask the user
         again, or deny, keeps the task where it is: a retry must never go around a consent decision. Returns True when
         the task now points at another device."""
-        if not task.plugin or task.metadata.get("device_pinned") or self._tainted(task):
+        if not task.plugin or task.metadata.get("device_pinned") or self._must_ask(task):
             return False
         tried = list(task.metadata.get("tried_devices") or [])
         if task.device_id and task.device_id not in tried:

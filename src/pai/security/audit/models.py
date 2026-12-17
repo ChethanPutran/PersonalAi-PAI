@@ -33,6 +33,7 @@ class AuditEventType(StrEnum):
     CHANNEL_OPENED = "channel_opened"  # a live channel was started (who, which device and path; never content)
     CHANNEL_CLOSED = "channel_closed"
     CHANNEL_DENIED = "channel_denied"
+    PLUGIN_POLICY_CHANGED = "plugin_policy_changed"  # an admin changed "Enabled for new users" / "Ask before each use"
     USAGE_LIMIT_CHANGED = "usage_limit_changed"  # an admin set or cleared an account's monthly LLM limit
     PASSWORD_RESET_CODE_ISSUED = "password_reset_code_issued"  # an admin issued a reset code (never the code)
     REMOTE_INSTALL_REQUESTED = "remote_install_requested"

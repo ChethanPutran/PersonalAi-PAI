@@ -141,6 +141,9 @@ class ConfirmationInfo(BaseModel):
     # Parameters that hold text from untrusted content (web page, file, e-mail...). Non-empty: this run can only be
     # approved once; no remembered approval is offered or accepted (planning/taint.py).
     untrusted_inputs: list[str] = Field(default_factory=list)
+    # True when an admin asks for approval each time this plugin is used (pai.plugins.policies): this run can only be
+    # approved once; no remembered approval is offered or accepted.
+    admin_asks_each_use: bool = False
 
 
 class GrantRequest(BaseModel):

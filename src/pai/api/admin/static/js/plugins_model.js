@@ -77,3 +77,18 @@ export function userStates(users, pluginId) {
 export function enabledLine(states) {
   return `${states.filter((s) => s.enabled).length} of ${states.length} enabled`;
 }
+
+/** The admin policy switches of a plugin (PAI-PLG-017), in board order: [{ key, label, checked, disabled, hint }].
+ * "Enabled for new users" applies to built-in plugins only (a device plugin needs an install on each device); a policy
+ * the server has not answered yet (null) shows both switches off and disabled. */
+export function policySwitches(policy, builtin) {
+  const known = policy != null;
+  return [
+    { key: 'enabled_for_new_users', label: 'Enabled for new users', checked: Boolean(policy?.enabled_for_new_users),
+      disabled: !known || !builtin,
+      hint: builtin ? 'Accounts created from now on start with it on; existing accounts are not changed.'
+        : 'Built-in plugins only: a device plugin needs an install on each device.' },
+    { key: 'ask_each_use', label: 'Ask before each use', checked: Boolean(policy?.ask_each_use), disabled: !known,
+      hint: 'Every use asks the person, for that run only; remembered approvals and schedules do not apply.' },
+  ];
+}

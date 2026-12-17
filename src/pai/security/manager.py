@@ -23,6 +23,7 @@ from pai.event_bus.bus import EventBus
 from pai.files import DeviceFolders, KnownFolders, PathProblem, PathResolution, ResolvedPath, resolve_path
 from pai.observability.tracer import get_tracer
 from pai.plugins.manifest import PluginManifest
+from pai.plugins.policies import ADMIN_ASKS_KEY, ASK_EACH_USE_REASON, PluginPolicyService
 from pai.security.authorization.context import AuthorizationContext, ManifestFacts, ScopeContext
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
 from pai.security.authorization.enforcement import enforce
@@ -173,6 +174,8 @@ class SecurityManager(Manager):
         # Wired by the app (PluginManager.get_device_config). None = no per-device settings enforced.
         self.device_config_lookup = None  # (class default below keeps bare-constructed managers working)
         self.plugin_manager = plugin_manager
+        # Admin plugin policies (pai.plugins.policies), set by app_context; None = no policies.
+        self.plugin_policies: PluginPolicyService | None = None
         self.device_manager = device_manager
 
     # ------------------------------------------------------------------
@@ -729,6 +732,16 @@ class SecurityManager(Manager):
             info = info.model_copy(
                 update={"untrusted_inputs": untrusted, "allowed_scopes": [ConsentScope.ONCE], "can_bind_params": False}
             )
+        if (getattr(task, "metadata", None) or {}).get(ADMIN_ASKS_KEY):  # the admin asks each time: this run only
+            info = info.model_copy(
+                update={
+                    "admin_asks_each_use": True,
+                    "allowed_scopes": [ConsentScope.ONCE],
+                    "can_bind_params": False,
+                    "agent_tools": [],
+                    "reason": info.reason or ASK_EACH_USE_REASON,
+                }
+            )
         origin = (getattr(task, "metadata", None) or {}).get("source_device_id")
         if origin:
             info = info.model_copy(update={"requested_by_device": origin})
@@ -749,6 +762,9 @@ class SecurityManager(Manager):
                 if found is None:
                     continue
                 plugin_id, manifest = found
+                policies = getattr(self, "plugin_policies", None)  # absent on test doubles built without __init__
+                if policies is not None and await policies.asks_each_use(plugin_id, cap):
+                    continue  # the admin asks each time this plugin is used: never granted for a session
                 info = await self.confirmation_info_for(
                     user_id=user_id,
                     plugin_id=plugin_id,

@@ -1059,3 +1059,16 @@ class AuditEventModel(Base):
     device_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     task_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     details: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+
+
+class PluginPolicyModel(Base):
+    """An admin's policy for one plugin (pai.plugins.policies, PAI-PLG-017): turned on for accounts created from now on,
+    and asked about before every use. One row per plugin that has a policy; no row = neither."""
+
+    __tablename__ = "plugin_policies"
+
+    plugin_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    enabled_for_new_users: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    ask_each_use: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    updated_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
