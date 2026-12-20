@@ -56,6 +56,7 @@ from pai.orchestration.fast_route import FastRouter, TurnRoute
 from pai.orchestration.hierarchical_flow import HierarchicalFlow, HierarchicalStart
 from pai.orchestration.idempotency import IdempotencyPolicy, IdempotencyRegistry
 from pai.orchestration.outcome_check import (
+    CheckedBy,
     OutcomeReport,
     OutputContract,
     check_outcome,
@@ -64,6 +65,7 @@ from pai.orchestration.outcome_check import (
     render_outcome_block,
 )
 from pai.orchestration.outcome_check import trace_view as outcome_trace_view
+from pai.orchestration.outcome_judge import JudgeSkip, OutcomeJudge, apply_judgements, judgeable
 from pai.orchestration.pending_question import Pending, PendingQuestions, resume_goal
 from pai.orchestration.result_block import fit_json
 from pai.orchestration.retry_request import (
@@ -100,6 +102,11 @@ from pai.planning.recovery import (
     repeated_calls,
     replan_decision,
     replan_stage,
+)
+from pai.planning.requirements import (
+    REQUIREMENTS_CONTEXT_KEY,
+    REQUIREMENTS_METADATA_KEY,
+    requirements_from_record,
 )
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import (
@@ -382,6 +389,10 @@ class TaskOrchestrator(Manager):
         self.replan_on_failure = orchestrator_config.replan_on_failure
         self.replan_max_attempts = orchestrator_config.replan_max_attempts
         self.outcome_check_enabled = orchestrator_config.outcome_check
+        # PAI-ORCH-035: the checklist, the model plan check and the model outcome judge (all off by default; the
+        # settings reload keeps them in step, config/reload.py `_reload_planning`)
+        self.apply_goal_check_flags(orchestrator_config)
+        self.outcome_judge = OutcomeJudge(getattr(self.planner, "llm", None), self.prompts, prompt_guard)
         self.retry_without_replan = orchestrator_config.retry_without_replan
         self.retry_window_minutes = orchestrator_config.retry_window_minutes
         self._retry_offer_store: RetryOffers | None = None  # explanations waiting for the user's yes
@@ -1070,7 +1081,11 @@ class TaskOrchestrator(Manager):
                     stage += 1
                     plan, task_specs, result = await self._run_next_stage(
                         goal=planning_goal,
-                        planning_context=planning_context,
+                        # the checklist of the request goes with it into the next stage (made once per request)
+                        planning_context={
+                            **planning_context,
+                            **self._carried_requirements(plan),
+                        },
                         previous=result,
                         stage=stage,
                         context=execution_context,
@@ -1809,6 +1824,13 @@ class TaskOrchestrator(Manager):
                 logger.debug("outcome check: manifest of {} unreadable: {}", getattr(info, "id", "?"), exc)
         return out
 
+    def apply_goal_check_flags(self, orchestrator_config: Any) -> None:
+        """Switch the model-backed goal checks (PAI-ORCH-035) on or off from ``orchestration.*``: the requirement
+        checklist and the plan check live on the planner, the outcome judge here. Called at start and by the reload."""
+        self.outcome_check_judge = bool(orchestrator_config.outcome_check_judge)
+        self.planner.requirement_checklist = bool(orchestrator_config.requirement_checklist)
+        self.planner.plan_check_llm = bool(orchestrator_config.plan_check_llm)
+
     async def _check_outcome(
         self, plan: Any, all_results: list[dict[str, Any]], context: ExecutionContext
     ) -> OutcomeReport | None:
@@ -1819,12 +1841,15 @@ class TaskOrchestrator(Manager):
             try:
                 caps = {str(r.get("capability")) for r in all_results if is_tool_entry(r)}
                 contracts = await self._output_contracts(context.user_id, caps) if caps else {}
-                report = check_outcome(all_results, contracts)
+                # the checklist the planner made (phase C), with the steps that cover each part; none = the plan's steps
+                checklist = requirements_from_record((getattr(plan, "metadata", None) or {}).get(REQUIREMENTS_METADATA_KEY))
+                report = check_outcome(all_results, contracts, checklist)
             except Exception as exc:  # noqa: BLE001 - boundary: never fails the request
                 logger.warning("outcome check of plan {} failed: {}", self._get_id(plan), exc)
                 span.set_error(f"outcome_check_failed: {exc}")
                 return None
-            span.set_attribute("by", "code")
+            report = await self._judge_outcome(plan, report, all_results, span)
+            span.set_attribute("by", "code+judge" if any(v.by is CheckedBy.JUDGE for v in report.verdicts) else "code")
             span.set_attribute("implicit", report.implicit)
             span.set_attribute("goal_met", report.goal_met.value)
             span.set_attribute("verdicts", outcome_trace_view(report))
@@ -1832,6 +1857,27 @@ class TaskOrchestrator(Manager):
             if isinstance(getattr(plan, "metadata", None), dict):
                 plan.metadata["outcome"] = {"goal_met": report.goal_met.value, "verdicts": outcome_trace_view(report)}
             return report
+
+    async def _judge_outcome(
+        self, plan: Any, report: OutcomeReport, all_results: list[dict[str, Any]], span: Any
+    ) -> OutcomeReport:
+        """Phase D: a small model judges what the code could not (``unchecked`` parts). Never fails the request: any
+        problem leaves the report as the code made it."""
+        if not getattr(self, "outcome_check_judge", False) or not judgeable(report):
+            return report
+        try:
+            result = await self.outcome_judge.judge(str(getattr(plan, "goal", "") or ""), report, all_results)
+        except Exception as exc:  # noqa: BLE001 - boundary: the judge is an extra, never a requirement
+            logger.warning("outcome judge failed: {}", exc)
+            span.set_attribute("judge", f"skipped:{JudgeSkip.ERROR.value}")
+            return report
+        span.set_attribute("judge", "ok" if result.ok else f"skipped:{(result.skipped or JudgeSkip.ERROR).value}")
+        span.set_attribute("judge_asked", result.asked)
+        span.set_attribute("judge_ms", round(result.elapsed_ms, 1))
+        if not result.ok:
+            return report
+        span.set_attribute("judge_verdicts", [j.model_dump(mode="json") for j in result.judgements])
+        return apply_judgements(report, result.judgements)
 
     async def _replan_failed_steps(
         self,
@@ -2240,6 +2286,12 @@ class TaskOrchestrator(Manager):
             )
 
         return result
+
+    @staticmethod
+    def _carried_requirements(plan: Any) -> dict[str, Any]:
+        """The checklist kept on ``plan`` as planning context for the next stage (empty when the plan has none)."""
+        record = (getattr(plan, "metadata", None) or {}).get(REQUIREMENTS_METADATA_KEY)
+        return {REQUIREMENTS_CONTEXT_KEY: record} if requirements_from_record(record) else {}
 
     async def _run_next_stage(
         self,

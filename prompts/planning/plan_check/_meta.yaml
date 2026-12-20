@@ -1,0 +1,17 @@
+id: planning.plan_check
+current: v1.0.0
+description: >
+  The plan check of PAI-ORCH-035: a small model reads what the user asked for and the plan the planner wrote and answers
+  with CLOSED problem codes (missing_step, wrong_target, wrong_order, extra_step, wrong_value), never with advice.
+  Code turns a code into a fixed-wording correction for the planner, so nothing the model writes reaches the planner.
+  It never plans, never picks a capability and never approves anything.
+
+variables:
+  goal:            "User's goal as plain text (boundary tokens escaped)"
+  checklist_block: "The requirement checklist, one line per part (empty string if none)"
+  plan_block:      "The plan, one line per step: id, capability, parameters, dependencies, covers (fenced, escaped, cut)"
+
+versions:
+  v1.0.0:
+    created_at: "2026-12-20"
+    notes: "Initial version: the model plan check (PAI-ORCH-035)."

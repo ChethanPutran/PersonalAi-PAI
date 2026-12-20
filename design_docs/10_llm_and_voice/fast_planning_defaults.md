@@ -12,7 +12,7 @@
 | Created | 2026-12-20 |
 | Last Updated | 2026-12-20 |
 | Version | 1.0 |
-| Related Documents | [PAI-LLM-010](reasoning_levels.md), [PAI-LLM-011](llm_providers_and_routes.md), [PAI-ORCH-036](../01_orchestration/speculative_planning.md), [capability routing](../01_orchestration/capability_routing.md) (ISS-0391), [PAI-FE-013](../13_frontend/request_timing.md), [PAI-ORCH-030](../01_orchestration/dag_planner/plan_scenarios_live.md) |
+| Related Documents | [PAI-LLM-010](reasoning_levels.md), [PAI-LLM-011](llm_providers_and_routes.md), [PAI-ORCH-036](../01_orchestration/speculative_planning.md), [capability routing](../01_orchestration/capability_routing.md) (ISS-0393), [PAI-FE-013](../13_frontend/request_timing.md), [PAI-ORCH-030](../01_orchestration/dag_planner/plan_scenarios_live.md) |
 | Related ADRs | none |
 | Implementation References | `config/config.yaml` (`llm_routes.planner*`, `llm_reasoning`), `src/pai/config/models/llm.py` (`LLMReasoningConfig`), `src/pai/config/models/orchestration.py` (`capability_retrieval`), `prompts/planning/goal_decomposition/v1.3.20.j2`, `src/pai/orchestration/capability_router.py` (`describe_capabilities_with_schema`) |
 
@@ -33,7 +33,7 @@ each measured:
 2. **Routes without a level keep the model's default.** Only `planner` and `chat` had an `llm_reasoning` entry, so
    `planner_correction` (and next stage, recovery, outline, expand, capability select, the fast router) thought by
    default: a correction took 9 to 22 s.
-3. **Capabilities the user may not use were shown** (ISS-0391): 45 of 127 capabilities, 21k of 89k prompt characters;
+3. **Capabilities the user may not use were shown** (ISS-0393): 45 of 127 capabilities, 21k of 89k prompt characters;
    picking one cost a full correction call. Fixed in the router.
 4. **The prompt defeated provider caching.** The current time (to the microsecond) sat before the 76k-character
    capability list, so two requests shared only the first 11.2k characters, and even the correction call of the same
@@ -56,7 +56,7 @@ each measured:
 
 Before this change: planner routes on `alibaba/qwen3.7-flash` in `config.yaml` (overridden to `qwen3.8-27b` in the
 owner's `overrides.yaml`), `llm_reasoning: {planner: low, chat: none}`, prompt v1.3.18 (time before the capability
-list), and the router listing switched-off built-in plugins (ISS-0391).
+list), and the router listing switched-off built-in plugins (ISS-0393).
 
 ## 5. Proposed Design
 
@@ -85,7 +85,7 @@ The plan checker still refuses a bad plan and a correction call follows, now wit
 
 ## 6. Design Alternatives
 
-Measured on the same suite (with the ISS-0391 fix unless noted):
+Measured on the same suite (with the ISS-0393 fix unless noted):
 
 | Planner | Checks | Median | p90 | Goals under 3 s |
 |---|---|---|---|---|
@@ -107,7 +107,7 @@ Measured on the same suite (with the ISS-0391 fix unless noted):
 
 | Step | Task | Status | Reference |
 |---|---|---|---|
-| 1 | Do not list switched-off built-in plugins | Done | ISS-0391 |
+| 1 | Do not list switched-off built-in plugins | Done | ISS-0393 |
 | 2 | Planner model + reasoning for every planning route | Done | `config.yaml`, `LLMReasoningConfig` |
 | 3 | Plan while classifying | Done | PAI-ORCH-036 |
 | 4 | Prompt v1.3.20 layout | Done | `prompts/planning/goal_decomposition` |
@@ -131,7 +131,7 @@ routes (Settings) keeps them until changed in Settings.
   rest of the plan streams.
 - The live tests' `event_loop` fixture does not work with pytest-asyncio 1.5 (every test after the first in a file
   fails "Event loop is closed"); these measurements used `-o asyncio_default_fixture_loop_scope=module -o
-  asyncio_default_test_loop_scope=module` (ISS-0392).
+  asyncio_default_test_loop_scope=module` (ISS-0394).
 - The tiers comparison (`plan_tiers_live.md`, `--split dev`) should confirm the chosen model on the larger scenario set.
 
 ## 11. Change History

@@ -194,18 +194,24 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
+def extract_json_object(answer: str) -> str:
+    """The ``{...}`` text of a model answer (think blocks and code fences dropped). Raises ``ChecklistError`` when the
+    answer holds no object. Shared by every small-model check of PAI-ORCH-035 (checklist, plan check, outcome judge)."""
+    cleaned = _FENCE.sub("", _THINK.sub("", answer or "")).strip()
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start < 0 or end <= start:
+        raise ChecklistError("no JSON object in the answer")
+    return cleaned[start : end + 1]
+
+
 def parse_checklist(answer: str) -> list[Requirement]:
     """The model's checklist as ``Requirement`` records.
 
     Raises ``ChecklistError`` for anything outside the schema: not one JSON object, an unknown key or kind, a bad or
     repeated id, too many items, a text that is empty or too long, a dependency on an id that is not an EARLIER
     requirement."""
-    cleaned = _FENCE.sub("", _THINK.sub("", answer or "")).strip()
-    start, end = cleaned.find("{"), cleaned.rfind("}")
-    if start < 0 or end <= start:
-        raise ChecklistError("no JSON object in the answer")
     try:
-        parsed = _ChecklistAnswer.model_validate(json.loads(cleaned[start : end + 1]))
+        parsed = _ChecklistAnswer.model_validate(json.loads(extract_json_object(answer)))
     except (ValueError, ValidationError) as err:
         raise ChecklistError(f"not a checklist ({err.__class__.__name__})") from err
     seen: list[str] = []

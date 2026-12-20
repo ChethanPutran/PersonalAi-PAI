@@ -46,6 +46,7 @@ from pai.planning.models import (
     PlanStatus,
     TaskSpec,
 )
+from pai.planning.plan_critic import CriticResult, CriticSkip, PlanCritic, is_checkable
 from pai.planning.plan_verifier import PlanVerifier
 from pai.planning.requirements import (
     REQUIREMENTS_BLOCK_CONTEXT_KEY,
@@ -103,6 +104,7 @@ REFERENCE_DENIED_HINT = (
 class Planner(Lifecycle):
     # Class-level default so a Planner built without `__init__` (tests use `__new__`) reads the flag as off.
     requirement_checklist: bool = False
+    plan_check_llm: bool = False
 
     def __init__(
         self,
@@ -136,6 +138,10 @@ class Planner(Lifecycle):
         # The requirement checklist of a multi-part goal (PAI-ORCH-035 phase C): the orchestrator switches it on from
         # `orchestration.requirement_checklist` (off by default). The call runs beside the first planner call.
         self.requirement_checklist = False
+        # The plan check (PAI-ORCH-035): a small model names problems from a closed list; code words the correction.
+        # Switched on from `orchestration.plan_check_llm` (off by default), multi-part goals only.
+        self.plan_check_llm = False
+        self.plan_critic = PlanCritic(self.llm, prompt_registry, prompt_guard)
         self.checklist_writer = ChecklistWriter(self.llm, prompt_registry, prompt_guard, chat_repo=chat_repo)
         self._checklist_jobs: set[asyncio.Task[ChecklistResult]] = set()
         self._initialized = False
@@ -145,6 +151,8 @@ class Planner(Lifecycle):
         await self.outline_planner.initialize()
         if self.requirement_checklist:
             self.checklist_writer.check_prompt()
+        if self.plan_check_llm:
+            self.plan_critic.check_prompt()
         self._initialized = True
         logger.info("Planner initialized")
 
@@ -393,6 +401,20 @@ class Planner(Lifecycle):
                     *cross_device_copy_issues(check_goal, plan.tasks, devices, offered),
                 ]
             )
+            # The model plan check (PAI-ORCH-035): only for a plan that passed everything else, so its call is never
+            # spent on a plan that is being corrected anyway.
+            check_eligible = (
+                not asked
+                and not expanding
+                and not context.get("recovery")
+                and not context.get("stage_results")
+                and not is_single_part(check_goal)
+            )
+            critic = (
+                await self._plan_check(check_goal, plan, requirements, span, "plan_check")
+                if check_eligible and verification["valid"] and not gaps and not device_gaps
+                else None
+            )
             # Soft gaps the verifier does not report (a listing that only feeds per-file greps, a dropped notification):
             # they cost one re-plan, but never reject a plan that is otherwise fine.
             soft = (
@@ -400,7 +422,12 @@ class Planner(Lifecycle):
                 if asked
                 else [
                     i
-                    for i in [*gaps, *redundant_listing_issues(plan.tasks), *(mapping.issues if mapping else [])]
+                    for i in [
+                        *gaps,
+                        *redundant_listing_issues(plan.tasks),
+                        *(mapping.issues if mapping else []),
+                        *(critic.issues if critic else []),
+                    ]
                     if i not in verification["issues"]
                 ]
             )
@@ -424,9 +451,16 @@ class Planner(Lifecycle):
                     *device_param_issues(check_goal, retry_plan.tasks, devices),
                     *cross_device_copy_issues(check_goal, retry_plan.tasks, devices, offered),
                 ]
+                # the model checks the corrected plan once too: a re-plan that is no better is not kept
+                retry_critic = (
+                    await self._plan_check(check_goal, retry_plan, requirements, span, "plan_check_retry")
+                    if critic is not None and critic.problems and retry_verification["valid"]
+                    else None
+                )
                 retry_soft = [
                     i
                     for i in [
+                        *(retry_critic.issues if retry_critic else []),
                         *coverage_issues(check_goal, retry_plan.tasks, offered),
                         *redundant_listing_issues(retry_plan.tasks),
                         *(map_requirements(requirements, retry_plan.tasks, stage=stage).issues if mapping and requirements else []),
@@ -510,6 +544,28 @@ class Planner(Lifecycle):
     async def release_held_events(self, held: HeldEvents) -> int:
         """Publish what a speculative run held back (the request turned out to need the plan)."""
         return await held.release(super()._publish)
+
+    # ------------------------------------------------------------------ plan check by a model (PAI-ORCH-035)
+
+    async def _plan_check(
+        self, goal: str, plan: Plan, requirements: list[Requirement] | None, span: Any, attribute: str
+    ) -> CriticResult | None:
+        """Run the small-model plan check on ``plan`` (None when it is off or the plan is not worth checking). The
+        result goes on the span and the plan's metadata; a skipped check is recorded and changes nothing."""
+        if not self.plan_check_llm or not is_checkable(plan.tasks):
+            return None
+        result = await self.plan_critic.review(goal, plan.tasks, requirements)
+        if not result.checked:
+            span.set_attribute(attribute, f"skipped:{(result.skipped or CriticSkip.ERROR).value}")
+        else:
+            span.set_attribute(attribute, "ok" if not result.problems else f"problems:{len(result.problems)}")
+        span.set_attribute(f"{attribute}_ms", round(result.elapsed_ms, 1))
+        plan.metadata["plan_check"] = {
+            "checked": result.checked,
+            "problems": [p.model_dump(mode="json") for p in result.problems],
+            **({"skipped": result.skipped.value} if result.skipped else {}),
+        }
+        return result
 
     # ------------------------------------------------------------------ requirement checklist (PAI-ORCH-035 phase C)
 
