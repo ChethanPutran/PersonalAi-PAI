@@ -3,6 +3,7 @@ time instead of after it. ACT keeps the plan and publishes its held events in or
 its events reach the user."""
 
 import asyncio
+import contextlib
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -147,3 +148,34 @@ async def test_held_events_released_while_more_arrive_keep_their_order():
     held.hold("b", {}, False)
     assert await held.release(publish) == 3
     assert published == ["a", "b", "c"] and held.hold("d", {}, False) is False
+
+
+async def test_a_cancelled_plan_does_not_leave_its_checklist_call_running():
+    """A speculative plan cancelled on CHAT (or a superseded one) stops the requirement checklist call it started."""
+    started = asyncio.Event()
+
+    class SlowWriter:
+        async def write(self, goal, context):
+            started.set()
+            await asyncio.sleep(30)
+
+    planner = Planner.__new__(Planner)
+    planner.requirement_checklist = True
+    planner.checklist_writer = SlowWriter()
+    planner._checklist_jobs = set()
+    span = SimpleNamespace(set_attribute=lambda *a: None)
+    jobs = []
+
+    async def plan():
+        _, job = planner._start_checklist("list my files and then email them to Ana", {}, False, span)
+        jobs.append(job)
+        await asyncio.sleep(30)  # still planning when the request turns out to be chat
+
+    task = asyncio.create_task(plan())
+    await asyncio.wait_for(started.wait(), 1)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0)
+    assert jobs and jobs[0] is not None
+    assert jobs[0].cancelled() or jobs[0].cancelling()

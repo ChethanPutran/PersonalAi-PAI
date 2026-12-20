@@ -534,6 +534,11 @@ class Planner(Lifecycle):
         job = asyncio.create_task(self.checklist_writer.write(goal, context), name="requirement_checklist")
         self._checklist_jobs.add(job)
         job.add_done_callback(self._checklist_jobs.discard)
+        owner = asyncio.current_task()
+        if owner is not None:
+            # A plan that ends before awaiting its checklist (cancelled: a speculative plan the request turned out not
+            # to need, PAI-ORCH-036, or a superseded request; or failed) must not leave the call running and billing.
+            owner.add_done_callback(lambda _owner, j=job: j.cancel())
         return None, job
 
     async def _finish_checklist(

@@ -92,6 +92,7 @@ release keeps order when events arrive while draining. `tests/orchestration/test
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-20 | 1.0 | Initial design and implementation | The classifier delayed a quarter of acting requests by 2.1 to 2.5 s |
+| 2026-12-20 | 1.1 | With main's requirement checklist (PAI-ORCH-035 phase C), a plan's checklist model call is a separate task: a plan cancelled before awaiting it (CHAT, superseded) left it running and billing. `Planner._start_checklist` now cancels it when the task that started it ends (a finished plan has already awaited it). Test: `test_a_cancelled_plan_does_not_leave_its_checklist_call_running` (fails without the change) | Merge with main |
 
 ## 12. References
 
