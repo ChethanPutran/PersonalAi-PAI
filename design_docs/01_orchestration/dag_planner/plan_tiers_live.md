@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
 | Implementation status | Implemented: 22 + 20 + 22 + 15 scenarios, offline definition tests, runner script (strategies, adaptive runs, confidence intervals, metrics-aware concurrency); baseline measured 2026-12-14 on Qwen3-32B-AWQ, prompt v1.3.11 |
-| Created / Updated | 2026-12-14 / 2026-12-15 |
-| Version | 1.5 |
+| Created / Updated | 2026-12-14 / 2026-12-20 |
+| Version | 1.7 |
 | Related | [plan_scenarios_live.md](plan_scenarios_live.md) (tier A), [planning_strategies.md](planning_strategies.md), [staged_planning.md](staged_planning.md), [replan_on_failure.md](replan_on_failure.md), [task_references_design.md](task_references_design.md) |
 | Implementation references | `tests/planning/live/tiers/` (`spec.py`, `sim.py`, `runner.py`, `pool.py`, `catalog.py`, `tier0.py`, `tier_b.py`, `tier_c.py`, `tier_d.py`, `waves.py`, `confidence.py`, `throttle.py`, `groups.py`, `known_gaps.py`, `split.py`, `paraphrase.py`, `paraphrases.json`), `tests/planning/live/test_tiers_live.py`, `tests/planning/test_live_tier_definitions.py`, `tests/planning/test_tier_{d_definitions,hierarchical_scoring,statistics,throttle,generalisation}.py`, `scripts/run_live_planner_tiers.py`, `scripts/generate_tier_paraphrases.py` |
 
@@ -217,6 +217,17 @@ Read this honestly: on this model the targeted failures mostly did not occur in 
 
 Remaining, with the cause: (1) several results into one text. Both models write `items: [{"$ref": a}, {"$ref": b}]` or a `$ref` inside a sentence (`c_resolve_four_addresses`, `d_server_audit_chain`: "a reference must be the whole value, not nested"). No capability joins separate results, and a list of references is a reference-system change (verifier, scheduler, taint per element), left for its own design. (2) `c_nearest_pharmacy_route`: the model still invents `/note` or `/text` for a note body instead of `/summary`. (3) Facts that sit inside text (`d_exited_container_logs`, `d_newest_pdf_hash`) need staged planning; `single_shot` cannot do them.
 
+## 7c. Capability retrieval hides action families in long goals (ISS-0388)
+
+Offline replay of the committed capability catalog (built-ins snapshot plus latest plugin manifests, 163 capabilities with their real descriptions) against all 79 original tier goals and their 237 paraphrases found retrieval hiding at least one expected capability group in 12 original goals and 47 paraphrased runs (24 scenarios). All were confident selections: the keyword selector ranked a few topic families (system, files, transfer, watch, ...) ahead of action families (notes, files.write/files.copy/files.hash, process, git, camera, device, location, web, calc, text, research) because `select_capabilities` kept only the top `capability_retrieval_families` (4) families by max capability score. Common topic words matched many families at scores above the actual action, and `%`/`SHA-256` tokens did not match the capability text ("percentage", "sha256").
+
+Fixes in `src/pai/planning/capability_select.py`:
+- keep the top `top_families` ranked families as before AND every family whose best capability score is at least `_STRONG_FAMILY_SCORE` (6.0), so a rare id/synonym hit is never crowded out by common description words;
+- add retrieval synonyms for device/Android/version, web/latest/online/release, calc/calculate/percent/percentage, text/summarize/sum, research/papers/preprint, location/nearest/position, notifications/know, `files.write` output/write/store and `files.hash` checksum/SHA/md5; tokenize `%` as `percent`;
+- keep siblings together, `ALWAYS_PREFIXES`, `ALSO_WHEN`, sticky ids, and the confidence/full-list fallback unchanged.
+
+Offline result after the change: 79/79 original goals and 237/237 paraphrases show at least one capability of every expected `uses` group, confident rate 0.98. Prompt size grows as the price of quality: average capabilities shown per goal is 0.38 of the catalog (was 0.21), i.e. still a 62% reduction from showing everything; single-topic goals stay near the old top-four size. Regression test `test_every_live_tier_goal_keeps_its_expected_capabilities_visible` in `tests/planning/test_capability_select.py` replays all 316 goals on the offline catalog (`tests/planning/live/tiers/catalog.py` now carries each capability's real `description`). Targeted tests: 36 passed in `tests/planning/test_capability_select.py` + `tests/planning/test_llm_capability_select.py`, 21 passed in `tests/planning/test_live_tier_definitions.py`. Not measured live on a model yet.
+
 ## 8. Change History
 
 | Version | Date | Change |
@@ -228,3 +239,4 @@ Remaining, with the cause: (1) several results into one text. Both models write 
 | 1.5 | 2026-12-15 | Generalisation checks (section 5e): frozen dev / held-out split, held-out failures hidden, three committed paraphrases per scenario, `--split`, `--paraphrases`, `--show-heldout-plans`, result file version 4, HTTP 429 retried and counted as `llm_unavailable`; AIRouter reference |
 | 1.3 | 2026-12-14 | Tier D (15 scenarios), fair scoring of hierarchical runs (`waves.merge_waves`), Wilson intervals, paired and per-class tables, `--adaptive`, `--throttle-from-metrics` |
 | 1.6 | 2026-12-15 | Code-side fix round (section 7b): repeat guard with one re-ask, JSON correction excerpt, per-mistake file hint, route `summary`, live harness `PAI_LIVE_LLM_RETRIES` |
+| 1.7 | 2026-12-20 | Capability retrieval fix (section 7c, ISS-0388): keep strong-hit families alongside top families, targeted synonyms, `%` tokenization, 316-goal offline regression test |

@@ -78,6 +78,7 @@ Implemented 2026-12-12.
 |---|---|---|
 | 1.0 | 2026-12-12 | Added |
 | 1.1 | 2026-12-12 | Resume an interrupted plan (`prepare_resume`, `run_resume`, `POST /plans/{id}/resume`, `prior_outputs`) |
+| 1.2 | 2026-12-15 | `run_resume` runs inside its own `orchestrator.resume` trace (it had none: every span was a no-op) with an `orchestrator.follow_up` link to the interrupted request (PAI-OBS-009 1.2, ISS-0390) |
 
 ## 12. References
 

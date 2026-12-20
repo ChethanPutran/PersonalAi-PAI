@@ -19,6 +19,8 @@ from pydantic import BaseModel, Field
 from pai.common.enums.llm import LLMRouteName
 from pai.common.enums.task import TaskType
 from pai.core.lifecycle import Lifecycle
+from pai.dataops.format import FORMAT_ID
+from pai.dataops.select import SELECT_ID
 from pai.files import (
     DeviceCandidate,
     DeviceChoice,
@@ -51,12 +53,20 @@ from pai.planning.artifacts import (
 from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
 from pai.planning.data_ops import (
     accepts_named_values,
+    format_outline,
     selected_file_problem,
     selection_output_shape,
+    superlative_pick_problem,
 )
 from pai.planning.data_ops import normalize_parameters as normalize_data_op_parameters
 from pai.planning.data_ops import plan_problem as data_op_problem
-from pai.planning.device_hint import KINDS, device_named_by_name, device_named_in, devices_of_kind_named
+from pai.planning.device_hint import (
+    KINDS,
+    device_in_parameters,
+    device_named_by_name,
+    device_named_in,
+    devices_of_kind_named,
+)
 from pai.planning.did_you_mean import did_you_mean
 from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreach
 from pai.planning.llm_capability_select import LLMCapabilitySelector
@@ -73,6 +83,7 @@ from pai.planning.references import (
     quoted_reference_parameters,
     ref_denied,
 )
+from pai.planning.requirements import COVERS_METADATA_KEY, REQUIREMENTS_BLOCK_CONTEXT_KEY, parse_covers
 from pai.planning.stage_first import stage_first_feedback, tried_stage_first
 from pai.planning.staging import (
     CONTINUE_CAPABILITY_ID,
@@ -986,7 +997,7 @@ class GoalDecomposer(Lifecycle):
                     told = any(INVENTED_RESULT_TEXT in str(f) for f in feedback)
                     from_results = all(i.from_results for i in ungrounded)
                     if from_results and not told:
-                        raise PlanValidationError(self._invented_result_feedback(ungrounded[0]))
+                        raise PlanValidationError(self._invented_result_feedback(ungrounded[0], tasks, capabilities))
                     if from_results and offer_continue and not tried_stage_first(feedback):
                         # Corrected once and still written by the model: run the steps that produce it first, then
                         # plan the save from what they returned (section 4.5), before asking the user.
@@ -1320,6 +1331,8 @@ class GoalDecomposer(Lifecycle):
             expand_max_tasks=int(context.get(EXPAND_MAX_TASKS_CONTEXT_KEY) or 0),
             source_device=(context.get("source_device_id") or context.get("device_id")),
             families=capability_families(capabilities),
+            # the requirement checklist, shown on a correction only (PAI-ORCH-035 4.1; built by code, escaped)
+            requirements_block=str(context.get(REQUIREMENTS_BLOCK_CONTEXT_KEY) or ""),
         )
         return rendered, template
 
@@ -1613,6 +1626,9 @@ class GoalDecomposer(Lifecycle):
             if capability in CHAT_CAPABILITY_IDS:
                 params_in.pop("intent", None)  # retired parameter: the capability says what it is
             params_in = normalize_data_op_parameters(capability, params_in)
+            wanted_device = GoalDecomposer._device_from_parameters(
+                capability, params_in, schema, raw.get("device"), available[capability], devices or []
+            )
             quoted = quoted_reference_parameters(params_in) if capability not in CHAT_CAPABILITY_IDS else []
             if quoted:
                 raise ValueError(
@@ -1707,6 +1723,13 @@ class GoalDecomposer(Lifecycle):
                 )
                 if why:
                     raise ValueError(f"Task {task_id}: {param!r} reads {r.task}: {why}")
+                why = (
+                    superlative_pick_problem(goal, producer, producer_task.parameters, shape, r.task, r.pointer)
+                    if param in refs and producer_task is not None and SELECT_ID in available
+                    else None
+                )
+                if why:
+                    raise ValueError(f"Task {task_id}: {param!r} reads {r.task}: {why}")
             why = data_op_problem(capability, params_in, producer_of, shape_of)
             if why:
                 raise ValueError(f"Task {task_id} ({capability}): {why}")
@@ -1749,8 +1772,8 @@ class GoalDecomposer(Lifecycle):
             if entry.get("retryable") is not None:
                 spec_kwargs["retryable"] = bool(entry["retryable"])
 
-            preferred = GoalDecomposer._resolve_device(task_id, capability, raw.get("device"), entry, devices or [])
-            if not preferred and default_device and not raw.get("device"):
+            preferred = GoalDecomposer._resolve_device(task_id, capability, wanted_device, entry, devices or [])
+            if not preferred and default_device and not wanted_device:
                 # The goal said where the work runs ("on my server") and the model left the device out: use that device
                 # for every task it can run (built-ins run on the backend and ignore it).
                 offering = {t.get("device_id") for t in entry.get("targets") or []}
@@ -1812,6 +1835,9 @@ class GoalDecomposer(Lifecycle):
             milestone = " ".join(str(raw.get("milestone") or "").split())[:60]
             if milestone:  # optional label for the part of the goal this step serves
                 spec_kwargs["metadata"] = {**(spec_kwargs.get("metadata") or {}), "milestone": milestone}
+            covers = parse_covers(raw.get("covers"))
+            if covers:  # the requirement ids this step does (PAI-ORCH-035 4.1); code checks them, nothing runs on them
+                spec_kwargs["metadata"] = {**(spec_kwargs.get("metadata") or {}), COVERS_METADATA_KEY: covers}
             if preferred and chosen_by is not None:
                 # Why this device: shown in the plan view and the trace; the run-time selector keeps the pin.
                 spec_kwargs["metadata"] = {**(spec_kwargs.get("metadata") or {}), "device_chosen_by": chosen_by.value}
@@ -1853,6 +1879,38 @@ class GoalDecomposer(Lifecycle):
                     )
 
         return tasks
+
+    @staticmethod
+    def _device_from_parameters(
+        capability: str,
+        params: dict[str, Any],
+        schema: dict[str, Any],
+        wanted: Any,
+        entry: dict[str, Any],
+        devices: list[dict[str, str]],
+    ) -> Any:
+        """The step's ``device`` field, taking a device the model wrote as an undeclared PARAMETER (ISS-0350).
+
+        `params` loses that parameter when it becomes the pin (no ``device`` written, the device offers the capability)
+        or repeats the pin. Anything else is left as it was: a different pin wins, and a device that does not offer the
+        capability (or a built-in, which runs on the server) keeps the old behaviour (the plugin ignores the extra
+        parameter) rather than turning the plan into a question."""
+        found = device_in_parameters(params, schema, devices) if not capability.startswith("chat.") else None
+        if found is None:
+            return wanted
+        param, device = found
+        if isinstance(wanted, str) and wanted.strip():
+            same = " ".join(wanted.split())
+            if same == device["id"] or same.casefold() == " ".join(device["name"].split()).casefold():
+                params.pop(param)
+            return wanted
+        if device["id"] not in {t.get("device_id") for t in entry.get("targets") or []}:
+            return wanted
+        params.pop(param)
+        logger.debug(
+            "{}: device {!r} written as parameter {!r}; pinned the step there", capability, device["id"], param
+        )
+        return device["id"]
 
     @staticmethod
     def _task_references(
@@ -2081,14 +2139,55 @@ class GoalDecomposer(Lifecycle):
         return out
 
     @staticmethod
-    def _invented_result_feedback(issue: ParameterIssue) -> str:
-        """The correction note for text written at plan time that an earlier step should produce."""
-        return (
+    def _invented_result_feedback(
+        issue: ParameterIssue,
+        tasks: Sequence[TaskSpec] = (),
+        available: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> str:
+        """The correction note for text written at plan time that an earlier step should produce.
+
+        With the plan and the capabilities, it ends with a concrete text.format step over the REAL text fields of the
+        steps that feed it (their declared results), so the retry has the exact shape to write (ISS-0359: the ISS-0337
+        refusal fired three times in a row on `c_repo_audit_report` with the generic note alone)."""
+        note = (
             f"Task {issue.task_id} ({issue.capability}) {INVENTED_RESULT_TEXT}, before that step has run: "
             f"`{issue.parameter}` must not be written by you. Give it as a reference to that step's result, "
             'the whole value {"$ref": {"task": "<id>", "path": "/..."}}; for a list result (search results, links, '
             "files) add a text.render_list or text.format step and reference its /text."
         )
+        caps = available or {}
+        if FORMAT_ID not in caps:
+            return note
+        outline = format_outline(
+            issue.task_id,
+            issue.parameter,
+            [
+                (t.id, t.capability, (caps.get(t.capability) or {}).get("output"))
+                for t in GoalDecomposer._feeding_steps(issue.task_id, tasks)
+                if t.capability
+            ],
+        )
+        return f"{note} {outline}" if outline else note
+
+    @staticmethod
+    def _feeding_steps(task_id: str, tasks: Sequence[TaskSpec]) -> list[TaskSpec]:
+        """The tool steps whose results a step should save: those it waits for (directly or not), else every earlier
+        tool step of the plan; in plan order."""
+        by_id = {t.id: t for t in tasks}
+        target = by_id.get(task_id)
+        if target is None:
+            return []
+        seen: set[str] = set()
+        stack = list(target.depends_on or [])
+        while stack:
+            dep = stack.pop()
+            if dep in seen or dep not in by_id:
+                continue
+            seen.add(dep)
+            stack.extend(by_id[dep].depends_on or [])
+        if not seen:
+            seen = {t.id for t in tasks[: [t.id for t in tasks].index(task_id)]}
+        return [t for t in tasks if t.id in seen and t.capability and t.capability not in CHAT_CAPABILITY_IDS]
 
     @staticmethod
     def _clarification_task(issues: list[ParameterIssue]) -> TaskSpec:

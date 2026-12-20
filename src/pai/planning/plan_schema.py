@@ -27,6 +27,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from pai.planning.references import ITEM_KEY, MAX_POINTER_LEN, REF_KEY, Aggregator, ref_denied
+from pai.planning.requirements import MAX_REQUIREMENTS, REQUIREMENT_ID_PATTERN
 
 # The id shape the prompt's OUTPUT FORMAT shows. Later code renames steps (recovery `r<N>_`, stages `s<N>_`).
 TASK_ID_PATTERN = "^task_[0-9]{1,3}$"
@@ -170,6 +171,13 @@ def _task_schema(
         "parameters": parameters,
         "depends_on": {"type": "array", "items": {"type": "string", "pattern": TASK_ID_PATTERN}, "uniqueItems": True},
         "milestone": {"type": "string", "maxLength": _LABEL_MAX},
+        # the requirement ids the step does (PAI-ORCH-035 4.1); optional, checked by code
+        "covers": {
+            "type": "array",
+            "items": {"type": "string", "pattern": REQUIREMENT_ID_PATTERN},
+            "maxItems": MAX_REQUIREMENTS,
+            "uniqueItems": True,
+        },
     }
     if devices:
         props["device"] = {"enum": devices}

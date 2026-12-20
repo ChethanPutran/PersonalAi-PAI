@@ -2,6 +2,12 @@
 
 A generated file is untrusted bytes: its type is read from the bytes, its size is capped, and it is only ever stored,
 never executed or parsed beyond its header. Nothing here puts the API key in a message, a log or a trace.
+
+Each kind (image, audio, video) names one provider, or ``auto``: a `ProviderChain` per kind over the admin's
+``auto_order`` that fails over on a PROVIDER failure (unreachable, timeout, 5xx, 429, key refused, unreadable reply) and
+never on a request the provider declined (HTTP 400, content refused): another company must not be asked to make what
+one refused, and the input would only spend more money (PAI-BIP-010 phase D). A video job that has STARTED never fails
+over: it may already be billed. Each provider keeps its own key and endpoint: the Gemini key goes only to the Gemini host.
 """
 
 from __future__ import annotations
@@ -12,7 +18,7 @@ import io
 import re
 import time
 import wave
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,8 +26,19 @@ import httpx
 from loguru import logger
 
 from pai.common.enums.llm import LLMProviderName
-from pai.common.provider import ProviderError, ProviderHealth
-from pai.config.models.generation import GenerationConfig
+from pai.common.provider import (
+    ProviderChain,
+    ProviderError,
+    ProviderFailure,
+    ProviderFamilyView,
+    ProviderHealth,
+    ProviderMode,
+    ReadinessState,
+    ServiceProvider,
+    auto_readiness_warning,
+    classify_status,
+)
+from pai.config.models.generation import GEN_KINDS, GenerationConfig, GenProvider
 from pai.observability.outbound import host_of
 from pai.observability.tracer import get_tracer
 
@@ -45,10 +62,37 @@ _HTTP_TOO_MANY_REQUESTS = 429
 _MIN_IMAGE_SIDE_PX = 64
 _MAX_IMAGE_SIDE_PX = 4096
 _MAX_VOICE_NAME_CHARS = 40
+VIDEO_DOWNLOAD_TIMEOUT_SECONDS = 300  # a finished clip can be large: its download gets at least this long
+OPENAI_KEY_ENV = "GENERATION__API_KEY"
+GEMINI_KEY_ENV = "GENERATION__GEMINI_API_KEY"
 
 
 class GenerationError(ProviderError):
     """The request could not be made. The message is safe to show the user."""
+
+
+class GenerationProvider(ServiceProvider):
+    """One generation company (its key and endpoint), for readiness and the failover chain. Never calls the service."""
+
+    needs_key = True
+    kind = "generation"
+    family = "generation"
+    env_group = "GENERATION"
+    error_class = GenerationError
+
+    def __init__(self, name: str, api_key: str | None, base_url: str, *, env_var: str, url_setting: str) -> None:
+        self.name, self.api_key, self.base_url = name, api_key, base_url
+        self._env_var, self._url_setting = env_var, url_setting
+        self.required_urls = frozenset({url_setting})
+
+    def key_env_var(self) -> str:
+        return self._env_var
+
+    def operations(self) -> frozenset[str]:
+        return frozenset(GEN_KINDS)
+
+    def url_settings(self) -> dict[str, str | None]:
+        return {self._url_setting: self.base_url}
 
 
 @dataclass
@@ -114,19 +158,107 @@ class GenerationService:
     ) -> None:
         self.cfg, self.secrets, self.llm_keys = cfg, secrets, dict(llm_keys or {})
         self.cost_tracker, self.usage_guard, self._client = cost_tracker, usage_guard, client
-        self._keys(cfg)
+        self._apply(cfg)
 
-    def _keys(self, cfg: GenerationConfig) -> None:
-        self.api_key = build_key(cfg, self.secrets, self.llm_keys)
-        self.gemini_key = build_gemini_key(cfg, self.secrets, self.llm_keys)
+    def _apply(self, cfg: GenerationConfig) -> None:
+        """Keys, providers and one chain per kind set to ``auto``, all built before any is swapped in."""
+        api_key = build_key(cfg, self.secrets, self.llm_keys)
+        gemini_key = build_gemini_key(cfg, self.secrets, self.llm_keys)
+        providers = {
+            GenProvider.OPENAI.value: GenerationProvider(
+                GenProvider.OPENAI.value, api_key, cfg.base_url, env_var=OPENAI_KEY_ENV, url_setting="base_url"
+            ),
+            GenProvider.GEMINI.value: GenerationProvider(
+                GenProvider.GEMINI.value,
+                gemini_key,
+                cfg.gemini_base_url,
+                env_var=GEMINI_KEY_ENV,
+                url_setting="gemini_base_url",
+            ),
+        }
+        chains: dict[str, ProviderChain[GenerationProvider]] = {}
+        for kind in GEN_KINDS:
+            c = getattr(cfg, kind)
+            if c.provider is GenProvider.AUTO:
+                chains[kind] = ProviderChain(
+                    f"generation.{kind}",
+                    providers,
+                    c.effective_order(),
+                    timeout_seconds=self._chain_timeout(cfg, kind),
+                    cooldown_seconds=cfg.auto_cooldown_seconds,
+                    error_class=GenerationError,
+                )
+        self.cfg, self.api_key, self.gemini_key = cfg, api_key, gemini_key
+        self.providers, self.chains = providers, chains
+
+    @staticmethod
+    def _chain_timeout(cfg: GenerationConfig, kind: str) -> float:
+        """One provider attempt's time: a request, or for video the whole job (start, wait for the render, download)."""
+        if kind == "video":
+            return (
+                cfg.timeout_seconds
+                + cfg.video.poll_timeout_seconds
+                + max(cfg.timeout_seconds, VIDEO_DOWNLOAD_TIMEOUT_SECONDS)
+            )
+        return cfg.timeout_seconds
 
     def reconfigure(self, cfg: GenerationConfig) -> str:
-        self.cfg = cfg
-        self._keys(cfg)
-        return (
-            f"generation: image={cfg.image.provider.value} audio={cfg.audio.provider.value} "
-            f"video={cfg.video.provider.value}"
-        )
+        """Apply reloaded settings; a kind in ``auto`` gets a new chain with every circuit closed."""
+        self._apply(cfg)
+        parts = []
+        for kind in GEN_KINDS:
+            c = getattr(cfg, kind)
+            parts.append(
+                f"{kind}={'auto: ' + ', '.join(c.effective_order()) if kind in self.chains else c.provider.value}"
+            )
+        return "generation: " + " ".join(parts)
+
+    def settings_warnings(self, cfg: GenerationConfig) -> list[tuple[str, str]]:
+        """``(setting path, message)`` for each kind of ``cfg`` set to ``auto`` with no READY provider in its order.
+
+        Reads configuration and ``.env`` keys only (for the Settings page: the value is saved, the admin is warned).
+        """
+        preview = GenerationService(cfg, self.secrets, llm_keys=self.llm_keys)
+        out = []
+        for kind in GEN_KINDS:
+            chain = preview.chains.get(kind)
+            if chain is None:
+                continue
+            ready = [r for r in chain.readiness() if r.provider in chain.order]
+            message = auto_readiness_warning(f"generation.{kind}", ready)
+            if message:
+                out.append((f"generation.{kind}.auto_order", message))
+        return out
+
+    def family_views(self) -> list[ProviderFamilyView]:
+        """One view per kind for the admin: mode, order and every provider's readiness (circuits in ``auto``).
+
+        No probe: every generation call is paid, so the admin cannot start one from the providers card.
+        """
+        views = []
+        for kind in GEN_KINDS:
+            c = getattr(self.cfg, kind)
+            chain = self.chains.get(kind)
+            if chain is not None:
+                views.append(
+                    ProviderFamilyView(
+                        family=f"generation.{kind}",
+                        mode=ProviderMode.AUTO,
+                        order=list(chain.order),
+                        providers=chain.readiness(),
+                    )
+                )
+            else:
+                views.append(
+                    ProviderFamilyView(
+                        family=f"generation.{kind}",
+                        mode=ProviderMode.NAMED,
+                        active=c.provider.value,
+                        order=[c.provider.value],
+                        providers=[p.readiness() for p in self.providers.values()],
+                    )
+                )
+        return views
 
     # ---- plumbing ---------------------------------------------------------------------------------------------------
 
@@ -140,6 +272,11 @@ class GenerationService:
             if not c.enabled:
                 rows.append(ProviderHealth(prov, label, False, True, "switched off by the administrator"))
                 continue
+            if c.provider is GenProvider.AUTO:
+                ready = [n for n in c.effective_order() if self.providers[n].readiness().state is ReadinessState.READY]
+                detail = f"auto: {', '.join(c.effective_order())} ({len(ready)} ready)"
+                rows.append(ProviderHealth(prov, label, bool(ready), True, detail))
+                continue
             env = "GENERATION__GEMINI_API_KEY" if prov == "gemini" else "GENERATION__API_KEY"
             has = bool(self.gemini_key if prov == "gemini" else self.api_key)
             rows.append(
@@ -147,17 +284,54 @@ class GenerationService:
             )
         return rows
 
-    def _enabled(self, kind: str) -> tuple[str, str]:
-        """(provider, model) for this kind, after checking it is on and has a key."""
-        c = getattr(self.cfg, kind)
-        if not c.enabled:
+    def _check_on(self, kind: str) -> None:
+        """Refuse a kind the admin switched off (for every provider: not a failover reason)."""
+        if not getattr(self.cfg, kind).enabled:
             raise GenerationError(f"Generating {kind} is switched off by the administrator.")
+
+    def _enabled(self, kind: str) -> tuple[str, str]:
+        """(provider, model) for a NAMED kind, after checking it is on and has a key."""
+        self._check_on(kind)
+        c = getattr(self.cfg, kind)
         prov = c.provider.value if hasattr(c.provider, "value") else str(c.provider)
         key = self.gemini_key if prov == "gemini" else self.api_key
         if not key:
-            env = "GENERATION__GEMINI_API_KEY" if prov == "gemini" else "GENERATION__API_KEY"
-            raise GenerationError(f"Generating {kind} with {prov} has no API key. Set {env} in .env.")
+            env = GEMINI_KEY_ENV if prov == "gemini" else OPENAI_KEY_ENV
+            raise GenerationError(
+                f"Generating {kind} with {prov} has no API key. Set {env} in .env.",
+                failure=ProviderFailure.NOT_CONFIGURED,
+            )
         return prov, c.model or DEFAULTS[(kind, prov)]
+
+    def _precheck(self, kind: str) -> None:
+        """Refuse early (before the usage check): the kind is off, or a NAMED provider has no key."""
+        if kind in self.chains:
+            self._check_on(kind)
+        else:
+            self._enabled(kind)
+
+    def _model_for(self, kind: str, prov: str, is_first: bool) -> str:
+        """The configured model applies to the named provider, or in ``auto`` to the FIRST one of the order: a
+        fallback provider cannot run another company's model, so it uses its own default."""
+        configured = getattr(self.cfg, kind).model
+        return configured if configured and is_first else DEFAULTS[(kind, prov)]
+
+    async def _dispatch(self, kind: str, make: Callable[[str, bool], Awaitable[Media]]) -> Media:
+        """Run ``make(provider, is_first)`` on the named provider, or through the kind's chain (``auto``).
+
+        In ``auto`` the media's detail says which provider answered and, after a failover, ``providers_tried``.
+        """
+        chain = self.chains.get(kind)
+        if chain is None:
+            prov, _ = self._enabled(kind)
+            return await make(prov, True)
+        first = chain.order[0]
+        res = await chain.run(kind, lambda p: make(p.name, p.name == first))
+        media = res.value
+        media.detail["provider"] = res.provider
+        if res.tried:
+            media.detail["providers_tried"] = res.tried_dicts()
+        return media
 
     def _prompt(self, text: Any) -> str:
         p = str(text or "").strip()
@@ -183,7 +357,7 @@ class GenerationService:
             logger.debug("generation: could not record metered cost for {}", model, exc_info=True)
 
     async def _request(self, method: str, path: str, *, prov: str = "openai", **kw: Any) -> httpx.Response:
-        if prov == "gemini":
+        if prov == GenProvider.GEMINI.value:
             base, headers = self.cfg.gemini_base_url, {"x-goog-api-key": self.gemini_key or ""}
         else:
             base, headers = self.cfg.base_url, {"Authorization": f"Bearer {self.api_key}"}
@@ -203,11 +377,16 @@ class GenerationService:
                 if resp.status_code >= _HTTP_BAD_REQUEST:
                     span.set_error(f"HTTP {resp.status_code}")
         except httpx.TimeoutException:
-            raise GenerationError("The generation service took too long to answer.") from None
+            raise GenerationError(
+                "The generation service took too long to answer.", failure=ProviderFailure.TIMEOUT
+            ) from None
         except httpx.HTTPError as exc:
-            raise GenerationError(f"The generation service could not be reached ({type(exc).__name__}).") from None
+            raise GenerationError(
+                f"The generation service could not be reached ({type(exc).__name__}).",
+                failure=ProviderFailure.UNREACHABLE,
+            ) from None
         if resp.status_code >= _HTTP_BAD_REQUEST:
-            raise GenerationError(_why(resp))
+            raise GenerationError(_why(resp), failure=classify_status(resp.status_code))
         return resp
 
     def _cap(self, data: bytes, what: str) -> bytes:
@@ -216,17 +395,25 @@ class GenerationService:
                 f"The {what} came out larger than {self.cfg.max_output_mb} MB, which is the most that can be kept."
             )
         if not data:
-            raise GenerationError(f"The service returned an empty {what}.")
+            raise GenerationError(f"The service returned an empty {what}.", failure=ProviderFailure.BAD_REPLY)
         return data
 
     # ---- image ------------------------------------------------------------------------------------------------------
 
     async def image(self, user_id: str, prompt: Any, size: str | None = None) -> Media:
-        prov, model = self._enabled("image")
+        self._precheck("image")
         await self._before(user_id)
         c, p = self.cfg.image, self._prompt(prompt)
         sz = _size(size or c.size)
-        if prov == "gemini":
+        return await self._dispatch(
+            "image",
+            lambda prov, is_first: self._image_on(prov, self._model_for("image", prov, is_first), user_id, p, sz),
+        )
+
+    async def _image_on(self, prov: str, model: str, user_id: str, p: str, sz: str) -> Media:
+        """The whole image request on ONE provider."""
+        c = self.cfg.image
+        if prov == GenProvider.GEMINI.value:
             raw, revised = await self._gemini_image(model, p, sz)
         else:
             body: dict[str, Any] = {"model": model, "prompt": p, "n": 1, "size": sz}
@@ -241,12 +428,16 @@ class GenerationService:
                     else await self._download(item.get("url"))
                 )
             except (KeyError, ValueError):
-                raise GenerationError("The service returned an image that could not be read.") from None
+                raise GenerationError(
+                    "The service returned an image that could not be read.", failure=ProviderFailure.BAD_REPLY
+                ) from None
             revised = str(item.get("revised_prompt") or "")[:300]
         raw = self._cap(raw, "image")
         kind = sniff_image(raw)
         if kind is None:
-            raise GenerationError("The service did not return a PNG, JPEG or WebP image.")
+            raise GenerationError(
+                "The service did not return a PNG, JPEG or WebP image.", failure=ProviderFailure.BAD_REPLY
+            )
         self._record(user_id, "image", model, 1, "images", c.cost_per_image_usd)
         return Media(raw, kind[0], kind[1], "image", model, {"size": sz, "provider": prov, "revised_prompt": revised})
 
@@ -304,12 +495,14 @@ class GenerationService:
                             break
                     return buf
         except httpx.HTTPError:
-            raise GenerationError("The generated image could not be downloaded.") from None
+            raise GenerationError(
+                "The generated image could not be downloaded.", failure=ProviderFailure.UNREACHABLE
+            ) from None
 
     # ---- speech audio -----------------------------------------------------------------------------------------------
 
     async def audio(self, user_id: str, text: Any, voice: str | None = None, instructions: str | None = None) -> Media:
-        prov, model = self._enabled("audio")
+        self._precheck("audio")
         await self._before(user_id)
         c = self.cfg.audio
         t = str(text or "").strip()
@@ -319,8 +512,19 @@ class GenerationService:
             raise GenerationError(
                 f"The text is {len(t)} characters; at most {c.max_chars} can be spoken at once. Split it into parts."
             )
-        v = _word(voice or c.voice or DEFAULT_VOICE[prov], keep_case=prov == "gemini")
-        if prov == "gemini":
+
+        def speak(prov: str, is_first: bool) -> Awaitable[Media]:
+            # voice names are the provider's own (alloy vs Kore): a fallback provider speaks with its default voice
+            asked = (voice or c.voice) if is_first else None
+            v = _word(asked or DEFAULT_VOICE[prov], keep_case=prov == GenProvider.GEMINI.value)
+            return self._audio_on(prov, self._model_for("audio", prov, is_first), user_id, t, v, instructions)
+
+        return await self._dispatch("audio", speak)
+
+    async def _audio_on(self, prov: str, model: str, user_id: str, t: str, v: str, instructions: str | None) -> Media:
+        """The whole speech request on ONE provider."""
+        c = self.cfg.audio
+        if prov == GenProvider.GEMINI.value:
             data, ext, mime = await self._gemini_speech(model, t, v, instructions)
         else:
             body: dict[str, Any] = {"model": model, "input": t, "voice": v, "response_format": c.format}
@@ -328,7 +532,7 @@ class GenerationService:
                 body["instructions"] = str(instructions)[:500]
             r = await self._request("POST", "/audio/speech", json=body)
             if "json" in r.headers.get("content-type", "") or "html" in r.headers.get("content-type", ""):
-                raise GenerationError("The service did not return audio.")
+                raise GenerationError("The service did not return audio.", failure=ProviderFailure.BAD_REPLY)
             data, ext, mime = r.content, _AUDIO_EXT.get(c.format, c.format), _AUDIO_MIME[c.format]
         data = self._cap(data, "audio")
         self._record(
@@ -382,18 +586,34 @@ class GenerationService:
     async def video(
         self, user_id: str, prompt: Any, seconds: Any = None, size: str | None = None, *, poll_every: float = 5.0
     ) -> Media:
-        prov, model = self._enabled("video")
+        self._precheck("video")
         await self._before(user_id)
         c, p = self.cfg.video, self._prompt(prompt)
         secs = max(1, min(int(seconds or c.seconds), c.max_seconds))
         sz = _size(size or c.size)
-        if prov == "gemini":
+        return await self._dispatch(
+            "video",
+            lambda prov, is_first: self._video_on(
+                prov, self._model_for("video", prov, is_first), user_id, p, secs, sz, poll_every
+            ),
+        )
+
+    async def _video_on(
+        self, prov: str, model: str, user_id: str, p: str, secs: int, sz: str, poll_every: float
+    ) -> Media:
+        """The whole video job on ONE provider: start it, wait for the render, download it."""
+        c = self.cfg.video
+        if prov == GenProvider.GEMINI.value:
             data, secs = await self._gemini_video(model, p, sz, secs, poll_every)
         else:
             data = await self._openai_video(model, p, sz, secs, poll_every)
-        data = self._cap(data, "video")
+        try:
+            data = self._cap(data, "video")
+        except GenerationError as exc:
+            raise _started(exc) from None
         kind = sniff_video(data)
         if kind is None:
+            # the job ran (and may be billed): never failed over, so this carries no failure kind
             raise GenerationError("The service did not return an MP4 or WebM video.")
         self._record(
             user_id,
@@ -422,7 +642,13 @@ class GenerationService:
         ).json()
         vid = str(job.get("id") or "")
         if not vid or not vid.replace("_", "").replace("-", "").isalnum():
-            raise GenerationError("The service did not start a video job.")
+            raise GenerationError("The service did not start a video job.", failure=ProviderFailure.BAD_REPLY)
+        try:
+            return await self._openai_video_wait(vid, job, poll_every)
+        except GenerationError as exc:
+            raise _started(exc) from None
+
+    async def _openai_video_wait(self, vid: str, job: dict[str, Any], poll_every: float) -> bytes:
         deadline, status = self._deadline(), str(job.get("status") or "queued")
         while status not in ("completed", "failed", "cancelled", "canceled"):
             if time.monotonic() > deadline:
@@ -434,7 +660,9 @@ class GenerationService:
             msg = (job.get("error") or {}).get("message") if isinstance(job.get("error"), dict) else ""
             raise GenerationError(f"The video could not be made: {str(msg or status)[:200]}")
         return (
-            await self._request("GET", f"/videos/{vid}/content", timeout=max(self.cfg.timeout_seconds, 300))
+            await self._request(
+                "GET", f"/videos/{vid}/content", timeout=max(self.cfg.timeout_seconds, VIDEO_DOWNLOAD_TIMEOUT_SECONDS)
+            )
         ).content
 
     async def _gemini_video(
@@ -456,7 +684,15 @@ class GenerationService:
         ).json()
         name = str(job.get("name") or "")
         if not re.fullmatch(r"[\w.\-/]{3,200}", name) or "operations/" not in name or ".." in name:
-            raise GenerationError("The service did not start a video job.")
+            raise GenerationError("The service did not start a video job.", failure=ProviderFailure.BAD_REPLY)
+        try:
+            return await self._gemini_video_wait(name, job, secs, poll_every)
+        except GenerationError as exc:
+            raise _started(exc) from None
+
+    async def _gemini_video_wait(
+        self, name: str, job: dict[str, Any], secs: int, poll_every: float
+    ) -> tuple[bytes, int]:
         deadline = self._deadline()
         while not job.get("done"):
             if time.monotonic() > deadline:
@@ -511,6 +747,11 @@ class GenerationService:
         return r.content
 
 
+def _started(exc: GenerationError) -> GenerationError:
+    """The same message without a failure kind: once a video job started it may be billed, so it never fails over."""
+    return GenerationError(str(exc))
+
+
 def _size(s: Any) -> str:
     v = str(s or "").strip().lower()
     w, _, h = v.partition("x")
@@ -540,7 +781,8 @@ def _ratio(size: str) -> str:
 
 def _model(m: str) -> str:
     if not m.replace("-", "").replace(".", "").replace("_", "").isalnum():
-        raise GenerationError("model must be a plain model name.")
+        # a configuration problem of THIS provider's model setting: the next provider may still answer
+        raise GenerationError("model must be a plain model name.", failure=ProviderFailure.NOT_CONFIGURED)
     return m
 
 

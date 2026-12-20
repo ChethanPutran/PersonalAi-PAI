@@ -10,10 +10,11 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from pai.common.provider import ProviderHealth
-from pai.config.models.voice import VoiceConfig
+from pai.common.provider import ProviderFamilyView, ProviderHealth, ProviderMode, Readiness
+from pai.config.models.voice import STT_FAMILY, TTS_FAMILY, VoiceConfig
 from pai.voice.models import Capabilities, Limits, SessionReady
 from pai.voice.protocols import STTProvider, TTSProvider
+from pai.voice.providers.chain import ChainSTT, ChainTTS, stt_engine, tts_engine
 from pai.voice.providers.errors import VoiceModelPending
 from pai.voice.session import TurnRunner, VoiceSession
 
@@ -134,6 +135,47 @@ class VoiceService:
                 keyed = p.name.startswith(self._KEYED)
                 rows.append(ProviderHealth(p.name, kind, True, keyed, "API key set" if keyed else "ready"))
         return rows
+
+    def family_views(self) -> list[ProviderFamilyView]:
+        """Speech-to-text and text-to-speech for the admin providers view (PAI-BIP-010). Never calls a service.
+
+        Auto with an order: every engine of the order with its readiness and circuit. Otherwise the one engine in use
+        (``auto`` without an order shows the engine it picked). Engines that are not in use are not listed: building
+        one to read its readiness could start a model download.
+        """
+        views = []
+        sides: tuple[tuple[str, STTProvider | TTSProvider | None, object], ...] = (
+            (STT_FAMILY, self.stt, self.config.speech_to_text.provider),
+            (TTS_FAMILY, self.tts, self.config.text_to_speech.provider),
+        )
+        for family, provider, configured in sides:
+            if isinstance(provider, (ChainSTT, ChainTTS)):
+                chain = provider.chain
+                views.append(
+                    ProviderFamilyView(
+                        family=family, mode=ProviderMode.AUTO, order=list(chain.order), providers=chain.readiness()
+                    )
+                )
+                continue
+            name = provider.name if provider is not None else str(getattr(configured, "value", configured))
+            views.append(
+                ProviderFamilyView(
+                    family=family,
+                    mode=ProviderMode.NAMED,
+                    active=name,
+                    order=[name],
+                    providers=[self._engine_readiness(family, name, provider)],
+                )
+            )
+        return views
+
+    def _engine_readiness(self, family: str, name: str, provider: STTProvider | TTSProvider | None) -> Readiness:
+        reason = None if provider is not None else (self._reason or "unavailable")
+        if family == STT_FAMILY:
+            stt = provider if isinstance(provider, STTProvider) else None
+            return stt_engine(name, stt, build_error=reason).readiness()
+        tts = provider if isinstance(provider, TTSProvider) else None
+        return tts_engine(name, tts, build_error=reason).readiness()
 
     @property
     def available(self) -> bool:

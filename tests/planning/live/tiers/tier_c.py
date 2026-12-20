@@ -359,15 +359,66 @@ TIERC: tuple[Scenario, ...] = (
         sim=Sim(
             kind=SimKind.STAGED,
             outputs={
+                # docker_server 1.0.3 returns the rows as `containers` objects too (stats since 1.0.3, ps since 1.0.2);
+                # the sim had only the text, so a correct data.select over /containers could not resolve here
                 "docker.stats": {
                     "ok": True,
                     "count": 3,
                     "entries": "web-front\t0.5%\t120MiB\t1.2%\t1kB\nredis-cache\t0.1%\t30MiB\t0.3%\t1kB\nanalytics-db\t8.0%\t2.1GiB\t26%\t9MB",
+                    "containers": [
+                        {
+                            "name": "web-front",
+                            "cpu_percent": 0.5,
+                            "memory": "120MiB / 10GiB",
+                            "memory_percent": 1.2,
+                            "network": "1kB / 1kB",
+                        },
+                        {
+                            "name": "redis-cache",
+                            "cpu_percent": 0.1,
+                            "memory": "30MiB / 10GiB",
+                            "memory_percent": 0.3,
+                            "network": "1kB / 1kB",
+                        },
+                        {
+                            "name": "analytics-db",
+                            "cpu_percent": 8.0,
+                            "memory": "2.1GiB / 8GiB",
+                            "memory_percent": 26.0,
+                            "network": "9MB / 1MB",
+                        },
+                    ],
                 },
                 "docker.ps": {
                     "ok": True,
                     "count": 3,
                     "entries": "web-front\tnginx\trunning\tUp 2 days\t80/tcp\nredis-cache\tredis\trunning\tUp 2 days\t\nanalytics-db\tpostgres\trunning\tUp 2 days\t",
+                    "containers": [
+                        {
+                            "name": "web-front",
+                            "image": "nginx",
+                            "state": "running",
+                            "status": "Up 2 days",
+                            "ports": "80/tcp",
+                            "created": "2026-12-13T08:00:00Z",
+                        },
+                        {
+                            "name": "redis-cache",
+                            "image": "redis",
+                            "state": "running",
+                            "status": "Up 2 days",
+                            "ports": "",
+                            "created": "2026-12-13T08:00:00Z",
+                        },
+                        {
+                            "name": "analytics-db",
+                            "image": "postgres",
+                            "state": "running",
+                            "status": "Up 2 days",
+                            "ports": "",
+                            "created": "2026-12-13T08:00:00Z",
+                        },
+                    ],
                 },
             },
             then=Expect(

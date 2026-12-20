@@ -407,3 +407,32 @@ def test_a_distance_question_without_the_word_map_reaches_the_maps_capabilities(
     for goal in ("How far is it to walk from the Eiffel Tower to the Louvre?", "how long to drive to the airport"):
         s = select_capabilities(goal, caps, min_total=5)
         assert s.confident and "maps.calculate_distance" in s.ids, goal
+
+
+def test_every_live_tier_goal_keeps_its_expected_capabilities_visible():
+    """Replay every tier scenario (and its committed paraphrases) against the real capability catalog offline.
+
+    These are the goals the live harness uses to grade the planner; if retrieval hides a family the plan needs, the
+    model either fails the tier or writes a wrong capability, so retrieval must show at least one capability of every
+    expected group for every wording.
+    """
+    from pai.planning.capability_select import restrict
+    from tests.planning.live.tiers import paraphrase
+    from tests.planning.live.tiers.catalog import capabilities
+    from tests.planning.live.tiers.registry import ALL
+
+    caps = {
+        cid: {"description": info.description, "parameters": info.parameters} for cid, info in capabilities().items()
+    }
+    paraphrases = paraphrase.committed().scenarios
+    missed: list[tuple[str, str, tuple[str, ...]]] = []
+    for scenario in ALL:
+        goals = [scenario.goal]
+        if scenario.id in paraphrases:
+            goals.extend(paraphrases[scenario.id].paraphrases)
+        for goal in goals:
+            shown = restrict(caps, select_capabilities(goal, caps))
+            for group in scenario.expect.uses:
+                if not any(capability in shown for capability in group):
+                    missed.append((scenario.id, goal, group))
+    assert not missed, missed[:5]

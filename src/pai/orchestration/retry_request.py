@@ -361,3 +361,4 @@ class RetryTurn:
     adopted: dict[str, str] = field(default_factory=dict)  # step id -> runtime task an earlier run still owns
     planning_goal: str | None = None
     explain: str | None = None
+    parent_request_id: str | None = None  # the request that ran the failed plan (its trace is linked, PAI-OBS-009)

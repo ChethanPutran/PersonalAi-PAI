@@ -21,6 +21,12 @@ class PlanResumeError(Exception):
         self.code, self.message, self.status = code, message, status
 
 
+def request_id_of(row: dict[str, Any]) -> str | None:
+    """The request that ran this plan record: its own ``request_id`` (kept in ``extra``), else the goal's first request."""
+    rid = (row.get("extra") or {}).get("request_id") or row.get("goal_id")
+    return str(rid) if rid else None
+
+
 def request_ids_of(rows: list[dict[str, Any]], goal_id: str) -> list[str]:
     """Every request id that ran (part of) this goal: the original request and each resume's own."""
     ids = [goal_id]

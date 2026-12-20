@@ -1,6 +1,6 @@
 // Pure logic (no DOM) for the Traces "Overview": what one request did, at a glance, from the spans the runtime already
 // writes. Input: the trace's events (and the events of the traces linked to it, e.g. an agent's tool calls, which the
-// orchestrator traces under their own id). Output: {route, planner, tasks, tools, llm, memory, links, totals}; every row
+// orchestrator traces under their own id). Output: {route, planner, tasks, tools, providers, llm, memory, links, totals}; every row
 // carries {traceId, nodeId} so the view can open its span in the tree. Values are shown exactly as the trace stores
 // them (parameters and results were masked by the executors when recorded); nothing here fetches or re-reads anything.
 import { buildFlatTree } from './trace_tree.js';
@@ -15,6 +15,12 @@ export const STATUS_CHIP = Object.freeze({
   completed: 'completed', failed: 'failed', denied: 'failed', timeout: 'failed', awaiting_confirmation: 'paused',
   running: 'running', cancelled: 'cancelled', 'not run': 'skipped',
 });
+/** What happened to one provider of a `provider.chain` span (provider auto mode, PAI-BIP-010). */
+export const PROVIDER_STEP = Object.freeze({
+  ANSWERED: 'answered', STOPPED: 'stopped', FAILED: 'failed', SKIPPED: 'skipped', NOT_TRIED: 'not tried',
+});
+/** Relations of linked traces that are other requests (or a parent run): listed as links, never merged into the sections. */
+export const LISTED_ONLY_RELATIONS = new Set(['parent_agent_run', 'follows_up', 'followed_up_by']);
 /** Values longer than this (characters of their text) start collapsed, with their size shown. */
 export const LONG_VALUE_CHARS = 400;
 
@@ -24,6 +30,7 @@ const MEMORY_WRITE_OPS = new Set(['add', 'add_document', 'add_entity', 'add_rela
 const MEMORY_READ_OPS = new Set(['get', 'get_recent', 'get_relevant', 'get_preference', 'get_preference_record', 'get_by_metadata',
   'search', 'search_text', 'retrieve', 'query', 'recall']);
 const EXECUTOR_SPAN = /^executor\.[a-z_]+\.execute_task$/;
+const PROVIDER_CHAIN_SPAN = 'provider.chain';
 const SCOPE_SPANS = new Set(['orchestrator.stage', 'orchestrator.replan']);
 const LLM_PURPOSE = {
   'orchestrator.route': 'route', 'decomposer.decompose': 'planner', 'orchestrator.chat_reply': 'reply', 'agent.model_call': 'agent',
@@ -144,6 +151,44 @@ function toolStatus({ ended, error, authEffect, confirm, timedOut, success }) {
   return TOOL_STATUS.COMPLETED;
 }
 
+const listOf = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+const textOr = (v, fallback = null) => (v == null || v === '' ? fallback : String(v));
+
+/**
+ * One `provider.chain` span (`pai.common.provider.ProviderChain.run` / `run_on`): the providers in the order they were
+ * considered, each with what happened to it. Built only from the span's stored attributes (`order`, `tried`, `skipped`,
+ * `answered_by`, `stopped_on`, `pinned`, `total_ms`): a provider after the one that answered, or after the time budget
+ * ran out, was not tried.
+ */
+function providerChain(ix, n) {
+  const a = n.attributes || {};
+  const tried = listOf(a.tried).map((t) => ({ provider: textOr(t.provider, '?'), failure: textOr(t.failure), message: textOr(t.message) }));
+  const skipped = listOf(a.skipped).map((t) => ({ provider: textOr(t.provider, '?'), state: textOr(t.state), detail: textOr(t.detail) }));
+  const answeredBy = textOr(a.answered_by); const stoppedOn = textOr(a.stopped_on);
+  const order = Array.isArray(a.order) ? a.order.map((p) => String(p)) : [];
+  const names = [...order];
+  for (const p of [...skipped.map((x) => x.provider), ...tried.map((x) => x.provider), answeredBy]) if (p && !names.includes(p)) names.push(p);
+  const steps = names.map((provider) => {
+    const skip = skipped.find((x) => x.provider === provider);
+    if (skip) return { provider, result: PROVIDER_STEP.SKIPPED, state: skip.state, detail: skip.detail, failure: null, message: null };
+    const fail = tried.find((x) => x.provider === provider);
+    if (fail) return { provider, result: PROVIDER_STEP.FAILED, state: null, detail: null, failure: fail.failure, message: fail.message };
+    if (provider === answeredBy) {
+      return { provider, result: stoppedOn ? PROVIDER_STEP.STOPPED : PROVIDER_STEP.ANSWERED, state: null, detail: null, failure: stoppedOn, message: null };
+    }
+    return { provider, result: PROVIDER_STEP.NOT_TRIED, state: null, detail: null, failure: null, message: null };
+  });
+  const ended = isEnded(n);
+  const error = errorText(n.error);
+  let outcome = 'running';
+  if (answeredBy) outcome = stoppedOn ? 'stopped' : 'answered';
+  else if (ended) outcome = 'none answered';
+  return {
+    traceId: ix.traceId, nodeId: n.id, startTs: n.startTs, family: textOr(a.family), operation: textOr(a.operation), pinned: a.pinned === true,
+    answeredBy, stoppedOn, outcome, steps, failed: tried.length, skipped: skipped.length, totalMs: num(a.total_ms) ?? (ended ? num(n.duration_ms) : null), error,
+  };
+}
+
 /** One tool row for an anchor span: task_runner.run:*, an orchestrator.execute_action trace root, or a lone executor span. */
 function toolRow(ix, anchor) {
   const desc = ix.descendants(anchor);
@@ -174,6 +219,7 @@ function toolRow(ix, anchor) {
   const authEffect = auth?.attributes?.effect ?? null;
   const status = toolStatus({ ended, error, authEffect, confirm, timedOut: ea.cancel_sent_on_timeout === true, success: picked.success });
   const view = picked.view || {};
+  const providers = [anchor, ...desc].filter((d) => d.name === PROVIDER_CHAIN_SPAN).map((d) => providerChain(ix, d));
   return {
     traceId: ix.traceId, nodeId: (exec && exec !== anchor ? exec.id : anchor.id), anchorNodeId: anchor.id, startTs: anchor.startTs,
     taskId: first(a.task_id, dag?.attributes?.task_id) ?? null, capability,
@@ -187,7 +233,7 @@ function toolRow(ix, anchor) {
     authorization: auth ? { effect: authEffect, reason: auth.attributes?.reason ?? null } : null,
     confirmation: confirm ? { outcome: confirm.attributes?.outcome ?? (isEnded(confirm) ? null : 'waiting'), reason: confirm.attributes?.reason || null,
       waitMs: num(confirm.attributes?.wait_ms), nodeId: confirm.id } : null,
-    attempts: execs.length, scope: scopeLabel(ix.scopeOf(anchor)), dagNodeId: dag?.id || null, via: null,
+    attempts: execs.length, scope: scopeLabel(ix.scopeOf(anchor)), dagNodeId: dag?.id || null, via: null, providers,
   };
 }
 
@@ -205,7 +251,7 @@ function toolsSection(ix, linkedCallIds) {
     rows.push({ traceId: ix.traceId, nodeId: n.id, anchorNodeId: n.id, startTs: n.startTs, taskId: null, capability: call.capability || res.capability || n.name.replace(/^tool:/, ''),
       plugin: call.plugin || res.plugin || null, deviceId: call.device_id || res.device_id || null, executorId: null, input: present(call.parameters) ? call.parameters : null,
       output: res.result ?? null, outputDescriptor: null, error, status: toolStatus({ ended: !n.incomplete, error }), durationMs: n.incomplete ? null : n.duration_ms,
-      authorization: null, confirmation: null, attempts: 1, scope: scopeLabel(ix.scopeOf(n)), dagNodeId: null, via: null });
+      authorization: null, confirmation: null, attempts: 1, scope: scopeLabel(ix.scopeOf(n)), dagNodeId: null, via: null, providers: [] });
   }
   // An agent's tool call is traced by the orchestrator under its own id (`call_id`): when that trace is not linked
   // in, the agent span is all there is (tool name, step, how it ended).
@@ -217,7 +263,7 @@ function toolsSection(ix, linkedCallIds) {
     rows.push({ traceId: ix.traceId, nodeId: n.id, anchorNodeId: n.id, startTs: n.startTs, taskId: null, capability: a.tool || '(unknown)', plugin: null, deviceId: null,
       executorId: null, input: null, output: null, outputDescriptor: null, error, status: toolStatus({ ended: isEnded(n), error }),
       durationMs: isEnded(n) ? n.duration_ms : null, authorization: null, confirmation: null, attempts: 1, scope: scopeLabel(null), dagNodeId: null,
-      via: `agent step ${a.step ?? '?'}`, callId: a.call_id || null });
+      via: `agent step ${a.step ?? '?'}`, callId: a.call_id || null, providers: [] });
   }
   return rows;
 }
@@ -271,6 +317,16 @@ function tasksSection(ix, tools) {
     });
   }
   return groups.sort((x, y) => x.startTs - y.startTs);
+}
+
+/** Every provider chain of the trace; `tool` names the tool call it ran under (null: outside every tool call). */
+function providersSection(ix, tools) {
+  const owner = new Map();
+  for (const t of tools) if (t.traceId === ix.traceId) for (const c of t.providers) owner.set(c.nodeId, t);
+  return ix.nodes.filter((n) => n.name === PROVIDER_CHAIN_SPAN).map((n) => {
+    const t = owner.get(n.id);
+    return { ...providerChain(ix, n), tool: t ? t.capability : null, toolNodeId: t ? t.nodeId : null };
+  });
 }
 
 /** Every model call: route, provider/model, tokens, cost, latency, prompt and response. */
@@ -332,10 +388,11 @@ function memorySection(ix) {
 function classify(events, traceId, linkedCallIds) {
   const ix = indexTrace(events, traceId);
   const tools = toolsSection(ix, linkedCallIds);
-  return { ix, route: routeSection(ix), planner: plannerSection(ix), tasks: tasksSection(ix, tools), tools, llm: llmSection(ix), memory: memorySection(ix) };
+  return { ix, route: routeSection(ix), planner: plannerSection(ix), tasks: tasksSection(ix, tools), tools, providers: providersSection(ix, tools),
+    llm: llmSection(ix), memory: memorySection(ix) };
 }
 
-function totalsOf({ tools, llm, memory, tasks }, rootDurationMs, linkCount) {
+function totalsOf({ tools, providers, llm, memory, tasks }, rootDurationMs, linkCount) {
   const sum = (rows, key) => rows.reduce((s, r) => s + (num(r[key]) || 0), 0);
   const bad = new Set([TOOL_STATUS.FAILED, TOOL_STATUS.DENIED, TOOL_STATUS.TIMEOUT, TOOL_STATUS.CANCELLED]);
   return {
@@ -345,6 +402,8 @@ function totalsOf({ tools, llm, memory, tasks }, rootDurationMs, linkCount) {
     tools: tools.length, toolsFailed: tools.filter((t) => bad.has(t.status)).length, toolsWaiting: tools.filter((t) => t.status === TOOL_STATUS.AWAITING).length,
     memoryReads: memory.filter((m) => m.op === 'read' && !m.nested).length, memoryWrites: memory.filter((m) => m.op === 'write').length,
     quarantined: memory.filter((m) => m.quarantined).length,
+    providerChains: providers.length, providerFailures: sum(providers, 'failed'), providerSkips: sum(providers, 'skipped'),
+    providerUnanswered: providers.filter((p) => p.outcome === 'none answered').length,
     tasks: tasks.reduce((s, g) => s + g.tasks.length, 0), planRounds: tasks.length,
     replans: tasks.filter((g) => g.kind === 'replan').length, stages: tasks.filter((g) => g.kind === 'stage').length, linkedTraces: linkCount,
   };
@@ -355,23 +414,25 @@ function totalsOf({ tools, llm, memory, tasks }, rootDurationMs, linkCount) {
  * @param {Array} events  the trace's events (GET /system/traces/{id})
  * @param {{traceId?: string, linked?: Array<{trace_id, relation, parent_trace_id, via_span_id, label, events}>}} opts
  *   linked traces (GET /system/traces/{id}/chain): child traces (an agent's tool calls, an agent run this request
- *   started) are merged into the sections, each row keeping its own traceId; a parent trace is only listed in `links`.
+ *   started) are merged into the sections, each row keeping its own traceId; a parent agent run and other requests
+ *   (`follows_up` / `followed_up_by`: a question's answer, a resume, a "try again") are only listed in `links`.
  */
 export function buildOverview(events, { traceId = null, linked = [] } = {}) {
-  const children = (linked || []).filter((l) => l && l.relation !== 'parent_agent_run' && Array.isArray(l.events));
+  const children = (linked || []).filter((l) => l && !LISTED_ONLY_RELATIONS.has(l.relation) && Array.isArray(l.events));
   const callIds = new Set(children.filter((l) => l.relation === 'agent_tool_call').map((l) => l.trace_id));
   const main = classify(events, traceId, callIds);
-  const out = { route: main.route, planner: [...main.planner], tasks: [...main.tasks], tools: [...main.tools], llm: [...main.llm], memory: [...main.memory] };
+  const out = { route: main.route, planner: [...main.planner], tasks: [...main.tasks], tools: [...main.tools], providers: [...main.providers], llm: [...main.llm],
+    memory: [...main.memory] };
   for (const link of children) {
     const c = classify(link.events, link.trace_id, callIds);
     const via = link.label || link.relation;
-    for (const key of ['planner', 'tasks', 'tools', 'llm', 'memory']) out[key].push(...c[key].map((r) => ({ ...r, via: r.via ? `${via} · ${r.via}` : via })));
+    for (const key of ['planner', 'tasks', 'tools', 'providers', 'llm', 'memory']) out[key].push(...c[key].map((r) => ({ ...r, via: r.via ? `${via} · ${r.via}` : via })));
   }
   const byTime = (x, y) => (x.startTs ?? 0) - (y.startTs ?? 0);
-  out.tools.sort(byTime); out.llm.sort(byTime); out.memory.sort(byTime);
+  out.tools.sort(byTime); out.providers.sort(byTime); out.llm.sort(byTime); out.memory.sort(byTime);
   const root = main.ix.nodes.find((n) => n.kind === 'trace.start') || main.ix.nodes[0];
   const links = (linked || []).filter(Boolean).map((l) => ({ traceId: l.trace_id, relation: l.relation, label: l.label || l.relation, parentTraceId: l.parent_trace_id ?? null,
-    status: l.summary?.status ?? null, name: l.summary?.name ?? null }));
+    status: l.summary?.status ?? null, name: l.summary?.name ?? null, followUp: l.follow_up ?? null }));
   return { ...out, links, totals: totalsOf(out, root ? (isEnded(root) ? root.duration_ms : null) : null, links.length) };
 }
 

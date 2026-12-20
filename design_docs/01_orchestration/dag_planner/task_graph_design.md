@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented; Verified for decomposer/verifier/retrieval behaviour; defects F7, F27 |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-20 |
+| Version | 1.9 |
 | Related | [dependency_resolution.md](dependency_resolution.md), [task_output_transfer.md](task_output_transfer.md), [request_pipeline.md](../request_pipeline.md) |
 | Implementation references | `src/pai/planning/models.py` (`TaskSpec`, `Plan`), `goal_decomposer.py` (`GoalDecomposer`), `planner.py` (`Planner`), `plan_verifier.py` (`PlanVerifier`), `coverage.py`, `capability_select.py`, `llm_capability_select.py`, `device_hint.py`; prompt `prompts/planning/goal_decomposition` |
 
@@ -23,7 +23,7 @@ rejected up front.
 
 - **`TaskSpec`** (planner currency, deliberately not the runtime `Task`): `id`, `capability`, `parameters`, `depends_on`, `timeout` (default 10 s), `retry_count`, `preferred_device`, `metadata`, plus `requires_confirmation`, `confirmation_reason`, `retryable` filled from the capability manifest, never from model output. **`Plan`** holds specs, `task_map()` and `dependencies()`.
 - **`GoalDecomposer`**: renders the versioned prompt (`planning.goal_decomposition`, variables declared in `_meta.yaml`, checked at `initialize()`), calls the LLM through `PromptGuard`, normalizes the JSON (`_normalize_tasks`), fills manifest-derived fields, can raise `ClarificationNeeded`, `DeviceCannotDo`, `PlanValidationError`.
-- **Capability retrieval** (`orchestration.capability_retrieval`, default off; modes `keywords|llm|hybrid`): shows the planner only the matching capability families. Any failure shows the full list; a plan naming an unshown capability is re-planned with everything. Trace attributes on `decomposer.decompose`.
+- **Capability retrieval** (`orchestration.capability_retrieval`, default off; modes `keywords|llm|hybrid`): shows the planner only the matching capability families — the top-ranked `capability_retrieval_families` plus every family with a strong rare id/synonym match, so multi-action goals do not hide action families; `%` in the goal is the token `percent`. Any failure shows the full list; a plan naming an unshown capability is re-planned with everything. Trace attributes on `decomposer.decompose`.
 - **`Planner`**: wraps decomposer + verifier (it no longer keeps plans: `active_plans`, `replan`, `get_plan` and `cancel_plan` were dead and leaked, ISS-0231), offers `chat_only_plan` for the fast route.
 - **`PlanVerifier.verify`**: capabilities exist for the user, parameters match the schema, references legal (`_validate_references`; with `task_references` off any reference is an issue), coverage check (`coverage.py`: a deterministic "does the plan contain the kind of step the goal asks for" test), device suitability.
 - Confirmation is never taken from the plan: `requires_confirmation` is re-read from the manifest (security note in CLAUDE.md).
@@ -81,4 +81,5 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-12 | 1.6 | `DAGScheduler.execute(prior_outputs=)`: steps with a stored output are reused, not run (`DagResult.reused`), taint computed as for a step that ran | ISS-0238 |
 | 2026-12-13 | 1.7 | Per-user step cap (`orchestration.max_parallel_steps_per_user`, default 8 in config.yaml) | ISS-0260 |
 | 2026-12-13 | 1.8 | Steps of one plan that touch the same file are ordered by `planning/resources.py` when `orchestration.resource_locks` is on (default off); see [resource_locking.md](resource_locking.md) (PAI-ORCH-026, ISS-0267) | Delivery item 8 |
+| 2026-12-20 | 1.9 | Capability retrieval keeps strong-hit families alongside top-ranked families, adds targeted synonyms and `%`/`percent` tokenization; 316-goal offline regression test | ISS-0388 |
 

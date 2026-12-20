@@ -63,6 +63,7 @@ PLUGIN = BuiltinPlugin(
         guard=deps.get("prompt_guard"),
         generation=deps.get("generation"),
         ocr=deps.get("ocr"),
+        ocr_engines=deps.get("ocr_engines"),
         timezone=deps.get("timezone", "UTC"),
     ),
 )

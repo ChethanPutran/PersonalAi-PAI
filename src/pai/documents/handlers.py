@@ -114,6 +114,7 @@ def build_document_capabilities(
     timezone: str = "UTC",
     generation: Any = None,
     ocr: Any = None,
+    ocr_engines: Any = None,
 ) -> list[BuiltinCapability]:
     async def _search(params: dict[str, Any], *, user_id: str, task: Any = None, **_: Any) -> dict[str, Any]:
         query = str(params.get("query") or "").strip()
@@ -179,6 +180,6 @@ def build_document_capabilities(
     tools = [
         *build_tools(service, llm=llm, guard=guard, timezone=timezone),
         *build_ai_tools(service, llm=llm, guard=guard, generation=generation),
-        *build_ocr_tools(service, ocr or OcrConfig(), llm=llm, guard=guard),
+        *build_ocr_tools(service, ocr or OcrConfig(), llm=llm, guard=guard, engines=ocr_engines),
     ]
     return [replace(c, output=OUTPUTS.get(c.id, c.output)) for c in [*_search_caps, *tools]]

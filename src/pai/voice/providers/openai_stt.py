@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
+from pai.common.provider import ProviderFailure, classify_http_error, classify_status
 from pai.voice.audio import resample
 from pai.voice.protocols import TranscriptEvent
 from pai.voice.providers.errors import VoiceProviderError
@@ -223,7 +224,9 @@ class OpenAIRealtimeSTT:
                 max_size=None,
             )
         except Exception as exc:
-            raise VoiceProviderError(f"could not connect to realtime STT: {exc}") from exc
+            raise VoiceProviderError(
+                f"could not connect to realtime STT: {exc}", failure=ProviderFailure.UNREACHABLE
+            ) from exc
 
         settings = _TranscriptionSettings(model=self._model, **({"language": language} if language else {}))
         # exclude_unset omits `language` when not given and keeps `turn_detection: null`; the
@@ -318,10 +321,14 @@ class _BatchStream:
         except httpx.HTTPError as exc:
             logger.warning("openai batch stt request failed: {}", exc)
             # Raised (not ""): an empty transcript looks like silence and the user just sees "Listening..." forever.
-            raise VoiceProviderError("the speech server could not be reached or timed out") from exc
+            raise VoiceProviderError(
+                "the speech server could not be reached or timed out", failure=classify_http_error(exc)
+            ) from exc
         if resp.status_code != _HTTP_OK:
             logger.warning("openai batch stt HTTP {}: {}", resp.status_code, resp.text[:200])
-            raise VoiceProviderError(f"the speech server answered HTTP {resp.status_code}")
+            raise VoiceProviderError(
+                f"the speech server answered HTTP {resp.status_code}", failure=classify_status(resp.status_code)
+            )
         try:
             text = _BatchResponse.model_validate_json(resp.content).text.strip()
         except ValidationError:

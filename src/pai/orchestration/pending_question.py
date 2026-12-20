@@ -28,6 +28,7 @@ class Pending:
     question: str
     at: float
     failed: str = ""  # set when the request ran and a step failed (no question was asked): what ran and what did not
+    request_id: str = ""  # the request that asked (or failed): the answer's trace links back to it (PAI-OBS-009)
 
 
 class PendingQuestions:
@@ -36,24 +37,35 @@ class PendingQuestions:
         self.max_entries = max_entries
         self._items: OrderedDict[tuple[str, str], Pending] = OrderedDict()
 
-    def remember(self, user_id: str | None, session_id: str | None, goal: str, question: str) -> None:
+    def remember(
+        self, user_id: str | None, session_id: str | None, goal: str, question: str, *, request_id: str | None = None
+    ) -> None:
         if not user_id or not session_id or not (goal or "").strip():
             return
         self._items.pop((user_id, session_id), None)
         self._items[(user_id, session_id)] = Pending(
-            goal.strip()[:MAX_GOAL], " ".join(question.split())[:MAX_QUESTION], time.monotonic()
+            goal.strip()[:MAX_GOAL],
+            " ".join(question.split())[:MAX_QUESTION],
+            time.monotonic(),
+            request_id=request_id or "",
         )
         while len(self._items) > self.max_entries:
             self._items.popitem(last=False)
 
-    def remember_failure(self, user_id: str | None, session_id: str | None, goal: str, steps: str) -> None:
+    def remember_failure(
+        self, user_id: str | None, session_id: str | None, goal: str, steps: str, *, request_id: str | None = None
+    ) -> None:
         """A request ran and a step failed. The next short message is probably a correction ("the folder is received"):
         it should continue THIS request, not start a new one with no goal, device or earlier steps."""
         if not user_id or not session_id or not (goal or "").strip():
             return
         self._items.pop((user_id, session_id), None)
         self._items[(user_id, session_id)] = Pending(
-            goal.strip()[:MAX_GOAL], "", time.monotonic(), " ".join(steps.split())[:MAX_FAILED] or "a step failed"
+            goal.strip()[:MAX_GOAL],
+            "",
+            time.monotonic(),
+            " ".join(steps.split())[:MAX_FAILED] or "a step failed",
+            request_id=request_id or "",
         )
         while len(self._items) > self.max_entries:
             self._items.popitem(last=False)

@@ -213,3 +213,33 @@ async def test_the_resumed_run_is_recorded_as_a_new_version_of_the_same_goal(ses
     ]
     assert rows[1]["parent_plan_id"] == p.id and rows[1]["goal_id"] == "goal-1"
     assert rows[1]["extra"]["request_id"] != "goal-1" and res["resumed_from"] == p.id
+
+
+@pytest.mark.asyncio
+async def test_a_resume_is_traced_under_its_own_request_and_linked_to_the_interrupted_request(session_factory):
+    from pai.observability.chain import FOLLOW_UP_SPAN, ChainRelation, build_chain
+    from pai.observability.store import TraceStore
+    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+
+    previous = get_tracer()
+    tracer = Tracer(TraceStore(persist_dir=None))
+    set_tracer(tracer)
+    try:
+        with tracer.start_trace("orchestrator.run", trace_id="goal-1", attributes={"user_id": "u1"}):
+            pass
+        p, plans, attempts = await make(session_factory)
+        calls = []
+        o = orchestrator(plans, attempts, calls)
+        job = await o.prepare_resume(plan_id=p.id, user_id="u1")
+        await o.run_resume(job)
+        request_id = job.context.request_id
+        events = tracer.store.get_trace(request_id)
+        assert events[0].name == "orchestrator.resume" and events[0].attributes["resumed_from"] == p.id
+        link = next(e for e in events if e.name == FOLLOW_UP_SPAN and e.kind == "span.end")
+        assert link.attributes == {"follow_up": "resume", "earlier_request_id": "goal-1", "plan_id": p.id}
+        assert tracer.store.get_summary(request_id).status == "completed"
+        assert [(x.trace_id, x.relation) for x in build_chain(tracer.store, "goal-1").linked] == [
+            (request_id, ChainRelation.FOLLOWED_UP_BY)
+        ]
+    finally:
+        set_tracer(previous)

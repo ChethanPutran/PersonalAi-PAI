@@ -245,8 +245,8 @@ last probe, a Probe button behind a confirmation). Pure helpers in `static/js/pr
 `tests/admin/js/providers_model.test.mjs` (4) and one case in `tests/admin/js/settings_schema.test.mjs`. Every provider talks to
 an `httpx.MockTransport`; no test reaches a real service.
 
-**Not built / differences from the draft**: the trace Overview (PAI-OBS-009) does not give `provider.chain` its own row yet (the
-span is stored and visible in the span tree); circuits are per process (8). Phase D unchanged.
+**Not built / differences from the draft**: circuits are per process (8). Phase D unchanged. The trace Overview (PAI-OBS-009)
+shows each `provider.chain` under its tool call since its version 1.2 (ISS-0357).
 
 ## 11. Phase E: allowances and weighted routing (as built 2026-12-16)
 

@@ -38,11 +38,11 @@ SYNONYMS: dict[str, str] = {
     "app": "application launch open start close quit program run viewer",
     "audio": "sound music play speak say volume loud quiet mute voice",
     "media": "music song video playlist pause resume next previous skip track play",
-    "notifications": "notification notify alert popup message send dismiss",
+    "notifications": "notification notify alert popup message send dismiss know",
     "clipboard": "clipboard copy paste copied",
     "contacts": "contact contacts person phone number call email friend name",
-    "location": "location where gps place coordinates map address nearby",
-    "device": "device devices connected online offline signed account battery info system status storage memory cpu specs",
+    "location": "location where gps place coordinates map address nearby nearest closest near locate position",
+    "device": "device devices connected online offline signed account battery info system status storage memory cpu specs android version os mobile model",
     "flashlight": "flashlight torch light lamp",
     "keyboard": "keyboard type typing key press keystroke",
     "mouse": "mouse cursor click move scroll pointer",
@@ -57,15 +57,27 @@ SYNONYMS: dict[str, str] = {
     "docker": "docker container containers image compose logs restart stop start running stats",
     "phone": "phone call dial sms text message ring",
     "desktop": "desktop wallpaper window windows workspace",
+    "web": "web online internet search lookup find latest current recent release version info information result title link snippet",
+    "calc": "calculate calculation compute arithmetic math percent percentage sum total evaluate expression",
+    "text": "summarize summary sum shorten rewrite recap condense text lines content",
+    "research": "paper papers preprint preprints arxiv scholar academic study studies journal publication literature citation citations",
+    # A goal says "output to /tmp/x", while the description says "write ... to a file":
+    # the id-specific words put files.write in reach without making every "files.*" match "output".
+    "files.write": "write output save store dump export produce",
+    "files.hash": "hash checksum digest sha sha1 sha256 sha512 md5",
 }
 
 # Words that always bring a family in, however it ranks: "notify me when it arrives" ends many plans, and a family that
 # loses the top-N race would leave the planner to misuse schedule.create for it.
 ALSO_WHEN: dict[str, str] = {
-    "notifications": "notify notified notification alert",
+    "notifications": "notify notified notification alert know",
 }
 
 _MIN_GOAL_TOKENS = 2  # fewer words than this is a follow-up whose meaning is in the history
+# A family with a rare id/synonym hit scores well above this (weight 2-3 x the IDF factor); a family matched only
+# by a common description word stays below it. Those strong families join the top-ranked ones, so a multi-action
+# goal does not hide files.write or notes.create behind four higher-scoring topic families.
+_STRONG_FAMILY_SCORE = 6.0
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP = frozenset(
     "a an the to of in on at for and or is it me my i you your do does did can could would please "
@@ -88,7 +100,8 @@ def _stem(word: str) -> str:
 
 
 def tokens(text: str) -> list[str]:
-    return [_stem(w) for w in _WORD.findall((text or "").lower()) if w not in _STOP and len(w) > 1]
+    normalized = (text or "").lower().replace("%", " percent ")
+    return [_stem(w) for w in _WORD.findall(normalized) if w not in _STOP and len(w) > 1]
 
 
 def _family(cap_id: str) -> str:
@@ -175,7 +188,14 @@ def select_capabilities(
             families.append(_family(cid))
         if len(families) >= top_families:
             break
-    chosen: set[str] = {cid for cid in all_ids if _family(cid) in families}
+    # Also keep every family with a strong (rare) match, even if four higher-scoring topic families came first.
+    family_scores: dict[str, float] = {}
+    for cid, score in scores.items():
+        family = _family(cid)
+        family_scores[family] = max(family_scores.get(family, 0.0), score)
+    families.extend(f for f, score in family_scores.items() if score >= _STRONG_FAMILY_SCORE and f not in families)
+    family_set = set(families)
+    chosen: set[str] = {cid for cid in all_ids if _family(cid) in family_set}
     for cid in all_ids:
         if cid.startswith(ALWAYS_PREFIXES):
             chosen.add(cid)
