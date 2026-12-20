@@ -24,8 +24,8 @@ def _get(version=None):
     )
 
 
-def test_v1_3_18_is_current_and_carries_the_rule():
-    assert _get().version == "v1.3.18"  # v1.3.18 = the core rewrite, foreach rule unchanged
+def test_the_current_version_carries_the_rule():
+    assert _get().version == "v1.3.19"  # v1.3.18 = the core rewrite, v1.3.19 = layout only; foreach rule unchanged
 
 
 def test_the_rule_shows_only_when_foreach_is_on():
