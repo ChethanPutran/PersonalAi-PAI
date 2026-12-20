@@ -1,4 +1,4 @@
-"""planning.goal_decomposition v1.3.19 (PAI-LLM-012): what is the same for every request of a user (the rules, then the
+"""planning.goal_decomposition v1.3.19+ (PAI-LLM-012): what is the same for every request of a user (the rules, then the
 capability list) comes first, what changes per request after it, so a provider's prompt cache can reuse the prefix.
 
 Measured before the change: two goals shared 11.2k of 89k characters (the current time, to the microsecond, sat before

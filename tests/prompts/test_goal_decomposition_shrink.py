@@ -36,8 +36,9 @@ def _get(version=None):
     )
 
 
-def test_current_is_v1319_and_the_earlier_ones_are_kept():
-    assert _get().version == "v1.3.19"
+def test_current_is_v1320_and_the_earlier_ones_are_kept():
+    assert _get().version == "v1.3.20"
+    assert "## RETRY" in _get("v1.3.19").render(**{**BASE, "is_retry": True})
     assert "## RETRY" not in _get("v1.3.18").render(**{**BASE, "is_retry": True})
     assert "Mistakes seen in real plans" in _get("v1.3.15").render(task_references=True, **BASE)
     assert "## AMBIGUITY: ASK, DO NOT GUESS" in _get("v1.3.16").render(task_references=True, **BASE)
@@ -71,8 +72,8 @@ def test_family_rules_render_only_for_shown_families():
     for present in (
         "### Files",
         "### Sending a file",
-        "Errors in the 3 largest logs",
-        "Newest download",
+        "Finding errors in the 3 largest logs",
+        "Finding the newest download",
         "`text.format`",
     ):
         assert present in files, present
