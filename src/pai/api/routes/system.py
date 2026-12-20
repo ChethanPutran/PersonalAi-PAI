@@ -327,6 +327,30 @@ def provider_settings_warnings(context: Any, settings: Mapping[str, Any]) -> lis
         message = auto_readiness_warning(family, service.readiness_preview(cfg))
         if message:
             warnings.append({"path": f"{family}.auto_order", "message": message})
+    warnings.extend(_view_family_warnings(context, settings))
+    return warnings
+
+
+def _view_family_warnings(context: Any, settings: Mapping[str, Any]) -> list[dict[str, str]]:
+    """The same warning for generation kinds and OCR set to ``auto`` (PAI-BIP-010 phase D). Configuration only."""
+    from pai.config.models.generation import GenerationConfig
+    from pai.config.models.ocr import OcrConfig
+
+    warnings: list[dict[str, str]] = []
+    sections: tuple[tuple[str, type[GenerationConfig] | type[OcrConfig]], ...] = (
+        ("generation", GenerationConfig),
+        ("ocr", OcrConfig),
+    )
+    for name, model in sections:
+        service = getattr(context, name, None)
+        section = settings.get(name)
+        if service is None or not hasattr(service, "settings_warnings") or not isinstance(section, Mapping):
+            continue
+        try:
+            cfg = model.model_validate(section)
+        except ValidationError:
+            continue  # reported as an error by the validation itself
+        warnings.extend({"path": path, "message": message} for path, message in service.settings_warnings(cfg))
     return warnings
 
 

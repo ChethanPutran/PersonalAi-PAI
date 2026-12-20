@@ -9,6 +9,7 @@ import shutil
 import struct
 from collections.abc import AsyncIterator
 
+from pai.common.provider import ProviderFailure
 from pai.voice.audio import frame_bytes, resample
 from pai.voice.providers.errors import VoiceProviderError
 
@@ -42,7 +43,7 @@ class _WavStream:
         if len(buf) < _WAV_HEADER_BYTES:
             return b""
         if buf[:4] != b"RIFF" or buf[8:12] != b"WAVE":
-            raise VoiceProviderError("espeak did not produce a WAV stream")
+            raise VoiceProviderError("espeak did not produce a WAV stream", failure=ProviderFailure.BAD_REPLY)
         pos = _WAV_HEADER_BYTES
         while True:
             if len(buf) < pos + 8:
@@ -102,7 +103,7 @@ class EspeakTTS:
             return
         exe = shutil.which(self._binary)
         if exe is None:
-            raise VoiceProviderError(f"'{self._binary}' is not installed")
+            raise VoiceProviderError(f"'{self._binary}' is not installed", failure=ProviderFailure.NOT_CONFIGURED)
         voice_name = _espeak_voice(voice, language, self._default_voice)
         # Text goes via stdin (never argv): no option injection from text starting with '-'.
         proc = await asyncio.create_subprocess_exec(
@@ -133,7 +134,10 @@ class EspeakTTS:
                 if not pcm:
                     continue
                 if wav.bits != _PCM_BITS or wav.channels != 1 or not wav.rate:
-                    raise VoiceProviderError(f"unsupported espeak output ({wav.channels}ch/{wav.bits}bit)")
+                    raise VoiceProviderError(
+                        f"unsupported espeak output ({wav.channels}ch/{wav.bits}bit)",
+                        failure=ProviderFailure.BAD_REPLY,
+                    )
                 if out_chunk is None:
                     out_chunk = frame_bytes(wav.rate, self._chunk_ms)  # source-rate bytes
                 pending += pcm
@@ -144,7 +148,7 @@ class EspeakTTS:
             if pending and wav.rate:
                 yield resample(pending, wav.rate, self.sample_rate)
             if await proc.wait() != 0:
-                raise VoiceProviderError("espeak exited with an error")
+                raise VoiceProviderError("espeak exited with an error", failure=ProviderFailure.BAD_REPLY)
         finally:
             if proc.returncode is None:
                 with contextlib.suppress(ProcessLookupError):

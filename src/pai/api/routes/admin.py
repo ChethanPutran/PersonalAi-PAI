@@ -516,6 +516,9 @@ async def held_artifacts(
 
 #: families whose providers are `ServiceProvider`s with readiness, auto mode and probes (PAI-BIP-010)
 PROVIDER_FAMILIES = ("web_search", "maps")
+#: context services that describe their providers as `ProviderFamilyView`s (one per kind / side) without a probe:
+#: generation (every call is paid), OCR and voice (PAI-BIP-010 phase D)
+VIEW_FAMILIES = ("generation", "ocr", "voice")
 
 
 @router.get("/providers")
@@ -526,7 +529,8 @@ async def service_providers(
 
     `providers`: the active provider behind each family (web search, maps, voice, generation): configured or not.
     `families`: for web search and maps, EVERY provider with its readiness, circuit state, last failure and last probe,
-    and the family's mode (`auto` with its order, or the named provider)."""
+    and the family's mode (`auto` with its order, or the named provider); then generation (one entry per kind), OCR and
+    voice (one per side) the same way. `probe` says whether the admin may probe that family's providers."""
     out = []
     for family, service in (("web_search", context.web_search), ("maps", context.maps)):
         provider = getattr(service, "provider", None)
@@ -556,7 +560,25 @@ async def service_providers(
                     "last_probe": probe.model_dump(mode="json") if probe is not None else None,
                 }
             )
-        families.append({"family": family, **mode, "providers": rows})
+        families.append({"family": family, **mode, "probe": True, "providers": rows})
+    for name in VIEW_FAMILIES:
+        views = getattr(getattr(context, name, None), "family_views", None)
+        if views is None:
+            continue
+        for view in views():
+            families.append(
+                {
+                    "family": view.family,
+                    "mode": view.mode.value,
+                    "active": view.active,
+                    "order": view.order,
+                    "probe": view.probe_allowed,
+                    "providers": [
+                        {**r.model_dump(mode="json"), "in_use": r.provider in view.order, "last_probe": None}
+                        for r in view.providers
+                    ],
+                }
+            )
     return {"providers": out, "families": families}
 
 

@@ -23,6 +23,7 @@ from typing import Any
 
 from loguru import logger
 
+from pai.common.provider import ProviderFailure
 from pai.voice.audio import iter_chunks, resample
 from pai.voice.providers.errors import VoiceConfigurationError, VoiceProviderError
 
@@ -150,7 +151,7 @@ class PiperTTS:
                 except VoiceModelPending as pending:
                     pending.future.result()  # raises the download's error, if any
             else:
-                raise VoiceProviderError("the voice did not finish downloading")
+                raise VoiceProviderError("the voice did not finish downloading", failure=ProviderFailure.NOT_CONFIGURED)
             logger.info("Loading extra Piper voice {}", name)
             voice = self._piper_voice_cls.load(str(path))
             for _ in voice.synthesize("Hello."):
@@ -205,7 +206,9 @@ class PiperTTS:
         if not self._ready.is_set():
             await asyncio.to_thread(self._ready.wait)
         if self._voice is None:
-            raise VoiceProviderError(f"Piper voice is not available: {self._load_error}")
+            raise VoiceProviderError(
+                f"Piper voice is not available: {self._load_error}", failure=ProviderFailure.NOT_CONFIGURED
+            )
         speaker = self._voice_for(voice)
         queue: asyncio.Queue[object] = asyncio.Queue(maxsize=8)  # backpressure on the worker
         stop = threading.Event()
@@ -238,7 +241,9 @@ class PiperTTS:
                 if item is END:
                     return
                 if isinstance(item, Exception):
-                    raise VoiceProviderError(f"Piper synthesis failed: {item}") from item
+                    raise VoiceProviderError(
+                        f"Piper synthesis failed: {item}", failure=ProviderFailure.BAD_REPLY
+                    ) from item
                 for piece in iter_chunks(item, step):  # type: ignore[arg-type]
                     yield piece
         finally:

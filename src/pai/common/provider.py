@@ -100,19 +100,23 @@ class ProviderError(RuntimeError):
         return self.failure in FAILOVER_FAILURES
 
 
+def classify_status(code: int) -> ProviderFailure:
+    """The failure kind of an HTTP error status (400 and above) a provider answered."""
+    if code in (_HTTP_TOO_MANY_REQUESTS, _HTTP_PAYMENT_REQUIRED):
+        return ProviderFailure.RATE_LIMITED
+    if code in _HTTP_AUTH:
+        return ProviderFailure.AUTH
+    if code == _HTTP_REQUEST_TIMEOUT:
+        return ProviderFailure.TIMEOUT
+    if code >= _HTTP_SERVER_ERROR_MIN:
+        return ProviderFailure.SERVER_ERROR
+    return ProviderFailure.BAD_REQUEST
+
+
 def classify_http_error(exc: httpx.HTTPError) -> ProviderFailure:
     """The failure kind of an HTTP-level error (status or transport)."""
     if isinstance(exc, httpx.HTTPStatusError):
-        code = exc.response.status_code
-        if code in (_HTTP_TOO_MANY_REQUESTS, _HTTP_PAYMENT_REQUIRED):
-            return ProviderFailure.RATE_LIMITED
-        if code in _HTTP_AUTH:
-            return ProviderFailure.AUTH
-        if code == _HTTP_REQUEST_TIMEOUT:
-            return ProviderFailure.TIMEOUT
-        if code >= _HTTP_SERVER_ERROR_MIN:
-            return ProviderFailure.SERVER_ERROR
-        return ProviderFailure.BAD_REQUEST
+        return classify_status(exc.response.status_code)
     if isinstance(exc, httpx.TimeoutException):
         return ProviderFailure.TIMEOUT
     if isinstance(exc, httpx.DecodingError):
@@ -142,6 +146,7 @@ class ReadinessState(StrEnum):
     MISSING_URL = "missing_url"  # e.g. searxng without searxng_url
     INVALID_URL = "invalid_url"  # set but not an http(s) URL
     UNSUPPORTED = "unsupported"  # cannot do the operation asked about
+    UNAVAILABLE = "unavailable"  # a local program, package or model it needs is not present (OCR, voice engines)
     COOLING_DOWN = "cooling_down"  # circuit open after repeated failures (`cooling_until`)
     QUOTA_EXHAUSTED = "quota_exhausted"  # its configured allowance is used up until it renews (`quota`)
 
@@ -171,6 +176,30 @@ class Readiness(BaseModel):
     circuit: CircuitState = CircuitState.CLOSED
     cooling_until: datetime | None = None
     quota: QuotaStatus | None = None  # metered providers only (auto mode with ``quotas``)
+
+
+class ProviderMode(StrEnum):
+    """How a family picks its provider."""
+
+    AUTO = "auto"  # the chain over the admin's order, with failover
+    NAMED = "named"  # the one provider named in the settings
+
+
+class ProviderFamilyView(BaseModel):
+    """One family (or one kind / side of a family: ``generation.image``, ``voice.text_to_speech``) for the admin view.
+
+    Readiness only, never a key value; ``probe_allowed`` says whether the admin may start a live probe for it (families
+    whose providers are paid per call, such as generation, offer none).
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    family: str
+    mode: ProviderMode
+    active: str | None = None
+    order: list[str]
+    providers: list[Readiness]
+    probe_allowed: bool = False
 
 
 def _is_http_url(value: str) -> bool:
@@ -207,6 +236,13 @@ class ServiceProvider:
     def operations(self) -> frozenset[str]:
         """What this provider can do (maps caps / search kinds)."""
         return frozenset()
+
+    def unavailable_reason(self) -> str | None:
+        """Why a provider that needs no key or URL still cannot run (a local program or model is missing), else None.
+
+        Checked from the server's own state only (a file, a binary on PATH, a built engine); never a call.
+        """
+        return None
 
     def url_settings(self) -> dict[str, str | None]:
         """Setting name -> configured URL, for the URLs this provider uses (checked for scheme only)."""
@@ -246,6 +282,9 @@ class ServiceProvider:
                     return make(ReadinessState.MISSING_URL, f"needs {setting} in Settings")
             elif not _is_http_url(url):
                 return make(ReadinessState.INVALID_URL, f"{setting} is not an http(s) URL")
+        missing = self.unavailable_reason()
+        if missing:
+            return make(ReadinessState.UNAVAILABLE, missing)
         if operation is not None and operation not in self.operations():
             return make(ReadinessState.UNSUPPORTED, f"cannot do '{operation}'")
         return make(ReadinessState.READY, "API key set" if self.needs_key else "ready")
@@ -699,11 +738,14 @@ __all__ = [
     "ProviderChain",
     "ProviderError",
     "ProviderFailure",
+    "ProviderFamilyView",
     "ProviderHealth",
+    "ProviderMode",
     "ProviderProbes",
     "Readiness",
     "ReadinessState",
     "ServiceProvider",
     "auto_readiness_warning",
     "classify_http_error",
+    "classify_status",
 ]

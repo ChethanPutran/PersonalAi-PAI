@@ -95,3 +95,24 @@ async def _no_wait():
 def test_nothing_probes_on_its_own(world):
     _client, _admin, _bob, ctx = world
     assert ctx.web_search.probes.last == {}  # no probe without the admin asking (the other test probed maps only)
+
+
+def test_generation_and_ocr_engines_are_listed_per_kind_without_a_probe_or_a_key(world):
+    client, admin, _bob, ctx = world
+    ctx.generation.providers["openai"].api_key = "OPENAI-SECRET-VALUE"
+    try:
+        body = client.get(f"{API}/admin/providers", headers=admin).json()
+    finally:
+        ctx.generation.providers["openai"].api_key = None
+    families = {f["family"]: f for f in body["families"]}
+    for kind in ("image", "audio", "video"):
+        fam = families[f"generation.{kind}"]
+        assert fam["probe"] is False and {p["provider"] for p in fam["providers"]} == {"openai", "gemini"}
+    gem = next(p for p in families["generation.image"]["providers"] if p["provider"] == "gemini")
+    assert gem["state"] == "missing_key" and gem["env_var"] == "GENERATION__GEMINI_API_KEY"
+    assert families["ocr"]["probe"] is False and {p["provider"] for p in families["ocr"]["providers"]} == {
+        "tesseract",
+        "vision",
+    }
+    assert families["maps"]["probe"] is True and "OPENAI-SECRET-VALUE" not in str(body)
+    assert client.post(f"{API}/admin/providers/generation.image/openai/probe", headers=admin).status_code == 404

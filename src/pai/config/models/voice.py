@@ -5,8 +5,16 @@ detection and limits.
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from pai.config.models.provider_order import (
+    DEFAULT_COOLDOWN_SECONDS,
+    MAX_COOLDOWN_SECONDS,
+    MIN_COOLDOWN_SECONDS,
+    check_auto_order,
+    order_field_schema,
+    provider_field_schema,
+)
 from pai.config.models.voice_catalog import (
     espeak_voice_choices,
     language_choices,
@@ -17,7 +25,7 @@ from pai.config.models.voice_catalog import (
 
 
 class STTProviderName(StrEnum):
-    AUTO = "auto"  # OpenAI if an API key is available, else Vosk (free, local)
+    AUTO = "auto"  # auto_order with failover; without auto_order: OpenAI if an API key is available, else Vosk
     OPENAI_REALTIME = "openai_realtime"  # streaming transcription over WebSocket (partials)
     OPENAI_BATCH = "openai_batch"  # one request per utterance (no partials)
     AIROUTER = "airouter"  # AIRouter /audio/transcriptions, one request per utterance (no partials)
@@ -27,7 +35,7 @@ class STTProviderName(StrEnum):
 
 
 class TTSProviderName(StrEnum):
-    AUTO = "auto"  # OpenAI if a key is available, else Piper, else espeak
+    AUTO = "auto"  # auto_order with failover; without auto_order: OpenAI if a key is available, else Piper, else espeak
     OPENAI = "openai"  # streaming PCM over HTTP
     AIROUTER = "airouter"  # AIRouter /audio/speech (whole clip per sentence, WAV)
     PIPER = "piper"  # FREE, offline, natural neural voice (CPU)
@@ -66,6 +74,11 @@ def _when(path: str, *providers: str) -> list[dict[str, Any]]:
 
 _STT_PROVIDER = "voice.speech_to_text.provider"
 _TTS_PROVIDER = "voice.text_to_speech.provider"
+#: provider families of the two voice sides (PAI-BIP-010): the readiness badges and the admin providers view
+STT_FAMILY = "voice.speech_to_text"
+TTS_FAMILY = "voice.text_to_speech"
+DEFAULT_AUTO_ATTEMPT_TIMEOUT_SECONDS = 10.0
+MAX_AUTO_ATTEMPT_TIMEOUT_SECONDS = 60.0
 
 
 # ----------------------------------------------------------------------------- speech-to-text engines
@@ -118,9 +131,20 @@ class SpeechToTextConfig(BaseModel):
 
     provider: STTProviderName = Field(
         default=STTProviderName.AUTO,
-        description="auto = OpenAI when a key is available, otherwise Vosk. vosk and whisper_server are free; "
+        description="auto with auto_order = try those engines in order, failing over when one cannot start; auto "
+        "without auto_order = OpenAI when a key is available, otherwise Vosk. vosk and whisper_server are free; "
         "openai_* and airouter are paid services.",
+        json_schema_extra=provider_field_schema(STT_FAMILY),
     )
+    auto_order: list[STTProviderName] | None = Field(
+        default=None,
+        description="Only with provider: auto. Engines tried in this order when an utterance starts (the next one "
+        "when an engine cannot open its stream). Unset = the old auto choice (OpenAI if a key, else Vosk). Only the "
+        "engines listed are ever used or built.",
+        json_schema_extra=order_field_schema(STT_FAMILY, [p.value for p in STTProviderName if p.value != "auto"]),
+    )
+
+    _check_order = field_validator("auto_order")(check_auto_order)
     openai: OpenAISTTConfig = Field(
         default_factory=OpenAISTTConfig,
         json_schema_extra={
@@ -200,9 +224,20 @@ class TextToSpeechConfig(BaseModel):
 
     provider: TTSProviderName = Field(
         default=TTSProviderName.AUTO,
-        description="auto = OpenAI when a key is available, otherwise Piper, otherwise eSpeak. piper and espeak are free; "
-        "openai and airouter are paid services.",
+        description="auto with auto_order = try those engines in order, failing over when one fails before its first "
+        "audio; auto without auto_order = OpenAI when a key is available, otherwise Piper, otherwise eSpeak. piper "
+        "and espeak are free; openai and airouter are paid services.",
+        json_schema_extra=provider_field_schema(TTS_FAMILY),
     )
+    auto_order: list[TTSProviderName] | None = Field(
+        default=None,
+        description="Only with provider: auto. Engines tried in this order for each sentence (the next one only when "
+        "an engine fails BEFORE its first audio). The user's chosen voice goes to the first engine; a fallback "
+        "speaks with its own default voice. Unset = the old auto choice. Only the engines listed are ever used.",
+        json_schema_extra=order_field_schema(TTS_FAMILY, [p.value for p in TTSProviderName if p.value != "auto"]),
+    )
+
+    _check_order = field_validator("auto_order")(check_auto_order)
     openai: OpenAITTSConfig = Field(
         default_factory=OpenAITTSConfig,
         json_schema_extra={"x-label": "OpenAI", "x-visible-when": _when(_TTS_PROVIDER, "openai")},
@@ -266,6 +301,15 @@ class VoiceConfig(BaseModel):
                 {"path": _TTS_PROVIDER, "in": ["piper", "auto"]},
             ],
         },
+    )
+
+    # Auto mode (an auto_order set on a side): how long one engine may take to open its stream / produce its first
+    # audio before the next is tried, and how long an engine that keeps failing (or answered 429) is skipped.
+    auto_attempt_timeout_seconds: float = Field(
+        default=DEFAULT_AUTO_ATTEMPT_TIMEOUT_SECONDS, gt=0, le=MAX_AUTO_ATTEMPT_TIMEOUT_SECONDS
+    )
+    auto_cooldown_seconds: float = Field(
+        default=DEFAULT_COOLDOWN_SECONDS, ge=MIN_COOLDOWN_SECONDS, le=MAX_COOLDOWN_SECONDS
     )
 
     input_sample_rate: int = 16000  # what clients send (PCM16 mono)
