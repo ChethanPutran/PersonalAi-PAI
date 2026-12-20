@@ -168,6 +168,8 @@ A comes first because it is pure code, cheap, and removes the worst user-facing 
 - As built (section 10): without a checklist (phase C) every tool step is its own requirement, so most successful requests are `goal_met: unknown` (a step whose contract declares no effect or content field stays `unchecked`); `goal_met: false` does not change the request's `status` (a completed plan whose write wrote 0 bytes is still `completed`, with `goal_met: false`).
 - As built: only a single-stage plan is rerun; a staged request, a replacement plan (PAI-ORCH-022) or a hierarchical outline is planned again. Retry phrases are English only. The offer that waits for "yes" is in memory (lost on restart: "try again" then explains again).
 
+- Bugfix ISS-0391 (2026-12-20): a read step's emptiness is judged from its content lists only; diagnostic lists (`NOTE_LIST_FIELDS`, today `missing_fields`) are ignored. A new capability that returns a diagnostic list next to its content must add the field name there.
+
 ## 9. Open Decisions (for the owner)
 
 1. Should a `not_done` requirement ever trigger an automatic second attempt (within the request) instead of only a report? This design says no. **Decided 2026-12-15 (owner): no; it is only reported.**
@@ -294,4 +296,5 @@ every failure a skip. Neither can run, approve, re-run or block anything. Tests:
 |---|---|---|
 | 0.1 | 2026-12-15 | Draft: requirement checklist, outcome check, retry without replanning |
 | 0.2 | 2026-12-15 | Approved with the section 9 defaults; phases A (outcome check, `chat.reply` v1.8.0, `goal_met`) and B ("try again" reruns the same plan, behind `orchestration.retry_without_replan`) built; section 10 records them as built (ISS-0354) |
+| 0.3 | 2026-12-20 | Bugfix ISS-0391: `_judge_read` no longer counts a diagnostic list (`missing_fields`) as the content list, so `text.render_list` with text is not `done_empty` and the reply no longer says "nothing found". Test: `test_an_empty_diagnostic_list_does_not_make_a_filled_text_result_empty` |
 | 0.4 | 2026-12-20 | Phases C and D wired (`requirement_checklist`, `outcome_check_judge`), plan check by a model added (`plan_check_llm`), section 12; fixes the checklist's outcome verdicts (ISS-0392) |

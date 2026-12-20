@@ -113,6 +113,24 @@ def test_an_empty_listing_or_empty_text_is_done_empty_never_done_with_content():
     assert judge_step(entry("files.list", {"path": "/x", "entries": ["a"]}), LIST).verdict is Verdict.UNCHECKED
 
 
+def test_an_empty_diagnostic_list_does_not_make_a_filled_text_result_empty():
+    """Regression: text.render_list returns `missing_fields: []` next to its text; that is not "nothing found"."""
+    render = OutputContract(
+        output={
+            "type": "object",
+            "properties": {
+                "text": {"type": "string"},
+                "count": {"type": "integer"},
+                "missing_fields": {"type": "array", "items": {"type": "string"}},
+            },
+        }
+    )
+    out = {"text": "- a\n- b", "count": 2, "missing_fields": []}
+    assert judge_step(entry("text.render_list", out), render).verdict is Verdict.UNCHECKED
+    empty = {"text": "", "count": 0, "missing_fields": []}
+    assert judge_step(entry("text.render_list", empty), render).verdict is Verdict.DONE_EMPTY
+
+
 def test_data_select_with_skipped_or_truncated_is_done_with_the_note_kept():
     v = judge_step(
         entry("data.select", {"items": [{"name": "a"}], "count": 1, "skipped": 2, "truncated": True}), SELECT

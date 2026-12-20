@@ -130,6 +130,8 @@ EFFECT_IDENTITY_FIELDS = ("id", "path", "doc_id", "note_id", "artifact_id", "nam
 CONTENT_TEXT_FIELDS = ("content", "text", "body", "summary", "answer")
 # Partial-result notes (data.select, text.render_list, listings).
 NOTE_COUNT_FIELDS = ("skipped", "dropped")
+# Diagnostic lists (names of things a result lacked): an empty one says nothing about whether content was found.
+NOTE_LIST_FIELDS = ("missing_fields",)
 NOTE_FLAG_FIELDS = ("truncated",)
 CHANGE_SIDE_EFFECTS = frozenset({"reversible", "irreversible"})
 _FAILED_STATUSES = ("failed", "cancelled")
@@ -236,7 +238,7 @@ def _judge_read(schema: Mapping[str, Any] | None, output: Any) -> tuple[Verdict,
     lists = [
         output[f]
         for f, s in _properties(schema).items()
-        if f not in NOTE_COUNT_FIELDS and s.get("type") == "array" and isinstance(output.get(f), list)
+        if f not in NOTE_COUNT_FIELDS and f not in NOTE_LIST_FIELDS and s.get("type") == "array" and isinstance(output.get(f), list)
     ]
     if lists:
         return (Verdict.DONE_EMPTY if all(not v for v in lists) else Verdict.UNCHECKED), note
