@@ -29,6 +29,7 @@ Authorization lives in security; this module calls it.
 | Document | Scope | Design status | Implementation |
 |---|---|---|---|
 | [request_pipeline.md](request_pipeline.md) | `TaskOrchestrator` run path, fast route, commands, idempotency, streaming | Approved (as built) | Implemented; partially Verified; High defect F1 |
+| [speculative_planning.md](speculative_planning.md) | Plan while the fast router's classifier runs (PAI-ORCH-036) | Approved | Implemented (`orchestration.speculative_planning`, on) |
 | [capability_routing.md](capability_routing.md) | `CapabilityRouter`, `DeviceSelector`, executor choice | Approved (as built) | Implemented; partially Verified |
 | [resource_aware_routing.md](resource_aware_routing.md) | Shadow-mode scorer: what device the reported resources would pick, recorded beside the real choice | Approved | Shadow only (routing unchanged) |
 | [dag_planner/task_graph_design.md](dag_planner/task_graph_design.md) | Decomposer, planner, verifier, coverage, capability retrieval | Approved (as built) | Implemented; Verified (decomposer, verifier); defects F7, F27 |

@@ -38,6 +38,7 @@ or confirm actions (security), or own the prompts (`prompts/`).
 | [camera_awareness_plan.md](camera_awareness_plan.md) | PAI-LLM-007 | Hybrid camera awareness plan (moved from `docs/`) | Proposed | Not audited |
 | [token_budget_and_context_guard.md](token_budget_and_context_guard.md) | PAI-LLM-009 | Per-route context window, prompt + output budget in `LLMRouter`, `PromptTooLarge` | Approved | Implemented (admin Traces highlight pending) |
 | [llm_providers_and_routes.md](llm_providers_and_routes.md) | PAI-LLM-011 | `llm_providers` (many named connections, local and hosted) and `llm_routes` (every model call on a catalogue route with its own provider + model) | Approved | Implemented |
+| [fast_planning_defaults.md](fast_planning_defaults.md) | PAI-LLM-012 | Planner model, reasoning off on every planning route, cache-friendly prompt layout (v1.3.19), retrieval kept off: a plan in about 2 s | Approved | Implemented |
 | [reasoning_levels.md](reasoning_levels.md) | PAI-LLM-010 | Per-role reasoning level (none/minimal/low/medium/high) for gateways and local servers; planner thinks, chat does not | Approved | Implemented |
 | [llm_robustness_audit.md](llm_robustness_audit.md) | PAI-LLM-008 | Usage-limit race, stream cost loss, provider error paths, key echo, voice limit/confirmation, generation cost | Approved (audit record) | Verified against a localhost fake; limit race (High) open |
 
