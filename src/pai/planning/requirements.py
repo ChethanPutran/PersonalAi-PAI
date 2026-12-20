@@ -102,7 +102,7 @@ class SkipReason(StrEnum):
 
 # Any of these means "more than one part": a conjunction or sequencing word, a clause separator, two questions.
 _MULTI_PART = re.compile(
-    r"\b(?:and|then|also|plus|after|afterwards|before|while|as well)\b|[,;&\n+]|\?.*\S.*\?",
+    r"\b(?:and|then|also|plus|after|afterwards|before|while|as well)\b|[,;&\n+]",
     re.IGNORECASE,
 )
 _WORD = re.compile(r"[a-z]+")
@@ -122,11 +122,18 @@ ACTION_VERBS = frozenset(
 )  # fmt: skip
 
 
+def _has_two_questions(text: str) -> bool:
+    """True when two question marks enclose some text. A string check, not a regex: ``\\?.*\\S.*\\?`` is polynomial
+    on long input made of ``?`` and ``!`` (CodeQL)."""
+    first, last = text.find("?"), text.rfind("?")
+    return first != last and bool(text[first + 1 : last].strip())
+
+
 def is_single_part(goal: str) -> bool:
     """True when the goal is clearly ONE request (one action word at most, no conjunction, separator or second
     question): its checklist is the plan itself and no model call is made."""
     text = " ".join((goal or "").split()).lower()
-    if not text or _MULTI_PART.search(text):
+    if not text or _MULTI_PART.search(text) or _has_two_questions(text):
         return False
     return sum(1 for word in _WORD.findall(text) if word in ACTION_VERBS) <= 1
 
