@@ -215,7 +215,8 @@ class ChainSTT:
         return res.value
 
     async def aclose(self) -> None:
-        await _close_engines(_built(list(self.chain.providers.values())))
+        built = _built(list(self.chain.providers.values()))
+        await _close_engines(built)
 
 
 class ChainTTS:
@@ -264,7 +265,8 @@ class ChainTTS:
             await _close_quietly(gen)
 
     async def aclose(self) -> None:
-        await _close_engines(_built(list(self.chain.providers.values())))
+        built = _built(list(self.chain.providers.values()))
+        await _close_engines(built)
 
 
 __all__ = [

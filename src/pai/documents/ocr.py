@@ -100,6 +100,10 @@ class _OcrProvider(ServiceProvider):
     def operations(self) -> frozenset[str]:
         return frozenset({RECOGNIZE})
 
+    async def recognize(self, data: bytes, language: str) -> str:
+        """The text of one page picture."""
+        raise NotImplementedError
+
 
 class Tesseract(_OcrProvider):
     """The local ``tesseract`` program: nothing leaves the server."""
@@ -263,7 +267,10 @@ class OcrEngines:
         program is missing, no vision model). Reads the server's state only."""
         if cfg.engine is not OcrEngine.AUTO:
             return []
-        preview = OcrEngines(cfg, llm=self.providers[OcrEngine.VISION.value].llm)
+        vision = self.providers[OcrEngine.VISION.value]
+        if not isinstance(vision, Vision):
+            return []
+        preview = OcrEngines(cfg, llm=vision.llm)
         message = auto_readiness_warning(OCR_FAMILY, [preview.providers[n].readiness() for n in cfg.effective_order()])
         return [("ocr.auto_order", message)] if message else []
 

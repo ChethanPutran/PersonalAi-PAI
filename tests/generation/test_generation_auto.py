@@ -165,7 +165,9 @@ async def test_configured_model_and_voice_apply_to_the_first_provider_only():
 
     cfg = auto(["openai", "gemini"], audio={"model": "gpt-4o-mini-tts", "voice": "nova"})
     m = await service(h, cfg).audio("u1", "hello", voice="alloy")
-    assert m.detail["provider"] == "gemini" and m.detail["voice"] == "Kore" and m.model == "gemini-2.5-flash-preview-tts"
+    assert (
+        m.detail["provider"] == "gemini" and m.detail["voice"] == "Kore" and m.model == "gemini-2.5-flash-preview-tts"
+    )
     assert b'"voice":"alloy"' in bodies[0][1].replace(b" ", b"")  # the first provider got the asked voice
 
 

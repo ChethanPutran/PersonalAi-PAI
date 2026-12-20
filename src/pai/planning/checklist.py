@@ -19,8 +19,8 @@ from typing import Any
 
 from loguru import logger
 
+from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
-from pai.llm.router import ROUTE_CHAT
 from pai.planning.requirements import (
     MAX_REQUIREMENTS,
     ChecklistError,
@@ -65,7 +65,7 @@ class ChecklistWriter:
         *,
         chat_repo: Any = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
-        route: str = ROUTE_CHAT,
+        route: LLMRouteName = LLMRouteName.CHAT,
     ) -> None:
         self._llm = llm
         self._prompts = prompts

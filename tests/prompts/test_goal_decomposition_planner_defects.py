@@ -25,7 +25,7 @@ def _get(version=None):
 
 def test_the_current_version_has_the_capability_choice_and_no_ask_rules():
     text = _get().render(**BASE)
-    assert _get().version == "v1.3.18"
+    assert _get().version == "v1.3.19"
     # v1.3.18: the capability choice is rule 4 ("the capability made for the job"), the no-ask rules sit with questions
     assert "When a listed capability exists for the job, use it, not a shell command" in text
     # v1.3.16: calc.eval and usage.get lines dropped (their descriptions say the same); time.now stays (family rule)

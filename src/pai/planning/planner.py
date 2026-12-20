@@ -100,6 +100,9 @@ REFERENCE_DENIED_HINT = (
 
 
 class Planner(Lifecycle):
+    # Class-level default so a Planner built without `__init__` (tests use `__new__`) reads the flag as off.
+    requirement_checklist: bool = False
+
     def __init__(
         self,
         event_bus: EventBus,
@@ -425,7 +428,7 @@ class Planner(Lifecycle):
                     for i in [
                         *coverage_issues(check_goal, retry_plan.tasks, offered),
                         *redundant_listing_issues(retry_plan.tasks),
-                        *(map_requirements(requirements, retry_plan.tasks, stage=stage).issues if mapping else []),
+                        *(map_requirements(requirements, retry_plan.tasks, stage=stage).issues if mapping and requirements else []),
                     ]
                     if i not in retry_verification["issues"]
                 ]
