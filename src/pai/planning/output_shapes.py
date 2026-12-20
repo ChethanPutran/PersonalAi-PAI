@@ -89,6 +89,19 @@ def _leaf_paths(node: dict[str, Any] | None, want: str, prefix: str = "", depth:
     return out[:_MAX_SUGGESTIONS]
 
 
+#: fields of a result that report how the call went, never the content a later step would save
+_STATUS_FIELDS = frozenset({"ok", "error", "message", "hint", "path"})
+#: the field a text result conventionally carries its content in
+_TEXT_FIELD = "/text"
+
+
+def text_paths(schema: dict[str, Any] | None) -> list[str]:
+    """Paths of a declared result that hold text content (``/text`` first; status fields such as ``/ok`` or
+    ``/message`` left out), at most 6. Empty when the result declares no text."""
+    paths = [p for p in _leaf_paths(schema, "string") if p.split("/")[1] not in _STATUS_FIELDS]
+    return sorted(paths, key=lambda p: p != _TEXT_FIELD)
+
+
 def _mismatch_hint(node: dict[str, Any] | None, have: str | None, want: str | None, pointer: str) -> str:
     """What WOULD fit: the same rule as before (nothing is converted), plus the real way to get there."""
     if want == "string" and have == "array":
@@ -123,7 +136,9 @@ def output_reference_problem(schema: dict[str, Any] | None, pointer: str, want_t
         )
     exists, node = resolve_shape(schema, pointer)
     if not exists:
-        fields = ", ".join(_leaf_paths(schema, "")) or "none"
+        # every top-level path, then the ones inside lists whose type fits the parameter (`/containers/0/name`)
+        typed = _leaf_paths(schema, want_type) if want_type else []
+        fields = ", ".join(dict.fromkeys([*_leaf_paths(schema, ""), *typed])) or "none"
         _, inside = (
             resolve_shape(schema, "/" + pointer.strip("/").split("/")[0]) if pointer.strip("/") else (True, None)
         )

@@ -41,11 +41,11 @@ Source: manifests read 2026-12-11. "Confirm" = capabilities with `requireConfirm
 | `files_android` | files/android | 1.2.3 (5) | kotlin/device | phone, tablet | 7 | 6 of 7 | filesystem | - |
 | `files_server` | files_server/linux | 1.1.7 (8) | python/server | server | 15 | 14 of 15 | filesystem | stdlib only |
 | `git_server` | git_server/linux | 1.0.0 (1) | python/server | server | 5 | 3 of 5 | filesystem | stdlib only |
-| `input` | input/linux | 1.0.1 (2) | native/device | desktop | 8 | 6 of 8 | input | - |
+| `input` | input/linux | 1.0.4 (5) | native/device | desktop | 8 | 6 of 8 | input | - |
 | `location` | location/android | 1.0.4 (5) | kotlin/device | phone, tablet | 1 | 1 of 1 | location | - |
 | `location` | location/linux | 1.0.4 (5) | native/device | desktop | 1 | 1 of 1 | location | gio; XDG Location portal ([PAI-PLG-018](linux_location_device_info.md)) |
 | `phone` | phone/android | 1.0.2 (3) | kotlin/device | phone, tablet | 9 | 4 of 9 | clipboard, notifications | - |
-| `screen` | screen/linux | 1.1.2 (4) | native/device | desktop | 1 | 1 of 1 | screen | - |
+| `screen` | screen/linux | 1.1.4 (5) | native/device | desktop | 1 | 1 of 1 | screen | - |
 | `shell` | shell/linux | 1.0.2 (3) | native/device | desktop | 1 | 1 of 1 | shell | - |
 | `shell_server` | shell_server/linux | 1.0.0 (1) | python/server | server | 1 | 1 of 1 | shell | stdlib only |
 | `system_server` | system_server/linux | 1.0.0 (1) | python/server | server | 8 | 3 of 8 | network, process, server | stdlib only |
@@ -83,9 +83,9 @@ Capability ids shared by several plugins (alternative targets of the same capabi
 | `shell_server` | `plugin_registry/tests/plugins/shell_server` (8) | yes, passed |
 | `system_server`, `git_server`, `docker_server` | `plugin_registry/tests/plugins/system_server plugin_registry/tests/plugins/git_server plugin_registry/tests/plugins/docker_server plugin_registry/tests/registry/test_registry_server_ops_shared.py` (14) | yes, passed |
 | `browser_linux` | `plugin_registry/tests/plugins/browser_linux/test_browser_navigate_http_errors.py` (5: only the `http_failure` helper); `tests/test.html` fixture in each version folder is a manual page | yes (helper only); `navigate`, `fillForm`, `book` are untested |
-| `computer_control_linux` | in-tree `1.0.x/linux/tests` (C++ unit binary with ASan/UBSan, ABI/consent tests, mock portal, private X server + AT-SPI end-to-end) | no |
-| `desktop`, `input` | `plugin_registry/tests/plugins/desktop` and `.../input` (stub programs on PATH / a mock remote-desktop portal; every capability called, results checked against `outputSchema`) ; desktop's old in-tree `tests/test_desktop_1_2_0.py` was ported to `plugin_registry/tests/plugins/desktop/test_desktop_native_behaviour.py` (ISS-0347); input still ships the in-tree `test_input_1_0_0.py` | yes, passed |
-| `screen` | in-tree `tests/test_screen_1_1_0.py` | no |
+| `computer_control_linux` | `plugin_registry/tests/plugins/computer_control_linux` (`test_computer_control_linux_native_behaviour.py` drives the C++ unit binary with ASan/UBSan, ABI/consent tests, mock portal, private X server + AT-SPI end-to-end; the helpers it runs stay in `1.0.6/linux/tests/`; `test_computer_control_linux_output_schemas.py`); the pytest file moved out in 1.0.6 (ISS-0347, ISS-0389) | yes, passed |
+| `desktop`, `input` | `plugin_registry/tests/plugins/desktop` and `.../input` (stub programs on PATH / a mock remote-desktop portal; every capability called, results checked against `outputSchema`) ; desktop's old in-tree `tests/test_desktop_1_2_0.py` was ported to `plugin_registry/tests/plugins/desktop/test_desktop_native_behaviour.py` (ISS-0347); input's in-tree `test_input_1_0_0.py` (87 tests) was ported to `plugin_registry/tests/plugins/input/test_input_native_behaviour.py` and input 1.0.4 ships without it (ISS-0389) | yes, passed |
+| `screen` | `plugin_registry/tests/plugins/screen` (`test_screen_native_behaviour.py`: the 19 tests of the old in-tree `tests/test_screen_1_1_0.py`, mock portal and stub capture tools; `test_screen_output_schemas.py`); screen 1.1.4 ships without the in-tree file (ISS-0389) | yes, passed |
 | `files_android` | `plugin_registry/tests/plugins/files_android` (manifest and Kotlin source: schema keys equal the keys `FileOps` builds; cannot run in CI) plus the Kotlin unit tests | yes, passed |
 | `location`, `contacts`, `device_info`, `phone`, `computer_control_android` | Kotlin unit tests under `<version>/android/src/test/kotlin` (e.g. `FilesPluginTest`, `FileOpsTest`, `LocationRulesTest`, `ContactRulesTest`, `InfoRulesTest`, `ControlRulesTest`); none for `camera_android` sources found | no |
 | `camera_linux` | `plugin_registry/tests/plugins/camera_linux` (`camera.stream` runs and always fails; capture/record are called only on a machine without a camera) | yes, passed |
@@ -114,3 +114,4 @@ Implemented: every listed manifest validates and packages. Verified only for the
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial catalogue from source audit | Design docs system |
+| 2026-12-15 | 1.1 | `input` 1.0.4 and `screen` 1.1.4 (no test file in the version folder; libraries unchanged); the in-folder tests of `input`, `screen` and `computer_control_linux` now run from `plugin_registry/tests/plugins/` | ISS-0389 |

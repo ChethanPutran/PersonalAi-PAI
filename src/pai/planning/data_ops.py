@@ -9,6 +9,10 @@ What the planner's plan is checked for, before anything runs (pure: no I/O, no m
   references (never objects), and at least one is a reference (a template of literals alone is the model writing the
   text itself, which `_ungrounded_content` exists to stop).
 * A reference to a `data.select` over a `files.list` keeps the file-handle rule (`artifacts.selected_reference_problem`).
+* Text a step should save but the model wrote itself (`GoalDecomposer._ungrounded_content`): the correction carries a
+  `text.format` outline over the REAL text fields of the earlier steps (`format_outline`), so the retry converges.
+* A goal that asks for "the biggest / most / newest ..." one, answered with a fixed item (`/containers/0/name`) of a list
+  the producer did not sort: refused with the `data.select` that picks it (`superlative_pick_problem`).
 
 The values of `text.format` are top-level parameters named after their placeholders, because a reference is always a
 whole top-level parameter value (`planning/references.py`); a `values` object is flattened into them first.
@@ -16,19 +20,27 @@ whole top-level parameter value (`planning/references.py`); a `values` object is
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from pai.dataops.format import FORMAT_ID, MAX_VALUES, RESERVED_NAMES, placeholders
 from pai.dataops.select import FIELD_NAME, SELECT_ID, SelectOp, parse_clauses
 from pai.planning.artifacts import LIST_ITEMS_POINTER, LIST_PRODUCERS, selected_reference_problem
-from pai.planning.output_shapes import resolve_shape
+from pai.planning.output_shapes import resolve_shape, text_paths
 from pai.planning.references import REF_KEY, TaskRef, is_ref, parse_ref
 
 #: capabilities that take named values as extra top-level parameters (each may hold a reference)
 NAMED_VALUE_CAPABILITIES = frozenset({FORMAT_ID})
 _VALUES_KEY = "values"
 _MAX_FIELDS_SHOWN = 12
+#: goal wording that asks for ONE item ranked by a value ("the one using the most memory", "the 3 largest logs");
+#: "at most" is a limit, not a ranking
+_SUPERLATIVE = re.compile(r"(?<!\bat )\b(?:most|biggest|largest|newest|oldest|top)\b", re.I)
+#: producer parameters that already put its list in a chosen order (files.list sort/order, process.list sort)
+_ORDERING_PARAMETERS = ("sort", "sort_by", "order")
+#: text fields that hold a time, so they rank too ("newest", "oldest")
+_TIME_FIELD = re.compile(r"(?:modified|created|updated|started|date|time)", re.I)
 
 
 def normalize_parameters(capability: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -231,3 +243,91 @@ def selected_file_problem(
     src = selection_source(producer_params or {})
     source = producer_of(src.task) if src else None
     return selected_reference_problem(source, src.pointer if src else "", consumer, param, pointer)
+
+
+def _rankable_fields(item: dict[str, Any] | None) -> list[str]:
+    """Fields of a declared list item that a `data.select` can sort by: numbers, and text fields that hold a time."""
+    props = (item or {}).get("properties")
+    if not isinstance(props, dict):
+        return []
+    out: list[str] = []
+    for name, spec in props.items():
+        kind = spec.get("type") if isinstance(spec, dict) else None
+        if kind in ("number", "integer") or (kind == "string" and _TIME_FIELD.search(name)):
+            out.append(name)
+    return out[:_MAX_FIELDS_SHOWN]
+
+
+def superlative_pick_problem(
+    goal: str,
+    producer: str | None,
+    producer_params: Mapping[str, Any] | None,
+    shape: Mapping[str, Any] | None,
+    ref_task: str,
+    pointer: str,
+) -> str | None:
+    """A reference that takes item N of a list as "the biggest / most / newest" one (None = fine).
+
+    `/containers/0/name` of an unsorted `docker.stats` is the first container docker printed, not the one using the most
+    memory. Refused only when the goal asks for a ranked item, the producer is not a `data.select` and was not asked to
+    sort, and its declared items have a field to rank by; the text shows the `data.select` that picks it in code."""
+    if not _SUPERLATIVE.search(goal or "") or producer is None or producer == SELECT_ID:
+        return None
+    if any(k in (producer_params or {}) for k in _ORDERING_PARAMETERS):
+        return None
+    tokens = (pointer or "").split("/")[1:]
+    for index, token in enumerate(tokens):
+        if not token.isdigit():
+            continue
+        list_pointer = "".join(f"/{t}" for t in tokens[:index])
+        fields = _rankable_fields(item_schema(shape, list_pointer))
+        if not fields:
+            return None
+        rest = "".join(f"/{t}" for t in tokens[index + 1 :])
+        return (
+            f"{pointer!r} is simply item {token} of the {producer} list, in the order it came back, but the goal asks "
+            f"for the biggest / most / newest one. Pick it in code: add a {SELECT_ID} step with items = "
+            f'{{"$ref": {{"task": "{ref_task}", "path": "{list_pointer}"}}}}, sort_by = one of {", ".join(fields)}, '
+            f'order = "desc" (biggest, most, newest first; "asc" for the smallest or oldest), first = 1 (or how many '
+            f"the goal asks for), and reference that step's /first{rest} instead"
+        )
+    return None
+
+
+#: the id the outline gives its text.format step (the model may rename it)
+OUTLINE_TASK_ID = "task_text"
+_PLACEHOLDER_WORD = re.compile(r"[^a-z0-9]+")
+
+
+def _placeholder(capability: str, taken: set[str]) -> str:
+    """A {name} for one source: the capability's last word (`git.status` -> status), unique, never a setting name."""
+    base = _PLACEHOLDER_WORD.sub("_", capability.rsplit(".", 1)[-1].lower()).strip("_") or "value"
+    if not base[0].isalpha():
+        base = f"v_{base}"
+    name, n = base, 2
+    while name in taken or name in RESERVED_NAMES:
+        name, n = f"{base}_{n}", n + 1
+    taken.add(name)
+    return name
+
+
+def format_outline(task_id: str, parameter: str, sources: list[tuple[str, str, dict[str, Any] | None]]) -> str | None:
+    """A concrete text.format step over the real text fields of `sources` ((step id, capability, declared result)),
+    and how `parameter` of `task_id` then reads it. None when no source declares a text field (nothing to point at)."""
+    taken: set[str] = set()
+    values: list[tuple[str, str, str]] = []
+    for source_id, capability, shape in sources:
+        paths = text_paths(shape)
+        if paths and len(values) < MAX_VALUES:
+            values.append((_placeholder(capability, taken), source_id, paths[0]))
+    if not values:
+        return None
+    template = "\\n\\n".join(f"{name.replace('_', ' ').title()}:\\n{{{name}}}" for name, _, _ in values)
+    refs = ", ".join(f'"{name}": {{"$ref": {{"task": "{src}", "path": "{path}"}}}}' for name, src, path in values)
+    after = ", ".join(f'"{src}"' for _, src, _ in values)
+    return (
+        f'Build it from the real results with one {FORMAT_ID} step: {{"id": "{OUTLINE_TASK_ID}", "capability": '
+        f'"{FORMAT_ID}", "depends_on": [{after}], "parameters": {{"template": "{template}", {refs}}}}} (change the '
+        f"headings, keep one {{name}} per value), then in {task_id} write "
+        f'"{parameter}": {{"$ref": {{"task": "{OUTLINE_TASK_ID}", "path": "/text"}}}}.'
+    )

@@ -461,7 +461,7 @@ class CapabilityRouter(Manager):
             # Defensive: a core built-in missing from the index is listed rather than dropped. A built-in PLUGIN's
             # capability (`requires_user_enable`) is missing on purpose when the user has not switched that plugin on:
             # listing it showed the planner tools it may not use, made every planner prompt larger and cost a whole
-            # correction call whenever the model picked one (`builtin_missing_from_index`, ISS-0388).
+            # correction call whenever the model picked one (`builtin_missing_from_index`, ISS-0391).
             for cap_id, entry in builtin_schemas.items():
                 if cap_id not in out and not entry.get("requires_user_enable"):
                     out[cap_id] = entry

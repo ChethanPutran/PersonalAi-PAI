@@ -28,6 +28,7 @@ class CapabilityInfo:
     output: dict[str, Any] | None = None
     asks_first: bool = False
     builtin: bool = False
+    description: str = ""
 
 
 def _version_key(name: str) -> tuple[int, ...]:
@@ -47,6 +48,7 @@ def capabilities() -> dict[str, CapabilityInfo]:
             output=entry.get("output"),
             asks_first=bool(meta.get("requires_confirmation")),
             builtin=True,
+            description=str(entry.get("description") or ""),
         )
     for plugin_dir in sorted(p for p in PLUGINS_DIR.iterdir() if p.is_dir()):
         versions = sorted((v for v in plugin_dir.iterdir() if v.is_dir()), key=lambda v: _version_key(v.name))
@@ -59,6 +61,7 @@ def capabilities() -> dict[str, CapabilityInfo]:
                     parameters=cap.get("parameters") or cap.get("inputSchema") or {},
                     output=cap.get("outputSchema"),
                     asks_first=bool(cap.get("requireConfirmation")),
+                    description=str(cap.get("description") or ""),
                 )
     found["chat.reply"] = CapabilityInfo(id="chat.reply", builtin=True)
     found["chat.ask"] = CapabilityInfo(id="chat.ask", builtin=True)

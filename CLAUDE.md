@@ -138,7 +138,7 @@ device/               — SEPARATE installable package `pai-device` (import name
 
 prompts/
   chat/reply/       — versioned, current v1.8.0 (see its _meta.yaml)
-  planning/goal_decomposition/  — versioned, current v1.3.20
+  planning/goal_decomposition/  — versioned, current v1.3.21
   agent/react/      — versioned, current v1.2.0
   admin/assistant/  — versioned, current v1.2.0
 
@@ -438,9 +438,9 @@ Things that bit before, so they do not come back:
 
 - **Fast conversational path** (`pai/orchestration/fast_route.py`, `orchestrator.fast_chat_path`, on by default): before planning, `FastRouter` decides CHAT or ACT. Rules first (small talk with no action wording = CHAT; any action/device/data wording = ACT), then at most one tiny classifier call on the fast `chat_router` route (hard timeout); any doubt or failure = ACT. CHAT skips the planner LLM call (`Planner.chat_only_plan`, the plan the planner would have returned) so the reply streams after ONE fast-model round trip instead of planner (3.5 to 6 s) + reply. The trace has `orchestrator.route` (`route`, `how`) and `orchestrator.planner` (`fast_chat_path`).
 - **Plan while classifying** (PAI-ORCH-036, `orchestration.speculative_planning`, on by default): when the rules cannot decide, the classifier and the planner run AT THE SAME TIME; the planner's events are held (`planning/held_events.py`) and published on ACT, dropped on CHAT. Trace: `orchestrator.route` `how=llm_while_planning`, `orchestrator.route_classifier`.
-- **Planner defaults** (PAI-LLM-012, `design_docs/10_llm_and_voice/fast_planning_defaults.md`): every planner route on `deepseek/deepseek-v4-flash-0731` with `llm_reasoning: none` on every planning route (a route without an entry keeps the model's own thinking, 9 to 22 s per correction). Prompt v1.3.19 puts everything per-request (time, device, retry) AFTER the capability list so the prefix is cacheable; keep it that way (`tests/prompts/test_goal_decomposition_cache_layout.py`).
+- **Planner defaults** (PAI-LLM-012, `design_docs/10_llm_and_voice/fast_planning_defaults.md`): every planner route on `deepseek/deepseek-v4-flash-0731` with `llm_reasoning: none` on every planning route (a route without an entry keeps the model's own thinking, 9 to 22 s per correction). Prompt v1.3.20 puts everything per-request (time, device, retry) AFTER the capability list so the prefix is cacheable; keep it that way (`tests/prompts/test_goal_decomposition_cache_layout.py`).
 - **Timing in the chat progress** (PAI-FE-013): SSE `status`/`step` frames carry `elapsed_ms` (since the request arrived) and `ChatResponse.elapsed_ms` the total; the app (both looks) and the web chat show each line's time and the total.
-- **Activity feed** (PAI-FE-014): a finished `step` frame carries `summary` ("12 entries", "wrote 2.1 KB"), built by `planning/step_summary.py` from the output's SHAPE only (numbers and plain field names, never output text); step names are -ing actions (prompt v1.3.20). Web, quiet card and HUD show the steps open while the request runs, with "⎿ <summary>" under each finished one.
+- **Activity feed** (PAI-FE-014): a finished `step` frame carries `summary` ("12 entries", "wrote 2.1 KB"), built by `planning/step_summary.py` from the output's SHAPE only (numbers and plain field names, never output text); step names are -ing actions (prompt v1.3.21). Web, quiet card and HUD show the steps open while the request runs, with "⎿ <summary>" under each finished one.
 - **Voice**: the trace's `voice.stt` span starts when the user began talking; the wait that matters is `finalize_ms` on it and the `voice.latency` span (`stt_finalize_ms`, `first_audio_after_speech_end_ms`). TTS segments are synthesized `voice.tts_prefetch` at a time (default 2) while earlier ones play, playback stays in order. AIRouter TTS cannot stream or return raw PCM (it returns a whole WAV per request): for lower first-audio latency use a local engine (`voice.tts: piper|espeak`) or a provider that streams.
 
 ## Files plugin ids

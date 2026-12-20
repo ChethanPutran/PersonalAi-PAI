@@ -76,6 +76,7 @@ class PAIAppContext:
     agents: AgentRuntime | None = None  # long-running ReAct agents (pai.agent)
     transfers: Any | None = None  # TransferService: relay a file between the user's devices (pai.transfer)
     generation: Any | None = None  # GenerationService: image/audio/video generation (pai.generation)
+    ocr: Any | None = None  # OcrEngines: the document.ocr engines and their readiness (pai.documents.ocr)
     maps: Any | None = None  # MapsService: the active maps provider (pai.maps)
     web_search: Any | None = None  # WebSearchService: the active search provider (pai.websearch)
     admin_ai: Any | None = None  # AdminAssistant: the admin panel's read-only troubleshooting AI (pai.admin_ai)
@@ -653,6 +654,10 @@ def create_app_context(config: Config) -> PAIAppContext:
     from pai.maps.service import MapsService
 
     maps = MapsService(config.maps, config.secrets)
+    from pai.documents.ocr import OcrEngines
+
+    # built here (not inside the documents plugin) so the admin providers view can show the engines' readiness
+    ocr_engines = OcrEngines(config.ocr, llm=llm_router, guard=prompt_guard)
     # Every family of backend capabilities, registered in one place (pai.orchestration.builtin_plugins). A family whose
     # service is missing is skipped and logged.
     builtin_plugins.install(
@@ -672,6 +677,7 @@ def create_app_context(config: Config) -> PAIAppContext:
             "document_service": document_service,
             "generation": generation,
             "ocr": config.ocr,
+            "ocr_engines": ocr_engines,
             "web_search": web_search,
             "maps": maps,
             "note_store": note_store,
@@ -742,6 +748,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         web_search=web_search,
         maps=maps,
         generation=generation,
+        ocr=ocr_engines,
         database=database,
         session_manager=session_manager,
         session=session_manager.factory(),

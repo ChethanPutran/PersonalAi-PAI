@@ -59,7 +59,7 @@ def test_planner_sees_agent_capabilities_but_agents_cannot_get_them(booted):
     client, ctx = booted
     router = ctx.orchestrator.capability_router
     hidden = client.portal.call(router.describe_capabilities_with_schema, USER)
-    assert "agent.start" not in hidden, "the planner must not see a plugin the user has not switched on (ISS-0388)"
+    assert "agent.start" not in hidden, "the planner must not see a plugin the user has not switched on (ISS-0391)"
     client.portal.call(_enable_agent_plugin, router)
     caps = client.portal.call(router.describe_capabilities_with_schema, USER)
     assert {"agent.start", "agent.message", "agent.status", "agent.cancel", "agent.list"} <= set(caps)

@@ -10,6 +10,8 @@ Pure module: no I/O, no model calls.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from typing import Any
 
 #: word in the goal -> device types it can mean (the ``type`` shown in the DEVICES block).
 _COMPUTER = frozenset({"desktop", "laptop"})  # one class: a laptop is often reported as "desktop" (and the reverse)
@@ -78,4 +80,32 @@ def devices_of_kind_named(goal: str, devices: list[dict[str, str]]) -> list[str]
     return matching if len(matching) > 1 else []
 
 
-__all__ = ["KINDS", "device_named_by_name", "device_named_in", "devices_of_kind_named"]
+#: a parameter name that can only mean "run this on that device" (``device``, ``target_device``, ``device_name`` ...)
+_DEVICE_PARAMETER = re.compile(r"^(?:\w+_)?device(?:_id|_name)?$")
+
+
+def device_in_parameters(
+    params: Mapping[str, Any], schema: Mapping[str, Any] | None, devices: list[dict[str, str]]
+) -> tuple[str, dict[str, str]] | None:
+    """(parameter, device) for a device the model wrote as a PARAMETER instead of the step's ``device`` field
+    (``notifications.send`` with ``"device": "Amy Laptop"``, ISS-0350), else None.
+
+    Only a parameter the capability's schema does NOT declare (a declared ``to_device`` is a real parameter), whose
+    name says device, and whose whole value is exactly one online device's id or name (case and spacing aside). Nothing
+    is guessed: an unknown or ambiguous value, or a schema without declared parameters, returns None."""
+    props = (schema or {}).get("properties")
+    if not isinstance(props, Mapping) or not props:
+        return None
+    for name, value in params.items():
+        if name in props or not _DEVICE_PARAMETER.match(name) or not isinstance(value, str):
+            continue
+        wanted = " ".join(value.split())
+        hits = [d for d in devices if d.get("id") == wanted] or [
+            d for d in devices if " ".join((d.get("name") or "").split()).casefold() == wanted.casefold()
+        ]
+        if wanted and len(hits) == 1:
+            return name, hits[0]
+    return None
+
+
+__all__ = ["KINDS", "device_in_parameters", "device_named_by_name", "device_named_in", "devices_of_kind_named"]

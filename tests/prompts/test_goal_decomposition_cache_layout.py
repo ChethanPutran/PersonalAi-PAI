@@ -1,4 +1,4 @@
-"""planning.goal_decomposition v1.3.19+ (PAI-LLM-012): what is the same for every request of a user (the rules, then the
+"""planning.goal_decomposition v1.3.20+ (PAI-LLM-012): what is the same for every request of a user (the rules, then the
 capability list) comes first, what changes per request after it, so a provider's prompt cache can reuse the prefix.
 
 Measured before the change: two goals shared 11.2k of 89k characters (the current time, to the microsecond, sat before
@@ -42,7 +42,7 @@ def test_two_requests_share_everything_up_to_the_end_of_the_capability_list():
     b = _render("what time is it in Tokyo?", "2026-12-20T16:21:03.001002+00:00")
     end_of_capabilities = a.index(CAPABILITIES) + len(CAPABILITIES)
     assert _shared_prefix(a, b) >= end_of_capabilities
-    # before v1.3.19 the time came first and cut the shared part short
+    # before v1.3.20 the time came first and cut the shared part short
     old_a = _render("list my files", "2026-12-20T16:20:17.992915+00:00", version="v1.3.18")
     old_b = _render("what time is it in Tokyo?", "2026-12-20T16:21:03.001002+00:00", version="v1.3.18")
     assert _shared_prefix(old_a, old_b) < old_a.index(CAPABILITIES)

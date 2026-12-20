@@ -467,7 +467,8 @@ def seed_traces(store) -> list[str]:
 def seed_overview_traces(tracer) -> list[str]:
     """Record, through the real tracer, a request shaped like the runtime writes it (route, strategy, planner with
     memory recall and a model call, a plan with a device step that worked, a denied one, one waiting for approval and a
-    timeout, a replan, the reply, memory writes) and an agent run whose tool call has its own linked trace. For the
+    timeout, a replan whose web search failed over between providers, the reply, memory writes), a "try again" that follows
+    it up, and an agent run whose tool call has its own linked trace. For the
     Traces overview (screenshots, manual checks); no provider or device is needed. Returns the trace ids."""
     import uuid as _u
 
@@ -554,6 +555,12 @@ def seed_overview_traces(tracer) -> list[str]:
             with tracer.span("dag.task:web.search", task_id="r1_t4b", capability="web.search", tainted_inputs=["stage_results"]):
                 with tracer.span("task_runner.run:web.search", task_id="r1_t4b", capability="web.search", parameters={"query": "logrotate"}):
                     with tracer.span("executor.builtin.execute_task", capability="web.search", parameters={"query": "logrotate"}) as ex:
+                        # provider auto mode (PAI-BIP-010): the attributes pai.common.provider.ProviderChain.run writes
+                        with tracer.span("provider.chain", family="web_search", operation="search", order=["brave", "tavily", "duckduckgo"]) as chain:
+                            chain.set_attribute("answered_by", "duckduckgo")
+                            chain.set_attribute("tried", [{"provider": "tavily", "failure": "rate_limited", "message": "The 'tavily' web_search provider is rate limited (HTTP 429)."}])
+                            chain.set_attribute("skipped", [{"provider": "brave", "state": "missing_key", "detail": "set WEB_SEARCH__BRAVE_API_KEY in .env"}])
+                            chain.set_attribute("total_ms", 1420)
                         ex.set_attribute("result", {"results": [{"title": "logrotate(8)", "url": "https://example.org/logrotate"}]})
         with tracer.span("orchestrator.chat_reply"):
             model_call(model="haiku", prompt="You are a warm assistant...\nRESULTS: ...", response="You have 3 logs. I could not delete them.",
@@ -565,6 +572,15 @@ def seed_overview_traces(tracer) -> list[str]:
                         s.set_attribute("record_id", _u.uuid4().hex[:8])
                 rem.set_attribute("quarantined", False)
                 rem.set_attribute("episode_id", "ep-demo")
+
+    # the next message answers... here: "try again" of that request, linked to it (pai.observability.chain)
+    from pai.observability.chain import FollowUpKind, record_follow_up
+
+    with tracer.start_trace("orchestrator.run", trace_id=f"{rid}-again", attributes={"user_id": "demo", "goal": "try again"}):
+        record_follow_up(FollowUpKind.RETRY, rid, plan_id="plan_demo1")
+        with tracer.span("orchestrator.route") as route:
+            route.set_attribute("route", "act")
+            route.set_attribute("how", "retry")
 
     run_id = _u.uuid4().hex[:8]
     agent_trace = f"agent_{run_id}"

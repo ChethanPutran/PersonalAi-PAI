@@ -1,0 +1,17 @@
+id: planning.requirements
+current: v1.0.0
+description: >
+  The requirement checklist of PAI-ORCH-035 phase C: splits a multi-part user goal into the parts the user asked for
+  (find / read / transform / change / tell), as one JSON object. Its only inputs are the goal and the user's own last
+  turns (no tool output, no memory). The checklist never becomes a capability, a parameter or an approval: code maps it
+  to the plan's steps and, for a part no step does, asks the planner for ONE correction.
+
+variables:
+  goal:              "User's goal as plain text (boundary tokens escaped)"
+  history_block:     "The user's own last turns of this conversation, oldest first (empty string if none)"
+  max_requirements:  "Most parts a checklist may have"
+
+versions:
+  v1.0.0:
+    created_at: "2026-12-15"
+    notes: "Initial version: the requirement checklist (PAI-ORCH-035 phase C)."

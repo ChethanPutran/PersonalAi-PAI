@@ -14,7 +14,7 @@
 | Version | 1.0 |
 | Related Documents | [PAI-FE-013 request timing](request_timing.md), [PAI-COM-008 SSE streaming](../04_communication/sse_streaming.md), [PAI-ORCH-035 goal checks](../01_orchestration/dag_planner/goal_checks.md) |
 | Related ADRs | none |
-| Implementation References | `src/pai/planning/step_summary.py` (`summarize_output`), `src/pai/planning/dag_models.py` (`DagTaskFinishedEvent.summary`), `src/pai/planning/dag_scheduler.py`, `src/pai/api/routes/chat.py` (`StreamStepFrame.summary`), `prompts/planning/goal_decomposition/v1.3.20.j2`, `src/pai/api/user/chat.html` (`stepsBox`), `frontend/lib/chat/request_progress.dart`, `frontend/lib/ui/chat/chat_quiet.dart` (`QuietPlanCard`), `frontend/lib/ui/chat/chat_screen.dart` (`_ProgressRows`) |
+| Implementation References | `src/pai/planning/step_summary.py` (`summarize_output`), `src/pai/planning/dag_models.py` (`DagTaskFinishedEvent.summary`), `src/pai/planning/dag_scheduler.py`, `src/pai/api/routes/chat.py` (`StreamStepFrame.summary`), `prompts/planning/goal_decomposition/v1.3.21.j2`, `src/pai/api/user/chat.html` (`stepsBox`), `frontend/lib/chat/request_progress.dart`, `frontend/lib/ui/chat/chat_quiet.dart` (`QuietPlanCard`), `frontend/lib/ui/chat/chat_screen.dart` (`_ProgressRows`) |
 
 ## 2. Problem Statement
 
@@ -54,7 +54,7 @@ found" here and `done_empty` there agree. A field name is shown only if it match
 "items"; the line is at most 60 characters. `DAGScheduler` puts it on `dag.task_finished` (`summary`) for a step that
 completed; `POST /chat/stream` passes it on finished `step` frames (re-capped; never on running frames).
 
-### Step names (prompt `goal_decomposition` v1.3.20)
+### Step names (prompt `goal_decomposition` v1.3.21)
 OUTPUT FORMAT: `"name" is shown while the step runs: an -ing verb and its target ("Listing files in Downloads").` The
 eight example names follow that style. Wording only; the prompt stays inside the core-size budget test.
 
@@ -83,7 +83,7 @@ A step's error was already shown (300 characters, as before). Step titles are pl
 | Step | Task | Status | Reference |
 |---|---|---|---|
 | 1 | `summarize_output` + event + frame | Done | `step_summary.py`, `dag_scheduler.py`, `chat.py` |
-| 2 | Prompt v1.3.20 step names | Done | `prompts/planning/goal_decomposition` |
+| 2 | Prompt v1.3.21 step names | Done | `prompts/planning/goal_decomposition` |
 | 3 | Web feed | Done | `chat.html` |
 | 4 | App quiet + HUD | Done | `frontend/lib/ui/chat` |
 
@@ -100,7 +100,7 @@ Implemented 2026-12-20 (branch `perf/fast-planning`). Not yet seen on a live sta
   (the page's own code in Node).
 - `tests/prompts/test_goal_decomposition_step_names.py`; the shrink budget test.
 - `frontend/test/chat/plan_card_test.dart` (result line on the quiet card, phone and desktop; model rules).
-- Live planner suite with v1.3.20 (2026-12-20, deepseek-v4-flash, reasoning none): 32/32 checks, median 2.1 s, p90 3.7 s (v1.3.19: 32/32, 2.3 to 2.4 s). Real step names: "Listing files in /tmp/pai", "Reading /tmp/pai/a.txt", "Saving translations to /tmp/pai/out.txt", "Scheduling daily water reminder".
+- Live planner suite with v1.3.21 (2026-12-20, deepseek-v4-flash, reasoning none): 32/32 checks, median 2.1 s, p90 3.7 s (v1.3.20: 32/32, 2.3 to 2.4 s). Real step names: "Listing files in /tmp/pai", "Reading /tmp/pai/a.txt", "Saving translations to /tmp/pai/out.txt", "Scheduling daily water reminder".
 
 ## 10. Known Limitations and Future Work
 

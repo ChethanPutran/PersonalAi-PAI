@@ -89,10 +89,15 @@ def test_ambiguous_names_and_non_string_values_are_rejected():
         normalize([task("files.write", ["catanzaro"], path="/a", content="x")])
 
 
-def test_a_builtin_ignores_the_device_field_and_a_device_in_parameters_is_not_a_choice():
+def test_a_builtin_ignores_the_device_field_and_a_device_in_parameters_becomes_the_pin_only_when_exact():
     assert normalize([task("time.now", "mars")])[0].preferred_device is None
+    # An undeclared `device` parameter naming exactly one online device is the step's device (ISS-0350), and is gone
+    # from the parameters; anything that is not exactly a known device is still a value, so the ladder still asks.
     raw = {"id": "t1", "capability": "files.write", "parameters": {"path": "/a", "content": "x", "device": "catanzaro"}}
-    with pytest.raises(ClarificationNeeded):  # only the task field counts (parameters are values): so it is asked
+    (t,) = normalize([raw])
+    assert t.preferred_device == "dev-cat" and "device" not in t.parameters
+    raw = {"id": "t1", "capability": "files.write", "parameters": {"path": "/a", "content": "x", "device": "my server"}}
+    with pytest.raises(ClarificationNeeded):
         normalize([raw])
 
 

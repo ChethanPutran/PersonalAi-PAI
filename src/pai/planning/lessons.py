@@ -55,6 +55,8 @@ _RULES = (
     ("does not offer", Pitfall.WRONG_DEVICE),
     ("depends on unknown task", Pitfall.MISSING_DEPENDENCY),
     ("writes a file", Pitfall.MISSING_STEP),
+    ("no step searches there", Pitfall.MISSING_STEP),
+    ("copies a file inside ONE device", Pitfall.MISSING_STEP),
 )
 MAX_PITFALLS = 5
 

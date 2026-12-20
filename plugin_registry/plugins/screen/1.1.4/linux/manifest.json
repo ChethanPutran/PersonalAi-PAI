@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 3,
+  "id": "screen",
+  "name": "Screen",
+  "version": "1.1.4",
+  "description": "Capture screenshots of the host screen.",
+  "author": "PAI",
+  "license": "MIT",
+  "type": "native",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.screen",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_screen.so",
+      "entrypoint": "pai_plugin_module_create",
+      "abiVersion": 2
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [
+    "screen",
+    "filesystem"
+  ],
+  "metadata": {
+    "requireConsentEnv": "PAI_SCREEN_CONSENT"
+  },
+  "capabilities": [
+    {
+      "id": "screen.capture",
+      "taskType": "one_shot",
+      "timeoutSeconds": 90,
+      "description": "Take a screenshot of the whole desktop and save it as a PNG. Uses the desktop's screenshot portal (GNOME, KDE), or grim / scrot where that is all there is. Returns the file path and the image width and height. Requires the screen permission.",
+      "permissions": [
+        "screen",
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "confirmationReason": "Capturing screenshots can be sensitive. Please confirm that you want to take a screenshot.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "outputPath": {
+            "type": "string",
+            "description": "Absolute path for the PNG. Defaults to ~/Pictures/PAI/screen_<timestamp>.png"
+          }
+        }
+      },
+      "risk": "high",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "height": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "portal_error": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true,
+        "description": "On success path is the PNG file (owner-only) on this device; width and height are pixels."
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "Packaging only (ISS-0348): the version folder no longer carries the test file tests/test_screen_1_1_0.py; its tests run in CI from plugin_registry/tests/plugins/screen/. The library is byte-identical to 1.1.3 and screen.capture behaves as before."
+  }
+}

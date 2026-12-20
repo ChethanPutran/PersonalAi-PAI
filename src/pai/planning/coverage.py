@@ -50,6 +50,34 @@ RULES: tuple[CoverageRule, ...] = (
         ),
     ),
     CoverageRule(
+        name="web_search",
+        # a request to look something up OUTSIDE the user's own data: research papers, "search the web" (ISS-0361: "find
+        # 3 recent papers about ..." was planned as notes.search over the user's own notes)
+        wanted=re.compile(
+            r"\b(?:research|academic|scientific|scholarly|recent|latest|new)\s+(?:papers?|articles?|publications?)\b"
+            r"|\bpapers?\s+(?:about|on)\b"
+            r"|\b(?:search|look\s+up|look|browse)\s+(?:\w+\s+){0,3}?(?:on|in)?\s*(?:the\s+)?(?:web|internet|online)\b"
+            r"|\b(?:do|some)\s+research\b",
+            re.I,
+        ),
+        capabilities=(
+            "web.search",
+            "web.search_news",
+            "web.search_images",
+            "web.search_videos",
+            "web.search_places",
+            "research.search_papers",
+            "research.search_scholar",
+        ),
+        issue=(
+            "The goal asks to look something up on the web or in research papers, but no step searches there "
+            "(expected one of: research.search_papers, research.search_scholar for papers; web.search for the web). "
+            "The user's own notes, files or documents are not the web: plan the search as its own step and build on "
+            "its results."
+        ),
+        needs_offered=True,
+    ),
+    CoverageRule(
         name="notify",
         # a REQUEST to be told ("notify me", "alert me", "send me a notification"), not the word in any other sentence
         wanted=re.compile(
@@ -273,6 +301,76 @@ def missing_device_kind(goal: str, tasks: Iterable[TaskSpec], devices: Iterable[
         if t.capability and t.capability not in CHAT_CAPABILITIES:
             return absent[0]
     return None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# A copy between two devices planned as a copy on one device
+# ---------------------------------------------------------------------------------------------------------------------
+
+#: capabilities that copy or move a file on ONE device (both paths are on the device the step runs on)
+SINGLE_DEVICE_COPIES = ("files.copy", "files.move")
+TRANSFER_CAPABILITY = "transfer.send"
+_TWO_DEVICES = 2  # a copy BETWEEN devices names at least two
+_COPY_VERB = r"(?:copy|copies|copying|move|moving|transfer|send|put|sync)"
+
+
+def _goal_devices(goal: str, devices: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
+    """(device classes the goal names, classes it names as the DESTINATION of a copy). A class is a set of device
+    types written as a sorted string (a laptop and a desktop are one); a device named by its own name counts as its
+    type's class. Destination = after a copy/move/send verb in the same sentence (a file name's dot does not end it),
+    ``to|onto|into (my|the) <kind or name>``."""
+    named = {",".join(sorted(types)) for _, types in _named_kinds(goal)}
+    words = [(w, ",".join(sorted(KINDS[w]))) for w in KINDS]
+    for d in devices:
+        name = " ".join(str(d.get("name") or "").split())
+        kind = str(d.get("type") or "").lower()
+        cls = next((c for w, c in words if kind in KINDS[w]), kind)
+        if len(name) >= _MIN_DEVICE_NAME_CHARS and cls:
+            words.append((name, cls))
+            if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", goal or "", re.I):
+                named.add(cls)
+    destinations: set[str] = set()
+    for word, cls in words:
+        target = rf"\b(?:to|onto|into)\s+(?:my\s+|the\s+)?{re.escape(word)}(?:'s)?(?![\w-])"
+        pattern = rf"\b{_COPY_VERB}\b(?:(?!\.\s)[^\n]){{0,160}}?{target}"
+        if re.search(pattern, goal or "", re.I):
+            destinations.add(cls)
+    return named, destinations
+
+
+def cross_device_copy_issues(
+    goal: str, tasks: Iterable[TaskSpec], devices: Iterable[dict[str, Any]], offered: Collection[str] | None = None
+) -> list[str]:
+    """The goal copies files from one device to ANOTHER ("from my laptop's Documents to my phone's Documents") but the
+    plan copies them with files.copy / files.move, which only work inside one device (also when it transfers as well:
+    the copy is then a step that does nothing the user asked for).
+
+    Needs two different device classes named in the goal, one of them as the destination of a copy/move/send verb, and
+    `transfer.send` offered (when `offered` is known). Text for a re-plan; the plan is rejected if it stays that way."""
+    task_list = list(tasks)
+    copies = [t for t in task_list if t.capability in SINGLE_DEVICE_COPIES]
+    if not copies:
+        return []
+    if offered is not None and TRANSFER_CAPABILITY not in offered:
+        return []
+    named, destinations = _goal_devices(goal, list(devices or []))
+    if len(named) < _TWO_DEVICES or not destinations:
+        return []
+    steps = ", ".join(t.id for t in copies)
+    # A plan that ALSO transfers (live tier: three files.copy onto the same path, then transfer.send of a made-up
+    # relative path) is told the copies are not needed: transfer.send reads the original file where it is.
+    also = (
+        f" The plan already has {TRANSFER_CAPABILITY}: drop the {copies[0].capability} steps and send the original "
+        "files where they are now (their full paths)."
+        if any(t.capability == TRANSFER_CAPABILITY for t in task_list)
+        else ""
+    )
+    return [
+        f"Steps {steps}: {copies[0].capability} copies a file inside ONE device, but the goal moves files from one "
+        f"device to another. Use {TRANSFER_CAPABILITY} instead: one step per file, path = the file on the device it is "
+        "on now, from_device = that device, to_device = the exact name of the device it goes to (see DEVICES), and "
+        f"dest_path = the destination folder when the goal names one.{also}"
+    ]
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from loguru import logger
 
+from pai.common.provider import ProviderFailure, classify_http_error, classify_status
 from pai.voice import usage as voice_usage
 from pai.voice.audio import frame_bytes, resample
 from pai.voice.providers.errors import VoiceProviderError
@@ -89,7 +90,7 @@ def wav_to_pcm(data: bytes) -> tuple[bytes, int]:
     Accepts 16-bit PCM, mono or stereo (stereo is averaged to mono).
     """
     if len(data) < _WAV_HEADER_BYTES or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
-        raise VoiceProviderError("TTS returned audio that is not a WAV file")
+        raise VoiceProviderError("TTS returned audio that is not a WAV file", failure=ProviderFailure.BAD_REPLY)
     pos, fmt, pcm = _WAV_HEADER_BYTES, None, None
     while pos + 8 <= len(data):
         cid, size = data[pos : pos + 4], struct.unpack_from("<I", data, pos + 4)[0]
@@ -102,10 +103,15 @@ def wav_to_pcm(data: bytes) -> tuple[bytes, int]:
             break
         pos = body + size + (size & 1)
     if fmt is None or pcm is None:
-        raise VoiceProviderError("TTS returned a WAV file without format/data chunks")
+        raise VoiceProviderError(
+            "TTS returned a WAV file without format/data chunks", failure=ProviderFailure.BAD_REPLY
+        )
     tag, channels, rate, _, _, bits = fmt
     if tag not in (1, 0xFFFE) or bits != _PCM_BITS or channels not in (1, 2) or rate <= 0:
-        raise VoiceProviderError(f"unsupported WAV from TTS (format={tag}, bits={bits}, channels={channels})")
+        raise VoiceProviderError(
+            f"unsupported WAV from TTS (format={tag}, bits={bits}, channels={channels})",
+            failure=ProviderFailure.BAD_REPLY,
+        )
     pcm = pcm[: len(pcm) - (len(pcm) % (2 * channels))]
     if channels == _STEREO_CHANNELS:
         import numpy as np
@@ -179,9 +185,12 @@ class AIRouterTTS:
                 self._url, headers={"Authorization": f"Bearer {self._api_key}"}, json=body, timeout=self._timeout
             )
         except httpx.HTTPError as exc:
-            raise VoiceProviderError(f"AIRouter TTS request failed: {exc}") from exc
+            raise VoiceProviderError(f"AIRouter TTS request failed: {exc}", failure=classify_http_error(exc)) from exc
         if resp.status_code != _HTTP_OK:
-            raise VoiceProviderError(f"AIRouter TTS failed (HTTP {resp.status_code}): {resp.text[:300]}")
+            raise VoiceProviderError(
+                f"AIRouter TTS failed (HTTP {resp.status_code}): {resp.text[:300]}",
+                failure=classify_status(resp.status_code),
+            )
         self._account(text, resp)
         pcm, rate = wav_to_pcm(resp.content)
         logger.debug(
