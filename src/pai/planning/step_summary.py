@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypeGuard
 
 from pai.orchestration.outcome_check import (
     CONTENT_TEXT_FIELDS,
@@ -43,7 +43,7 @@ def _unwrap(output: Any) -> Any:
     return output
 
 
-def _is_int(value: Any) -> bool:
+def _is_int(value: Any) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
