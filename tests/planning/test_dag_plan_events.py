@@ -91,3 +91,29 @@ def test_title_is_the_planner_name_on_one_line_and_bounded():
     assert TaskSpec(id="t", name="files.read_task", capability="files.read").title == "files.read"  # placeholder
     long = TaskSpec(id="t", name="word " * 40, capability="x.y").title
     assert len(long) <= STEP_TITLE_MAX_CHARS and long.endswith("…")
+
+
+def test_a_finished_step_carries_its_result_line_and_a_failed_one_none():
+    """The chat's activity feed shows what a step produced (PAI-FE-014), built from the output's shape."""
+
+    class Listing(FakeTaskManager):
+        async def run(self, spec, context, wait=True):
+            if spec.id == "bad":
+                return TaskResult(task_id="x", success=False, error="boom", output={"entries": ["a"]})
+            return TaskResult(task_id="x", success=True, output={"ok": True, "data": {"entries": ["a.txt", "b.txt"]}})
+
+    bus = FakeBus()
+    dag = DAGScheduler(event_bus=bus, task_manager=Listing(), max_concurrency=4)
+    specs = [TaskSpec(id="good", name="Listing files", capability="files.list"), TaskSpec(id="bad", capability="x.y")]
+
+    async def go():
+        await dag.execute(specs, ExecutionContext(user_id="u", session_id="s"))
+        await asyncio.sleep(0.05)
+
+    asyncio.run(go())
+    ends = {
+        e.task_id: e
+        for e in (DagTaskFinishedEvent.model_validate(d) for k, d in bus.events if k == "dag.task_finished")
+    }
+    assert ends["good"].summary == "2 entries"
+    assert ends["bad"].summary is None

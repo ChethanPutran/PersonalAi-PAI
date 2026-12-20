@@ -84,6 +84,7 @@ from pai.planning.references import (
     server_file_to_transfer,
 )
 from pai.planning.resources import add_resource_edges
+from pai.planning.step_summary import summarize_output
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_tainted, output_untrusted, tainted_inputs
 from pai.tasks.failure import classify_failure
 from pai.tasks.lifecycle import TaskControlError
@@ -828,6 +829,8 @@ class DAGScheduler(Lifecycle):
                             error=error if status == "failed" else None,
                             runtime_task_id=getattr(res, "task_id", None),
                         )
+                        # The activity feed's result line ("12 entries"): from the output's shape, never its text.
+                        summary = summarize_output(res.output) if status == "completed" and res is not None else None
                         self._emit_model(
                             EventType.DAG_TASK_FINISHED,
                             DagTaskFinishedEvent(
@@ -838,6 +841,7 @@ class DAGScheduler(Lifecycle):
                                 title=task_map[tid].title,
                                 device_id=getattr(res, "device_id", None),
                                 duration_ms=run.ran_ms(tid),
+                                summary=summary,
                                 completed=len(completed),
                                 failed=len(failed),
                                 skipped=len(skipped),

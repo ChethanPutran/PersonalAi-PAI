@@ -484,6 +484,33 @@ async def test_sse_frames_carry_the_time_since_the_request_arrived_and_done_carr
     assert [d["duration_ms"] for e, d in events if e == "step"] == [None, 50]
 
 
+async def test_a_finished_step_frame_carries_its_result_line_and_a_running_one_does_not(monkeypatch):
+    """The activity feed shows what a step produced ("12 entries"): the event's code-built `summary`, capped again."""
+    bus = FakeBus()
+    ctx = SimpleNamespace(
+        database=FakeDB(), orchestrator=SimpleNamespace(event_bus=bus, idempotency=IdempotencyRegistry())
+    )
+
+    async def fake_run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None, uploads=None):
+        for kind, extra in (
+            ("dag.task_started", {"summary": "ignored"}),
+            ("dag.task_finished", {"status": "completed"}),
+        ):
+            for h in bus.handlers(kind):
+                data = {"request_id": request_id, "task_id": "t1", "summary": "12 entries" + "x" * 100, **extra}
+                await h(SimpleNamespace(event_type=kind, data=data))
+        return chat_routes.ChatResponse(message="ok", status="completed", session_id="s1", tasks=[])
+
+    monkeypatch.setattr(chat_routes, "_run_chat", fake_run_chat)
+    http = SimpleNamespace(is_disconnected=lambda: asyncio.sleep(0, result=False))
+    body = chat_routes.ChatRequest(device_id="d", message="hi")
+    stream = await chat_routes.chat_stream(body, http, user_id="u", context=ctx, idempotency_key=None)
+    events = parse(await collect(stream))
+    running, finished = [d for e, d in events if e == "step"]
+    assert running["summary"] is None
+    assert finished["summary"].startswith("12 entries") and len(finished["summary"]) == 60
+
+
 async def test_post_chat_reports_its_total_time(monkeypatch):
     async def fake_run_chat(request, user_id, orchestrator, db, *, request_id=None, uploads=None):
         await asyncio.sleep(0.03)

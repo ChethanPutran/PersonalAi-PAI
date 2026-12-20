@@ -28,6 +28,10 @@ class ProgressEntry {
   /// When the line started, in milliseconds since the server received the request (null from an older server).
   int? startedMs;
 
+  /// What a finished step produced ("12 entries"), shown under it like a coding agent's tool result. Server-built
+  /// from the output's shape; null for a stage line, a failed step or an older server.
+  String? summary;
+
   /// The step's own words: its title, else its capability id.
   String get label => title ?? capability ?? text;
 }
@@ -113,6 +117,8 @@ class RequestProgress extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const _redundantOnceListed = {'planned', 'executing'};
+
   static String _tidy(String s) => s.replaceFirst(RegExp(r'\.{3}$'), '…');
 
   /// The stage line still running ends at [atMs] (the next event's server time): it is done, and took from its own
@@ -127,8 +133,15 @@ class RequestProgress extends ChangeNotifier {
 
   void note(String stage, String message, {int? elapsedMs}) {
     if (_finished || message.isEmpty) return;
-    _settle(elapsedMs);
     final text = _tidy(message);
+    // Once the steps are listed, "Plan ready: 2 steps" and "Running 2 tool tasks" say nothing the list does not:
+    // they only move the title (as the web feed does).
+    if (_byTask.isNotEmpty && _redundantOnceListed.contains(stage)) {
+      _title = text;
+      notifyListeners();
+      return;
+    }
+    _settle(elapsedMs);
     _last = ProgressEntry(text, stage == 'failed' ? ProgressState.failed : ProgressState.running)
       ..startedMs = elapsedMs;
     entries.add(_last!);
@@ -161,6 +174,7 @@ class RequestProgress extends ChangeNotifier {
       row.duration = Duration(milliseconds: s.elapsedMs! - row.startedMs!); // no run time of its own: start to end
     }
     row.error = s.error;
+    row.summary = ok ? s.summary : null;
     // With a title the line is the title itself (the card's mark says running / done); without one, the old wording.
     final title = row.title;
     row.text = title != null

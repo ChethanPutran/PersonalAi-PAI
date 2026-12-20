@@ -45,6 +45,7 @@ void main() {
         title: 'Read disk-policy.md',
         deviceName: 'Desk Linux',
         durationMs: 412,
+        summary: '48 lines',
       ),
     );
     p.step(const ChatStreamStep(taskId: 't2', capability: 'shell.exec', state: 'running'));
@@ -83,6 +84,31 @@ void main() {
     p.finish();
     expect(p.entries[2].state, ProgressState.pending, reason: 'a step that never ran is not reported done');
     expect(p.title, 'Done · 2 steps');
+  });
+
+  test('a finished step keeps what it produced; a failed or running one shows none', () {
+    final p = board();
+    expect(p.entries[0].summary, '48 lines');
+    expect(p.entries[1].summary, isNull);
+    p.step(const ChatStreamStep(taskId: 't3', capability: 'text.compare', state: 'failed', summary: 'ignored'));
+    expect(p.entries[2].summary, isNull, reason: 'a result line only for a step that worked');
+    final parsed =
+        ChatStreamEvent.fromSse(
+              const SseEvent(event: 'step', data: '{"task_id":"t1","state":"completed","summary":"12 entries"}'),
+            )!
+            as ChatStreamStep;
+    expect(parsed.summary, '12 entries');
+  });
+
+  test('once the steps are listed, "Plan ready" and "Running N tool tasks" only move the title', () {
+    final p = RequestProgress()..note('planning', 'Understanding your request...', elapsedMs: 0);
+    p.plan(ChatStreamEvent.fromSse(const SseEvent(event: 'plan', data: planJson))! as ChatStreamPlan);
+    p.note('planned', 'Plan ready: 3 step(s)', elapsedMs: 1900);
+    p.note('executing', 'Running 3 tool task(s)...', elapsedMs: 1950);
+    expect(p.entries.where((e) => e.taskId == null).map((e) => e.text), ['Understanding your request…']);
+    expect(p.title, 'Running 3 tool task(s)…');
+    p.note('replying', 'Composing reply...', elapsedMs: 4000);
+    expect(p.entries.last.text, 'Composing reply…', reason: 'a stage after the steps is still a line');
   });
 
   test('a step frame from an older server (no title) keeps the old wording', () {
@@ -128,6 +154,7 @@ void main() {
       );
       expect(find.text('Plan · 3 steps'), findsOneWidget);
       expect(find.text('Needs you'), findsOneWidget);
+      expect(find.text('⎿ 48 lines'), findsOneWidget, reason: 'what the finished step produced, under it');
       if (name == 'desktop') {
         expect(find.text('0.4 s'), findsOneWidget);
         expect(find.byKey(const Key('chat-plan-device')), findsOneWidget);

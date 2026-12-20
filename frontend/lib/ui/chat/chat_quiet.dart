@@ -1007,18 +1007,35 @@ class QuietPlanCard extends StatelessWidget {
           mark,
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              s.text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13.5,
-                height: 1.3,
-                fontWeight: s.state == ProgressState.running || s.state == ProgressState.waiting
-                    ? FontWeight.w500
-                    : FontWeight.w400,
-                color: s.state == ProgressState.pending ? p.muted : p.strong,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.3,
+                    fontWeight: s.state == ProgressState.running || s.state == ProgressState.waiting
+                        ? FontWeight.w500
+                        : FontWeight.w400,
+                    color: s.state == ProgressState.pending ? p.muted : p.strong,
+                  ),
+                ),
+                // What the step produced, like a coding agent's tool result line (server-built, never output text).
+                if (s.state == ProgressState.ok && s.summary != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      '⎿ ${s.summary}',
+                      key: Key('chat-step-result-${s.taskId}'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, height: 1.3, color: p.muted),
+                    ),
+                  ),
+              ],
             ),
           ),
           if (label != null) ...[

@@ -549,9 +549,11 @@ class StreamStepFrame(BaseModel):
     device_name: str | None = None
     duration_ms: int | None = None
     elapsed_ms: int | None = None  # since the request arrived: the apps time each stage line with it
+    summary: str | None = None  # a finished step's result in a few words ("12 entries"), from its shape, never its text
 
 
 _STEP_ERROR_MAX_CHARS = 300
+_STEP_SUMMARY_MAX_CHARS = 60  # step_summary.MAX_SUMMARY_CHARS: the event is re-checked, not trusted
 
 
 def _is_internal_step(capability: str | None) -> bool:
@@ -691,6 +693,7 @@ async def chat_stream(
         # page, as it always has.
         started = str(getattr(event, "event_type", "")).endswith("task_started")
         error, device_id, duration_ms = d.get("error"), d.get("device_id"), d.get("duration_ms")
+        summary = d.get("summary")
         hub.put(
             ChatStreamEvent.STEP,
             StreamStepFrame(
@@ -703,6 +706,7 @@ async def chat_stream(
                 device_name=_device_name(device_id),
                 duration_ms=duration_ms if isinstance(duration_ms, int) and not started else None,
                 elapsed_ms=_elapsed_ms(request_started),
+                summary=summary[:_STEP_SUMMARY_MAX_CHARS] if isinstance(summary, str) and not started else None,
             ).model_dump(mode="json"),
         )
 

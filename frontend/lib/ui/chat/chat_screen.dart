@@ -1224,6 +1224,7 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               ChatCompactionStatusRow(tracker: _compaction),
               _buildStatusBubble(),
+              if (_progress != null) _ProgressRows(progress: _progress!, inline: true),
             ],
           );
         }
@@ -1242,6 +1243,7 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             ?divider,
             if (done != null) _StatusLine.progress(done, onTap: () => _showProgress(done)),
+            if (done != null) _ProgressRows(progress: done, inline: true),
             bubble,
           ],
         );
@@ -1846,49 +1848,98 @@ class _ProgressSheet extends StatelessWidget {
               Text(progress.title, style: Theme.of(context).textTheme.titleSmall),
               const SizedBox(height: PaiSpacing.sm),
               if (progress.isEmpty) Text('Nothing yet…', style: TextStyle(color: scheme.onSurfaceVariant)),
-              for (final e in progress.entries)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 20,
-                        child: switch (e.state) {
-                          ProgressState.running => const SizedBox(
-                            width: 12,
-                            height: 12,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                          ProgressState.pending => Icon(Icons.circle_outlined, size: 14, color: scheme.outline),
-                          ProgressState.waiting => Icon(Icons.pan_tool_outlined, size: 14, color: scheme.tertiary),
-                          ProgressState.ok => Icon(Icons.check, size: 16, color: scheme.primary),
-                          ProgressState.failed => Icon(Icons.close, size: 16, color: scheme.error),
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          e.text,
-                          style: TextStyle(color: e.state == ProgressState.failed ? scheme.error : null),
-                        ),
-                      ),
-                      if (e.duration != null) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          progressDurationLabel(e.duration!),
-                          style: TextStyle(
-                            color: scheme.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+              for (final e in progress.entries) _ProgressRows.row(context, e),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A request's lines like a coding agent's activity: each stage and step with its mark and time, and under a finished
+/// step what it produced ("⎿ 12 entries"). [inline] in the chat (steps only, once there are any: the status line above
+/// already says the stage) or the full list in the Details sheet.
+class _ProgressRows extends StatelessWidget {
+  final RequestProgress progress;
+  final bool inline;
+  const _ProgressRows({required this.progress, this.inline = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: progress,
+      builder: (context, _) {
+        final lines = [
+          for (final e in progress.entries)
+            if (!inline || e.taskId != null) e,
+        ];
+        if (lines.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 2, PaiSpacing.md),
+          child: Column(
+            key: const Key('chat-activity'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [for (final e in lines) row(context, e)],
+          ),
+        );
+      },
+    );
+  }
+
+  static Widget row(BuildContext context, ProgressEntry e) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 20,
+            child: switch (e.state) {
+              ProgressState.running => const SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              ProgressState.pending => Icon(Icons.circle_outlined, size: 14, color: scheme.outline),
+              ProgressState.waiting => Icon(Icons.pan_tool_outlined, size: 14, color: scheme.tertiary),
+              ProgressState.ok => Icon(Icons.check, size: 16, color: scheme.primary),
+              ProgressState.failed => Icon(Icons.close, size: 16, color: scheme.error),
+            },
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  e.deviceName != null && e.taskId != null ? '${e.text} · ${e.deviceName}' : e.text,
+                  style: TextStyle(
+                    color: e.state == ProgressState.failed
+                        ? scheme.error
+                        : e.state == ProgressState.pending
+                        ? scheme.onSurfaceVariant
+                        : null,
+                  ),
+                ),
+                if (e.state == ProgressState.ok && e.summary != null)
+                  Text(
+                    '⎿ ${e.summary}',
+                    key: Key('chat-step-result-${e.taskId}'),
+                    style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                  ),
+              ],
+            ),
+          ),
+          if (e.duration != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              progressDurationLabel(e.duration!),
+              style: TextStyle(color: scheme.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
+          ],
+        ],
       ),
     );
   }

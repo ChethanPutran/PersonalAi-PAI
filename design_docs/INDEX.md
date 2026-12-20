@@ -259,6 +259,7 @@
 | PAI-FE-011 | [UI Redesign: Two Looks (Quiet and HUD)](13_frontend/ui_redesign.md) | Approved | Partially Implemented |
 | PAI-FE-012 | [Voice Call That Outlives Its Screen](13_frontend/voice_call_bubble.md) | Approved | Implemented |
 | PAI-FE-013 | [Request Timing in the Chat Progress](13_frontend/request_timing.md) | Approved | Implemented |
+| PAI-FE-014 | [Activity Feed in the Chat](13_frontend/activity_feed.md) | Approved | Implemented |
 
 ## Architecture Decision Records
 | ADR | Title | Status |

@@ -48,6 +48,7 @@ sealed class ChatStreamEvent {
           deviceName: _text(json['device_name']),
           durationMs: (json['duration_ms'] as num?)?.toInt(),
           elapsedMs: (json['elapsed_ms'] as num?)?.toInt(),
+          summary: _text(json['summary']),
         );
       case 'confirm':
         return ChatStreamConfirm(taskId: json['task_id']?.toString() ?? '', done: false);
@@ -147,6 +148,10 @@ class ChatStreamStep extends ChatStreamEvent {
 
   /// Milliseconds since the server received the request (null from an older server).
   final int? elapsedMs;
+
+  /// What a finished step produced, in a few words ("12 entries", "wrote 2.1 KB"): built by the server from the
+  /// output's shape, never its text. Null while running, on failure, or from an older server.
+  final String? summary;
   const ChatStreamStep({
     required this.taskId,
     required this.capability,
@@ -157,6 +162,7 @@ class ChatStreamStep extends ChatStreamEvent {
     this.deviceName,
     this.durationMs,
     this.elapsedMs,
+    this.summary,
   });
 }
 
