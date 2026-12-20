@@ -1,12 +1,13 @@
 // Traces "Overview": renders buildOverview() (trace_overview_model.js) as one readable page: route and planner, the plan's
-// tasks, every tool call with its input and output, every model call, and memory reads/writes. Rows open their span in
+// tasks, every tool call with its input and output (and, for a built-in on a provider chain, which providers were tried),
+// every model call, and memory reads/writes. Rows open their span in
 // the tree (`onOpen(traceId, nodeId)`); a linked trace opens with `onOpenTrace(traceId)`. Long values start collapsed with
 // their size; JSON is pretty-printed with pretty.js. Not a route of its own: traces.js mounts it.
 import { h } from '../dom.js';
 import { statusChip, btn } from '../ui.js';
 import { jsonTree, prettyText } from '../pretty.js';
 import { fmtMs, fmtCost, fmtTokens } from '../format.js';
-import { STATUS_CHIP, valueSize, isLongValue, memoryByOp, offeredFamilies } from '../trace_overview_model.js';
+import { STATUS_CHIP, PROVIDER_STEP, valueSize, isLongValue, memoryByOp, offeredFamilies } from '../trace_overview_model.js';
 import { isQuiet } from '../look.js';
 import { shortValue, taskToolRows, taskToolHeadline } from '../quiet_views_model.js';
 
@@ -52,8 +53,9 @@ function totalsStrip(t, links, onOpenTrace) {
     c('cost', 'Cost', `${fmtCost(t.costUsd)}${t.unpricedCalls ? ` (+${t.unpricedCalls} unpriced)` : ''}`),
     c('', 'Memory', `${t.memoryReads} recall · ${t.memoryWrites} write${t.quarantined ? ` · ${t.quarantined} quarantined` : ''}`),
     c('', 'Tasks', `${t.tasks}${t.stages ? ` · ${t.stages} stage` : ''}${t.replans ? ` · ${t.replans} replan` : ''}`),
+    t.providerChains ? c(t.providerUnanswered ? 'warn' : '', 'Providers', `${t.providerChains} chain${t.providerChains === 1 ? '' : 's'}${t.providerFailures ? ` · ${t.providerFailures} failed over` : ''}${t.providerSkips ? ` · ${t.providerSkips} skipped` : ''}${t.providerUnanswered ? ` · ${t.providerUnanswered} unanswered` : ''}`) : null,
     links.length ? h('span', { class: 'ov-links' }, 'Linked traces: ', links.map((l) => {
-      const b = btn(l.label, { size: 'sm', variant: 'ghost', ic: 'chevron', title: `${l.relation.replace(/_/g, ' ')} · ${l.traceId}${l.status ? ` · ${l.status}` : ''}` });
+      const b = btn(l.label, { size: 'sm', variant: 'ghost', ic: 'chevron', title: `${l.relation.replace(/_/g, ' ')}${l.followUp ? ` (${l.followUp})` : ''} · ${l.traceId}${l.status ? ` · ${l.status}` : ''}` });
       b.addEventListener('click', () => onOpenTrace(l.traceId));
       return b;
     })) : null);
@@ -103,9 +105,38 @@ function tasksSection(ov, onOpen) {
         h('td', { class: 'err-text', title: t.error || '' }, t.error || '')), t.nodeId ? () => onOpen(t.traceId, t.nodeId) : null)))))));
 }
 
+const STEP_CLASS = { [PROVIDER_STEP.ANSWERED]: 'hl-good', [PROVIDER_STEP.STOPPED]: 'hl-warn', [PROVIDER_STEP.FAILED]: 'err-text', [PROVIDER_STEP.SKIPPED]: 'faint', [PROVIDER_STEP.NOT_TRIED]: 'faint' };
+
+/** One provider of a chain: its name, what happened, and why (failure kind and message, or readiness state and detail). */
+function providerStep(step) {
+  const why = step.result === PROVIDER_STEP.FAILED ? [step.failure, step.message].filter(Boolean).join(': ')
+    : step.result === PROVIDER_STEP.SKIPPED ? [step.state ? step.state.replace(/_/g, ' ') : null, step.detail].filter(Boolean).join(': ')
+      : step.result === PROVIDER_STEP.STOPPED ? `answered with ${step.failure || 'an error'} (no failover)` : '';
+  return h('li', { class: 'ov-provider-step' }, h('code', {}, step.provider), ' ', h('span', { class: STEP_CLASS[step.result] || '' }, step.result),
+    why ? h('span', { class: 'faint' }, ` · ${why}`) : null);
+}
+
+/** A `provider.chain` span (provider auto mode): which providers were tried, skipped, failed and which answered. */
+function providerChainBlock(c, onOpen, { withTool = false } = {}) {
+  const head = h('div', { class: 'ov-kv' }, h('b', {}, 'Providers '), h('code', {}, `${dash(c.family)}.${dash(c.operation)}`),
+    c.pinned ? h('span', { class: 'faint' }, ' · pinned to one provider') : null,
+    withTool && c.tool ? h('span', { class: 'faint' }, ` · in ${c.tool}`) : null,
+    h('span', { class: c.outcome === 'answered' ? 'hl-good' : 'hl-warn' }, ` · ${c.answeredBy ? `${c.outcome} by ${c.answeredBy}` : c.outcome}`),
+    c.totalMs != null ? h('span', { class: 'faint' }, ` · ${fmtMs(c.totalMs)}`) : null,
+    c.error ? h('span', { class: 'err-text' }, ` ${c.error}`) : null);
+  const el = h('div', { class: 'ov-providers' }, head, c.steps.length ? h('ol', { class: 'ov-provider-steps' }, c.steps.map(providerStep)) : null);
+  // Inside a tool card the card opens its own span; this opens the chain's span instead.
+  el.addEventListener('click', (e) => { e.stopPropagation(); onOpen(c.traceId, c.nodeId); });
+  el.classList.add('clickable');
+  return el;
+}
+
 function toolsSection(ov, onOpen) {
-  if (!ov.tools.length) return section('ov-tools', 'Tool calls', 0, empty('No tool was called.'));
-  return section('ov-tools', 'Tool calls', ov.tools.length, ov.tools.map((t) => clickable(h('div', { class: `ov-call ov-${STATUS_CHIP[t.status] || 'neutral'}` },
+  const loose = (ov.providers || []).filter((c) => !c.tool);
+  const looseBlock = loose.length ? h('div', { class: 'ov-io' }, h('div', { class: 'faint' }, `Provider chains outside a tool call (${loose.length})`),
+    loose.map((c) => providerChainBlock(c, onOpen))) : null;
+  if (!ov.tools.length) return section('ov-tools', 'Tool calls', 0, empty('No tool was called.'), looseBlock);
+  return section('ov-tools', 'Tool calls', ov.tools.length, looseBlock, ov.tools.map((t) => clickable(h('div', { class: `ov-call ov-${STATUS_CHIP[t.status] || 'neutral'}` },
     h('div', { class: 'ov-call-head' }, chip(t.status), h('b', { class: 'mono' }, t.capability), t.taskId ? h('code', { class: 'faint' }, t.taskId) : null,
       h('span', { class: 'faint' }, `plugin ${dash(t.plugin)} · device `), h('code', { title: t.deviceId || '' }, shortId(t.deviceId)),
       t.executorId ? h('span', { class: 'faint' }, ` · executor ${t.executorId}`) : null, t.attempts > 1 ? h('span', { class: 'hl-warn' }, ` · ${t.attempts} attempts`) : null,
@@ -115,7 +146,8 @@ function toolsSection(ov, onOpen) {
     h('div', { class: 'ov-io' }, valueBlock('Input', t.input),
       t.error ? valueBlock('Error', t.error, { cls: 'err', open: true }) : null,
       t.error && t.output == null ? null : valueBlock('Output', t.output)),
-    t.outputDescriptor && t.output == null ? h('div', { class: 'faint' }, `Output not stored (${t.outputDescriptor.kind || 'value'}, ${t.outputDescriptor.size ?? '?'} bytes)`) : null),
+    t.outputDescriptor && t.output == null ? h('div', { class: 'faint' }, `Output not stored (${t.outputDescriptor.kind || 'value'}, ${t.outputDescriptor.size ?? '?'} bytes)`) : null,
+    (t.providers || []).map((c) => providerChainBlock(c, onOpen))),
   () => onOpen(t.traceId, t.nodeId))));
 }
 

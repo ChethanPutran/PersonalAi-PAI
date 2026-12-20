@@ -7,6 +7,9 @@ from types import SimpleNamespace
 import pytest
 
 import pai.orchestration.builtin_plugin_list  # noqa: F401
+from pai.observability.chain import FOLLOW_UP_SPAN, build_chain
+from pai.observability.store import TraceStore
+from pai.observability.tracer import Tracer, get_tracer, set_tracer
 from pai.orchestration.fast_route import FastRouter
 from pai.orchestration.orchestrator import TaskOrchestrator
 from pai.orchestration.retry_request import (
@@ -406,3 +409,73 @@ async def test_a_staged_request_is_planned_again_not_rerun(session_factory):
     await o.run(user_id="u1", goal="try again", session_id="sess-1", request_id="req-a")
     assert o.task_manager.ran == [] and len(o.planner.goals) == 1 and o.planner.goals[0].startswith(p.goal)
     assert (await plans.get(stage2.id))["status"] == "failed"
+
+
+# ------------------------------------------------------------------ trace links (PAI-OBS-009: the admin trace chain)
+
+
+@pytest.fixture
+def tracer():
+    previous = get_tracer()
+    t = Tracer(TraceStore(persist_dir=None))
+    set_tracer(t)
+    yield t
+    set_tracer(previous)
+
+
+def follow_ups(tracer, request_id):
+    """(kind, earlier request id) of every follow-up link the request's trace recorded."""
+    return [
+        (e.attributes["follow_up"], e.attributes["earlier_request_id"])
+        for e in tracer.store.get_trace(request_id)
+        if e.name == FOLLOW_UP_SPAN and e.kind == "span.end"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_rerun_a_replan_and_an_explanation_each_link_to_the_failed_request(session_factory, tracer):
+    _, plans, attempts = await failed_request(session_factory, {"task_3": "network"})
+    await orchestrator(plans, attempts).run(user_id="u1", goal="try again", session_id="sess-1", request_id="req-rerun")
+    assert follow_ups(tracer, "req-rerun") == [("retry", "req-0")]
+
+
+@pytest.mark.asyncio
+async def test_a_denied_retry_links_both_the_explanation_and_the_yes(session_factory, tracer):
+    _, plans, attempts = await failed_request(session_factory, {"task_3": "permission"})
+    o = orchestrator(plans, attempts)
+    await o.run(user_id="u1", goal="try again", session_id="sess-1", request_id="req-a")
+    await o.run(user_id="u1", goal="yes", session_id="sess-1", request_id="req-b")
+    assert follow_ups(tracer, "req-a") == [("retry", "req-0")] and follow_ups(tracer, "req-b") == [("retry", "req-0")]
+    chain = build_chain(tracer.store, "req-b")
+    assert chain.linked == []  # req-0 has no trace in this store: a link to a missing trace is skipped
+
+
+@pytest.mark.asyncio
+async def test_a_replanned_retry_links_to_the_failed_request(session_factory, tracer):
+    _, plans, attempts = await failed_request(session_factory, {"task_3": "invalid_input"})
+    await orchestrator(plans, attempts).run(user_id="u1", goal="try again", session_id="sess-1", request_id="req-r")
+    assert follow_ups(tracer, "req-r") == [("retry", "req-0")]
+
+
+@pytest.mark.asyncio
+async def test_an_answer_and_a_correction_link_to_the_request_that_asked_or_failed(tracer):
+    o = orchestrator(None, None, enabled=False)
+    with tracer.start_trace("orchestrator.run", trace_id="req-asked", attributes={"user_id": "u1"}):
+        pass
+    o._pending().remember("u1", "sess-1", "delete the old report", "Which file?", request_id="req-asked")
+    await o.run(user_id="u1", goal="the front one", session_id="sess-1", request_id="req-answer")
+    assert follow_ups(tracer, "req-answer") == [("answer", "req-asked")]
+    assert [link.trace_id for link in build_chain(tracer.store, "req-asked").linked] == ["req-answer"]
+
+    o._remember_failed_run(
+        {"failed": ["t"], "results": [{"capability": "files.write", "status": "failed"}]}, "u1", "sess-1", "save it", "req-f"
+    )
+    await o.run(user_id="u1", goal="the folder is received", session_id="sess-1", request_id="req-fix")
+    assert follow_ups(tracer, "req-fix") == [("correction", "req-f")]
+
+    o._remember_failed_run(
+        {"failed": ["t"], "results": [{"capability": "files.write", "status": "failed"}]}, "u1", "sess-1", "save it", "req-f"
+    )
+    long_message = " ".join(["something"] * 40)  # a long message after a failure is a new request: no link
+    await o.run(user_id="u1", goal=long_message, session_id="sess-1", request_id="req-new")
+    assert follow_ups(tracer, "req-new") == []

@@ -322,7 +322,6 @@ Every row of `problems.md` was checked against the CODE and tests by four read-o
 - [ ] Flutter goal / plan page: the app shows the timeline (`ui/tasks/request_timeline_view.dart`: steps, device per step). Still missing: resource use, outputs and artifacts, logs and errors, retries and recovery, goal-change history and pending approvals.
 - [ ] Timeline API: add device per step, live task state (it is derived from outcome lists), resource figures, outputs / artifact references, errors, pending approvals; a merged server and device event timeline.
 - [ ] UI: per-plan progress, "device offline, will resume" state (temporary vs permanent disconnect), skip or edit a step in a running plan, "partially completed" wording checked everywhere, duplicate in-app / channel notifications (only push dedup was checked).
-- [ ] Trace Overview (PAI-OBS-009): link the pending-question answer and the resumed plan traces to the request they belong to, so `GET /system/traces/{id}/chain` merges them like agent tool calls (today no stored id ties them to the first request: store the original request id on the answer and on the resumed plan's trace).
 
 ### G. Tests (section 9)
 - [ ] Missing or weak scenario tests: 3 (goal change), 8 (conflicting writes: flag off, per plan), 9 (output file vanished later), 11 (OOM reschedule), 12 (plugin crash isolation), 13 and 14 (second goal / shared resource), 16 (plan identity after retry), 17 (fencing).

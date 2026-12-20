@@ -8,10 +8,10 @@
 | Title | Admin Traces "Overview": tool calls, model calls, memory, tasks and planner input of one request at a glance |
 | Module | [07 Observability](README.md) |
 | Status | Approved (as built) |
-| Implementation status | Implemented (Verified: `tests/admin/js/trace_overview_model.test.mjs`, `tests/admin/test_trace_chain.py`, headless Chromium run) |
+| Implementation status | Implemented (Verified: `tests/admin/js/trace_overview_model.test.mjs`, `tests/admin/test_trace_chain.py`, `tests/orchestration/test_retry_request.py`, `tests/plans/test_resume.py`, headless Chromium run) |
 | Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 1.0 |
-| Related | [execution_trace.md](execution_trace.md), [trace_diagnostics.md](trace_diagnostics.md), [tracing_architecture.md](tracing_architecture.md), [redaction_and_sensitive_data.md](redaction_and_sensitive_data.md) |
+| Version | 1.2 |
+| Related | [provider_auto_failover.md](../12_builtin_plugins/provider_auto_failover.md) (PAI-BIP-010), [goal_checks.md](../01_orchestration/dag_planner/goal_checks.md) ("try again"), [plan_persistence.md](../01_orchestration/execution_engine/plan_persistence.md) (resume), [execution_trace.md](execution_trace.md), [trace_diagnostics.md](trace_diagnostics.md), [tracing_architecture.md](tracing_architecture.md), [redaction_and_sensitive_data.md](redaction_and_sensitive_data.md) |
 | Implementation references | `src/pai/api/admin/static/js/trace_overview_model.js`, `js/views/trace_overview.js`, `js/views/traces.js`, `css/traces.css`, `src/pai/observability/chain.py`, `GET /system/traces/{id}/chain` in `src/pai/api/routes/observability.py`, `tests/admin/admin_helpers.py::seed_overview_traces` |
 
 ## 2. Problem Statement
@@ -36,9 +36,11 @@ copy ids between traces.
 - Show only what the trace stores (values were masked by the executors and redacted by the tracer when recorded).
 
 ### Non-Goals
-- No new tracing, no new span attributes, no change to the trace file format.
+- No change to the trace file format. (Version 1.2 adds exactly one span, `orchestrator.follow_up`, and a root trace for a
+  resumed plan, which had none: section 4.2.)
 - No re-reading of raw values from anywhere else; no "View complete" inside the overview (the span's detail pane has it).
-- Linking a pending-question answer to the request that asked (no id links them today), or a plan resume to its first run.
+- Merging a follow-up request (an answer, a correction, a "try again", a resume) into the overview of the request it
+  continues: it is a request of its own with its own tool calls and cost, so it is listed as a link only (section 4.2).
 
 ## 4. Current Implementation
 
@@ -61,6 +63,14 @@ returns `{route, planner, tasks, tools, llm, memory, links, totals}`; every row 
   `orchestrator.strategy`, `orchestrator.planner.fast_chat_path`.
 - **LLM**: every `llm.request`/`llm.response` pair; purpose from the nearest non-`router.*` ancestor (route, planner, reply,
   agent, capability selection); tokens from flat attributes or `usage`.
+- **Provider chains** (PAI-BIP-010 auto mode): every `provider.chain` span, under the tool call it ran in (`tools[i].providers`)
+  and as a flat `providers` list (`tool` = the capability, null when the chain ran outside every tool call). Built only from
+  the span's stored attributes (`family`, `operation`, `order`, `pinned`, `tried[{provider, failure, message}]`,
+  `skipped[{provider, state, detail}]`, `answered_by`, `stopped_on`, `total_ms`; see `ProviderChain.run` / `run_on` in
+  `pai/common/provider.py`): one step per provider in `order`: `skipped` (readiness state such as `cooling_down` /
+  `missing_key`, and its detail), `failed` (failure kind and message), `answered`, `stopped` (it answered with an error
+  that does not fail over, e.g. `bad_request`) or `not tried` (after the one that answered, or the time budget ran out).
+  Outcome `answered` / `stopped` / `none answered`. Totals: chains, failovers, skips, unanswered.
 - **Memory**: spans of `short_term|long_term|episodic|vector_store|procedural|knowledge_graph|memory` whose operation is a read
   (`get*`, `search*`, `retrieve`, `query`, `recall`) or a write (`add*`, `set_*`, `remember_interaction`, `consolidate`,
   `delete*`, `clear`); `initialize`/`shutdown` are left out. Count: `result_count` / `returned` / `row_count` / sum of
@@ -72,7 +82,27 @@ Admin only (same dependency as every trace route), read-only, bounded (`MAX_LINK
 Relations: `agent_tool_call` (an `agent.tool_call` span's `call_id`), `agent_run` (an `agent.start` result's `agent_id` ->
 `agent_<id>` and its `_resumed_<time>` traces), `parent_agent_run` (an execute_action trace whose id is `<run>:<step>:<x>`,
 confirmed by the parent's `agent.tool_call`). Children are merged into the overview's sections (each row labelled "agent step
-N · tool"); a parent is only listed as a button. The endpoint returns events, not a classified overview: classification stays
+N · tool"); a parent is only listed as a button.
+
+**Follow-up requests** (version 1.2). A request that continues an earlier one carries ONE `orchestrator.follow_up` span
+(`pai.observability.chain.record_follow_up`) with `follow_up` (`FollowUpKind`: `answer`, `correction`, `retry`, `resume`),
+`earlier_request_id` and, when there is one, `plan_id`; ids only, never text. Written by:
+- `TaskOrchestrator.run` when the message is the answer to the question the previous turn asked (`chat.ask`), or the short
+  correction after a failed run: `PendingQuestions.remember` / `remember_failure` now keep the asking request's id
+  (`Pending.request_id`), and the link is written only when the pending entry was really used (`planning_goal != goal`; a
+  long message after a failure is a new request and is not linked);
+- `TaskOrchestrator._retry_turn` for every "try again" decision that names a failed plan (rerun, plan again, the explanation
+  and the later "yes"): `RetryTurn.parent_request_id` = that plan record's request (`pai.plans.resume.request_id_of`:
+  `extra.request_id`, else `goal_id`);
+- `TaskOrchestrator.run_resume` (manual `POST /plans/{id}/resume` and auto-resume): a resumed plan used to run with NO trace at
+  all (every span a no-op, no active trace); it now runs inside its own `orchestrator.resume` trace under the resume's
+  request id, linked to the interrupted plan's request (ISS-0390).
+
+`build_chain` reads the link both ways: `follows_up` (the earlier request named by this trace's span) and `followed_up_by`
+(later traces whose span names this one: the store's traces that started at or after it, oldest first, at most
+`MAX_FOLLOW_UP_SCAN` 200 of them, read from memory). Both are listed only (the page never merges them into the sections:
+`LISTED_ONLY_RELATIONS` in the model), count toward `MAX_LINKED_TRACES`, and are one level deep (a follow-up's own
+follow-ups are not followed). `LinkedTrace.follow_up` carries the kind; the button's tooltip shows it. The endpoint returns events, not a classified overview: classification stays
 in one place (the JS model), so the Python side cannot drift from what the page shows.
 Why a backend endpoint at all: the browser already receives a whole trace from `GET /system/traces/{id}` (not paged), but the
 linked traces are other files; finding a parent run needs the store's trace list, and one bounded call is simpler than N.
@@ -82,24 +112,36 @@ linked traces are other files; finding a parent run needs the store's trace list
 The "plan versus what happened" table shows only in Spans. Long values (> 400 characters) start collapsed with their size;
 prompts and responses always start collapsed and are built only when opened. JSON is pretty-printed with `pretty.jsonTree`.
 No inline styles (admin CSP); classes in `css/traces.css`. Clicking a row (or Enter) switches to Spans, expands the span's
-ancestors and selects it, in the linked trace when the row came from one.
+ancestors and selects it, in the linked trace when the row came from one. A provider chain is a dashed box inside its tool
+card ("Providers web_search.search · answered by duckduckgo", then one numbered line per provider with its result and why);
+clicking it opens the `provider.chain` span itself. Chains outside every tool call are listed at the top of Tool calls; the
+totals strip gets a "Providers" chip (warning colour when a chain had no answer). Follow-up links appear with the other
+linked-trace buttons ("answer to its question · 1a2b3c4d", "failed request this tries again · ...").
 
 ## 8. Implementation Status
 
 Implemented (this change). Verified in headless Chromium against `tests/admin/serve_isolated.py` with
 `seed_overview_traces` (a staged/replanned request with a denied step, a step awaiting approval, a timeout, memory and three
 model calls, plus an agent run with a linked tool-call trace): all sections render, a row opens its span, a linked row opens
-the linked trace, the parent run is listed, no console errors.
+the linked trace, the parent run is listed, no console errors. Version 1.2 re-checked the same way with the seed's
+`provider.chain` (one skipped, one failed over, one answered) and its "try again" follow-up: the chain renders under its tool
+call, clicking it opens the span, the follow-up button is listed and opens a trace that lists the request it retries.
 
 ## 9. Testing and Validation
 
-- `node --test tests/admin/js/trace_overview_model.test.mjs` (13): route/strategy, planner input (retrieval and full list,
+- `node --test tests/admin/js/trace_overview_model.test.mjs` (16): route/strategy, planner input (retrieval and full list,
   `plan_same_as_span`), tool rows (completed, denied, awaiting approval, timeout, failed, builtin output, replan scope), task
   groups (plan, stage, replan with renamed ids, not-run marker), LLM rows, memory reads/writes/quarantine, totals, linked agent
-  tool call merged, parent not merged, empty input.
-- `.venv/bin/python -m pytest tests/admin/test_trace_chain.py -q` (8): agent run -> tool calls, tool call -> parent run, request
+  tool call merged, parent not merged, empty input; provider chains (skipped / failed / answered / not tried, pinned, outside
+  a tool call, stopped by a request error, malformed attributes) and follow-up links listed but not merged.
+- `.venv/bin/python -m pytest tests/admin/test_trace_chain.py -q` (12): agent run -> tool calls, tool call -> parent run, request
   -> agent run and resumed run, missing linked traces skipped, no links, the bound, the route is admin only (401/403/200/404),
-  the demo seed.
+  the demo seed (with its follow-up); an answer linked both ways (ids only in the span), correction / retry / resume listed
+  from the failed request and one level only, a malformed or dangling follow-up links nothing, the follow-up scan bound.
+- `tests/orchestration/test_retry_request.py` (trace-link cases): a rerun, a replan, an explanation and its "yes" each record
+  `retry` -> the failed request; an answer records `answer`, a short correction `correction`, a long message after a failure
+  nothing. `tests/plans/test_resume.py`: a resume runs in its own `orchestrator.resume` trace linked (`resume`) to the
+  interrupted request, and the interrupted request lists it.
 - `tests/admin/browser/screenshots.mjs` checks the overview opens by default and that the Spans tab brings the tree back.
 
 ## 10. Known Limitations and Future Work
@@ -108,14 +150,19 @@ the linked trace, the parent run is listed, no console errors.
 - A value the tracer cut (`…[+N, full:REF]`) is shown cut; open the span for "View complete".
 - An `llm.response` without its `llm.request` is not a model call in the tree (pre-existing `buildFlatTree` pairing), so it
   is not in the overview either; providers always write both.
-- Request -> agent run links need the `agent.start` result to carry `agent_id` (it does today); a pending-question answer and
-  a plan resume are not linked (no id ties them to the first request).
+- Request -> agent run links need the `agent.start` result to carry `agent_id` (it does today).
+- Follow-up links: the open question lives in memory only (`PendingQuestions`), so an answer after a restart is not linked
+  (it is not planned as an answer either). From the earlier request, a follow-up that started more than 200 traces later is
+  not found (the follow-up still links back); the store keeps 500 traces in memory anyway. Traces written before 1.2 have no
+  `orchestrator.follow_up` span.
+- A provider chain whose attributes were cut by the tracer (a very long `tried` message) is shown as stored.
 
 ## 11. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-15 | 1.0 | Initial document | Admin asked for one page instead of clicking through spans |
+| 2026-12-15 | 1.2 | ISS-0357: provider chains (`provider.chain`, PAI-BIP-010) under each tool call: tried / skipped (state) / failed (kind) / answered / not tried, plus totals. TODO F: follow-up links (`orchestrator.follow_up`: answer, correction, retry, resume) both ways in `/system/traces/{id}/chain`, listed not merged; resumed plans traced (`orchestrator.resume`, ISS-0390). Proof: `node --test tests/admin/js/trace_overview_model.test.mjs` (16), `tests/admin/test_trace_chain.py` (12), the trace-link cases in `tests/orchestration/test_retry_request.py` and `tests/plans/test_resume.py`, headless Chromium on `seed_overview_traces` | ISS-0357; TODO.md F |
 | 2026-12-15 | 1.1 | Fix ISS-0353: the chain route test installs its own tracer store (it read whatever process-wide tracer an earlier test left, `None` in the full CI run). Proof: `tests/admin` + `tests/server` in one process pass | CI "backend tests (main)" failed since #437 |
 
 ## 12. References

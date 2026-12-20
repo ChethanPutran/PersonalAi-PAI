@@ -37,6 +37,7 @@ from pai.llm.models import LLMMessage, LLMRequest
 from pai.memory.manager import MemoryManager
 from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.notifications.push_service import PushService
+from pai.observability.chain import FollowUpKind, record_follow_up
 from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.observability.views import error_view, plan_view, result_entries_view, task_spec_view
 from pai.orchestration.capability_resolver import CapabilityResolver
@@ -120,7 +121,7 @@ from pai.planning.strategies.hierarchical import HierarchicalRun, HierarchicalSt
 from pai.planning.strategies.single_shot import SingleShotStrategy
 from pai.plans.auto_resume import ineligible_reason
 from pai.plans.record import plan_row, spec_from_record
-from pai.plans.resume import PlanResumeError, ResumeJob, request_ids_of
+from pai.plans.resume import PlanResumeError, ResumeJob, request_id_of, request_ids_of
 from pai.plugins.manager import PluginManager
 from pai.plugins.store import PluginArtifactStore
 from pai.prompts.registry import PromptRegistry
@@ -771,6 +772,12 @@ class TaskOrchestrator(Manager):
                 ),  # "voice" for spoken turns: shown in the admin Traces list
             },
         ) as trace_session:
+            if pending is not None and pending.request_id and planning_goal != goal:
+                # This message continues an earlier request (its answer, or the correction after it failed): link the
+                # two traces for the admin overview (ids only, PAI-OBS-009).
+                record_follow_up(
+                    FollowUpKind.CORRECTION if pending.failed else FollowUpKind.ANSWER, pending.request_id
+                )
             # ── Device snapshot at request start ──
             # Records the exact set of devices visible to this user *before*
             # any planning happens. If a request fails with "no capabilities",
@@ -1024,7 +1031,9 @@ class TaskOrchestrator(Manager):
                 )
 
             if not agent_id:
-                self._remember_failed_run(result, user_id, execution_context.session_id, planning_goal)
+                self._remember_failed_run(
+                    result, user_id, execution_context.session_id, planning_goal, execution_context.request_id
+                )
 
             # ---- Persist conversation ----
             async with tracer.span("orchestrator.persist_interaction", side_effect=True):
@@ -1277,6 +1286,7 @@ class TaskOrchestrator(Manager):
             span.set_attribute("decision", turn.choice.decision.value)
             span.set_attribute("reason", turn.choice.reason.value)
             span.set_attribute("parent_plan_id", turn.parent_plan_id)
+            record_follow_up(FollowUpKind.RETRY, turn.parent_request_id, plan_id=turn.parent_plan_id)
             if turn.choice.steps:
                 span.set_attribute("steps", turn.choice.steps)
             if turn.plan is not None:
@@ -1316,7 +1326,9 @@ class TaskOrchestrator(Manager):
         # denied / ask first: say what happened and wait for an explicit yes (a denial is never worked around)
         self._retry_offers().remember(context.user_id, context.session_id, row["id"], choice.decision)
         caps = {str(t.get("id")): str(t.get("capability")) for t in row.get("tasks") or [] if isinstance(t, dict)}
-        return RetryTurn(choice=choice, parent_plan_id=row["id"], explain=explanation(choice, caps))
+        return RetryTurn(
+            choice=choice, parent_plan_id=row["id"], explain=explanation(choice, caps), parent_request_id=request_id_of(row)
+        )
 
     @staticmethod
     def _replan_turn(goal: str, row: dict[str, Any], choice: RetryChoice) -> RetryTurn:
@@ -1324,7 +1336,12 @@ class TaskOrchestrator(Manager):
         failed run is: ``pending_question.resume_goal``)."""
         original, happened = replan_note(str(row.get("goal") or ""), row)
         pending = Pending(goal=original, question="", at=time.monotonic(), failed=happened)
-        return RetryTurn(choice=choice, parent_plan_id=row["id"], planning_goal=resume_goal(pending, goal))
+        return RetryTurn(
+            choice=choice,
+            parent_plan_id=row["id"],
+            planning_goal=resume_goal(pending, goal),
+            parent_request_id=request_id_of(row),
+        )
 
     async def _rerun_turn(
         self, goal: str, row: dict[str, Any], choice: RetryChoice, context: ExecutionContext
@@ -1357,11 +1374,41 @@ class TaskOrchestrator(Manager):
         # Trusted server code only: join what an earlier run still owns. pre_approved stays False: every step that runs
         # is authorized and confirmed like a new request; nothing approved for the failed run carries over.
         context.adopted_tasks = dict(adopted)
-        return RetryTurn(choice=choice, parent_plan_id=row["id"], plan=plan, prior=prior, adopted=adopted)
+        return RetryTurn(
+            choice=choice,
+            parent_plan_id=row["id"],
+            plan=plan,
+            prior=prior,
+            adopted=adopted,
+            parent_request_id=request_id_of(row),
+        )
 
     async def run_resume(self, job: ResumeJob) -> dict[str, Any]:
         """Run a claimed resume: the steps that did not complete run through the normal path; the others are reused.
-        A plan that was one wave of a hierarchical outline then carries on with the steps that had not started."""
+        A plan that was one wave of a hierarchical outline then carries on with the steps that had not started.
+
+        Traced under the resume's own request id (`orchestrator.resume`), linked to the interrupted request's trace."""
+        ctx = job.context
+        with get_tracer().start_trace(
+            "orchestrator.resume",
+            trace_id=ctx.request_id,
+            attributes={
+                "user_id": ctx.user_id,
+                "session_id": ctx.session_id,
+                "source_device_id": ctx.source_device_id,
+                "goal": str(job.row.get("goal") or "")[:500],
+                "request_id": ctx.request_id,
+                "plan_id": job.plan.id,
+                "resumed_from": job.row["id"],
+                "auto_resume": bool((job.plan.metadata or {}).get("auto_resume")),
+            },
+        ) as trace_session:
+            record_follow_up(FollowUpKind.RESUME, request_id_of(job.row), plan_id=job.row["id"])
+            result = await self._run_resume_body(job)
+            trace_session.set_status(result.get("status", "completed"), **self._outcome_for_trace(result))
+            return result
+
+    async def _run_resume_body(self, job: ResumeJob) -> dict[str, Any]:
         outline_result = await self._resume_outline(job)
         if outline_result is not None:
             return outline_result
@@ -2047,7 +2094,11 @@ class TaskOrchestrator(Manager):
                     # chat.ask: the planner's own question, shown as it is. No model call, nothing to compose.
                     reply = await self._ask_user(task=chat_task, context=context, reply_sink=reply_sink)
                     self._pending().remember(
-                        context.user_id, context.session_id, getattr(plan, "goal", "") or "", reply
+                        context.user_id,
+                        context.session_id,
+                        getattr(plan, "goal", "") or "",
+                        reply,
+                        request_id=context.request_id,
                     )
                 elif answer and not raw and not all_failed and not replanned and not (outcome and outcome.needs_report):
                     # chat.reply, raw=false: the planner's answer IS the reply, no model call. When tools ran it was
@@ -2315,7 +2366,9 @@ class TaskOrchestrator(Manager):
         if block:
             ctx.user_preferences["profile_block"] = block
 
-    def _remember_failed_run(self, result: dict[str, Any], user_id: str, session_id: str | None, goal: str) -> None:
+    def _remember_failed_run(
+        self, result: dict[str, Any], user_id: str, session_id: str | None, goal: str, request_id: str | None = None
+    ) -> None:
         """A run that ended with a failed step and no question is remembered, so a short correction continues it.
 
         Only capability and status go in (never output values). Bookkeeping: it can never fail the request."""
@@ -2330,7 +2383,7 @@ class TaskOrchestrator(Manager):
                 if r.get("capability") and r.get("capability") not in CHAT_CAPABILITY_IDS
             )
             if steps:
-                self._pending().remember_failure(user_id, session_id, goal, steps)
+                self._pending().remember_failure(user_id, session_id, goal, steps, request_id=request_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("could not remember the failed run: {}", exc)
 

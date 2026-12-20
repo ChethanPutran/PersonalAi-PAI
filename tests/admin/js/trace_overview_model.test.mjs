@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildOverview, valueSize, isLongValue, memoryByOp, offeredFamilies, TOOL_STATUS, STATUS_CHIP, LONG_VALUE_CHARS } from '../../../src/pai/api/admin/static/js/trace_overview_model.js';
+import { buildOverview, valueSize, isLongValue, memoryByOp, offeredFamilies, TOOL_STATUS, STATUS_CHIP, LONG_VALUE_CHARS, PROVIDER_STEP } from '../../../src/pai/api/admin/static/js/trace_overview_model.js';
 
 // ---- a tiny trace writer: the same event shapes the tracer stores (span.start/end, llm.*, tool.*) ----
 function writer(traceId, t0 = 1000) {
@@ -251,6 +251,67 @@ test('chain: a parent agent run is listed as a link but not merged into the sect
   const o = buildOverview(callTrace(), { traceId: 'run-1:1:aa', linked: [{ trace_id: 'agent_run-1', relation: 'parent_agent_run', parent_trace_id: 'run-1:1:aa', label: 'agent run run-1', summary: {}, events: agentTrace() }] });
   assert.equal(o.tools.length, 1); assert.equal(o.llm.length, 0);
   assert.deepEqual(o.links.map((l) => l.relation), ['parent_agent_run']);
+});
+
+// ---- provider auto mode (PAI-BIP-010): the provider.chain span under a builtin tool call ----
+function providerTrace() {
+  const w = writer('req-maps');
+  const endRoot = w.root('orchestrator.run', { user_id: 'u1', goal: 'where is the station' });
+  const endR = w.span('r1', 'root', 'task_runner.run:maps.geocode', { task_id: 't1', capability: 'maps.geocode', parameters: { address: 'station' } });
+  const endX = w.span('x1', 'r1', 'executor.builtin.execute_task', { capability: 'maps.geocode', parameters: { address: 'station' } },
+    { end: { result: { success: true, output: { lat: 1, lng: 2 } } } });
+  // google cooling down (skipped), osm failed (rate limited), mapbox answered, here not tried
+  w.span('pc1', 'x1', 'provider.chain', { family: 'maps', operation: 'geocode', order: ['google', 'osm', 'mapbox', 'here'] }, { end: {
+    answered_by: 'mapbox', total_ms: 812,
+    tried: [{ provider: 'osm', failure: 'rate_limited', message: "The 'osm' maps provider is rate limited." }],
+    skipped: [{ provider: 'google', state: 'cooling_down', detail: 'skipped after repeated failures until 2026-12-15T10:00:00+00:00' }] } })();
+  endX(); endR();
+  // a second chain in the same trace but outside any tool call (pinned to one provider, none answered)
+  w.span('pc2', 'root', 'provider.chain', { family: 'web_search', operation: 'search', order: ['brave'], pinned: true },
+    { end: { skipped: [{ provider: 'brave', state: 'missing_key' }] }, error: 'WebSearchError: not ready' })();
+  endRoot();
+  return w.events;
+}
+
+test('providers: each provider of a chain shows skipped, failed (with the kind), answered or not tried, under its tool call', () => {
+  const o = buildOverview(providerTrace(), { traceId: 'req-maps' });
+  assert.equal(o.tools.length, 1);
+  const [chain] = o.tools[0].providers;
+  assert.equal(chain.family, 'maps'); assert.equal(chain.operation, 'geocode'); assert.equal(chain.answeredBy, 'mapbox');
+  assert.equal(chain.outcome, 'answered'); assert.equal(chain.totalMs, 812); assert.equal(chain.nodeId, 'pc1');
+  assert.deepEqual(chain.steps.map((s) => [s.provider, s.result]), [
+    ['google', PROVIDER_STEP.SKIPPED], ['osm', PROVIDER_STEP.FAILED], ['mapbox', PROVIDER_STEP.ANSWERED], ['here', PROVIDER_STEP.NOT_TRIED]]);
+  assert.equal(chain.steps[0].state, 'cooling_down'); assert.match(chain.steps[0].detail, /repeated failures/);
+  assert.equal(chain.steps[1].failure, 'rate_limited'); assert.equal(chain.steps[1].message, "The 'osm' maps provider is rate limited.");
+  // every chain of the trace, with the tool call it ran under (null outside every tool call)
+  assert.deepEqual(o.providers.map((p) => [p.nodeId, p.tool, p.outcome]), [['pc1', 'maps.geocode', 'answered'], ['pc2', null, 'none answered']]);
+  const pinned = o.providers[1];
+  assert.equal(pinned.pinned, true); assert.deepEqual(pinned.steps.map((s) => [s.provider, s.result, s.state]), [['brave', PROVIDER_STEP.SKIPPED, 'missing_key']]);
+  assert.equal(pinned.error, 'WebSearchError: not ready');
+  assert.equal(o.totals.providerChains, 2); assert.equal(o.totals.providerFailures, 1); assert.equal(o.totals.providerSkips, 2);
+  assert.equal(o.totals.providerUnanswered, 1);
+});
+
+test('providers: a chain stopped by a request error, and odd attributes, never throw', () => {
+  const w = writer('req-x');
+  const endRoot = w.root('orchestrator.run', {});
+  w.span('pc', 'root', 'provider.chain', { family: 'maps', operation: 'geocode', order: 'not-a-list' }, { end: { answered_by: 'osm', stopped_on: 'bad_request', tried: [null, 3, { provider: 'x' }], skipped: 'nope' } })();
+  endRoot();
+  const [c] = buildOverview(w.events).providers;
+  assert.equal(c.outcome, 'stopped');
+  assert.deepEqual(c.steps.map((s) => [s.provider, s.result, s.failure]), [['x', PROVIDER_STEP.FAILED, null], ['osm', PROVIDER_STEP.STOPPED, 'bad_request']]);
+  assert.deepEqual(buildOverview(providerTrace()).tools[0].providers.length, 1);
+});
+
+test('chain: requests that follow one up (answer, correction, try again, resume) are listed, never merged', () => {
+  const linked = [
+    { trace_id: 'asked', relation: 'follows_up', follow_up: 'answer', parent_trace_id: 'req1', label: 'request whose question this answers · asked', summary: { status: 'completed' }, events: agentTrace() },
+    { trace_id: 'again', relation: 'followed_up_by', follow_up: 'retry', parent_trace_id: 'req1', label: 'try again · again', summary: { status: 'failed' }, events: callTrace() },
+  ];
+  const base = buildOverview(bigTrace(), { traceId: 'req1' });
+  const o = buildOverview(bigTrace(), { traceId: 'req1', linked });
+  assert.equal(o.tools.length, base.tools.length); assert.equal(o.llm.length, base.llm.length);
+  assert.deepEqual(o.links.map((l) => [l.traceId, l.relation, l.followUp, l.status]), [['asked', 'follows_up', 'answer', 'completed'], ['again', 'followed_up_by', 'retry', 'failed']]);
 });
 
 test('empty and odd input never throws', () => {
