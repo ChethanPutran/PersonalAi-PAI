@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from datetime import UTC, datetime
@@ -18,8 +19,10 @@ from pai.observability.tracer import Tracer, get_tracer, set_attribute_once
 from pai.observability.views import plan_view
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.artifacts import LISTING_AS_FILES
+from pai.planning.checklist import ChecklistResult, ChecklistWriter
 from pai.planning.coverage import (
     coverage_issues,
+    cross_device_copy_issues,
     device_issues,
     device_param_issues,
     missing_device_kind,
@@ -43,13 +46,28 @@ from pai.planning.models import (
     TaskSpec,
 )
 from pai.planning.plan_verifier import PlanVerifier
+from pai.planning.requirements import (
+    REQUIREMENTS_BLOCK_CONTEXT_KEY,
+    REQUIREMENTS_CONTEXT_KEY,
+    REQUIREMENTS_METADATA_KEY,
+    ChecklistSource,
+    Requirement,
+    RequirementMapping,
+    SkipReason,
+    checklist_view,
+    is_single_part,
+    map_requirements,
+    render_checklist,
+    requirements_from_record,
+    requirements_record,
+)
 from pai.planning.stage_first import probe_problems, stage_first_feedback
 from pai.planning.staging import CONTINUE_CAPABILITY_ID, EXPAND_CONTEXT_KEY, continue_offered, has_continue
 from pai.planning.strategies.outline import Outline, OutlineRevision
 from pai.planning.strategies.outline_planner import OutlinePlanner
 from pai.prompts.registry import PromptRegistry
 from pai.prompts.tracker import PromptVersionTracker
-from pai.security.guards.llm_guard import PromptGuard
+from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT, PromptGuard
 from pai.storage.repositories.chat import ChatRepository
 
 #: Most model calls a request may spend correcting its plan (validation errors, verifier issues, coverage gaps together).
@@ -111,15 +129,26 @@ class Planner(Lifecycle):
         # The outline and revise calls of the hierarchical strategy (PAI-ORCH-031); the steps of an outline are planned
         # by `create_plan` itself (with EXPAND_CONTEXT_KEY in the context), so they pass the same checks.
         self.outline_planner = OutlinePlanner(self.goal_decomposer)
+        # The requirement checklist of a multi-part goal (PAI-ORCH-035 phase C): the orchestrator switches it on from
+        # `orchestration.requirement_checklist` (off by default). The call runs beside the first planner call.
+        self.requirement_checklist = False
+        self.checklist_writer = ChecklistWriter(self.llm, prompt_registry, prompt_guard, chat_repo=chat_repo)
+        self._checklist_jobs: set[asyncio.Task[ChecklistResult]] = set()
         self._initialized = False
 
     async def initialize(self) -> None:
         await self.goal_decomposer.initialize()
         await self.outline_planner.initialize()
+        if self.requirement_checklist:
+            self.checklist_writer.check_prompt()
         self._initialized = True
         logger.info("Planner initialized")
 
     async def shutdown(self) -> None:
+        for job in list(self._checklist_jobs):
+            job.cancel()
+        if self._checklist_jobs:
+            await asyncio.gather(*self._checklist_jobs, return_exceptions=True)
         await self.goal_decomposer.shutdown()
         self._initialized = False
         logger.info("Planner shutdown complete")
@@ -201,6 +230,8 @@ class Planner(Lifecycle):
             # attempt is being made (at most once per request); it is asked if the attempt fails in any way.
             fallback: Plan | None = None
             can_stage = continue_offered(context, bool(getattr(self.goal_decomposer, "staged_planning", False)))
+            # PAI-ORCH-035 phase C: the checklist is written beside the first planner call (no added latency)
+            carried, checklist_job = self._start_checklist(goal, context, expanding, span)
             while True:
                 try:
                     plan, verification = await self._plan_and_verify(
@@ -320,7 +351,11 @@ class Planner(Lifecycle):
                         plan.context = context
 
             # ---- 5. One re-plan when the ONLY problems are things the goal asks for but the plan lacks: a step
-            #         (save a file) or a named device ("in catanzaro") that no step runs on ----
+            #         (save a file), a named device ("in catanzaro") that no step runs on, or a part of the
+            #         requirement checklist no step does (PAI-ORCH-035 4.1) ----
+            requirements = await self._finish_checklist(carried, checklist_job, asked, span)
+            stage = int(context.get("stage") or 1)
+            mapping = map_requirements(requirements, plan.tasks, stage=stage) if requirements and not asked else None
             devices = (
                 []
                 if asked
@@ -348,14 +383,22 @@ class Planner(Lifecycle):
             device_gaps = (
                 []
                 if asked
-                else [*device_issues(check_goal, plan.tasks, devices), *device_param_issues(check_goal, plan.tasks, devices)]
+                else [
+                    *device_issues(check_goal, plan.tasks, devices),
+                    *device_param_issues(check_goal, plan.tasks, devices),
+                    *cross_device_copy_issues(check_goal, plan.tasks, devices, offered),
+                ]
             )
             # Soft gaps the verifier does not report (a listing that only feeds per-file greps, a dropped notification):
             # they cost one re-plan, but never reject a plan that is otherwise fine.
             soft = (
                 []
                 if asked
-                else [i for i in [*gaps, *redundant_listing_issues(plan.tasks)] if i not in verification["issues"]]
+                else [
+                    i
+                    for i in [*gaps, *redundant_listing_issues(plan.tasks), *(mapping.issues if mapping else [])]
+                    if i not in verification["issues"]
+                ]
             )
             only_gaps = all(i in gaps for i in verification["issues"])
             if replans < MAX_REPLANS and fallback is None and (gaps or device_gaps or soft) and only_gaps:
@@ -366,17 +409,23 @@ class Planner(Lifecycle):
                 logger.info("Plan {} misses what the goal asks for; re-planning once: {}", plan.id, feedback)
                 await self._status(context, "Adjusting the plan...")
                 retry_plan, retry_verification = await self._plan_and_verify(
-                    goal, {**context, "plan_feedback": feedback}, tracer, span, show_all=False
+                    goal,
+                    {**context, "plan_feedback": feedback, **self._checklist_for_prompt(requirements)},
+                    tracer,
+                    span,
+                    show_all=False,
                 )
                 retry_device_gaps = [
                     *device_issues(check_goal, retry_plan.tasks, devices),
                     *device_param_issues(check_goal, retry_plan.tasks, devices),
+                    *cross_device_copy_issues(check_goal, retry_plan.tasks, devices, offered),
                 ]
                 retry_soft = [
                     i
                     for i in [
                         *coverage_issues(check_goal, retry_plan.tasks, offered),
                         *redundant_listing_issues(retry_plan.tasks),
+                        *(map_requirements(requirements, retry_plan.tasks, stage=stage).issues if mapping else []),
                     ]
                     if i not in retry_verification["issues"]
                 ]
@@ -389,6 +438,9 @@ class Planner(Lifecycle):
                     plan.context = context
             if not asked:
                 self._add_reply_notes(plan.tasks, unmet_requests(check_goal, plan.tasks, offered))
+            if mapping is not None and requirements and not asked:
+                # What the final plan covers; a part still uncovered is reported by the outcome check, never blocking
+                self._record_requirements(plan, map_requirements(requirements, plan.tasks, stage=stage), carried, span)
             if device_gaps:
                 # Running on the wrong device puts the result where the user did not ask for it: reject, say why.
                 verification = {**verification, "valid": False, "issues": [*verification["issues"], *device_gaps]}
@@ -436,6 +488,73 @@ class Planner(Lifecycle):
             )
 
             return plan
+
+    # ------------------------------------------------------------------ requirement checklist (PAI-ORCH-035 phase C)
+
+    def _start_checklist(
+        self, goal: str, context: dict[str, Any], expanding: bool, span: Any
+    ) -> tuple[list[Requirement] | None, asyncio.Task[ChecklistResult] | None]:
+        """The checklist an earlier stage of this request made, or the small model call started for a multi-part goal
+        (it runs while the planner plans). None, None: no checklist for this request (the reason is on the span)."""
+        carried = requirements_from_record(context.get(REQUIREMENTS_CONTEXT_KEY))
+        if carried is not None:
+            span.set_attribute("requirements", f"{ChecklistSource.CARRIED.value}:{len(carried)}")
+            return carried, None
+        if not self.requirement_checklist:
+            return None, None
+        if expanding or context.get("recovery") or context.get("stage_results"):
+            # one step of an outline, a replacement after a failure, a later stage: not the user's whole goal
+            span.set_attribute("requirements", f"skipped:{SkipReason.NOT_PLANNING_A_GOAL.value}")
+            return None, None
+        if is_single_part(goal):
+            span.set_attribute("requirements", f"skipped:{SkipReason.SINGLE_PART.value}")
+            return None, None
+        job = asyncio.create_task(self.checklist_writer.write(goal, context), name="requirement_checklist")
+        self._checklist_jobs.add(job)
+        job.add_done_callback(self._checklist_jobs.discard)
+        return None, job
+
+    async def _finish_checklist(
+        self,
+        carried: list[Requirement] | None,
+        job: asyncio.Task[ChecklistResult] | None,
+        asked: bool,
+        span: Any,
+    ) -> list[Requirement] | None:
+        """Wait for the checklist call (it has its own timeout). A plan that became a question needs none."""
+        if job is None:
+            return carried
+        if asked:
+            job.cancel()
+            span.set_attribute("requirements", "skipped:question")
+            return None
+        result = await job
+        span.set_attribute("requirements_ms", round(result.elapsed_ms, 1))
+        if not result.ok:
+            span.set_attribute("requirements", f"skipped:{(result.skipped or SkipReason.UNPARSABLE).value}")
+            return None
+        span.set_attribute("requirements", f"{ChecklistSource.MODEL.value}:{len(result.requirements)}")
+        return result.requirements
+
+    @staticmethod
+    def _checklist_for_prompt(requirements: list[Requirement] | None) -> dict[str, str]:
+        """The checklist block for a correction call (boundary tokens escaped: the texts are the user's words)."""
+        if not requirements:
+            return {}
+        return {REQUIREMENTS_BLOCK_CONTEXT_KEY: BOUNDARY_ESCAPE_RE.sub(BOUNDARY_REPLACEMENT, render_checklist(requirements))}
+
+    @staticmethod
+    def _record_requirements(
+        plan: Plan, mapping: RequirementMapping, carried: list[Requirement] | None, span: Any
+    ) -> None:
+        """Keep the checklist and what covers it on the plan (the outcome check and the next stage read it)."""
+        source = ChecklistSource.CARRIED if carried is not None else ChecklistSource.MODEL
+        plan.metadata[REQUIREMENTS_METADATA_KEY] = requirements_record(mapping, source=source)
+        span.set_attribute("requirement_checklist", checklist_view(mapping.requirements))
+        if mapping.uncovered:
+            span.set_attribute("requirements_uncovered", mapping.uncovered)
+        if mapping.issues:
+            span.set_attribute("requirement_issues", [i[:200] for i in mapping.issues])
 
     async def _status(self, context: dict[str, Any], message: str) -> None:
         """Progress line for the chat stream, so a second model call does not look like a hang."""
