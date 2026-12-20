@@ -38,6 +38,7 @@ Implemented. Evidence: `tests/orchestration/test_executor_for.py`, `test_builtin
 - `capability_router.py` is 985 lines mixing indexing, scoring and diagnosis.
 - `capability_resolver.py` and `device_selector.py` were read line by line in the deep audit; they have no direct tests and two small defects (below).
 - Permission awareness is only as complete as device reports: only Linux reports per-plugin permissions today (CLAUDE.md).
+- Fixed 2026-12-20 (ISS-0388): `describe_capabilities_with_schema` listed switched-off built-in plugins to the planner (see Change history 1.3).
 
 ## Deep audit 2026-12-11
 
@@ -53,4 +54,5 @@ Full list with reproductions: [deep_audit_findings.md](deep_audit_findings.md); 
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
+| 2026-12-20 | 1.3 | ISS-0388. Cause: the "defensive" loop at the end of `describe_capabilities_with_schema` (from the first built-ins commit) put back every registry built-in missing from the index, which since per-user switches (`requires_user_enable`) includes every capability of a built-in plugin the user has NOT switched on, so the planner was shown tools it may not use (45 of 127, 21k of 89k prompt characters in the live harness) and a plan using one was refused (`builtin_missing_from_index`) and cost a full correction call. Change: the loop skips `requires_user_enable` entries. Test: `tests/orchestration/test_builtin_plugin_gating.py::test_the_planner_is_not_shown_a_plugin_the_user_has_not_enabled` (fails on the old code for all five families) | Fast planning ([PAI-LLM-012](../10_llm_and_voice/fast_planning_defaults.md)) |
 | 2026-12-14 | 1.2 | `DeviceSelector.select` now prefers the requesting device among targets with an EQUAL score (and never over a better score or a pinned device); before, ties fell to the alphabetical device id. `TaskManager._pin_data_bound_device` pins the requester (or fails with `device_choice_needed`) for an unpinned step with a path parameter. Changes existing routing for every capability with tied scores: flagged for owner review (PAI-PLG-015, 5.9.2) | File path resolution step 11 |

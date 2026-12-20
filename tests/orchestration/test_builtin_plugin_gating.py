@@ -89,6 +89,17 @@ async def test_hidden_until_enabled_then_offered(pid):
     assert not set(cap_ids) & set(await other._build_index("u1"))
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pid", CASES)
+async def test_the_planner_is_not_shown_a_plugin_the_user_has_not_enabled(pid):
+    """The planner's list (`describe_capabilities_with_schema`) follows the index: a switched-off built-in plugin is
+    not shown and then refused as `builtin_missing_from_index` (ISS-0388)."""
+    router, cap_ids = _router(pid, set())
+    assert not set(cap_ids) & set(await router.describe_capabilities_with_schema("u1"))
+    router, cap_ids = _router(pid, {pid})
+    assert set(cap_ids) <= set(await router.describe_capabilities_with_schema("u1"))
+
+
 def test_plugin_info_matches_capabilities():
     assert tuple(documents_plugin_info().capabilities) == DOCUMENTS_CAPABILITIES
     assert tuple(notes_plugin_info().capabilities) == NOTES_CAPABILITIES
