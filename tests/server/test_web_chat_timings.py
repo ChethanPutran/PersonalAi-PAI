@@ -1,0 +1,65 @@
+"""The web chat's steps box shows how long each stage line and each step took, and the request's total time.
+
+The page's own ``secs`` and ``stepsBox`` functions are run in Node against a tiny fake DOM (skipped without Node)."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from pai.api.routes import home
+
+CHAT = Path(home.__file__).parent.parent / "user" / "chat.html"
+NODE = shutil.which("node")
+
+FAKE_DOM = """
+class E {
+  constructor(tag, cls, text) { this.tag = tag; this.cls = cls || ""; this.children = []; this.dataset = {};
+    this._text = text || ""; this.classList = { toggle() {} }; }
+  append(...c) { this.children.push(...c); }
+  remove() {}
+  get firstChild() { return this.children[0]; }
+  get lastChild() { return this.children[this.children.length - 1]; }
+  set textContent(t) { this._text = t; }
+  get textContent() { return this._text; }
+}
+const el = (tag, cls, text) => new E(tag, cls, text);
+const toBottom = () => {};
+"""
+
+SCENARIO = """
+const s = stepsBox();
+s.note({ stage: "planning", message: "Understanding your request...", elapsed_ms: 0 });
+s.step({ task_id: "t1", capability: "files.list", state: "running", elapsed_ms: 2100 });
+s.step({ task_id: "t1", capability: "files.list", state: "completed", duration_ms: 800, elapsed_ms: 2900 });
+s.note({ stage: "reply", message: "Writing the reply", elapsed_ms: 2950 });
+s.finish({ status: "completed", elapsed_ms: 4200, tasks: [] }, null);
+const rows = s.box.children.filter(c => c.cls === "st").map(r => [r.children[1].textContent, r.lastChild.textContent]);
+console.log(JSON.stringify({ head: s.box.children[0].children[1].textContent, rows }));
+"""
+
+
+def _page_functions() -> str:
+    html = CHAT.read_text(encoding="utf-8")
+    return html[html.index("function secs(ms)") : html.index("/* A step of this request needs approval")]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_each_line_shows_its_time_and_the_header_the_total():
+    script = FAKE_DOM + _page_functions() + SCENARIO
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
+    result = json.loads(out)
+    assert result["rows"] == [
+        ["Understanding your request\u2026", "2.1 s"],  # planning lasted until the first step started
+        ["Finished files.list", "0.8 s"],  # the step's own server time
+        ["Writing the reply", "1.3 s"],  # until the request ended
+    ]
+    assert result["head"] == "Done \u00b7 1 step \u00b7 4.2 s"
+
+
+def test_an_older_server_without_times_still_renders():
+    """No `elapsed_ms` anywhere (an older backend): no time is shown and nothing breaks."""
+    js = _page_functions()
+    assert 'typeof ms === "number"' in js and "total !== null" in js

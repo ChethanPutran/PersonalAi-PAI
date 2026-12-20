@@ -949,12 +949,7 @@ class QuietPlanCard extends StatelessWidget {
   }
 
   /// "0.4 s", "12 s", "3 min": how long a finished step ran.
-  static String durationLabel(Duration d) {
-    final ms = d.inMilliseconds;
-    if (ms < 10000) return '${(ms / 1000).toStringAsFixed(1)} s';
-    if (ms < 60000) return '${(ms / 1000).round()} s';
-    return '${(ms / 60000).round()} min';
-  }
+  static String durationLabel(Duration d) => progressDurationLabel(d);
 
   Widget _step(BuildContext context, ProgressEntry s, double hPad, {bool next = false}) {
     final d = context.design;
@@ -986,15 +981,16 @@ class QuietPlanCard extends StatelessWidget {
       ProgressState.waiting => ring(warn, width: 1.75),
       ProgressState.pending => ring(d.hairlineStrong),
     };
-    // At the right: what the boards show for each state (desktop: run time; phone: the device that ran it).
+    // At the right: what the boards show for each state (a finished line: its time; on a phone also the device).
+    final doneLabel = [
+      if (phone && s.deviceName != null) s.deviceName!,
+      if (s.duration != null) durationLabel(s.duration!),
+    ].join(' · ');
     final (String? label, Color? labelColor, bool labelStrong) = switch (s.state) {
       ProgressState.running => ('Running', d.accentText, false),
       ProgressState.waiting => ('Needs you', warn, true),
       ProgressState.failed => ('Failed', p.red, true),
-      ProgressState.ok =>
-        phone
-            ? (s.deviceName, p.faint, false)
-            : (s.duration == null ? null : durationLabel(s.duration!), p.faint, false),
+      ProgressState.ok => (doneLabel.isEmpty ? null : doneLabel, p.faint, false),
       ProgressState.pending => (phone && next ? 'Next' : null, p.faint, false),
     };
     final tint = switch (s.state) {

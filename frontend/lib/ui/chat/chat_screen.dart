@@ -519,6 +519,7 @@ class _ChatScreenState extends State<ChatScreen> {
     var index = -1;
     var gotAny = false;
     var failedTurn = false;
+    int? totalMs; // the server's time for the whole request (`done` / the POST reply), shown in the progress title
     final progress = _progress = RequestProgress();
 
     // A reply arrives as many tiny deltas. Rendering each one (rebuilding the list and re-parsing the
@@ -570,7 +571,8 @@ class _ChatScreenState extends State<ChatScreen> {
         final ev = events.current;
         switch (ev) {
           case ChatStreamStatus():
-            progress.note(ev.stage, ev.message); // the header comes from the status WS; this keeps the full list
+            // the header comes from the status WS; this keeps the full list, each line timed by the server
+            progress.note(ev.stage, ev.message, elapsedMs: ev.elapsedMs);
           case ChatStreamPlan():
             progress.plan(ev);
           case ChatStreamStep():
@@ -590,6 +592,7 @@ class _ChatScreenState extends State<ChatScreen> {
             gotAny = true;
             flush?.cancel();
             flush = null;
+            totalMs = ev.response.elapsedMs;
             if (ev.response.status == 'superseded') {
               // A newer message of this session replaced this one while it was still being planned: that turn answers
               // for both, so this one shows no reply of its own.
@@ -628,11 +631,12 @@ class _ChatScreenState extends State<ChatScreen> {
         idempotencyKey: key,
         attachments: attachments,
       );
+      totalMs = res.elapsedMs;
       if (res.status != 'superseded') showAssistant(res.message);
     } finally {
       _stopTurn = null;
       flush?.cancel();
-      progress.finish(failed: failedTurn);
+      progress.finish(failed: failedTurn, totalMs: totalMs);
       if (!progress.isEmpty) _progressByMessage[msgId] = progress;
       if (identical(_progress, progress)) _progress = null;
       if (mounted) setState(() {});
@@ -1869,6 +1873,16 @@ class _ProgressSheet extends StatelessWidget {
                           style: TextStyle(color: e.state == ProgressState.failed ? scheme.error : null),
                         ),
                       ),
+                      if (e.duration != null) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          progressDurationLabel(e.duration!),
+                          style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

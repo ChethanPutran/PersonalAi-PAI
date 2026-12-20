@@ -133,7 +133,7 @@ void main() {
         expect(find.byKey(const Key('chat-plan-device')), findsOneWidget);
         expect(find.text('Next'), findsNothing);
       } else {
-        expect(find.text('Desk Linux'), findsOneWidget, reason: 'the device that ran the step');
+        expect(find.text('Desk Linux · 0.4 s'), findsOneWidget, reason: 'the device that ran the step, and its time');
         expect(find.text('Next'), findsOneWidget);
       }
       expect(t.takeException(), isNull);
