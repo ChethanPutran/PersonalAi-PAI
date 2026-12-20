@@ -1,0 +1,17 @@
+id: orchestration.outcome_judge
+current: v1.0.0
+description: >
+  The outcome judge of PAI-ORCH-035 phase D: for the parts of a request that the code evidence could not judge, a small
+  model reads the bounded results of the steps that did them and answers done / not_done / unsure per part, with a reason
+  code from a closed set. Results are untrusted DATA. The answer only changes what the reply says; it never re-runs,
+  re-plans or approves anything and it cannot override a code verdict of not_done.
+
+variables:
+  goal:           "User's goal as plain text (boundary tokens escaped)"
+  items_block:    "The parts to judge, one line per part: id, kind, text"
+  evidence_block: "The results of the steps that did them (fenced, escaped, cut)"
+
+versions:
+  v1.0.0:
+    created_at: "2026-12-20"
+    notes: "Initial version: the outcome judge (PAI-ORCH-035 phase D)."

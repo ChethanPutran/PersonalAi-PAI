@@ -153,8 +153,9 @@ The outcome check never re-runs, re-plans or approves anything. It changes only 
 |---|---|---|---|
 | A | Outcome check, code evidence only (4.2 without the judge), reply wording, `goal_met`, trace | PAI-ORCH-034 phase 5 (output contracts) | Done 2026-12-15 (section 10.1) |
 | B | "Try again" (4.3): recognition, decision table, rerun through resume | A (uses `not_done`) | Done 2026-12-15, off by default (section 10.2) |
-| C | Requirement checklist (4.1): single-part rule, parallel small call, `covers`, mapping checks, carried to A | A | Not Started |
-| D | Outcome judge behind `outcome_check_judge`, measured on the local model | A, C | Not Started |
+| C | Requirement checklist (4.1): single-part rule, parallel small call, `covers`, mapping checks, carried to A | A | Done 2026-12-20, off by default (section 12) |
+| D | Outcome judge behind `outcome_check_judge`, measured on the local model | A, C | Done 2026-12-20, off by default (section 12) |
+| E | Plan check by a model (`plan_check_llm`): closed problem codes, code-worded corrections (added 2026-12-20, section 12) | C | Done 2026-12-20, off by default |
 
 A comes first because it is pure code, cheap, and removes the worst user-facing failure (a request reported done that was not). B reuses existing resume machinery. C and D add model calls and are measured before they are switched on.
 
@@ -223,9 +224,74 @@ A comes first because it is pure code, cheap, and removes the worst user-facing 
 - Trace: span `orchestrator.retry` (`said_yes`, `decision`, `reason`, `parent_plan_id`, `steps`, and for a rerun `plan_id`, `reused`, `adopted`); `orchestrator.route` has `how: retry`; the planner span has `retry: <decision>`.
 - Tests: `tests/orchestration/test_retry_request.py` (recognition, every decision row, target rules, single-stage rule, and whole requests against the real plan and attempt stores and the real DAG scheduler: only the failed step is sent, under the new request id and not pre-approved, the old plan superseded and the new one `retry` version 2; denied and ask-first explained and rerun only after yes; another message drops the offer; a plan failure and a goal not met are planned again with the note; "try again with ..." is new; another user or session is never retried; staged requests are planned again; switch off = as before).
 
+## 12. As Built (phases C, D and the plan check, 2026-12-20)
+
+The code of C (`planning/checklist.py`, the mapping in `planning/requirements.py`, `covers` in the planner prompt) was merged
+earlier without its wiring; this section records what makes it work and the two checks that were still missing.
+
+### 12.1 Switches (all in `orchestration`, all off by default, all reloadable from Settings)
+
+| Switch | What it turns on | Extra model calls |
+|---|---|---|
+| `requirement_checklist` | phase C: the checklist beside the first planner call, mapping, one correction, carried to stage 2 and the outcome check | one small call (`chat` route, 4 s timeout) for a multi-part goal |
+| `plan_check_llm` | the plan check (12.3) | one small call (6 s timeout) per multi-part plan, one more on the corrected plan |
+| `outcome_check_judge` | phase D (12.4) | one small call (8 s timeout) when a part is `unchecked` |
+
+`TaskOrchestrator.apply_goal_check_flags` sets them at start and from `config.reload._reload_planning` (group `planning`). They
+are off because each adds a call whose value is measured first (G4: none for a single-part goal, at most one small call per check).
+
+### 12.2 Checklist wiring (phase C)
+
+- The planner flag `requirement_checklist` is set from the config (it was never set before). `Planner._record_requirements` keeps the
+  checklist and the steps covering each part on `plan.metadata["requirements"]`.
+- `TaskOrchestrator._check_outcome` reads it (`requirements_from_record`) and passes it to `check_outcome`, so verdicts are per part
+  (`r2 summarize it: NOT DONE`), not per step. A later stage gets the record as `context["requirements"]`
+  (`_carried_requirements`); its plan merges its own steps into the same parts.
+- `outcome_check._combine`: a part answered by the reply (`answered_in_reply`) or whose steps left no result (replaced by a re-plan) is
+  `unchecked`, not `not_planned`; only a part with no step at all is `not_done: not_planned`.
+
+### 12.3 Plan check by a model
+
+- `planning/plan_critic.py`, prompt `planning.plan_check` v1.0.0. Runs in `Planner.create_plan` step 5, after the verifier and the
+  coverage checks passed, for a multi-part goal whose plan has a tool step and does not end in `plan.continue` (not for an outline step,
+  a recovery or a later stage). Input: the goal, the checklist, the plan as text (fenced `PLAN`, escaped, cut at 6000 characters,
+  parameters cut at 240).
+- Output is closed: `{"verdict": "ok" | "problems", "problems": [{"code", "step", "requirement"}]}` with `code` one of `missing_step`,
+  `wrong_target`, `wrong_order`, `extra_step`, `wrong_value`; at most 3; a step or requirement id not in the plan is dropped. Code writes
+  the correction (`plan_check: wrong_target (step task_2): ...`, fixed sentences); nothing the model wrote reaches the planner.
+- A problem joins the soft gaps: ONE re-plan (shared with the coverage and checklist corrections), the corrected plan is checked once
+  more and kept only if it has fewer problems. If it still has problems the plan runs (never blocking) and the problems stay on
+  `plan.metadata["plan_check"]`. A timeout, an error or an unusable answer is a recorded skip and nothing else.
+- Trace (planner span): `plan_check` (`ok` | `problems:N` | `skipped:<reason>`), `plan_check_ms`, `plan_check_retry`.
+
+### 12.4 Outcome judge (phase D)
+
+- `orchestration/outcome_judge.py`, prompt `orchestration.outcome_judge` v1.0.0. Only `unchecked` parts that have steps are sent (at most 8);
+  the evidence is each step's output cut at 1200 characters (6000 in all), fenced `STEP_RESULTS` with its markers escaped.
+- Answer per part: `done` | `not_done` (+ reason `missing_content`, `wrong_target`, `error_in_output`, `partial`, `off_topic`) | `unsure`. It
+  turns `unchecked` into `done` or `not_done: judged` (`by: judge`) and changes nothing else: a code verdict is never overridden, `unsure`,
+  a missing part, a timeout, an error or an unparsable answer keep `unchecked`. The reply gets the fixed phrase of the reason code.
+- Without a checklist the parts are the plan's own steps, so a step with no declared contract (the search and summary of ISS-0391's
+  request) is judged too. Trace (`orchestrator.outcome_check`): `by` (`code` | `code+judge`), `judge`, `judge_asked`, `judge_ms`, `judge_verdicts`.
+
+### 12.5 Safety
+
+Both new calls read untrusted text (a goal, a plan, tool output), so each follows the checklist's rules: input fenced and escaped, strict
+closed-schema parsing, id validation against the plan, fixed wording for everything that reaches the planner or the reply, hard timeout,
+every failure a skip. Neither can run, approve, re-run or block anything. Tests: `tests/planning/test_goal_check_models.py`,
+`tests/orchestration/test_outcome_judge.py` (including a result or plan that tries to close its fence).
+
+### 12.6 Known limits
+
+- Off by default and not yet measured on the local model: the next step is a live comparison (`goal_met` known / unknown rate, false
+  `not_done` rate of the judge, extra latency) before switching any of them on.
+- The checks use the `chat` route (no own route yet); a slow chat model makes the timeouts skip them.
+- The plan check judges the plan text only; it does not know which devices are online (the verifier and `device_issues` do).
+
 ## 11. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-15 | Draft: requirement checklist, outcome check, retry without replanning |
 | 0.2 | 2026-12-15 | Approved with the section 9 defaults; phases A (outcome check, `chat.reply` v1.8.0, `goal_met`) and B ("try again" reruns the same plan, behind `orchestration.retry_without_replan`) built; section 10 records them as built (ISS-0354) |
+| 0.4 | 2026-12-20 | Phases C and D wired (`requirement_checklist`, `outcome_check_judge`), plan check by a model added (`plan_check_llm`), section 12; fixes the checklist's outcome verdicts (ISS-0392) |

@@ -142,6 +142,20 @@ class OrchestratorConfig(BaseModel):
     # rate limit...) reruns the SAME plan: completed steps are reused, only the failed and unrun ones run again, each
     # authorized and confirmed as new (orchestration/retry_request.py, PAI-ORCH-035 phase B). A plan that was the problem
     # is planned again; a permission denial is only explained until the user says yes. Off by default.
+    # PAI-ORCH-035 phase C: for a multi-part goal, one small model call (route `chat`, beside the first planner call, hard
+    # timeout) lists what the user asked for; code maps each part to the plan's steps and asks the planner for ONE
+    # correction when a part has no step. The outcome check then judges each part. A wrong checklist costs at most one
+    # extra planner call; it never blocks a plan. Off by default until measured.
+    requirement_checklist: bool = Field(default=False)
+    # PAI-ORCH-035 plan check: after the plan is verified, a small model reads the goal (and checklist) and the plan and
+    # answers with CLOSED problem codes (a missing step, a wrong target, a wrong order, an extra step); code turns them
+    # into fixed-wording corrections (at most one re-plan, shared with the other coverage gaps). Multi-part goals only.
+    # The model's own words never reach the planner. Off by default.
+    plan_check_llm: bool = Field(default=False)
+    # PAI-ORCH-035 phase D: for a requirement the code evidence cannot judge (`unchecked`), a small model reads the bounded,
+    # boundary-wrapped step outputs and answers done / not_done / unsure from a closed set; it can never override a code
+    # `not_done` and `unsure` or any failure keeps `unchecked`. It only changes what the reply says. Off by default.
+    outcome_check_judge: bool = Field(default=False)
     retry_without_replan: bool = Field(default=False)
     # How old (minutes since it ended) the failed request of the same chat session may be for "try again" to rerun it.
     retry_window_minutes: int = Field(default=60, ge=1, le=1440)

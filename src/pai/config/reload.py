@@ -49,6 +49,9 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "orchestration.hierarchical_max_total_tasks",
         "orchestration.hierarchical_max_planner_calls",
         "orchestration.hierarchical_revise",
+        "orchestration.requirement_checklist",
+        "orchestration.plan_check_llm",
+        "orchestration.outcome_check_judge",
     ),
 }
 
@@ -224,6 +227,15 @@ def _reload_planning(context: Any, config: Any) -> str:
     if decomposer is not None:
         decomposer.staged_planning = staged
     orchestrator.strategies = registry
+    # the model-backed goal checks (PAI-ORCH-035): plain flags, swapped as a whole
+    orchestrator.apply_goal_check_flags(config.orchestration)
+    o = config.orchestration
+    logger.info(
+        "goal checks: checklist {}, plan check {}, outcome judge {}",
+        "on" if o.requirement_checklist else "off",
+        "on" if o.plan_check_llm else "off",
+        "on" if o.outcome_check_judge else "off",
+    )
     return f"planning strategy: {registry.default.value}"
 
 
