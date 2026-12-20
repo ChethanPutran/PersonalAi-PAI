@@ -446,3 +446,84 @@ async def test_sse_sends_the_plan_before_its_steps_with_titles_devices_and_durat
     assert running["device_name"] == "Chethan's laptop" and running["duration_ms"] is None
     assert done["state"] == "completed" and done["duration_ms"] == 412 and done["device_id"] == "laptop-1"
     assert bus.subs == {}
+
+
+async def test_sse_frames_carry_the_time_since_the_request_arrived_and_done_carries_the_total(monkeypatch):
+    """The apps time each stage line and the whole request from `elapsed_ms` (status, step, done)."""
+    bus = FakeBus()
+    ctx = SimpleNamespace(
+        database=FakeDB(), orchestrator=SimpleNamespace(event_bus=bus, idempotency=IdempotencyRegistry())
+    )
+
+    async def fake_run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None, uploads=None):
+        for h in bus.handlers("chat.status"):
+            await h(SimpleNamespace(data={"request_id": request_id, "stage": "planning", "message": "Planning"}))
+        await asyncio.sleep(0.05)  # planning takes a while
+        for h in bus.handlers("dag.task_started"):
+            await h(SimpleNamespace(event_type="dag.task_started", data={"request_id": request_id, "task_id": "t1"}))
+        await asyncio.sleep(0.05)
+        for h in bus.handlers("dag.task_finished"):
+            await h(
+                SimpleNamespace(
+                    event_type="dag.task_finished",
+                    data={"request_id": request_id, "task_id": "t1", "status": "completed", "duration_ms": 50},
+                )
+            )
+        return chat_routes.ChatResponse(message="ok", status="completed", session_id="s1", tasks=[])
+
+    monkeypatch.setattr(chat_routes, "_run_chat", fake_run_chat)
+    http = SimpleNamespace(is_disconnected=lambda: asyncio.sleep(0, result=False))
+    body = chat_routes.ChatRequest(device_id="d", message="hi")
+    events = parse(await collect(await chat_routes.chat_stream(body, http, user_id="u", context=ctx, idempotency_key=None)))
+
+    stamps = [d["elapsed_ms"] for e, d in events if e in ("status", "step")]
+    assert len(stamps) == 3 and stamps == sorted(stamps)
+    assert stamps[1] - stamps[0] >= 40  # the planning line lasted until the step started
+    done = events[-1][1]
+    assert done["elapsed_ms"] >= stamps[-1] >= 90
+    assert [d["duration_ms"] for e, d in events if e == "step"] == [None, 50]
+
+
+async def test_a_finished_step_frame_carries_its_result_line_and_a_running_one_does_not(monkeypatch):
+    """The activity feed shows what a step produced ("12 entries"): the event's code-built `summary`, capped again."""
+    bus = FakeBus()
+    ctx = SimpleNamespace(
+        database=FakeDB(), orchestrator=SimpleNamespace(event_bus=bus, idempotency=IdempotencyRegistry())
+    )
+
+    async def fake_run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None, uploads=None):
+        for kind, extra in (
+            ("dag.task_started", {"summary": "ignored"}),
+            ("dag.task_finished", {"status": "completed"}),
+        ):
+            for h in bus.handlers(kind):
+                data = {"request_id": request_id, "task_id": "t1", "summary": "12 entries" + "x" * 100, **extra}
+                await h(SimpleNamespace(event_type=kind, data=data))
+        return chat_routes.ChatResponse(message="ok", status="completed", session_id="s1", tasks=[])
+
+    monkeypatch.setattr(chat_routes, "_run_chat", fake_run_chat)
+    http = SimpleNamespace(is_disconnected=lambda: asyncio.sleep(0, result=False))
+    body = chat_routes.ChatRequest(device_id="d", message="hi")
+    stream = await chat_routes.chat_stream(body, http, user_id="u", context=ctx, idempotency_key=None)
+    events = parse(await collect(stream))
+    running, finished = [d for e, d in events if e == "step"]
+    assert running["summary"] is None
+    assert finished["summary"].startswith("12 entries") and len(finished["summary"]) == 60
+
+
+async def test_post_chat_reports_its_total_time(monkeypatch):
+    async def fake_run_chat(request, user_id, orchestrator, db, *, request_id=None, uploads=None):
+        await asyncio.sleep(0.03)
+        return chat_routes.ChatResponse(message="ok", status="completed", session_id="s1", tasks=[])
+
+    monkeypatch.setattr(chat_routes, "_run_chat", fake_run_chat)
+    orchestrator = SimpleNamespace(idempotency=IdempotencyRegistry())
+    out = await chat_routes.chat(
+        chat_routes.ChatRequest(device_id="d", message="hi"),
+        SimpleNamespace(headers={}),
+        user_id="u",
+        orchestrator=orchestrator,
+        db_session=None,
+        idempotency_key=None,
+    )
+    assert out.elapsed_ms is not None and out.elapsed_ms >= 25

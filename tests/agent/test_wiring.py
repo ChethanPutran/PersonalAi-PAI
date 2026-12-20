@@ -13,9 +13,12 @@ from helpers import isolated_config
 
 from pai.agent.errors import AgentSpawnError
 from pai.agent.models import AgentEventKind, AgentSpec, AgentState
+from pai.agent.plugin import AGENT_PLUGIN_ID
 from pai.agent.sources import OrchestratorCapabilitySource
 from pai.agent.tools import resolve_tool_patterns
+from pai.orchestration.capability_router import CapabilityRouter
 from pai.server.factory import create_application
+from pai.storage.repositories.plugin import UserPluginRepository
 
 USER = "agent-it-user"
 
@@ -44,9 +47,20 @@ def test_runtime_and_routes_are_wired(booted):
     assert "/api/v1/agents" in client.get("/openapi.json").json()["paths"]
 
 
+async def _enable_agent_plugin(router: CapabilityRouter) -> None:
+    """Switch the agent plugin on for USER the way the app's toggle does (it is off for every user until then)."""
+    async with router._session_factory() as session:
+        await UserPluginRepository(session).set_enabled(USER, AGENT_PLUGIN_ID, True)
+        await session.commit()
+    router.invalidate(USER)  # the enable route does this too: the index is cached per user
+
+
 def test_planner_sees_agent_capabilities_but_agents_cannot_get_them(booted):
     client, ctx = booted
     router = ctx.orchestrator.capability_router
+    hidden = client.portal.call(router.describe_capabilities_with_schema, USER)
+    assert "agent.start" not in hidden, "the planner must not see a plugin the user has not switched on (ISS-0393)"
+    client.portal.call(_enable_agent_plugin, router)
     caps = client.portal.call(router.describe_capabilities_with_schema, USER)
     assert {"agent.start", "agent.message", "agent.status", "agent.cancel", "agent.list"} <= set(caps)
     assert "goal" in caps["agent.start"]["parameters"]["properties"]

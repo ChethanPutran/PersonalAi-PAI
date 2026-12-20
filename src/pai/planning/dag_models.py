@@ -92,6 +92,7 @@ class DagTaskFinishedEvent(DagEvent):
     title: str | None = None
     device_id: str | None = None  # the device that ran it (TaskResult.device_id), when known
     duration_ms: int | None = None  # wall time from its start event to its end; None when it never started here
+    summary: str | None = None  # what it produced, built in code from the output's shape (planning.step_summary)
     completed: int = 0
     failed: int = 0
     skipped: int = 0

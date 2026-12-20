@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.19
+current: v1.3.21
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -280,3 +280,19 @@ versions:
       boundary-wrapped data) and the "covers" field on steps, rendered ONLY when the block is not empty, which is a
       correction after the checklist found a part no step does (orchestration.requirement_checklist, off by
       default). Without it the prompt renders byte-identical to v1.3.18 (test).
+  v1.3.20:
+    created_at: "2026-12-20"
+    notes: >
+      v1.3.19 laid out for provider prompt caching (PAI-LLM-012), no wording changed: everything that is the same for
+      every request of a user (the rules, then the capability list) now comes first, everything that changes per
+      request after it. The CONTEXT section (current time to the microsecond, timezone, source device) moved from
+      before the capability list to right after it, and the retry rule left the RULES list for its own RETRY section
+      after the goal, next to the plan correction (the requirement checklist block stays after the capability list).
+      Two different goals now share 88.6k of 89k prompt characters instead of 11.2k, and a correction call shares its
+      whole prefix with the first call.
+  v1.3.21:
+    created_at: "2026-12-20"
+    notes: >
+      Step names are what the user sees while a step runs in the chat's activity feed (PAI-FE-014): OUTPUT FORMAT asks
+      for an -ing verb and its target, and the eight example names follow that style ("Newest download" -> "Finding
+      the newest download"). Nothing else changed.

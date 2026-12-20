@@ -20,12 +20,28 @@ class ProgressEntry {
   /// The device the step runs (or ran) on, by name, when known.
   String? deviceName;
 
-  /// How long the step ran, once it finished (server time).
+  /// How long the line took, once it finished (server time): a step's own run time, or for a stage line the time
+  /// from it to the next event of the request.
   Duration? duration;
   String? error;
 
+  /// When the line started, in milliseconds since the server received the request (null from an older server).
+  int? startedMs;
+
+  /// What a finished step produced ("12 entries"), shown under it like a coding agent's tool result. Server-built
+  /// from the output's shape; null for a stage line, a failed step or an older server.
+  String? summary;
+
   /// The step's own words: its title, else its capability id.
   String get label => title ?? capability ?? text;
+}
+
+/// A duration as the progress lists show it: "0.8 s", "12 s", "3 min".
+String progressDurationLabel(Duration d) {
+  final ms = d.inMilliseconds;
+  if (ms < 10000) return '${(ms / 1000).toStringAsFixed(1)} s';
+  if (ms < 60000) return '${(ms / 1000).round()} s';
+  return '${(ms / 60000).round()} min';
 }
 
 /// The ordered stages and tool steps of ONE chat request, built from the `status` and `step` events of
@@ -37,8 +53,12 @@ class RequestProgress extends ChangeNotifier {
   String _title = 'Working…';
   bool _finished = false;
   bool _failed = false;
+  Duration? _total;
 
   String get title => _title;
+
+  /// The whole request's server time, once it finished (null from an older server or before the end).
+  Duration? get total => _total;
   bool get finished => _finished;
   bool get failed => _failed;
 
@@ -97,18 +117,33 @@ class RequestProgress extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const _redundantOnceListed = {'planned', 'executing'};
+
   static String _tidy(String s) => s.replaceFirst(RegExp(r'\.{3}$'), '…');
 
-  void _settle() {
+  /// The stage line still running ends at [atMs] (the next event's server time): it is done, and took from its own
+  /// start to then.
+  void _settle([int? atMs]) {
     final l = _last;
-    if (l != null && l.state == ProgressState.running) l.state = ProgressState.ok;
+    if (l == null || l.state != ProgressState.running) return;
+    l.state = ProgressState.ok;
+    final from = l.startedMs;
+    if (atMs != null && from != null && atMs >= from) l.duration = Duration(milliseconds: atMs - from);
   }
 
-  void note(String stage, String message) {
+  void note(String stage, String message, {int? elapsedMs}) {
     if (_finished || message.isEmpty) return;
-    _settle();
     final text = _tidy(message);
-    _last = ProgressEntry(text, stage == 'failed' ? ProgressState.failed : ProgressState.running);
+    // Once the steps are listed, "Plan ready: 2 steps" and "Running 2 tool tasks" say nothing the list does not:
+    // they only move the title (as the web feed does).
+    if (_byTask.isNotEmpty && _redundantOnceListed.contains(stage)) {
+      _title = text;
+      notifyListeners();
+      return;
+    }
+    _settle(elapsedMs);
+    _last = ProgressEntry(text, stage == 'failed' ? ProgressState.failed : ProgressState.running)
+      ..startedMs = elapsedMs;
     entries.add(_last!);
     _title = text;
     notifyListeners();
@@ -122,16 +157,24 @@ class RequestProgress extends ChangeNotifier {
     final bad = const ['failed', 'cancelled', 'error', 'skipped'].contains(st);
     var row = _byTask[s.taskId];
     if (row == null) {
-      _settle();
+      _settle(s.elapsedMs);
       row = ProgressEntry('', ProgressState.running, taskId: s.taskId);
       _byTask[s.taskId] = row;
       entries.add(row);
+    } else if (row.startedMs == null && row.state == ProgressState.pending) {
+      _settle(s.elapsedMs); // a planned step starting ends the stage line before it, as a new one does
     }
+    if (st == 'running') row.startedMs ??= s.elapsedMs;
     if (s.capability.isNotEmpty) row.capability = s.capability;
     if (s.title != null) row.title = s.title;
     if (s.deviceName != null) row.deviceName = s.deviceName;
-    if (s.durationMs != null) row.duration = Duration(milliseconds: s.durationMs!);
+    if (s.durationMs != null) {
+      row.duration = Duration(milliseconds: s.durationMs!);
+    } else if (st != 'running' && s.elapsedMs != null && row.startedMs != null && s.elapsedMs! >= row.startedMs!) {
+      row.duration = Duration(milliseconds: s.elapsedMs! - row.startedMs!); // no run time of its own: start to end
+    }
     row.error = s.error;
+    row.summary = ok ? s.summary : null;
     // With a title the line is the title itself (the card's mark says running / done); without one, the old wording.
     final title = row.title;
     row.text = title != null
@@ -155,10 +198,12 @@ class RequestProgress extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The request ended: nothing stays "running". [error] is a failure that has no step of its own.
-  void finish({String? error, bool failed = false}) {
+  /// The request ended: nothing stays "running". [error] is a failure that has no step of its own; [totalMs] is the
+  /// server's time for the whole request (the `done` event's `elapsed_ms`), shown in the title.
+  void finish({String? error, bool failed = false, int? totalMs}) {
     if (_finished) return;
-    _settle();
+    _settle(totalMs);
+    if (totalMs != null) _total = Duration(milliseconds: totalMs);
     for (final e in entries) {
       // A step still running when the reply ended is settled as done (its event may land after the stream closed);
       // one that never started stays pending, and an unanswered approval stays waiting.
@@ -168,7 +213,10 @@ class RequestProgress extends ChangeNotifier {
     _failed = failed || error != null || entries.any((e) => e.state == ProgressState.failed && e.taskId == null);
     _finished = true;
     final n = stepCount;
-    _title = '${_failed ? 'Failed' : 'Done'}${n > 0 ? ' · $n step${n > 1 ? 's' : ''}' : ''}';
+    final t = _total;
+    _title =
+        '${_failed ? 'Failed' : 'Done'}${n > 0 ? ' · $n step${n > 1 ? 's' : ''}' : ''}'
+        '${t != null ? ' · ${progressDurationLabel(t)}' : ''}';
     notifyListeners();
   }
 }

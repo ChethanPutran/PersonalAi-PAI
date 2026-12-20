@@ -141,6 +141,9 @@ mark.hit.cur{background:rgba(255,150,0,.65);outline:1px solid rgba(255,150,0,.9)
 .steps .st{display:flex;gap:8px;padding:3px 0 3px 4px;border-left:2px solid var(--bd);margin:2px 0 0 6px;padding-left:12px}
 .steps .st .ic{width:1em;text-align:center;flex:none}
 .steps .st[data-s=ok] .ic{color:var(--ok)}.steps .st[data-s=bad] .ic{color:var(--bad)}
+.steps .st .dur{margin-left:auto;padding-left:12px;flex:none;color:var(--mut);font-variant-numeric:tabular-nums}
+.steps .st[data-s=wait]{color:var(--mut)}
+.steps .res{margin:0 0 2px 6px;padding:0 0 2px 34px;border-left:2px solid var(--bd);color:var(--mut);font-size:.85rem}
 .pill{border-radius:999px;padding:1px 9px;font-size:.78rem;font-weight:600;background:var(--bg);color:var(--mut)}
 .pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}
 .note{margin-top:8px;font-size:.88rem;color:var(--mut)}
@@ -249,6 +252,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 :root[data-look="quiet"] .steps .st{border-left:0;margin:0;padding:3px 0;font:13px/1.5 var(--font-mono);color:var(--text)}
 :root[data-look="quiet"] .steps .st:last-child{padding-bottom:9px}
 :root[data-look="quiet"] .steps .st[data-s=run] .ic{color:var(--accent)}
+:root[data-look="quiet"] .steps .res{border-left:0;margin:0;padding:0 0 3px 22px;font:12px/1.4 var(--font-mono);color:var(--muted)}
 :root[data-look="quiet"] .dots i{background:var(--accent)}
 :root[data-look="quiet"] .task{border-color:var(--line);background:var(--soft);border-radius:10px}
 :root[data-look="quiet"] .bubble code{background:none;padding:0}
@@ -506,31 +510,62 @@ function taskCards(tasks){
   }
   return box.children.length ? box : null;
 }
+function secs(ms){ return ms < 10000 ? (ms / 1000).toFixed(1) + " s" : ms < 60000 ? Math.round(ms / 1000) + " s" : Math.round(ms / 60000) + " min"; }
 function stepsBox(){
-  // One collapsible "status": the header shows where the request is now; opened, it lists every step in order.
+  // The activity feed (PAI-FE-014), like a coding agent's tool lines: open while the request runs (the user can fold
+  // it), the plan's steps listed as soon as they are known, each running/finished step with what it does, the device
+  // and its time, and under a finished step what it produced ("⎿ 12 entries", built by the server from the output's
+  // shape, never its text). Times come from the server: `elapsed_ms` on status/step frames (a stage line lasts until
+  // the next frame), a step's own `duration_ms`, and the request's total `elapsed_ms` on `done`.
   const box = el("details", "steps"), sum = el("summary"), dots = el("span", "dots"), head = el("span", "", "Thinking");
-  dots.append(el("i"), el("i"), el("i")); sum.append(dots, head); box.append(sum);
+  dots.append(el("i"), el("i"), el("i")); sum.append(dots, head); box.append(sum); box.open = true;
   let last = null; const rows = {};
-  const mark = (row, state) => { row.dataset.s = state; row.firstChild.textContent = state === "run" ? "\u2022" : state === "bad" ? "\u2717" : "\u2713"; };
-  const add = (text, state) => { const row = el("div", "st"); row.append(el("span", "ic"), el("span", "", text)); mark(row, state); box.append(row); return row; };
-  const settle = () => { if (last && last.dataset.s === "run") mark(last, "ok"); };
+  const ICON = { run: "\u2022", bad: "\u2717", ok: "\u2713", wait: "\u25e6" };
+  const mark = (row, state) => { row.dataset.s = state; row.firstChild.textContent = ICON[state] || ICON.ok; };
+  const text = (row, t) => { row.children[1].textContent = t; };
+  const took = (row, ms) => { if (typeof ms === "number" && ms >= 0) row.lastChild.textContent = secs(ms); };
+  const add = (t, state, at) => { const row = el("div", "st"); row.append(el("span", "ic"), el("span", "", t), el("span", "dur")); if (typeof at === "number") row.dataset.t0 = at; mark(row, state); box.append(row); return row; };
+  const result = (row, line) => { if (!line) return; const r = el("div", "res", "\u23bf " + line); row.after(r); };
+  // The stage line still running ends now: it took from its own start to `at` (the next frame's elapsed time).
+  const settle = at => { if (last && last.dataset.s === "run") { mark(last, "ok"); if (typeof at === "number" && "t0" in last.dataset) took(last, at - Number(last.dataset.t0)); } };
   const title = t => { head.textContent = t; };
+  const label = d => (d.title || d.capability || "Step") + (d.device_name ? " \u00b7 " + d.device_name : "");
+  const planned = () => Object.values(rows).length > 0;
   return { box,
-    note(d){ if (!d.message) return; settle(); last = add(d.message.replace(/\.{3}$/, "\u2026"), d.stage === "failed" ? "bad" : "run"); title(d.message.replace(/\.{3}$/, "\u2026")); toBottom(); },
+    note(d){
+      if (!d.message) return;
+      const msg = d.message.replace(/\.{3}$/, "\u2026");
+      title(msg);
+      // Once the steps are listed, "Plan ready: 2 steps" / "Running 2 tool tasks" add nothing as lines of their own.
+      if (planned() && (d.stage === "planned" || d.stage === "executing")) return;
+      settle(d.elapsed_ms); last = add(msg, d.stage === "failed" ? "bad" : "run", d.elapsed_ms); toBottom();
+    },
+    plan(d){
+      for (const s of d.steps || []) {
+        if (rows[s.task_id]) continue;
+        rows[s.task_id] = add(label(s), "wait");
+      }
+      toBottom();
+    },
     step(d){
-      const cap = d.capability || "task", st = d.state, ok = ["completed", "success", "submitted"].includes(st), bad = ["failed", "cancelled", "error", "skipped"].includes(st);
+      const st = d.state, ok = ["completed", "success", "submitted"].includes(st), bad = ["failed", "cancelled", "error", "skipped"].includes(st);
       let row = rows[d.task_id];
-      if (!row) { settle(); row = rows[d.task_id] = add("", "run"); }
-      row.lastChild.textContent = st === "running" ? "Running " + cap : (ok ? "Finished " + cap : (bad ? (st === "skipped" ? "Skipped " : "Failed ") + cap + (d.error ? " \u2014 " + d.error : "") : cap + " " + st));
+      if (!row) { settle(d.elapsed_ms); row = rows[d.task_id] = add("", "run", d.elapsed_ms); }
+      else if (row.dataset.s === "wait") { settle(d.elapsed_ms); if (typeof d.elapsed_ms === "number") row.dataset.t0 = d.elapsed_ms; }
+      const what = label(d);
+      text(row, bad ? (st === "skipped" ? "Skipped: " : "Failed: ") + what + (d.error ? " \u2014 " + d.error : "") : what);
       mark(row, ok ? "ok" : bad ? "bad" : "run");
-      if (st === "running") title("Running " + cap); toBottom();
+      if (st !== "running") took(row, typeof d.duration_ms === "number" ? d.duration_ms : (typeof d.elapsed_ms === "number" && "t0" in row.dataset ? d.elapsed_ms - Number(row.dataset.t0) : null));
+      if (ok) result(row, d.summary);
+      if (st === "running") title(d.title || d.capability || "Working"); toBottom();
     },
     finish(final, failed){
-      settle(); for (const t of (final && final.tasks) || []) if (rows[t.task_id] && rows[t.task_id].dataset.s === "run") this.step({ task_id: t.task_id, capability: t.capability, state: t.status === "failed" ? "failed" : "completed", error: t.error });
+      const total = final && typeof final.elapsed_ms === "number" ? final.elapsed_ms : null;
+      settle(total); for (const t of (final && final.tasks) || []) if (rows[t.task_id] && rows[t.task_id].dataset.s === "run") this.step({ task_id: t.task_id, capability: t.capability, state: t.status === "failed" ? "failed" : "completed", error: t.error });
       for (const r of Object.values(rows)) if (r.dataset.s === "run") mark(r, "ok");
       if (failed && !(last && last.dataset.s === "bad")) last = add(failed, "bad");
-      const bad = failed || (final && final.status === "failed"), n = Object.keys(rows).length;
-      dots.remove(); title((bad ? "Failed" : "Done") + (n ? " \u00b7 " + n + " step" + (n > 1 ? "s" : "") : ""));
+      const bad = failed || (final && final.status === "failed"), n = Object.values(rows).filter(r => r.dataset.s !== "wait").length;
+      dots.remove(); title((bad ? "Failed" : "Done") + (n ? " \u00b7 " + n + " step" + (n > 1 ? "s" : "") : "") + (total !== null ? " \u00b7 " + secs(total) : ""));
       box.classList.toggle("bad", !!bad);
     } };
 }
@@ -758,6 +793,7 @@ async function send(text){
     if (!r.ok) throw new Error(errText(await r.json().catch(() => ({}))));
     for await (const [ev, d] of sse(r.body)) {
       if (ev === "status") steps.note(d);
+      else if (ev === "plan") steps.plan(d);
       else if (ev === "step") steps.step(d);
       else if (ev === "confirm") askApproval(d);
       else if (ev === "confirm_done") approvalAnswered(d);

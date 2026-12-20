@@ -71,6 +71,7 @@
 | PAI-ORCH-032 | [Invented Capability Ids](01_orchestration/dag_planner/invented_capability_ids.md) | Approved | Implemented (constraint flag off) |
 | PAI-ORCH-033 | [Graded Live Planner Tiers](01_orchestration/dag_planner/plan_tiers_live.md) | Approved | Implemented (live model, baseline v1.3.11; first fix round v1.3.14; held-out split and paraphrases) |
 | PAI-ORCH-034 | [Data-Dependent Plans](01_orchestration/dag_planner/data_dependent_plans.md) | Approved | Phases 1 and 3 built (`data.select`, `text.format`, structured `docker.ps` / `files.list` items, prompt v1.3.15; one read-only stage before asking); phase 5 built (contract files, manifest `unsupported`, registry test against the contracts, native and Android rebuilds, description floor, overlap decisions; no known gap left, the last closed by computer_control 1.0.6 Linux, ISS-0339); phase 4 built (prompt v1.3.16: duplicates and code-enforced rules cut, family rules per shown family; prompt v1.3.18: core rewrite, two more rules in code; whole-plan schema behind `orchestrator.constrain_plan_output`, off, no measured gain); phase 2 built (`foreach` phase A, `collect`, prompt v1.3.17) |
+| PAI-ORCH-036 | [Speculative Planning](01_orchestration/speculative_planning.md) | Approved | Implemented 2026-12-20 (`orchestration.speculative_planning`, on by default) |
 | PAI-ORCH-035 | [Goal Checks](01_orchestration/dag_planner/goal_checks.md) | Approved | Phases A and B built 2026-12-15: outcome check after the last stage (code evidence, `goal_met`, `chat.reply` v1.8.0, on by default) and "try again" reruns the same plan through resume (`orchestration.retry_without_replan`, off by default); phases C (requirement checklist), D (outcome judge) and a model plan check wired 2026-12-20 behind `orchestration.requirement_checklist` / `outcome_check_judge` / `plan_check_llm` (all off by default, reloadable) |
 | PAI-ORCH-030 | [Plan-Level Scenario Tests](01_orchestration/dag_planner/plan_scenarios_live.md) | Approved | Implemented (live model) |
 | PAI-ORCH-022 | [Replanning After a Failure](01_orchestration/dag_planner/replan_on_failure.md) | Approved | Implemented, off by default (verified against fakes) |
@@ -215,6 +216,7 @@
 | PAI-LLM-009 | [Token Budget and Context-Window Guard](10_llm_and_voice/token_budget_and_context_guard.md) | Approved | Implemented (step 5 admin highlight pending) |
 | PAI-LLM-010 | [Reasoning levels per role](10_llm_and_voice/reasoning_levels.md) | Approved | Implemented |
 | PAI-LLM-011 | [LLM providers and routes](10_llm_and_voice/llm_providers_and_routes.md) | Approved | Implemented |
+| PAI-LLM-012 | [Fast planning defaults](10_llm_and_voice/fast_planning_defaults.md) | Approved | Implemented 2026-12-20 |
 
 ### 11 Agents And Automation
 | ID | Document | Design status | Implementation status |
@@ -256,6 +258,8 @@
 | PAI-FE-010 | [First-Run Server Setup](13_frontend/first_run_server_setup.md) | Proposed | Not started |
 | PAI-FE-011 | [UI Redesign: Two Looks (Quiet and HUD)](13_frontend/ui_redesign.md) | Approved | Partially Implemented |
 | PAI-FE-012 | [Voice Call That Outlives Its Screen](13_frontend/voice_call_bubble.md) | Approved | Implemented |
+| PAI-FE-013 | [Request Timing in the Chat Progress](13_frontend/request_timing.md) | Approved | Implemented |
+| PAI-FE-014 | [Activity Feed in the Chat](13_frontend/activity_feed.md) | Approved | Implemented |
 
 ## Architecture Decision Records
 | ADR | Title | Status |

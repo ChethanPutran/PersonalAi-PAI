@@ -98,11 +98,20 @@ class FastRouter:
 
     async def decide(self, goal: str) -> tuple[TurnRoute, str]:
         """(route, how): how is "disabled" | "rule" | "llm" | "llm_failed" for the trace."""
+        return self.quick(goal) or await self.classify(goal)
+
+    def quick(self, goal: str) -> tuple[TurnRoute, str] | None:
+        """The decision that needs no model ("disabled" or "rule"), or None when :meth:`classify` must be asked. The
+        orchestrator plans while ``classify`` runs instead of after it (speculative planning, PAI-ORCH-036)."""
         if not self.enabled or self._llm is None:
             return TurnRoute.ACT, "disabled"
         by_rule = rule_route(goal)
         if by_rule is not None:
             return by_rule, "rule"
+        return None
+
+    async def classify(self, goal: str) -> tuple[TurnRoute, str]:
+        """The tiny model call: (route, "llm"), or (ACT, "llm_failed") on any error or timeout. Never raises."""
         t0 = time.perf_counter()
         try:
             resp = await asyncio.wait_for(

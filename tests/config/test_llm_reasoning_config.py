@@ -1,5 +1,5 @@
 """`llm_reasoning`: a typed per-role level (none/minimal/low/medium/high), validated, backward compatible with the old
-dict shape, with planner on and chat off in the shipped config.yaml (PAI-LLM-010)."""
+dict shape, with no thinking on the way to a plan in the shipped config.yaml (PAI-LLM-010, PAI-LLM-012)."""
 
 from pathlib import Path
 
@@ -38,10 +38,26 @@ def test_any_route_of_the_catalogue_takes_a_level_and_a_route_outside_it_is_refu
         LLMReasoningConfig.model_validate({"summary": "low"})
 
 
-def test_the_shipped_config_thinks_for_planning_and_not_for_chat():
+PLANNING_PATH_ROUTES = (
+    "planner",
+    "planner_correction",
+    "planner_next_stage",
+    "planner_recovery",
+    "planner_outline",
+    "planner_expand",
+    "planner_capability_select",
+    "chat_router",
+    "chat",
+)
+
+
+def test_the_shipped_config_thinks_on_no_step_on_the_way_to_a_plan():
+    """PAI-LLM-012: thinking planners took 9 s (median) and up to 84 s for plans a non-thinking one wrote as well in
+    about 2 s. Every route is set explicitly: one left out keeps the model's own default, which thinks."""
     shipped = LLMReasoningConfig.model_validate(yaml.safe_load(CONFIG_YAML.read_text())["llm_reasoning"])
-    assert shipped.planner is ReasoningEffort.LOW
-    assert shipped.chat is ReasoningEffort.NONE
+    assert {route: shipped.as_map().get(route) for route in PLANNING_PATH_ROUTES} == dict.fromkeys(
+        PLANNING_PATH_ROUTES, "none"
+    )
 
 
 def test_the_settings_schema_offers_the_levels_as_a_dropdown_with_help():

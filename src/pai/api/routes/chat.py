@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import json
 import os
+import time
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime
@@ -86,6 +87,14 @@ class ChatResponse(BaseModel):
     plan_id: str | None = None
     task_id: str | None = None
     tasks: list[ChatTaskResult] = []
+    # How long the server took to answer, from receiving the request to the final reply, in milliseconds (the apps show
+    # it as the request's total time). An Idempotency-Key replay returns the first run's time.
+    elapsed_ms: int | None = None
+
+
+def _elapsed_ms(started: float) -> int:
+    """Milliseconds since ``started`` (a ``time.monotonic()`` reading taken when the request arrived)."""
+    return int((time.monotonic() - started) * 1000)
 
 
 # ------------------------------------------------------------------
@@ -191,6 +200,7 @@ async def chat(
     twice. While the first is in flight a duplicate waits for it; afterwards it gets the
     stored response (``Idempotent-Replay: true``). Scoped per user and session.
     """
+    started = time.monotonic()
     try:
         key = IdempotencyKey.from_header(idempotency_key, user_id=user_id, session_id=request.session_id)
     except ValueError as exc:
@@ -209,6 +219,7 @@ async def chat(
                 uploads=_uploads_of(orchestrator),
                 request_id=key.key if key else None,
             )
+            result.elapsed_ms = _elapsed_ms(started)
             # A failed outcome is only briefly cached so the client can retry soon.
             guard.set_result(result, success=result.status == "completed")
             return result
@@ -537,9 +548,12 @@ class StreamStepFrame(BaseModel):
     device_id: str | None = None
     device_name: str | None = None
     duration_ms: int | None = None
+    elapsed_ms: int | None = None  # since the request arrived: the apps time each stage line with it
+    summary: str | None = None  # a finished step's result in a few words ("12 entries"), from its shape, never its text
 
 
 _STEP_ERROR_MAX_CHARS = 300
+_STEP_SUMMARY_MAX_CHARS = 60  # step_summary.MAX_SUMMARY_CHARS: the event is re-checked, not trusted
 
 
 def _is_internal_step(capability: str | None) -> bool:
@@ -573,10 +587,13 @@ async def chat_stream(
 ) -> StreamingResponse:
     """Submit a goal and receive the reply as Server-Sent Events.
 
-    Events: ``status`` {stage, message} while planning/running tools; ``plan`` {steps: [{task_id, capability,
+    Timing: ``status`` and ``step`` frames carry ``elapsed_ms`` (since the request arrived; a stage line lasts until
+    the next frame) and ``done`` carries the total as ``elapsed_ms``.
+
+    Events: ``status`` {stage, message, elapsed_ms} while planning/running tools; ``plan`` {steps: [{task_id, capability,
     title, device_id, device_name, depends_on}], stage} when a plan, a later stage or a replacement plan is about to
     run (``chat.*`` and ``plan.continue`` steps are left out); ``step`` {task_id, capability, state, error, title,
-    device_id, device_name, duration_ms} as each plan task starts/finishes;
+    device_id, device_name, duration_ms, elapsed_ms} as each plan task starts/finishes;
     ``confirm`` {task_id, capability, reason, confirmation} when a step
     needs the user's approval (the page answers with ``POST /tasks/{id}/confirm`` or ``/deny``), then ``confirm_done`` {task_id, outcome} when it was
     answered on any device (the page closes its dialog); ``delta`` {delta}
@@ -591,10 +608,18 @@ async def chat_stream(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     request_id = key.key if key else uuid.uuid4().hex
     hub = _SseHub()
+    request_started = time.monotonic()  # every status/step frame and the final `done` carry the time since this moment
 
     async def _on_status(event: Event) -> None:
         if event.data.get("request_id") == request_id:
-            hub.put("status", {"stage": event.data.get("stage"), "message": event.data.get("message", "")})
+            hub.put(
+                "status",
+                {
+                    "stage": event.data.get("stage"),
+                    "message": event.data.get("message", ""),
+                    "elapsed_ms": _elapsed_ms(request_started),
+                },
+            )
 
     async def _run() -> None:
         try:
@@ -616,6 +641,7 @@ async def chat_stream(
                             request_id=request_id,
                             reply_sink=hub,
                         )
+                        result.elapsed_ms = _elapsed_ms(request_started)
                     guard.set_result(result, success=result.status == "completed")
             hub.put("done", result.model_dump(mode="json"))
         except HTTPException as exc:
@@ -667,6 +693,7 @@ async def chat_stream(
         # page, as it always has.
         started = str(getattr(event, "event_type", "")).endswith("task_started")
         error, device_id, duration_ms = d.get("error"), d.get("device_id"), d.get("duration_ms")
+        summary = d.get("summary")
         hub.put(
             ChatStreamEvent.STEP,
             StreamStepFrame(
@@ -678,6 +705,8 @@ async def chat_stream(
                 device_id=device_id,
                 device_name=_device_name(device_id),
                 duration_ms=duration_ms if isinstance(duration_ms, int) and not started else None,
+                elapsed_ms=_elapsed_ms(request_started),
+                summary=summary[:_STEP_SUMMARY_MAX_CHARS] if isinstance(summary, str) and not started else None,
             ).model_dump(mode="json"),
         )
 

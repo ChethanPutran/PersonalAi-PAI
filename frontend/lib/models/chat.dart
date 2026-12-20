@@ -4,13 +4,23 @@ class ChatResponse {
   final String sessionId;
   final List<Map<String, dynamic>> tasks;
 
-  ChatResponse({required this.message, required this.status, required this.sessionId, required this.tasks});
+  /// How long the server took to answer, in milliseconds (null from an older server).
+  final int? elapsedMs;
+
+  ChatResponse({
+    required this.message,
+    required this.status,
+    required this.sessionId,
+    required this.tasks,
+    this.elapsedMs,
+  });
 
   factory ChatResponse.fromJson(Map<String, dynamic> j) => ChatResponse(
     message: j['message']?.toString() ?? '',
     status: j['status']?.toString() ?? 'unknown',
     sessionId: j['session_id']?.toString() ?? '',
     tasks: ((j['tasks'] as List?) ?? []).cast<Map<String, dynamic>>(),
+    elapsedMs: (j['elapsed_ms'] as num?)?.toInt(),
   );
 }
 

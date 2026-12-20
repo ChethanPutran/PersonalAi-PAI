@@ -39,6 +39,7 @@ from pai.planning.goal_decomposer import (
     PlanValidationError,
     StageFirstSuggested,
 )
+from pai.planning.held_events import HELD_PLANNER_EVENTS, HeldEvents
 from pai.planning.lessons import classify
 from pai.planning.models import (
     Plan,
@@ -526,6 +527,24 @@ class Planner(Lifecycle):
 
             return plan
 
+    async def _publish(
+        self,
+        event_type: str,
+        data: dict[str, Any] | None = None,
+        *,
+        distributed: bool = False,
+    ) -> None:
+        """Publish, unless this run plans speculatively and the request may still be plain chat: then the event waits
+        in the run's ``HeldEvents`` (released in order on ACT, dropped on CHAT; PAI-ORCH-036)."""
+        held = HELD_PLANNER_EVENTS.get()
+        if held is not None and held.hold(event_type, data, distributed):
+            return
+        await super()._publish(event_type, data, distributed=distributed)
+
+    async def release_held_events(self, held: HeldEvents) -> int:
+        """Publish what a speculative run held back (the request turned out to need the plan)."""
+        return await held.release(super()._publish)
+
     # ------------------------------------------------------------------ plan check by a model (PAI-ORCH-035)
 
     async def _plan_check(
@@ -571,6 +590,15 @@ class Planner(Lifecycle):
         job = asyncio.create_task(self.checklist_writer.write(goal, context), name="requirement_checklist")
         self._checklist_jobs.add(job)
         job.add_done_callback(self._checklist_jobs.discard)
+        owner = asyncio.current_task()
+        if owner is not None:
+
+            def _stop_checklist(_owner: asyncio.Task[Any]) -> None:
+                # A plan that ends before awaiting its checklist (cancelled: a speculative plan the request turned out
+                # not to need, PAI-ORCH-036, or a superseded request; or failed) must not leave the call running.
+                job.cancel()
+
+            owner.add_done_callback(_stop_checklist)
         return None, job
 
     async def _finish_checklist(

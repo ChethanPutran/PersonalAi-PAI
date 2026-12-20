@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Document ID | PAI-STATUS-001 |
-| Last updated | 2026-12-17 |
+| Last updated | 2026-12-20 |
 | Basis | All 14 modules audited by reading source and running the relevant tests; depth per module is in each module README ("not audited"). |
 
 ## Overall
@@ -37,6 +37,7 @@ Per-feature design and implementation status is in [INDEX.md](INDEX.md). "Verifi
 
 | Feature | Doc | State | Not yet verified |
 |---|---|---|---|
+| Fast planning: planner on `deepseek-v4-flash` with reasoning off on every planning route, prompt v1.3.20 (cache-friendly order), switched-off plugins no longer shown to the planner (ISS-0393), planning runs while the fast router's classifier decides; chat progress shows each stage's and step's time and the total (app and web); an activity feed like a coding agent's ([PAI-FE-014](13_frontend/activity_feed.md): steps as actions with device, time and a code-built result line, open while the request runs, prompt v1.3.21). Live planner suite: 32/32 checks, median 2.3 s, p90 4.4 to 5.0 s (was 30/32, 9.0 s, 51 s) | [PAI-LLM-012](10_llm_and_voice/fast_planning_defaults.md), [PAI-ORCH-036](01_orchestration/speculative_planning.md), [PAI-FE-013](13_frontend/request_timing.md) | Implemented | Not run on the live stack end to end (a deployment's `config/overrides.yaml` planner route still wins); times not seen on a real phone |
 | Admin plugin policies: "Enabled for new users" (built-ins, new accounts only) and "Ask before each use" (any plugin: once-only, no grant / pre-approval / agent session grant / schedule answers; fail-closed), admin routes + switches on the plugin page | [PAI-PLG-017](02_plugin_system/admin_plugin_policies.md) | Implemented | Not run on a live stack; switches not shown on a development server (rows open the Plugin Lab) |
 | Linux `location.get` (XDG Location portal, asks first) and `device.info` (battery, network, storage, system from kernel files), same contract as Android; Android manifest-only versions declare `error`/`message` | [PAI-PLG-018](02_plugin_system/linux_location_device_info.md) | Implemented | Not run from the Linux app on a live stack yet |
 | Server notification feed: per-user history recorded from bus events (approvals, requests, devices, watches, agents, transfers, plugin failures), read state, `notification` frames; the app's bell reads it (404 = old on-device building); search and notifications open the exact task, approval, note, file or device; search hands "find files on my devices" to the Assistant | [PAI-COM-011](04_communication/notification_feed.md) | Implemented | Not run against a live stack or on a real phone |

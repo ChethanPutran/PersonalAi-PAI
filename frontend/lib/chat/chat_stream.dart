@@ -4,9 +4,9 @@ import '../models/chat.dart';
 import 'sse_client.dart';
 
 /// Typed events of `POST /chat/stream`:
-///   event `status` {stage,message} · `plan` {steps,stage} · `step` {task_id,capability,state,error,title,device_id,
-///   device_name,duration_ms} · `confirm` {task_id,...} · `confirm_done` {task_id,outcome} · `delta` {delta} ·
-///   `done` {…ChatResponse} · `error` {message}
+///   event `status` {stage,message,elapsed_ms} · `plan` {steps,stage} · `step` {task_id,capability,state,error,title,
+///   device_id,device_name,duration_ms,elapsed_ms} · `confirm` {task_id,...} · `confirm_done` {task_id,outcome} ·
+///   `delta` {delta} · `done` {…ChatResponse, elapsed_ms = the total} · `error` {message}
 sealed class ChatStreamEvent {
   const ChatStreamEvent();
 
@@ -22,7 +22,11 @@ sealed class ChatStreamEvent {
     if (json is! Map<String, dynamic>) return null;
     switch (e.event) {
       case 'status':
-        return ChatStreamStatus(stage: json['stage']?.toString() ?? '', message: json['message']?.toString() ?? '');
+        return ChatStreamStatus(
+          stage: json['stage']?.toString() ?? '',
+          message: json['message']?.toString() ?? '',
+          elapsedMs: (json['elapsed_ms'] as num?)?.toInt(),
+        );
       case 'plan':
         final steps = json['steps'];
         return ChatStreamPlan(
@@ -43,6 +47,8 @@ sealed class ChatStreamEvent {
           deviceId: _text(json['device_id']),
           deviceName: _text(json['device_name']),
           durationMs: (json['duration_ms'] as num?)?.toInt(),
+          elapsedMs: (json['elapsed_ms'] as num?)?.toInt(),
+          summary: _text(json['summary']),
         );
       case 'confirm':
         return ChatStreamConfirm(taskId: json['task_id']?.toString() ?? '', done: false);
@@ -119,7 +125,11 @@ class ChatStreamConfirm extends ChatStreamEvent {
 class ChatStreamStatus extends ChatStreamEvent {
   final String stage;
   final String message;
-  const ChatStreamStatus({required this.stage, required this.message});
+
+  /// Milliseconds since the server received the request (null from an older server). A stage line lasts until the
+  /// next frame.
+  final int? elapsedMs;
+  const ChatStreamStatus({required this.stage, required this.message, this.elapsedMs});
 }
 
 /// A plan task started or finished (`step` event): [state] is running | completed | failed | ...
@@ -135,6 +145,13 @@ class ChatStreamStep extends ChatStreamEvent {
   final String? deviceId;
   final String? deviceName;
   final int? durationMs;
+
+  /// Milliseconds since the server received the request (null from an older server).
+  final int? elapsedMs;
+
+  /// What a finished step produced, in a few words ("12 entries", "wrote 2.1 KB"): built by the server from the
+  /// output's shape, never its text. Null while running, on failure, or from an older server.
+  final String? summary;
   const ChatStreamStep({
     required this.taskId,
     required this.capability,
@@ -144,6 +161,8 @@ class ChatStreamStep extends ChatStreamEvent {
     this.deviceId,
     this.deviceName,
     this.durationMs,
+    this.elapsedMs,
+    this.summary,
   });
 }
 
