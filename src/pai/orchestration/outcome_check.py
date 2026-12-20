@@ -60,6 +60,7 @@ class NotDoneReason(StrEnum):
     NOT_PLANNED = "not_planned"
     EMPTY_EFFECT = "empty_effect"
     REPORTED_FAILURE = "reported_failure"
+    JUDGED = "judged"  # the model judge (phase D) read the result and found it did not do what was asked
 
 
 class GoalMet(StrEnum):
@@ -71,9 +72,10 @@ class GoalMet(StrEnum):
 
 
 class CheckedBy(StrEnum):
-    """Who decided a verdict (phase D adds the model judge)."""
+    """Who decided a verdict: the code evidence table or the model judge (phase D, only for ``unchecked``)."""
 
     CODE = "code"
+    JUDGE = "judge"
 
 
 class OutputContract(BaseModel):
@@ -302,6 +304,10 @@ def _combine(requirement: Requirement, step_verdicts: list[RequirementVerdict]) 
         "steps": requirement.steps,
     }
     if not step_verdicts:
+        if requirement.answered_in_reply or requirement.steps:
+            # the reply itself answers it (a TELL), or its steps left no result (replaced by a re-plan): the evidence
+            # cannot tell, which is not the same as "no step was planned"
+            return RequirementVerdict(**base, verdict=Verdict.UNCHECKED)
         return RequirementVerdict(**base, verdict=Verdict.NOT_DONE, reason=NotDoneReason.NOT_PLANNED)
     for v in step_verdicts:
         if v.verdict is Verdict.NOT_DONE:
@@ -368,6 +374,7 @@ _REASON_WORDS: dict[NotDoneReason, str] = {
     NotDoneReason.NOT_PLANNED: "no step was planned for it",
     NotDoneReason.EMPTY_EFFECT: "it ran but changed nothing",
     NotDoneReason.REPORTED_FAILURE: "the tool reported that it did not succeed",
+    NotDoneReason.JUDGED: "a check of its result found it did not do what was asked",
 }
 MAX_BLOCK_LINES = 20
 
