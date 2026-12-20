@@ -36,6 +36,7 @@ from pai.planning.goal_decomposer import (
     PlanValidationError,
     StageFirstSuggested,
 )
+from pai.planning.held_events import HELD_PLANNER_EVENTS, HeldEvents
 from pai.planning.lessons import classify
 from pai.planning.models import (
     Plan,
@@ -436,6 +437,24 @@ class Planner(Lifecycle):
             )
 
             return plan
+
+    async def _publish(
+        self,
+        event_type: str,
+        data: dict[str, Any] | None = None,
+        *,
+        distributed: bool = False,
+    ) -> None:
+        """Publish, unless this run plans speculatively and the request may still be plain chat: then the event waits
+        in the run's ``HeldEvents`` (released in order on ACT, dropped on CHAT; PAI-ORCH-036)."""
+        held = HELD_PLANNER_EVENTS.get()
+        if held is not None and held.hold(event_type, data, distributed):
+            return
+        await super()._publish(event_type, data, distributed=distributed)
+
+    async def release_held_events(self, held: HeldEvents) -> int:
+        """Publish what a speculative run held back (the request turned out to need the plan)."""
+        return await held.release(super()._publish)
 
     async def _status(self, context: dict[str, Any], message: str) -> None:
         """Progress line for the chat stream, so a second model call does not look like a hang."""

@@ -87,6 +87,7 @@ from pai.orchestration.streaming import ChatDeltaEvent, ChatReplyDoneEvent, Repl
 from pai.planning.dag_models import DagResult, DagStatus, KillRunResult
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS
+from pai.planning.held_events import HELD_PLANNER_EVENTS, HeldEvents
 from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.planner import Planner
@@ -328,6 +329,8 @@ class TaskOrchestrator(Manager):
             enabled=orchestrator_config.fast_chat_path,
             timeout_seconds=orchestrator_config.fast_route_timeout_seconds,
         )
+        # Plan while the fast router's classifier runs, not after it (PAI-ORCH-036).
+        self.speculative_planning = orchestrator_config.speculative_planning
         decomposer = getattr(self.planner, "goal_decomposer", None)
         if decomposer is not None:
             decomposer.capability_retrieval = orchestrator_config.capability_retrieval
@@ -602,6 +605,44 @@ class TaskOrchestrator(Manager):
             if not work.done():
                 work.cancel()
 
+    async def _plan_while_classifying(
+        self, strategy: Any, goal: str, context: dict[str, Any]
+    ) -> tuple[Plan | None, TurnRoute, str]:
+        """Plan and ask the fast router's classifier at the same time (PAI-ORCH-036).
+
+        The classifier (2 to 2.5 s in traces) used to run BEFORE planning on every request the rules could not
+        decide, and nearly all of those turned out to need the plan anyway. Now: ACT keeps the plan (the events it
+        held back are published in order); CHAT cancels it, drops its events and returns the chat-only plan, exactly as
+        if the classifier had answered first. Returns (plan or None when superseded, route, how)."""
+        held = HeldEvents()
+
+        async def speculative() -> Plan | None:
+            # Set inside this task only: the hold covers this planner run and nothing else of the request.
+            HELD_PLANNER_EVENTS.set(held)
+            result: Plan | None = await self._until_superseded(
+                _RUN_HANDLE.get(None), strategy.plan_first(self.planner, goal, context)
+            )
+            return result
+
+        planning = asyncio.ensure_future(speculative())
+        try:
+            async with get_tracer().span("orchestrator.route_classifier") as span:
+                route, how = await self.fast_router.classify(goal)
+                span.set_attribute("route", route.value)
+                span.set_attribute("how", how)
+                span.set_attribute("plan_ready_first", planning.done())
+            if route is TurnRoute.CHAT:
+                planning.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):  # a discarded plan's failure is moot
+                    await planning
+                held.drop()
+                return self.planner.chat_only_plan(goal, context), route, how
+            await self.planner.release_held_events(held)
+            return await planning, route, how
+        finally:
+            if not planning.done():
+                planning.cancel()
+
     async def run(self, *, user_id: str, **kwargs: Any) -> dict[str, Any]:
         """Run a goal for ``user_id`` (arguments: see :meth:`_run`). Every LLM call made while it runs is
         attributed to that user (per-account usage and limit); the attribution ends with the run."""
@@ -851,11 +892,26 @@ class TaskOrchestrator(Manager):
                 planning_goal = retry_turn.plan.goal  # the request being rerun, not the words "try again"
 
             # ---- Route: plain conversation skips the planner LLM call ----
+            # When the rules cannot tell and the classifier's model call is needed, a plain first plan is made WHILE it
+            # runs (speculative planning, PAI-ORCH-036) instead of after it; the classifier's answer is then taken in the
+            # planner span below.
+            classify_while_planning = False
             async with tracer.span("orchestrator.route") as route_span:
                 if retry_turn is not None and retry_turn.planning_goal is None:
                     route, route_how = TurnRoute.ACT, "retry"  # nothing to classify: a rerun or an explanation
                 else:
-                    route, route_how = await self.fast_router.decide(planning_goal)
+                    quick = self.fast_router.quick(planning_goal)
+                    if quick is not None:
+                        route, route_how = quick
+                    elif (
+                        self.speculative_planning
+                        and retry_turn is None
+                        and not isinstance(strategy, HierarchicalStrategy)
+                    ):
+                        route, route_how = TurnRoute.ACT, "llm_while_planning"
+                        classify_while_planning = True
+                    else:
+                        route, route_how = await self.fast_router.classify(planning_goal)
                 route_span.set_attribute("route", route.value)
                 route_span.set_attribute("how", route_how)
 
@@ -887,6 +943,13 @@ class TaskOrchestrator(Manager):
                     hier = started.run if started is not None else None
                     if started is not None and started.run is None:
                         planner_span.set_attribute("hierarchical_fallback", started.fallback_reason or "unknown")
+                elif classify_while_planning:
+                    plan, route, route_how = await self._plan_while_classifying(
+                        strategy, planning_goal, planning_context
+                    )
+                    planner_span.set_attribute("speculative_planning", route.value)
+                    if route is TurnRoute.CHAT:
+                        planner_span.set_attribute("fast_chat_path", True)
                 else:
                     plan = await self._until_superseded(
                         _RUN_HANDLE.get(None),

@@ -40,9 +40,16 @@ class OrchestratorConfig(BaseModel):
     # Skip the planner LLM call for plain conversation (rules, then a tiny classifier call on the fast chat
     # model); anything that might need a tool still goes through the planner. See orchestration/fast_route.py.
     fast_chat_path: bool = Field(default=True)
+    # When the rules cannot tell chat from action and the classifier call is needed, plan AT THE SAME TIME instead of
+    # after it (PAI-ORCH-036): the classifier's 2 to 2.5 s no longer delays every such request. A CHAT answer throws the
+    # plan away (one wasted planner call) and its events are never published. Off = the old order (classify, then plan).
+    speculative_planning: bool = Field(default=True)
     # Show the planner only the capabilities that fit the request (planning/capability_select.py): a shorter
     # prompt and a faster planning call. Any doubt, or a plan naming a capability that was not shown, re-plans
-    # with the full list. Off by default until it has been compared against real traffic.
+    # with the full list. Off by default (PAI-LLM-012, measured 2026-12-20 on the live planner suite with
+    # deepseek-v4-flash): "keywords" took the median plan from about 2.2 s to 1.9 s but passed 25 and 30 of 32 checks,
+    # against 32 of 32 with the full list, because a needed family was sometimes not shown. Revisit when it no longer
+    # costs plan quality.
     capability_retrieval: bool = Field(default=False)
     capability_retrieval_families: int = Field(default=4, ge=1, le=12)
     # How capability_retrieval chooses: "keywords" (planning/capability_select.py, no model) or "llm" (planning/
