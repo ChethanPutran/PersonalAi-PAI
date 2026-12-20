@@ -37,8 +37,32 @@ class LLMReasoningConfig(BaseModel):
     planner: ReasoningEffort | None = Field(
         default=None, description="Planning (goal to task plan, strict JSON). " + _EFFORT_HELP
     )
+    # The other planner steps and the fast router are fields of their own, not only "any other route": a route left
+    # out keeps the MODEL's default (thinking, for most), and the shipped config sets every one of them on the way to
+    # a plan (PAI-LLM-012); declared fields are also what the strict config check and the Settings editor know.
+    planner_correction: ReasoningEffort | None = Field(
+        default=None, description="Re-planning after the plan checker refused a plan. " + _EFFORT_HELP
+    )
+    planner_next_stage: ReasoningEffort | None = Field(
+        default=None, description="Staged planning: the next stage. " + _EFFORT_HELP
+    )
+    planner_recovery: ReasoningEffort | None = Field(
+        default=None, description="Re-planning the steps that failed. " + _EFFORT_HELP
+    )
+    planner_outline: ReasoningEffort | None = Field(
+        default=None, description="Hierarchical planning: the outline. " + _EFFORT_HELP
+    )
+    planner_expand: ReasoningEffort | None = Field(
+        default=None, description="Hierarchical planning: one outline step in detail. " + _EFFORT_HELP
+    )
+    planner_capability_select: ReasoningEffort | None = Field(
+        default=None, description="Choosing which capability families the planner is shown. " + _EFFORT_HELP
+    )
     chat: ReasoningEffort | None = Field(
-        default=None, description="Chat replies, voice and the fast router (latency matters). " + _EFFORT_HELP
+        default=None, description="Chat replies and voice (latency matters). " + _EFFORT_HELP
+    )
+    chat_router: ReasoningEffort | None = Field(
+        default=None, description="The fast router: chat only, or act? (runs before planning). " + _EFFORT_HELP
     )
     agent: ReasoningEffort | None = Field(default=None, description="Long-running ReAct agents. " + _EFFORT_HELP)
     admin_ai: ReasoningEffort | None = Field(
