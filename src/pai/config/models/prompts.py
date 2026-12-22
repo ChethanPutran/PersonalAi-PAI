@@ -1,14 +1,16 @@
-"""Settings for the prompt registry and the prompt guard (the ``prompts:`` section)."""
+"""Settings for the prompt registry and the prompt guard (the ``prompts:`` section).
+
+``PromptRegistryConfig`` lives in the standalone ``pai-prompts`` package (``pai_prompts.config``) next to the registry it
+configures; it is re-exported here so the config schema keeps one import path.
+"""
 
 from enum import StrEnum
 
 from pydantic import BaseModel
 
+from pai_prompts.config import PromptRegistryConfig
 
-class PromptRegistryConfig(BaseModel):
-    root: str = "./prompts"
-    frozen: bool = True
-    override_versions: dict[str, str] = {}
+__all__ = ["PromptGuardMode", "PromptRegistryConfig", "PromptsConfig", "PromptsGuardConfig"]
 
 
 class PromptGuardMode(StrEnum):

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -226,11 +225,9 @@ class PlanCritic:
 
     def check_prompt(self) -> None:
         """Fail at startup if the prompt uses a variable its meta does not declare (as the other planner prompts)."""
-        meta = self._prompts._load_meta(PLAN_CHECK_PROMPT_ID)
-        template = self._prompts.get(PLAN_CHECK_PROMPT_ID, version=meta["current"])
-        undeclared = set(re.findall(r"{{\s*(\w+)", template.source)) - set(meta.get("variables", {}))
+        undeclared = self._prompts.undeclared_variables(PLAN_CHECK_PROMPT_ID, ignore=frozenset())
         if undeclared:
-            raise RuntimeError(f"{PLAN_CHECK_PROMPT_ID} references undeclared variables: {sorted(undeclared)}")
+            raise RuntimeError(f"{PLAN_CHECK_PROMPT_ID} references undeclared variables: {undeclared}")
 
     async def review(
         self, goal: str, tasks: Sequence[TaskSpec], requirements: Sequence[Requirement] | None = None

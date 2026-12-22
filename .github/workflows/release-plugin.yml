@@ -50,7 +50,7 @@ jobs:
       - name: Install the tools (no heavy runtime dependencies)
         run: |
           python -m pip install --upgrade pip
-          pip install --no-deps -e . ./packages/pai-trace
+          pip install --no-deps -e . ./packages/pai-trace ./packages/pai-prompts
           pip install -r .github/requirements-tools.txt
 
       - name: Versions are in sync and the manifests are valid

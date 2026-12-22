@@ -131,8 +131,7 @@ from pai.plans.record import plan_row, spec_from_record
 from pai.plans.resume import PlanResumeError, ResumeJob, request_id_of, request_ids_of
 from pai.plugins.manager import PluginManager
 from pai.plugins.store import PluginArtifactStore
-from pai.prompts.registry import PromptRegistry
-from pai.prompts.shrink import cuts_summary, reply_steps, shrink
+from pai.prompts.shrink import reply_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.scheduler.scheduler_service import SchedulerService
 from pai.security.audit.models import AuditEventType
@@ -146,6 +145,8 @@ from pai.storage.repositories.chat import ChatRepository
 from pai.tasks.manager import TaskManager
 from pai.tasks.task_tracker import TaskTracker
 from pai.tasks.user_errors import explain_error
+from pai_prompts.registry import PromptRegistry
+from pai_prompts.shrink import cuts_summary
 from pai_trace.tracer import get_tracer, set_attribute_once
 
 if TYPE_CHECKING:

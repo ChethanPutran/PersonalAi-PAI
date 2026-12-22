@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [configuration_system](configuration_system.md), [capability routing](../01_orchestration/capability_routing.md) (planner), [document_uploads_index_and_attachments](../12_builtin_plugins/document_uploads_index_and_attachments.md) (attachments_block) |
-| Implementation references | `src/pai/prompts/registry.py`, `tracker.py`, `src/pai/config/models/prompts.py`, `prompts/**/_meta.yaml`, `src/pai/planning/goal_decomposer.py:223-236`, `src/pai/storage/models.py` (`PromptRenderModel`) |
+| Implementation references | `packages/pai-prompts/src/pai_prompts/registry.py` (the registry, standalone package since 2026-12-22, [PAI-FND-009](pai_prompts_package.md); `src/pai/prompts/registry.py` re-exports it), `pai_prompts/config.py` (`PromptRegistryConfig`), `src/pai/prompts/tracker.py`, `src/pai/prompts/shrink.py`, `src/pai/config/models/prompts.py`, `prompts/**/_meta.yaml`, `src/pai/planning/goal_decomposer.py:223-236`, `src/pai/storage/models.py` (`PromptRenderModel`) |
 
 ## 2. Problem
 
@@ -23,7 +23,7 @@ Prompts are the most behaviour-critical text in PAI. They must be versioned, str
 **Layout**: `prompts/<id with dots as folders>/_meta.yaml` plus one `<version>.j2` per version (`prompt_id.replace(".", "/")`). `_meta.yaml` carries `id`, `current`, `description`,
 `variables` (name -> meaning) and `versions` (version -> `created_at`, `notes`). The registry needs only `current` and the `versions` map.
 
-**`PromptRegistry(PromptRegistryConfig)`** (`registry.py`; config `prompts.registry`: `root: ./prompts`, `frozen: true`, `override_versions: {id: version}`):
+**`PromptRegistry(PromptRegistryConfig)`** (`pai_prompts/registry.py` in the standalone `pai-prompts` package, [PAI-FND-009](pai_prompts_package.md); config `prompts.registry`: `root: ./prompts`, `frozen: true`, `override_versions: {id: version}`):
 - `get(id, version=None)`: version = explicit argument, else `override_versions[id]`, else `current`; a version not listed in `_meta.yaml` raises `KeyError`; a missing file raises `FileNotFoundError`. It never falls back silently.
 - Jinja2 `Environment` with `StrictUndefined`, `trim_blocks`, `lstrip_blocks`, `keep_trailing_newline`; `PromptTemplate.render()` turns an undefined variable into a `ValueError` that lists declared variables.
 - Each template has a 12-hex `sha256` of its source. In non-frozen mode an edit on disk is picked up on the next `get()` and a changed hash without a version change logs a warning (not fatal).
@@ -82,3 +82,4 @@ Notable version steps: `chat.reply` v1.1.0 introduced spotlighted boundaries, v1
 | 2026-12-11 | 1.3 | `planning.goal_decomposition` v1.3.4: DEVICES lists offline devices and the kinds with none online; mobile/laptop/desktop wording; never guess a kind | Trace 6965c768 ("notify my mobile" offered the server) |
 | 2026-12-11 | 1.4 | `admin.assistant` v1.2.0: source navigation tools and when to use them | Admin AI as a code-review verifier |
 | 2026-12-12 | 1.5 | `planning.goal_decomposition` v1.3.5: staged planning sections (PLANNING IN STAGES, RESULTS OF THE FIRST STAGE), ported from the unreleased v1.2.7; off = same text as v1.3.4 | PAI-ORCH-018 |
+| 2026-12-22 | 1.6 | Registry, `PromptRegistryConfig` and the generic shrink engine moved to the standalone `pai-prompts` package; startup checks use `PromptRegistry.undeclared_variables` | [PAI-FND-009](pai_prompts_package.md) |

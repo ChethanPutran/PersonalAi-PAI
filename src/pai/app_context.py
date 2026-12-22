@@ -43,7 +43,6 @@ from pai.plugins.manager import PluginManager
 from pai.plugins.packager import PluginPackager
 from pai.plugins.policies import PluginPolicyService
 from pai.plugins.store import LocalArtifactStore
-from pai.prompts.registry import PromptRegistry
 from pai.prompts.tracker import PromptVersionTracker
 from pai.scheduler.scheduler_service import SchedulerService
 from pai.scheduler.validation import ScheduleValidator
@@ -61,6 +60,7 @@ from pai.tasks.manager import TaskManager
 from pai.tasks.models import TaskRetryPolicy
 from pai.voice.runner import OrchestratorTurnRunner
 from pai.voice.service import VoiceService
+from pai_prompts.registry import PromptRegistry
 
 
 @dataclass

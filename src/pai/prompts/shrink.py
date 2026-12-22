@@ -12,19 +12,45 @@ plain marker; boundary markers belong to the template, which is never touched, s
 
 Never cut (no step touches them): the user's goal, the plan feedback of a re-plan, the output-format rules, the safety text,
 and the schemas of capabilities. The order of the steps is code, not config: a reorder could cut safety text.
+
+The engine (`shrink`, `Cut`, `ShrinkResult`) and the text helpers are generic and live in the standalone `pai-prompts`
+package (`pai_prompts.shrink`, PAI-FND-009); this module holds PAI's steps and runs the engine with PAI's token estimate.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Any
 
 from pai.llm.breakdown import estimate_tokens
+from pai_prompts.shrink import (
+    Cut,
+    ShrinkResult,
+    State,
+    Step,
+    cut_block,
+    cuts_summary,
+    first_sentence,
+    keep_last_lines,
+    shorten_lines,
+)
+from pai_prompts.shrink import shrink as _shrink
 
-State = dict[str, Any]
-Step = tuple[str, str, Callable[[State], State | None]]  # (step name, prompt part, apply)
+__all__ = [
+    "Cut",
+    "ShrinkResult",
+    "State",
+    "Step",
+    "cut_block",
+    "cuts_summary",
+    "first_sentence",
+    "keep_last_lines",
+    "planner_steps",
+    "reply_steps",
+    "shorten_lines",
+    "shrink",
+]
 
 HISTORY_LINE_CHARS = 150  # step "halve_history": the planner/reply history lines are 300 characters at most
 HISTORY_KEEP_LINES = 4
@@ -35,92 +61,11 @@ ATTACHMENT_CHARS = (6000, 1500)  # per attached file, tried in this order
 RESULT_MIN_CHARS = 800  # tool-result block: halved down to this, every list item keeps a place (fit_json)
 
 
-@dataclass(frozen=True)
-class Cut:
-    part: str  # "history", "memory", "capabilities", ...
-    step: str  # "halve_history", "drop_widened", ...
-    tokens_saved: int
-
-
-@dataclass(frozen=True)
-class ShrinkResult:
-    state: State
-    cuts: tuple[Cut, ...]
-    reached: bool
-    tokens_before: int
-    tokens_after: int
-
-
 def shrink(
     state: State, steps: Sequence[Step], render: Callable[[State], str], *, need_tokens: int, scale: float = 1.0
 ) -> ShrinkResult:
-    """Apply `steps` in order until the rendered prompt is `need_tokens` smaller (in the provider's units; `scale` converts
-    our estimate to them: reported / estimated). Returns the state to render, what was cut, and whether it was enough."""
-    prompt = render(state)
-    before = estimate_tokens(prompt)
-    target = before - math.ceil(max(1, need_tokens) / max(scale, 0.5))
-    cuts: list[Cut] = []
-    now = before
-    for name, part, apply in steps:
-        candidate = apply(state)
-        if candidate is None:
-            continue
-        rendered = render(candidate)
-        size = estimate_tokens(rendered)
-        if size >= now:  # it did not help: keep the text as it was
-            continue
-        cuts.append(Cut(part, name, now - size))
-        state, now = candidate, size
-        if now <= target:
-            return ShrinkResult(state, tuple(cuts), True, before, now)
-    return ShrinkResult(state, tuple(cuts), now <= target, before, now)
-
-
-# ── text helpers (pure) ──────────────────────────────────────────────────
-
-
-def shorten_lines(text: str, max_chars: int) -> str:
-    """Every line cut to `max_chars` (with an ellipsis); text with no long line is returned as is."""
-    if not text:
-        return text
-    lines = text.split("\n")
-    if all(len(line) <= max_chars for line in lines):
-        return text
-    return "\n".join(line if len(line) <= max_chars else line[:max_chars].rstrip() + "…" for line in lines)
-
-
-def keep_last_lines(text: str, n: int, marker: str = "[earlier messages omitted]") -> str:
-    """The last `n` lines (the newest messages); a marker line says the start is missing."""
-    if not text:
-        return text
-    lines = text.split("\n")
-    if len(lines) <= n:
-        return text
-    return "\n".join([marker, *lines[-n:]])
-
-
-def cut_block(text: str, max_chars: int, marker: str = "[shortened]") -> str:
-    """The start of `text` up to `max_chars`, ended at a line boundary when one is near, plus a marker."""
-    if not text or len(text) <= max_chars:
-        return text
-    head = text[:max_chars]
-    nl = head.rfind("\n")
-    if nl > max_chars * 0.6:
-        head = head[:nl]
-    return head.rstrip() + "\n" + marker
-
-
-def first_sentence(text: str, limit: int = 160) -> str:
-    """The first sentence of a description (names, parameters and schemas are never shortened, only prose)."""
-    if not text:
-        return text
-    flat = " ".join(text.split())
-    for i, ch in enumerate(flat):
-        if ch in ".!?" and (i + 1 == len(flat) or flat[i + 1] == " "):
-            return flat[: i + 1]
-        if i >= limit:
-            return flat[:limit].rstrip() + "…"
-    return flat
+    """``pai_prompts.shrink.shrink`` with PAI's token estimate (``pai.llm.breakdown.estimate_tokens``)."""
+    return _shrink(state, steps, render, need_tokens=need_tokens, scale=scale, estimate=estimate_tokens)
 
 
 # ── steps ───────────────────────────────────────────────────────────────
@@ -231,13 +176,3 @@ def reply_steps() -> list[Step]:
         ("memory_400", "memory", _memory(REPLY_MEMORY_CHARS[0])),
         ("summary_500", "history", _summary(SUMMARY_CHARS)),
     ]
-
-
-def cuts_summary(result: ShrinkResult) -> dict[str, Any]:
-    """Trace attributes for one shrink: what was cut and by how much."""
-    return {
-        "reached": result.reached,
-        "tokens_before": result.tokens_before,
-        "tokens_after": result.tokens_after,
-        "cuts": [f"{c.part}:{c.step}:-{c.tokens_saved}" for c in result.cuts],
-    }

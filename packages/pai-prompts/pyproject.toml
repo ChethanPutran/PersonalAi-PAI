@@ -1,0 +1,53 @@
+[build-system]
+requires = [
+    "setuptools>=61.0",
+    "wheel",
+]
+build-backend = "setuptools.build_meta"
+
+
+# ============================================================
+# Project metadata
+# ============================================================
+
+[project]
+name = "pai-prompts"
+version = "0.1.0"
+description = "Versioned Jinja2 prompt templates loaded from a folder (_meta.yaml + one file per version) and a deterministic prompt shrinker"
+readme = "README.md"
+requires-python = ">=3.12"
+
+# Standalone: never depend on the PAI backend (`pai`) or the device agent. Keep it to jinja2, pyyaml and pydantic.
+dependencies = [
+    "jinja2>=3.1",
+    "pydantic>=2.0",
+    "pyyaml>=6.0",
+]
+
+
+[project.optional-dependencies]
+
+dev = [
+    "pytest>=8.0",
+]
+
+
+# ============================================================
+# Package discovery
+# ============================================================
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pai_prompts = ["py.typed"]
+
+
+# ============================================================
+# Pytest configuration
+# ============================================================
+
+[tool.pytest.ini_options]
+testpaths = [
+    "tests",
+]
