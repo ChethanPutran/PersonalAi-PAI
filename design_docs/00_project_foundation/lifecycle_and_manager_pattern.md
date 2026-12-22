@@ -64,3 +64,7 @@ security vocabulary (`Role`, `PrincipalType`, `Origin`, `PolicySubject`, `Consen
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+## Change history (2026-12-22, low-severity issue sweep)
+
+- ISS-0071 fixed: the unused `initialize_all` / `shutdown_all` helpers are removed from `core/lifecycle.py`; CLAUDE.md describes the orchestrator's own start/stop order.

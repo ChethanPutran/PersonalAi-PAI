@@ -109,3 +109,9 @@ First package brought fully under the standard, to show what a cleanup change lo
 - **FastAPI lesson**: a handler's return annotation becomes its `response_model` when the decorator has none. On `status_code=204` routes a non-None annotation breaks the import. Use `-> None` plus `response_model=None` for 204 and `response_model=None` for plain dict/response returns. A route dump compared against HEAD (299 routes) found only the four documents upload routes registered through `add_api_route`; fixed.
 - **Frontend**: `dart format` at 120, `dart fix` (curly braces, unused imports). `flutter analyze` has 127 infos, 125 of them `deprecated_member_use` (Material migration, left alone because it changes dependencies). `flutter test`: 1164 passed.
 - **Findings to look at** (not changed): `security/manager.py` two `except Exception` blocks that fail OPEN (`_device_path_policy`, `confirmation_info`); `from pai.config import config` in `api/routes/files.py` and `scripts/setup_db.py` (name is not exported; `files.py` already fails to import at HEAD); `devices/__init__.py` `__all__` typo; `plugins/manager.get_device_config` tuple order; `plugin_manager.operations` Optional used unguarded.
+
+## Change history (2026-12-22, low-severity issue sweep)
+
+- ISS-0274 fixed: CI installs the `dev` dependency group (`pip install --group dev`), not a non-existent extra.
+- ISS-0276 / ISS-0277 fixed: dead `api/routes/files.py` deleted, `scripts/setup_db.py` uses `load_config()`, `devices.__all__` typo corrected; `tests/utils/test_import_integrity.py` imports every router module and checks every package's `__all__`.
+- ISS-0278 open: 64 files are not `ruff format`-clean; widen the CI gate in a dedicated formatting change.

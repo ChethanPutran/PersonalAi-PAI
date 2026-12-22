@@ -11,7 +11,9 @@ from pathlib import Path
 import aiosqlite
 from loguru import logger
 
-from pai.config import config
+from pai.config.loader import load_config
+
+config = load_config()
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -64,12 +66,11 @@ CREATE INDEX idx_episodes_embedding ON episodes(embedding);  -- not standard, bu
 
 
 async def init_relational_db() -> None:
-    """Initialize relational database for users, tasks, etc."""
+    """Create the application's tables (``pai.storage.models``) in the configured database."""
     from sqlalchemy import create_engine
 
-    from src.pai.config import config
-    from src.pai.models.task import Base as TaskBase
-    from src.pai.models.user import Base as UserBase
+    import pai.storage.models  # noqa: F401 - registers every table on Base.metadata
+    from pai.storage.database import Base
 
     # Use SQLite by default, but can be overridden by config
     db_url = config.database.url
@@ -78,15 +79,17 @@ async def init_relational_db() -> None:
         db_path = db_url.replace("sqlite+aiosqlite:///", "")
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
 
-    engine = create_engine(db_url, echo=config.debug)
-    UserBase.metadata.create_all(engine)
-    TaskBase.metadata.create_all(engine)
+    if not db_url.startswith("sqlite"):
+        logger.info("Server database: the backend creates its tables itself at startup; nothing to do here")
+        return
+    engine = create_engine(db_url.replace("sqlite+aiosqlite", "sqlite"))
+    Base.metadata.create_all(engine)
     logger.info(f"Relational database initialized at {db_url}")
 
 
 async def init_vector_store() -> None:
     """Initialize ChromaDB vector store directory."""
-    chroma_dir = Path(config.memory.vector_db_path)
+    chroma_dir = Path(config.memory.vector_store.persist_directory)
     chroma_dir.mkdir(parents=True, exist_ok=True)
     logger.info(f"Vector store directory created at {chroma_dir}")
 

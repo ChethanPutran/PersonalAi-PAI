@@ -218,7 +218,7 @@ async def chat(
                 orchestrator,
                 db_session,
                 uploads=_uploads_of(orchestrator),
-                request_id=key.key if key else None,
+                request_id=key.request_id if key else None,
             )
             result.elapsed_ms = _elapsed_ms(started)
             # A failed outcome is only briefly cached so the client can retry soon.
@@ -607,7 +607,7 @@ async def chat_stream(
         key = IdempotencyKey.from_header(idempotency_key, user_id=user_id, session_id=body.session_id)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    request_id = key.key if key else uuid.uuid4().hex
+    request_id = key.request_id if key else uuid.uuid4().hex
     hub = _SseHub()
     request_started = time.monotonic()  # every status/step frame and the final `done` carry the time since this moment
 

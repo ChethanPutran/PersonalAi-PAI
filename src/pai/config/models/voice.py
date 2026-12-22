@@ -109,7 +109,7 @@ class AIRouterSTTConfig(BaseModel):
 class WhisperServerConfig(BaseModel):
     """A self-hosted, OpenAI-compatible Whisper server (the `pai-whisper` compose service). The final text is one request
     per utterance; live captions come from re-transcribing the audio so far every `partial_interval_seconds`. Free: no
-    per-minute cost is recorded. The server does NOT download its model by itself: install it once (docs/voice.md)."""
+    per-minute cost is recorded. The server does NOT download its model by itself: install it once (design_docs/10_llm_and_voice/voice_pipeline.md)."""
 
     api_base: str = "http://pai-whisper:8000/v1"
     model: str = Field(

@@ -165,7 +165,8 @@ jobs:
           pip install ./packages/pai-code-review     # and pai-code-review (the review engine and CLI)
           pip install "./packages/pai-bus[nats]"     # and pai-bus (the event bus), with the NATS extra the backend asks for
           pip install ./packages/pai-causal       # and pai-causal (graph + root-cause engine), after pai-trace which it needs
-          pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1   # xdist: the main part runs on every core
+          pip install -e .
+          pip install --group dev                    # pytest, pytest-asyncio, xdist (the main part runs on every core): [dependency-groups] dev, not an extra
 
       # Only the main part, and removed again at the end: when pytest-cov was part of the cached installation the
       # leaks part (memory growth, limit 800 KB) failed with 3.8 MB in PR #382. Cause not investigated.

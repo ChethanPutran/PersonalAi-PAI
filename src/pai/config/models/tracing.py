@@ -11,8 +11,12 @@ from pydantic import BaseModel, Field
 class TracingConfig(BaseModel):
     """Tracing configuration."""
 
-    enabled: bool = Field(default=False)
-    folder: str = Field(default=str(Path("./data/tracing").resolve()))
+    # DEPRECATED, never read (tracing is always on and writes to ``persist_dir``, ISS-0058). Kept only so an old
+    # overrides.yaml that still names them loads; do not set them.
+    enabled: bool = Field(default=False, description="Deprecated and unused: tracing is always on.")
+    folder: str = Field(
+        default=str(Path("./data/tracing").resolve()), description="Deprecated and unused: see persist_dir."
+    )
     # Where the TraceStore persists JSONL traces (the lifespan used a hard-coded "data/traces").
     persist_dir: str = Field(
         default="data/traces"

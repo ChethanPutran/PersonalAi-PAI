@@ -61,7 +61,7 @@ class OrchestratorConfig(BaseModel):
     capability_selector_route: LLMRouteName | None = Field(default=None)
     capability_selector_timeout_seconds: float = Field(default=4.0, gt=0.2)
     # Let a plan pass one task's output to a later task as a parameter ({"$ref": {"task": ..., "path": ...}}; see
-    # planning/references.py and docs/task-references-design.md). Inline values only (text, json, numbers, lists);
+    # planning/references.py and design_docs/01_orchestration/dag_planner/task_references_design.md). Inline values only (text, json, numbers, lists);
     # never into shell/input/transfer/agent/schedule/watch capabilities or device-choosing parameters. Off by default.
     task_references: bool = Field(default=False)
     # With task_references on: a task may run once per item of an earlier task's list (`foreach`, `$item`, results

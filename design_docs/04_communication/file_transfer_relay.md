@@ -100,3 +100,7 @@ Verified (backend and Python device): `.venv/bin/python -m pytest tests/channels
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
 | 2026-12-16 | 1.1 | Pause and resume (4.5); the app's Send a file dialog chooses file, destination and sends | Transfers boards of the quiet look (PAI-FE-011) |
 | 2026-12-17 | 1.2 | Pause refused up front on a device too old to know it (4.5, ISS-0373, `tests/transfer/test_transfer_service.py` pause-refusal tests, `device/tests/test_device_features.py`); Send a file from another device (4.6) | Gaps left by the pause change |
+
+## Change history (2026-12-22, low-severity issue sweep)
+
+- ISS-0118 fixed: `put_chunk` writes in a worker thread and relay copies are created 0600 from the first byte; test `tests/transfer/test_private_relay_files.py`.

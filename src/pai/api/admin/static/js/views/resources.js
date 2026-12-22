@@ -271,7 +271,7 @@ export async function mount(container, ctx) {
     for (const g of l.gpus || []) rows.push([`GPU ${g.index} usage`, `${pctText(g.utilization_percent)} % busy`], [`GPU ${g.index} memory`, `${fmtBytes(g.memory_used_mb * 1048576)} / ${fmtBytes(g.memory_total_mb * 1048576)}`]);
     return h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'LLM server'), h('span', { class: `chip ${l.reachable ? 'completed' : 'failed'}` }, l.reachable ? 'up' : 'down')),
       h('div', { class: 'card-body' }, h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, String(v))])),
-        (l.gpus || []).length ? null : h('p', { class: 'faint' }, 'GPU rows need the backend to see the GPUs and PAI_LLM_GPU_INDEXES to name the server\'s (see docs/local-models.md).')));
+        (l.gpus || []).length ? null : h('p', { class: 'faint' }, 'GPU rows need the backend to see the GPUs and PAI_LLM_GPU_INDEXES to name the server\'s (see docs/installation/local-models.md).')));
   }
 
   function render(o) {

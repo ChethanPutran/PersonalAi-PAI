@@ -17,6 +17,15 @@ from pai.memory.utils import _matches_where
 from pai_trace.tracer import get_tracer
 
 
+def _where_names_a_user(where: dict[str, Any] | None) -> bool:
+    """Whether a Chroma ``where`` filter constrains ``user_id`` (directly or inside ``$and``)."""
+    if not where:
+        return False
+    if "user_id" in where:
+        return where["user_id"] is not None
+    return any(_where_names_a_user(part) for part in where.get("$and", []) if isinstance(part, dict))
+
+
 class VectorStore:
     """
     Semantic vector retrieval infrastructure.
@@ -465,6 +474,8 @@ class VectorStore:
     ) -> list[dict[str, Any]]:
         if not query:
             return []
+        if not _where_names_a_user(where):
+            raise ValueError("a vector search must be scoped to one user: pass where={'user_id': ...}")
 
         tracer = get_tracer()
         async with tracer.span(

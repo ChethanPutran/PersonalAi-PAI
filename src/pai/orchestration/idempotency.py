@@ -18,6 +18,7 @@ Different users or sessions never collide: both are part of the key.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import time
 from collections.abc import AsyncIterator
@@ -55,6 +56,13 @@ class IdempotencyKey(BaseModel):
         if not _KEY_RE.match(v):
             raise ValueError("Idempotency-Key must be 1-128 chars of [A-Za-z0-9._:-]")
         return v
+
+    @property
+    def request_id(self) -> str:
+        """The request (and trace) id of a run under this key: derived from the WHOLE scoped key, so two users who send the
+        same header value never share a trace (ISS-0063), while a retry by the same user and session gets the same id."""
+        digest = hashlib.sha256(f"{self.user_id}\0{self.session_id}\0{self.key}".encode()).hexdigest()
+        return f"idem_{digest[:32]}"
 
     @classmethod
     def from_header(cls, value: str | None, *, user_id: str, session_id: str | None) -> IdempotencyKey | None:

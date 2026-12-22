@@ -74,11 +74,14 @@ async def list_traces(
         limit=limit,
         offset=offset,
     )
+    total = tracer.store.count_traces(
+        user_id=user_id, status=status, has_error=has_error, has_llm=has_llm, has_tool=has_tool
+    )
     names = await _device_names(request, {t.device_id for t in traces if t.device_id})
     rows = [t.to_dict() | {"device_name": names.get(t.device_id, "")} for t in traces]
     return {
         "traces": rows,
-        "total": len(traces),
+        "total": total,
         "offset": offset,
     }
 

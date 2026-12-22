@@ -454,9 +454,8 @@ logging:
       - sqlalchemy.engine
 
 tracing:
-  enabled: true
-  folder: ./data/traces
-      
+  persist_dir: data/traces
+
 # ============================================================
 # SCHEDULER
 # ============================================================

@@ -110,7 +110,7 @@ src/pai/
   agents/           — BaseAgent, ConversationAgent, ProductivityAgent (older stubs)
   common/           — Shared enums, constants, base Manager class
   config/           — Pydantic config models + YAML/env loader
-  core/             — Lifecycle protocol, batch init/shutdown helpers
+  core/             — Lifecycle protocol and its guards (`require_initialized`, `require_conforms`)
   devices/          — Device registry, WebSocket connections, capabilities
   event_bus/        — PAI's event names (`EventType`) and the per-user task event log; the bus itself is `pai_bus`
   executors/        — DeviceExecutor, ServerExecutor, BuiltinExecutor, Scheduler
@@ -212,7 +212,7 @@ async def initialize(self) -> None: ...
 async def shutdown(self) -> None: ...
 def is_initialized(self) -> bool: ...
 ```
-Batch helpers: `initialize_all(components)`, `shutdown_all(components)`.
+The orchestrator starts and stops its components itself (`TaskOrchestrator.initialize`, reverse-order rollback); `require_initialized` / `require_conforms` are guards only. The old `initialize_all` / `shutdown_all` helpers were removed (nothing called them).
 
 ### Manager Pattern (`src/pai/common/manager.py`)
 All managers inherit `Manager(Lifecycle)`:
@@ -403,7 +403,7 @@ provider reports, else unknown.
 ### New manager
 1. Inherit from `Manager`
 2. Override `_on_initialize()` and `_on_shutdown()`
-3. Wire into `app_context.py` and add to `initialize_all()`
+3. Wire into `app_context.py` and add it to the orchestrator's component list (`TaskOrchestrator.initialize` starts them in order)
 
 ### New memory type
 1. Implement `initialize()`, `shutdown()` lifecycle

@@ -91,3 +91,7 @@ Off by default (`config.yaml: event_bus.nats_enabled: false`). When enabled `ini
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
 | 2026-12-22 | 1.1 | Bus, `Event` and its settings moved to the standalone `pai-bus` package (PAI-COM-012); `EventType` stays in PAI; names no longer coerced to `EventType`; `nats` imported lazily | Owner wants the bus in other projects |
+
+## Change history (2026-12-22, low-severity issue sweep)
+
+- ISS-0111 fixed (`packages/pai-bus`): a handler's publish into a full queue no longer waits for the worker it runs on (non-blocking put, parked in a background task when full); test `packages/pai-bus/tests/test_bus.py`.

@@ -95,3 +95,15 @@ def test_code_refs_follow_the_configured_roots() -> None:
     refs = code_refs.code_refs(error)
     assert refs[0]["file"] == f"tests/{Path(__file__).name}" and refs[0]["function"] == "_raise_here"
     assert code_refs.origin_text(refs).endswith("in _raise_here")
+
+
+async def test_count_traces_ignores_the_page(tmp_path: Path) -> None:
+    """ISS-0062: the list's ``total`` is the number of matches, not the length of the page."""
+    store = TraceStore(persist_dir=None)
+    set_tracer(Tracer(store=store))
+    for i in range(5):
+        async with get_tracer().start_trace("job.run", trace_id=f"c{i}"):
+            pass
+    assert len(store.list_traces(limit=2)) == 2
+    assert store.count_traces() == 5
+    assert store.count_traces(user_id="nobody") == 0

@@ -105,6 +105,20 @@ PUSH_EVERY_SECONDS = 1.0  # live progress frames per transfer, at most
 RATE_WINDOW_SECONDS = 2.0
 
 
+def _append_private(path: Path, data: bytes) -> None:
+    """Append ``data`` to a relay copy, creating it owner-only (0600) so it is never readable by others, even briefly."""
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "ab") as f:
+        f.write(data)
+
+
+def _copy_private(src: Path | str, dst: Path) -> None:
+    """Copy a file to ``dst`` created owner-only (0600) from the first byte."""
+    fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with open(src, "rb") as source, os.fdopen(fd, "wb") as target:
+        shutil.copyfileobj(source, target)
+
+
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -559,8 +573,8 @@ class TransferService:
             self._t[rec["id"]] = rec
             self._open_trace(rec, "server_to_device")
         try:
-            await asyncio.to_thread(shutil.copyfile, art.path, self._blob(rec["id"]))  # the artifact stays for its TTL
-            os.chmod(self._blob(rec["id"]), 0o600)
+            # The artifact stays for its TTL; the relay copy is created owner-only from the start (no chmod window).
+            await asyncio.to_thread(_copy_private, art.path, self._blob(rec["id"]))
             await self._devices.send(
                 to_device,
                 {
@@ -625,8 +639,13 @@ class TransferService:
             raise TransferError(f"expected offset {have}", 409)  # the device asks GET /transfers/{id} and resumes
         if have + len(data) > rec["size"]:
             raise TransferError("more data than the declared size", 413)
-        with open(blob, "ab") as f:
-            f.write(data)
+        if rec.get("_writing"):  # the write below awaits: a second chunk for the same offset must not interleave
+            raise TransferError("a chunk is already being written", 409)
+        rec["_writing"] = True
+        try:
+            await asyncio.to_thread(_append_private, blob, data)  # up to 16 MiB: never on the event loop
+        finally:
+            rec["_writing"] = False
         rec["received"] = have + len(data)
         rec["_chunks"] = rec.get("_chunks", 0) + 1  # counted, not traced one by one (thousands per file)
         rec["updated_at"] = self._clock()

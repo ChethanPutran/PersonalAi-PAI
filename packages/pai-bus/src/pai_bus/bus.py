@@ -7,6 +7,7 @@ without it the bus runs local-only.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import inspect
 import json
 import logging
@@ -41,6 +42,10 @@ class Subscription:
     subscription_id: str
     event_type: str
     handler: EventHandler
+
+
+# Set by a bus's worker: every handler it calls runs in a context where this is that bus (see ``_enqueue_local``).
+_DISPATCHING_BUS: contextvars.ContextVar[EventBus | None] = contextvars.ContextVar("pai_bus_dispatching", default=None)
 
 
 class EventBus:
@@ -86,6 +91,7 @@ class EventBus:
         ] = defaultdict(dict)
 
         self._worker_task: asyncio.Task[None] | None = None
+        self._parked_puts: set[asyncio.Task[None]] = set()
 
         self._running = False
         self._initialized = False
@@ -193,6 +199,10 @@ class EventBus:
 
             self._worker_task = None
 
+        for parked in list(self._parked_puts):
+            parked.cancel()
+        self._parked_puts.clear()
+
         if self.nc:
             try:
                 await self.nc.drain()
@@ -256,6 +266,20 @@ class EventBus:
     async def _enqueue_local(self, event: Event) -> None:
         """Put an event into the local processing queue."""
 
+        if _DISPATCHING_BUS.get() is self:
+            # A handler runs on the single worker: waiting for room in a full queue would wait for ITSELF to drain it
+            # (deadlock). Take room if there is some, else park the put in a task the worker does not wait for.
+            try:
+                self._event_queue.put_nowait(event)
+            except asyncio.QueueFull:
+                logger.warning(
+                    "EventBus queue full: event %s published from a handler is queued in the background",
+                    event.event_type,
+                )
+                task = asyncio.create_task(self._event_queue.put(event))
+                self._parked_puts.add(task)
+                task.add_done_callback(self._parked_puts.discard)
+            return
         await self._event_queue.put(event)
 
     async def _publish_nats(self, event: Event) -> None:
@@ -354,6 +378,9 @@ class EventBus:
 
     async def _process_events(self) -> None:
         """Background local event dispatcher."""
+
+        # Handlers run in tasks copied from this context: it marks "publishing from a handler of THIS bus".
+        _DISPATCHING_BUS.set(self)
 
         while self._running:
             try:

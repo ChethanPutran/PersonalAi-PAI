@@ -17,7 +17,7 @@ from pai.channels.state import (
     transition,
 )
 
-# The table from docs/channels-design.md section 7, written out independently of the implementation.
+# The table from design_docs/04_communication/channels_design.md section 7, written out independently of the implementation.
 EXPECTED = {
     (S.REQUESTED, Trigger.ATTACH): (S.OPENING, None),
     (S.REQUESTED, Trigger.UNATTACHED_TIMEOUT): (S.CLOSED, R.EXPIRED),

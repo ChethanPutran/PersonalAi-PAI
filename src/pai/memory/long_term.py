@@ -366,31 +366,21 @@ class LongTermMemory:
         ) as span:
             key_prefix = query.get("key_prefix", "")
             user_id = query.get("user_id")
+            _require_user(user_id)  # ISS-0059: a read is always scoped to one user, like the other stores
             limit = query.get("limit", 10)
 
             conn = await self._check_connection()
             pattern = f"{key_prefix}%"
 
-            if user_id is None:
-                cursor = await conn.execute(
-                    """
-                    SELECT * FROM memories
-                    WHERE key LIKE ?
-                    ORDER BY updated_at DESC
-                    LIMIT ?
-                    """,
-                    (pattern, limit),
-                )
-            else:
-                cursor = await conn.execute(
-                    """
-                    SELECT * FROM memories
-                    WHERE key LIKE ? AND user_id = ?
-                    ORDER BY updated_at DESC
-                    LIMIT ?
-                    """,
-                    (pattern, user_id, limit),
-                )
+            cursor = await conn.execute(
+                """
+                SELECT * FROM memories
+                WHERE key LIKE ? AND user_id = ?
+                ORDER BY updated_at DESC
+                LIMIT ?
+                """,
+                (pattern, user_id, limit),
+            )
 
             rows = list(await cursor.fetchall())
             span.set_attribute("result_count", len(rows))

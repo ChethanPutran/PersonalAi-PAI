@@ -1,4 +1,4 @@
-"""File handles for task references (Phase 2 of docs/task-references-design.md).
+"""File handles for task references (Phase 2 of design_docs/01_orchestration/dag_planner/task_references_design.md).
 
 Some capabilities produce a FILE on a device (`camera.capture`, `camera.record`, `screen.capture`): their output holds
 an absolute path that only that device can read. A later task may take the whole file as a reference:

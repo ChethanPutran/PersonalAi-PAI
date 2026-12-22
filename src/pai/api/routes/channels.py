@@ -1,4 +1,4 @@
-"""Live channels API (see ``pai.channels`` and docs/channels-design.md).
+"""Live channels API (see ``pai.channels`` and design_docs/04_communication/channels_design.md).
 
     POST   /channels                 start one (the app's explicit action: this is Gate A)
     GET    /channels, /channels/{id}, DELETE /channels/{id}

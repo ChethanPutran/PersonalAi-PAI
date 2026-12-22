@@ -1,4 +1,4 @@
-"""Stage a file for a task that runs on another device (task references, Phase 3; docs/task-references-design.md).
+"""Stage a file for a task that runs on another device (task references, Phase 3; design_docs/01_orchestration/dag_planner/task_references_design.md).
 
 A task took a file produced on device A, but the router put the task on device B. Before the task is created, each such
 file is copied A -> B by running a real `transfer.send` task through the TaskManager, so the user is asked first (the

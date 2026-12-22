@@ -1,4 +1,4 @@
-"""Taint tracking for task references (docs/task-references-design.md, sections 9.5 and 23).
+"""Taint tracking for task references (design_docs/01_orchestration/dag_planner/task_references_design.md, sections 9.5 and 23).
 
 A value is *untrusted* when it was produced from content somebody else wrote: a web page, a file, an e-mail, a
 notification, the clipboard, or model text derived from them. Taint follows `$ref`s: a task that reads a tainted value

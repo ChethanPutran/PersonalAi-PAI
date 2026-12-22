@@ -178,3 +178,32 @@ async def test_queue_is_bounded_by_the_config() -> None:
     await bus.publish("b")
     with pytest.raises(TimeoutError):
         await asyncio.wait_for(bus.publish("c"), timeout=0.05)
+
+
+async def test_a_handler_can_republish_into_a_full_queue_without_deadlock() -> None:
+    """ISS-0111: a handler runs on the one worker, so awaiting room in a full queue must not wait for itself."""
+    bus = EventBus(EventBusConfig(max_queue_size=3))
+    await bus.start()
+    seen: list[str] = []
+    release = asyncio.Event()
+
+    async def republisher(event: Event) -> None:
+        seen.append(event.event_type)
+        if event.event_type == "a.start":
+            await release.wait()  # let the queue fill up behind this handler
+            for _ in range(5):
+                await bus.publish("a.echo")
+
+    await bus.subscribe("a.*", republisher)
+    try:
+        await bus.publish("a.start")
+        await asyncio.sleep(0.05)  # the worker now holds a.start inside the handler
+        for _ in range(3):
+            await bus.publish("a.fill")
+        release.set()
+        await asyncio.wait_for(bus._event_queue.join(), timeout=2)
+        await asyncio.sleep(0.05)
+        await asyncio.wait_for(bus._event_queue.join(), timeout=2)
+    finally:
+        await bus.shutdown()
+    assert seen.count("a.echo") == 5

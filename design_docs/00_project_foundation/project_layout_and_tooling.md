@@ -80,3 +80,8 @@ Python is `>=3.12`; packaging is setuptools (`where = ["src"]`), dependencies ma
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+## Change history (2026-12-22, low-severity issue sweep)
+
+- ISS-0070 fixed: the unused `pai/models/user.py` and `task.py` stubs are deleted; `scripts/setup_db.py` creates the real schema.
+- ISS-0072: `tests/utils/test_timezone.py` is now a real test; the other claims of the row were already stale.
