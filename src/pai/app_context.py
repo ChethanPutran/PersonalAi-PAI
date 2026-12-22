@@ -50,6 +50,7 @@ from pai.security.guards.plugin_guard import PluginGuard
 from pai.security.manager import SecurityManager
 from pai.security.password_reset import PasswordResets
 from pai.session.manager import SessionManager
+from pai.skills.service import SkillService
 from pai.storage.database import Database, create_database
 from pai.storage.repositories.chat import ChatRepository
 from pai.storage.repositories.plan import PlanRepository
@@ -96,6 +97,7 @@ class PAIAppContext:
     )
     notification_feed: Any | None = None  # NotificationFeed: the app's bell, GET /notifications (pai.notifications)
     alerts: Any | None = None  # AlertService: admin alerts, /admin/alerts (pai.alerts); started by the lifespan
+    skills: SkillService | None = None  # the user's step-by-step processes (pai.skills, PAI-ORCH-023)
     backups: Any | None = None  # BackupService: admin Backups page (pai.backups, PAI-API-008)
     watches: Any | None = None  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
     updates: object | None = None  # pai.updates.UpdateService (automatic updates)
@@ -744,8 +746,11 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     orchestrator.is_admin_user = _is_admin_user
 
+    skills = _build_skills(config, database, orchestrator, builtin_registry, event_bus)
+
     return PAIAppContext(
         orchestrator=orchestrator,
+        skills=skills,
         password_resets=PasswordResets(lifetime_minutes=config.security.authentication.password_reset_code_minutes),
         web_search=web_search,
         maps=maps,
@@ -774,6 +779,46 @@ def create_app_context(config: Config) -> PAIAppContext:
         running_settings=running_settings,
         model_roles={**model_roles, "stt": air_stt.model or "", "tts": air_tts.model or ""},
     )
+
+
+def _build_skills(
+    config: Config,
+    database: Database,
+    orchestrator: TaskOrchestrator,
+    builtin_registry: BuiltinCapabilityRegistry,
+    event_bus: EventBus,
+) -> SkillService:
+    """The skills service (PAI-ORCH-023), wired into the orchestrator's ``/run`` and the chat commands."""
+    from pai.common.enums.planning import PlanningStrategyName
+    from pai.planning.strategies import HierarchicalLimits, HierarchicalStrategy
+    from pai.skills.commands import register_skill_commands
+
+    def is_known(capability: str) -> bool:
+        registry = orchestrator.plugin_manager.registry
+        return builtin_registry.has(capability) or registry.has_capability(capability)
+
+    def limits() -> HierarchicalLimits:
+        strategy = orchestrator.strategies.get(PlanningStrategyName.HIERARCHICAL)  # the live one (Settings reload)
+        return strategy.limits if isinstance(strategy, HierarchicalStrategy) else HierarchicalLimits()
+
+    async def timezone_of(user_id: str) -> str | None:
+        profiles = orchestrator.user_profiles
+        return (await profiles.get(user_id)).timezone if profiles is not None else None
+
+    service = SkillService(
+        config.skills,
+        database.sessionmaker,
+        orchestrator.capability_router,
+        is_known_capability=is_known,
+        event_bus=event_bus,
+        audit=orchestrator.security_manager.audit_logger,
+        limits=limits,
+        references_enabled=config.orchestration.task_references,
+        timezone_of=timezone_of,
+    )
+    orchestrator.skills = service
+    register_skill_commands(orchestrator.command_registry, service)
+    return service
 
 
 def _build_backups(config: Any, database: Any) -> Any:

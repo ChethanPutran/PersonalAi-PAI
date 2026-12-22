@@ -981,6 +981,48 @@ class SavedPromptModel(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class SkillModel(Base):
+    """A skill a user wrote (``/skills``, PAI-ORCH-023): instructions only, never an approval or a result. Built-in
+    skills are files, not rows."""
+
+    __tablename__ = "skills"
+    __table_args__ = (UniqueConstraint("user_id", "slug", name="uq_skills_user_slug"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    description: Mapped[str] = mapped_column(String(300), default="")
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    triggers: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    requires: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    parameters: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    body: Mapped[str] = mapped_column(Text, default="")
+    steps: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class SkillRunModel(Base):
+    """One run of a skill. What its steps returned is in the plan records of ``request_id``, not here."""
+
+    __tablename__ = "skill_runs"
+    __table_args__ = (Index("ix_skill_runs_user_started", "user_id", "started_at"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    skill_id: Mapped[str] = mapped_column(String(80), index=True, nullable=False)  # a row's id, or builtin.<slug>
+    skill_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    request_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    parameters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    current_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class NotificationModel(Base):
     """One entry of a user's notification feed (``GET /notifications``, pai.notifications.feed). Recorded by the
     server from events it already publishes; only short, already-plain text is kept, never tool output."""

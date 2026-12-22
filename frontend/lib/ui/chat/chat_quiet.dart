@@ -3,6 +3,7 @@ import 'package:pai_mobile/models/chat.dart';
 
 import '../../chat/chat_attachments.dart';
 import '../../chat/request_progress.dart';
+import '../skills/skill_checklist_card.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/blinking_cursor.dart';
 import '../widgets/markdown/markdown.dart';
@@ -802,6 +803,7 @@ class QuietAssistantMessage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (progress != null) SkillChecklistCard(progress: progress!),
                 if (progress != null)
                   QuietPlanCard(progress: progress!, onDetails: onShowSteps, live: m == null || streaming),
                 if (approval != null) ...[if (progress != null) SizedBox(height: phone ? 10 : 12), approval!],

@@ -31,6 +31,7 @@ import '../documents/documents_screen.dart' show PickedUpload, browseForDocument
 import '../../chat/slash_commands.dart';
 import '../shell/pai_shell.dart' show PaiBrandMark;
 import '../theme/theme.dart';
+import '../skills/skill_checklist_card.dart';
 import '../voice/voice_screen.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/markdown/markdown.dart';
@@ -577,6 +578,10 @@ class _ChatScreenState extends State<ChatScreen> {
             progress.plan(ev);
           case ChatStreamStep():
             progress.step(ev);
+          case ChatStreamSkillRun():
+            progress.skillStarted(ev.checklist);
+          case ChatStreamSkillStep():
+            progress.skillStep(ev.step);
           case ChatStreamConfirm():
             progress.confirm(ev.taskId, waiting: !ev.done);
           case ChatStreamDelta():
@@ -1224,6 +1229,7 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               ChatCompactionStatusRow(tracker: _compaction),
               _buildStatusBubble(),
+              if (_progress != null) SkillChecklistCard(progress: _progress!),
               if (_progress != null) _ProgressRows(progress: _progress!, inline: true),
             ],
           );
@@ -1243,6 +1249,7 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             ?divider,
             if (done != null) _StatusLine.progress(done, onTap: () => _showProgress(done)),
+            if (done != null) SkillChecklistCard(progress: done),
             if (done != null) _ProgressRows(progress: done, inline: true),
             bubble,
           ],

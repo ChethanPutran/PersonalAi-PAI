@@ -34,6 +34,8 @@ class AuditEventType(StrEnum):
     CHANNEL_CLOSED = "channel_closed"
     CHANNEL_DENIED = "channel_denied"
     PLUGIN_POLICY_CHANGED = "plugin_policy_changed"  # an admin changed "Enabled for new users" / "Ask before each use"
+    SKILL_CHANGED = "skill_changed"  # a user created, edited, switched or deleted a skill (never its text)
+    SKILL_RUN = "skill_run"  # a run of a skill started or ended
     USAGE_LIMIT_CHANGED = "usage_limit_changed"  # an admin set or cleared an account's monthly LLM limit
     PASSWORD_RESET_CODE_ISSUED = "password_reset_code_issued"  # an admin issued a reset code (never the code)
     TWO_FACTOR_ENABLED = "two_factor_enabled"  # a user turned on two-step verification (never the secret)

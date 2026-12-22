@@ -7,7 +7,7 @@ import posixpath
 import re
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -452,6 +452,20 @@ def planner_route(context: Mapping[str, Any], *, correcting: bool = False) -> LL
     if correcting or context.get("plan_feedback"):
         return LLMRouteName.PLANNER_CORRECTION
     return LLMRouteName.PLANNER
+
+
+def literal_parameter_problem(
+    capability: str, parameters: dict[str, Any], schema: dict[str, Any], *, given: Collection[str] = ()
+) -> str | None:
+    """Why these written-out parameters do not fit a capability's schema (None = they do).
+
+    ``given``: parameters that will have a value later (a reference, a placeholder); they count as present."""
+    rest = GoalDecomposer._schema_without(schema, set(given))
+    try:
+        GoalDecomposer._validate_params(capability, GoalDecomposer._coerce_params(parameters, rest), rest)
+    except ValueError as exc:
+        return str(exc)
+    return None
 
 
 class GoalDecomposer(Lifecycle):
@@ -1042,6 +1056,31 @@ class GoalDecomposer(Lifecycle):
             fallback_tasks = self._fallback_decompose(goal, context, capabilities, is_retry=is_retry)
             span.set_attribute("fallback_task_count", len(fallback_tasks))
             return fallback_tasks
+
+    async def fixed_task(
+        self, capability: str, parameters: dict[str, Any], context: dict[str, Any], *, title: str
+    ) -> TaskSpec:
+        """One task written by a person (a skill's fixed step), through the same checks as a planned one: no model.
+
+        Raises ``ValueError`` in plain words when the capability is not offered now or the parameters do not fit."""
+        user_id = str(context["user_id"])
+        offered = await self.capability_router.describe_capabilities_with_schema(user_id)
+        if capability not in offered:
+            raise ValueError(f"{capability} is not available right now: it is switched off or its device is offline")
+        devices = await self._online_devices(user_id)
+        try:
+            tasks = self._normalize_tasks(
+                [{"id": "task_1", "name": title, "capability": capability, "parameters": parameters}],
+                offered,
+                allow_references=self.task_references,
+                devices=devices,
+                requester_device=(context.get("source_device_id") or context.get("device_id")),
+                prior_tasks=context.get("prior_tasks") or None,
+                folders=await self._folder_map(user_id, devices, {capability: offered[capability]}, offered),
+            )
+        except ClarificationNeeded as exc:
+            raise ValueError(" ".join(issue.question() for issue in exc.issues)) from exc
+        return tasks[0]
 
     def _remember_capabilities(self, session_id: str | None, tasks: list[TaskSpec]) -> None:
         used = sorted({t.capability for t in tasks if t.capability and t.capability != CHAT_CAPABILITY_ID})

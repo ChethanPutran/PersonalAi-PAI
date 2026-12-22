@@ -1,0 +1,498 @@
+"""The skills of a user: storing them, starting a run and following it (PAI-ORCH-023).
+
+It decides nothing about permissions and executes nothing: ``launch`` returns a planning strategy that the orchestrator
+runs like any other request, with every gate.
+"""
+
+from __future__ import annotations
+
+import itertools
+import shlex
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, Protocol
+from uuid import uuid4
+
+from loguru import logger
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pai.common.enums.skills import OnFailure, SkillRunStatus, SkillSource
+from pai.config.models.skills import SkillsConfig
+from pai.core.lifecycle import Lifecycle
+from pai.event_bus.events import EventType
+from pai.planning.references import find_refs
+from pai.planning.strategies.hierarchical import HierarchicalLimits, HierarchicalRun
+from pai.planning.strategies.outline import OutlineStepStatus
+from pai.security.audit.logger import AuditLogger
+from pai.security.audit.models import AuditEventType
+from pai.skills.files import BUILTIN_ID_PREFIX, load_builtin_skills
+from pai.skills.lint import LintContext, errors, lint
+from pai.skills.models import (
+    MAX_PARAMETER_VALUE_CHARS,
+    LintIssue,
+    ParameterValue,
+    Skill,
+    SkillDraft,
+    SkillRunInfo,
+    slugify,
+)
+from pai.skills.placeholders import PlaceholderError
+from pai.skills.run import LAUNCH_RECORD_KEY, SkillLaunch, SkillStrategy, build_launch, skill_limits
+from pai.storage.models import SkillModel, SkillRunModel
+from pai.storage.repositories.skill import SkillLimitError, SkillNameTakenError, SkillRepository
+from pai.utils.timezone import get_tz, validate_timezone
+from pai_bus import EventBus
+
+RUN_COMMAND = "run"
+MAX_RUNS_LISTED = 100
+MAX_NAME_WORDS = 8  # how much of a /run message may be the skill's name
+
+
+class SkillError(Exception):
+    """Something the user can act on. ``code`` is stable, the message is shown as it is."""
+
+    def __init__(self, code: str, message: str, *, status: int = 409, issues: Iterable[LintIssue] = ()) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.issues = list(issues)
+
+
+class CapabilitySource(Protocol):
+    """What the service asks about capabilities (``CapabilityRouter`` implements it)."""
+
+    async def describe_capabilities_with_schema(self, user_id: str) -> dict[str, dict[str, Any]]: ...
+
+
+def skill_from_row(row: SkillModel) -> Skill:
+    """A stored skill as the model everything else uses."""
+    fields = {name: getattr(row, name) for name in Skill.model_fields if hasattr(row, name)}
+    return Skill.model_validate({**fields, "source": SkillSource.USER})
+
+
+def run_from_row(row: SkillRunModel) -> SkillRunInfo:
+    """A stored run record."""
+    return SkillRunInfo.model_validate(row, from_attributes=True)
+
+
+def run_command(skill: Skill, values: Mapping[str, ParameterValue]) -> str:
+    """The chat message that starts a run: ``/run weekly-report recipient=dana``."""
+    return " ".join([f"/{RUN_COMMAND}", skill.slug, *(shlex.quote(f"{k}={v}") for k, v in values.items())])
+
+
+def parse_run_command(text: str) -> list[str] | None:
+    """The words after ``/run``; None when it is another message."""
+    try:
+        parts = shlex.split(text.strip())
+    except ValueError:  # an unbalanced quote (what's): split on spaces, as every other command does
+        parts = text.split()
+    if not parts or parts[0].lower() != f"/{RUN_COMMAND}":
+        return None
+    return parts[1:]
+
+
+def read_values(skill: Skill, arguments: list[str]) -> dict[str, ParameterValue]:
+    """``name=value`` arguments; words without a name fill the one required parameter that is still missing."""
+    names = {p.name for p in skill.parameters}
+    values: dict[str, ParameterValue] = {}
+    loose: list[str] = []
+    for argument in arguments:
+        name, sign, value = argument.partition("=")
+        if sign and name in names:
+            values[name] = value
+        else:
+            loose.append(argument)
+    open_names = [p.name for p in skill.parameters if p.required and p.name not in values]
+    if loose and len(open_names) == 1:
+        values[open_names[0]] = " ".join(loose)
+    elif loose:
+        raise SkillError(
+            "unknown_parameter",
+            f"{skill.name} does not know {loose[0]!r}. It takes: {', '.join(sorted(names)) or 'nothing'}.",
+            status=422,
+        )
+    return values
+
+
+def missing_needs(skill: Skill, offered: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """What the skill cannot run without and the user does not have right now: plugins it requires, then the
+    capabilities of its fixed steps (not of a step whose failure the skill accepts)."""
+    providers = {str(t.get("plugin_id")) for entry in offered.values() for t in entry.get("targets") or []}
+    families = {capability.split(".")[0] for capability in offered}
+    needs = [name for name in skill.requires if name not in providers and name not in families]
+    needs += [
+        step.do for step in skill.steps if step.do and step.on_failure is OnFailure.STOP and step.do not in offered
+    ]
+    return list(dict.fromkeys(needs))
+
+
+class _RunTracker:
+    """Follows one run: the live checklist events and the record's current step."""
+
+    def __init__(self, service: SkillService, launch: SkillLaunch) -> None:
+        self._service = service
+        self._launch = launch
+        self._seen: dict[int, OutlineStepStatus] = {}
+
+    async def changed(self, run: HierarchicalRun) -> None:
+        if run.outline is None:
+            return
+        steps = run.outline.steps
+        ids = {
+            "run_id": self._launch.run_id,
+            "skill_id": self._launch.skill_id,
+            "request_id": run.context.get("request_id"),
+            "session_id": run.context.get("session_id"),
+            "user_id": run.context.get("user_id"),
+        }
+        if not self._seen:
+            await self._service.publish(
+                EventType.SKILL_RUN,
+                {
+                    **ids,
+                    "name": self._launch.name,
+                    "steps": [{"step": s.id, "title": s.goal, "status": s.status.value} for s in steps],
+                },
+            )
+            changed = [s for s in steps if s.status is not OutlineStepStatus.PENDING]
+        else:
+            changed = [s for s in steps if self._seen.get(s.id) is not s.status]
+            for step in changed:
+                await self._service.publish(
+                    EventType.SKILL_STEP,
+                    {**ids, "step": step.id, "title": step.goal, "status": step.status.value, "note": step.note},
+                )
+        self._seen = {s.id: s.status for s in steps}
+        started = [s.id for s in changed if s.status in (OutlineStepStatus.RUNNING, OutlineStepStatus.FAILED)]
+        if started:
+            await self._service.set_current_step(self._launch.run_id, max(started))
+
+
+class SkillService(Lifecycle):
+    """Built-in and user skills, and their runs."""
+
+    def __init__(
+        self,
+        config: SkillsConfig,
+        session_factory: async_sessionmaker[AsyncSession],
+        capabilities: CapabilitySource,
+        *,
+        is_known_capability: Callable[[str], bool],
+        event_bus: EventBus,
+        audit: AuditLogger,
+        limits: Callable[[], HierarchicalLimits],
+        references_enabled: bool,
+        timezone_of: Callable[[str], Awaitable[str | None]] | None = None,
+    ) -> None:
+        self.config = config
+        self._sessions = session_factory
+        self._capabilities = capabilities
+        self._is_known = is_known_capability
+        self._bus = event_bus
+        self._audit = audit
+        self._limits = limits
+        self._references = references_enabled
+        self._timezone_of = timezone_of
+        self._builtin: dict[str, Skill] = {}
+        self._initialized = False
+
+    async def initialize(self) -> None:
+        """Read the built-in skills and close the runs a stopped server left open."""
+        if self._initialized:
+            return
+        self._builtin = load_builtin_skills(Path(self.config.directory))
+        async with self._sessions.begin() as session:
+            await SkillRepository(session).stop_running()
+        self._initialized = True
+
+    async def shutdown(self) -> None:
+        """Nothing is held open."""
+        self._initialized = False
+
+    def is_initialized(self) -> bool:
+        """Whether ``initialize`` ran."""
+        return self._initialized
+
+    def update_config(self, config: SkillsConfig) -> None:
+        """New switch and limits (Settings reload)."""
+        self.config = config
+
+    # ------------------------------------------------------------------ reading
+
+    async def list_all(self, user_id: str) -> list[Skill]:
+        """The user's skills by name, then the built-in ones."""
+        async with self._sessions() as session:
+            rows = await SkillRepository(session).list_for_user(user_id)
+        return [skill_from_row(r) for r in rows] + list(self._builtin.values())
+
+    async def get(self, user_id: str, skill_id: str) -> Skill:
+        """One skill by id. Someone else's reads as not found."""
+        if skill_id.startswith(BUILTIN_ID_PREFIX):
+            builtin = self._builtin.get(skill_id.removeprefix(BUILTIN_ID_PREFIX))
+            if builtin is not None:
+                return builtin
+        else:
+            async with self._sessions() as session:
+                row = await SkillRepository(session).get(user_id, skill_id)
+            if row is not None:
+                return skill_from_row(row)
+        raise SkillError("skill_not_found", "skill not found", status=404)
+
+    async def _find_named(self, user_id: str, words: list[str]) -> tuple[Skill, list[str]]:
+        """The skill the first words name (the longest name wins: ``check my server``) and the words after it."""
+        spoken = list(itertools.takewhile(lambda word: "=" not in word, words))
+        for count in range(min(len(spoken), MAX_NAME_WORDS), 0, -1):
+            try:
+                return await self.find(user_id, " ".join(words[:count])), words[count:]
+            except SkillError:
+                continue
+        raise SkillError(
+            "skill_not_found", f"You have no skill called {' '.join(words)!r}. /skills lists them.", status=404
+        )
+
+    async def find(self, user_id: str, name: str) -> Skill:
+        """One skill by the name a person types: the user's own first, then a built-in one."""
+        slug = slugify(name)
+        async with self._sessions() as session:
+            row = await SkillRepository(session).get_by_slug(user_id, slug)
+        if row is not None:
+            return skill_from_row(row)
+        if slug in self._builtin:
+            return self._builtin[slug]
+        raise SkillError("skill_not_found", f"You have no skill called {name!r}. /skills lists them.", status=404)
+
+    async def last_runs(self, user_id: str) -> dict[str, SkillRunInfo]:
+        """skill id -> its newest run."""
+        async with self._sessions() as session:
+            rows = await SkillRepository(session).last_runs(user_id)
+        return {skill_id: run_from_row(row) for skill_id, row in rows.items()}
+
+    async def runs(self, user_id: str, *, skill_id: str | None = None, limit: int = 50) -> list[SkillRunInfo]:
+        """The user's runs, newest first."""
+        async with self._sessions() as session:
+            rows = await SkillRepository(session).list_runs(
+                user_id, skill_id=skill_id, limit=min(limit, MAX_RUNS_LISTED)
+            )
+        return [run_from_row(r) for r in rows]
+
+    async def needs(self, user_id: str, skills: Iterable[Skill]) -> dict[str, list[str]]:
+        """skill id -> what is missing to run it."""
+        offered = await self._capabilities.describe_capabilities_with_schema(user_id)
+        return {skill.id: missing_needs(skill, offered) for skill in skills}
+
+    # ------------------------------------------------------------------ writing (an authenticated owner only)
+
+    async def check(self, user_id: str, draft: SkillDraft) -> list[LintIssue]:
+        """Everything the linter says about a draft."""
+        return lint(
+            draft,
+            LintContext(
+                is_known=self._is_known,
+                offered=await self._capabilities.describe_capabilities_with_schema(user_id),
+                max_body_chars=self.config.max_body_chars,
+                references_enabled=self._references,
+            ),
+        )
+
+    async def _checked(self, user_id: str, draft: SkillDraft) -> list[LintIssue]:
+        issues = await self.check(user_id, draft)
+        bad = errors(issues)
+        if bad:
+            raise SkillError("skill_invalid", bad[0].message, status=422, issues=issues)
+        return issues
+
+    async def create(self, user_id: str, draft: SkillDraft) -> tuple[Skill, list[LintIssue]]:
+        """Store a new skill; returns it with the linter's warnings."""
+        self._refuse_builtin_name(draft)
+        issues = await self._checked(user_id, draft)
+        try:
+            async with self._sessions.begin() as session:
+                row = await SkillRepository(session).create(
+                    user_id, slugify(draft.name), draft, limit=self.config.max_per_user
+                )
+                skill = skill_from_row(row)
+        except SkillLimitError as err:
+            raise SkillError("skill_limit", f"You can keep up to {self.config.max_per_user} skills.") from err
+        except SkillNameTakenError as err:
+            raise SkillError("skill_name_taken", f"You already have a skill called {err}.") from err
+        self._record(AuditEventType.SKILL_CHANGED, user_id, skill.id, "created")
+        return skill, issues
+
+    async def update(self, user_id: str, skill_id: str, draft: SkillDraft) -> tuple[Skill, list[LintIssue]]:
+        """Replace the content of one of the user's skills. A run already going keeps the version it started with."""
+        self._refuse_builtin(skill_id)
+        self._refuse_builtin_name(draft)
+        issues = await self._checked(user_id, draft)
+        try:
+            async with self._sessions.begin() as session:
+                repo = SkillRepository(session)
+                row = await repo.get(user_id, skill_id)
+                if row is None:
+                    raise SkillError("skill_not_found", "skill not found", status=404)
+                skill = skill_from_row(await repo.update(row, slugify(draft.name), draft))
+        except SkillNameTakenError as err:
+            raise SkillError("skill_name_taken", f"You already have a skill called {err}.") from err
+        self._record(AuditEventType.SKILL_CHANGED, user_id, skill_id, "updated", version=skill.version)
+        return skill, issues
+
+    async def set_enabled(self, user_id: str, skill_id: str, enabled: bool) -> Skill:
+        """Switch one of the user's skills on or off."""
+        self._refuse_builtin(skill_id)
+        async with self._sessions.begin() as session:
+            row = await SkillRepository(session).get(user_id, skill_id)
+            if row is None:
+                raise SkillError("skill_not_found", "skill not found", status=404)
+            row.enabled = enabled
+            skill = skill_from_row(row)
+        self._record(AuditEventType.SKILL_CHANGED, user_id, skill_id, "enabled" if enabled else "disabled")
+        return skill
+
+    async def delete(self, user_id: str, skill_id: str) -> None:
+        """Delete one of the user's skills and its run records."""
+        self._refuse_builtin(skill_id)
+        async with self._sessions.begin() as session:
+            if not await SkillRepository(session).delete(user_id, skill_id):
+                raise SkillError("skill_not_found", "skill not found", status=404)
+        self._record(AuditEventType.SKILL_CHANGED, user_id, skill_id, "deleted")
+
+    def _refuse_builtin(self, skill_id: str) -> None:
+        if skill_id.startswith(BUILTIN_ID_PREFIX):
+            raise SkillError("skill_read_only", "This skill comes with PAI and cannot be changed.", status=403)
+
+    def _refuse_builtin_name(self, draft: SkillDraft) -> None:
+        """``/run <name>`` must mean one skill."""
+        if slugify(draft.name) in self._builtin:
+            raise SkillError("skill_name_taken", f"{draft.name} is the name of a skill that comes with PAI.")
+
+    # ------------------------------------------------------------------ running
+
+    async def prepare(self, user_id: str, skill: Skill, values: Mapping[str, ParameterValue]) -> SkillLaunch:
+        """Check that ``skill`` can run with these values and fix them. Nothing runs when this raises ``SkillError``."""
+        if not self.config.enabled:
+            raise SkillError("skills_disabled", "Skills are switched off on this server.", status=403)
+        if not skill.enabled:
+            raise SkillError("skill_off", f"{skill.name} is switched off. Turn it on with /skill on {skill.slug}.")
+        known = {p.name for p in skill.parameters}
+        unknown = sorted(set(values) - known)
+        if unknown:
+            raise SkillError("unknown_parameter", f"{skill.name} has no parameter {unknown[0]!r}.", status=422)
+        filled = {p.name: p.default for p in skill.parameters if p.default is not None} | {
+            name: value.strip() if isinstance(value, str) else value for name, value in values.items()
+        }
+        too_long = [n for n, v in filled.items() if len(str(v)) > MAX_PARAMETER_VALUE_CHARS]
+        if too_long:
+            raise SkillError(
+                "value_too_long",
+                f"{too_long[0]} is too long (at most {MAX_PARAMETER_VALUE_CHARS} characters).",
+                status=422,
+            )
+        missing = [p for p in skill.parameters if p.required and str(filled.get(p.name, "")) == ""]
+        if missing:
+            asked = ", ".join(f"{p.name} ({p.description})" if p.description else p.name for p in missing)
+            example = " ".join(f"{p.name}=..." for p in missing)
+            raise SkillError(
+                "missing_parameter",
+                f"{skill.name} needs {asked}. Send: /{RUN_COMMAND} {skill.slug} {example}",
+                status=422,
+            )
+        if not self._references and any(find_refs(step.arguments) for step in skill.steps):
+            raise SkillError(
+                "references_disabled",
+                f"{skill.name} passes results from step to step, which is switched off on this server "
+                "(orchestration.task_references).",
+            )
+        needs = (await self.needs(user_id, [skill]))[skill.id]
+        if needs:
+            raise SkillError(
+                "skill_needs",
+                f"{skill.name} did not start: it needs {', '.join(needs)}, which is switched off, not installed or "
+                "on a device that is offline. Nothing was run.",
+            )
+        try:
+            return build_launch(
+                skill, {k: v for k, v in filled.items() if k in known}, run_id=uuid4().hex, now=await self._now(user_id)
+            )
+        except PlaceholderError as err:
+            raise SkillError("bad_value", f"{skill.name}: {err}.", status=422) from err
+
+    async def _now(self, user_id: str) -> datetime:
+        zone = await self._timezone_of(user_id) if self._timezone_of else None
+        if zone:
+            from zoneinfo import ZoneInfo
+
+            try:
+                return datetime.now(ZoneInfo(validate_timezone(zone)))
+            except ValueError:
+                logger.debug("Skills: the profile time zone {!r} is unknown", zone)
+        return datetime.now(get_tz())
+
+    async def launch(self, user_id: str, message: str, *, request_id: str) -> SkillStrategy:
+        """The run a ``/run`` message asks for, recorded as started. ``SkillError`` says why it cannot run."""
+        words = parse_run_command(message)
+        if not words:
+            raise SkillError("skill_not_named", "Say which skill: /run <name>. /skills lists them.", status=422)
+        skill, arguments = await self._find_named(user_id, words)
+        launch = await self.prepare(user_id, skill, read_values(skill, arguments))
+        now = datetime.now(UTC)
+        async with self._sessions.begin() as session:
+            repo = SkillRepository(session)
+            await repo.prune_runs(now - timedelta(days=self.config.run_retention_days))
+            await repo.add_run(
+                SkillRunModel(
+                    id=launch.run_id,
+                    user_id=user_id,
+                    skill_id=skill.id,
+                    skill_version=skill.version,
+                    request_id=request_id,
+                    parameters=launch.parameters,
+                    status=SkillRunStatus.RUNNING.value,
+                    started_at=now,
+                )
+            )
+        self._record(AuditEventType.SKILL_RUN, user_id, skill.id, "started", run_id=launch.run_id)
+        return self._strategy(launch)
+
+    def _strategy(self, launch: SkillLaunch) -> SkillStrategy:
+        return SkillStrategy(launch, skill_limits(launch, self._limits()), _RunTracker(self, launch))
+
+    async def relaunch(self, record: Mapping[str, Any]) -> SkillStrategy:
+        """The strategy of a run a restart interrupted, from its plan record: the steps it started with."""
+        launch = SkillLaunch.model_validate(record[LAUNCH_RECORD_KEY])
+        async with self._sessions.begin() as session:
+            await SkillRepository(session).set_run(launch.run_id, status=SkillRunStatus.RUNNING)
+        return self._strategy(launch)
+
+    async def finish(self, user_id: str, launch: SkillLaunch, status: SkillRunStatus) -> None:
+        """Record how a run ended. Bookkeeping: it never fails the request."""
+        try:
+            async with self._sessions.begin() as session:
+                await SkillRepository(session).set_run(launch.run_id, status=status, finished_at=datetime.now(UTC))
+        except Exception as exc:  # noqa: BLE001 - boundary: the request itself already has its answer
+            logger.warning("Skills: the end of run {} was not recorded: {}", launch.run_id, exc)
+        self._record(AuditEventType.SKILL_RUN, user_id, launch.skill_id, status.value, run_id=launch.run_id)
+
+    async def set_current_step(self, run_id: str, step: int) -> None:
+        """Remember the last step that started."""
+        async with self._sessions.begin() as session:
+            await SkillRepository(session).set_run(run_id, current_step=step)
+
+    async def publish(self, event: EventType, payload: dict[str, Any]) -> None:
+        """Put a checklist event on the bus."""
+        await self._bus.publish(event.value, payload, source="skills")
+
+    def _record(self, event: AuditEventType, user_id: str, skill_id: str, action: str, **extra: Any) -> None:
+        self._audit.record(
+            event,
+            user_id=user_id,
+            allowed=True,
+            reason=f"skill {action}",
+            metadata={"skill_id": skill_id, "action": action, **extra},
+        )
+
+
+def status_of(result: Mapping[str, Any]) -> SkillRunStatus:
+    """How the run ended, from the orchestrator's final result."""
+    if result.get("cancelled"):
+        return SkillRunStatus.STOPPED
+    return SkillRunStatus.COMPLETED if result.get("status") == "completed" else SkillRunStatus.FAILED

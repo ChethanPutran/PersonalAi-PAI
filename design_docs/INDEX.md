@@ -79,7 +79,7 @@
 | PAI-ORCH-024 | [Cancelling a Whole Request](01_orchestration/dag_planner/cancel_request.md) | Approved | Implemented |
 | PAI-ORCH-025 | [Durable State](01_orchestration/execution_engine/durable_state.md) | Proposed | **Not Started** |
 | PAI-ORCH-026 | [Resource Locking Between Parallel Steps](01_orchestration/dag_planner/resource_locking.md) | Approved | Implemented (flag off; plugin manifests and prompt note pending) |
-| PAI-ORCH-023 | [Skills](01_orchestration/skills.md) | Proposed | Not started (design only) |
+| PAI-ORCH-023 | [Skills](01_orchestration/skills.md) | Accepted | Phase 1 built 2026-12-22 (procedures, `/skills`, `/run`, app list, run form and live checklist; off by default) |
 | PAI-ORCH-021 | [Task Verification](01_orchestration/execution_engine/task_verification.md) | Approved | Implemented (manifest postconditions, `sideEffects`, irreversible-retry gate) |
 | PAI-ORCH-016 | [Resource-Aware Routing (shadow-mode scorer)](01_orchestration/resource_aware_routing.md) | Approved | Shadow only (routing unchanged) |
 
@@ -104,6 +104,7 @@
 | PAI-PLG-016 | [Native plugin C ABI v2 (typed JSON, binary blobs, v1 dropped)](02_plugin_system/native_abi_v2.md) | Approved | Partially Implemented |
 | PAI-PLG-017 | [Admin plugin policies ("Enabled for new users", "Ask before each use")](02_plugin_system/admin_plugin_policies.md) | Implemented | Implemented |
 | PAI-PLG-018 | [Linux location and device info plugins](02_plugin_system/linux_location_device_info.md) | Implemented | Implemented |
+| PAI-PLG-019 | [Integrations over MCP](02_plugin_system/integrations_mcp.md) | Proposed | Not started (design only) |
 
 ### 03 Device Management
 | ID | Document | Design status | Implementation status |

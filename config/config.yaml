@@ -605,6 +605,14 @@ admin:
   history_dir: ./data/admin_history
   history_retention_days: 7     # events + finished DAG runs older than this are deleted
 
+# Skills: step-by-step processes a user saves and runs by name (design_docs/01_orchestration/skills.md).
+skills:
+  enabled: false
+  directory: ./skills           # built-in skills, read at startup
+  max_per_user: 100
+  max_body_chars: 3000          # the guidance text of one skill
+  run_retention_days: 30
+
 # Server backups (admin panel > Backups; design_docs/09_api_and_server/backups.md). Restore: pai-restore-backup, backend stopped.
 backups:
   enabled: false                # the schedule; "Back up now" works either way

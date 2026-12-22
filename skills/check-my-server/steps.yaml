@@ -1,0 +1,19 @@
+steps:
+  - id: load
+    say: Check the system and its load
+    do: system.info
+    after: []
+  - id: memory
+    say: Check the memory
+    do: system.memory
+    after: []
+  - id: disk
+    say: Check the disk space
+    do: system.disk
+    after: []
+  - id: containers
+    say: Check the containers
+    do: docker.ps
+    with: {all: true}
+    after: []
+    on_failure: continue

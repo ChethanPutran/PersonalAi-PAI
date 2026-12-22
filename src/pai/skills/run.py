@@ -1,0 +1,287 @@
+"""One run of a skill: the outline engine (``HierarchicalRun``) with the user's steps as the outline (PAI-ORCH-023 5.3).
+
+What differs from a planned outline: no model writes, rewords, drops or adds a step; a fixed step (``do``) becomes its
+task by code, so it costs no planner call; a step may let the run go on after it failed. What does not differ: every
+task passes the verifier and then authorization, confirmation and audit in the orchestrator. Nothing here executes or
+approves anything.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Any, Protocol, cast
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from pai.common.enums.skills import OnFailure
+from pai.planning.models import Plan, TaskSpec
+from pai.planning.references import find_refs
+from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
+from pai.planning.strategies.hierarchical import (
+    MAX_FAILURE_TEXT,
+    OUTLINE_NOTE_ID,
+    Expansion,
+    HierarchicalLimits,
+    HierarchicalPlanner,
+    HierarchicalRun,
+    HierarchicalStrategy,
+    OutlineObserver,
+    StopReason,
+)
+from pai.planning.strategies.outline import (
+    MAX_STEP_GOAL_CHARS,
+    Outline,
+    OutlineStep,
+    OutlineStepStatus,
+    clip,
+)
+from pai.skills.lint import step_waits
+from pai.skills.models import MAX_PARAMETERS, MAX_STEPS, ParameterValue, Skill, SkillStep
+from pai.skills.placeholders import PlaceholderError, fill, fill_text
+from pai_trace.tracer import get_tracer
+
+#: key of the plan record (``plans.extra``) that holds the launch; the ``outline`` prefix is what a resume carries over
+LAUNCH_RECORD_KEY = "outline_skill"
+#: the id of a fixed step's one task inside its step
+FIXED_TASK_ID = "task_1"
+_SETTLED = frozenset({OutlineStepStatus.DONE, OutlineStepStatus.FAILED, OutlineStepStatus.SKIPPED})
+
+
+class LaunchStep(BaseModel):
+    """A step with every value filled in and its links as step numbers."""
+
+    model_config = ConfigDict(frozen=True)
+
+    goal: str
+    do: str | None = None
+    arguments: dict[str, Any] = Field(default_factory=dict)  # Any: a capability's own JSON parameters
+    after: list[int] = Field(default_factory=list)
+    reads: list[int] = Field(default_factory=list)  # the steps whose results its parameters take
+    on_failure: OnFailure = OnFailure.STOP
+    expects: str = ""
+
+
+class SkillLaunch(BaseModel):
+    """Everything one run needs, fixed when it starts: editing the skill meanwhile changes nothing."""
+
+    model_config = ConfigDict(frozen=True)
+
+    run_id: str
+    skill_id: str
+    slug: str
+    name: str
+    version: int
+    guidance: str = ""
+    parameters: dict[str, ParameterValue] = Field(default_factory=dict, max_length=MAX_PARAMETERS)
+    steps: list[LaunchStep] = Field(min_length=1, max_length=MAX_STEPS)
+
+    @property
+    def goal(self) -> str:
+        """The request in words: what the reply is written for and what the history shows."""
+        lines = [f'Run my skill "{self.name}":']
+        lines += [f"{number}. {step.goal}" for number, step in enumerate(self.steps, start=1)]
+        if self.guidance:
+            lines += ["", self.guidance]
+        return "\n".join(lines)
+
+    def outline(self) -> Outline:
+        """The steps as the outline the engine walks through."""
+        return Outline(
+            steps=[
+                OutlineStep(id=number, goal=step.goal, expects=step.expects, depends_on=list(step.after))
+                for number, step in enumerate(self.steps, start=1)
+            ]
+        ).check()
+
+
+def _launch_step(
+    step: SkillStep, waits: list[str], numbers: Mapping[str, int], values: Mapping[str, ParameterValue], now: datetime
+) -> LaunchStep:
+    goal = clip(fill_text(step.label, values, now), MAX_STEP_GOAL_CHARS + 1)
+    if len(goal) > MAX_STEP_GOAL_CHARS:
+        raise PlaceholderError(f"step {step.id} is too long once the values are filled in")
+    refs = find_refs(step.arguments)
+    arguments = fill({k: v for k, v in step.arguments.items() if k not in refs}, values, now)
+    for name, ref in refs.items():
+        label = f"s{numbers[ref.task]}_{FIXED_TASK_ID}"
+        arguments[name] = {"$ref": {**ref.to_dict()["$ref"], "task": label}}
+    return LaunchStep(
+        goal=goal,
+        do=step.do,
+        arguments=arguments,
+        after=[numbers[w] for w in waits],
+        reads=sorted({numbers[r.task] for r in refs.values()}),
+        on_failure=step.on_failure,
+        expects=clip(fill_text(step.expects, values, now), MAX_STEP_GOAL_CHARS),
+    )
+
+
+def build_launch(skill: Skill, values: Mapping[str, ParameterValue], *, run_id: str, now: datetime) -> SkillLaunch:
+    """The run of ``skill`` with these parameter values. ``PlaceholderError`` when a value cannot be used."""
+    numbers = {step.id: number for number, step in enumerate(skill.steps, start=1)}
+    waits = step_waits(skill.steps)
+    return SkillLaunch(
+        run_id=run_id,
+        skill_id=skill.id,
+        slug=skill.slug,
+        name=skill.name,
+        version=skill.version,
+        guidance=skill.body.strip(),
+        parameters=dict(values),
+        steps=[_launch_step(step, waits[step.id], numbers, values, now) for step in skill.steps],
+    )
+
+
+class SkillPlanner(HierarchicalPlanner, Protocol):
+    """What a skill run needs from the planner."""
+
+    async def create_fixed_plan(
+        self, capability: str, parameters: dict[str, Any], context: dict[str, Any], *, title: str
+    ) -> Plan: ...
+
+
+class SkillRun(HierarchicalRun):
+    """The state of one skill run."""
+
+    launch: SkillLaunch
+
+    @classmethod
+    def for_launch(
+        cls, launch: SkillLaunch, planner: HierarchicalPlanner, limits: HierarchicalLimits, context: dict[str, Any]
+    ) -> SkillRun:
+        """A fresh run of ``launch``."""
+        run = cls(planner, limits, launch.goal, context, outline=launch.outline())
+        run.launch = launch
+        return run
+
+    async def start(self) -> Plan | None:
+        """The first plan. There is no outline to make; None = nothing could be planned (``stop`` says why)."""
+        return await self._plan_wave()
+
+    # ------------------------------------------------------------------ the engine's hooks
+
+    def _spec(self, step: OutlineStep) -> LaunchStep:
+        return self.launch.steps[step.id - 1]
+
+    def _needs_planner(self, step: OutlineStep) -> bool:
+        return self._spec(step).do is None
+
+    def _goal_for(self, step: OutlineStep) -> str:
+        """Only this step's words and the guidance: a device or file another step names must not steer this one."""
+        about = f'(This is step {step.id} of {len(self.launch.steps)} of my skill "{self.launch.name}".)'
+        return "\n\n".join(part for part in (step.goal, about, self.launch.guidance) if part)
+
+    def _ready(self) -> list[OutlineStep]:
+        """A step waits for the steps before it to be over. One that failed counts as over: had it been one that stops
+        the run, the run would have ended."""
+        assert self.outline is not None
+        over = {s.id for s in self.outline.steps if s.status in _SETTLED}
+        return [s for s in self.outline.with_status(OutlineStepStatus.PENDING) if set(s.depends_on) <= over]
+
+    def _step_failed(self, step: OutlineStep, reason: StopReason, detail: str) -> None:
+        if self._spec(step).on_failure is OnFailure.STOP:
+            super()._step_failed(step, reason, detail)
+            return
+        self._skip_readers_of(step.id)
+
+    def _skip_readers_of(self, step_id: int) -> None:
+        """Skip the steps that take a value from a step that has none."""
+        assert self.outline is not None
+        for step in self.outline.with_status(OutlineStepStatus.PENDING):
+            if step_id in self._spec(step).reads:
+                step.status = OutlineStepStatus.SKIPPED
+                step.note = f"not run: it needs the result of step {step_id}"
+                self._skip_readers_of(step.id)
+
+    async def _expand(self, step: OutlineStep) -> Expansion:
+        spec = self._spec(step)
+        if spec.do is None:
+            return await super()._expand(step)
+        assert self.outline is not None
+        out = Expansion(step=step)
+        step.attempts += 1
+        if self.total_tasks >= self.limits.max_total_tasks:
+            out.stop, out.error = StopReason.TASK_BUDGET, f"{self.total_tasks + 1} tasks in total"
+            return out
+        needed = [r for r in self.results if r.get("stage") in set(self.outline.closure(step.id))]
+        context = {**self.context, "prior_tasks": prior_task_map(prior_outputs_for_next_stage(needed))}
+        async with get_tracer().span("skill.fixed_step", step=step.id, capability=spec.do) as span:
+            try:
+                plan = await cast("SkillPlanner", self.planner).create_fixed_plan(
+                    spec.do, dict(spec.arguments), context, title=step.goal
+                )
+            except ValueError as exc:  # the call does not fit the capability as it is offered now
+                out.error = clip(exc, MAX_FAILURE_TEXT)
+                span.set_error(out.error)
+                return out
+        self.total_tasks += len(plan.tasks)
+        out.tasks = plan.tasks
+        return out
+
+    # ------------------------------------------------------------------ what is reported and kept
+
+    def carried(self) -> dict[str, Any]:
+        """A step that failed without stopping the run still makes the request one that did not fully succeed."""
+        out = super().carried()
+        assert self.outline is not None
+        incomplete = self.outline.with_status(OutlineStepStatus.FAILED, OutlineStepStatus.SKIPPED)
+        if incomplete and not self.asked and OUTLINE_NOTE_ID not in out["failed"]:
+            out["failed"].append(OUTLINE_NOTE_ID)
+        return out
+
+    def _record_metadata(self) -> dict[str, Any]:
+        return {**super()._record_metadata(), LAUNCH_RECORD_KEY: self.launch.model_dump(mode="json")}
+
+
+class SkillStrategy(HierarchicalStrategy):
+    """Pinned for one run, whatever ``orchestration.planning_strategy`` says."""
+
+    own_outline = True
+
+    def __init__(
+        self, launch: SkillLaunch, limits: HierarchicalLimits, observer: OutlineObserver | None = None
+    ) -> None:
+        super().__init__(limits)
+        self.launch = launch
+        self.observer = observer
+
+    def new_run(self, planner: HierarchicalPlanner, goal: str, context: dict[str, Any]) -> SkillRun:
+        """The run of the launch (``goal`` is the launch's own)."""
+        run = SkillRun.for_launch(self.launch, planner, self.limits, context)
+        run.observer = self.observer
+        return run
+
+    def restore_run(
+        self,
+        planner: HierarchicalPlanner,
+        goal: str,
+        context: dict[str, Any],
+        meta: Mapping[str, Any],
+        *,
+        outline: Outline,
+        wave_specs: list[TaskSpec],
+        results: list[dict[str, Any]],
+    ) -> SkillRun:
+        """The interrupted run, with the steps it started with."""
+        run = cast(
+            "SkillRun",
+            SkillRun.from_record(
+                planner, self.limits, goal, context, meta, outline=outline, wave_specs=wave_specs, results=results
+            ),
+        )
+        run.launch = self.launch
+        run.observer = self.observer
+        return run
+
+
+def skill_limits(launch: SkillLaunch, configured: HierarchicalLimits) -> HierarchicalLimits:
+    """The budgets of a skill run: one planner call and one correction for each worded step, and no revision."""
+    worded = sum(1 for step in launch.steps if step.do is None)
+    return HierarchicalLimits(
+        max_steps=MAX_STEPS,
+        max_tasks_per_step=configured.max_tasks_per_step,
+        max_total_tasks=max(configured.max_total_tasks, len(launch.steps)),
+        max_planner_calls=2 * worded,
+        revise=False,
+    )

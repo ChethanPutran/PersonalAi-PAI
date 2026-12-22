@@ -54,6 +54,7 @@ from pai.config.models.redis import RedisConfig
 from pai.config.models.resources import ResourceMonitorConfig
 from pai.config.models.scheduler import SchedulerConfig
 from pai.config.models.security import SecurityConfig
+from pai.config.models.skills import SkillsConfig
 from pai.config.models.storage import StorageConfig
 from pai.config.models.task_events import TaskEventsConfig
 from pai.config.models.tasks import TaskConfig
@@ -282,6 +283,7 @@ class Config(BaseSettings):
     notification_feed: NotificationFeedConfig = Field(default_factory=NotificationFeedConfig)  # the app's bell
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)  # admin alerts (PAI-OBS-010)
     backups: BackupsConfig = Field(default_factory=BackupsConfig)  # admin Backups page (PAI-API-008)
+    skills: SkillsConfig = Field(default_factory=SkillsConfig)  # step-by-step processes users save (PAI-ORCH-023)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
     resource_monitor: ResourceMonitorConfig = Field(default_factory=ResourceMonitorConfig)
     admin: AdminConfig = Field(default_factory=AdminConfig)

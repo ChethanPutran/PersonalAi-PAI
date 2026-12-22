@@ -9,6 +9,7 @@ void main() {
       'tasks',
       'agents',
       'reminders',
+      'skills',
       'watches',
       'notes',
       'documents',

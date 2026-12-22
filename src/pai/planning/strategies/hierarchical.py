@@ -134,8 +134,14 @@ class HierarchicalPlanner(Protocol):
     async def output_shapes(self, user_id: str | None) -> Mapping[str, dict[str, Any]]: ...
 
 
+class OutlineObserver(Protocol):
+    """Told after every change of a run's steps (the live checklist and the run record of a skill, PAI-ORCH-023)."""
+
+    async def changed(self, run: HierarchicalRun) -> None: ...
+
+
 @dataclass
-class _Expansion:
+class Expansion:
     """The outcome of planning one step: tasks, or why not."""
 
     step: OutlineStep
@@ -222,6 +228,7 @@ class HierarchicalRun:
         self._ran: dict[int, list[TaskSpec]] = {}  # step -> its tasks of the attempt that ran
         self._last_plan_id: str | None = None
         self._shapes: Mapping[str, dict[str, Any]] | None = None
+        self.observer: OutlineObserver | None = None
 
     @classmethod
     def from_record(
@@ -262,6 +269,35 @@ class HierarchicalRun:
     def set_parent(self, plan_id: str) -> None:
         """The plan record the next plan is a child of (a resumed wave has a new id)."""
         self._last_plan_id = plan_id
+
+    # ------------------------------------------------------------------ what a run with given steps changes (skills)
+
+    def _needs_planner(self, step: OutlineStep) -> bool:
+        """Does planning this step take a model call? A step without one costs no budget and is never planned again
+        (the same call would fail the same way)."""
+        return True
+
+    def _goal_for(self, step: OutlineStep) -> str:
+        """The goal the planner reads while it plans ``step``."""
+        return self.goal
+
+    def _ready(self) -> list[OutlineStep]:
+        """The steps that can start now."""
+        assert self.outline is not None
+        return self.outline.ready()
+
+    def _step_failed(self, step: OutlineStep, reason: StopReason, detail: str) -> None:
+        """A step failed for good. By default nothing after it is run."""
+        self._halt(reason, detail)
+
+    async def notify(self) -> None:
+        """Tell the observer that steps may have changed; a failing observer never disturbs the run."""
+        if self.observer is None:
+            return
+        try:
+            await self.observer.changed(self)
+        except Exception as exc:  # noqa: BLE001 - boundary: progress reporting is optional
+            logger.warning("Hierarchical: the step observer failed: {}", exc)
 
     # ------------------------------------------------------------------ public
 
@@ -422,6 +458,7 @@ class HierarchicalRun:
         can_retry = (
             decision.allowed
             and not final
+            and self._needs_planner(step)
             and step.attempts < MAX_EXPANSIONS_PER_STEP
             and self.planner_calls < self.limits.max_planner_calls
         )
@@ -459,9 +496,11 @@ class HierarchicalRun:
         )
         self.progress.append((step.id, step.status))
         reason = decision.reason if not decision.allowed else "it failed again after a second plan"
+        if decision.allowed and not self._needs_planner(step):
+            reason = "its call failed"
         if decision.allowed and final:
             reason = "the request was cancelled"
-        self._halt(StopReason.STEP_FAILED, f"step {step.id}: {reason}")
+        self._step_failed(step, StopReason.STEP_FAILED, f"step {step.id}: {reason}")
 
     @staticmethod
     def _describe_failure(failed: list[dict[str, Any]]) -> str:
@@ -537,7 +576,7 @@ class HierarchicalRun:
             except Exception as exc:  # noqa: BLE001 - optional: without shapes only emptiness is checked
                 logger.debug("Hierarchical: output shapes unavailable: {}", exc)
                 self._shapes = {}
-        ready = outline.ready()
+        ready = self._ready()
         if not ready:
             blocked = outline.with_status(OutlineStepStatus.PENDING)
             if blocked:
@@ -546,16 +585,27 @@ class HierarchicalRun:
                 self.stop = StopReason.COMPLETED
             return None
         left = self.limits.max_planner_calls - self.planner_calls
-        if left <= 0:
+        batch: list[OutlineStep] = []
+        for step in ready:
+            if self._needs_planner(step):
+                if left <= 0:
+                    continue
+                left -= 1
+                self.planner_calls += 1
+            batch.append(step)
+        if not batch:
             self._halt(StopReason.PLANNER_CALL_BUDGET)
             return None
-        batch = ready[:left]
         for step in batch:
             step.status = OutlineStepStatus.EXPANDING
-        self.planner_calls += len(batch)
         expansions = await asyncio.gather(*(self._expand(step) for step in batch))
         for e in expansions:  # a step that could not be planned gets one more try, with the reason as data
-            if e.error and not e.stop and e.step.attempts < MAX_EXPANSIONS_PER_STEP:
+            if (
+                e.error
+                and not e.stop
+                and self._needs_planner(e.step)
+                and e.step.attempts < MAX_EXPANSIONS_PER_STEP
+            ):
                 if self.planner_calls >= self.limits.max_planner_calls:
                     e.stop = StopReason.PLANNER_CALL_BUDGET
                     continue
@@ -572,8 +622,12 @@ class HierarchicalRun:
                 e.step.status = OutlineStepStatus.FAILED
                 e.step.note = clip(e.error, 200)
                 self.progress.append((e.step.id, e.step.status))
-                self._halt(StopReason.EXPANSION_FAILED, f"step {e.step.id}: {e.error}")
-                return None
+                self._step_failed(e.step, StopReason.EXPANSION_FAILED, f"step {e.step.id}: {e.error}")
+                if self._halted():
+                    return None
+        expansions = [e for e in expansions if not e.error]
+        if not expansions:  # every step of this wave failed and none of them stops the run
+            return await self._plan_wave()
         asked = next((e for e in expansions if e.asked is not None), None)
         if asked is not None and asked.asked is not None:
             self.asked = True
@@ -584,10 +638,10 @@ class HierarchicalRun:
             return asked.asked
         return self._build_wave(expansions)
 
-    async def _expand(self, step: OutlineStep) -> _Expansion:
+    async def _expand(self, step: OutlineStep) -> Expansion:
         """Ask the planner for the tasks of ONE step. Never raises: the outcome says what happened."""
         assert self.outline is not None
-        out = _Expansion(step=step)
+        out = Expansion(step=step)
         step.attempts += 1
         retry = step.attempts > 1
         closure = self.outline.closure(step.id)
@@ -607,7 +661,7 @@ class HierarchicalRun:
             "hierarchical.expand", step=step.id, attempt=step.attempts, step_goal=step.goal[:200], untrusted=untrusted
         ) as span:
             try:
-                plan = await self.planner.create_plan(self.goal, ctx)
+                plan = await self.planner.create_plan(self._goal_for(step), ctx)
             except UsageLimitExceeded as exc:
                 out.stop, out.error = StopReason.USAGE_LIMIT, str(exc)
                 return out
@@ -668,7 +722,7 @@ class HierarchicalRun:
             parts += ["", "AN EARLIER ATTEMPT AT THIS STEP FAILED:", failure]
         return "\n".join(parts)[:MAX_DATA_CHARS]
 
-    def _build_wave(self, expansions: list[_Expansion]) -> Plan:
+    def _build_wave(self, expansions: list[Expansion]) -> Plan:
         """One plan out of the expanded steps: every task id gets its step's prefix so they cannot collide."""
         assert self.outline is not None
         self.wave += 1
@@ -730,6 +784,7 @@ class HierarchicalStrategy:
     name: PlanningStrategyName = PlanningStrategyName.HIERARCHICAL
     offers_continue: bool = False  # steps are planned by the outline, never by plan.continue
     max_stages = 1
+    own_outline: bool = False  # True: the steps are given (a skill), so there is nothing to classify or to outline
 
     def __init__(self, limits: HierarchicalLimits | None = None) -> None:
         self.limits = limits or HierarchicalLimits()
@@ -749,6 +804,22 @@ class HierarchicalStrategy:
     def new_run(self, planner: HierarchicalPlanner, goal: str, context: dict[str, Any]) -> HierarchicalRun:
         """A fresh run for one request."""
         return HierarchicalRun(planner, self.limits, goal, context)
+
+    def restore_run(
+        self,
+        planner: HierarchicalPlanner,
+        goal: str,
+        context: dict[str, Any],
+        meta: Mapping[str, Any],
+        *,
+        outline: Outline,
+        wave_specs: list[TaskSpec],
+        results: list[dict[str, Any]],
+    ) -> HierarchicalRun:
+        """The run a restart interrupted, rebuilt from its plan record."""
+        return HierarchicalRun.from_record(
+            planner, self.limits, goal, context, meta, outline=outline, wave_specs=wave_specs, results=results
+        )
 
 
 WaveRunner = Callable[[Plan, int], Awaitable[dict[str, Any]]]
@@ -775,10 +846,12 @@ async def drive(
 
 
 __all__ = [
+    "Expansion",
     "HierarchicalLimits",
     "HierarchicalPlanner",
     "HierarchicalRun",
     "HierarchicalStrategy",
+    "OutlineObserver",
     "StopReason",
     "drive",
     "output_as_expected",

@@ -23,8 +23,10 @@ import 'ui/shell/offline_banner.dart';
 import 'ui/channels/start_log_sheet.dart';
 import 'device/device_switches.dart';
 import 'ui/notes/notes_screen.dart';
+import 'ui/skills/skills_screen.dart';
 import 'ui/watches/watches_screen.dart';
 import 'notes/notes_api.dart';
+import 'skills/skills_api.dart';
 import 'watch/watch_api.dart';
 import 'ui/transfers/transfers_screen.dart';
 import 'ui/documents/documents_screen.dart';
@@ -1695,6 +1697,13 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         events: _taskEventsController.stream,
         profileService: _profileService,
         currentDeviceId: deviceId,
+      ),
+      PaiTab.skills: SkillsScreen(
+        api: HttpSkillsApi(api),
+        onRun: (message) {
+          _handoff.submit(message);
+          setState(() => page = PaiTab.chat.index);
+        },
       ),
       PaiTab.watches: WatchesScreen(
         api: HttpWatchApi(api),

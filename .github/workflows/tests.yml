@@ -19,6 +19,7 @@ on:
       - "packages/**"
       - "plugin_registry/plugins/**"
       - "prompts/**"
+      - "skills/**"
       - "config/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -37,6 +38,7 @@ on:
       - "packages/**"
       - "plugin_registry/plugins/**"
       - "prompts/**"
+      - "skills/**"
       - "config/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -87,7 +89,7 @@ jobs:
                 *.md) ;;                                  # docs and READMEs (also under src/ and frontend/) need no test run
                 frontend/*) frontend=true ;;
                 scripts/check_commit_msg.py) ;;
-                src/*|tests/*|device/*|packages/*|plugin_registry/plugins/*|prompts/*|config/*|scripts/*|pyproject.toml|uv.lock|pytest.ini) backend=true ;;
+                src/*|tests/*|device/*|packages/*|plugin_registry/plugins/*|prompts/*|skills/*|config/*|scripts/*|pyproject.toml|uv.lock|pytest.ini) backend=true ;;
               esac
             done <<< "$files"
           fi

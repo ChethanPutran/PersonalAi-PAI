@@ -25,6 +25,8 @@ D's evaluation harness comes early because A and C both change planner behaviour
 
 ## Part A: Routines and macros
 
+> Replaced 2026-12-22 by procedures in [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023).
+
 **Goal:** "When I say *good night*, do X, Y, Z", saved once, run later with no planner call.
 
 ### What exists
@@ -111,6 +113,8 @@ and `device/tests/`.
 ---
 
 ## Part C: Integrations (calendar, email, messaging, smart home, music)
+
+> Replaced 2026-12-22 by [integrations_mcp.md](../02_plugin_system/integrations_mcp.md) (PAI-PLG-019).
 
 **Goal:** the assistant knows your day and can act on it.
 

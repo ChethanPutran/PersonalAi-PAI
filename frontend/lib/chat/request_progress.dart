@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../skills/skill_checklist.dart';
 import 'chat_stream.dart';
 
 /// Where a line of a request stands. [pending]: a planned step that has not started; [waiting]: a step waiting for
@@ -54,6 +55,24 @@ class RequestProgress extends ChangeNotifier {
   bool _finished = false;
   bool _failed = false;
   Duration? _total;
+
+  /// The skill this request runs, step by step; null for an ordinary request.
+  SkillChecklist? get skill => _skill;
+  SkillChecklist? _skill;
+
+  /// A skill run started (a resumed run sends its steps again, as they stand).
+  void skillStarted(SkillChecklist checklist) {
+    if (_finished) return;
+    _skill = checklist;
+    notifyListeners();
+  }
+
+  /// A step of the running skill changed.
+  void skillStep(SkillChecklistStep step) {
+    if (_finished || _skill == null) return;
+    _skill!.update(step);
+    notifyListeners();
+  }
 
   String get title => _title;
 

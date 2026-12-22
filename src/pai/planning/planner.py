@@ -807,6 +807,26 @@ class Planner(Lifecycle):
             metadata={"planner": "default", "asked": "device_cannot_do"},
         )
 
+    async def create_fixed_plan(
+        self, capability: str, parameters: dict[str, Any], context: dict[str, Any], *, title: str
+    ) -> Plan:
+        """The plan of one fixed call a person wrote (a step of a skill, PAI-ORCH-023): no model, the same verifier.
+
+        Raises ``ValueError`` when the call does not fit what the user can use now."""
+        task = await self.goal_decomposer.fixed_task(capability, parameters, context, title=title)
+        plan = Plan(
+            id=f"plan_{uuid.uuid4().hex[:12]}",
+            goal=capability,
+            tasks=[task],
+            context=context,
+            metadata={"planner": "fixed"},
+        )
+        verification = await self.verifier.verify(plan)
+        if not verification["valid"]:
+            raise PlanValidationError("; ".join(str(issue) for issue in verification["issues"]))
+        plan.status = PlanStatus.VERIFIED
+        return plan
+
     async def _plan_and_verify(
         self, goal: str, context: dict[str, Any], tracer: Tracer, span: Any, *, show_all: bool = False
     ) -> tuple[Plan, dict[str, Any]]:

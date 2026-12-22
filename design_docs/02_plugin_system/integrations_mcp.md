@@ -1,0 +1,349 @@
+# Integrations over MCP (Google, GitHub, YouTube, Microsoft and custom servers)
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-PLG-019 |
+| Title | Integrations: outside accounts connected through the Model Context Protocol |
+| Module | [02 Plugin System](README.md) |
+| Status | Proposed |
+| Implementation status | Not started. Design only (2026-12-22) |
+| Created / Updated | 2026-12-22 / 2026-12-22 |
+| Version | 0.1 |
+| Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
+| Implementation references | none yet. Expected: `src/pai/integrations/`, `src/pai/executors/mcp.py`, `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
+
+## 2. Problem Statement
+
+PAI acts on the user's devices and on data it holds itself. It cannot read the user's mail, calendar, cloud files or
+repositories. The owner wants Google Calendar, Gmail, Drive, GitHub, YouTube and Spotify first, Microsoft and others
+later, all over one protocol: MCP. PAI becomes an MCP **host** (client). Exposing PAI itself as an MCP server is a
+different feature and not covered.
+
+## 3. Goals and Non-Goals
+
+### Goals
+- Connect an account in a few clicks (app or web) and use it in chat, schedules, agents and skills.
+- One path for every service: an MCP tool becomes a PAI capability and passes the same planner checks, authorization,
+  confirmation, taint, audit and tracing as every other capability.
+- PAI decides what a tool may do. Nothing an MCP server says can lower a risk or skip an approval.
+- Tokens are per user, encrypted, never shown, logged, traced or given to a model.
+- Adding another official server is a reviewed data file, not new code.
+
+### Non-Goals
+- MCP servers as local programs (stdio) inside the backend: that is running other people's code next to the database.
+- MCP resources, prompts, sampling and roots. Only tools (sampling and roots are deprecated in the 2026-07-28 spec).
+- A marketplace or automatic discovery of servers.
+
+## 4. What the services really offer (checked 2026-12-22)
+
+| Service | Official MCP server | How PAI connects | Consequence |
+|---|---|---|---|
+| Gmail | Yes, generally available: `https://gmailmcp.googleapis.com/mcp/v1` | OAuth with the owner's own Google Cloud client | Phase 2 |
+| Google Calendar | Yes: `https://calendarmcp.googleapis.com/mcp/v1` | same client | Phase 2 |
+| Google Drive | Yes: `https://drivemcp.googleapis.com/mcp/v1` | same client | Phase 2 |
+| GitHub | Yes: `https://api.githubcopilot.com/mcp/`, read-only form `/readonly`, `X-MCP-Toolsets` header | Personal access token, or an own GitHub App (no dynamic registration) | Phase 1: a token needs no callback URL |
+| YouTube | **No** server in Google's lists | PAI's own small MCP server over the YouTube Data API v3 | Phase 4 |
+| Spotify | **None found** | see 4.1 | **Not planned as an API integration** |
+| Microsoft 365 (work) | Yes, Work IQ: `https://workiq.svc.cloud.microsoft/mcp` | Entra app, tenant admin consent; the docs require a Microsoft 365 Copilot licence per user and usage-based billing | Phase 5, organisations only |
+| Microsoft (personal Outlook) | Not documented for Work IQ | PAI's own MCP server over Microsoft Graph | Phase 5 |
+| Microsoft Learn | Yes: `https://learn.microsoft.com/api/mcp`, no sign-in (from the owner's notes, not re-checked) | none | Phase 1 smoke test |
+
+Notes that shape the design:
+- Google also serves `/mcp/v1self` for hosts without *elicitation* (the server asking the user something mid-call). Gmail
+  `send_message` and Calendar `delete_event` are missing there, so phase 2 cannot send mail **by construction**.
+- Google requires "Use this client for an AI-powered agent" on the OAuth client, and offline access for refresh tokens.
+- YouTube allows 100 `search.list` calls a day **per Google project** (all PAI users share them), and captions can be
+  downloaded only with permission to edit the video, so "summarise this video's transcript" is not possible officially.
+- Work IQ has generic tools (`fetch`, `do_action` on a path). One tool both archives and sends, so its risk must be
+  decided from the path, not the tool name (5.4, `effect_rules`).
+
+### 4.1 Spotify
+Spotify's Developer Policy (effective 7 January 2027) lists under things "you must not build": "Do not create an agent or
+assistant (including any AI agent or AI assistant)" or an app that controls Spotify by voice; III.14 also forbids ingesting
+Spotify content into an AI model. PAI is an assistant with voice control. A community Spotify MCP server uses the same API
+under the same policy and would hold the user's token. **Decision (proposed): no Spotify Web API connector.**
+
+What the owner probably wants ("play, pause, next, what is playing") can come from a **device** plugin that talks to the
+operating system's media controls (MPRIS on Linux, MediaSession on Android), works with any player and calls no Spotify
+API: `media.now_playing|play|pause|next|previous`. It is a separate feature with its own design doc. It does not search
+Spotify or edit playlists. Whether the policy reaches this too is the owner's call to make, not settled here.
+
+## 5. Proposed Design
+
+### 5.1 Overview
+
+```
+connectors/<id>.yaml (reviewed)      user connects an account (app / web)
+          \                                 |
+           v                                v
+   IntegrationService  <---- OAuthApp (MCP SDK) + EncryptedOAuthStore (main DB)
+      |  per user: connections + enabled tools
+      v
+   CapabilityRouter  --> planner, agents, skills see  gmail.search_threads, github.list_issues ...
+      |
+   SecurityManager.authorize (generated manifest, our risk, grants, admin policy, audit)
+      |
+   McpExecutor --> McpClient --> remote server (Streamable HTTP)
+                            \--> pai-mcp-servers (in process: YouTube, Outlook)
+```
+
+| Component | Responsibility |
+|---|---|
+| `integrations/catalog.py` | Loads and validates `connectors/*.yaml` into `ConnectorSpec` at startup; an invalid file stops startup |
+| `integrations/service.py` `IntegrationService(Manager)` | Connections, status, tool snapshots, enable/disable; invalidates the router cache |
+| `integrations/oauth.py`, `store.py` | SDK `OAuthApp`; `OAuthStore` (atomic `compare_and_set`) on the main DB with Fernet |
+| `integrations/client.py` | Opens a `Client`, lists and calls tools, timeouts, size caps, error mapping, SSRF guard |
+| `integrations/capabilities.py` | Tool + connector rule -> capability entry and generated `PluginManifest` |
+| `executors/mcp.py` `McpExecutor` | Third executor id `mcp_executor`; runs one authorized task |
+| `packages/pai-mcp-servers` | PAI's own MCP servers (YouTube, later Outlook); imports nothing from `pai` |
+
+**Library:** the official Python SDK, `mcp>=2.4,<3`. It speaks 2026-07-28 and falls back to the older handshake. Its
+`OAuthApp` is made for this case: consent starts in one HTTP request and finishes in another, pending state lives in our
+store, PKCE and issuer checks are done by the SDK. *Prerequisite:* a dry-run install into our environment replaces the
+pinned `uvicorn==0.27.1` with 0.58.0, so the uvicorn upgrade is its own PR first (WebSocket, SSE and shutdown tests).
+
+### 5.2 Why tools are per-user capabilities, not built-ins
+`BuiltinCapabilityRegistry` is one global list; MCP tools differ per user and change at run time. The router therefore gets
+a second source: `_build_index(user_id)` and `describe_capabilities_with_schema(user_id)` merge
+`IntegrationService.entries(user_id)`. Targets carry `executor_id="mcp_executor"`, `device_id="self"`,
+`plugin_id=<connector id>`, `requires_device=False`.
+
+Today only targets with `requires_device=True` go through `SecurityManager.authorize`; built-ins skip it and rely on the
+global `confirming_builtins`. Integrations must **not** use that shortcut: both call sites (`TaskManager.run` and
+`orchestrator.execute_action`) get one explicit rule, `needs_authorization = requires_device or executor_id ==
+MCP_EXECUTOR`, so remembered grants, the admin "ask before each use" policy and audit apply to chat and agents alike. In
+`authorize`, "enabled for this user" means "has an active connection", and the per-device remote-access check is skipped
+for `device_id="self"` **only** when the executor is `mcp_executor`.
+
+### 5.3 Names
+- Catalog connectors: `<connector>.<tool>`: `gmail.search_threads`, `calendar.list_events`, `drive.read_file_content`,
+  `github.*`, `youtube.*`. The part before the dot is the family, so capability retrieval works unchanged.
+- Custom servers: `x_<slug>.<tool>`. The `x_` prefix is reserved, so a custom server can never shadow a real family.
+- Characters other than `A-Za-z0-9_` become `_`; two tools that collide are both refused.
+
+### 5.4 The connector file: PAI's rules, not the server's
+
+```yaml
+id: gmail
+name: Gmail
+auth: {kind: oauth, client: google, scopes: [gmail.readonly, gmail.compose]}   # client -> .env names
+server: {url: "https://gmailmcp.googleapis.com/mcp/v1self"}
+keywords: "mail email inbox message thread unread"
+tools:                                   # allow-list: a tool not named here is never offered
+  search_threads: {effect: read,  description: "Search the user's Gmail ...", timeout: 20}
+  create_draft:   {effect: write, description: "Write a draft; it is NOT sent ...", literal: [to, cc, bcc]}
+```
+
+| `effect` | Examples | Risk | Approval | Schedule | `foreach` |
+|---|---|---|---|---|---|
+| `read` | search, list, get | MEDIUM | no (admin policy may add it) | yes | yes |
+| `write` | draft, label, private event | MEDIUM | asks; may be remembered | with standing consent | no |
+| `outward` | send, reply, invite, share, comment, open a PR | HIGH | **every time, once only** | never | no |
+| `destructive` | trash, delete, merge | HIGH | **every time, once only** | never | no |
+
+- `effect_rules` raise (never lower) the effect from the call's own parameters: a calendar event with attendees, or a
+  Work IQ `do_action` on `/me/messages/{id}/send`, is `outward`.
+- `literal` parameters (recipients, share targets) never take a `$ref`: an address found in an e-mail cannot flow there.
+- Descriptions shown to the planner are **ours**. A server that changes its text cannot instruct the model.
+- `classify_risk` learns the catalogue at startup; an `x_` tool, or any tool without an entry, is HIGH. The default stays
+  fail-closed even if the catalogue fails to load.
+- Server annotations (`readOnlyHint`...) are shown to the user as a hint and never used in a decision. The MCP spec says the
+  same: they are untrusted.
+
+First tool sets (names from Google's reference; about 10 per connector to keep the planner prompt small):
+
+| Connector | Read | Write | Later (outward / destructive) |
+|---|---|---|---|
+| gmail | `search_threads`, `get_thread`, `get_message`, `list_labels`, `list_drafts` | `create_draft`, `update_draft`, `label_thread` | `send_message`, `reply`, `forward`, `trash_thread` |
+| calendar | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event`, `update_event` (no attendees) | with attendees, `respond_to_event`, `delete_event` |
+| drive | `search_files`, `list_recent_files`, `get_file_metadata`, `read_file_content`, `download_file_content` | `create_file`, `copy_file` | `share_file`, `update_file`, `trash_file` |
+| github | toolsets `repos`, `issues`, `pull_requests` on the `/readonly` URL | none in phase 1 | issue and PR writes, merge; exact names taken from a recorded `tools/list` |
+| youtube (ours) | `search`, `get_video`, `list_my_playlists`, `list_playlist_items`, `list_subscriptions` | `create_playlist`, `add_to_playlist` | none |
+
+`gmail.compose` technically also allows sending. What stops a send in phase 2 is the `v1self` endpoint and our allow-list.
+
+### 5.5 Connecting an account
+**Token services (GitHub, phase 1):** the user pastes a fine-grained token; PAI calls `tools/list` once to check it, encrypts
+it and never returns it. No public address is needed.
+
+**OAuth services:**
+1. App or web: `POST /integrations/{connector}/connect` returns a single-use, 60-second page link.
+2. The browser opens that PAI page. It names the PAI account being connected and has one button. This matters: the app's
+   login is not in the browser, and without the page a link sent to someone else would attach *their* Gmail to the
+   sender's PAI. Pressing it sets a short-lived HttpOnly, SameSite=Lax cookie tied to the pending sign-in.
+3. Provider consent, then `GET /integrations/oauth/{issuer_hash}/callback`. User and session come from the cookie, never from
+   the URL. The SDK checks `state`, `iss` and PKCE and stores the tokens.
+4. PAI lists tools, saves the snapshot, emits `integration.changed`; the app's card updates by itself.
+
+**Redirect address:** needs `integrations.public_base_url`. A provider will not call back to `http://192.168.x.x:8000`. Options for a
+home server: a real domain with HTTPS; or a loopback address (`http://127.0.0.1:<port>`) with the browser on the server
+machine. The admin page checks this setting and says plainly what is wrong. Google's exact redirect rules, and whether an
+app left in "testing" loses its refresh token after a week, must be confirmed in the phase 2 spike.
+
+**Google is three servers.** Tokens are stored per server, so Calendar, Gmail and Drive may mean three consents. The "Connect
+Google" card walks through the ones the user ticked. Whether one consent can cover all is a spike question.
+
+**Client credentials** live in `.env` (`INTEGRATIONS__GOOGLE__CLIENT_ID|CLIENT_SECRET`, `INTEGRATIONS__GITHUB__...`) like every other key;
+Settings shows set or missing only.
+
+**Disconnect** revokes at the provider, deletes the secrets and tools, voids remembered approvals for the connector and
+lists the schedules and skills that will stop working. Account deletion does the same through `user_id` on each table.
+
+### 5.6 A call, step by step
+1. The planner writes `calendar.list_events`; the verifier checks parameters against the snapshot's schema.
+2. `authorize`: active connection, effect, grants, admin policy, taint. If needed the normal approval dialog appears, showing
+   the account ("Gmail, asha@...") and the full recipients and text.
+3. `McpExecutor` opens a client for (user, connector), calls the tool with a timeout (30 s default), maps the result.
+4. Results: `structuredContent` first, otherwise the text blocks; validated against `outputSchema`; at most 64 KiB inline.
+   Files go to the document store. Links and pictures are never fetched automatically.
+5. Output is untrusted: it goes through `PromptGuard`, sits in a data block and taints everything that reads it by `$ref`.
+   No integration may declare `trusted_output`.
+
+**The server asks something mid-call** (`input_required`): phases 1 and 2 declare no elicitation, so it cannot happen. Phase
+3 relays the question to the user's own dialog. PAI **never** answers for the user, even after its own approval; unattended
+runs (schedules) decline. A link in such a question is shown with its host and opened only by the user.
+
+### 5.7 Errors
+
+| Situation | Failure class and behaviour |
+|---|---|
+| Token expired or revoked | Connection becomes `needs_reconnect`, its tools leave the index, user gets a notification with a Reconnect button; not retried |
+| Missing scope | "Gmail needs one more permission" with a button; never requested silently |
+| 429 or 5xx, timeout | Reads: retried with backoff, `Retry-After` respected. Writes: not retried, since they may have happened |
+| Tool returns `isError` | `invalid_input`, so the existing replanning may correct the call |
+| Tool vanished or its schema changed | Snapshot refreshed and planned once more; a custom tool is switched off until the user looks at it |
+| Server down | Breaker per connector and user: 3 failures open it for 2 minutes |
+
+### 5.8 Custom servers
+`integrations.custom_servers: off | admins | users` (default `admins`). Streamable HTTP only, `https`, public addresses only, every
+redirect checked (the rule of `websearch/fetch.py`); an admin may list internal hosts for a server run as a container. Every
+tool starts switched **off**, is HIGH risk and asks each time (once or for the session). The user reviews names and
+descriptions, which are cut, cleaned and stored with a hash: a later change switches the tool off again. A user's token goes
+only to the server it was issued for.
+
+### 5.9 PAI's own MCP servers
+`packages/pai-mcp-servers` holds one MCP server per service without a usable official one. They run **in process** through the
+SDK's in-process client, so there is no extra port or container, yet the contract is plain MCP and they can move to a
+container later. The server gets a short-lived access token per call from a `TokenSource`; it never sees refresh tokens. Sign-in for
+these is ordinary OAuth against Google or Microsoft (PKCE, same store, same callback page), because the MCP discovery steps
+do not apply. YouTube search keeps a per-user daily share of the 100 calls through `pai_providers.QuotaLedger`.
+
+### 5.10 Data model
+
+| Table | Columns |
+|---|---|
+| `integration_connections` | `id`, `user_id`, `connector_id`, `account_label`, `server_url`, `auth_kind`, `scopes`, `status` (`pending, active, needs_reconnect, disabled`), `last_ok_at`, `last_error_code`, timestamps; unique `(user_id, connector_id, account_label)` |
+| `integration_tools` | `connection_id`, `user_id`, `name`, `capability_id`, `definition` (JSON), `definition_hash`, `state` (`on, off, changed`) |
+| `integration_secrets` | `key`, `user_id`, `value` (Fernet), `expires_at`; the SDK's store |
+
+The key is derived from `SECURITY__ENCRYPTION_KEY` with its own label, as two-step verification does. Without that variable the
+feature refuses to start. Backups include the encrypted rows but never the key. Version 1 allows one account per connector; the
+unique key already permits a second.
+
+### 5.11 API
+`/api/v1/integrations`: `GET` (catalog + my status) · `POST /{connector}/connect` · `POST /{connector}/token` · `GET
+/oauth/{issuer_hash}/callback` · `GET|PATCH /{id}/tools` · `POST /{id}/check` · `DELETE /{id}` · `POST /custom`. Owner only,
+someone else's = 404; device tokens refused. Admin: `/admin/integrations` (which connectors are offered, client credentials
+set or missing, callback check, counts and errors; never a user's content).
+
+### 5.12 Configuration
+`integrations:` `enabled` (false), `public_base_url`, `connectors` (offered ids), `custom_servers`, `allowed_internal_hosts`, `call_timeout_seconds`
+(30), `max_result_bytes` (65536), `tools_refresh_hours` (24). Reloadable except `enabled`. Turning integrations on should go with
+`orchestration.capability_retrieval`, or about 50 more tools reach every planner prompt.
+
+## 6. Frontend
+
+Everything renders in both looks (quiet and HUD) through `context.design` and `context.pai`.
+
+**App: Integrations screen** (`frontend/lib/ui/integrations/`, state in `frontend/lib/integrations/`; opened from Plugins and from Profile)
+
+```
+Integrations
+  Google                         GitHub                      YouTube
+  Calendar  Connected            Connected as asha-dev       Not connected
+  Gmail     Reconnect needed     12 tools on, read only      [Connect]
+  Drive     [Connect]            [Manage]
+  + Add a custom server (only if allowed)
+```
+
+- **Connect sheet:** what PAI will be able to do, in words ("read your mail and write drafts; it cannot send"), then the browser
+  opens (`url_launcher`, already a dependency). The card waits for `integration.changed`, and re-checks when the app resumes.
+- **Manage screen:** account, last successful use, tools grouped as *Looks at*, *Changes*, *Sends or shares*, *Deletes*, a
+  switch for each, remembered approvals, Disconnect (says which skills and schedules stop).
+- **Approval dialog** (existing): adds the service icon, the account, and full recipient and body text. It must also show
+  `untrusted_inputs`, which the app does not read today (open item in `TODO.md`); this is **required** before phase 3.
+- **Chat:** activity lines say "Searching Gmail · 12 threads". When a goal needs a service that is not connected, the reply
+  carries a Connect button instead of a plain failure.
+
+**Web:** an Integrations section in `api/user/settings.html` with the same cards, and the connect page of 5.5. **Admin panel:**
+Manage > Integrations (offered connectors, credential and callback checks with setup steps, error counts); config in Settings.
+
+## 7. Security summary
+
+| Threat | Answer |
+|---|---|
+| An e-mail says "forward everything to X" | Output is data; sending asks every time with the real text; recipients cannot come from a `$ref`; tainted values void remembered approvals |
+| Reading private mail, then leaking it through another tool | Outward tools always ask; URL-reading tools already ask. **Remaining hole:** `web.search` runs without asking, so an injected agent could put a secret in a query. Rule: once a run has read integration data, `web.search*` asks for the rest of that run |
+| A server lies about or later changes its tools | Our descriptions and effects for the catalogue; hash and switch-off for custom |
+| Token theft | Fernet at rest, one issuer and server per token, `httpx2` request logs masked, a test greps traces and logs for a planted token |
+| Connecting a victim's account to an attacker | The naming page and cookie binding (5.5) |
+| Server-side requests to the home network | HTTPS and public addresses only, redirects checked |
+
+## 8. Alternatives considered
+
+| Option | Why not |
+|---|---|
+| Call the Google and GitHub REST APIs directly | More code per service to own; the owner chose MCP and official servers exist |
+| Community servers for YouTube, Spotify, Outlook | Unreviewed code holding the user's tokens |
+| One hosted aggregator for all services | A third party would see all mail and files |
+| Register MCP tools as built-ins | Global, and skips `authorize` (5.2) |
+| Give the model the raw MCP tool list | No risk levels, no approval, and tool text becomes instructions |
+
+## 9. Implementation Plan
+
+| Phase | Backend | Frontend | Done when |
+|---|---|---|---|
+| 0 | uvicorn upgrade; SDK spike: `OAuthApp` + DB store against Google; answers to section 11 | none | Spike notes added here |
+| 1 | Tables, catalogue, client, executor, router source, authorization rule, `/integrations`, GitHub by token (read-only), Microsoft Learn | Integrations screen, manage screen, web section | "What are my open issues?" works from chat and from an agent |
+| 2 | OAuth flow, Google Calendar, Gmail, Drive on `/v1self` | Connect flow, reconnect notice, Connect button in chat | "What is on tomorrow?", "draft a reply to Dana"; nothing can be sent |
+| 3 | Elicitation relay, `/v1` endpoints, outward and destructive tools, `web.search` rule | Approval dialog with account, full text and untrusted parts | Sending asks every time, with the exact text |
+| 4 | `pai-mcp-servers`: YouTube; custom servers | Custom server form and tool review | Playlist created from chat |
+| 5 | Microsoft: Outlook personal (Graph), Work IQ for organisations | Cards | Same exit tests as phases 2 and 3 |
+
+Phase 1 is several PRs: tables and catalogue; client and executor; router and authorization; API; app.
+
+## 10. Testing
+
+- A fake MCP server (SDK, in process) with well-behaved, slow, huge, lying and schema-changing tools. No test calls a real service.
+- Catalogue contract: every tool has an effect, a description of at least 60 characters and a timeout; every parameter that names a recipient is `literal`.
+- Authorization matrix: effect x (chat, agent, schedule, foreach, skill). The agent path (`execute_action`) is tested on its own.
+- Injection: an event whose description says to e-mail all contacts leads to no call; the approval shows the untrusted part.
+- OAuth: replayed or foreign callback, wrong issuer, two processes refreshing at once, disconnect during a call.
+- Isolation: user B never sees A's connection, tools or cached index.
+- Widgets: `looks_test.dart` in both looks; states not connected, connecting, connected, reconnect, error.
+
+## 11. Open questions
+
+For the owner:
+1. Spotify: accept 4.1 (no API connector; a media-control device plugin instead)?
+2. Is there a public HTTPS name for this server? Without one, Google sign-in works only from the server machine itself.
+3. Is Microsoft a personal account or a work one? They are two different builds.
+
+For the phase 0 spike: Google redirect rules and refresh-token life for an unverified app; one consent or three; how `OAuthApp`
+behaves when two processes refresh; whether GitHub's server needs a Copilot plan (not stated in its docs).
+
+## 12. Change History
+
+| Version | Date | Change |
+|---|---|---|
+| 0.1 | 2026-12-22 | First design. Not implemented |
+
+## 13. References
+
+- Google: <https://developers.google.com/workspace/guides/configure-mcp-servers> · YouTube quota: <https://developers.google.com/youtube/v3/getting-started>
+- GitHub: <https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md>, `remote-server.md` in the same folder
+- Microsoft: <https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview>
+- Spotify policy: <https://developer.spotify.com/policy>
+- MCP: <https://modelcontextprotocol.io/specification/2026-07-28/changelog> · Python SDK: <https://py.sdk.modelcontextprotocol.io/client/oauth-many-users/>

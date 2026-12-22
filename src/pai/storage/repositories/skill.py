@@ -1,0 +1,155 @@
+"""Persistence of skills and their runs. Every read and write names the owning user, so one user can never see or
+change another's."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, cast
+from uuid import uuid4
+
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from pai.common.enums.skills import SkillRunStatus
+from pai.storage.models import SkillModel, SkillRunModel
+
+if TYPE_CHECKING:
+    from sqlalchemy.engine import CursorResult
+
+    from pai.skills.models import SkillDraft
+
+
+class SkillLimitError(Exception):
+    """The user already keeps the most skills allowed."""
+
+
+class SkillNameTakenError(Exception):
+    """The user already has a skill with this short name."""
+
+
+def _columns(draft: SkillDraft) -> dict[str, Any]:
+    return draft.model_dump(mode="json", by_alias=True)
+
+
+class SkillRepository:
+    """Skills and skill runs of one database session. The caller commits."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    # ---------------------------------------------------------------- skills
+
+    async def list_for_user(self, user_id: str) -> list[SkillModel]:
+        """The user's skills by name."""
+        stmt = select(SkillModel).where(SkillModel.user_id == user_id).order_by(SkillModel.name)
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def get(self, user_id: str, skill_id: str) -> SkillModel | None:
+        """The user's skill; None when it is not theirs or does not exist."""
+        stmt = select(SkillModel).where(SkillModel.id == skill_id, SkillModel.user_id == user_id)
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def get_by_slug(self, user_id: str, slug: str) -> SkillModel | None:
+        """The user's skill with this short name."""
+        stmt = select(SkillModel).where(SkillModel.slug == slug, SkillModel.user_id == user_id)
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def create(self, user_id: str, slug: str, draft: SkillDraft, *, limit: int) -> SkillModel:
+        """Store a new skill. ``SkillLimitError`` at ``limit``, ``SkillNameTakenError`` when the short name is used."""
+        count = await self._session.execute(
+            select(func.count()).select_from(SkillModel).where(SkillModel.user_id == user_id)
+        )
+        if count.scalar_one() >= limit:
+            raise SkillLimitError(limit)
+        if await self.get_by_slug(user_id, slug) is not None:
+            raise SkillNameTakenError(slug)
+        now = datetime.now(UTC)
+        row = SkillModel(
+            id=uuid4().hex, user_id=user_id, slug=slug, version=1, created_at=now, updated_at=now, **_columns(draft)
+        )
+        self._session.add(row)
+        await self._session.flush()
+        return row
+
+    async def update(self, row: SkillModel, slug: str, draft: SkillDraft) -> SkillModel:
+        """Replace a skill's content with the next version. ``SkillNameTakenError`` when the new short name is used."""
+        if slug != row.slug and await self.get_by_slug(row.user_id, slug) is not None:
+            raise SkillNameTakenError(slug)
+        row.slug = slug
+        for name, value in _columns(draft).items():
+            setattr(row, name, value)
+        row.version += 1
+        row.updated_at = datetime.now(UTC)
+        await self._session.flush()
+        return row
+
+    async def delete(self, user_id: str, skill_id: str) -> bool:
+        """Delete one of the user's skills and the records of its runs; False when it is not theirs."""
+        result = await self._session.execute(
+            delete(SkillModel).where(SkillModel.id == skill_id, SkillModel.user_id == user_id)
+        )
+        if not cast("CursorResult[Any]", result).rowcount:
+            return False
+        await self._session.execute(
+            delete(SkillRunModel).where(SkillRunModel.skill_id == skill_id, SkillRunModel.user_id == user_id)
+        )
+        return True
+
+    # ---------------------------------------------------------------- runs
+
+    async def add_run(self, row: SkillRunModel) -> None:
+        """Record a run that starts now."""
+        self._session.add(row)
+        await self._session.flush()
+
+    async def set_run(
+        self,
+        run_id: str,
+        *,
+        status: SkillRunStatus | None = None,
+        current_step: int | None = None,
+        finished_at: datetime | None = None,
+    ) -> None:
+        """Change what is given of a run (a run going on again has no end, so ``running`` clears ``finished_at``)."""
+        values: dict[str, Any] = {}
+        if status is not None:
+            values |= {"status": status.value, "finished_at": finished_at}
+        if current_step is not None:
+            values["current_step"] = current_step
+        if values:
+            await self._session.execute(update(SkillRunModel).where(SkillRunModel.id == run_id).values(**values))
+
+    async def list_runs(self, user_id: str, *, skill_id: str | None = None, limit: int = 50) -> list[SkillRunModel]:
+        """The user's runs, newest first."""
+        stmt = select(SkillRunModel).where(SkillRunModel.user_id == user_id)
+        if skill_id is not None:
+            stmt = stmt.where(SkillRunModel.skill_id == skill_id)
+        stmt = stmt.order_by(SkillRunModel.started_at.desc()).limit(limit)
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def last_runs(self, user_id: str) -> dict[str, SkillRunModel]:
+        """skill id -> its newest run."""
+        newest = (
+            select(SkillRunModel.skill_id, func.max(SkillRunModel.started_at).label("at"))
+            .where(SkillRunModel.user_id == user_id)
+            .group_by(SkillRunModel.skill_id)
+            .subquery()
+        )
+        stmt = (
+            select(SkillRunModel)
+            .join(newest, (SkillRunModel.skill_id == newest.c.skill_id) & (SkillRunModel.started_at == newest.c.at))
+            .where(SkillRunModel.user_id == user_id)
+        )
+        return {row.skill_id: row for row in (await self._session.execute(stmt)).scalars().all()}
+
+    async def prune_runs(self, before: datetime) -> None:
+        """Delete the records of runs that started before ``before``."""
+        await self._session.execute(delete(SkillRunModel).where(SkillRunModel.started_at < before))
+
+    async def stop_running(self) -> None:
+        """Runs still marked running belong to a server process that is gone."""
+        await self._session.execute(
+            update(SkillRunModel)
+            .where(SkillRunModel.status == SkillRunStatus.RUNNING.value)
+            .values(status=SkillRunStatus.STOPPED.value, finished_at=datetime.now(UTC))
+        )
