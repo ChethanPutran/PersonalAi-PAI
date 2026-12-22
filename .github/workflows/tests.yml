@@ -117,6 +117,9 @@ jobs:
               --cov=pai --cov-report=
           - part: consent
             command: pytest tests/consent -q -p no:cacheprovider
+          - part: packages
+            # The standalone packages (packages/*, incl. their no-pai-import guards) in one process, as their own part.
+            command: pytest packages -q -p no:cacheprovider
           - part: leaks
             command: pytest tests/leaks -q -p no:cacheprovider
     # Tests that start the app need these settings to exist. They are throwaway CI-only values, not real secrets.

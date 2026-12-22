@@ -121,3 +121,21 @@ def test_frames_outside_pai_and_exceptions_without_a_traceback_give_nothing():
         raise KeyError("raised in a test file, which is not part of pai")
     except KeyError as exc:
         assert code_refs(exc) == [] and "origin" not in error_view(exc) and "code_refs" not in error_view(exc)
+
+
+def test_the_admin_ai_reads_the_standalone_packages_and_finds_their_tests():
+    """ISS-0402: the tracer, the causal engine, ... live in `packages/<name>/`; the source reader must open them, label
+    their tests as tests, and name the package module (not a `packages.x.src.` path) when it looks for covering tests."""
+    reader = SourceReader(REPO)
+    out = reader.read({"path": "packages/pai-trace/src/pai_trace/redact.py", "start": 1, "end": 5})
+    assert "redaction" in out["code"].lower()
+
+    cover = reader.tests_for({"path": "packages/pai-trace/src/pai_trace/redact.py"})
+    assert cover["module"] == "pai_trace.redact"
+    assert cover["covered"] and any(t["path"].startswith("packages/pai-trace/tests/") for t in cover["tests"])
+
+    refs = reader.references({"symbol": "configure_code_roots"})
+    defined = [m["path"] for m in refs["matches"] if m["kind"] == "definition"]
+    assert defined == ["packages/pai-trace/src/pai_trace/code_refs.py"]
+    assert refs["counts"]["test"] >= 1  # the package's own tests (and tests/conftest) count as tests, not as "use"
+    assert refs["counts"]["use"] >= 1

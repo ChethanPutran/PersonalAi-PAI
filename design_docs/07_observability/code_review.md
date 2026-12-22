@@ -182,7 +182,7 @@ All with a **fake LLM** (a scripted object); a live-model test is separate and s
 - Engine: resume skips done chunks and reviews an edited one; stop and deadline end cleanly; a crash mid-run (task cancelled) resumes; a torn JSONL line is ignored; the circuit breaker stops after N failures; a failed chunk does not stop the run; concurrency never exceeds `workers`.
 - Verifier: direct verdict parsing; Admin AI verifier with a scripted assistant; `none` leaves findings pending.
 - Routes: 404 when dev tools are off; 403 for non-admin; one active run; stop/resume; report formats; the audit entries.
-- Import check: the engine (`packages/pai-code-review`) imports nothing from `pai`, `pai_device` or `pai_update` and only the standard library (`packages/pai-code-review/tests/test_standalone.py`).
+- Import check: the engine (`packages/pai-code-review`) imports nothing from `pai`, `pai_device` or `pai_update` and only the standard library (`packages/pai-code-review/tests/test_code_review_standalone.py`).
 - Acceptance: a run over a small fixture repo with a scripted model produces the expected report; a real run over `src/pai` with the local model finishes or resumes and yields a report (manual).
 
 ## 10. Known Limitations and Future Work

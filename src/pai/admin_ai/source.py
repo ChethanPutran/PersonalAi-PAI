@@ -20,6 +20,7 @@ SOURCE_DIRS = (
     "src/pai",
     "device/src",
     "device/tests",
+    "packages",
     "prompts",
     "plugin_registry/plugins",
     "frontend/lib",
@@ -48,6 +49,8 @@ MIN_WORDS_FOR_WORD_SEARCH = 2  # a single word has no 'every word' fallback
 MAX_OUTLINE = 150
 MAX_REFERENCES = 40
 TEST_DIRS = ("tests", "device/tests")
+PACKAGE_TESTS = re.compile(r"^packages/[^/]+/tests/")  # the standalone packages keep their tests beside their source
+PACKAGE_SRC = re.compile(r"^packages/[^/]+/src/")  # ... and their import name starts after this prefix
 
 
 class SourceError(ValueError):
@@ -341,7 +344,11 @@ class SourceReader:
         )
         counts = {"definition": 0, "import": 0, "use": 0, "test": 0}
         for h in hits:
-            if h["path"].startswith(TEST_DIRS[0] + "/") or h["path"].startswith(TEST_DIRS[1] + "/"):
+            if (
+                h["path"].startswith(TEST_DIRS[0] + "/")
+                or h["path"].startswith(TEST_DIRS[1] + "/")
+                or PACKAGE_TESTS.match(h["path"])
+            ):
                 kind = "test"
             elif definition.search(h["text"]):
                 kind = "definition"
@@ -369,8 +376,10 @@ class SourceReader:
         for prefix in ("src.", "device.src."):
             if dotted.startswith(prefix):
                 dotted = dotted[len(prefix) :]
+        if PACKAGE_SRC.match(rel):
+            dotted = ".".join(Path(PACKAGE_SRC.sub("", rel).removesuffix(".py")).parts)
         dotted = dotted.removesuffix(".__init__")
-        roots = [self.root / d for d in TEST_DIRS]
+        roots = [self.root / d for d in TEST_DIRS] + sorted((self.root / "packages").glob("*/tests"))
         mention = re.compile(rf"\b{re.escape(dotted)}\b|\bimport\b.*\b{re.escape(stem)}\b", re.I)
         by_file: dict[str, dict[str, Any]] = {}
         hits, _ = self._scan(roots, lambda t: bool(mention.search(t)), limit=300)

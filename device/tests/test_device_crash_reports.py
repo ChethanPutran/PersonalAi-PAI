@@ -64,3 +64,24 @@ async def test_a_failed_upload_keeps_the_report_for_the_next_start(tmp_path):
     assert await crash.upload_pending(api, "dev1", tmp_path) == 1
     assert len(crash.pending(tmp_path)) == 1  # the second is still there
     assert await crash.upload_pending(Api(), "dev1", tmp_path) == 1 and crash.pending(tmp_path) == []
+
+
+def test_two_crashes_in_the_same_millisecond_are_both_kept(tmp_path, monkeypatch):
+    """ISS-0403: the file name was the millisecond clock only, so the second report overwrote the first."""
+    monkeypatch.setattr(crash.time, "time", lambda: 1_766_400_000.123)
+    first = crash.record(tmp_path, make_exc())
+    second = crash.record(tmp_path, make_exc())
+    third = crash.record(tmp_path, make_exc())
+    assert len({first, second, third}) == 3 and len(crash.pending(tmp_path)) == 3
+    assert crash.pending(tmp_path) == sorted([first, second, third])  # oldest first
+    assert crash.pending(tmp_path)[0] == first
+
+
+def test_an_older_report_name_still_sorts_before_a_new_one_of_the_same_millisecond(tmp_path, monkeypatch):
+    monkeypatch.setattr(crash.time, "time", lambda: 1_766_400_000.123)
+    old = crash._dir(tmp_path)
+    old.mkdir(parents=True)
+    legacy = old / "001766400000123.json"  # the name this module wrote before the sequence existed
+    legacy.write_text("{}")
+    new = crash.record(tmp_path, make_exc())
+    assert crash.pending(tmp_path) == [legacy, new]

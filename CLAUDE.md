@@ -425,6 +425,8 @@ Things that bit before, so they do not come back:
 
 **Plugin registry tests** (`plugin_registry/tests/`, run by `.github/workflows/plugin-manifests.yml` and by `scripts/run_tests_parallel.py`): `.venv/bin/python -m pytest plugin_registry/tests -q`. They are STANDALONE: no `pai` import (a test fails if one appears), only the plugins, `registry_kit.py` and, to run an artifact the way a device does, the separate `pai_device` package. `registry/` checks EVERY manifest (layout, version, id, platform/device types, schemaVersion never decreasing, `changelog.summary`, artifact files, naming); `plugins/<plugin_id>/` loads that plugin's own artifact or manifest and tests only it. Everything that needs the BACKEND is in `tests/plugins/test_registry_*.py`: the packager, the `bump-plugin` / `pai-validate-manifests` tools, the risk table and path parameters (`registry_risk_known_gaps.json`), and `test_registry_vs_backend.py` (the registry's copy of the platform and device-type vocabulary, and the manifest format range). tests.yml runs them when anything under `plugin_registry/plugins/` changes. Never add files inside a released version folder (`pai-check-plugin-versions` fails).
 
+**Standalone packages** (`packages/*`, one test folder each, no `pai` import): `.venv/bin/python -m pytest packages -q` runs all of them in one process, so a test file name must be unique across the packages (`test_<package>_standalone.py`, not `test_standalone.py`). CI runs them as the `packages` part of `tests.yml`.
+
 **Always-runnable subset** (no broken imports, no external services):
 ```bash
 .venv/bin/python -m pytest tests/prompts/ tests/security/ tests/causal/ tests/utils/test_timezone.py tests/tasks/test_task_repository.py -q
