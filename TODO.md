@@ -229,12 +229,22 @@ Three larger pieces of work. Ideas 1 and 3 share the event log: every memory/fac
 
 ## Skills (PAI-ORCH-023)
 
-Design: `design_docs/01_orchestration/skills.md` (proposed, nothing built). PAI-provided built-in skills as files in the repository, user forks and user-created skills, selected per request and shown to the planner as bounded data; a skill never grants authority.
-- [ ] **Backend slice 1:** `skills/<id>/SKILL.md` loader, `skills` / `skill_versions` tables, store, linter (unknown capability, size, secret-like text), keyword selector with a token cap, SKILLS block in a new `goal_decomposition` prompt version (and the agent ReAct prompt), trace attributes, `skills.enabled` off by default, tests including a "no authority" test.
-- [ ] **Backend slice 2:** `/skills` API (CRUD, fork, reset to default, dry run, versions and diff), `/skills` slash commands, upstream-update diff for forks, outcome counters (`skill_stats`).
-- [ ] **Admin and app screens:** admin Skills tab (usage, failures); Flutter Skills screen (separate PR, needs the Flutter SDK).
-- [ ] **Later:** admin-shared skills, "save this run as a skill" (draft from a completed plan, user-reviewed), model-assisted refinement from failed traces (diff the user accepts), optional link from a skill to an HTN method, import from a file/URL once untrusted-skill handling exists.
-- [ ] **Decide first:** are admin-shared skills in the first version? Built-ins only as repository files (proposed) or also admin-editable at run time? Should a skill's `parameters` drive `chat.ask` automatically?
+Design: `design_docs/01_orchestration/skills.md` (0.2, proposed, nothing built). Procedures run the user's steps in order; guides advise the planner. A skill never grants authority.
+- [ ] **Phase 1:** loader, tables, linter, `SkillRunner` over `HierarchicalRun`, `/skills` API, `/run`; app list, run form and live checklist.
+- [ ] **Phase 2:** checkpoints, "Save as skill", trigger phrases; app editor.
+- [ ] **Phase 3:** guides (selector, prompt block), forks, dry run.
+- [ ] **Phase 4:** drafting in chat, schedules for fixed-step skills, stats, admin page, web list.
+
+## Integrations over MCP (PAI-PLG-019)
+
+Design: `design_docs/02_plugin_system/integrations_mcp.md` (proposed, nothing built).
+- [ ] **Phase 0:** uvicorn upgrade (the MCP SDK needs a newer one than the 0.27.1 pin) and the OAuth spike.
+- [ ] **Phase 1:** core plus GitHub by token (read-only); app and web Integrations screens.
+- [ ] **Phase 2:** OAuth; Google Calendar, Gmail (drafts), Drive.
+- [ ] **Phase 3:** sending and deleting, with the approval dialog showing untrusted parts.
+- [ ] **Phase 4:** PAI's own YouTube MCP server; custom servers. **Phase 5:** Microsoft.
+- [ ] **Owner decides:** Spotify (its policy forbids AI assistants), public HTTPS address, personal or work Microsoft account.
+
 ## Planning, execution and recovery: what is NOT built yet (follow-ups of the planning-engine audit)
 
 Everything the audit asked for that is not listed here shipped (PRs #251 to #310). These are the parts that were
