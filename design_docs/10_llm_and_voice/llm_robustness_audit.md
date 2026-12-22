@@ -91,3 +91,4 @@ fake orchestrator. No network, no real keys.
 | Date | Change |
 |---|---|
 | 2026-12-11 | Created from the deep audit |
+| 2026-12-22 | ISS-0173/0174/0175 fixed (branch fix/issues-llm-usage). 0173: `LLMProvider._stream_events` counts a stream stopped early (server usage if sent, else ~4 chars per token) through `_account_cut_stream`. 0174: `LLMProvider.stream_max_seconds` (900) caps one stream in wall-clock time, keep-alive comments included. 0175: `redact_secrets` blanks Bearer tokens, `sk-`/`AIza` keys and `api_key`/`token` fields in provider error bodies, exception messages and trace errors. Tests: `tests/llm/test_llm_streaming.py`, `tests/llm/test_provider_redaction.py` |

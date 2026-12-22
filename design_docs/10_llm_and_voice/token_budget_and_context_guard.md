@@ -172,3 +172,7 @@ Implemented except step 5 (trace attributes `ctx_*` are written on the router sp
 - [PAI-LLM-001](llm_router_and_providers.md), [PAI-LLM-002](model_registry_and_pricing.md), [PAI-LLM-003](usage_limits_and_cost_tracking.md)
 - [PAI-MEM-007](../05_memory_and_context/prompt_shrinking.md), [PAI-MEM-008](../05_memory_and_context/rolling_conversation_summary.md)
 - Source: `src/pai/llm/router.py`, `src/pai/llm/breakdown.py`, `src/pai/planning/goal_decomposer.py`
+
+## 13. Change 2026-12-22 (ISS-0212)
+
+`LLMRequest.min_output_tokens` lets a caller say how much room its answer needs; `ContextGuard.check(min_output=)` then raises `PromptTooLarge` (now with `min_output`) for a prompt that fits but leaves less, so the caller shrinks instead of being clamped to a cut-off answer. The planner sets it to `PLANNER_ROOM_TOKENS` (capped by its budget). The agent loop answers `PromptTooLarge` by halving the number of full observations it sends (down to none) and asking again without using a retry. Tests: `tests/llm/test_context_window.py`, `tests/agent/test_loop.py`. Still open: the chat reply path does not set `min_output_tokens`.

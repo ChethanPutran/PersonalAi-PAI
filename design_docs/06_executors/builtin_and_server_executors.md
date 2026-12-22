@@ -107,3 +107,4 @@ makes a mis-routed capability fail loudly. The model-backed server capabilities 
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
 | 2026-12-12 | 1.1 | ServerExecutor failures carry `retryable` (deterministic = False); `_search` fails instead of faking success; `SchedulerError.retryable` | ISS-0230 |
+| 2026-12-22 | 1.2 | `ServerExecutor.execute_task` dispatches on the capability id (the task type stays a fallback); test `tests/executors/test_server_executor.py::test_dispatch_follows_the_capability_not_the_task_type` | ISS-0109 |

@@ -18,7 +18,7 @@ import io
 import re
 import time
 import wave
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -339,19 +339,50 @@ class GenerationService:
             raise GenerationError("A description of what to make is needed.")
         return p[: self.cfg.max_prompt_chars]
 
-    async def _before(self, user_id: str) -> None:
-        if self.usage_guard is not None and user_id:
+    async def _guarded(self, user_id: str, cost: float | None, work: Coroutine[Any, Any, Media]) -> Media:
+        """Run ``work`` under the user's usage limit (ISS-0172, ISS-0176).
+
+        A priced call holds its exact cost until it ends, so concurrent generations cannot all pass the same
+        pre-check. An UNPRICED call cannot be limited at all, so for a user who has a limit it is refused instead of
+        being allowed to spend without bound."""
+        guard = self.usage_guard
+        if guard is None or not user_id:
+            return await work
+        held = 0.0
+        try:
+            if cost is None and hasattr(guard, "limit_for") and (await guard.limit_for(user_id))[0] is not None:
+                work.close()
+                raise GenerationError(
+                    "Media generation has no price configured, so it cannot be counted against your usage limit. "
+                    "Ask an admin to set its price in Settings (generation)."
+                )
             try:
-                await self.usage_guard.check(user_id)
+                if hasattr(guard, "reserve"):
+                    held = await guard.reserve(user_id, cost)
+                else:
+                    await guard.check(user_id)
+            except GenerationError:
+                raise
             except Exception as exc:  # noqa: BLE001 - UsageLimitExceeded: its message already says why
+                work.close()
                 raise GenerationError(str(exc)) from None
+            return await work
+        finally:
+            if held and hasattr(guard, "release"):
+                guard.release(user_id, held)
 
     def _record(self, user_id: str, kind: str, model: str, units: float, unit: str, cost: float | None) -> None:
         if self.cost_tracker is None:
             return
         try:
             self.cost_tracker.record_metered(
-                provider="generation", model=model, route=f"generate_{kind}", units=units, unit=unit, cost_usd=cost
+                provider="generation",
+                model=model,
+                route=f"generate_{kind}",
+                units=units,
+                unit=unit,
+                cost_usd=cost,
+                user_id=user_id or None,
             )
         except Exception:  # noqa: BLE001 - accounting must never lose the file the user paid for
             logger.debug("generation: could not record metered cost for {}", model, exc_info=True)
@@ -401,8 +432,11 @@ class GenerationService:
     # ---- image ------------------------------------------------------------------------------------------------------
 
     async def image(self, user_id: str, prompt: Any, size: str | None = None) -> Media:
+        """Make one image (usage limit checked and the cost held while it runs)."""
         self._precheck("image")
-        await self._before(user_id)
+        return await self._guarded(user_id, self.cfg.image.cost_per_image_usd, self._image(user_id, prompt, size))
+
+    async def _image(self, user_id: str, prompt: Any, size: str | None) -> Media:
         c, p = self.cfg.image, self._prompt(prompt)
         sz = _size(size or c.size)
         return await self._dispatch(
@@ -502,8 +536,16 @@ class GenerationService:
     # ---- speech audio -----------------------------------------------------------------------------------------------
 
     async def audio(self, user_id: str, text: Any, voice: str | None = None, instructions: str | None = None) -> Media:
+        """Speak text (usage limit checked and the cost held while it runs)."""
         self._precheck("audio")
-        await self._before(user_id)
+        c = self.cfg.audio
+        n_chars = min(len(str(text or "").strip()), c.max_chars)
+        price = c.cost_per_1k_chars_usd
+        return await self._guarded(
+            user_id, None if price is None else n_chars / 1000 * price, self._audio(user_id, text, voice, instructions)
+        )
+
+    async def _audio(self, user_id: str, text: Any, voice: str | None, instructions: str | None) -> Media:
         c = self.cfg.audio
         t = str(text or "").strip()
         if not t:
@@ -586,8 +628,23 @@ class GenerationService:
     async def video(
         self, user_id: str, prompt: Any, seconds: Any = None, size: str | None = None, *, poll_every: float = 5.0
     ) -> Media:
+        """Make a video (usage limit checked and the cost held while the job runs)."""
         self._precheck("video")
-        await self._before(user_id)
+        c = self.cfg.video
+        try:
+            secs = max(1, min(int(seconds or c.seconds), c.max_seconds))
+        except (TypeError, ValueError):
+            secs = c.seconds  # the body reports the bad value
+        price = c.cost_per_second_usd
+        return await self._guarded(
+            user_id,
+            None if price is None else secs * price,
+            self._video(user_id, prompt, seconds, size, poll_every=poll_every),
+        )
+
+    async def _video(
+        self, user_id: str, prompt: Any, seconds: Any, size: str | None, *, poll_every: float
+    ) -> Media:
         c, p = self.cfg.video, self._prompt(prompt)
         secs = max(1, min(int(seconds or c.seconds), c.max_seconds))
         sz = _size(size or c.size)

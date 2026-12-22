@@ -165,7 +165,13 @@ def pick_sheet(sheets: list[Sheet], name: str | None) -> Sheet:
 
 # ------------------------------------------------------------------------------------------------ values
 
-_CURRENCY = re.compile(r"[^\d.,()\-+eE]")
+# Only these are stripped as currency: a symbol or a 3-letter code next to the number. Any other letter makes the cell
+# text (``INV-1001``, ``12abc34`` are identifiers, not numbers).
+_CURRENCY = re.compile(r"[$€£¥₹₽₩₺฿\s]|(?<![A-Za-z])(?:USD|EUR|GBP|INR|JPY|CNY|RUB|Rs\.?)(?![A-Za-z])")
+# Plain digits or thousands groups of exactly three ("1,5" is ambiguous and is NOT read as 15), optional decimals,
+# optional small exponent (1e400 would make later arithmetic raise).
+_NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:[eE][+-]?\d{1,2})?")
+_MAX_NUMBER_CHARS = 64
 _DATE_FORMATS = (
     "%Y-%m-%d",
     "%Y-%m-%dT%H:%M",
@@ -188,11 +194,10 @@ def to_number(v: Any) -> Decimal | None:
     s = str(v).strip()
     neg = s.startswith("(") and s.endswith(")")
     s = _CURRENCY.sub("", s).strip("()")
-    if not s or not re.search(r"\d", s):
+    if not s or len(s) > _MAX_NUMBER_CHARS or not re.search(r"\d", s) or not _NUMBER.fullmatch(s):
         return None
-    s = s.replace(",", "")  # thousands separators (a decimal comma is NOT guessed: it would be ambiguous)
     try:
-        d = Decimal(s)
+        d = Decimal(s.replace(",", ""))
     except InvalidOperation:
         return None
     return -d if neg else d

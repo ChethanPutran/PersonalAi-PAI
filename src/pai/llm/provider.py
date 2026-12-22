@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import random
+import re
 import time
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -270,9 +271,26 @@ def _is_transient(exc: Exception) -> bool:
     return False
 
 
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{6,}"),
+    re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}"),
+    re.compile(r"\bAIza[A-Za-z0-9_-]{20,}"),
+    re.compile(r"(?i)((?:api[_-]?key|token|secret|authorization)[\"']?\s*[:=]\s*[\"']?)[A-Za-z0-9._~+/=-]{6,}"),
+)
+_REDACTED = "[redacted]"
+
+
+def redact_secrets(text: str) -> str:
+    """Blank anything shaped like a key or token (providers sometimes echo the rejected key in a 401 body)."""
+    for pat in _SECRET_PATTERNS:
+        text = pat.sub(lambda m: (m.group(1) if m.groups() else "") + _REDACTED, text)
+    return text
+
+
 def _truncate_for_log(text: str, limit: int = 500) -> str:
-    """Truncate a body for inclusion in an exception message. Newlines
+    """Redact secrets, then truncate a body for inclusion in an exception message. Newlines
     preserved so the operator sees the shape of the error."""
+    text = redact_secrets(text)
     if len(text) <= limit:
         return text
     return text[:limit] + f"… (+{len(text) - limit} more)"
@@ -358,6 +376,10 @@ class LLMProvider(ABC):
 
     # Local servers (vLLM, Ollama, llama.cpp) take no key; every hosted provider does.
     requires_api_key: bool = True
+
+    # Wall-clock cap on one stream (ISS-0174). The HTTP read timeout restarts on every byte, so keep-alive comments
+    # alone could hold a stream open forever; this counts from the first request, not per read.
+    stream_max_seconds: float = 900.0
 
     # Set by LLMRouter. Without them tokens are still traced, cost is just not computed/recorded.
     price_book: PriceBook | None = None
@@ -521,11 +543,11 @@ class LLMProvider(ABC):
             self._trace_llm(
                 model=model,
                 prompt=prompt,
-                error=str(exc),
+                error=redact_secrets(str(exc)),
                 duration_ms=(time.perf_counter() - t0) * 1000,
                 retries=self._retries_so_far,
             )
-            raise LLMProviderError(f"{label} request failed: {exc}") from exc
+            raise LLMProviderError(f"{label} request failed: {redact_secrets(str(exc))}") from exc
 
         retries = self._retries_so_far
         text_parts: list[str] = []
@@ -546,15 +568,22 @@ class LLMProvider(ABC):
                 if event.usage is not None:
                     usage = event.usage
                 try:
-                    event = await raw.__anext__()
+                    remaining = self.stream_max_seconds - (time.perf_counter() - t0)
+                    if remaining <= 0:
+                        raise TimeoutError
+                    event = await asyncio.wait_for(raw.__anext__(), timeout=remaining)
                 except StopAsyncIteration:
                     event = _STREAM_END
+                except TimeoutError as exc:
+                    raise LLMProviderError(
+                        f"{label} stream stopped: it ran longer than {self.stream_max_seconds:.0f}s in total"
+                    ) from exc
                 except Exception as exc:  # mid-stream: surface, never replay
                     self._trace_llm(
                         model=model,
                         prompt=prompt,
                         response="".join(text_parts),
-                        error=str(exc),
+                        error=redact_secrets(str(exc)),
                         duration_ms=(time.perf_counter() - t0) * 1000,
                         retries=retries,
                         ttft_ms=ttft_ms,
@@ -575,7 +604,9 @@ class LLMProvider(ABC):
             yield LLMStreamChunk(delta="", finish_reason=finish_reason, usage=usage)
         finally:
             if not completed:
-                logger.debug("{} stream closed early after {} chars", label, sum(len(p) for p in text_parts))
+                chars_out = sum(len(p) for p in text_parts)
+                logger.debug("{} stream closed early after {} chars", label, chars_out)
+                self._account_cut_stream(model, prompt, chars_out, usage)
             await _aclose_quietly(raw)
 
     @property
@@ -691,6 +722,13 @@ class LLMProvider(ABC):
             prompt_breakdown=usage.breakdown if usage else None,
         )
 
+    def _account_cut_stream(self, model: Any, prompt: str, chars_out: int, usage: LLMUsage | None) -> None:
+        """A stream stopped early (barge-in, client gone, error) still cost something (ISS-0173): count what the
+        server reported, else an estimate (about 4 characters per token) of what was sent and received."""
+        if usage is None:
+            usage = LLMUsage(prompt_tokens=len(prompt) // 4 + 1, completion_tokens=chars_out // 4)
+        self._account(model, usage)
+
     def _account(self, model: Any, usage: LLMUsage) -> None:
         """Price one finished call and add it to the running totals (exactly once per call).
 
@@ -800,11 +838,11 @@ class OpenAIProvider(LLMProvider):
             self._trace_llm(
                 model=model,
                 prompt=prompt,
-                error=str(exc),
+                error=redact_secrets(str(exc)),
                 duration_ms=duration_ms,
                 retries=self._retries_so_far,
             )
-            raise LLMProviderError(f"OpenAI request failed: {exc}") from exc
+            raise LLMProviderError(f"OpenAI request failed: {redact_secrets(str(exc))}") from exc
 
         duration_ms = (time.perf_counter() - t0) * 1000
         choice = response.choices[0]
@@ -991,11 +1029,11 @@ class GeminiProvider(LLMProvider):
             self._trace_llm(
                 model=model,
                 prompt=trace_prompt,
-                error=str(exc),
+                error=redact_secrets(str(exc)),
                 duration_ms=duration_ms,
                 retries=self._retries_so_far,
             )
-            raise LLMProviderError(f"Gemini request failed: {exc}") from exc
+            raise LLMProviderError(f"Gemini request failed: {redact_secrets(str(exc))}") from exc
 
         duration_ms = (time.perf_counter() - t0) * 1000
         content = response.text or ""
@@ -1243,11 +1281,11 @@ class OpenRouterProvider(LLMProvider):
             self._trace_llm(
                 model=model,
                 prompt=prompt,
-                error=str(exc),
+                error=redact_secrets(str(exc)),
                 duration_ms=duration_ms,
                 retries=self._retries_so_far,
             )
-            raise LLMProviderError(f"{self._label} request failed: {exc}") from exc
+            raise LLMProviderError(f"{self._label} request failed: {redact_secrets(str(exc))}") from exc
 
         duration_ms = (time.perf_counter() - t0) * 1000
         data = response.json()
@@ -1482,11 +1520,11 @@ class KimiProvider(LLMProvider):
             self._trace_llm(
                 model=model,
                 prompt=prompt,
-                error=str(exc),
+                error=redact_secrets(str(exc)),
                 duration_ms=duration_ms,
                 retries=self._retries_so_far,
             )
-            raise LLMProviderError(f"Kimi request failed: {exc}") from exc
+            raise LLMProviderError(f"Kimi request failed: {redact_secrets(str(exc))}") from exc
 
         duration_ms = (time.perf_counter() - t0) * 1000
         data = response.json()

@@ -30,8 +30,11 @@ CONTEXT_FULL = "context_full"  # the model ran out of window
 class PromptTooLarge(LLMProviderError):
     """The prompt leaves no room for an answer in the model's context window. Never retried: the caller must shrink it."""
 
-    def __init__(self, route: str, model: str, window: int, prompt_tokens: int, over_by: int) -> None:
+    def __init__(
+        self, route: str, model: str, window: int, prompt_tokens: int, over_by: int, min_output: int = 256
+    ) -> None:
         self.route, self.model, self.window = route, model, window
+        self.min_output = min_output  # the room for the answer that ``over_by`` is measured against
         self.prompt_tokens, self.over_by = prompt_tokens, over_by
         super().__init__(
             f"Prompt too large for the model's context window: about {prompt_tokens} prompt tokens, window {window} "
@@ -116,7 +119,7 @@ class ContextGuard:
         return TokenBudget(window=window, prompt_tokens=est, margin=margin, requested=requested)
 
     def check(
-        self, route: str, model: str, messages: Iterable[Any], requested: int | None
+        self, route: str, model: str, messages: Iterable[Any], requested: int | None, min_output: int | None = None
     ) -> tuple[TokenBudget | None, dict[str, Any]]:
         """Returns (budget, trace attributes). May lower the request through the returned `clamp_to` attribute
         (the router applies it); raises PromptTooLarge when enforcing and nothing useful fits."""
@@ -129,12 +132,15 @@ class ContextGuard:
             "ctx_available": b.available,
             "ctx_enforced": self.enforce,
         }
-        if b.available < self.min_output_tokens:
-            over_by = self.min_output_tokens - b.available
+        # A caller that knows how much room its answer needs (a plan) says so: a prompt that technically fits but
+        # leaves less than that is refused too, so the caller shrinks it instead of getting a cut-off answer (ISS-0212).
+        needed = max(self.min_output_tokens, min_output or 0)
+        if b.available < needed:
+            over_by = needed - b.available
             attrs["ctx_result"] = "too_large"
             attrs["ctx_over_by"] = over_by
             if self.enforce:
-                raise PromptTooLarge(route, model, b.window, b.prompt_tokens, over_by)
+                raise PromptTooLarge(route, model, b.window, b.prompt_tokens, over_by, needed)
             return b, attrs
         if requested is not None and requested > b.available:
             attrs["ctx_result"] = "clamped"

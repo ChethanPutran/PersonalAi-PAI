@@ -352,3 +352,26 @@ async def test_close_cancels_everything_and_leaks_no_tasks():
     leaked = {t for t in asyncio.all_tasks() if not t.done()} - before - {asyncio.current_task()}
     assert not leaked, leaked
     assert runner.cancelled == 1 and harness.of(SessionEnded)[0].reason == "client_ended"
+
+
+async def test_a_turn_over_the_usage_limit_is_refused_and_voice_cost_is_attributed():
+    """ISS-0080: voice is checked against the account's limit and its STT/TTS cost carries the user."""
+    from pai.llm.cost import current_user
+    from pai.llm.limits import UsageLimitExceeded
+    from pai.voice.models import ErrorEvent
+
+    class Guard:
+        async def check(self, user_id):
+            raise UsageLimitExceeded(user_id, 5.0, 5.0)
+
+    harness = Harness(usage_guard=Guard())
+    await harness.session.start()
+    try:
+        assert current_user.get() == "u1"
+        await harness.say()
+        await harness.settle(0.3)
+        assert harness.runner.calls == []  # no model call, no reply audio
+        assert [e.code for e in harness.of(ErrorEvent)] == ["usage_limit_exceeded"]
+    finally:
+        await harness.session.close()
+        current_user.set(None)

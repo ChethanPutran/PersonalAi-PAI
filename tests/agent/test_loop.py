@@ -298,3 +298,33 @@ async def test_observation_preview_keeps_a_whole_screen_listing():
     from pai.agent.loop import OBSERVATION_PREVIEW
 
     assert OBSERVATION_PREVIEW >= 4000  # the 500-char preview hid which element the agent acted on
+
+
+async def test_denied_action_is_not_run_again_and_repeated_denials_stop_the_run():
+    """ISS-0177: a refused tool was retried every step (10 of 10 executed)."""
+
+    def handler(cap, params):
+        raise PermissionError("Authorization denied: user declined")
+
+    llm = ScriptedLLM(*[act("browser.open", url="x")] * 3)
+    src = FakeSource(handler)
+    _rt, run = await run_agent(llm, src, s=spec(max_denials=3))
+    assert len(src.calls) == 1  # the repeats were refused locally
+    assert run.state is AgentState.FAILED and run.error.startswith("permission_denied")
+
+
+async def test_prompt_token_budget_stops_the_run():
+    """ISS-0179: a run has a budget, not only a step cap."""
+    llm = ScriptedLLM(act("browser.read"), act("browser.read"), fin())
+    _rt, run = await run_agent(llm, s=spec(max_prompt_tokens=1000))
+    assert run.state is AgentState.FAILED and run.error.startswith("token_budget")
+
+
+async def test_prompt_too_large_collapses_older_observations_and_asks_again():
+    """ISS-0212: the agent loop shrinks its history instead of failing when the window is full."""
+    from pai.llm.context_window import PromptTooLarge
+
+    llm = ScriptedLLM(act("browser.read"), PromptTooLarge("agent", "m", 4096, 4000, 900), fin())
+    _rt, run = await run_agent(llm)
+    assert run.state is AgentState.COMPLETED
+    assert len(llm.calls) == 3  # the refused call was repeated with a smaller history

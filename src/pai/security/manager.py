@@ -704,7 +704,7 @@ class SecurityManager(Manager):
             plugin_id=plugin_id or "builtin",
             device_id=device_id,
             risk=risk.value,
-            parameters_summary=preview_parameters(params),
+            parameters_summary=preview_parameters(params, capability=capability),
             allowed_scopes=limits.allowed_scopes(
                 risk, getattr(cap_spec, "maxGrantScope", None), self._always_approve(cap_spec)
             ),

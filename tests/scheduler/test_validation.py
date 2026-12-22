@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from support import DEV, OTHER_DEV, USER
 
-from pai.scheduler.validation import ScheduleSpec, ScheduleValidationError
+from pai.scheduler.validation import ScheduleSpec, ScheduleValidationError, ScheduleValidator
 
 NOW = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
 FUTURE = NOW + timedelta(hours=2)
@@ -50,6 +50,39 @@ async def test_server_plugin_routes_to_the_server_executor_and_needs_no_device(v
     devices.online.clear()  # no device online at all
     v = await validator.validate(USER, spec(capability="server.job", parameters={}), now=NOW)
     assert v.executor == "server_executor" and v.target_device_id == "server" and not v.requires_consent
+
+
+async def test_a_builtin_that_asks_first_is_reported_as_needing_consent(router, devices, security):
+    """ISS-0141: it used to preflight as 'allow', then wait for a dialog nobody saw and fail every firing."""
+    router.index["image.describe"] = router.index["server.job"] | {"id": "image.describe"}
+    router.index["image.describe"]["targets"] = [
+        {**router.index["server.job"]["targets"][0], "plugin_id": "builtin", "executor_id": "builtin_executor"}
+    ]
+    asking = ScheduleValidator(
+        capability_router=router,
+        device_manager=devices,
+        security_manager=security,
+        confirming_builtins={"image.describe": "Sends a picture to a model"},
+    )
+    pre = await asking.preflight(
+        user_id=USER,
+        capability="image.describe",
+        plugin_id="builtin",
+        device_id="server",
+        executor_id="builtin_executor",
+        parameters={},
+    )
+    assert pre.requires_consent and not pre.blocked
+    assert pre.reason == "Sends a picture to a model"
+    free = await asking.preflight(
+        user_id=USER,
+        capability="text.format",
+        plugin_id="builtin",
+        device_id="server",
+        executor_id="builtin_executor",
+        parameters={},
+    )
+    assert free.effect == "allow"
 
 
 async def test_the_classic_reminder_is_always_schedulable(validator, router):

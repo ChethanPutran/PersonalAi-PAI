@@ -28,9 +28,9 @@ NON_RETRYABLE_ERRORS = (NonRetryableTaskError, ValueError, TypeError, KeyError, 
 
 class ServerExecutor(BaseExecutor):
     """
-    Executor for server-side operations:
+    Executor for server-side operations, chosen by the task's CAPABILITY id:
       - LLM reasoning (`llm_reason`)
-      - Semantic search (`search`)
+      - Semantic search (`search`; no backend wired, fails with a pointer to `web_search`)
       - Anything else FAILS with `no_handler_for_capability` (never a fake success)
     """
 
@@ -123,7 +123,7 @@ class ServerExecutor(BaseExecutor):
     async def execute_task(self, task: Any) -> dict[str, Any]:
         task_dict = self._as_dict(task)
         task_type = task_dict.get("type")
-        capability = task_dict.get("capability") or task_type
+        capability = str(task_dict.get("capability") or task_type or "")
 
         tracer = get_tracer()
         async with tracer.span(
@@ -143,12 +143,12 @@ class ServerExecutor(BaseExecutor):
                     "error": "ServerExecutor is not running",
                 }
 
-            if not task_type:
+            if not task_type and not capability:
                 span.set_error("missing_task_type")
                 return {
                     "status": "failed",
                     "executor": self.name,
-                    "error": "Task type is required",
+                    "error": "Task capability is required",
                     "retryable": False,
                 }
 
@@ -157,14 +157,17 @@ class ServerExecutor(BaseExecutor):
                 "search": self._search,
             }
 
-            handler = handlers.get(task_type)
+            # Dispatch on the CAPABILITY: `task.type` is a TaskType ("one_shot", "stream"...) saying how the task runs,
+            # so keying on it left both handlers unreachable from TaskManager (ISS-0109). The type is only the fallback
+            # for an ad-hoc call that names the handler there.
+            handler = handlers.get(str(capability)) or handlers.get(str(task_type))
             if handler is None:
                 # Anything without a handler fails through `_generic_task` (no_handler_for_capability, not retryable).
                 return await self._generic_task(task_dict)
 
             params = task_dict.get("parameters") or task_dict
             tracer.log_tool_call(
-                capability=capability or task_type,
+                capability=capability,
                 plugin=f"executor:{self.name}",
                 device_id=self._device_identifier(),
                 parameters=params,
@@ -176,7 +179,7 @@ class ServerExecutor(BaseExecutor):
                 duration_ms = (time.perf_counter() - t0) * 1000
 
                 tracer.log_tool_call(
-                    capability=capability or task_type,
+                    capability=capability,
                     plugin=f"executor:{self.name}",
                     device_id=self._device_identifier(),
                     result=result,
@@ -197,7 +200,7 @@ class ServerExecutor(BaseExecutor):
                 logger.exception("Server task failed: {}", task_type)
 
                 tracer.log_tool_call(
-                    capability=capability or task_type,
+                    capability=capability,
                     plugin=f"executor:{self.name}",
                     device_id=self._device_identifier(),
                     error=str(exc),

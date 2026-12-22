@@ -91,6 +91,10 @@ class LLMRequest:
     # wire parameter only for a provider known to support it, and drops it (with one retry) if the server refuses it.
     json_schema: dict[str, Any] | None = None
 
+    # Room the answer needs at least. A prompt that fits the window but leaves less than this is refused as too large
+    # (PromptTooLarge) so the caller can shrink it, instead of being clamped to an answer that gets cut off.
+    min_output_tokens: int | None = None
+
     def __post_init__(self) -> None:
         if not self.messages:
             raise ValueError("LLMRequest requires at least one message.")

@@ -855,7 +855,7 @@ class GoalDecomposer(Lifecycle):
 
                     scale = min(1.6, max(0.8, too_big.prompt_tokens / max(1, estimate_tokens(prompt))))
                     room = min(budget, PLANNER_ROOM_TOKENS)  # a plan needs room to be written, not just a few tokens
-                    need = too_big.over_by + max(0, room - 256)
+                    need = too_big.over_by + max(0, room - too_big.min_output)
                     shrunk = shrink(
                         {
                             "shown": shown,
@@ -1362,6 +1362,7 @@ class GoalDecomposer(Lifecycle):
             max_tokens=budget,
             breakdown=breakdown,
             json_schema=schema,
+            min_output_tokens=min(budget, PLANNER_ROOM_TOKENS),
         )
 
     def _constrained_ids(self, shown: Mapping[str, Any], offer_continue: bool | None = None) -> list[str]:
