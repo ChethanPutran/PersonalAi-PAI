@@ -4,6 +4,7 @@ address.
 
 from pydantic import BaseModel, Field, field_validator
 
+from pai.config.ports import PortVar, env_port
 from pai.utils.timezone import DEFAULT_TIMEZONE, validate_timezone
 
 
@@ -41,7 +42,7 @@ class APIConfig(BaseModel):
     prefix: str = Field(default="/api/v1")
     cors: CORSConfig = Field(default_factory=CORSConfig)
     host: str = Field(default="0.0.0.0")
-    port: int = Field(default=8000)
+    port: int = Field(default_factory=lambda: env_port(PortVar.BACKEND))  # PAI_PORT in .env
 
 
 class SeverConfig(BaseModel):

@@ -13,7 +13,7 @@
 #   docker compose -f compose.dev.yaml --profile llm-local up -d     # ALSO a local LLM on one GPU (docs/local-models.md)
 # llm-server (profile llm-local, off by default): vLLM on GPU ${LLM_GPU:-0}; settings in .env: LLM_MODEL, LLM_GPU,
 # LLM_MAX_LEN, LLM_GPU_UTIL, LLM_THINKING (server default for Qwen3 thinking, false), HF_TOKEN, LLM_API_KEY. The backend reaches it at http://llm-server:8000/v1, the host at
-# http://localhost:8001/v1 (set llm_provider.provider: local and base_url in config/overrides.yaml).
+# http://localhost:${LLM_PORT:-8001}/v1 (set llm_provider.provider: local and base_url in config/overrides.yaml).
 #   docker compose -f compose.dev.yaml --profile whisper up -d pai-whisper   # GPU speech-to-text (voice.speech_to_text.provider: whisper_server), GPU ${WHISPER_GPU:-1}
 services:
   # PostgreSQL main database (image built from docker/Dockerfile.database). Not published on the host; the backend
@@ -92,6 +92,8 @@ services:
     ports: ["${PAI_PORT:-8000}:${PAI_PORT:-8000}"]
     env_file: .env
     environment:
+      PAI_PORT: ${PAI_PORT:-8000}
+      PAI_PROVISIONER_PORT: ${PAI_PROVISIONER_PORT:-9000}
       # What the admin Settings page saves, and the built plugin packages (voice, config.yaml: plugins.plugin_local_artifact_path),
       # live in the data volume, which the backend owns: no root job has to open the bind-mounted folders any more.
       PAI_OVERRIDES_FILE: /app/data/overrides.yaml
@@ -158,8 +160,8 @@ services:
   # PAI-managed cloud servers (profile cloud-servers, off by default). The ONLY service that holds the Docker socket
   # (root-equivalent on this machine): the backend asks it over HTTP + PAI_PROVISIONER_TOKEN and it enforces image, limits,
   # names and env itself. Needs in .env: PAI_PROVISIONER_TOKEN (openssl rand -hex 32) and DOCKER_GID
-  # (stat -c %g /var/run/docker.sock), and in config/overrides.yaml: managed_servers {enabled: true, provider: remote,
-  # provisioner_url: http://pai-provisioner:9000}. The servers use the pai-device:latest image (docker build -f
+  # (stat -c %g /var/run/docker.sock), and in config/overrides.yaml: managed_servers {enabled: true, provider: remote}
+  # (the URLs follow PAI_PROVISIONER_PORT and PAI_PORT). The servers use the pai-device:latest image (docker build -f
   # docker/Dockerfile.device -t pai-device:latest .) and reach this backend at host.docker.internal:${PAI_PORT:-8000}.
   #   docker compose -f compose.dev.yaml --profile cloud-servers up -d pai-provisioner
   pai-provisioner:
@@ -172,6 +174,10 @@ services:
       - PAI_PROVISIONER_TOKEN=${PAI_PROVISIONER_TOKEN:?set PAI_PROVISIONER_TOKEN in .env (openssl rand -hex 32)}
       - PAI_PROVISIONER_IMAGE=${PAI_DEVICE_IMAGE:-pai-device:latest}
       - PAI_PROVISIONER_RUNTIME=${PAI_PROVISIONER_RUNTIME:-}
+      - PAI_PROVISIONER_PORT=${PAI_PROVISIONER_PORT:-9000}
+    networks:
+      default:
+        aliases: [provisioner]      # the name managed_servers.provisioner_url uses by default
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
@@ -203,7 +209,7 @@ services:
       VLLM_ALLOW_LONG_MAX_MODEL_LEN: "1"
     volumes:
       - ./models:/root/.cache/huggingface        # weights are downloaded once (about 20 GB)
-    ports: ["${LLM_BIND:-127.0.0.1}:8001:8000"]   # LLM_BIND=<host ip> to reach it from the network; set LLM_API_KEY too
+    ports: ["${LLM_BIND:-127.0.0.1}:${LLM_PORT:-8001}:8000"]   # LLM_BIND=<host ip> to reach it from the network; set LLM_API_KEY too
     ipc: host
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]

@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from pai.config.ports import default_backend_url, default_provisioner_url
+
 
 class SizePreset(BaseModel):
     cpus: float = Field(gt=0, le=64)
@@ -26,12 +28,13 @@ class ManagedServersConfig(BaseModel):
     #: ``docker``: this backend runs the ``docker`` CLI itself (development only: it needs the Docker socket).
     #: ``remote``: ask the ``pai-provisioner`` sidecar at ``provisioner_url``, the only holder of the socket (production).
     provider: Literal["docker", "remote"] = "remote"
-    #: where the provisioner listens (its shared secret is ``PAI_PROVISIONER_TOKEN`` in .env)
-    provisioner_url: str = "http://provisioner:9000"
+    #: where the provisioner listens; unset = port ``PAI_PROVISIONER_PORT`` (its shared secret is ``PAI_PROVISIONER_TOKEN`` in .env)
+    provisioner_url: str = Field(default_factory=default_provisioner_url)
     #: the device-agent image (docker/Dockerfile.device)
     image: str = "pai-device:latest"
-    #: the backend's address AS THE CONTAINER SEES IT (host.docker.internal is mapped to the Docker host)
-    backend_url: str = "http://host.docker.internal:8000"
+    #: the backend's address AS THE CONTAINER SEES IT (host.docker.internal is mapped to the Docker host);
+    #: unset = the published port, ``PAI_PORT``
+    backend_url: str = Field(default_factory=default_backend_url)
     #: ``DOCKER_HOST`` for the provisioner (a restricted socket proxy in production); None = the local default
     docker_host: str | None = None
     #: an existing Docker network for the containers; None = Docker's default bridge

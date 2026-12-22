@@ -66,9 +66,10 @@ services:
       dockerfile: docker/Dockerfile.backend
     image: pai-backend:latest
     container_name: pai-backend
-    ports: ["8000:8000"]
+    ports: ["${PAI_PORT:-8000}:${PAI_PORT:-8000}"]
     env_file: .env
     environment:
+      PAI_PORT: ${PAI_PORT:-8000}      # the port `pai` listens on (config: api.port)
       # The container sees the mounted path (empty when unset = push disabled), not the host path from .env.
       FIREBASE_CREDENTIALS: ${FIREBASE_CREDENTIALS:+/run/secrets/pai_sak.json}
       # Knowledge graph (pai-neo4j). The backend reconnects on its own when Neo4j starts after it (no depends_on: the
@@ -92,7 +93,7 @@ services:
       - pai-data:/app/data
       - pai-logs:/app/logs
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/v1/system/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:${PAI_PORT:-8000}/api/v1/system/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -20,8 +20,8 @@ container whose name is not a `pai-srv-` one, and only removes a container's own
 for a privileged container, a host mount or another image. `provider: docker` (the backend runs the CLI itself) is for
 development only.
 
-Enable: `managed_servers: {enabled: true, provider: remote, provisioner_url: http://provisioner:9000, backend_url: http://pai-api:8000}`
-in config.yaml; `PAI_PROVISIONER_TOKEN` and `DOCKER_GID` in `.env`; `docker compose --profile cloud-servers up`.
+Enable: `managed_servers: {enabled: true, provider: remote}` in config.yaml (`provisioner_url` follows `PAI_PROVISIONER_PORT`,
+`backend_url` the published `PAI_PORT`; `docker/docker-compose.yml` needs `backend_url: http://pai-api:<PAI_PORT>`); `PAI_PROVISIONER_TOKEN` and `DOCKER_GID` in `.env`; `docker compose --profile cloud-servers up`.
 
 ## Pieces
 - `service.py` `ManagedServerService`: create / start / stop / destroy / update, idle auto-stop, reconcile after a restart.
