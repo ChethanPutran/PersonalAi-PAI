@@ -195,7 +195,9 @@ class ConsentManager:
             params_preview=(
                 []
                 if binding.mode == BindingMode.ANY
-                else preview_parameters(params, binding.keys if binding.mode == BindingMode.KEYS else None)
+                else preview_parameters(
+                        params, binding.keys if binding.mode == BindingMode.KEYS else None, capability=capability
+                    )
             ),
             risk=risk,
             created_at=now,

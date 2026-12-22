@@ -87,7 +87,7 @@ TaskOrchestrator        — Central hub: owns context, task runner, event bus
          ↓
 ExecutorManager
     ├── DeviceExecutor      — WebSocket invoke/result frames to mobile/desktop
-    ├── ServerExecutor      — Backend-only tasks. Today every capability FAILS here (no_handler_for_capability): it dispatches on `task.type`, so its `llm_reason`/`search` handlers never run (design_docs ISS-0109)
+    ├── ServerExecutor      — Backend-only tasks. Dispatches on the capability id: `llm_reason` runs, `search` fails pointing at `web_search`, any other capability FAILS (no_handler_for_capability)
     └── BuiltinExecutor     — System capabilities (chat.reply, task CRUD, schedules)
 ```
 

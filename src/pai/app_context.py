@@ -353,6 +353,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         capability_router=capability_router,
         device_manager=device_manager,
         security_manager=security_manager,
+        confirming_builtins=task_manager.confirming_builtins,
     )
     scheduler_service = SchedulerService(
         session_factory=database.sessionmaker,

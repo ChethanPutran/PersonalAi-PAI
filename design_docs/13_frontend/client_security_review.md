@@ -104,3 +104,4 @@ Rejects absolute names, `..`/`.` segments and entries that resolve outside the d
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First version | Deep audit |
+| 2026-12-22 | 1.1 | Pinned parameters (`BOUND_PARAMETERS`) are previewed whole up to 4000 characters (`PINNED_PREVIEW_MAX`), other values still cut at 120; test `tests/consent/test_shell_command_binding.py`. Open: the overlay's 3-parameter limit, default binding for `computer.*` | ISS-0124 |

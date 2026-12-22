@@ -130,14 +130,21 @@ _SENSITIVE = re.compile(
     r"(token|password|passwd|secret|api[_-]?key|authorization|credential|cookie|private[_-]?key)", re.I
 )
 PREVIEW_MAX = 120
+# A value the approval PINS (a shell command, a file path) is what the person actually approves, so it is shown whole
+# up to a generous bound instead of being cut at PREVIEW_MAX (ISS-0124).
+PINNED_PREVIEW_MAX = 4000
 
 
-def preview_parameters(parameters: Mapping[str, Any] | None, only: list[str] | None = None) -> list[ParamPreview]:
+def preview_parameters(
+    parameters: Mapping[str, Any] | None, only: list[str] | None = None, capability: str | None = None
+) -> list[ParamPreview]:
     """(name, value_preview) pairs for the approval dialog. Secret-looking values are masked,
-    long values truncated. Returns ParamPreview models (imported lazily to avoid a cycle)."""
+    long values truncated, except the parameters ``capability`` must pin (``BOUND_PARAMETERS``), shown in full up to
+    ``PINNED_PREVIEW_MAX``. Returns ParamPreview models (imported lazily to avoid a cycle)."""
     from pai.security.consent.models import ParamPreview
 
     out = []
+    pinned = set(required_keys(capability))
     for name in sorted(parameters or {}):
         if only is not None and name not in only:
             continue
@@ -146,6 +153,7 @@ def preview_parameters(parameters: Mapping[str, Any] | None, only: list[str] | N
             text = "••••••"
         else:
             text = value if isinstance(value, str) else json.dumps(value, default=str, ensure_ascii=False)
-            text = text if len(text) <= PREVIEW_MAX else text[: PREVIEW_MAX - 1] + "…"
+            limit = PINNED_PREVIEW_MAX if name in pinned else PREVIEW_MAX
+            text = text if len(text) <= limit else text[: limit - 1] + "…"
         out.append(ParamPreview(name=name, value_preview=text))
     return out
