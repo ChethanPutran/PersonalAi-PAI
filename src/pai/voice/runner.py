@@ -8,6 +8,7 @@ from typing import Any
 
 from loguru import logger
 
+from pai.llm.limits import UsageLimitExceeded
 from pai.orchestration.streaming import ReplySink
 from pai.storage.repositories.chat import ChatRepository
 from pai.voice.session import StatusCallback, TurnOutcome
@@ -86,6 +87,12 @@ class OrchestratorTurnRunner:
             return TurnOutcome(reply=_TIMEOUT_REPLY, status="failed")
         except asyncio.CancelledError:
             raise
+        except UsageLimitExceeded as exc:
+            # Say why (the limit and when it resets) instead of a generic error; nothing was spent on this turn.
+            reply = str(exc)
+            await self._append(session_id, "assistant", reply, status="failed")
+            self._fold_summary(user_id, session_id)
+            return TurnOutcome(reply=reply, status="failed")
         except Exception as exc:  # noqa: BLE001 - turn failure is logged and answered with an error reply
             logger.exception("voice turn failed: {}", exc)
             await self._append(session_id, "assistant", _ERROR_REPLY, status="failed")

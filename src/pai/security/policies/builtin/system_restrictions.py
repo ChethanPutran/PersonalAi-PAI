@@ -15,7 +15,9 @@ class SystemRestrictionsPolicy(Policy):
     Add resources/actions here (or load from config) to extend.
     """
 
-    BLOCKED: ClassVar[set[str]] = {"system.shutdown", "system.format", "security.disable"}
+    # Empty on purpose: the old names (system.shutdown, system.format, security.disable) are not registrable permissions,
+    # so they never matched. CRITICAL-risk actions are hard-denied by the risk registry instead (ISS-0012).
+    BLOCKED: ClassVar[set[str]] = set()
     # (resource-type, action) pairs that are always denied.
     BLOCKED_RESOURCE_ACTIONS: ClassVar[set[tuple[str, str]]] = set()
 

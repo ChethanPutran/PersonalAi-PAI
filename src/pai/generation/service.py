@@ -28,6 +28,7 @@ from loguru import logger
 from pai.common.enums.llm import LLMProviderName
 from pai.common.provider import ServiceProvider
 from pai.config.models.generation import GEN_KINDS, GenerationConfig, GenProvider
+from pai.websearch.fetch import FetchError, check_url
 from pai_providers import (
     ProviderChain,
     ProviderError,
@@ -513,7 +514,15 @@ class GenerationService:
     async def _download(self, url: Any) -> bytes:
         if not isinstance(url, str) or not url.startswith("https://"):
             raise ValueError("no image")
-        # a result link on the provider's CDN: https only, no redirects, size capped while reading
+        # a result link on the provider's CDN: https only, public addresses only, no redirects, size capped while reading
+        if self._client is None:  # an injected client is the tests' transport; a real one must not reach the LAN
+            try:
+                await check_url(url)
+            except FetchError:
+                raise GenerationError(
+                    "The generated image link points to a private or internal address, so it was not downloaded.",
+                    failure=ProviderFailure.BAD_REPLY,
+                ) from None
         limit = self.cfg.max_output_mb * 1024 * 1024
         try:
             if self._client is not None:

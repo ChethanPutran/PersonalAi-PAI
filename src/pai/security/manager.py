@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from loguru import logger
@@ -51,7 +50,6 @@ from .consent.models import (
     ConfirmationInfo,
     ConsentError,
     ConsentGrant,
-    ConsentRecord,
     GrantRequest,
     PreflightDecision,
     PreflightResult,
@@ -230,7 +228,6 @@ class SecurityManager(Manager):
         agent_id: str | None = None,
         origin: Origin | None = Origin.AGENT_AUTONOMOUS,
         approved: bool = False,
-        remember_consent_for: timedelta | None = None,
         dry_run: bool = False,
         session_id: str | None = None,
         trace_id: str | None = None,
@@ -394,14 +391,6 @@ class SecurityManager(Manager):
                     if not decision.effect == DecisionEffect.ALLOW:
                         return decision  # first non-allow wins (deny / approval_required)
                     decisions.append(decision)
-                    if approved and remember_consent_for and not dry_run:
-                        # User opted to remember this approval (time-boxed).
-                        self.authorization.consent_manager.grant(
-                            request.principal_key,
-                            plugin_id,
-                            request.permission,
-                            expires_at=datetime.now(UTC) + remember_consent_for,
-                        )
 
             if decisions:
                 # One signed token per permission; the executor must see all of them.
@@ -626,19 +615,6 @@ class SecurityManager(Manager):
                     device_id=task.device_id,
                 )
                 raise PermissionError(f"Invalid authorization token: {exc}") from exc
-
-    # ------------------------------------------------------------------
-    # Consent management (standing approvals)
-    # ------------------------------------------------------------------
-
-    def grant_consent(
-        self, user_id: str, plugin_id: str, permission: str, ttl: timedelta | None = None
-    ) -> ConsentRecord:
-        expires = datetime.now(UTC) + ttl if ttl else None
-        return self.authorization.consent_manager.grant(f"user:{user_id}", plugin_id, permission, expires)
-
-    def revoke_consent(self, user_id: str, plugin_id: str, permission: str) -> ConsentRecord:
-        return self.authorization.consent_manager.revoke(f"user:{user_id}", plugin_id, permission)
 
     # ------------------------------------------------------------------
     # Confirmation scopes + standing grants (once / this session / always)

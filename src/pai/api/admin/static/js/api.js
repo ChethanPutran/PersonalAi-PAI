@@ -1,4 +1,4 @@
-// API client: base URL, bearer token (memory + sessionStorage only), typed errors, visible failures.
+// API client: base URL, bearer token (kept in localStorage, shared with admin.html), typed errors, visible failures.
 import { openStream } from './sse.js';
 
 const BASE = '/api/v1';

@@ -40,8 +40,6 @@ _PUBLIC_PATHS: set[str] = {
     f"{API_PREFIX}/auth/register",
     f"{API_PREFIX}/auth/login",
     f"{API_PREFIX}/auth/login/two-factor",  # second sign-in step: the challenge in the body is the credential
-    f"{API_PREFIX}/auth/refresh",
-    f"{API_PREFIX}/auth/forgot-password",
     f"{API_PREFIX}/auth/reset-password",
     "/settings",  # alias redirecting to the page below
     f"{API_PREFIX}/account/settings",  # the Settings page shell (no data; its API calls need a token)

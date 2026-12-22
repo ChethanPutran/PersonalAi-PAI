@@ -227,6 +227,9 @@ def create_app_context(config: Config) -> PAIAppContext:
         if config.llm_cost.track
         else None
     )
+    if cost_tracker is None:
+        # Without a tracker nothing is counted, so no per-account or default usage limit can ever be enforced (ISS-0083).
+        logger.warning("llm_cost.track is false: LLM usage is not counted and usage limits are NOT enforced")
     # Every configured provider by id, every route of the catalogue on its provider + model (design PAI-LLM-011).
     llm_router = LLMRouter(**config_router_inputs(config), pricing=pricing, cost_tracker=cost_tracker)
     # Per-account monthly usage limit (set by an admin; see pai.llm.limits). Enforced in the router, so chat, voice

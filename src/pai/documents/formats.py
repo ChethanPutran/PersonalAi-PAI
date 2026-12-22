@@ -61,6 +61,28 @@ BLOCKED_EXTENSIONS = frozenset(
         "docm",
         "pptm",
         "xlsb",
+        "hta",
+        "reg",
+        "deb",
+        "rpm",
+        "pkg",
+        "msp",
+        "msc",
+        "cpl",
+        "pif",
+        "jse",
+        "vbe",
+        "wsf",
+        "wsh",
+        "ps1xml",
+        "psm1",
+        "gadget",
+        "appimage",
+        "dotm",
+        "potm",
+        "ppam",
+        "xlam",
+        "sldm",
     }
 )
 #: Real formats we cannot make from text. The message says what to do instead.
@@ -284,6 +306,23 @@ def _csv_safe(v: Any) -> Any:
     return v
 
 
+_PLAIN_NUMBER = re.compile(r"^[+-]?\d+(\.\d+)?$")
+
+
+def _csv_raw_safe(text: str, delimiter: str) -> str:
+    """Raw CSV text written as is could carry ``=cmd|...`` cells. Parse it and write every cell through the formula
+    rule (a plain number such as -5 stays a number); text that is not parseable CSV is left for the caller's own checks."""
+    try:
+        rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    except csv.Error:
+        raise TableError("That is not valid CSV text.") from None
+    out = io.StringIO()
+    w = csv.writer(out, delimiter=delimiter, lineterminator="\n")
+    for row in rows:
+        w.writerow([c if _PLAIN_NUMBER.match(c) else _csv_safe(c) for c in row])
+    return out.getvalue()
+
+
 class CsvFormat(TextFormat):
     name, kind = "csv", "table"
 
@@ -307,7 +346,10 @@ class CsvFormat(TextFormat):
             for r in rows:
                 w.writerow([_csv_safe(v) for v in W._row_values(r, header)])
             return out.getvalue().encode("utf-8")
-        return super().create(spec, ext)  # raw CSV text
+        content = spec.get("content")
+        if isinstance(content, str) and content:
+            spec = {**spec, "content": _csv_raw_safe(content.replace("\r\n", "\n"), self._delimiter(ext, content))}
+        return super().create(spec, ext)  # raw CSV text, formula cells defused
 
     def read(self, path: Path, ext: str, *, sheet: str | None = None, max_rows: int = 50, **_: Any) -> dict[str, Any]:
         sheets, meta = T.read_workbook(path, "csv")
@@ -322,6 +364,9 @@ class CsvFormat(TextFormat):
 
     def write(self, path: Path, ext: str, op: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
         if op.get("rows") is None:
+            content = op.get("content")
+            if isinstance(content, str) and content and (op.get("mode") or "append") in ("append", "replace"):
+                op = {**op, "content": _csv_raw_safe(content.replace("\r\n", "\n"), self._delimiter(ext, content))}
             return super().write(path, ext, op)
         text = _decode(path)
         rows = op["rows"]

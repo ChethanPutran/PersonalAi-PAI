@@ -123,3 +123,17 @@ def enforce_device_scope(request: Request, device_id: str | None) -> None:
     scope = getattr(request.state, "device_scope", None)
     if scope and device_id != scope:
         raise HTTPException(403, "This credential is bound to another device")
+
+
+def narrow_to_device_scope(request: Request, device_id: str | None) -> str | None:
+    """The device id a user-wide listing may cover: a device credential only ever sees its OWN device.
+
+    A login token is unchanged. A device token asking for another device is refused (403); asking for none is
+    narrowed to its own, so it cannot read the account's other devices through a listing (ISS-0194).
+    """
+    scope = getattr(request.state, "device_scope", None)
+    if not scope:
+        return device_id
+    if device_id is not None and device_id != scope:
+        raise HTTPException(403, "This credential is bound to another device")
+    return str(scope)

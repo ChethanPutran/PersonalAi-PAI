@@ -76,7 +76,7 @@ async def _require_owned_task(
         task = None
     if task is None:
         raise HTTPException(404, "Task not found")
-    if task.user_id and task.user_id != user_id:
+    if not task.user_id or task.user_id != user_id:  # an ownerless task belongs to no caller (fail closed)
         raise HTTPException(404, "Task not found")
     return task
 

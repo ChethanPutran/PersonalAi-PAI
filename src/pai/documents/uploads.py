@@ -22,6 +22,7 @@ import json
 import re
 import shutil
 import time
+import unicodedata
 import uuid
 import zipfile
 from collections.abc import Callable
@@ -75,8 +76,14 @@ class _Halt(Exception):
 
 
 def clean_filename(name: str) -> str:
-    base = (name or "").replace("\\", "/").split("/")[-1].strip()
-    base = "".join(ch for ch in base if ch >= " " and ch != "\x7f" and ch not in '<>:"|?*')
+    base = unicodedata.normalize("NFKC", name or "").replace("\\", "/").split("/")[-1].strip()
+    # Control and format characters (zero-width space, right-to-left override, ...) hide or flip an extension: drop them
+    # so the extension that is checked is the one the user would see (ISS-0186).
+    base = "".join(
+        ch
+        for ch in base
+        if ch >= " " and ch != "\x7f" and ch not in '<>:"|?*' and unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Co")
+    )
     base = base.strip(". ")[:200]
     return base or "file"
 

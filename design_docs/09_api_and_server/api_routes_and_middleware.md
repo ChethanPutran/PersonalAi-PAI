@@ -95,3 +95,7 @@ Deep audit: the route inventory above was executed (240 method+path rows, all ca
 Corrections: (1) `AuthMiddleware` does not run for WebSockets, so every WS handler must authenticate itself; `devices/ws/permissions` and `devices/ws/translate`
 (`routes/devices.py:888-910`) never do and accept anonymous clients (run). (2) `GET /tasks/{id}` and the control routes answer 500 for an unknown id (`TaskNotFoundError` is not caught),
 403 for a foreign one: see section 5.2 of the matrix document for the whole 403/404 table. (3) Device credentials may read user-wide lists (`GET /account/devices`, `/plugins/catalog`, `/plugins/updates`, `/plugins/operations`).
+
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0095: the never-mounted routers `audio`, `builds`, `files`, `metrics` were deleted. ISS-0096: `/auth/refresh` and `/auth/forgot-password` removed from the middleware public list.

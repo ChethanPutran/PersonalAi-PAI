@@ -73,3 +73,6 @@ None dedicated. Related: `tests/server/test_account_and_remote_access_api.py` (t
 | 2026-12-12 | 1.1 | Compose mounts the Firebase credentials file into the backend container | ISS-0222: push disabled in Docker |
 | 2026-12-13 | 1.2 | `PushService.send` de-duplicates and sets a collapse key | ISS-0263 |
 
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0113: a push token registered to one account is never moved to another (409) and delete is scoped to the caller's user and device. Test: `tests/notifications/test_push_token_ownership.py`.

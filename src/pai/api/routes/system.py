@@ -653,6 +653,11 @@ async def admin_update_user(
         revoke_before_now(user)  # an admin reset ends the user's sessions (F-SEC-A7)
 
     if payload.is_admin is not None:
+        if user.is_admin and not payload.is_admin:
+            # Fail closed: never leave the server without an administrator (ISS-0101).
+            admins = (await session.execute(select(UserModel.id).where(UserModel.is_admin.is_(True)))).scalars().all()
+            if len([a for a in admins if a != user.id]) == 0:
+                raise HTTPException(409, "Cannot remove admin rights from the last administrator")
         user.is_admin = payload.is_admin
 
     await session.commit()

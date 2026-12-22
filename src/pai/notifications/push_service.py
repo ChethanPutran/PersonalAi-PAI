@@ -144,6 +144,10 @@ class PushService:
             return 0
 
 
+class PushTokenOwnedByAnotherUser(ValueError):
+    """The push token is already registered to a different account (ISS-0113)."""
+
+
 class PushTokenRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -165,6 +169,10 @@ class PushTokenRepository:
         ).scalar_one_or_none()
 
         if existing is not None:
+            if existing.user_id != user_id:
+                # A token is never moved to another account: someone holding a leaked token must not capture
+                # the owner's notifications. The previous owner unregisters it (or the device is removed) first.
+                raise PushTokenOwnedByAnotherUser("push token belongs to another account")
             existing.device_id = device_id
             existing.user_id = user_id
             existing.platform = platform
@@ -196,6 +204,13 @@ class PushTokenRepository:
         result = await self.session.execute(select(PushTokenModel.token).where(PushTokenModel.user_id == user_id))
         return [r[0] for r in result.all()]
 
-    async def delete_token(self, token: str) -> bool:
-        result = await self.session.execute(delete(PushTokenModel).where(PushTokenModel.token == token))
+    async def delete_token(self, token: str, *, user_id: str, device_id: str) -> bool:
+        """Delete the caller's own token for this device; anyone else's token is left alone."""
+        result = await self.session.execute(
+            delete(PushTokenModel).where(
+                PushTokenModel.token == token,
+                PushTokenModel.user_id == user_id,
+                PushTokenModel.device_id == device_id,
+            )
+        )
         return cast("CursorResult[Any]", result).rowcount > 0

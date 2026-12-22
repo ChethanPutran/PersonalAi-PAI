@@ -52,6 +52,12 @@ async def test_upload_validates(env):
     up, _ = env
     for name, data, status in [
         ("a.exe", b"x", 415),
+        ("a.e\u200bxe", b"x", 415),  # zero-width space inside the extension (ISS-0186)
+        ("a.\u202etxt.exe", b"x", 415),  # right-to-left override
+        ("a.\uff45\uff58\uff45", b"x", 415),  # fullwidth letters fold to "exe"
+        ("a.hta", b"x", 415),
+        ("a.reg", b"x", 415),
+        ("a.deb", b"x", 415),
         ("a.txt", b"", 400),
         ("a.pdf", b"not a pdf", 415),
         ("a.docx", b"not zip", 415),

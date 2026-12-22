@@ -278,3 +278,16 @@ def test_the_registry_is_the_one_place_that_knows_types():
         and F.format_for("csv").kind == "table"
     )
     assert {"md", "docx", "xlsx", "pdf", "csv", "json"} <= set(F.supported_types())
+
+
+def test_raw_csv_content_cannot_carry_a_formula(tmp_path):
+    """ISS-0183: raw CSV text is parsed and every cell goes through the formula rule; numbers stay numbers."""
+    from pai.documents.formats import format_for
+
+    fmt = format_for("csv")
+    made = fmt.create({"content": 'a,b\n=cmd|x,-5\n"+SUM(1)",@x\n'}, "csv").decode()
+    assert made.splitlines() == ["a,b", "'=cmd|x,-5", "'+SUM(1),'@x"]
+    p = tmp_path / "t.csv"
+    p.write_text("a,b\n", encoding="utf-8")
+    new, _ = fmt.write(p, "csv", {"mode": "append", "content": "=1+1,2"})
+    assert new.decode().splitlines()[-1] == "'=1+1,2"

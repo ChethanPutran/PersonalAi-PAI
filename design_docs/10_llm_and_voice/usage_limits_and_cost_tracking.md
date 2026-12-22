@@ -107,3 +107,7 @@ Full results: [llm_robustness_audit.md](llm_robustness_audit.md) (PAI-LLM-008).
 - ISS-0172: `UsageGuard.reserve(user, amount_usd)` holds the call's own worst-case cost (`LLMRouter._worst_case_cost`: estimated prompt tokens at 3 chars/token x input price + `max_tokens` x output price; fixed `reserve_usd` when the model is unpriced). A call is still admitted while used + held < limit, so the overshoot is at most ONE call's worst case. Generation holds its configured price (`GenerationService._guarded`). Tests: `tests/llm/test_usage_limit.py`, `tests/generation/test_generation.py`.
 - ISS-0176: an unpriced generation call is refused for a user who has a limit (it cannot be counted); unlimited users are unaffected. Prices stay `null` by default (owner sets them in Settings). Generation cost is now recorded under the calling user (`record_metered(user_id=)`).
 - ISS-0080: `VoiceSession.start` sets `current_user`, so STT/TTS `record_metered` carries the user; `_start_turn` checks `UsageGuard` and answers an `usage_limit_exceeded` error event instead of running the turn. Not covered: the STT of the utterance that is then refused is already spent (one utterance per refusal). Test: `tests/voice/test_session.py`.
+
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0083: a startup warning is logged when `llm_cost.track` is false, because limits cannot be enforced without the tracker.

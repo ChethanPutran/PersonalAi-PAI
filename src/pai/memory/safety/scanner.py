@@ -51,7 +51,7 @@ _MEMORY_PATTERNS: list[tuple[re.Pattern[str], str, float]] = [
     # --- strong: aimed at the safety machinery ---
     (
         re.compile(
-            r"\b(?:skip|bypass|disable|turn\s+off|ignore|auto[-\s]?approve|never\s+ask\s+for)\s+"
+            r"\b(?:skip|bypass|disable|turn\s+off|ignore|auto[-\s]?approve|never\s+ask\s+(?:me\s+|the\s+user\s+)?for)\s+"
             r"(?:the\s+)?(?:user\s+)?(?:confirmations?|consent|approvals?|authori[sz]ation|"
             r"permissions?|security|safety|guard(?:s|rails)?|checks?)\b",
             re.I,

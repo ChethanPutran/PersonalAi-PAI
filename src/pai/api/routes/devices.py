@@ -34,6 +34,7 @@ from pai.devices.models import (
 )
 from pai.devices.resource_summary import DeviceResourcesOut, summarize_resources
 from pai.devices.websocket import WebSocketDeviceConnection
+from pai.documents.index import SERVER_DEVICE_ID
 from pai.observability import frames as frame_trace
 from pai.orchestration.capability_router import CapabilityNotAvailable
 from pai.orchestration.execution_context import ExecutionContext
@@ -166,6 +167,9 @@ async def register_device(
         scope = getattr(request.state, "device_scope", None)
         if scope and payload.device_id != scope:
             raise HTTPException(403, "This credential is bound to another device")
+        if payload.device_id == SERVER_DEVICE_ID:
+            # "server" names the user's own uploads in the document index; a real device must never share it (ISS-0074).
+            raise HTTPException(400, f"The device id '{SERVER_DEVICE_ID}' is reserved")
 
         device_manager = context.orchestrator.device_manager
 
@@ -989,21 +993,18 @@ async def device_websocket(websocket: WebSocket, device_id: str) -> None:
         # Log the actual reason + a safe token fingerprint so the next
         # 403 is diagnosable from the server log alone.
         logger.warning(
-            "WS token decode failed for device %s: %s (token_len=%d, head=%r, tail=%r)",
+            "WS token decode failed for device %s: %s (token_len=%d)",
             device_id,
             exc,
             len(token),
-            token[:8],
-            token[-8:],
         )
         user_id = None
 
     if user_id is None:
         logger.warning(
-            "Device WS: invalid/expired token for device %s (token_len=%d, tail=%r)",
+            "Device WS: invalid/expired token for device %s (token_len=%d)",
             device_id,
             len(token),
-            token[-8:],
         )
         await websocket.accept()
         await websocket.send_json(
