@@ -41,13 +41,15 @@ RUFF_PATHS = (
     "device/src",
     "packages/pai-trace/src",
     "packages/pai-prompts/src",
+    "packages/pai-providers/src",
     "tests",
     "device/tests",
     "packages/pai-trace/tests",
     "packages/pai-prompts/tests",
+    "packages/pai-providers/tests",
     "scripts",
 )
-MYPY_PATHS = ("src/pai", "packages/pai-trace/src/pai_trace", "packages/pai-prompts/src/pai_prompts")
+MYPY_PATHS = ("src/pai", "packages/pai-trace/src/pai_trace", "packages/pai-prompts/src/pai_prompts", "packages/pai-providers/src/pai_providers")
 FORMAT_ROOTS = ("src/", "device/src/", "packages/", "tests/", "device/tests/", "scripts/")
 
 # `path:line: error: message  [code]` (mypy with pretty = false).

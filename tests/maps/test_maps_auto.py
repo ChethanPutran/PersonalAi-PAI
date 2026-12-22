@@ -4,11 +4,11 @@ Every provider talks to a fake transport; nothing leaves the machine."""
 import httpx
 import pytest
 
-from pai.common.provider import ProviderFailure, ReadinessState
 from pai.config.models.maps import MapsConfig
 from pai.maps.geo import MapsError
 from pai.maps.providers import osm as osm_mod
 from pai.maps.service import MapsService
+from pai_providers import ProviderFailure, ReadinessState
 
 
 @pytest.fixture(autouse=True)
@@ -197,7 +197,7 @@ async def test_the_whole_chain_runs_in_a_provider_chain_span(monkeypatch):
         def span(self, name, **attrs):
             return Span(name, attrs)
 
-    monkeypatch.setattr("pai.common.provider.get_tracer", lambda: Tracer())
+    monkeypatch.setattr("pai_providers.chain.get_tracer", lambda: Tracer())
     s = auto({"geocode": lambda r: httpx.Response(503)}, {"/search": [NOM]})
     await s.geocode("x")
     (chain_span,) = [sp for sp in spans if sp.name == "provider.chain"]

@@ -17,6 +17,7 @@ members = [
     "ai-personal-agent",
     "pai-device",
     "pai-prompts",
+    "pai-providers",
     "pai-trace",
 ]
 
@@ -45,6 +46,7 @@ dependencies = [
     { name = "packaging" },
     { name = "pai-device" },
     { name = "pai-prompts" },
+    { name = "pai-providers" },
     { name = "pai-trace" },
     { name = "pillow" },
     { name = "pydantic", extra = ["email"] },
@@ -98,6 +100,7 @@ requires-dist = [
     { name = "packaging", specifier = ">=24.0" },
     { name = "pai-device", editable = "device" },
     { name = "pai-prompts", editable = "packages/pai-prompts" },
+    { name = "pai-providers", editable = "packages/pai-providers" },
     { name = "pai-trace", editable = "packages/pai-trace" },
     { name = "pillow", specifier = ">=10.0" },
     { name = "piper-tts", marker = "extra == 'voice-local'", specifier = ">=1.3" },
@@ -3271,6 +3274,34 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pyyaml", specifier = ">=6.0" },
+]
+provides-extras = ["dev"]
+
+[[package]]
+name = "pai-providers"
+version = "0.1.0"
+source = { editable = "packages/pai-providers" }
+dependencies = [
+    { name = "httpx" },
+    { name = "loguru" },
+    { name = "pai-trace" },
+    { name = "pydantic" },
+]
+
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "loguru", specifier = ">=0.7" },
+    { name = "pai-trace", editable = "packages/pai-trace" },
+    { name = "pydantic", specifier = ">=2.0" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
 ]
 provides-extras = ["dev"]
 

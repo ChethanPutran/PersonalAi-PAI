@@ -7,7 +7,8 @@ from typing import Any
 
 import httpx
 
-from pai.common.provider import ProviderError, ProviderFailure, ServiceProvider
+from pai.common.provider import ServiceProvider
+from pai_providers import ProviderError, ProviderFailure
 from pai_trace.outbound import host_of
 from pai_trace.tracer import get_tracer
 

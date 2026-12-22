@@ -41,7 +41,6 @@ from pai.api.admin.service import AdminError, AdminService
 from pai.api.dependencies import get_current_admin
 from pai.app_context import PAIAppContext, get_app_context
 from pai.common.enums.llm import LLMModel, LLMProviderName, LLMRouteName
-from pai.common.provider import ProbeRateLimitedError, ProbeResult
 from pai.llm.cost import current_user
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.llm.provider import wire_capture
@@ -49,6 +48,7 @@ from pai.planning.dag_models import CancelOutcome, DagSnapshot, KillRunResult
 from pai.tasks.lifecycle import InvalidTaskTransition
 from pai.tasks.store import TaskNotFoundError
 from pai.voice.audio import resample
+from pai_providers import ProbeRateLimitedError, ProbeResult
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(get_current_admin)])
 

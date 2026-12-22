@@ -27,7 +27,8 @@ and `document.generate_*`), `text`, and the provider contract they share.
 | `src/pai/documents/` | format registry, spreadsheet tools, uploads, index, `document.ask`, OCR, chat attachments | yes (`documents`; the `BuiltinPlugin` id is `document`) |
 | `src/pai/text/` | `text.summarize` | no (offered whenever a model router exists) |
 | `src/pai/dataops/` | the pure-code tools `data.select`, `text.format`, `text.render_list` (`pai/textlist` re-exports it for one release) | no (always offered) |
-| `src/pai/common/provider.py` | `ServiceProvider` / `ProviderError` / `ProviderHealth` | n/a |
+| `packages/pai-providers/` (`pai_providers`) | standalone package: `ServiceProvider` contract, `ProviderError` / failure kinds, readiness, `ProviderChain`, `QuotaLedger`, probes ([pai_providers_package](pai_providers_package.md)) | n/a |
+| `src/pai/common/provider.py` | PAI's `ServiceProvider` subclass (`.env` key naming and wording) | n/a |
 
 ## Documents
 
@@ -43,6 +44,7 @@ and `document.generate_*`), `text`, and the provider contract they share.
 | [builtin_switching_and_text](builtin_switching_and_text.md) | PAI-BIP-008 | Approved (as built) | Verified |
 | [builtin_layout](builtin_layout.md) | PAI-BIP-009 | Approved | Implemented 2026-12-15 (contract gaps listed, shrink-only) |
 | [provider_auto_failover](provider_auto_failover.md) | PAI-BIP-010 | Approved (as built) | Implemented 2026-12-15 (phases A to C), 2026-12-16 (phase E: allowances, weighted strategy); D later |
+| [pai_providers_package](pai_providers_package.md) | PAI-BIP-011 | Approved (as built) | Implemented 2026-12-22 (Verified) |
 
 "Verified" means I ran the named tests myself on 2026-12-11. See each document.
 

@@ -10,13 +10,13 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from pai.common.provider import ProviderFamilyView, ProviderHealth, ProviderMode, Readiness
 from pai.config.models.voice import STT_FAMILY, TTS_FAMILY, VoiceConfig
 from pai.voice.models import Capabilities, Limits, SessionReady
 from pai.voice.protocols import STTProvider, TTSProvider
 from pai.voice.providers.chain import ChainSTT, ChainTTS, stt_engine, tts_engine
 from pai.voice.providers.errors import VoiceModelPending
 from pai.voice.session import TurnRunner, VoiceSession
+from pai_providers import ProviderFamilyView, ProviderHealth, ProviderMode, Readiness
 
 if TYPE_CHECKING:
     from pai.llm.cost import CostTracker

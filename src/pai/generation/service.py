@@ -26,7 +26,9 @@ import httpx
 from loguru import logger
 
 from pai.common.enums.llm import LLMProviderName
-from pai.common.provider import (
+from pai.common.provider import ServiceProvider
+from pai.config.models.generation import GEN_KINDS, GenerationConfig, GenProvider
+from pai_providers import (
     ProviderChain,
     ProviderError,
     ProviderFailure,
@@ -34,11 +36,9 @@ from pai.common.provider import (
     ProviderHealth,
     ProviderMode,
     ReadinessState,
-    ServiceProvider,
     auto_readiness_warning,
     classify_status,
 )
-from pai.config.models.generation import GEN_KINDS, GenerationConfig, GenProvider
 from pai_trace.outbound import host_of
 from pai_trace.tracer import get_tracer
 

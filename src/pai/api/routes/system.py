@@ -306,9 +306,9 @@ async def save_settings_changes(
 def provider_settings_warnings(context: Any, settings: Mapping[str, Any]) -> list[dict[str, str]]:
     """Warnings (not errors: the value is saved) for families set to ``provider: auto`` whose order has no READY
     provider: every request would fail until a key or URL is set (PAI-BIP-010). Reads configuration only."""
-    from pai.common.provider import auto_readiness_warning
     from pai.config.models.maps import MapsConfig, MapsProviderName
     from pai.config.models.web_search import SearchProviderName, WebSearchConfig
+    from pai_providers import auto_readiness_warning
 
     warnings: list[dict[str, str]] = []
     families: tuple[tuple[str, type[MapsConfig] | type[WebSearchConfig], str], ...] = (

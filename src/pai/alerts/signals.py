@@ -22,9 +22,9 @@ from pai.alerts.models import (
     Signals,
     UsageSignal,
 )
-from pai.common.provider import CircuitState
 from pai.devices.models import DeviceStatus
 from pai.storage.models import UserModel
+from pai_providers import CircuitState
 
 #: provider families with circuits (the ``ServiceProvider`` families, PAI-BIP-010)
 PROVIDER_FAMILIES = ("web_search", "maps")

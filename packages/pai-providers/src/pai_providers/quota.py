@@ -1,11 +1,11 @@
-"""Per-provider usage counters for quota-aware auto mode (PAI-BIP-010 phase E).
+"""Per-provider usage counters for quota-aware chains.
 
-`QuotaLedger` counts the units PAI itself spent on each metered provider in the current period (UTC day, UTC month, or
+`QuotaLedger` counts the units this process spent on each metered provider in the current period (UTC day, UTC month, or
 "once" for one-time credits), keeps the counts in one small JSON file so they survive a restart and a settings reload,
 and turns what is left into a pacing weight (units left / time left in the period) for the weighted strategy.
 
 Not here: the allowances themselves (`ProviderQuota`, configuration) or which provider is tried (`ProviderChain`).
-PAI cannot see use of the same key from elsewhere; the admin's ``reserve`` is the headroom for that.
+The ledger cannot see use of the same key from elsewhere; the operator's ``reserve`` is the headroom for that.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pathlib import Path
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from pai.config.models.provider_order import ProviderQuota, QuotaPeriod
+from pai_providers.settings import ProviderQuota, QuotaPeriod
 
 #: a "once" allowance with no expiry date is paced as if it had to last this long from now (weights stay proportional
 #: to what is left, so it is neither burned first nor kept forever)
@@ -32,7 +32,7 @@ DECEMBER = 12
 
 
 class QuotaStatus(BaseModel):
-    """One metered provider's allowance in the current period, safe to show the admin."""
+    """One metered provider's allowance in the current period, safe to show an operator."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -101,7 +101,7 @@ class QuotaLedger:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             return {str(name): _Count.model_validate(v) for name, v in dict(raw).items()}
         except (OSError, ValueError, TypeError, ValidationError) as err:
-            # Unreadable counts must not stop web search; starting from zero can only overspend, which the
+            # Unreadable counts must not stop the service; starting from zero can only overspend, which the
             # provider's own 429 then stops (the circuit opens), so log it loudly.
             logger.warning("provider usage file {} unreadable, counting from zero: {}", self.path, err)
             return {}
@@ -163,7 +163,7 @@ class QuotaLedger:
         """Spend one call's units on ``name`` if they fit, and persist the counts (file IO off the event loop).
 
         The check and the count are one step under the lock, so concurrent requests cannot both take the last units.
-        A failed write is logged, not raised: a search must not fail because the counter file could not be written.
+        A failed write is logged, not raised: a call must not fail because the counter file could not be written.
 
         Returns:
             False (nothing spent) when one more call does not fit in what is left.

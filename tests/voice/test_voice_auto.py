@@ -9,13 +9,6 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from pai.common.provider import (
-    CircuitState,
-    ProviderChain,
-    ProviderFailure,
-    ProviderMode,
-    ReadinessState,
-)
 from pai.config.models.voice import STT_FAMILY, TTS_FAMILY, VoiceConfig
 from pai.voice.providers.airouter import AIRouterTTS
 from pai.voice.providers.chain import ChainSTT, ChainTTS, stt_engine, tts_engine
@@ -24,6 +17,7 @@ from pai.voice.providers.factory import create_stt, create_tts
 from pai.voice.providers.fake import FakeSTT, FakeTTS
 from pai.voice.providers.openai_tts import OpenAITTS
 from pai.voice.service import VoiceService
+from pai_providers import CircuitState, ProviderChain, ProviderFailure, ProviderMode, ReadinessState
 
 SECRET = "sk-very-secret-value"
 

@@ -7,7 +7,7 @@ import re
 from typing import Any, ClassVar
 from urllib.parse import parse_qs, unquote, urlparse
 
-from pai.common.provider import ProviderFailure
+from pai_providers import ProviderFailure
 
 from .base import SearchError, SearchProvider, SearchResult
 

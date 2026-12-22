@@ -20,10 +20,11 @@ from enum import StrEnum
 import httpx
 from loguru import logger
 
-from pai.common.provider import ProviderChain, ProviderFailure, Readiness, ReadinessState, ServiceProvider
+from pai.common.provider import ServiceProvider
 from pai.config.models.voice import STT_FAMILY, TTS_FAMILY
 from pai.voice.protocols import STTProvider, STTStream, TTSProvider
 from pai.voice.providers.errors import VoiceProviderError
+from pai_providers import ProviderChain, ProviderFailure, Readiness, ReadinessState
 
 
 class VoiceOperation(StrEnum):

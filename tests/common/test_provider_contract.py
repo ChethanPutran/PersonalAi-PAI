@@ -1,14 +1,15 @@
-"""Web search and maps providers share one contract (pai.common.provider)."""
+"""Web search and maps providers share one contract (pai_providers, with PAI's key naming from pai.common.provider)."""
 
 import httpx
 import pytest
 
-from pai.common.provider import ProviderError, ServiceProvider
+from pai.common.provider import ServiceProvider
 from pai.maps.geo import MapsError
 from pai.maps.providers import PROVIDERS as MAP_PROVIDERS
 from pai.maps.providers.base import MapsProvider
 from pai.websearch.providers.base import SearchError, SearchProvider
 from pai.websearch.providers.impl import PROVIDERS as SEARCH_PROVIDERS
+from pai_providers import ProviderError
 
 ALL = [(f"search:{n}", c) for n, c in SEARCH_PROVIDERS.items()] + [(f"maps:{n}", c) for n, c in MAP_PROVIDERS.items()]
 

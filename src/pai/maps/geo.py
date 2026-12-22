@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
-from pai.common.provider import ProviderError
+from pai_providers import ProviderError
 
 EARTH_RADIUS_M = 6_371_008.8
 MODES = ("driving", "walking", "cycling")

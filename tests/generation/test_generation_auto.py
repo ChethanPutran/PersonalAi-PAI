@@ -9,9 +9,9 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from pai.common.provider import ProviderFailure, ProviderMode, ReadinessState
 from pai.config.models.generation import GenerationConfig, ImageGenConfig
 from pai.generation.service import GenerationError, GenerationService
+from pai_providers import ProviderFailure, ProviderMode, ReadinessState
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 20
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"x" * 20

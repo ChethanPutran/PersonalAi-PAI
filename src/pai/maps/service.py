@@ -8,14 +8,8 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pai.common.provider import (
-    ProbeResult,
-    ProviderChain,
-    ProviderFailure,
-    ProviderProbes,
-    Readiness,
-)
 from pai.config.models.maps import MapsConfig, MapsProviderName
+from pai_providers import ProbeResult, ProviderChain, ProviderFailure, ProviderProbes, Readiness
 
 from .geo import (
     MapsError,

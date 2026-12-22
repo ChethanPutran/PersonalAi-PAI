@@ -23,9 +23,9 @@ from typing import Any
 
 from loguru import logger
 
-from pai.common.provider import ProviderFailure
 from pai.voice.audio import iter_chunks, resample
 from pai.voice.providers.errors import VoiceConfigurationError, VoiceProviderError
+from pai_providers import ProviderFailure
 
 _CHUNK_MS = 60
 

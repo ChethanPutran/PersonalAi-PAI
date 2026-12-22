@@ -17,8 +17,8 @@ from typing import Any
 
 import httpx
 
-from pai.common.provider import ProviderError, ProviderFailure
 from pai.maps.geo import MapsError, Point, haversine_m, point
+from pai_providers import ProviderError, ProviderFailure
 
 from .base import MapsProvider, Place, Route, Step
 

@@ -12,9 +12,9 @@ from collections.abc import AsyncIterator
 import httpx
 from pydantic import BaseModel
 
-from pai.common.provider import classify_http_error, classify_status
 from pai.voice.audio import frame_bytes, resample
 from pai.voice.providers.errors import VoiceProviderError
+from pai_providers import classify_http_error, classify_status
 
 _HTTP_OK = 200
 _OPENAI_PCM_RATE = 24000

@@ -155,7 +155,7 @@ const listOf = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'obj
 const textOr = (v, fallback = null) => (v == null || v === '' ? fallback : String(v));
 
 /**
- * One `provider.chain` span (`pai.common.provider.ProviderChain.run` / `run_on`): the providers in the order they were
+ * One `provider.chain` span (`pai_providers.chain.ProviderChain.run` / `run_on`): the providers in the order they were
  * considered, each with what happened to it. Built only from the span's stored attributes (`order`, `tried`, `skipped`,
  * `answered_by`, `stopped_on`, `pinned`, `total_ms`): a provider after the one that answered, or after the time budget
  * ran out, was not tried.
