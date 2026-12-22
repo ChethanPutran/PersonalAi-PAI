@@ -144,6 +144,15 @@ class ShortTermMemory:
     # Clear / shutdown
     # ------------------------------------------------------------------
 
+    async def forget_user(self, user_id: str) -> int:
+        """Drop every record of one user (account deletion). Returns how many were removed."""
+        if not user_id:
+            raise ValueError("user_id is required")
+        async with self._lock:
+            before = len(self._store)
+            self._store = deque((r for r in self._store if r.user_id != user_id), maxlen=self.max_size)
+            return before - len(self._store)
+
     async def clear(
         self,
         *,

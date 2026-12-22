@@ -18,6 +18,7 @@ from pai.agent.sources import OrchestratorCapabilitySource
 from pai.agent.tools import resolve_tool_patterns
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.server.factory import create_application
+from pai.storage.models import UserModel
 from pai.storage.repositories.plugin import UserPluginRepository
 
 USER = "agent-it-user"
@@ -50,6 +51,9 @@ def test_runtime_and_routes_are_wired(booted):
 async def _enable_agent_plugin(router: CapabilityRouter) -> None:
     """Switch the agent plugin on for USER the way the app's toggle does (it is off for every user until then)."""
     async with router._session_factory() as session:
+        # user_plugins has a foreign key to users and SQLite now enforces it (ISS-0092): the account must exist
+        session.add(UserModel(id=USER, email="agent-it@example.com", hashed_password="x"))
+        await session.flush()
         await UserPluginRepository(session).set_enabled(USER, AGENT_PLUGIN_ID, True)
         await session.commit()
     router.invalidate(USER)  # the enable route does this too: the index is cached per user

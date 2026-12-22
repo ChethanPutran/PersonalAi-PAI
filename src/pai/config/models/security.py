@@ -23,6 +23,9 @@ class AuthenticationConfig(BaseModel):
     # Admin accounts must turn on two-step verification before the admin API answers them (PAI-SEC-014). Off by
     # default; an admin without it gets 403 ``two_factor_setup_required`` until they set it up in their Settings.
     require_two_factor_for_admins: bool = Field(default=False)
+    # Open self-registration (``POST /auth/register``). On by default (unchanged behaviour). Off = only the very first
+    # account (the bootstrap admin) can register; everyone else is created by an admin or refused (ISS-0098).
+    allow_registration: bool = Field(default=True)
 
 
 class AuthorizationPolicy(StrEnum):

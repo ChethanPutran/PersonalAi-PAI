@@ -69,6 +69,9 @@ class Database:
                     cur.execute("PRAGMA journal_mode=WAL")
                     cur.execute("PRAGMA busy_timeout=5000")
                     cur.execute("PRAGMA synchronous=NORMAL")
+                    # SQLite ignores foreign keys unless asked per connection; without this the ON DELETE rules
+                    # fire only on PostgreSQL and a deleted user leaves orphans (ISS-0092).
+                    cur.execute("PRAGMA foreign_keys=ON")
                 finally:
                     cur.close()
 
