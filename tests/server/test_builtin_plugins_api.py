@@ -54,3 +54,13 @@ def test_a_builtin_cannot_be_installed_on_a_device(world):
     client, h, dev_a, *_ = world
     r = client.post("/api/v1/plugins/notes/install", json={"device_id": dev_a}, headers=h)
     assert r.status_code == 400 and r.json()["detail"]["code"] == "builtin_plugin"
+
+
+def test_enable_and_disable_are_audited(world):
+    client, h, _dev_a, _dev_b, app = world
+    seen = []
+    app.state.context.orchestrator.security_manager.audit_logger.add_listener(seen.append)
+    assert client.post("/api/v1/plugins/notes/enable", json={}, headers=h).status_code == 200
+    assert client.post("/api/v1/plugins/notes/disable", json={}, headers=h).status_code == 200
+    kinds = [(e.event_type.value, e.plugin_id) for e in seen]
+    assert ("plugin_enabled", "notes") in kinds and ("plugin_disabled", "notes") in kinds

@@ -90,3 +90,5 @@ Partially Implemented. The state model, install/uninstall/enable/disable flows, 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
+
+**Change 2026-12-22 (low-severity issue pass):** ISS-0041: uninstall, enable and disable are audited (`REMOTE_INSTALL_REQUESTED` / `PLUGIN_ENABLED` / `PLUGIN_DISABLED`); the all-devices scope of `disable` with a `device_id` is unchanged, pending an owner decision.

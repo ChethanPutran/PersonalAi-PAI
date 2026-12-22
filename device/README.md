@@ -52,22 +52,22 @@ The `pai-device` command offers a terminal interface to the same backend, for in
 
 ### Prerequisites
 
-- Python 3.10+
+- Python 3.12+
 - [uv](https://docs.astral.sh/uv/) (for dependency management)
 - A running PAI backend (see the parent repo's top-level README)
 
 ### Install
 
 ```bash
-cd server
+cd device
 uv sync
 ```
 
-This reads `.python-version`, creates `.venv`, resolves dependencies, and installs the `server` package in editable mode.
+This reads `.python-version`, creates `.venv`, resolves dependencies, and installs the `pai-device` package in editable mode.
 
 ### Configure
 
-Create `.env` at the `server/` root:
+Create `.env` at the `device/` root:
 
 ```env
 PAI_BACKEND_URL=http://localhost:8000

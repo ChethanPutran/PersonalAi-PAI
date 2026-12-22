@@ -111,9 +111,9 @@ class DeviceExecutor(BaseExecutor):
     """
     Executes capabilities that live on a connected device.
 
-    Routed by CapabilityRouter when the capability is provided by a
-    plugin whose manifest declares `runtime.kind == "native"` (camera,
-    notifications, etc.). Sends an `invoke` payload over the device
+    Routed by CapabilityRouter (`_executor_for`) when the capability is
+    provided by a plugin with a downloadable artifact, whatever its
+    `runtime.kind` (camera, files, browser_linux, ...). Sends an `invoke` payload over the device
     WebSocket and awaits the correlated `result` message.
 
     Requires:

@@ -6,6 +6,7 @@ so every device runtime responds identically to the same invoke frame.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -56,7 +57,8 @@ class BuiltinCapabilities:
         if urgency not in {"low", "normal", "critical"}:
             urgency = "normal"
 
-        shown = show_notification(title, body, urgency=urgency)
+        # notify-send / osascript are blocking calls (up to 5 s): off the event loop so pings and frames keep flowing.
+        shown = await asyncio.to_thread(show_notification, title, body, urgency=urgency)
         if not shown:
             # No silent failures — raise so the backend marks the task
             # failed with a real reason instead of a phantom success.

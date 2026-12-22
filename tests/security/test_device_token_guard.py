@@ -89,3 +89,11 @@ async def test_the_memory_is_bounded():
     for i in range(10):
         await g.is_current("u", f"d{i}", 500)
     assert len(g._known) == 3
+
+
+def test_a_device_credential_may_read_the_signed_update_manifest_relay_only():
+    from pai.security.tokens.device_scope import device_path_allowed
+
+    assert device_path_allowed("GET", "/api/v1/updates/manifest", "dev1")
+    for method, path in (("POST", "/api/v1/updates/manifest"), ("POST", "/api/v1/updates/install"), ("GET", "/api/v1/updates/status")):
+        assert not device_path_allowed(method, path, "dev1")

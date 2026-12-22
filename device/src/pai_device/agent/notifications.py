@@ -16,7 +16,7 @@ def _notify_linux(title: str, body: str, urgency: str = "normal") -> bool:
         return False
     try:
         subprocess.run(
-            ["notify-send", "-u", urgency, "-a", "PAI", "-i", "dialog-information", title, body],
+            ["notify-send", "-u", urgency, "-a", "PAI", "-i", "dialog-information", "--", title, body],
             check=True,
             timeout=5,
         )

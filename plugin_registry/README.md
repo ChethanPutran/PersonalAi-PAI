@@ -32,7 +32,7 @@ A minimal **server-side Python plugin**:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "hello",
   "name": "Hello",
   "version": "1.0.0",
@@ -48,7 +48,7 @@ A minimal **server-side Python plugin**:
   },
 
   "platforms": {
-    "linux": { "artifact": "server/hello_plugin.py" }
+    "linux": { "artifact": "linux/hello_plugin.py", "entrypoint": "create_plugin" }
   },
 
   "architectures": ["x86_64"],
@@ -70,7 +70,8 @@ A minimal **server-side Python plugin**:
 }
 ```
 
-Place it at `plugin_registry/plugins/hello/1.0.0/manifest.json` and run:
+Place it at `plugin_registry/plugins/hello/1.0.0/linux/manifest.json` (the artifact next to it, in the same
+`linux/` folder) and run:
 
 ```bash
 ./plugin_registry/tests/install_plugin_manifest.sh plugin_registry/plugins
@@ -82,22 +83,23 @@ If it prints `OK`, the manifest is valid.
 
 ## 2. Disk layout
 
-There are two supported layouts, chosen by how many platforms the
-plugin targets.
-
+Every plugin follows ONE layout: `plugins/<id>/<version>/<platform>/manifest.json`, with the artifact (and, for a
+native or Kotlin plugin, its build files) in the same platform folder. A plugin that targets two platforms has two
+platform folders under the same version.
 
 ```
 plugin_registry/plugins/
 └── camera/
-    └── 1.0.0/
+    └── 1.0.10/
         ├── linux/
-        │   ├── manifest.json        ← native .so
-        │   └── libpai_camera.so
+        │   ├── manifest.json        <- native .so
+        │   └── artifact/
         └── android/
-            ├── manifest.json        ← kotlin .dex
-            └── plugin.dex
+            ├── manifest.json        <- kotlin .dex
+            └── artifact/
 ```
 
+A released version folder is immutable: a change is a new version (`pai-check-plugin-versions`).
 
 ---
 

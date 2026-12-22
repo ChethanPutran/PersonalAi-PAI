@@ -96,6 +96,7 @@ _ALLOWED = (
     ("POST", r"/devices/{dev}/known-folders"),
     ("GET", r"/devices/{dev}/remote-access"),
     ("GET", r"/account/devices"),
+    ("GET", r"/updates/manifest"),  # the signed update manifest relay (read-only; the device verifies the signature)
     ("GET", r"/plugins/catalog"),
     ("GET", r"/plugins/updates"),
     ("GET", r"/plugins/versions-info"),

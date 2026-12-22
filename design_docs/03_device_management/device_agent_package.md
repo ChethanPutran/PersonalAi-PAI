@@ -99,3 +99,5 @@ Evidence and repros in [device_agent_deep_audit.md](device_agent_deep_audit.md) 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+**Change 2026-12-22 (low-severity issue pass):** ISS-0020/0169: `pai_device/sandbox/` deleted (it was never imported). `notify-send` runs with `--` in a worker thread; `transfer_id` is validated (`SAFE_TRANSFER_ID`) before it is used in a part-file name.

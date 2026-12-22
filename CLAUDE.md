@@ -167,8 +167,9 @@ packages/pai-causal/  — SEPARATE installable package `pai-causal` (import name
                       and proposals stay in `src/pai/causal/`. Tests: `packages/pai-causal/tests`. Design PAI-OBS-012
 
 device/               — SEPARATE installable package `pai-device` (import name `pai_device`): the device agent
-  src/pai_device/   — agent/, sandbox/ (not imported by anything today), transport (HTTP/WS client), plugins, config, cli, _entry. Imports NOTHING from `pai`;
+  src/pai_device/   — agent/, transport (HTTP/WS client), plugins, config, cli, _entry. Imports NOTHING from `pai` (the backend imports `pai_device` only for the optional embedded agent, `pai.agent_runtime`);
                       it only speaks the backend's public API. Install it alone on a device: `pip install ./device`
+  src/pai_update/   — the signed-update client library shipped in the same package (the backend imports it too: `pai.updates`)
   tests/            — device tests (run with the device package alone)
 
 prompts/

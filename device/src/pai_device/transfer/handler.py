@@ -8,6 +8,7 @@ import contextlib
 import hashlib
 import logging
 import os
+import re
 import shutil
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -27,6 +28,8 @@ SHA256_HEX_LEN = 64
 HTTP_SERVER_ERROR = 500
 HTTP_CONFLICT = 409
 PAUSED = "paused"
+# The server's ids are ``xfer_<16 hex>``; the id becomes part of a file name here, so nothing else is accepted.
+SAFE_TRANSFER_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 RETRIES = 5
 DEFAULT_DIR = "~/PAI Transfers"
 
@@ -122,6 +125,9 @@ class TransferHandler:
     async def handle(self, message: dict[str, Any]) -> None:
         tid = str(message.get("transfer_id") or "")
         kind = message.get("type")
+        if tid and not SAFE_TRANSFER_ID.match(tid):
+            logger.warning("transfer frame with an unsafe transfer id ignored")
+            return
         if kind == "transfer.pause":
             self.pause(tid)
             return

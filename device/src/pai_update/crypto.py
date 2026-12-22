@@ -34,7 +34,6 @@ _KEY_BYTES = 32  # Ed25519 key length in bytes
 
 DOMAIN = b"pai-update-manifest/v1\n"
 MAX_ENVELOPE_BYTES = 4 * 1024 * 1024
-CLOCK_SKEW_SECONDS = 24 * 3600  # devices with a wrong clock must not be locked out for small errors
 
 
 def _b64d(value: str, what: str) -> bytes:
@@ -180,6 +179,7 @@ def verify_manifest(
     if manifest.channel != expected_channel:  # channel confusion
         raise ManifestError(f"this is the {manifest.channel.value} manifest, expected {expected_channel.value}")
     now = now or datetime.now(UTC)
+    # No clock tolerance on purpose: a manifest past its expiry is refused (fail closed against freeze attacks).
     if manifest.expires_at < now:
         raise ExpiredError(f"manifest expired at {manifest.expires_at.isoformat()}")
     if manifest.sequence < last_sequence:

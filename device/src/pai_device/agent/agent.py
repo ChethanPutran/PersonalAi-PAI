@@ -54,7 +54,7 @@ from ..indexer import enabled as index_enabled
 from ..indexer import policy_changed as index_policy_changed
 from ..invoke_guard import InvokeDedup
 from ..outbox import ResultOutbox
-from ..path_policy import PathPolicy, apply_roots_env, has_policy
+from ..path_policy import PathPolicy, apply_roots_env, has_policy, unreadable_settings_refusal
 from ..plugin_config_store import PluginConfigStore
 from ..plugins import DevicePluginManager
 from ..resources import ResourceCollector
@@ -783,6 +783,10 @@ class DeviceAgent:
     def _enforce_plugin_config(self, capability: str, parameters: dict[str, Any]) -> str | None:
         """Plain-words refusal when the plugin's folder settings forbid this call (else ``None``)."""
         plugin = self.plugins.find_by_capability(capability)
+        if plugin is not None:
+            paused = unreadable_settings_refusal(plugin.id, self.config_store.problems)
+            if paused is not None:
+                return paused
         values = self.plugin_configs.get(plugin.id) if plugin else None
         if plugin is None or not has_policy(values):
             return None

@@ -881,7 +881,7 @@ async def dispatch_device_frame(
 
     elif ftype in (
         DeviceMessageType.STREAM_START.value,
-        DeviceMessageType.STREAME_FRAME.value,
+        DeviceMessageType.STREAM_FRAME.value,
         DeviceMessageType.STREAM_END.value,
     ):
         await context.orchestrator.task_manager.on_stream_frame(frame)
@@ -943,10 +943,9 @@ async def device_websocket(websocket: WebSocket, device_id: str) -> None:
     Behaviour on connect:
       1. JWT in query string is decoded → user_id. Missing/invalid → close 4401.
       2. If the device is known and owned by another user → close 4003.
-      3. If the device is missing (fresh restart, DB wipe) but the JWT is
-         valid → auto-register it for that user and proceed. This makes
-         server restarts invisible to the client — the next reconnect just
-         works.
+      3. If the device is missing (fresh restart, DB wipe) the socket gets an
+         ``error`` frame (``device_register_failed``) and closes with 4500:
+         the client must register again (``POST /devices/register``).
     """
     # ---------- 1. Authenticate ----------
     token = websocket.query_params.get("token")
@@ -1035,10 +1034,10 @@ async def device_websocket(websocket: WebSocket, device_id: str) -> None:
     # ---------- 2. Look up the device ----------
     device = await device_manager.get(device_id)
 
-    # ---------- 3. Auto-register if the device is missing ----------
+    # ---------- 3. A device that is not registered is refused (the client registers again) ----------
     if device is None:
         logger.error(
-            "Device %s not in registry — auto-registering for user %s",
+            "Device %s not in registry — refusing the socket for user %s",
             device_id,
             user_id,
         )

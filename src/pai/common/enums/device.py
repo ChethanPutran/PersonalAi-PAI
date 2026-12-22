@@ -95,7 +95,7 @@ class DeviceMessageType(StrEnum):
     ERROR = "error"
     STREAM_START = "stream.start"
     STREAM_END = "stream.end"
-    STREAME_FRAME = "stream.frame"
+    STREAM_FRAME = "stream.frame"
 
     # ── Plugin sync ──
     SYNC_PLUGINS_REQUEST = "sync_plugins_request"

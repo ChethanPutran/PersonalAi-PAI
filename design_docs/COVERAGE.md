@@ -96,7 +96,6 @@ row marked Covered means "a document discusses this path", not "the design is co
 | `device/src/pai_device/plugin_config_store.py` | - | - | **GAP: no design doc** |
 | `device/src/pai_device/plugins.py` | [PAI-DEV-003](03_device_management/remote_execution.md), [PAI-FND-007](00_project_foundation/issue_verification_2026_12_11.md), [PAI-PLG-001](02_plugin_system/plugin_architecture.md), [PAI-PLG-011](02_plugin_system/browser_plugin.md), [PAI-PLG-016](02_plugin_system/native_abi_v2.md) | - | Covered |
 | `device/src/pai_device/blobs.py` | [PAI-PLG-016](02_plugin_system/native_abi_v2.md) | - | Covered |
-| `device/src/pai_device/sandbox` | [PAI-EXE-000](06_executors/README.md), [PAI-DEV-000](03_device_management/README.md), [PAI-DEV-006](03_device_management/device_agent_package.md), [PAI-EXE-001](06_executors/executor_architecture.md) | - | Covered |
 | `device/src/pai_device/single_instance.py` | - | [PAI-DEV-006](03_device_management/device_agent_package.md) | Name match only (verify) |
 | `device/src/pai_device/terminal.py` | [PAI-COM-006](04_communication/live_terminal.md), [PAI-DEV-000](03_device_management/README.md) | - | Covered |
 | `device/src/pai_device/transfer` | [PAI-COM-004](04_communication/file_transfer_relay.md), [PAI-SEC-011](08_security/security_code_sweep.md) | - | Covered |

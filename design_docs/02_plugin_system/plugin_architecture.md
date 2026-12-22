@@ -90,3 +90,5 @@ Implemented. Evidence: `tests/plugins/test_packager_artifact_folder.py`, `test_p
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
+
+**Change 2026-12-22 (low-severity issue pass):** ISS-0035: `plugins/base.py`, `plugins/manifest_keys.py` and the registry accessors `get_plugins_for_capability` / `get_all_capabilities` were deleted (the two notes above about them are now history).

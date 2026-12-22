@@ -96,3 +96,5 @@ Implemented. Run on 2026-12-11: `tests/devices tests/managed_servers tests/secur
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+**Change 2026-12-22 (low-severity issue pass):** ISS-0023/0024/0026: stale docstrings and READMEs corrected; `STREAME_FRAME` -> `STREAM_FRAME` (wire value unchanged) and `DeviceMessage.sucess` -> `success`; tests `tests/devices/test_registry_and_isolation.py` (no-`pai`-import AST test, `DeviceRegistry`).
