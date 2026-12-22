@@ -169,3 +169,39 @@ async def test_reserve_is_released_on_failure_and_unlimited_users_hold_nothing(s
     assert g._pending["f"] == 0.3
     g.release("f", held)  # the call failed: nothing recorded
     assert g._pending == {}
+
+
+@pytest.mark.asyncio
+async def test_reserve_holds_the_calls_own_worst_case_cost(session_factory):
+    """ISS-0172: the hold is the call's worst case, not a fixed guess."""
+    await add_user(session_factory, "w", limit=1.0)
+    g = UsageGuard(CostTracker(), session_factory, reserve_usd=0.05)
+    held = await g.reserve("w", 0.7)
+    assert held == 0.7 and g._pending["w"] == 0.7
+    held2 = await g.reserve("w", 0.4)  # 0.7 < 1.0 still admitted: overshoot is at most one call's worst case
+    with pytest.raises(UsageLimitExceeded):
+        await g.reserve("w", 0.1)  # 1.1 held >= limit
+    g.release("w", held)
+    g.release("w", held2)
+    assert g._pending == {}
+
+
+def test_router_estimates_a_calls_worst_case_from_prompt_and_max_tokens():
+    from pai.config.models.llm import ModelPrice
+    from pai.llm.cost import PriceBook
+    from pai.llm.models import LLMMessage, LLMRequest
+
+    book = PriceBook(default=ModelPrice(input_per_million=1.0, output_per_million=2.0))
+    provider = NS(price_book=book)
+    router = NS(
+        resolve_route=lambda route=None: NS(provider="p", model=None),
+        get_provider=lambda name: provider,
+    )
+    req = LLMRequest(messages=[LLMMessage(role="user", content="x" * 3000)], max_tokens=500)
+    got = LLMRouter._worst_case_cost(router, (req,), {})
+    # 1001 prompt tokens x $1/M + 500 output x $2/M
+    assert got == pytest.approx((1001 * 1.0 + 500 * 2.0) / 1_000_000)
+    router_unpriced = NS(
+        resolve_route=router.resolve_route, get_provider=lambda name: NS(price_book=PriceBook())
+    )
+    assert LLMRouter._worst_case_cost(router_unpriced, (req,), {}) is None

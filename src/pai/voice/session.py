@@ -28,6 +28,8 @@ from loguru import logger
 from pydantic import BaseModel
 
 from pai.config.models.voice import VoiceConfig
+from pai.llm.cost import current_user
+from pai.llm.limits import UsageLimitExceeded
 from pai.observability import get_tracer
 from pai.orchestration.streaming import ReplySink
 from pai.voice import usage as voice_usage
@@ -186,8 +188,10 @@ class VoiceSession:
         vad_pause: VadPause | None = None,
         on_close: Callable[[str], Awaitable[None]] | None = None,
         event_bus: Any = None,
+        usage_guard: Any = None,
     ) -> None:
         self.config = config
+        self._usage_guard = usage_guard  # UsageGuard: a turn over the account's limit is refused (ISS-0080)
         self.stt, self.tts, self.runner = stt, tts, runner
         self.user_id, self.chat_session_id, self.device_id = user_id, chat_session_id, device_id
         self._send_event, self._send_audio, self._on_close = send_event, send_audio, on_close
@@ -212,6 +216,9 @@ class VoiceSession:
     # ------------------------------------------------------------------ lifecycle
 
     async def start(self) -> None:
+        # Speech-to-text and text-to-speech cost is recorded under whoever is on this call, and the tasks this session
+        # starts afterwards inherit it (ISS-0080). The session runs in its own websocket task, so nothing leaks out.
+        current_user.set(self.user_id)
         self._watchdog = asyncio.create_task(self._watch(), name="voice.watchdog")
         if self._bus is not None:
             try:
@@ -476,6 +483,14 @@ class VoiceSession:
     ) -> None:
         if not text:
             return
+        if self._usage_guard is not None:
+            try:
+                await self._usage_guard.check(self.user_id)
+            except UsageLimitExceeded as exc:
+                await self._emit(ErrorEvent(code="usage_limit_exceeded", message=str(exc)))
+                if self.state == VoiceState.LISTENING:
+                    await self._set_state(VoiceState.IDLE)
+                return
         await self.interrupt(reason)  # a new request replaces a running one
         turn = _Turn(text)
         turn.speech_ended_at, turn.stt_ms = speech_ended_at, stt_ms

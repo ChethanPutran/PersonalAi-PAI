@@ -49,9 +49,9 @@ class UsageGuard:
         self._default = default_limit_usd
         self._ttl = ttl_seconds
         self._cache: dict[str, tuple[float, float | None]] = {}
-        # Reservations: a call in flight holds ``reserve_usd`` until its real cost is recorded, so concurrent calls
-        # cannot all pass the same pre-check. The reserve is a fixed estimate of one call, not its exact worst case, so
-        # overshoot is bounded by (calls admitted with a too-small reserve), not unbounded; in practice about one call.
+        # Reservations: a call in flight holds its worst-case cost (``reserve(amount_usd=...)``; ``reserve_usd`` when
+        # that is unknown) until its real cost is recorded, so concurrent calls cannot all pass the same pre-check.
+        # A call is admitted while used + held < limit, so the overshoot is at most one call's worst case.
         self._reserve = max(0.0, float(reserve_usd))
         self._pending: dict[str, float] = {}
         self._locks: dict[str, asyncio.Lock] = {}
@@ -128,8 +128,12 @@ class UsageGuard:
         if used + self._pending.get(user_id, 0.0) >= limit:
             raise UsageLimitExceeded(user_id, used, limit)
 
-    async def reserve(self, user_id: str) -> float:
-        """Check the limit and hold the per-call reserve until :meth:`release`, atomically per user.
+    async def reserve(self, user_id: str, amount_usd: float | None = None) -> float:
+        """Check the limit and hold a reserve until :meth:`release`, atomically per user.
+
+        ``amount_usd`` is the call's own worst-case cost when the caller can compute it (``LLMRouter``: prompt size
+        x input price + ``max_tokens`` x output price; generation: its configured price); ``None`` holds the fixed
+        per-call estimate.
 
         Returns the amount held (0.0 when nothing is held: no tracker, no limit). Unlimited users and unpriced
         spend are never blocked, exactly as in :meth:`check`."""
@@ -141,8 +145,9 @@ class UsageGuard:
         lock = self._locks.setdefault(user_id, asyncio.Lock())
         async with lock:
             await self.check(user_id)  # used + already reserved vs the limit
-            self._pending[user_id] = self._pending.get(user_id, 0.0) + self._reserve
-        return self._reserve
+            held = self._reserve if amount_usd is None else max(0.0, float(amount_usd))
+            self._pending[user_id] = self._pending.get(user_id, 0.0) + held
+        return held
 
     def release(self, user_id: str, held: float) -> None:
         """Give the reserve back (the call finished: its real cost is in the tracker, or it failed and cost nothing)."""

@@ -390,6 +390,7 @@ class CostTracker:
         unit: str,
         cost_usd: float | None,
         ts: float | None = None,
+        user_id: str | None = None,
     ) -> UsageRecord:
         """Usage that is not tokens: seconds of audio transcribed, characters spoken. Counted as one call with
         0 tokens; its cost is deducted from the credits like any other."""
@@ -405,6 +406,7 @@ class CostTracker:
             units=units,
             unit=unit,
             ts=ts,
+            user_id=user_id,
         )
 
     # ----------------------------------------------------------------- time series
