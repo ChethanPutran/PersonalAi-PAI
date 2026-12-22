@@ -5,12 +5,12 @@ import pytest
 from pai.config.models.tracing import TracingConfig
 from pai.devices.models import DeviceFrame
 from pai.executors.device import DeviceExecutor
-from pai.observability import sensitive
-from pai.observability.sensitive import HIDDEN_RESULT, MASK, configure_result_capture, mask_result
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_tracer
 from pai.observability.views import task_result_view
 from pai.tasks.models import TaskResult
+from pai_trace import sensitive
+from pai_trace.sensitive import HIDDEN_RESULT, MASK, configure_result_capture, mask_result
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
 SECRET = {"content": "my private notes", "n": 3}
 

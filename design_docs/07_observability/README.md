@@ -17,7 +17,8 @@ carries cost on LLM events.
 
 | Package | Role |
 |---|---|
-| `src/pai/observability/` | `Tracer`, `TraceStore`, redaction, sensitive masking, device frames, views, logging, resource monitor, system stats, component health; contract page `TRACING.md` |
+| `packages/pai-trace/` (`pai_trace`) | standalone package: `Tracer`, `TraceStore`, redaction, sensitive masking, code refs, loguru setup ([pai_trace_package.md](pai_trace_package.md)) |
+| `src/pai/observability/` | PAI's rules for `pai_trace` (`profile.py`), device frames, views, trace chains, resource monitor, system stats, component health; contract page `TRACING.md` |
 | `src/pai/causal/` | graph builder, analyzer, compare, replay, proposals (stdlib only); `README.md` |
 | `src/pai/admin_ai/` | read-only ReAct assistant, source reader; `README.md` |
 | `api/routes/observability.py`, `api/routes/admin_ai.py` | `/system/traces/*`, `POST /system/ai/ask` (admin only) |
@@ -35,6 +36,7 @@ carries cost on LLM events.
 | [trace_diagnostics.md](trace_diagnostics.md) (PAI-OBS-007) | tool-result modes, repeat warning, failure fields, code references for admin_ai | Approved (as built) | Implemented (Verified) |
 | [trace_overview.md](trace_overview.md) (PAI-OBS-009) | admin Traces Overview tab: tool/model calls, memory, tasks, planner input; linked traces (`/system/traces/{id}/chain`) | Approved (as built) | Implemented (Verified) |
 | [admin_alerts.md](admin_alerts.md) (PAI-OBS-010) | admin Alerts: fixed rules (device offline, provider failing, request failures, usage near limit, database, device resources, cloud server hours), history, feed entries (`/admin/alerts`) | Approved (as built) | Implemented (Verified) |
+| [pai_trace_package.md](pai_trace_package.md) (PAI-OBS-011) | the tracer, store, redaction and logging setup as the standalone `pai-trace` package | Approved (as built) | Implemented (Verified) |
 | [logging_and_health.md](logging_and_health.md) (PAI-OBS-006) | Loguru, resource monitor, system stats, health | Approved (as built) | Partially Implemented (not covered by tests run here) |
 
 ## Related ADRs
@@ -79,3 +81,4 @@ per-component span coverage listed in TRACING.md section 6 (not checked span by 
 | 2026-12-11 | 1.1 | Added trace_diagnostics.md (PAI-OBS-007); tracing, redaction and admin_ai docs updated |
 | 2026-12-15 | 1.2 | Added trace_overview.md (PAI-OBS-009) |
 | 2026-12-17 | 1.3 | Added admin_alerts.md (PAI-OBS-010) |
+| 2026-12-22 | 1.4 | Added pai_trace_package.md (PAI-OBS-011) |

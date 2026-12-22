@@ -24,9 +24,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from pai.observability.events import EventKind, TraceEvent
-from pai.observability.store import TraceStore
-from pai.observability.tracer import get_tracer, lifecycle_trace_id
+from pai_trace.events import EventKind, TraceEvent
+from pai_trace.store import TraceStore
+from pai_trace.tracer import get_tracer, lifecycle_trace_id
 
 # Bounds: an agent can make many tool calls; the overview stays one bounded response.
 MAX_LINKED_TRACES = 40

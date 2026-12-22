@@ -20,7 +20,6 @@ from pai.common.enums.task import TaskType
 from pai.devices.manager import DeviceManager
 from pai.executors.manager import ExecutorManager
 from pai.notifications.push_service import PushService, PushTokenRepository
-from pai.observability.tracer import get_tracer
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.models import TaskSpec
 from pai.scheduler import consent as consent_mod
@@ -34,6 +33,7 @@ from pai.storage.models import ScheduleModel
 from pai.storage.repositories.schedule import ScheduleRepository
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import LastRunStatus, Task, TaskSource
+from pai_trace.tracer import get_tracer
 
 logger = logging.getLogger(__name__)
 

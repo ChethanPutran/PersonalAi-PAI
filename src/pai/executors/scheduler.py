@@ -12,8 +12,8 @@ from pai.executors.base import BaseExecutor
 from pai.executors.device import DeviceExecutor
 from pai.executors.manager import ExecutorManager
 from pai.executors.server import ServerExecutor
-from pai.observability.tracer import get_tracer
 from pai.tasks.models import Task, TaskResult
+from pai_trace.tracer import get_tracer
 
 
 class SchedulerError(Exception):

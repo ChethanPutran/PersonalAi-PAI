@@ -8,14 +8,14 @@ from pathlib import Path
 
 from pai.admin_ai import build_tools
 from pai.admin_ai.source import SourceReader
-from pai.observability.code_refs import code_refs, origin_text
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_tracer
 from pai.observability.views import error_view
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.models import TaskSpec
 from pai.tasks.models import TaskResult
+from pai_trace.code_refs import code_refs, origin_text
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
 REPO = Path(__file__).resolve().parents[2]
 

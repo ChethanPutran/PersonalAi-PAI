@@ -14,8 +14,8 @@ from typing import Any
 
 from loguru import logger
 
-from pai.observability.events import TraceEvent, TraceSummary, trace_channel
-from pai.observability.redact import redact_text
+from pai_trace.events import TraceEvent, TraceSummary, trace_channel
+from pai_trace.redact import redact_text
 
 # Cap the write queue so a slow disk can't grow memory unboundedly.
 # 5000 events is ~2-3 seconds of typical traffic, more than enough to

@@ -28,7 +28,7 @@ from typing import Any
 from pai.documents import sheet_write as W
 from pai.documents import tables as T
 from pai.documents.tables import TableError
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 MAX_CREATE_CHARS = 1_000_000
 MAX_READ_CHARS = 20_000

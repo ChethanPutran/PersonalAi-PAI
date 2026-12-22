@@ -7,10 +7,10 @@ from fastapi import FastAPI
 from pai.app_context import create_app_context
 from pai.config.app import Config
 from pai.config.loader import load_config
-from pai.observability.access_redact import install_access_log_redaction
-from pai.observability.logging import configure_logging
 from pai.server.application import create_app
 from pai.utils.timezone import configure_timezone
+from pai_trace.access_redact import install_access_log_redaction
+from pai_trace.logging import configure_logging
 
 
 def create_application(config: Config | None = None) -> FastAPI:

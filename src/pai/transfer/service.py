@@ -19,7 +19,7 @@ from typing import Any, Protocol, TypeVar, cast
 from loguru import logger
 
 from pai.files.placer import PathPlacementError, PathPlacer, place_path
-from pai.observability.tracer import get_tracer, lifecycle_trace_id
+from pai_trace.tracer import get_tracer, lifecycle_trace_id
 
 MAX_BYTES = 1024**3  # 1 GiB per file
 MAX_CHUNK = 16 * 1024 * 1024  # one PUT

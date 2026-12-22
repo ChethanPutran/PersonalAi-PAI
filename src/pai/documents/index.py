@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from pai.observability.decorators import traced
 from pai.plugins.config_schema import path_policy
+from pai_trace.decorators import traced
 
 MAX_CHUNK_CHARS = 2000
 MAX_CHUNKS_PER_FILE = 2000

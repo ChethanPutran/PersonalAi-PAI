@@ -24,7 +24,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user, get_db
 from pai.appearance import look_of_app, stamp_look
-from pai.observability.tracer import get_tracer
 from pai.plugins.policies import apply_new_account_defaults
 from pai.security.login_throttle import LoginThrottle
 from pai.security.password_reset import ResetRefusal, code_matches, password_resets_for
@@ -46,6 +45,7 @@ from pai.security.two_factor import (
     two_factor_for,
 )
 from pai.storage.models import UserModel
+from pai_trace.tracer import get_tracer
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

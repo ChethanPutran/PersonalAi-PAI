@@ -39,7 +39,7 @@ from pydantic import BaseModel, ConfigDict
 
 from pai.common.provider_quota import QuotaLedger, QuotaStatus
 from pai.config.models.provider_order import AutoStrategy, ProviderQuota
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 
 class ProviderFailure(StrEnum):

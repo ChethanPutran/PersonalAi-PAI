@@ -347,8 +347,8 @@ def test_notify_always_brings_the_notifications_family_in():
 
 async def test_a_replan_does_not_write_the_capability_list_twice(monkeypatch):
     """Trace 6faad075: decomposer.decompose.capabilities (1832 bytes) was written by the first call and again by its replan."""
-    from pai.observability.store import TraceStore
-    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    from pai_trace.store import TraceStore
+    from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
     prompts: list = []
     d = _decomposer(monkeypatch, [_plan("flashlight.set"), _plan("flashlight.set")], prompts)

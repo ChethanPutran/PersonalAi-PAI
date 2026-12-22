@@ -118,7 +118,7 @@ src/pai/
   memory/           — EpisodicMemory, LongTermMemory, KnowledgeGraph, ShortTermMemory
   models/           — Shared Pydantic API models
   notifications/    — Firebase push notifications
-  observability/    — Tracing (a custom tracer writing JSONL traces; no OpenTelemetry dependency), structured logging (loguru)
+  observability/    — PAI's side of tracing: `profile.py` (PAI's rules for pai_trace), views, device frames, trace chains, health, resources
   orchestration/    — TaskOrchestrator, CapabilityRouter, TaskRunner, DAGScheduler
   planning/         — GoalDecomposer, PlanVerifier, DAGScheduler, models
   plugins/          — PluginManager, PluginRegistry, manifest parsing/validation
@@ -130,6 +130,12 @@ src/pai/
   storage/          — SQLAlchemy ORM models, async database, repositories
   tasks/            — TaskManager, state machine, TaskStore
   utils/            — Timezone, structured-text parsing, sqlite path helpers (no shared error hierarchy: exceptions live in their modules)
+
+packages/pai-trace/   — SEPARATE installable package `pai-trace` (import name `pai_trace`, uv workspace member): the tracer
+                      (JSONL traces, no OpenTelemetry), trace store, redaction, sensitive masking, code refs, loguru setup.
+                      Imports NOTHING from `pai` (a test fails if it does); depends on loguru + pydantic only. PAI imports
+                      it as `pai_trace.*`; app-specific rules (capability masks, `pai_enr_`, `src/pai` code root) are set by
+                      `pai.observability.profile.install_pai_tracing()`. Tests: `packages/pai-trace/tests`. Design PAI-OBS-011
 
 device/               — SEPARATE installable package `pai-device` (import name `pai_device`): the device agent
   src/pai_device/   — agent/, sandbox/ (not imported by anything today), transport (HTTP/WS client), plugins, config, cli, _entry. Imports NOTHING from `pai`;
@@ -223,7 +229,7 @@ Wraps every LLM call: inspects request (memory/history blocks) for injection, sa
 | Pub/Sub | asyncio queue + optional NATS |
 | Config | Pydantic v2 + pydantic-settings |
 | Logging | Loguru |
-| Tracing | Custom tracer, JSONL files under `data/traces/` (not OpenTelemetry) |
+| Tracing | Custom tracer (`pai-trace` package), JSONL files under `data/traces/` (not OpenTelemetry) |
 | Auth | PyJWT |
 | Frontend | Flutter (Dart) |
 | Android native | Kotlin + JNI (C++ plugin ABI bridge) |

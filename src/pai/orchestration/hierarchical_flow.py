@@ -16,7 +16,6 @@ from loguru import logger
 
 from pai.event_bus.events import EventType
 from pai.llm.cost import current_user
-from pai.observability.tracer import get_tracer
 from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.streaming import ReplySink
 from pai.planning.models import Plan, TaskSpec
@@ -28,6 +27,7 @@ from pai.planning.strategies.hierarchical import (
 )
 from pai.planning.strategies.outline import Outline, OutlineError, OutlineStepStatus
 from pai.plans.resume import ResumeJob, request_ids_of
+from pai_trace.tracer import get_tracer
 
 #: ``plan.failed`` / ``chat.status`` stage names added by this strategy (additive: a client that does not know them ignores them)
 STAGE_OUTLINE = "outline"

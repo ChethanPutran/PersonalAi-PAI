@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from pai.documents.index import FILES_PLUGIN_IDS, SERVER_DEVICE_ID, DocumentIndex, policy_from_effective
-from pai.observability.decorators import traced
 from pai.security.remote_access import remote_access_denial
+from pai_trace.decorators import traced
 
 
 class DocumentService:

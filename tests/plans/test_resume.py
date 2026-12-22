@@ -218,8 +218,8 @@ async def test_the_resumed_run_is_recorded_as_a_new_version_of_the_same_goal(ses
 @pytest.mark.asyncio
 async def test_a_resume_is_traced_under_its_own_request_and_linked_to_the_interrupted_request(session_factory):
     from pai.observability.chain import FOLLOW_UP_SPAN, ChainRelation, build_chain
-    from pai.observability.store import TraceStore
-    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    from pai_trace.store import TraceStore
+    from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
     previous = get_tracer()
     tracer = Tracer(TraceStore(persist_dir=None))

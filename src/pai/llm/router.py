@@ -14,7 +14,7 @@ from loguru import logger
 
 from pai.common.enums.llm import LLMModel, LLMProviderName, LLMRouteName, ReasoningEffort
 from pai.config.models.llm import LLMProviderConfig, ModelPrice
-from pai.observability.tracer import current_span_id, current_trace_id, get_tracer
+from pai_trace.tracer import current_span_id, current_trace_id, get_tracer
 
 from .breakdown import current_breakdown, role_breakdown
 from .context_window import ContextGuard, PromptTooLarge

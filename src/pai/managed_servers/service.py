@@ -32,8 +32,8 @@ from pai.config.models.managed_servers import ManagedServersConfig
 from pai.devices.enrollment import mint_enrollment, revoke_enrollments
 from pai.devices.models import DeviceRegistration, DeviceRegistrationInfo, DeviceStatus
 from pai.event_bus.events import EventType
-from pai.observability.tracer import get_tracer, lifecycle_trace_id
 from pai.storage.models import ManagedServerModel
+from pai_trace.tracer import get_tracer, lifecycle_trace_id
 
 from .provider import ContainerSpec, ContainerState, ServerProvider
 

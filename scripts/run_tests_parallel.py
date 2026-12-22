@@ -11,7 +11,7 @@
     .venv/bin/python scripts/run_tests_parallel.py --xdist 4    # ALSO split each directory over 4 xdist workers
 
 Which side runs (the same path rules as the `changes` job in .github/workflows/tests.yml): `frontend/*` -> frontend;
-`src/ tests/ device/ prompts/ config/ scripts/ pyproject.toml uv.lock pytest.ini` -> backend; `*.md` -> nothing;
+`src/ tests/ device/ packages/ prompts/ config/ scripts/ pyproject.toml uv.lock pytest.ini` -> backend; `*.md` -> nothing;
 the workflow file -> both. The diff is your branch plus uncommitted and untracked files against the merge-base with
 origin/main. When git cannot tell, BOTH run. A backend change can break the app without any Dart file changing (API
 shapes): use --all before merging those. Within a side the whole suite runs; directories you touched run first.
@@ -141,13 +141,13 @@ def describe(r: DirResult) -> str:
 
 
 FRONTEND = "frontend"
-BACKEND_PREFIXES = ("src/", "tests/", "device/", "prompts/", "config/", "scripts/")
+BACKEND_PREFIXES = ("src/", "tests/", "device/", "packages/", "prompts/", "config/", "scripts/")
 # A changed manifest or artifact also needs tests/plugins/test_registry_*.py (the backend side of the registry checks).
 BACKEND_FILES = ("pyproject.toml", "uv.lock", "pytest.ini")
 WORKFLOW = ".github/workflows/tests.yml"
 # `plugin_registry/tests` (the registry's own tests) is run by plugin-manifests.yml, not tests.yml: what it reads
 # is what that workflow's `paths:` filter lists, and a test keeps the two in step.
-EXTRA_TEST_DIRS = ("device/tests", "plugin_registry/tests")
+EXTRA_TEST_DIRS = ("device/tests", "packages/pai-trace/tests", "plugin_registry/tests")
 REGISTRY_WORKFLOW = ".github/workflows/plugin-manifests.yml"
 REGISTRY_PREFIXES = ("plugin_registry/", "src/pai/plugins/", "device/src/pai_device/plugins/")
 REGISTRY_FILES = ("scripts/bump_plugin.py", "src/pai/version.py", "pyproject.toml")

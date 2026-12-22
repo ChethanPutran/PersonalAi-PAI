@@ -2,9 +2,9 @@
 
 import pytest
 
-from pai.observability import tracer as T
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_attribute_once, set_tracer
+from pai_trace import tracer as T
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_attribute_once, set_tracer
 
 DEVICES = [{"id": f"d{i}", "name": f"device {i}", "status": "online", "capabilities": []} for i in range(40)]
 BIG = [{"id": f"task_{i}", "capability": "files.grep", "parameters": {"pattern": "error"}} for i in range(40)]
@@ -77,7 +77,7 @@ def test_no_warning_for_one_span_small_values_allowed_pairs_or_once_only_writes(
 
 
 def test_llm_and_tool_events_are_checked_and_each_trace_is_separate():
-    from pai.observability import sensitive
+    from pai_trace import sensitive
 
     sensitive.configure_result_capture("full")  # the default hides tool output, which would leave nothing to compare
 

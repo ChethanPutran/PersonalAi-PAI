@@ -12,7 +12,7 @@ from neo4j import AsyncGraphDatabase
 from neo4j.exceptions import AuthError, Neo4jError, ServiceUnavailable
 
 from pai.config.models.memory import KnowledgeGraphBackend, KnowledgeGraphConfig
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # A graph that was down when the backend started (Neo4j still booting) is tried again on the next write, at most this

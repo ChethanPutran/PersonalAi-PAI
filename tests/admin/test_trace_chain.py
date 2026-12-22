@@ -13,8 +13,8 @@ from pai.observability.chain import (
     build_chain,
     record_follow_up,
 )
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, lifecycle_trace_id, set_tracer
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, lifecycle_trace_id, set_tracer
 
 RUN_ID = "run-7f3a"
 

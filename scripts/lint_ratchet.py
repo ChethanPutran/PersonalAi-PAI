@@ -36,9 +36,9 @@ BASELINE_DIR = Path(__file__).resolve().parent / "lint_baseline"
 
 # Folders each tool looks at. mypy covers the backend package only: tests and the device package have no strict
 # typing target yet (see docs/developer_guides/coding_standards.md, "Rollout").
-RUFF_PATHS = ("src", "device/src", "tests", "device/tests", "scripts")
-MYPY_PATHS = ("src/pai",)
-FORMAT_ROOTS = ("src/", "device/src/", "tests/", "device/tests/", "scripts/")
+RUFF_PATHS = ("src", "device/src", "packages/pai-trace/src", "tests", "device/tests", "packages/pai-trace/tests", "scripts")
+MYPY_PATHS = ("src/pai", "packages/pai-trace/src/pai_trace")
+FORMAT_ROOTS = ("src/", "device/src/", "packages/", "tests/", "device/tests/", "scripts/")
 
 # `path:line: error: message  [code]` (mypy with pretty = false).
 _MYPY_LINE = re.compile(

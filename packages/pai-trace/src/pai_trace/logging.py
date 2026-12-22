@@ -10,7 +10,7 @@ from typing import Any
 
 from loguru import logger
 
-from pai.config.models.logging import (
+from pai_trace.logging_config import (
     LogFileConfig,
     LoggingConfig,
 )

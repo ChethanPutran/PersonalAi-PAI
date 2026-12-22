@@ -40,7 +40,6 @@ from pai.llm.models import LLMMessage, LLMRequest
 from pai.llm.router import LLMRouter
 from pai.memory.manager import MemoryManager, _looks_like_retry
 from pai.memory.summary import HISTORY_WINDOW, compose_history
-from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.artifacts import (
     SELECTORS,
@@ -98,6 +97,7 @@ from pai.security.guards.llm_guard import PromptGuard
 from pai.security.scopes.filesystem import PATH_KEYS
 from pai.storage.repositories.chat import ChatRepository
 from pai.utils.structured import parse_structured
+from pai_trace.tracer import get_tracer, set_attribute_once
 
 # Sentinels used end-to-end. They never get a DB row; the orchestrator handles them.
 #   chat.reply: tell the user something. Needs no answer; the plan is simply finished.

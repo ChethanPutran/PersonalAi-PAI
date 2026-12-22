@@ -3,10 +3,10 @@ import json
 
 import pytest
 
-from pai.observability import sensitive
 from pai.observability.views import result_entries_view, task_result_view
 from pai.tasks.models import TaskResult
 from pai.tasks.values import HASH_LIMIT_BYTES, ValueKind, describe_output
+from pai_trace import sensitive
 
 
 def test_text_reports_utf8_size_and_hash_not_the_value():

@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase
 
 from pai.config.models.database import DatabaseBackend, DatabaseConfig
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 
 class Base(DeclarativeBase):

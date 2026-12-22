@@ -5,12 +5,12 @@ import uuid
 
 import pytest
 
-from pai.observability.sensitive import mask_parameters
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.artifacts import FILE_REFS_KEY, file_from_output, is_file_param
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.models import TaskSpec
 from pai.tasks.models import TaskResult
+from pai_trace.sensitive import mask_parameters
 
 PHOTO = "/data/user/0/app/cache/IMG_1.jpg"
 

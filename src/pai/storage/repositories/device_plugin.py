@@ -9,9 +9,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pai.observability.tracer import get_tracer
 from pai.storage.models import DevicePluginModel
 from pai.storage.repositories.base import BaseRepository
+from pai_trace.tracer import get_tracer
 
 
 def _utc_now() -> datetime:

@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from pai.core.lifecycle import Lifecycle
-from pai.observability.tracer import get_tracer
 from pai.orchestration.capability_router import (
     CapabilityRouter,
     CapabilityTarget,
 )
 from pai.orchestration.resource_scoring import ACT_MARGIN, ShadowLog, score_candidates
+from pai_trace.tracer import get_tracer
 
 if TYPE_CHECKING:
     from pai.devices.manager import DeviceManager

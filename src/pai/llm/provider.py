@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pai.common.enums.llm import LLMModel, LLMProviderName
 from pai.config.models.llm import LLMProviderConfig
-from pai.observability.tracer import current_trace_id, get_tracer
+from pai_trace.tracer import current_trace_id, get_tracer
 
 from .breakdown import current_breakdown, scale_to
 from .cost import COST_CONFIGURED, COST_PROVIDER, CostTracker, PriceBook, as_cost, compute_cost, current_route

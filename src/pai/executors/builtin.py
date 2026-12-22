@@ -11,9 +11,9 @@ from typing import Any
 from loguru import logger
 
 from pai.executors.base import BaseExecutor
-from pai.observability.sensitive import mask_parameters, mask_result
-from pai.observability.tracer import get_tracer
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
+from pai_trace.sensitive import mask_parameters, mask_result
+from pai_trace.tracer import get_tracer
 
 
 def _accepts_pause(handler: Any) -> bool:

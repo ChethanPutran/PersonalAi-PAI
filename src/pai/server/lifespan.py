@@ -10,14 +10,14 @@ from loguru import logger
 
 from pai.app_context import PAIAppContext
 from pai.config.app import Config
-from pai.observability import Tracer, TraceStore, set_tracer
+from pai.observability import Tracer, TraceStore, install_pai_tracing, set_tracer
 from pai.observability import frames as frame_trace
-from pai.observability.logging import shutdown_logging
 from pai.observability.resources import ResourceMonitor
-from pai.observability.sensitive import configure_result_capture
-from pai.observability.tracer import configure_repeat_warning, get_tracer
 from pai.security.audit.db_repository import DbAuditRepository
 from pai.server.shutdown import ShutdownReport, leftover_task_names, run_step
+from pai_trace.logging import shutdown_logging
+from pai_trace.sensitive import configure_result_capture
+from pai_trace.tracer import configure_repeat_warning, get_tracer
 
 
 def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
@@ -33,6 +33,7 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
         frame_trace.configure(
             max_frames=config.tracing.max_frames_per_request, stream_sample_every=config.tracing.stream_sample_every
         )
+        install_pai_tracing()  # PAI's rules for the standalone pai_trace package (idempotent)
         configure_result_capture(config.tracing.tool_results, environment=config.app.environment)
         configure_repeat_warning(config.tracing.warn_repeated_min_bytes)
         await store.start()

@@ -22,7 +22,6 @@ from pai.config.models.voice import VADConfig, VoiceConfig
 from pai.event_bus.bus import EventBus
 from pai.memory.manager import MemoryManager
 from pai.memory.safety import MemoryGuard, MemoryLayer, MemorySource, Provenance
-from pai.observability.store import TraceStore
 from pai.orchestration.execution_context import ContextManager, ExecutionContext
 from pai.orchestration.idempotency import IdempotencyKey, IdempotencyPolicy, IdempotencyRegistry
 from pai.planning.dag_scheduler import DAGScheduler
@@ -33,6 +32,7 @@ from pai.tasks.store import TaskStore
 from pai.voice.audio import sine
 from pai.voice.providers.fake import FakeSTT, FakeTTS
 from pai.voice.session import TurnOutcome, VoiceSession
+from pai_trace.store import TraceStore
 
 N = 300
 TOL_KB = 250  # a leak of >~0.8 KB per iteration shows up in a 300-iteration batch
@@ -329,7 +329,7 @@ async def test_streaming_sanitizer_does_not_leak():
 
 
 async def test_trace_store_is_a_bounded_ring(tmp_path):
-    from pai.observability.events import TraceEvent
+    from pai_trace.events import TraceEvent
 
     store = TraceStore(max_traces=50, max_events_per_trace=20, persist_dir=str(tmp_path))
     await store.start()

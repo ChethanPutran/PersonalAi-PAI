@@ -460,8 +460,8 @@ async def test_a_failing_store_delete_does_not_break_the_sweep():
 
 @pytest.fixture
 def traces():
-    from pai.observability.store import TraceStore
-    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    from pai_trace.store import TraceStore
+    from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
     before, store = get_tracer(), TraceStore(persist_dir=None)
     set_tracer(Tracer(store))

@@ -187,8 +187,8 @@ def _reload_generation(context: Any, config: Any) -> str:
 
 
 def _reload_tracing(context: Any, config: Any) -> str:
-    from pai.observability.sensitive import configure_result_capture
-    from pai.observability.tracer import configure_repeat_warning
+    from pai_trace.sensitive import configure_result_capture
+    from pai_trace.tracer import configure_repeat_warning
 
     mode = configure_result_capture(config.tracing.tool_results, environment=config.app.environment)
     size = configure_repeat_warning(config.tracing.warn_repeated_min_bytes)

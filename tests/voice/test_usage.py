@@ -1,8 +1,8 @@
 import time
 
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer
 from pai.voice import usage
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer
 
 
 def test_collect_summarize_and_trace_cost():

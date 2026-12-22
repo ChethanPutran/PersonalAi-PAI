@@ -6,9 +6,9 @@ from pai.documents import formats as F
 from pai.documents.ocr import PageInput
 from pai.documents.ocr import run as ocr_run
 from pai.notes.store import FileNoteStore, NoteError
-from pai.observability.decorators import traced
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_tracer
+from pai_trace.decorators import traced
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
 
 @pytest.fixture

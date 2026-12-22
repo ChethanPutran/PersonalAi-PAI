@@ -64,6 +64,9 @@ dependencies = [
 
     # Optional embedded device agent
     "pai-device",
+
+    # Tracing and logging (standalone package in packages/pai-trace)
+    "pai-trace",
 ]
 
 
@@ -191,12 +194,14 @@ where = ["src"]
 
 members = [
     "device",
+    "packages/pai-trace",
 ]
 
 # Resolve the device agent from the local workspace rather than PyPI.
 [tool.uv.sources]
 
 pai-device = { workspace = true }
+pai-trace = { workspace = true }
 # CPU-only torch on Linux: the default PyPI wheel drags in ~4 GB of CUDA libs (nvidia-*, triton) the server
 # never uses (embeddings run on CPU). macOS/Windows keep the regular wheel.
 torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
@@ -282,6 +287,7 @@ ignore = [
 # Tests: fixtures and asserts are not application code.
 "tests/**" = ["ANN", "D100", "PLR2004", "T20", "BLE", "B011", "RUF012", "F811", "E402", "E731"]
 "device/tests/**" = ["ANN", "D100", "PLR2004", "T20", "BLE", "B011", "RUF012"]
+"packages/*/tests/**" = ["ANN", "D100", "PLR2004", "T20", "BLE", "B011", "RUF012"]
 "plugin_registry/tests/**" = ["ANN", "D100", "PLR2004", "T20", "BLE", "B011", "RUF012", "F811", "E402", "E731"]  # tests, like tests/**
 # Command line tools talk to the user through stdout.
 "scripts/**" = ["T20", "PLR2004"]
@@ -302,7 +308,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 
-known-first-party = ["pai", "pai_device", "pai_update"]
+known-first-party = ["pai", "pai_device", "pai_update", "pai_trace"]
 
 
 # =============================================================================
@@ -354,7 +360,8 @@ asyncio_mode = "auto"
 
 # Run from the repo root; tests import each other as `tests.<area>.<module>`.
 testpaths = ["tests"]
-pythonpath = [".", "device/src"]  # device sources first: the CI environment is cached and holds an OLD pai_device
+# Workspace sources first: the CI environment is cached and holds an OLD pai_device (and may not hold pai_trace yet).
+pythonpath = [".", "device/src", "packages/pai-trace/src"]
 
 # Available test markers.
 markers = [

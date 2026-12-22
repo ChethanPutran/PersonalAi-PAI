@@ -27,7 +27,7 @@ from typing import Any
 from loguru import logger
 
 from pai.channels.tickets import TicketStore
-from pai.observability.tracer import get_tracer, lifecycle_trace_id
+from pai_trace.tracer import get_tracer, lifecycle_trace_id
 
 MAX_SESSIONS_PER_DEVICE = 3
 IDLE_TIMEOUT_S = 15 * 60

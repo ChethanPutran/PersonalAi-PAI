@@ -8,8 +8,8 @@ from typing import Any
 import httpx
 
 from pai.common.provider import ProviderError, ProviderFailure, ServiceProvider
-from pai.observability.outbound import host_of
-from pai.observability.tracer import get_tracer
+from pai_trace.outbound import host_of
+from pai_trace.tracer import get_tracer
 
 KINDS = ("web", "news", "images", "videos", "places")
 

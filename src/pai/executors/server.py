@@ -12,9 +12,9 @@ from loguru import logger
 from pai.common.enums.llm import LLMRouteName
 from pai.devices.manager import DeviceManager
 from pai.executors.base import BaseExecutor
-from pai.observability.sensitive import mask_parameters, mask_result
-from pai.observability.tracer import get_tracer
 from pai.observability.views import error_view
+from pai_trace.sensitive import mask_parameters, mask_result
+from pai_trace.tracer import get_tracer
 
 
 class NonRetryableTaskError(Exception):

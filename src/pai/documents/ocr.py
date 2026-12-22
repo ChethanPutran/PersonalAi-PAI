@@ -39,9 +39,9 @@ from pai.documents.tables import TableError
 from pai.documents.uploads import UploadError, clean_filename
 from pai.llm.guarded_call import ask_about_untrusted
 from pai.llm.models import MAX_IMAGE_BYTES, ImagePart
-from pai.observability.tracer import get_tracer
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.vision.images import sniff_image_type
+from pai_trace.tracer import get_tracer
 
 IMAGE_EXTS = {"png", "jpg", "jpeg", "webp", "gif", "tif", "tiff", "bmp"}
 SAVE_EXTS = ("txt", "md", "docx")

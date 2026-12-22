@@ -1,7 +1,7 @@
 """`set_attribute_once`: a big list repeated by many spans of one trace is written in full once (trace 194f5523)."""
 
-from pai.observability.store import TraceStore
-from pai.observability.tracer import NoOpSpan, Tracer, get_tracer, set_attribute_once, set_tracer
+from pai_trace.store import TraceStore
+from pai_trace.tracer import NoOpSpan, Tracer, get_tracer, set_attribute_once, set_tracer
 
 DEVICES = [{"id": f"d{i}", "name": f"device {i}", "status": "online", "capabilities": []} for i in range(6)]
 

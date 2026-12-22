@@ -210,7 +210,7 @@ def seed_traces(store) -> list[str]:
     import time as _t
     import uuid as _u
 
-    from pai.observability.events import TraceEvent
+    from pai_trace.events import TraceEvent
 
     now = _t.time()
     user = "11111111-aaaa-4bbb-8ccc-222222222222"

@@ -35,6 +35,7 @@ from pai.devices.manager import DeviceManager
 from pai.executors.builtin import BuiltinExecutor
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
+from pai.observability.profile import install_pai_tracing
 from pai.orchestration.builtin_capabilities import (
     BuiltinCapability,
     BuiltinCapabilityRegistry,
@@ -337,11 +338,16 @@ def _tests_ignore_local_overrides():
     load_config.cache_clear()
 
 
+# PAI's tracing rules (sensitive capabilities, `src/pai` code refs) for tests that use `pai_trace` without importing
+# `pai.observability`. Idempotent; the server lifespan applies them the same way.
+install_pai_tracing()
+
+
 @pytest.fixture(autouse=True)
 def _tool_result_mode_does_not_leak():
     """`tracing.tool_results` is one process-wide setting that every `create_app` lifespan sets. Put it back to the test
     default (`declared`, what `sensitive.reset()` uses) so a test does not depend on which app ran before it (ISS-0208)."""
-    from pai.observability.sensitive import configure_result_capture
+    from pai_trace.sensitive import configure_result_capture
 
     yield
     configure_result_capture("declared")

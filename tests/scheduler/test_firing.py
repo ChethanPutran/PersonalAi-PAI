@@ -262,8 +262,8 @@ async def test_classic_reminders_still_use_the_reminder_path_without_consent(sch
 
 
 async def test_a_scheduled_run_gets_its_own_trace_with_the_schedule_and_its_outcome(scheduler, tm, session_factory):
-    from pai.observability.store import TraceStore
-    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    from pai_trace.store import TraceStore
+    from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
     before, store = get_tracer(), TraceStore(persist_dir=None)
     set_tracer(Tracer(store))
