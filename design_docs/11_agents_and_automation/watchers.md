@@ -76,6 +76,7 @@ A spec the device refuses is reported back as an error report. Terminal conditio
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+| 2026-12-22 | 1.1 | `watch` no longer declares `trusted_output`: every `watch.*` result is untrusted for `$ref` taint (ISS-0081). Test `tests/watch/test_watch_output_untrusted.py` | A sample holds log-derived text (`matched`, `progress`, `detail`) |
 
 ## 8. Deep audit 2026-12-11
 

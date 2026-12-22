@@ -102,6 +102,10 @@ class AuthorizationConfig(BaseModel):
     #            "always"). Lets an agent work without a prompt per click, after ONE explicit approval.
     # Camera control is not affected: it stays once-only whatever this says.
     input_grant_scope: Literal["once", "session"] = "once"
+    # Hosts a plugin capability that declares the `network` permission may reach (a host name matches itself and its
+    # sub-domains; "*" = any host). Empty (the default) = every such capability is denied. Used for both a `url`
+    # parameter and a `host` (+ optional `port`) pair such as system_server `network.check` (ISS-0008).
+    network_hosts: list[str] = Field(default_factory=list)
     # Fan-out limits (orchestration.task_foreach; ADR-0004). Security settings, not tuning: a plan may only ask for
     # LESS. Checked when the plan is made and again on the real list when it runs (a longer list fails, nothing starts).
     #   foreach_max_items        items one fan-out may run (the list is refused, never cut, when it is longer)

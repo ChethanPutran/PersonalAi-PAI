@@ -105,6 +105,7 @@ See section 4.
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-22 | 1.1 | `PluginGuard.check` and its helpers deleted (ISS-0009); only the trusted-device store used by `/devices/{id}/trust` remains. Test `tests/security/test_plugin_guard_trust.py` | Dead and broken (`lookup_capability` exists nowhere); every rule it held is enforced on the live path (`SecurityManager.authorize`, the device) |
 
 ## 12. References
 
@@ -112,5 +113,5 @@ See section 4.
 
 ## Deep audit 2026-12-11
 
-- **ISS-0009 CONFIRMED.** `grep -rn "plugin_guard\|PluginGuard" src` finds only the construction (`app_context.py:299`), the orchestrator attribute (`orchestrator.py:169`) and the two `/devices/{id}/trust` routes; `PluginGuard.check` has no caller and calls `plugin_manager.lookup_capability` (`plugin_guard.py:122`), which exists nowhere. The trust list gates nothing. Also, `DELETE /devices/{id}/trust` has no ownership check but is keyed by the caller's own `user_id`, so it cannot touch another user's trust rows (not a vulnerability).
+- **ISS-0009 FIXED 2026-12-22: `PluginGuard.check` deleted (the least risky option: a second copy of rules the live path already enforces could only conflict); the trusted-device table stays and still gates nothing.** Original finding: **CONFIRMED.** `grep -rn "plugin_guard\|PluginGuard" src` finds only the construction (`app_context.py:299`), the orchestrator attribute (`orchestrator.py:169`) and the two `/devices/{id}/trust` routes; `PluginGuard.check` has no caller and calls `plugin_manager.lookup_capability` (`plugin_guard.py:122`), which exists nowhere. The trust list gates nothing. Also, `DELETE /devices/{id}/trust` has no ownership check but is keyed by the caller's own `user_id`, so it cannot touch another user's trust rows (not a vulnerability).
 - **ISS-0013 CONFIRMED by reading.** `inspect_request` (`llm_guard.py:274-343`) performs the same steps in `warn` and `sanitize` (escape boundaries, flag injection patterns, log a warning; nothing is removed); only `reject` raises. `StreamingSanitizer` reads the mode only for `off` (`stream_guard.py:49-50`); it never raises in `reject`. Config default: `request_mode: warn`, `response_mode: sanitize` (`config.yaml:433-434`).
