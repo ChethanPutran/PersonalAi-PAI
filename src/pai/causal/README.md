@@ -71,7 +71,7 @@ Tests: `tests/causal/test_analyzer.py` (traces are built the way the runtime wri
   another user's id is "I can't find that request"; admins get no exception here). Only the cause, hint, confidence and a few
   evidence lines are returned, not the graph.
 - Admin Traces view: **Why did this fail?** button on failed traces (`js/diagnosis.js`).
-- Retention: graphs are built on demand and never cached or stored; they live as long as the trace (`admin.history_retention_days`).
+- Retention: graphs are built on demand and never cached or stored; they live as long as the trace (`tracing.retention_days`, default 7 days of trace files).
 - Not built: the Flutter screen for one's own failed requests and the optional LLM explainer (see TODO).
 
 ## Replay and counterfactuals (Step 5, `replay.py`)

@@ -1,4 +1,4 @@
-"""Declared output shapes (docs/task-references-design.md, section 24).
+"""Declared output shapes (design_docs/01_orchestration/dag_planner/task_references_design.md, section 24).
 
 A capability may declare the shape of its result (manifest `outputSchema`, built-in `output`), in the same JSON-Schema
 subset as a parameter. The planner is shown it (`describe_shape`) and the planner's references are checked against it

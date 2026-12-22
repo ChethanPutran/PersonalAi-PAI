@@ -33,7 +33,7 @@ def test_postgres_needs_async_driver():
 def test_postgres_ddl_translation():
     out = _ddl_for("BOOLEAN NOT NULL DEFAULT 0", "postgresql")
     assert out == "BOOLEAN NOT NULL DEFAULT FALSE"
-    assert _ddl_for("DATETIME", "postgresql") == "TIMESTAMP"
+    assert _ddl_for("DATETIME", "postgresql") == "TIMESTAMP WITH TIME ZONE"  # ISS-0104: same as a fresh install
     assert _ddl_for("REAL", "postgresql") == "DOUBLE PRECISION"
     with pytest.raises(ValueError):
         _ddl_for("TEXT", "mysql")

@@ -79,7 +79,7 @@ def openai_voice_choices() -> list[dict[str, str]]:
 
 
 def whisper_model_choices() -> list[dict[str, str]]:
-    """Models the self-hosted Whisper server (Speaches) can load, as Hugging Face ids. Install one once (docs/voice.md)."""
+    """Models the self-hosted Whisper server (Speaches) can load, as Hugging Face ids. Install one once (design_docs/10_llm_and_voice/voice_pipeline.md)."""
     return [
         {"value": "Systran/faster-whisper-large-v3", "label": "Large v3 (best accuracy, ~3 GB, needs a GPU)"},
         {

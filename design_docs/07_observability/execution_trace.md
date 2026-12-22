@@ -51,3 +51,8 @@ Implemented. `tests/observability/test_full_values.py` (marker, spill, blob vali
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Replaced the placeholder with an audited design | Design docs system |
+
+## Change history (2026-12-22, low-severity issue sweep)
+
+- ISS-0062 fixed: `GET /system/traces` `total` is `TraceStore.count_traces(...)` (the match count, not the page length); test `packages/pai-trace/tests/test_tracing.py`.
+- ISS-0063 fixed: a run under an Idempotency-Key uses `IdempotencyKey.request_id` (hash of user, session, key) as its request and trace id, so two users with the same header value never share a trace; test `tests/orchestration/test_idempotency.py`.

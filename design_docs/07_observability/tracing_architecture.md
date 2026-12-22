@@ -56,3 +56,7 @@ Implemented. `.venv/bin/python -m pytest tests/observability -q -p no:cacheprovi
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Replaced the placeholder with an audited design | Design docs system |
 | 2026-12-11 | 1.2 | Repeated-value dedupe and warning, failure attribution fields, code references on failing spans, tool-result mode | Trace 194f5523 analysis |
+
+## Change history (2026-12-22, low-severity issue sweep)
+
+- ISS-0058 fixed: `tracing.enabled` and `tracing.folder` are deprecated and unused (tracing is always on); `tracing.persist_dir` is the real folder and is set in `config/config.yaml`.

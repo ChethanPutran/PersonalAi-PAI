@@ -1,6 +1,6 @@
 """Computer control from the agent's side: turning a screen observation into something a model can use.
 
-The device plugins (``computer_control`` on Linux and Android, see docs/computer_control.md) return the UI as a
+The device plugins (``computer_control`` on Linux and Android, see src/pai/agent/COMPUTER_CONTROL.md) return the UI as a
 JSON tree, optionally with a base64 screenshot. Dropped into a prompt as is, that is tens of thousands of tokens
 of boilerplate (and megabytes of base64) per step, slow and expensive, and it pushes the goal out of the context.
 ``format_observation`` keeps what the agent needs to choose the next action: the app, the screen size and a

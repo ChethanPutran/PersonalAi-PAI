@@ -11,6 +11,10 @@ Four independent checks, any of which stops a poisoning attempt:
   4. VOLUME      per-user write rate limit (a flood can't crowd out real memories).
 
 It never raises; it returns a typed WriteVerdict the caller acts on.
+
+Limits (ISS-0061): the stores do not enforce the guard themselves, only ``MemoryManager`` calls it; and with
+``memory.safety.mode: off`` the content check is skipped, so raw text is allowed as TRUSTED. ``off`` is for tests and
+tools only.
 """
 
 from __future__ import annotations

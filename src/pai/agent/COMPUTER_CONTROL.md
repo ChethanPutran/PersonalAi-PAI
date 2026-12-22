@@ -6,7 +6,7 @@ capabilities with the SAME parameters and result shapes; only the implementation
 planning and verification loop is NOT in the device plugins: they are small, fast, stateless actions. The
 backend agent calls them as tools (observe -> act -> observe -> verify).
 
-Spec: `.idea/components/computer_control.md`.
+Spec: `design_docs/*/computer_control_contract.md` (the contract) and `computer_control_plugin.md`.
 
 ## Reuse, don't reinvent
 

@@ -14,7 +14,7 @@
 
 # Channels: live streams from a device (design)
 
-Status: **proposal, nothing implemented.** Words like "decided" or "chosen" mean chosen for implementation, not built. First kind: `log.tail`. Branch base: `voice-enabled-features`.
+Status: **implemented for `log.tail`** (see [channels_log_tail.md](channels_log_tail.md); this text is the original proposal). Words like "decided" or "chosen" mean chosen for implementation, not built. First kind: `log.tail`. Branch base: `voice-enabled-features`.
 Work items are in [`channels_todo.md`](channels_todo.md).
 
 ## 1. Why

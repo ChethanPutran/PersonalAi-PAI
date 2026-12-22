@@ -91,3 +91,8 @@ Updated status: SQLite migration path Verified on a legacy-schema copy; PostgreS
 
 - **ISS-0104: CONFIRMED by reading, PostgreSQL not run.** `_ddl_for` maps `DATETIME` to `TIMESTAMP` (`migrations.py:70-73`) while the ORM columns are timezone-aware (`DateTime(timezone=True)`; e.g. `ScheduleModel.consent_granted_at`, `models.py:361`); a fresh PostgreSQL install creates `TIMESTAMP WITH TIME ZONE`, an upgraded one `TIMESTAMP WITHOUT TIME ZONE`. Whether asyncpg then rejects aware datetimes was not run (no `asyncpg`).
 - **ISS-0105 CONFIRMED:** `.venv/bin/python -c "import asyncpg"` -> `ModuleNotFoundError`; no test mentions `run_step` or `ShutdownReport` (`grep -rln tests`); the only `sqlite_to_postgres` reference is `tests/storage/test_database_backends.py:55` (`_fix`); no test iterates every route for authentication (the matrix in [../08_security/authorization_matrix_results.md](../08_security/authorization_matrix_results.md) is a ready-made one).
+
+## Change history (2026-12-22, low-severity issue sweep)
+
+- ISS-0104 fixed: PostgreSQL migrations add `DATETIME` columns as `TIMESTAMP WITH TIME ZONE`, matching a fresh install (existing databases keep what they have).
+- ISS-0105 partly fixed: `run_step` / `ShutdownReport` tests in `tests/server/test_shutdown_report.py`.

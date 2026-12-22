@@ -171,7 +171,7 @@ class DeviceAgent:
             TransferClient(self.api), self._files_values, files_installed=self._files_installed
         )
         self._transfer_tasks: set[asyncio.Task] = set()
-        # Live log channels (design: docs/channels-design.md). Fail closed: nothing streams until the backend reports the
+        # Live log channels (design: design_docs/04_communication/channels_design.md). Fail closed: nothing streams until the backend reports the
         # owner's ``allow_log_streaming`` switch for THIS device (``connected`` / ``device.switches`` frames).
         self.device_switches: dict[str, bool] = {
             "allow_log_streaming": False,

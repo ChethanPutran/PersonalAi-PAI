@@ -92,7 +92,7 @@ def _ddl_for(ddl: str, dialect: str) -> str:
         return (
             ddl.replace("DEFAULT 0", "DEFAULT FALSE")
             .replace("DEFAULT 1", "DEFAULT TRUE")
-            .replace("DATETIME", "TIMESTAMP")
+            .replace("DATETIME", "TIMESTAMP WITH TIME ZONE")  # = DateTime(timezone=True), what a fresh install makes
             .replace("REAL", "DOUBLE PRECISION")
         )
     raise ValueError(f"no schema upgrade support for dialect {dialect!r}")

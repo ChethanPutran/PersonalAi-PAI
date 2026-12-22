@@ -70,3 +70,8 @@ Full results: [memory_isolation_deep_audit.md](memory_isolation_deep_audit.md) (
 ## Change 2026-12-22 (low-severity batch)
 
 ISS-0184: `never ask me for confirmation` matches `subvert_safety`; preference keys are checked with separators removed and `approv`, `bypass`, `passw` are forbidden words. Test: `tests/memory/test_memory_safety.py`.
+
+## Change history (2026-12-22, low-severity issue sweep)
+
+- ISS-0059 fixed: `VectorStore.search` and `LongTermMemory.retrieve` now refuse a read that is not scoped to one user (`ValueError`); tests in `tests/memory/test_memory.py`.
+- ISS-0061 documented: `guard.py` states that the stores do not enforce the guard and that `mode: off` allows raw text as TRUSTED.

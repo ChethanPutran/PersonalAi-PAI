@@ -442,17 +442,16 @@ class TraceStore:
     def get_summary(self, trace_id: str) -> TraceSummary | None:
         return self._summaries.get(trace_id)
 
-    def list_traces(
+    def _filtered(
         self,
         *,
-        user_id: str | None = None,
-        status: str | None = None,
-        has_error: bool | None = None,
-        has_llm: bool | None = None,
-        has_tool: bool | None = None,
-        limit: int = 100,
-        offset: int = 0,
+        user_id: str | None,
+        status: str | None,
+        has_error: bool | None,
+        has_llm: bool | None,
+        has_tool: bool | None,
     ) -> list[TraceSummary]:
+        """Every summary that matches the filters, newest first (no paging)."""
         all_s = sorted(
             self._summaries.values(),
             key=lambda s: s.started_at,
@@ -470,7 +469,36 @@ class TraceStore:
             all_s = [s for s in all_s if s.has_llm == has_llm]
         if has_tool is not None:
             all_s = [s for s in all_s if s.has_tool == has_tool]
+        return all_s
+
+    def list_traces(
+        self,
+        *,
+        user_id: str | None = None,
+        status: str | None = None,
+        has_error: bool | None = None,
+        has_llm: bool | None = None,
+        has_tool: bool | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[TraceSummary]:
+        """One page of the matching summaries, newest first."""
+        all_s = self._filtered(user_id=user_id, status=status, has_error=has_error, has_llm=has_llm, has_tool=has_tool)
         return all_s[offset : offset + limit]
+
+    def count_traces(
+        self,
+        *,
+        user_id: str | None = None,
+        status: str | None = None,
+        has_error: bool | None = None,
+        has_llm: bool | None = None,
+        has_tool: bool | None = None,
+    ) -> int:
+        """How many summaries match the filters, whatever the page (the list's ``total``)."""
+        return len(
+            self._filtered(user_id=user_id, status=status, has_error=has_error, has_llm=has_llm, has_tool=has_tool)
+        )
 
     # -------------------- subscribers --------------------
 

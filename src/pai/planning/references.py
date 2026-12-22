@@ -1,4 +1,4 @@
-"""Task-to-task references (Phase 1 of docs/task-references-design.md).
+"""Task-to-task references (Phase 1 of design_docs/01_orchestration/dag_planner/task_references_design.md).
 
 A planner may write, as the WHOLE value of a task parameter, a reference to an earlier task's output:
 
@@ -267,7 +267,7 @@ WILDCARD = "*"
 def resolve_pointer(value: Any, pointer: str) -> Any:
     """Follow a JSON Pointer. Raises RefError(reference_unresolved) when a step does not exist.
 
-    One extension (docs/task-references-design.md, section 28): a `*` token on a LIST applies the rest of the pointer to
+    One extension (design_docs/01_orchestration/dag_planner/task_references_design.md, section 28): a `*` token on a LIST applies the rest of the pointer to
     every element and returns the list of results; any element that lacks the path fails the whole reference."""
     if not pointer:
         return value

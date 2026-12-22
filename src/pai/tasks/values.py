@@ -1,4 +1,4 @@
-"""What a task produced, described without the data itself (Phase 0 of docs/task-references-design.md).
+"""What a task produced, described without the data itself (Phase 0 of design_docs/01_orchestration/dag_planner/task_references_design.md).
 
 `describe_output(output)` classifies any executor output (text, structured data, number, list, a file, raw bytes,
 nothing) and returns an `OutputDescriptor`: kind, size, sha256, media type and a few shape hints. It NEVER contains

@@ -64,8 +64,10 @@ async def test_vector_store_adds_and_finds_a_document(tmp_path):
     vs = VectorStore(persistence_path=str(tmp_path), collection_name="t", embedding_model="all-MiniLM-L6-v2")
     try:
         await vs.initialize()
-        await vs.add_document("This is a test document about camera photos", {"source": "test"})
-        results = await vs.search("camera photos")
+        await vs.add_document("This is a test document about camera photos", {"source": "test", "user_id": "u1"})
+        with pytest.raises(ValueError):
+            await vs.search("camera photos")  # ISS-0059: no user, no search
+        results = await vs.search("camera photos", where={"user_id": {"$eq": "u1"}})
     except (
         ImportError,
         OSError,
@@ -87,6 +89,19 @@ async def test_two_users_can_write_the_same_preference_key(tmp_path):
     await ltm.set_preference("theme", "blue", user_id="a")  # update, not a duplicate
     assert (await ltm.get_preference_record("theme", user_id="a")).content == "blue"
     await ltm.shutdown()
+
+
+async def test_long_term_retrieve_requires_a_user(tmp_path):
+    """ISS-0059: no user, no read (it used to return every user's rows)."""
+    ltm = LongTermMemory(LongTermMemoryConfig(db_url=f"sqlite+aiosqlite:///{tmp_path / 'long.db'}"))
+    await ltm.initialize()
+    try:
+        await ltm.set_preference("theme", "dark", user_id="a")
+        with pytest.raises(ValueError):
+            await ltm.retrieve({"key_prefix": ""})
+        assert len(await ltm.retrieve({"key_prefix": "", "user_id": "a"})) >= 1
+    finally:
+        await ltm.shutdown()
 
 
 async def test_legacy_global_unique_key_is_migrated_and_idempotent(tmp_path):

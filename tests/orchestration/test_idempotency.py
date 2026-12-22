@@ -200,7 +200,9 @@ async def test_duplicate_post_runs_goal_once_and_persists_one_user_turn(chat_cli
     r3 = await chat_client.c.post("/chat", json=BODY, headers=h)
 
     assert [r.status_code for r in (r1, r2, r3)] == [200, 200, 200]
-    assert chat_client.orch.calls == ["req-abc"]  # ran once; key IS the request_id
+    assert chat_client.orch.calls == [
+        IdempotencyKey.from_header("req-abc", user_id="u1", session_id=BODY.get("session_id")).request_id
+    ]  # ran once
     assert r1.json() == r2.json() == r3.json()
     assert sorted(r.headers.get("idempotent-replay", "false") for r in (r1, r2)) == ["false", "true"]
     assert r3.headers["idempotent-replay"] == "true"
@@ -220,7 +222,9 @@ async def test_other_user_or_session_with_same_key_runs_separately(chat_client):
     chat_client.user["id"] = "u2"
     # (u2 can't use u1's session id)
     await chat_client.c.post("/chat", json={**BODY, "session_id": "s3"}, headers=h)
-    assert chat_client.orch.calls == ["same", "same", "same"]
+    assert (
+        len(chat_client.orch.calls) == 3 and len(set(chat_client.orch.calls)) == 3
+    )  # one run each, three distinct ids
 
 
 async def test_failed_run_is_retryable_after_short_ttl(chat_client):
@@ -296,3 +300,15 @@ async def test_execute_action_pauses_confirming_builtin_for_the_user(task_manage
     finally:
         pending.cancel()
         await asyncio.gather(pending, return_exceptions=True)
+
+
+def test_request_id_is_scoped_to_user_and_session() -> None:
+    """ISS-0063: the same header value from two users must not share one trace id; a retry keeps its id."""
+    a = IdempotencyKey.from_header("same-key", user_id="u1", session_id="s")
+    b = IdempotencyKey.from_header("same-key", user_id="u2", session_id="s")
+    again = IdempotencyKey.from_header("same-key", user_id="u1", session_id="s")
+    other_session = IdempotencyKey.from_header("same-key", user_id="u1", session_id="t")
+    assert a is not None and b is not None and again is not None and other_session is not None
+    assert a.request_id != b.request_id
+    assert a.request_id != other_session.request_id
+    assert a.request_id == again.request_id
