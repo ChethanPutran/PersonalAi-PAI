@@ -26,7 +26,7 @@ RUNS = int(os.environ.get("PAI_LIVE_RUNS", DEFAULT_RUNS))
 SHOW_HELDOUT_PLANS = os.environ.get("PAI_LIVE_SHOW_HELDOUT_PLANS") == "1"
 
 
-@pytest_asyncio.fixture(scope="module")
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def pool():
     return PlannerPool()
 

@@ -6,8 +6,6 @@ Needs the model endpoint (default http://127.0.0.1:8001/v1, the dev stack's llm-
 PAI_LIVE_LLM_URL / PAI_LIVE_LLM_MODEL; a server that needs a key: PAI_LIVE_LLM_API_KEY, read from the environment only). Without it every test here is skipped, never failed.
 """
 
-import asyncio
-
 import pytest
 import pytest_asyncio
 
@@ -22,21 +20,16 @@ def pytest_collection_modifyitems(config, items):
         if "tests/planning/live" not in str(item.fspath).replace("\\", "/"):
             continue
         item.add_marker(pytest.mark.live_llm)
+        # One loop for the whole file: the model client (httpx) and the cached answers outlive a single test.
+        # (pytest-asyncio 1.x ignores a custom `event_loop` fixture: ISS-0394.) First in the list = closest marker.
+        item.add_marker(pytest.mark.asyncio(loop_scope="module"), append=False)
         if reachable is None:
             reachable = harness.llm_reachable()
         if not reachable:
             item.add_marker(pytest.mark.skip(reason=f"planning model not reachable at {harness.LLM_URL}"))
 
 
-@pytest.fixture(scope="module")
-def event_loop():
-    """One loop for the whole file: the model client (httpx) and the cached answers outlive a single test."""
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
-
-
-@pytest_asyncio.fixture(scope="module")
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def planner(tmp_path_factory):
     return await harness.build_planner(tmp_path_factory.mktemp("live_planner"))
 

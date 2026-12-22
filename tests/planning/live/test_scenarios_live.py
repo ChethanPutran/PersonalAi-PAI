@@ -25,7 +25,7 @@ pytestmark = pytest.mark.live_llm
 NON_PLAN_CAPABILITIES = ("chat.reply", "chat.ask")
 
 
-@pytest_asyncio.fixture(scope="module")
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def planner(tmp_path_factory):
     return await fleet.build_fleet_planner(tmp_path_factory.mktemp("scenarios"))
 

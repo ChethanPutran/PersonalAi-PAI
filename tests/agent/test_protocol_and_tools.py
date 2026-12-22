@@ -72,6 +72,18 @@ def test_agent_and_chat_capabilities_are_never_granted():
             resolve_tool_patterns([p], AVAILABLE)
 
 
+@pytest.mark.parametrize("capability", ["watch.create", "watch.status", "transfer.send", "channel.open", "channel.read"])
+def test_watch_transfer_and_channel_capabilities_are_never_granted(capability):
+    """ISS-0086: a watch outlives the run, moving files is the user's call; by name and by glob, never offered."""
+    pool = [*AVAILABLE, capability]
+    with pytest.raises(AgentSpawnError, match="not allowed for agents"):
+        resolve_tool_patterns([capability], pool)
+    prefix = capability.split(".")[0]
+    with pytest.raises(AgentSpawnError):
+        resolve_tool_patterns([f"{prefix}.*"], pool)
+    assert resolve_tool_patterns(["*"], pool) == ["browser.open", "browser.read", "files.read"]
+
+
 def test_unknown_names_and_empty_globs_explain_themselves():
     with pytest.raises(
         AgentSpawnError, match=r"'camera.capture' is not an available capability.*Available: browser\.open"

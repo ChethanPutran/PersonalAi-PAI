@@ -98,6 +98,21 @@ class FireJob(BaseModel):
     manual: bool = False  # started by the owner with "Run now", not by the clock
 
 
+_CRON_HOUR_FIELD = 1  # minute hour day month weekday
+
+
+def _is_dst_repeat(cron: str, local_after: datetime, next_at: datetime) -> bool:
+    """True when ``next_at`` is the second pass through a wall-clock time at a DST fall-back.
+
+    Only for a cron with a FIXED hour (``30 1 * * *``): it already ran in the first pass, so the
+    repeat is skipped. A wildcard hour (``30 * * * *``) legitimately runs in both passes.
+    """
+    fields = cron.split()
+    if len(fields) <= _CRON_HOUR_FIELD or "*" in fields[_CRON_HOUR_FIELD]:
+        return False
+    return next_at.date() == local_after.date() and next_at.utcoffset() != local_after.utcoffset()
+
+
 class SchedulerService:
     """Async loop that turns due ScheduleModel rows into Tasks."""
 
@@ -579,6 +594,7 @@ class SchedulerService:
                 await session.commit()
         except Exception:
             logger.exception("Could not record outcome of schedule %s", job.schedule_id)
+        self._last_undeliverable.pop(job.schedule_id, None)  # ISS-0153: the run got through
         self._audit(
             job.schedule_id,
             job.user_id,
@@ -764,6 +780,8 @@ class SchedulerService:
         device_id: str | None = None,
     ) -> None:
         await repo.record_run(sched.id, status=status, at=now, error=error, task_id=task_id)
+        if status != "device_offline":
+            self._last_undeliverable.pop(sched.id, None)  # ISS-0153: a later outage is announced again
         self._audit(
             sched.id,
             sched.user_id,
@@ -920,10 +938,31 @@ class SchedulerService:
     ) -> None:
         """Move to the next occurrence after ``due_at`` (a replayed run) or after ``now``."""
         next_at = self._next_fire_at(sched, due_at or now)
+        if sched.kind == "interval":
+            if due_at is not None:
+                next_at = due_at + timedelta(seconds=sched.interval_seconds or 3600)  # replay: one step at a time
+            else:
+                next_at = self._interval_next(sched, _utc(sched.next_fire_at) if sched.next_fire_at else None, now)
         await repo.mark_fired(sched.id, fired_at=now, next_fire_at=next_at)
         sched.last_fired_at, sched.next_fire_at = now, next_at  # keep the loaded row in step
         if next_at is None:
             sched.enabled = False
+
+    @staticmethod
+    def _interval_next(sched: ScheduleModel, due: datetime | None, now: datetime) -> datetime:
+        """Next run of an interval schedule, anchored on the run's due time (ISS-0143).
+
+        Anchoring on ``now`` made every run late by up to one tick (a 70 s interval fired every 75 s).
+        When the schedule is more than one interval behind (a catch-up run), skip to the first
+        occurrence after ``now`` on the original cadence.
+        """
+        step = timedelta(seconds=sched.interval_seconds or 3600)
+        if due is None:
+            return now + step
+        nxt = due + step
+        if nxt <= now:
+            nxt += step * (math.floor((now - nxt) / step) + 1)
+        return nxt
 
     async def _resolve_device(self, sched: ScheduleModel) -> str | None:
         if sched.target_device_id:
@@ -962,6 +1001,8 @@ class SchedulerService:
             local_after = after.astimezone(tz)
             itr = croniter(sched.cron, local_after)
             next_at: datetime = itr.get_next(datetime)
+            if _is_dst_repeat(sched.cron, local_after, next_at):
+                next_at = itr.get_next(datetime)  # ISS-0144: do not run the same wall-clock time twice
             return next_at.astimezone(UTC)
         return None
 

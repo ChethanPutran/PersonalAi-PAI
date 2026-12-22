@@ -88,6 +88,7 @@ Full list with reproductions: [deep_audit_findings.md](deep_audit_findings.md); 
 | 2026-12-11 | 1.0 | Initial document of existing behaviour | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
 | 2026-12-11 | 1.2 | A `chat.reply` with explicit `raw: false` is said directly (no model call) when every tool succeeded; `Planner._mark_reports_raw` keeps it | A second model call after `schedule.create` for a reply the planner had already written (ISS-0217, #232) |
+| 2026-12-22 | 1.3 | Test fix: `test_run_queues_a_message_behind_an_acting_goal` waits on events instead of a 40 ms wall-clock window | ISS-0396 |
 
 ## A new message while an earlier goal of the session is running (ISS-0253)
 

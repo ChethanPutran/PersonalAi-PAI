@@ -48,3 +48,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
 | 2026-12-16 | 1.2 | Run now (`POST /schedules/{id}/run`) | The Automations screen's "Run now" (PAI-FE-011) |
 | 2026-12-22 | 1.3 | `ScheduleValidator.preflight` answers `approval_required` for a built-in that asks first (shares `TaskManager.confirming_builtins`); test `tests/scheduler/test_validation.py` | ISS-0141 |
+| 2026-12-22 | 1.4 | Interval runs are anchored on the due time (a catch-up skips to the next slot on the cadence); a fixed-hour cron skips the repeated hour at a DST fall-back; `_last_undeliverable` is reset by a run that gets through. Tests: `tests/scheduler/test_misfire.py` | ISS-0143, ISS-0144, ISS-0153 (part) |

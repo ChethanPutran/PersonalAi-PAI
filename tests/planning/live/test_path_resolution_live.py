@@ -64,7 +64,7 @@ async def _folder_facts(_user_id, device_id, plugin_id):
     )
 
 
-@pytest_asyncio.fixture(scope="module")
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def fleet_planner(tmp_path_factory):
     planner = await harness.build_planner(
         tmp_path_factory.mktemp("live_paths"), devices=FLEET, user_plugins=USER_PLUGINS

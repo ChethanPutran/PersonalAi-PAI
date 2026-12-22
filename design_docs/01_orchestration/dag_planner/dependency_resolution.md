@@ -52,3 +52,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
 | 2026-12-12 | 1.2 | The live-run registry keeps overlapping runs of one request id reachable | ISS-0234 |
+| 2026-12-22 | 1.3 | Verified: duplicate ids (ISS-0232) and overlapping runs (ISS-0234) are both refused/handled with tests; ISS-0151 closed | ISS-0151 |
