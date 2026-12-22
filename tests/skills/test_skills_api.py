@@ -195,7 +195,6 @@ def test_a_skill_has_no_authority_of_its_own(tmp_path: Path, quiet_reply: list[d
         return {"ok": True}
 
     with TestClient(create_application(_config(tmp_path))) as client:
-        alice = _register(client, "alice")
         orchestrator = client.app.state.context.orchestrator
         orchestrator.capability_router.builtin_registry.register(
             BuiltinCapability(
@@ -207,6 +206,7 @@ def test_a_skill_has_no_authority_of_its_own(tmp_path: Path, quiet_reply: list[d
                 confirmation_reason="test",
             )
         )
+        alice = _register(client, "alice")  # after the action exists: the router caches what a user is offered
         asked: list[Any] = []
 
         async def refuse(*args: Any, **kwargs: Any) -> Any:

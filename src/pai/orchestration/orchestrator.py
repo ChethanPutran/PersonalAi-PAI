@@ -142,6 +142,7 @@ from pai.security.guards.llm_guard import PromptGuard
 from pai.security.guards.plugin_guard import PluginGuard
 from pai.security.guards.stream_guard import StreamingSanitizer
 from pai.security.manager import SecurityManager
+from pai.skills.commands import draft_command
 from pai.skills.run import LAUNCH_RECORD_KEY, SkillStrategy
 from pai.skills.service import RUN_COMMAND, SkillError, SkillService, parse_run_command, status_of
 from pai.storage.repositories.chat import ChatRepository
@@ -726,6 +727,10 @@ class TaskOrchestrator(Manager):
             and parse_run_command(kwargs.get("goal") or "") is not None
         ):
             return await self._run_skill(user_id, kwargs)
+        skills = getattr(self, "skills", None)
+        if own is None and skills is not None and skills.config.enabled and not kwargs.get("agent_id"):
+            # "make me a skill that ..." is the same as typing /skill new: a draft, never stored by itself
+            kwargs["goal"] = draft_command(kwargs.get("goal") or "") or kwargs.get("goal")
         token = current_user.set(user_id)
         handle: ActiveRun | None = None
         handle_token = None

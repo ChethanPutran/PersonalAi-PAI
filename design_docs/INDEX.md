@@ -79,7 +79,7 @@
 | PAI-ORCH-024 | [Cancelling a Whole Request](01_orchestration/dag_planner/cancel_request.md) | Approved | Implemented |
 | PAI-ORCH-025 | [Durable State](01_orchestration/execution_engine/durable_state.md) | Proposed | **Not Started** |
 | PAI-ORCH-026 | [Resource Locking Between Parallel Steps](01_orchestration/dag_planner/resource_locking.md) | Approved | Implemented (flag off; plugin manifests and prompt note pending) |
-| PAI-ORCH-023 | [Skills](01_orchestration/skills.md) | Accepted | Phase 1 built 2026-12-22 (procedures, `/skills`, `/run`, app list, run form and live checklist; off by default) |
+| PAI-ORCH-023 | [Skills](01_orchestration/skills.md) | Accepted | Phase 1 built 2026-12-22 (procedures, `/skills`, `/run`, app list, run form and live checklist; off by default); PAI writes a skill on request and the app editor (phase 2a) |
 | PAI-ORCH-021 | [Task Verification](01_orchestration/execution_engine/task_verification.md) | Approved | Implemented (manifest postconditions, `sideEffects`, irreversible-retry gate) |
 | PAI-ORCH-016 | [Resource-Aware Routing (shadow-mode scorer)](01_orchestration/resource_aware_routing.md) | Approved | Shadow only (routing unchanged) |
 

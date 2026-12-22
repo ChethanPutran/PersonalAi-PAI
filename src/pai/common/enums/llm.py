@@ -32,6 +32,7 @@ class LLMRouteName(StrEnum):
     PLANNER_OUTLINE = "planner_outline"
     PLANNER_EXPAND = "planner_expand"
     PLANNER_CAPABILITY_SELECT = "planner_capability_select"
+    SKILL_DRAFT = "skill_draft"
     CHAT = "chat"
     CHAT_ROUTER = "chat_router"
     CHAT_SUMMARY = "chat_summary"

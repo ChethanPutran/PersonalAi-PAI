@@ -193,6 +193,7 @@ llm_routes:
   planner_outline:           {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # hierarchical planning: the outline
   planner_expand:            {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # hierarchical planning: one outline step in detail
   planner_capability_select: {provider: airouter, model: inclusionai/ling-3.0-flash}  # which capability families to show
+  skill_draft:               {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # "make me a skill that ...": writes the draft
   chat:                      {provider: airouter, model: inclusionai/ling-3.0-flash}  # replies + voice: latency matters most
   chat_router:               {provider: airouter, model: inclusionai/ling-3.0-flash}  # fast path: chat only, or act?
   chat_summary:              {provider: airouter, model: inclusionai/ling-3.0-flash}  # rolling chat summary (keep local if chats must stay here)
@@ -220,6 +221,7 @@ llm_reasoning:
   planner_outline: none
   planner_expand: none
   planner_capability_select: none
+  skill_draft: none
   chat_router: none
   chat: none
   # agent: none

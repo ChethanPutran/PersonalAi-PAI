@@ -124,9 +124,13 @@ class Skill {
     this.steps = const [],
     this.needs = const [],
     this.lastRun,
+    this.content = const {},
   });
 
   final String id;
+
+  /// The skill as the server sent it, for the editor (`SkillDraft.fromJson`).
+  final Map<String, Object?> content;
 
   /// The short name it is started with (`/run <slug>`).
   final String slug;
@@ -165,6 +169,7 @@ class Skill {
           if (n is String) n,
       ],
       lastRun: SkillRun.tryParse(raw['last_run']),
+      content: {for (final e in raw.entries) e.key.toString(): e.value},
     );
   }
 

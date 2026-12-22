@@ -12,6 +12,7 @@ llm_routes:
   planner_outline:           {provider: local, model: Qwen/Qwen3-32B-AWQ}
   planner_expand:            {provider: local, model: Qwen/Qwen3-32B-AWQ}
   planner_capability_select: {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  skill_draft:               {provider: local, model: Qwen/Qwen3-32B-AWQ}
   chat:                      {provider: local, model: Qwen/Qwen3-32B-AWQ}
   chat_router:               {provider: local, model: Qwen/Qwen3-32B-AWQ}
   chat_summary:              {provider: local, model: Qwen/Qwen3-32B-AWQ}

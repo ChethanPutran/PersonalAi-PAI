@@ -8,6 +8,7 @@ import 'package:pai_mobile/chat/request_progress.dart';
 import 'package:pai_mobile/chat/sse_client.dart';
 import 'package:pai_mobile/skills/skill.dart';
 import 'package:pai_mobile/skills/skill_checklist.dart';
+import 'package:pai_mobile/skills/skill_draft.dart';
 import 'package:pai_mobile/skills/skills_api.dart';
 import 'package:pai_mobile/ui/skills/skill_checklist_card.dart';
 import 'package:pai_mobile/ui/skills/skills_screen.dart';
@@ -42,9 +43,34 @@ class _Api implements SkillsApi {
   final calls = <String>[];
 
   @override
-  Future<List<Skill>> list() async {
+  Future<SkillList> list() async {
     if (failure != null) throw failure!;
-    return skills;
+    return SkillList(skills: skills, pending: pending);
+  }
+
+  WrittenDraft? pending;
+  final answers = <Object>[];
+  final sent = <Map<String, Object?>>[];
+
+  @override
+  Future<WrittenDraft> write(String description, {SkillDraft? current}) async {
+    calls.add('write:$description:${current?.name}');
+    final next = answers.removeAt(0);
+    if (next is WrittenDraft) return next;
+    throw next;
+  }
+
+  @override
+  Future<void> save(SkillDraft draft, {String? skillId}) async {
+    calls.add('save:$skillId');
+    sent.add(draft.toJson());
+    if (answers.isNotEmpty) throw answers.removeAt(0);
+  }
+
+  @override
+  Future<void> discardDraft() async {
+    calls.add('discard');
+    pending = null;
   }
 
   @override
@@ -238,6 +264,140 @@ void main() {
       );
       await t.pump();
       expect(find.byKey(const Key('skills-error')), findsOneWidget);
+    });
+  });
+
+  group('the editor', () {
+    WrittenDraft written({List<SkillIssue> issues = const []}) => WrittenDraft(
+      draft: SkillDraft.fromJson(const {
+        'name': 'Weekly report',
+        'description': 'Writes my report.',
+        'triggers': ['weekly report'],
+        'parameters': [
+          {'name': 'days', 'default': 7},
+        ],
+        'steps': [
+          {
+            'id': 'sum',
+            'say': 'Work it out',
+            'do': 'calc.eval',
+            'with': {'expression': '{{ days }} * 24'},
+            'on_failure': 'continue',
+          },
+          {'id': 'write', 'say': 'Write it'},
+        ],
+      }),
+      issues: issues,
+    );
+
+    test('keeps what it has no field for, and a number stays a number', () {
+      final json = written().draft.toJson();
+      expect(json['triggers'], ['weekly report']);
+      expect((json['steps']! as List).first, {
+        'id': 'sum',
+        'say': 'Work it out',
+        'do': 'calc.eval',
+        'with': {'expression': '{{ days }} * 24'},
+        'on_failure': 'continue',
+      });
+      expect((json['parameters']! as List).single, containsPair('default', 7));
+      final draft = written().draft..steps.removeAt(0);
+      draft.addStep();
+      expect(draft.steps.map((s) => s.id), ['write', 'step_2']);
+    });
+
+    Future<void> tapKey(WidgetTester t, String key) async {
+      final f = find.byKey(Key(key));
+      await t.ensureVisible(f);
+      await t.pump();
+      await t.tap(f);
+      await settle(t);
+    }
+
+    for (final look in [AppLook.quiet, AppLook.hud]) {
+      testWidgets('PAI writes it, the user changes it and saves (${look.name})', (t) async {
+        final api = _Api([])
+          ..answers.add(
+            written(
+              issues: const [SkillIssue(message: 'It is offline.', isError: false, stepId: 'sum')],
+            ),
+          );
+        await pumpHud(
+          t,
+          SkillsScreen(api: api, onRun: (_) {}),
+          look: look,
+          size: const Size(420, 2400),
+        );
+        await t.pump();
+        await tapKey(t, 'skills-new');
+        expect(t.widget<FilledButton>(find.byKey(const Key('skill-save'))).onPressed, isNull);
+        await t.enterText(find.byKey(const Key('skill-wish')), 'write my weekly report');
+        await t.pump();
+        await tapKey(t, 'skill-write');
+        expect(api.calls, ['write:write my weekly report:null']);
+        expect(find.text('Step 1 · always calc.eval'), findsOneWidget);
+        expect(find.text('It is offline.'), findsOneWidget);
+        expect(api.sent, isEmpty, reason: 'only Save stores it');
+
+        await tapKey(t, 'step-down-0');
+        await t.enterText(find.widgetWithText(TextFormField, 'Write it'), 'Write one page');
+        await tapKey(t, 'skill-save');
+        expect(api.calls.last, 'save:null');
+        final steps = api.sent.single['steps']! as List;
+        expect([for (final s in steps) (s as Map)['say']], ['Write one page', 'Work it out']);
+        expect(find.byKey(const Key('skill-save')), findsNothing, reason: 'back on the list');
+        expect(t.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a refused save says why on the step, and leaving asks first', (t) async {
+      final api = _Api([_row('Weekly report')])
+        ..answers.add(
+          const SkillRefusedException(
+            'No such tool.',
+            issues: [SkillIssue(message: 'Bad step.', isError: true, stepId: 'b')],
+          ),
+        );
+      await pumpHud(
+        t,
+        SkillsScreen(api: api, onRun: (_) {}),
+        look: AppLook.quiet,
+        size: const Size(420, 2400),
+      );
+      await t.pump();
+      await t.tap(find.text('Weekly report'));
+      await settle(t);
+      await tapKey(t, 'skill-edit');
+      await t.enterText(find.widgetWithText(TextFormField, 'Write the report'), 'Write');
+      await tapKey(t, 'skill-save');
+      expect(api.calls, ['save:id-Weekly report']);
+      expect(find.text('Bad step.'), findsOneWidget);
+      expect(find.byKey(const Key('skill-error')), findsOneWidget);
+      await t.tap(find.byTooltip('Back').last);
+      await settle(t);
+      expect(find.text('Leave without saving?'), findsOneWidget);
+      await t.tap(find.text('Leave'));
+      await settle(t);
+      expect(find.byKey(const Key('skill-save')), findsNothing);
+    });
+
+    testWidgets('a draft written in chat waits on the list and can be opened or dropped', (t) async {
+      final api = _Api([])..pending = written();
+      await pumpHud(
+        t,
+        SkillsScreen(api: api, onRun: (_) {}),
+        look: AppLook.quiet,
+        size: const Size(420, 2400),
+      );
+      await t.pump();
+      await t.tap(find.byKey(const Key('skills-pending')));
+      await settle(t);
+      expect(find.text('Step 2'), findsOneWidget);
+      await t.tap(find.byTooltip('Back'));
+      await settle(t);
+      await tapKey(t, 'skills-pending-discard');
+      expect(api.calls, ['discard']);
+      expect(find.byKey(const Key('skills-pending')), findsNothing);
     });
   });
 }
