@@ -29,8 +29,17 @@ _HOME = re.compile(r"(?:/home/[^/\s\"']+|/Users/[^/\s\"']+|[A-Za-z]:\\Users\\[^\
 _JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
 _ENROLL = re.compile(r"pai_enr_[A-Za-z0-9_-]+")
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+# A variable or key NAME that ends in a secret word (PAI_PASSWORD, OPENAI_API_KEY, db_secret), as ``NAME=value``,
+# ``NAME: value`` or the quoted forms of a printed dict (``'password': 'x'``, ``"token": "x"``).
 _ASSIGN = re.compile(
-    r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization)\b(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"
+    r"(?i)([A-Za-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|authorization|credential|private[_-]?key)[A-Za-z0-9_]*)"
+    r"([\"']?\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"
+)
+_URL_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@")
+# Well-known key shapes, whatever surrounds them: AWS access keys, GitHub, Slack, Google and sk- style API keys.
+_KEY_SHAPES = re.compile(
+    r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{30,}\b|\bgithub_pat_[A-Za-z0-9_]{30,}\b"
+    r"|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAIza[A-Za-z0-9_-]{30,}\b|\bsk-[A-Za-z0-9_-]{16,}"
 )
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
@@ -41,6 +50,8 @@ def redact(text: str) -> str:
     text = _JWT.sub("[token]", text)
     text = _ENROLL.sub("[token]", text)
     text = _BEARER.sub(lambda m: f"{m.group(1)} [token]", text)
+    text = _URL_CREDENTIALS.sub(lambda m: f"{m.group(1)}[redacted]@", text)
+    text = _KEY_SHAPES.sub("[token]", text)
     text = _ASSIGN.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", text)
     return _EMAIL.sub("[email]", text)
 

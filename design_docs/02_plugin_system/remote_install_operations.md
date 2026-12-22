@@ -71,3 +71,4 @@ Implemented. Tracker verified: `tests/plugins/test_operations.py` (11 tests) pas
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
+| 2026-12-22 | 1.1 | `POST /plugins/system/reload` calls `PluginManager.reload_registry` (no `PluginOperations.start`) and invalidates the capability router | ISS-0030 |

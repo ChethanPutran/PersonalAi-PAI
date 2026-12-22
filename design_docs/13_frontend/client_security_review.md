@@ -105,3 +105,4 @@ Rejects absolute names, `..`/`.` segments and entries that resolve outside the d
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First version | Deep audit |
 | 2026-12-22 | 1.1 | Pinned parameters (`BOUND_PARAMETERS`) are previewed whole up to 4000 characters (`PINNED_PREVIEW_MAX`), other values still cut at 120; test `tests/consent/test_shell_command_binding.py`. Open: the overlay's 3-parameter limit, default binding for `computer.*` | ISS-0124 |
+| 2026-12-22 | 1.2 | `PluginInstaller` refuses archives over 200 MB, expanding over 512 MB (gzip trailer read first) or over 20000 entries; signing still open | ISS-0125 |

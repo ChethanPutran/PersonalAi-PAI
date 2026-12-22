@@ -147,3 +147,4 @@ Verified (ran): sections 4.1 rows 2, 4, 5, 7, 8, 9; 4.2 rows 11, 12, 13, 15; 4.3
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial deep audit | Second-pass audit of the design docs system |
+| 2026-12-22 | 1.1 | `DevicePluginManager.install` rolls a failed upgrade back to the previous version | ISS-0158 |

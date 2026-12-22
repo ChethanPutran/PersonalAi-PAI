@@ -205,3 +205,35 @@ async def test_a_queued_operation_does_not_time_out_while_it_waits(make):
     await asyncio.sleep(0.4)  # four times the stall limit, silent the whole time
     assert (await ops.get(queued["id"], user_id="u1"))["status"] == "queued"
     await ops.stop()
+
+
+@pytest.mark.asyncio
+async def test_reloading_the_plugin_registry_does_not_fail_in_flight_installs(make):
+    """ISS-0030: POST /plugins/system/reload used to run the whole initialize, closing every open install as server_restarted."""
+    from pai.plugins.manager import PluginManager
+
+    devices = FakeDevices(["A"], connected=["A"])
+    ops = make(devices)
+    op = await ops.create(user_id="u1", device_id="A", plugin_id="camera", version="1.0.0", kind="install")
+
+    manager = object.__new__(PluginManager)
+
+    class Registry:
+        def __init__(self):
+            self.calls = 0
+
+        async def initialize(self):
+            self.calls += 1
+
+        def get_catalog(self):
+            return [SimpleNamespace(id="a", version="1"), SimpleNamespace(id="b", version="1")]
+
+        def get_manifest(self, *_a):
+            return None
+
+    manager.registry = Registry()
+    manager.operations = ops
+    assert await manager.reload_registry() == 2 and manager.registry.calls == 1
+    still = await ops.get(op["id"], user_id="u1")
+    assert still["status"] == "requested" and not still["terminal"]
+    await ops.stop()

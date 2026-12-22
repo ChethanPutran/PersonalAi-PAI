@@ -880,8 +880,9 @@ async def reload_plugins(
     _admin: str = Depends(get_current_admin),
 ) -> dict[str, Any]:
     pm = context.orchestrator.plugin_manager
-    await pm._on_initialize()  # the registry re-discovers every plugin folder itself
-    return {"reloaded": True, "plugin_count": len(pm.get_catalog())}
+    count = await pm.reload_registry()  # not _on_initialize: that fails every in-flight install (ISS-0030)
+    context.orchestrator.capability_router.invalidate()  # the capability index was built from the old catalog
+    return {"reloaded": True, "plugin_count": count}
 
 
 @router.get("/device/{device_id}/{plugin_id}/config")

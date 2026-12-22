@@ -490,3 +490,21 @@ def test_overwrite_and_create_dirs_follow_the_shared_contract(box):
     outside = box.root.parent / "outside.txt"
     assert box("files.copy", source=str(b), destination=str(outside), overwrite=True)["ok"] is False
     assert not outside.exists()
+
+
+def test_the_agents_own_folder_and_shell_startup_files_are_closed_and_hard_links_refused(monkeypatch, tmp_path):
+    """ISS-0161: ~/.pai (device token) and rc files with home allowed; a hard link inside a root is not opened."""
+    monkeypatch.setenv(MOD.ROOTS_ENV, str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".pai" / "state").mkdir(parents=True)
+    (tmp_path / ".pai" / "state" / "device_token").write_text("TOKEN")
+    (tmp_path / ".bashrc").write_text("echo hi")
+    plugin = MOD.create_plugin({})
+    for path in (".pai/state/device_token", ".bashrc"):
+        for cap, extra in (("files.read", {}), ("files.write", {"content": "x"})):
+            got = asyncio.run(plugin.invoke(cap, {"path": str(tmp_path / path), **extra}))
+            assert got["error"] == "path_denied", (cap, path, got)
+    (tmp_path / "a.txt").write_text("data")
+    os.link(tmp_path / "a.txt", tmp_path / "b.txt")
+    got = asyncio.run(plugin.invoke("files.read", {"path": str(tmp_path / "b.txt")}))
+    assert got["error"] == "path_denied"
