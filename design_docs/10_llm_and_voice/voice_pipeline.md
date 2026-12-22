@@ -174,3 +174,7 @@ Full results: [llm_robustness_audit.md](llm_robustness_audit.md) section 4. With
 - Cause: Speaches does not download a model on a transcription request (HTTP 404 "not installed locally"), so choosing a new model in the admin panel broke STT until it was installed by hand.
 - Change: `pai/voice/whisper_install.py` (`ensure_whisper_model`, `schedule_whisper_install`); `_reload_voice` in `pai/config/reload.py` starts a background check/install (`GET /v1/models`, then `POST /v1/models/{id}`) whenever voice settings are reloaded with `speech_to_text.provider: whisper_server`. Not done at startup; the first reload or a manual install covers that.
 - Test: `tests/voice/test_whisper_install.py`.
+
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0084: `OrchestratorTurnRunner` answers `UsageLimitExceeded` with the limit message (status failed). Test: `tests/voice/test_voice_route.py`.

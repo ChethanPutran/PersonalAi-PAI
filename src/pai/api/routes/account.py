@@ -24,6 +24,7 @@ from pai.api.user_pages import SitePage, render_user_page
 from pai.app_context import PAIAppContext, get_app_context
 from pai.devices.models import DeviceStatus
 from pai.security.tokens.auth import ahash_password, averify_password, create_access_token
+from pai.security.tokens.device_scope import narrow_to_device_scope
 from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now
 from pai.storage.models import UserModel
 from pai.storage.repositories.device_plugin import DevicePluginRepository
@@ -274,11 +275,14 @@ class AccountDevicesOut(BaseModel):
 
 @router.get("/devices")
 async def my_devices(
-    context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user)
+    request: Request, context: PAIAppContext = Depends(get_app_context), user_id: str = Depends(get_current_user)
 ) -> AccountDevicesOut:
     dm = context.orchestrator.device_manager
     out: list[AccountDeviceOut] = []
+    only = narrow_to_device_scope(request, None)  # a device credential sees only its own device (ISS-0194)
     for d in await dm.list_devices(user_id):
+        if only is not None and d.id != only:
+            continue
         out.append(
             AccountDeviceOut(
                 id=d.id,

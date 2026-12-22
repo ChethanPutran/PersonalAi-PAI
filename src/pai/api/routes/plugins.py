@@ -19,7 +19,7 @@ from pai.plugins.store import LocalArtifactStore
 from pai.plugins.updates import build_update_info, version_summary
 from pai.security.audit.models import AuditEventType
 from pai.security.remote_access import DEVICE_NOT_FOUND, remote_access_denial
-from pai.security.tokens.device_scope import enforce_device_scope
+from pai.security.tokens.device_scope import enforce_device_scope, narrow_to_device_scope
 from pai.version import MANIFEST_SCHEMA_MAX, MANIFEST_SCHEMA_MIN, MIN_SUPPORTED_APP_VERSION, RUNTIME_VERSION
 
 router = APIRouter(prefix="/plugins", tags=["plugins"])
@@ -158,6 +158,7 @@ async def versions_info() -> dict[str, Any]:
 
 @router.get("/updates")
 async def plugin_updates(
+    request: Request,
     device_id: str | None = None,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
@@ -165,6 +166,7 @@ async def plugin_updates(
     """Per device: installed plugins that have a newer version, with release notes and the
     capability diff. Devices of other users are never reported."""
     pm = context.orchestrator.plugin_manager
+    device_id = narrow_to_device_scope(request, device_id)
     devices = await context.orchestrator.device_manager.list_devices(user_id=user_id)
     if device_id is not None:
         devices = [d for d in devices if d.id == device_id]
@@ -194,6 +196,7 @@ async def plugin_updates(
 
 @router.get("/operations")
 async def list_operations(
+    request: Request,
     device_id: str | None = None,
     plugin_id: str | None = None,
     active: bool = Query(False, description="only operations still running"),
@@ -204,6 +207,7 @@ async def list_operations(
     """The caller's install/uninstall operations, newest first. The same objects are pushed live
     as ``{"type": "plugin.operation", "operation": {...}}`` on the device WebSocket; this is for
     first load and reconnects."""
+    device_id = narrow_to_device_scope(request, device_id)
     ops = context.orchestrator.plugin_manager.operations
     return {
         "operations": await ops.list(
@@ -214,12 +218,14 @@ async def list_operations(
 
 @router.get("/operations/{operation_id}")
 async def get_operation(
+    request: Request,
     operation_id: str,
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
 ) -> dict[str, Any]:
     op = await context.orchestrator.plugin_manager.operations.get(operation_id, user_id=user_id)
-    if op is None:
+    scope = getattr(request.state, "device_scope", None)
+    if op is None or (scope and op.get("device_id") != scope):
         raise HTTPException(404, "Operation not found")
     return op
 

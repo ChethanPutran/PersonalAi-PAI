@@ -1,7 +1,7 @@
 """requireConfirmation -> approval gate; approved run -> task-bound token verified."""
 
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -170,8 +170,8 @@ def test_origin_policy_autonomous_write_needs_approval_and_remembered_consent(mo
     # user-direct passes the origin policy; consent still required by permission declaration
     first = asyncio.run(sm.authorize(origin=Origin.USER_DIRECT, **kw))
     assert first.effect != DecisionEffect.DENY or "Role" not in first.reason
-    sm.grant_consent("u1", "p1", "camera.capture", ttl=timedelta(minutes=5))  # ConsentManager.grant wired
-    sm.revoke_consent("u1", "p1", "camera.capture")  # ...and revoke
+    sm.authorization.consent_manager.grant("user:u1", "p1", "camera.capture", datetime.now(UTC) + timedelta(minutes=5))
+    sm.authorization.consent_manager.revoke("user:u1", "p1", "camera.capture")
     with pytest.raises(AuthorizationDenied):
         asyncio.run(
             sm.require_authorization(origin=Origin.USER_DIRECT, **{**kw, "scope": ScopeContext(allowed_devices=[])})

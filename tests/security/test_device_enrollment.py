@@ -222,3 +222,27 @@ def test_a_device_token_of_another_users_device_is_refused(world):
     tok = create_device_token(uid, "dev-mallory")  # signed for alice, device is mallory's
     r = client.get(f"{API}/devices/dev-mallory/remote-access", headers={"Authorization": f"Bearer {tok}"})
     assert r.status_code == 401 and r.json()["code"] == "device_revoked"
+
+
+def test_a_device_token_sees_only_its_own_device_in_user_wide_listings(world):
+    """ISS-0194: /account/devices, /plugins/updates and /plugins/operations are narrowed to the token's device."""
+    app, client, uid, alice, _, _ = world
+    assert _register(client, alice, "scope-a").status_code == 200
+    assert _register(client, alice, "scope-b").status_code == 200
+    tok = enroll(client, mint(app, client, uid, "scope-a")).json()["access_token"]
+    h = {"Authorization": f"Bearer {tok}"}
+    ids = [d["id"] for d in client.get(f"{API}/account/devices", headers=h).json()["devices"]]
+    assert ids == ["scope-a"]
+    login_ids = {d["id"] for d in client.get(f"{API}/account/devices", headers=alice).json()["devices"]}
+    assert {"scope-a", "scope-b"} <= login_ids  # a login token still sees every device
+    own = client.get(f"{API}/plugins/updates", headers=h)
+    assert own.status_code == 200 and set(own.json()["devices"]) <= {"scope-a"}
+    assert client.get(f"{API}/plugins/updates?device_id=scope-b", headers=h).status_code == 403
+    assert client.get(f"{API}/plugins/operations?device_id=scope-b", headers=h).status_code == 403
+    assert client.get(f"{API}/plugins/operations", headers=h).status_code == 200
+
+
+def test_the_document_index_pseudo_device_id_cannot_be_registered(world):
+    """ISS-0074: "server" names the user's own uploads in the document index, so no device may take it."""
+    _, client, _, alice, _, _ = world
+    assert _register(client, alice, "server").status_code == 400

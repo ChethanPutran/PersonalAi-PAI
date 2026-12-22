@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user, get_db
 from pai.app_context import PAIAppContext, get_app_context
-from pai.notifications.push_service import PushTokenRepository
+from pai.notifications.push_service import PushTokenOwnedByAnotherUser, PushTokenRepository
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -36,12 +36,15 @@ async def register_push_token(
         raise HTTPException(403, "Not your device")
 
     repo = PushTokenRepository(session)
-    row = await repo.upsert(
-        device_id=device_id,
-        user_id=user_id,
-        token=payload.token,
-        platform=payload.platform,
-    )
+    try:
+        row = await repo.upsert(
+            device_id=device_id,
+            user_id=user_id,
+            token=payload.token,
+            platform=payload.platform,
+        )
+    except PushTokenOwnedByAnotherUser as err:
+        raise HTTPException(409, "Push token is registered to another account") from err
     await session.commit()
     return {"ok": True, "id": row.id, "token": row.token}
 
@@ -60,6 +63,6 @@ async def unregister_push_token(
         raise HTTPException(404, "Device not found")
 
     repo = PushTokenRepository(session)
-    await repo.delete_token(token)
+    await repo.delete_token(token, user_id=user_id, device_id=device_id)
     await session.commit()
     return Response(status_code=204)

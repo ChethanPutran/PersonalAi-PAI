@@ -38,6 +38,14 @@ class NoteStore(Protocol):
     ) -> builtins.list[dict[str, Any]]: ...
 
 
+def check_size(max_chars: int, **texts: Any) -> None:
+    """The store enforces the per-note size itself, so a caller that skipped the capability's own check (a route, a
+    script) cannot write an oversized note (ISS-0075)."""
+    for name, value in texts.items():
+        if isinstance(value, str) and len(value) > max_chars:
+            raise NoteError(f"The {name} is too long (limit {max_chars} characters).")
+
+
 def _match(n: dict[str, Any], query: str, tag: str) -> bool:
     if tag and tag.lower() not in n["tags"]:
         return False
@@ -70,6 +78,7 @@ class DatabaseNoteStore:
         },
     )
     async def create(self, user_id: str, title: str, body: str, tags: builtins.list[str]) -> dict[str, Any]:
+        check_size(self.max_chars, title=title, body=body)
         async with self.sf() as s:
             count = (
                 await s.execute(select(func.count()).select_from(NoteModel).where(NoteModel.user_id == user_id))
@@ -98,6 +107,7 @@ class DatabaseNoteStore:
         attrs=lambda self, user_id, note_id, fields: {"storage": type(self).__name__, "fields": sorted(fields)},
     )
     async def update(self, user_id: str, note_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+        check_size(self.max_chars, title=fields.get("title"), body=fields.get("body"))
         async with self.sf() as s:
             m = await self._own(s, user_id, note_id)
             for k in ("title", "body"):
@@ -170,6 +180,7 @@ class FileNoteStore:
         },
     )
     async def create(self, user_id: str, title: str, body: str, tags: builtins.list[str]) -> dict[str, Any]:
+        check_size(self.max_chars, title=title, body=body)
         d = self._dir(user_id)
         if len(list(d.glob("*.json"))) >= self.max_notes:
             raise NoteError(f"You have reached the limit of {self.max_notes} notes. Delete some first.")
@@ -194,6 +205,7 @@ class FileNoteStore:
         attrs=lambda self, user_id, note_id, fields: {"storage": type(self).__name__, "fields": sorted(fields)},
     )
     async def update(self, user_id: str, note_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+        check_size(self.max_chars, title=fields.get("title"), body=fields.get("body"))
         p = self._path(user_id, note_id)
         n = self._read(p)
         for k in ("title", "body"):

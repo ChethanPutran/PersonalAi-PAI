@@ -501,3 +501,28 @@ async def test_unpriced_generation_is_refused_for_a_limited_user_only():
     assert calls == []
     await svc(h, usage_guard=_LimitGuard(None)).image("u1", "a fox")  # unlimited user: fine
     assert calls
+
+
+@pytest.mark.asyncio
+async def test_a_result_link_to_a_private_address_is_not_downloaded():
+    """ISS-0087: with a real client (none injected) the image link must resolve to public addresses only."""
+    provider = GenerationService(GenerationConfig(), type("S", (), {"generation_api_key": "sk-secret"})())
+    assert provider._client is None
+    for url in ("https://127.0.0.1/x.png", "https://169.254.169.254/latest/meta-data", "https://[::1]/x.png"):
+        with pytest.raises(GenerationError, match="private or internal"):
+            await provider._download(url)
+
+
+def test_the_video_capability_outlives_the_longest_video_job():
+    """ISS-0087: the capability timeout covers start + render wait + download for the configured poll timeout."""
+    from pai.documents.ai_tools import build_ai_tools
+
+    def timeout_for(poll: float) -> int:
+        gen = GenerationService(GenerationConfig(video={"poll_timeout_seconds": poll}), None)
+        caps = build_ai_tools(object(), llm=None, guard=None, generation=gen)
+        return next(c.timeout_seconds for c in caps if c.id == "document.generate_video")
+
+    assert timeout_for(600) >= 900
+    long_job = timeout_for(3600)
+    assert long_job > 3600
+    assert long_job >= GenerationConfig(video={"poll_timeout_seconds": 3600}).timeout_seconds + 3600

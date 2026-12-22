@@ -82,3 +82,7 @@ Crafted file names were run through `DocumentUploads.upload` (45 names). Files o
 Gaps (denylist, `BLOCKED_EXTENSIONS`): not refused and stored: `a.sh` followed by a zero-width space, `a.s<ZWSP>h`, an RLO character before the extension, a Cyrillic `е` in `.exе`, `.hta .reg .pif .vbe .wsf .msix .deb .rpm .appimage .run .js .py .php .html .svg`; a 400-character name loses its extension through the 200-character cut and gets the misleading error "give the file a name with an extension". Downloads are always attachments and files are never executed server-side, so severity is Low.
 
 The upload route checks `Content-Length` only when present and numeric, then calls `await request.body()` (`api/routes/documents.py:153-156`): a chunked body with no length is read fully into memory before the 25 MB check in `DocumentUploads.upload` (any logged-in user; Medium DoS, by reading). `_docx_text` caps only `word/document.xml` at 64 MB (declared size), no regex or time bound; PDF reading (pypdf) has no page or time limit in `extract_pages`; `pypdf` is absent so it was not run.
+
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0074: device id `server` (the index's pseudo device) is refused at registration. ISS-0186: upload names are NFKC-normalised, control/format characters dropped, and the blocked-extension list extended. Tests: `tests/security/test_device_enrollment.py`, `tests/documents/test_uploads.py`.

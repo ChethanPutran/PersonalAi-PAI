@@ -101,3 +101,7 @@ Second pass, dynamic: all results, tables and reproduction in [../08_security/au
 | New | 8 more findings (F-SEC-A1 to A12): unauthenticated `devices/ws/translate|permissions`, 500 on unknown task ids, `X-PAI-Device-Id` bypass of the remote switches, immortal device tokens, device credential can read user-wide device lists |
 
 The statement in section 3 "No route was found that returns another user's data to a logged-in user, apart from F3" is confirmed for reads and for B-targeted writes (reconcile is the only cross-user write found).
+
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0094: `_require_owned_task` treats an ownerless task as nobody's (404). ISS-0194: `narrow_to_device_scope` limits `/account/devices`, `/plugins/updates` and `/plugins/operations` to the device credential's own device. Tests: `tests/server/test_task_owner_guard.py`, `tests/security/test_device_enrollment.py`.

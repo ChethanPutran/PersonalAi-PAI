@@ -61,3 +61,7 @@ reconfigure, Gemini image/speech/video, provider contract, voice health rows) pa
 ## 8. Deep audit 2026-12-11
 
 Full results: [llm_robustness_audit.md](llm_robustness_audit.md) section 5. ISS-0087 CONFIRMED by reading both halves: `poll_timeout_seconds` may be 3600 while the capability timeout is 900, and `_download` fetches any `https://` URL named in the provider response without an address check (blind SSRF if `generation.base_url` is a hostile or custom provider; no redirects, size capped). Default prices are all `null` (`config.yaml:572-574`), so generation cost is unknown, never counts toward a user's month and cannot reach a limit; `_record` ignores its `user_id` argument. Not run against a real provider.
+
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0087: the `document.generate_video` capability timeout is derived from the video job budget; generated-image download checks the host resolves to public addresses only. Tests: `tests/generation/test_generation.py`.

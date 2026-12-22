@@ -223,3 +223,19 @@ async def test_two_notes_with_one_title_delete_nothing_and_another_users_note_ne
     assert (await store.get("u1", a["id"]))["title"] == "Todo"
     with pytest.raises(NoteError, match="not found"):
         await h["notes.delete"]({"id": "todo"}, user_id="u2")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["db", "files"])
+async def test_the_store_itself_enforces_the_note_size(kind, session_factory, tmp_path):
+    """ISS-0075: an oversized body or title is refused by the store, not only by the capability."""
+    if kind == "db":
+        store = DatabaseNoteStore(session_factory, max_notes=3, max_chars=1000)
+    else:
+        store = FileNoteStore(str(tmp_path), max_notes=3, max_chars=1000)
+    with pytest.raises(NoteError, match="too long"):
+        await store.create("u1", "t", "x" * 1001, [])
+    note = await store.create("u1", "t", "x" * 1000, [])
+    with pytest.raises(NoteError, match="too long"):
+        await store.update("u1", note["id"], {"body": "y" * 1001})
+    assert (await store.get("u1", note["id"]))["body"] == "x" * 1000

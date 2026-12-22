@@ -34,6 +34,27 @@ def _slug(prompt: str) -> str:
     return "-".join(w).lower()[:40] or "generated"
 
 
+VIDEO_CAPABILITY_TIMEOUT_SECONDS = 900  # floor; the video job's own budget can be longer (ISS-0087)
+_VIDEO_TIMEOUT_MARGIN_SECONDS = 30
+
+
+def _video_timeout(generation: Any) -> int:
+    """The video capability may run as long as one whole video job (start + render wait + download) plus a margin.
+
+    A fixed 900 s cut a job whose ``poll_timeout_seconds`` the admin raised towards 3600. Read at build time, so a
+    changed poll timeout applies after a restart.
+    """
+    from pai.config.models.generation import GenerationConfig
+    from pai.generation.service import GenerationService
+
+    cfg = getattr(generation, "cfg", None)
+    if not isinstance(cfg, GenerationConfig):  # a test double or no generation service
+        return VIDEO_CAPABILITY_TIMEOUT_SECONDS
+
+    job = GenerationService._chain_timeout(cfg, "video")
+    return max(VIDEO_CAPABILITY_TIMEOUT_SECONDS, int(job) + _VIDEO_TIMEOUT_MARGIN_SECONDS)
+
+
 def build_ai_tools(service: Any, *, llm: Any, guard: Any, generation: Any) -> list[BuiltinCapability]:
     def _uploads() -> Any:
         if service.uploads is None:
@@ -353,7 +374,7 @@ def build_ai_tools(service: Any, *, llm: Any, guard: Any, generation: Any) -> li
                 _video,
                 "A model will create a video from this description. It sends the description to an outside AI service, takes "
                 "minutes and can be expensive.",
-                900,
+                _video_timeout(generation),
             ),
         ]
     return caps

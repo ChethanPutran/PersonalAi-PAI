@@ -101,3 +101,7 @@ Severity: money-total errors are Medium (bug); raw-CSV formulas Low (the model o
 ## 9. Change 2026-12-22 (ISS-0181)
 
 `tables.to_number` is strict: only currency symbols/codes are stripped, thousands groups must be exactly three digits (`1,5` is no number, not 15), any other letter makes the cell text (`INV-1001`, `12abc34`), and an exponent longer than two digits or a cell over 64 characters is refused (`1e400` no longer reaches arithmetic). Non-numbers land in `skipped`. Test: `tests/documents/test_spreadsheet_tools.py::test_to_number`.
+
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0183: raw CSV `content` (create, append, replace) is parsed and written through the formula-prefix rule; plain numbers stay numbers. Test: `tests/documents/test_document_formats.py`.

@@ -12,6 +12,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from pai.api.routes import voice as voice_routes
 from pai.config.models.voice import VADConfig, VoiceConfig, VoiceLimits
+from pai.llm.limits import UsageLimitExceeded
 from pai.orchestration.streaming import QueueReplySink
 from pai.security.tokens.auth import create_access_token
 from pai.voice import runner as runner_mod
@@ -264,6 +265,8 @@ class FakeOrchestrator:
             await h(SimpleNamespace(data={"request_id": request_id, "stage": "executing", "message": "Running…"}))
         if self.behaviour == "hang":
             await asyncio.sleep(30)
+        if self.behaviour == "limit":
+            raise UsageLimitExceeded("u", 5.0, 5.0)
         await reply_sink.on_delta("It is sunny.")
         return {"status": "completed", "results": [{"capability": "chat.reply", "reply": "It is sunny."}]}
 
@@ -351,3 +354,18 @@ def test_real_speech_audio_flows_over_the_wire_with_espeak():
     assert seconds > 1.0, seconds  # "Hello there. How can I help?" spoken for real
     assert rms(pcm) > 0.01  # actual speech energy, not silence
     assert len(chunks) > 5  # arrived as a stream of chunks, not one blob
+
+
+async def test_a_usage_limit_is_spoken_as_the_limit_not_a_generic_error(monkeypatch):
+    """ISS-0084: the caller hears the limit message, and the turn is stored as failed."""
+    monkeypatch.setattr(runner_mod, "ChatRepository", FakeChatRepo)
+    FakeRepoStore.messages.clear()
+    r = runner_mod.OrchestratorTurnRunner(FakeOrchestrator("limit"), FakeDB())
+
+    async def on_status(stage, message): ...
+
+    out = await r.run_turn(
+        user_id="u", session_id="s", device_id=None, text="hi", turn_id="t", sink=QueueReplySink(), on_status=on_status
+    )
+    assert out.status == "failed" and "usage limit" in out.reply and "went wrong" not in out.reply
+    assert FakeRepoStore.messages[-1] == ("s", "assistant", out.reply, "failed")

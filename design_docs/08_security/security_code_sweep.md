@@ -121,3 +121,7 @@ Refused: loopback (`127.0.0.1`, `localhost`, `localhost.`, `::1`, `::ffff:127.0.
 ## 11. References
 
 `design_docs/12_builtin_plugins` for the web_search and generation designs.
+
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0196: generated-image downloads refuse non-public addresses; the device WebSocket reject log no longer prints token characters.

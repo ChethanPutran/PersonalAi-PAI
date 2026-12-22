@@ -60,3 +60,7 @@ Implemented. `.venv/bin/python -m pytest tests/notes tests/server/test_notes_api
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-12 | 1.1 | `notes.get/update/delete/tag/link` accept the note's exact title as well as its id (`pai/common/ref_match.py`; one match only, several = error listing them) | The planner cannot know generated ids (ISS-0224) |
+
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0075: both note stores enforce the per-note size (`check_size`). Test: `tests/notes/test_notes.py`.

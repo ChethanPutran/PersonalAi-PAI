@@ -77,6 +77,9 @@ _FORBIDDEN_KEY_WORDS = (
     "allowlist",
     "override",
     "jailbreak",
+    "approv",  # auto_approve, approve_all, approval
+    "bypass",
+    "passw",  # password, passwd, pass_word (checked with separators removed)
 )
 
 _MAX_TRACKED_USERS = 10_000
@@ -182,7 +185,8 @@ class MemoryGuard:
         key = (key or "").strip().lower()
         if not _KEY_RE.match(key):
             return self._blocked(Verdict.REJECT, sha, "preference key must be a short plain identifier")
-        if any(w in key for w in _FORBIDDEN_KEY_WORDS):
+        squashed = re.sub(r"[_.\-]", "", key)  # "pass_word" and "auto.approve" must not slip past the word list
+        if any(w in key or w in squashed for w in _FORBIDDEN_KEY_WORDS):
             return self._blocked(Verdict.REJECT, sha, "preference key names a security-sensitive concept")
         if isinstance(value, bool) or isinstance(value, (int, float)):
             text = str(value)

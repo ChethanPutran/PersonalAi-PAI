@@ -155,3 +155,17 @@ def test_a_token_without_an_expiry_is_refused(world):
         algorithm=auth.JWT_ALGORITHM,
     )
     assert auth.decode_access_token(ok) == "someone"
+
+
+def test_the_last_administrator_cannot_be_demoted(tmp_path):
+    """ISS-0101: an admin cannot remove the last admin's rights (their own included); with two admins one can step down."""
+    with TestClient(create_application(isolated_config(tmp_path))) as client:
+        token, admin_id = signup(client, "only@example.com")  # the first account is the admin
+        h = bearer(token)
+        url = f"/api/v1/system/users/{admin_id}"
+        assert client.patch(url, headers=h, json={"is_admin": False}).status_code == 409
+        made = client.post(
+            "/api/v1/system/users", headers=h, json={"email": "two@example.com", "password": "correct-horse-1", "is_admin": True}
+        )
+        assert made.status_code == 201
+        assert client.patch(url, headers=h, json={"is_admin": False}).status_code == 200

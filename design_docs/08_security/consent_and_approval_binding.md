@@ -146,3 +146,7 @@ Adversarial cases run through the real classes ([authorization_matrix_results.md
 | Replay `grant_from_confirmation` for the same task twice | the service accepts it (a re-approval replaces the first grant: one row); the route blocks it with 409 because the task is no longer PAUSED. Service-level calls (agents) are not guarded |
 
 Not verified: grants and `find_grant` against PostgreSQL; `agent_tools` widening (see [authorization_pipeline.md](authorization_pipeline.md) deep audit).
+
+## Change 2026-12-22 (low-severity batch)
+
+ISS-0198: `SecurityManager.grant_consent`, `revoke_consent` and the `remember_consent_for` parameter were deleted (no callers).
