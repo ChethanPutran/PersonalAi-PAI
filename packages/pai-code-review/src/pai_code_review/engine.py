@@ -60,7 +60,7 @@ class ReviewEngine:
         self._error = ""
         self._streak = 0
         self._found: list[Finding] = []
-        self._files: dict[str, tuple[str, list[Chunk]]] = OrderedDict()
+        self._files: OrderedDict[str, tuple[str, list[Chunk]]] = OrderedDict()
         self._deadline = 0.0
 
     # ------------------------------------------------------------------ control
@@ -266,7 +266,8 @@ class ReviewEngine:
 
     # ------------------------------------------------------------------ verify
     async def _verify_phase(self) -> None:
-        if self.verifier is None or self.config.verify == "none":
+        verifier = self.verifier
+        if verifier is None or self.config.verify == "none":
             return
         todo = sorted(
             (f for f in dedupe(self.store.findings()) if f.verdict == "pending"),
@@ -289,7 +290,7 @@ class ReviewEngine:
                 for attempt in range(2):
                     try:
                         self.progress.llm_calls += 1
-                        v = await asyncio.wait_for(self.verifier.verify(f), timeout=self.verify_timeout)
+                        v = await asyncio.wait_for(verifier.verify(f), timeout=self.verify_timeout)
                         self.store.add_verdict(f.id, v.verdict, v.reason, v.failing_input)
                         self.progress.verified += 1
                         self._streak = 0

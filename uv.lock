@@ -15,6 +15,7 @@ resolution-markers = [
 [manifest]
 members = [
     "ai-personal-agent",
+    "pai-code-review",
     "pai-device",
     "pai-prompts",
     "pai-providers",
@@ -44,6 +45,7 @@ dependencies = [
     { name = "openai" },
     { name = "openpyxl" },
     { name = "packaging" },
+    { name = "pai-code-review" },
     { name = "pai-device" },
     { name = "pai-prompts" },
     { name = "pai-providers" },
@@ -98,6 +100,7 @@ requires-dist = [
     { name = "openai", specifier = ">=3.49.0" },
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "packaging", specifier = ">=24.0" },
+    { name = "pai-code-review", editable = "packages/pai-code-review" },
     { name = "pai-device", editable = "device" },
     { name = "pai-prompts", editable = "packages/pai-prompts" },
     { name = "pai-providers", editable = "packages/pai-providers" },
@@ -3208,6 +3211,24 @@ sdist = { url = "https://files.pythonhosted.org/packages/a1/d4/1fc4078c65507b51b
 wheels = [
     { url = "https://files.pythonhosted.org/packages/20/12/38679034af332785aac8774540895e234f4d07f7545804097de4b666afd8/packaging-25.0-py3-none-any.whl", hash = "sha256:29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484", size = 66469, upload-time = "2025-04-19T11:48:57.875Z" },
 ]
+
+[[package]]
+name = "pai-code-review"
+version = "0.1.0"
+source = { editable = "packages/pai-code-review" }
+
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "pai-device"

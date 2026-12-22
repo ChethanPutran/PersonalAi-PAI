@@ -16,8 +16,8 @@ from pydantic import BaseModel, Field
 from pai.api.dependencies import get_current_admin
 from pai.api.routes.dev_plugins import require_dev_tools
 from pai.app_context import PAIAppContext, get_app_context
-from pai.code_review.models import ReviewError
 from pai.code_review.service import ReviewService, RouterLLM, allowed_roots_from_env
+from pai_code_review.models import ReviewError
 
 router = APIRouter(prefix="/system/dev/code-review", tags=["dev-code-review"])
 _GUARDS = [Depends(require_dev_tools), Depends(get_current_admin)]

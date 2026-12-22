@@ -22,16 +22,18 @@ from pathlib import Path
 
 from .engine import ReviewEngine
 from .files import discover, resolve_root
-from .llm import HttpLLM, require_http_url
+from .llm import HttpLLM, open_http, require_http_url
 from .models import Progress, ReviewConfig, ReviewError, parse_config
 from .store import RunStore
 from .verify import DirectVerifier, RepoView
 
 
 def _model_name(url: str, key: str) -> str:
-    req = urllib.request.Request(require_http_url(url.rstrip("/") + "/models"), headers={"Authorization": f"Bearer {key}"} if key else {})
+    req = urllib.request.Request(
+        require_http_url(url.rstrip("/") + "/models"), headers={"Authorization": f"Bearer {key}"} if key else {}
+    )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with open_http(req, 15) as resp:
             return str(json.loads(resp.read())["data"][0]["id"])
     except Exception as exc:
         raise ReviewError(f"cannot read the model list from {url}: {type(exc).__name__}; set REVIEW_LLM_MODEL") from exc
