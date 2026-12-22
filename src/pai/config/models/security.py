@@ -23,6 +23,9 @@ class AuthenticationConfig(BaseModel):
     # Admin accounts must turn on two-step verification before the admin API answers them (PAI-SEC-014). Off by
     # default; an admin without it gets 403 ``two_factor_setup_required`` until they set it up in their Settings.
     require_two_factor_for_admins: bool = Field(default=False)
+    # Open self-registration (``POST /auth/register``). On by default (unchanged behaviour). Off = only the very first
+    # account (the bootstrap admin) can register; everyone else is created by an admin or refused (ISS-0098).
+    allow_registration: bool = Field(default=True)
 
 
 class AuthorizationPolicy(StrEnum):
@@ -102,6 +105,10 @@ class AuthorizationConfig(BaseModel):
     #            "always"). Lets an agent work without a prompt per click, after ONE explicit approval.
     # Camera control is not affected: it stays once-only whatever this says.
     input_grant_scope: Literal["once", "session"] = "once"
+    # Hosts a plugin capability that declares the `network` permission may reach (a host name matches itself and its
+    # sub-domains; "*" = any host). Empty (the default) = every such capability is denied. Used for both a `url`
+    # parameter and a `host` (+ optional `port`) pair such as system_server `network.check` (ISS-0008).
+    network_hosts: list[str] = Field(default_factory=list)
     # Fan-out limits (orchestration.task_foreach; ADR-0004). Security settings, not tuning: a plan may only ask for
     # LESS. Checked when the plan is made and again on the real list when it runs (a longer list fails, nothing starts).
     #   foreach_max_items        items one fan-out may run (the list is refused, never cut, when it is longer)

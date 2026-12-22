@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -35,6 +36,7 @@ from pai.storage.repositories import (
     UserPluginRepository,
     UserRepository,
 )
+from pai.storage.user_purge import purge_user_rows
 from pai.tasks.models import TaskStatus
 from pai.tasks.serialization import serialize_task
 from pai.tasks.store import TaskNotFoundError
@@ -734,6 +736,17 @@ async def admin_reset_two_factor(
     return Response(status_code=204)
 
 
+async def _forget_user_memory(context: PAIAppContext, user_id: str) -> None:
+    """Purge the deleted account's memory in every layer; best effort (a failure is logged, the deletion stands)."""
+    memory = getattr(context.orchestrator, "memory_manager", None)
+    if memory is None:
+        return
+    try:
+        await memory.forget_user(user_id)
+    except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:  # the account is already gone: log, don't raise
+        logger.warning("admin_delete_user: memory purge for %s failed: %s", user_id, exc)
+
+
 @router.delete("/users/{user_id}", status_code=204)
 async def admin_delete_user(
     user_id: str,
@@ -770,11 +783,13 @@ async def admin_delete_user(
     for record in await up_repo.list_for_user(user_id):
         await up_repo.delete(user_id, record.plugin_id)
 
-    # Finally the user
+    # Cascade 3: rows that only carry a user_id (tasks, consents, notes, watches ...), then the user (ISS-0092)
+    purged = await purge_user_rows(session, user_id)
     await user_repo.delete(user_id)
     await session.commit()
+    await _forget_user_memory(context, user_id)
     login_guard_for(context).forget(user_id)  # its tokens stop working at once (F-SEC-A7)
-    _admin_audit(context, current_admin_id, "user_delete", target_user=user_id)
+    _admin_audit(context, current_admin_id, "user_delete", target_user=user_id, purged_tables=sorted(purged))
 
     if context.orchestrator.capability_router is not None:
         context.orchestrator.capability_router.invalidate(user_id)

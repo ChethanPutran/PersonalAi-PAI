@@ -160,6 +160,16 @@ async def _announce(request: Request, name: str, **data: Any) -> None:
         logger.debug("user event {} not published: {}", name, exc)
 
 
+def registration_open(context: object) -> bool:
+    """``security.authentication.allow_registration`` from the running settings (default True when unreadable, so a
+    missing setting never locks people out)."""
+    settings = getattr(context, "running_settings", None)
+    security = settings.get("security") if isinstance(settings, dict) else None
+    authentication = security.get("authentication") if isinstance(security, dict) else None
+    value = authentication.get("allow_registration", True) if isinstance(authentication, dict) else True
+    return bool(value)
+
+
 # Registrations run one at a time, commit included: "is this the first account?" is a count read, so two
 # concurrent first registrations would both see zero and both become admin (ISS-0098). One backend process only.
 _REGISTER_LOCK = asyncio.Lock()
@@ -199,6 +209,10 @@ async def _register_locked(request: Request, payload: RegisterRequest, session: 
         # 2. First-user check → drives admin auto-promotion
         count_result = await session.execute(select(func.count()).select_from(UserModel))
         is_first_user = count_result.scalar_one() == 0
+        if not is_first_user and not registration_open(request.app.state.context):
+            # security.authentication.allow_registration: false (ISS-0098). Only the bootstrap account is exempt.
+            span.set_attribute("outcome", "registration_closed")
+            raise HTTPException(403, "Registration is closed on this server")
         span.set_attribute("is_first_user", is_first_user)
 
         # 3. Hash password (async — doesn't block the event loop)

@@ -273,6 +273,14 @@ class EpisodicMemory:
         count_row = await cursor.fetchone()
         return int(count_row[0]) if count_row else 0
 
+    async def forget_user(self, user_id: str) -> int:
+        """Delete every episode of one user (account deletion). Returns rows deleted."""
+        _require_user(user_id)
+        conn = await self._check_connection()
+        cursor = await conn.execute("DELETE FROM episodes WHERE user_id = ?", (user_id,))
+        await conn.commit()
+        return int(cursor.rowcount or 0)
+
     async def prune(self, *, max_age_days: int, max_per_user: int) -> int:
         """Retention: drop episodes older than ``max_age_days`` and keep at most
         ``max_per_user`` newest per user. Returns rows deleted."""

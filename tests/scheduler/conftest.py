@@ -1,5 +1,6 @@
 import pytest
 import pytest_asyncio
+from sqlalchemy import event
 from support import FakeDevices, FakeRouter, FakeTaskManager, make_security
 
 from pai.config.models.database import DatabaseConfig
@@ -55,6 +56,15 @@ async def session_factory(tmp_path):
     production behaves, and the scheduler really does run a background session next to the tick's.
     """
     db = Database(DatabaseConfig(url=f"sqlite+aiosqlite:///{tmp_path / 'sched.db'}"))
+
+    # These tests schedule for made-up users and devices (u1, dev-1) without creating account rows; the database now
+    # enforces foreign keys on SQLite (ISS-0092), so this fixture opts out of that one check. Runs after Database's own hook.
+    @event.listens_for(db.engine.sync_engine, "connect")
+    def _no_fk(dbapi_conn, _record):
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA foreign_keys=OFF")
+        cur.close()
+
     await db.initialize()
     yield db.sessionmaker
     await db.engine.dispose()

@@ -7,6 +7,8 @@ swapped safely and says plainly what cannot:
                           voice (providers, models, prices, limits)                                         -> VoiceService
                           llm_cost.initial_credits_usd                                                      -> CostTracker
                           admin.history_retention_days                                                      -> AdminHistory
+                          web_search, maps, generation (providers, keys, auto order)                       -> their services
+                          tracing.*, context.summary, memory.curation, appearance, alerts, backups schedule   -> their owners (see LIVE_GROUPS)
                           orchestration.planning_strategy (+ the staged_planning alias, staged_planning_max_stages)      -> TaskOrchestrator.strategies
   needs a restart         everything else (ports, database, storage, security, executors, ...)
 

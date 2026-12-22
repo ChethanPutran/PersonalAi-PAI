@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import hashlib
 import re
+import sqlite3
 import time
 from collections import deque
 from collections.abc import Iterable
@@ -404,6 +405,9 @@ def _valid_pitfalls(codes: Iterable[str] | None) -> list[Pitfall]:
         except ValueError:
             continue
     return out
+
+#: What a memory layer may raise while purging a user: bad input, a closed store, disk and SQLite errors.
+_PURGE_ERRORS = (ValueError, RuntimeError, OSError, sqlite3.Error)
 
 
 class MemoryManager(Manager):
@@ -1406,12 +1410,48 @@ class MemoryManager(Manager):
     # Session / maintenance
     # ------------------------------------------------------------------
 
-    async def clear_session(self, session_id: str | None = None) -> None:
+    async def clear_session(self, session_id: str) -> None:
+        """Clear ONE session's short-term records. A missing id is refused: it used to wipe every user's records."""
+        if not session_id:
+            raise ValueError("clear_session requires a session_id")
         await self._ensure_initialized()
         try:
             await self.short_term.clear(session_id=session_id)
         except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
             logger.warning("clear_session failed: {}", exc)
+
+    async def forget_user(self, user_id: str) -> dict[str, int | bool]:
+        """Delete everything remembered about one user, in every layer (account deletion, ISS-0180).
+
+        Best effort per layer: a layer that fails is logged and reported as ``-1`` (or ``False`` for the graph) so
+        the other layers are still purged. Returns the count removed per layer.
+        """
+        if not user_id:
+            raise ValueError("user_id is required")
+        await self._ensure_initialized()
+        result: dict[str, int | bool] = {}
+        steps: list[tuple[str, Any]] = [
+            ("short_term", self.short_term.forget_user),
+            ("episodic", self.episodic.forget_user),
+            ("long_term", self.long_term.forget_user),
+            ("procedural", self.procedural.forget_user),
+        ]
+        if self.vector_store is not None:
+            vector = self.vector_store
+            steps.append(("vector", lambda uid: vector.delete_by_metadata({"user_id": {"$eq": uid}})))
+        for name, call in steps:
+            try:
+                result[name] = int(await call(user_id))
+            except _PURGE_ERRORS as exc:  # one failing layer must not keep the rest from being purged
+                logger.warning("forget_user: {} purge failed: {}", name, exc)
+                result[name] = -1
+        if self.knowledge_graph is not None:
+            try:
+                result["knowledge_graph"] = await self.knowledge_graph.forget_user(user_id)
+            except _PURGE_ERRORS as exc:
+                logger.warning("forget_user: knowledge_graph purge failed: {}", exc)
+                result["knowledge_graph"] = False
+        return result
 
     async def _maybe_maintain(self) -> None:
         """Run retention every N writes (it scans tables; it must not run per-write)."""

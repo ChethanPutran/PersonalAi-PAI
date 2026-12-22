@@ -66,6 +66,7 @@ Memory stores (`long_term.db`, `episodic.db`) stay SQLite and are outside this m
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial audit document | Design documentation pass |
+| 2026-12-22 | 1.1 | ISS-0092: SQLite connections set `PRAGMA foreign_keys=ON`; `admin_delete_user` now also calls `storage/user_purge.purge_user_rows` (every mapped table with a `user_id`, children first; `audit_events` and `plugin_audit` kept). ISS-0185: `devices.user_id` is `ON DELETE CASCADE` (was `SET NULL` on a NOT NULL column); a database created earlier keeps its old constraint, the route unregisters devices first anyway. Tests: `tests/storage/test_user_deletion.py` | Account deletion left orphans / raised IntegrityError |
 
 ## 8. Deep audit 2026-12-11
 

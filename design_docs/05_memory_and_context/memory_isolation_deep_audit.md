@@ -89,3 +89,4 @@ Tool text promoted to a preference: not possible through `remember_preference` (
 | Date | Change |
 |---|---|
 | 2026-12-11 | Created from the deep audit |
+| 2026-12-22 | ISS-0180: `MemoryManager.forget_user(user_id)` purges short-term, episodic, long-term, procedural, vector (`user_id` metadata) and knowledge graph (`n.user_id`); called best effort from `admin_delete_user`. Test: `tests/memory/test_memory_forget_user.py` |

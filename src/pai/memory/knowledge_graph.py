@@ -260,6 +260,21 @@ class KnowledgeGraph:
                 span.set_error(f"Neo4jError: {exc}")
                 return []
 
+    async def forget_user(self, user_id: str) -> bool:
+        """Delete the user's node and every node tagged with their ``user_id`` (account deletion). ``False`` when the
+        graph is unavailable or the call failed (logged); the caller treats that as best effort."""
+        if not user_id:
+            raise ValueError("user_id is required")
+        if not await self._ensure_available():
+            return False
+        try:
+            async with self.driver.session() as session:
+                await session.run("MATCH (n) WHERE n.user_id = $user_id DETACH DELETE n", user_id=user_id)
+            return True
+        except Neo4jError as exc:
+            logger.error("Failed to purge knowledge graph for a deleted user: {}", exc)
+            return False
+
     async def get_user_graph(self, user_id: str, *, limit: int = 100) -> list[dict[str, Any]]:
         return await self.query(
             """

@@ -369,9 +369,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     builtin_executor = BuiltinExecutor(builtin_registry)
     executor_manager.register(builtin_executor)
 
-    plugin_guard = PluginGuard(
-        session_factory=database.sessionmaker, plugin_manager=plugin_manager, device_manager=device_manager
-    )
+    plugin_guard = PluginGuard(session_factory=database.sessionmaker)
 
     orchestrator = TaskOrchestrator(
         context_manager=context_manager,

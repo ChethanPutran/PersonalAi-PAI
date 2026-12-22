@@ -401,11 +401,11 @@ class ReactLoop:
             return await self._failed(
                 run,
                 call,
-                f"DENIED: {exc}. Do not retry this action or look for a way around it; "
-                "ask the user or finish and explain.",
+                "DENIED. Do not retry this action or look for a way around it; ask the user or finish and explain.",
+                detail=str(exc),
             )
         except Exception as exc:  # noqa: BLE001 - a tool failure is reported to the model as the observation
-            return await self._failed(run, call, f"{type(exc).__name__}: {exc}")
+            return await self._failed(run, call, type(exc).__name__, detail=str(exc))
 
         body = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
         truncated = len(body) > lim.observation_max_chars
@@ -420,7 +420,20 @@ class ReactLoop:
         )
         return wrap_observation(call.tool, body), f"[earlier result of {call.tool}: ok]"
 
-    async def _failed(self, run: AgentRun, call: ToolCall, reason: str) -> tuple[str, str]:
+    async def _failed(self, run: AgentRun, call: ToolCall, reason: str, *, detail: str = "") -> tuple[str, str]:
+        """``reason`` is the agent's own wording; ``detail`` is error text a tool or service wrote (untrusted).
+
+        The detail goes through the observation filter and the tool-result boundary like any tool output, on one
+        line, so it cannot imitate a ``USER MESSAGE`` line or an instruction (ISS-0085).
+        """
         reason = reason[:1000]
-        await run.emit(AgentEventKind.OBSERVATION, step=run.steps, tool=call.tool, ok=False, preview=reason)
-        return f"ERROR from {call.tool}: {escape_boundaries(reason)}", f"[earlier {call.tool} call failed]"
+        safe_detail = ""
+        if detail:
+            one_line = " ".join(detail.split())[:1000]
+            safe_detail = self._obs_filter(one_line)
+        preview = f"{reason}: {safe_detail}" if safe_detail else reason
+        await run.emit(AgentEventKind.OBSERVATION, step=run.steps, tool=call.tool, ok=False, preview=preview)
+        told = f"ERROR from {call.tool}: {escape_boundaries(reason)}"
+        if safe_detail:
+            told += "\n" + wrap_observation(call.tool, safe_detail)
+        return told, f"[earlier {call.tool} call failed]"

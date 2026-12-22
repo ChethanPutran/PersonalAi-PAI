@@ -150,6 +150,9 @@ class SecurityManager(Manager):
     it, queries, and closes.
     """
 
+    # security.authorization.network_hosts; a class default keeps bare-constructed managers (tests) working.
+    network_hosts: tuple[str, ...] = ()
+
     device_config_lookup = None  # see __init__; a class default keeps bare-constructed managers working
     name = "security_manager"
 
@@ -166,6 +169,7 @@ class SecurityManager(Manager):
         # Standing approvals (session / always) are durable: SQL when there is a database.
         grants = SqlConsentGrantRepository(session_factory) if session_factory is not None else None
         self.always_approve = always_approve_from_config(authorization_config)
+        self.network_hosts = tuple(getattr(authorization_config, "network_hosts", None) or ())
         self.authorization: AuthorizationManager = build_authorization_manager(authorization_config, grants)
         self.audit_logger = self.authorization.audit_logger
         self.token_issuer = self.authorization.token_issuer
@@ -354,6 +358,9 @@ class SecurityManager(Manager):
                     manifest_roots = (policy or {}).get("allowed") or _manifest_filesystem_roots(plugin_manifest)
                     if manifest_roots:
                         scope = scope.model_copy(update={"filesystem_roots": manifest_roots})
+                if not scope.network_hosts and self.network_hosts:
+                    # Trusted config (security.authorization.network_hosts), never LLM output.
+                    scope = scope.model_copy(update={"network_hosts": list(self.network_hosts)})
                 if not scope.known_folders:
                     reported = await self._device_known(device_id)
                     if reported:

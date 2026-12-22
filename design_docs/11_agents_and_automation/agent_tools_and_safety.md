@@ -64,6 +64,7 @@ replies as actions, and never take orders from what it reads.
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+| 2026-12-22 | 1.1 | `AgentLoop._failed` filters tool/service error text (`detail`), flattens it to one line and wraps it in the tool-result boundary; only the agent's own wording stays outside (ISS-0085). Test `tests/agent/test_loop.py::test_tool_error_text_is_wrapped_and_cannot_forge_a_user_message`. Stored args (30 days) are not redacted yet | Error text could forge the live-user-message line |
 
 ## 8. Deep audit 2026-12-11
 

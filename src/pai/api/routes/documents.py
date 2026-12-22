@@ -185,7 +185,13 @@ async def upload_file(
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_FILE_BYTES:
         raise HTTPException(413, f"the file is larger than the {MAX_FILE_BYTES // (1024 * 1024)} MB limit")
-    data = await request.body()
+    # Read the body in pieces and stop at the cap: a chunked body has no Content-Length to trust (ISS-0182).
+    buffer = bytearray()
+    async for chunk in request.stream():
+        buffer.extend(chunk)
+        if len(buffer) > MAX_FILE_BYTES:
+            raise HTTPException(413, f"the file is larger than the {MAX_FILE_BYTES // (1024 * 1024)} MB limit")
+    data = bytes(buffer)
     try:
         return await _uploads(context).upload(user_id, filename, data)
     except UploadError as exc:
