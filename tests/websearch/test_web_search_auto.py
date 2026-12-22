@@ -4,10 +4,10 @@ Every provider talks to a fake transport; nothing leaves the machine."""
 import httpx
 import pytest
 
-from pai.common.provider import ProviderFailure, ReadinessState
 from pai.config.models.web_search import WebSearchConfig
 from pai.websearch.providers.base import SearchError
 from pai.websearch.service import PROBE_QUERY, WebSearchService
+from pai_providers import ProviderFailure, ReadinessState
 
 KEYS = type("S", (), {"web_search_brave_api_key": "BRAVE-SECRET", "web_search_serper_api_key": "SERPER-SECRET"})()
 BRAVE_WEB = {"web": {"results": [{"title": "B", "url": "https://b", "description": "d"}]}}

@@ -555,7 +555,7 @@ def seed_overview_traces(tracer) -> list[str]:
             with tracer.span("dag.task:web.search", task_id="r1_t4b", capability="web.search", tainted_inputs=["stage_results"]):
                 with tracer.span("task_runner.run:web.search", task_id="r1_t4b", capability="web.search", parameters={"query": "logrotate"}):
                     with tracer.span("executor.builtin.execute_task", capability="web.search", parameters={"query": "logrotate"}) as ex:
-                        # provider auto mode (PAI-BIP-010): the attributes pai.common.provider.ProviderChain.run writes
+                        # provider auto mode (PAI-BIP-010): the attributes pai_providers.chain.ProviderChain.run writes
                         with tracer.span("provider.chain", family="web_search", operation="search", order=["brave", "tavily", "duckduckgo"]) as chain:
                             chain.set_attribute("answered_by", "duckduckgo")
                             chain.set_attribute("tried", [{"provider": "tavily", "failure": "rate_limited", "message": "The 'tavily' web_search provider is rate limited (HTTP 429)."}])

@@ -10,10 +10,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from pai.common.provider import ProbeResult, ProviderChain, ProviderFailure, ProviderProbes, Readiness
-from pai.common.provider_quota import QuotaLedger
-from pai.config.models.provider_order import AutoStrategy
 from pai.config.models.web_search import SearchProviderName, WebSearchConfig
+from pai_providers import (
+    AutoStrategy,
+    ProbeResult,
+    ProviderChain,
+    ProviderFailure,
+    ProviderProbes,
+    QuotaLedger,
+    Readiness,
+)
 
 from . import fetch as page_fetch
 from . import research

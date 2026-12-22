@@ -9,9 +9,9 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from pai.common.provider import ProviderFailure, ProviderMode, ReadinessState
 from pai.config.models.ocr import OcrConfig
 from pai.documents.ocr import OcrEngines, OcrError, PageInput, Tesseract, build_ocr_tools, run
+from pai_providers import ProviderFailure, ProviderMode, ReadinessState
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
 TIFF = b"II*\x00" + b"0" * 32

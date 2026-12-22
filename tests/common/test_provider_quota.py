@@ -12,10 +12,10 @@ from datetime import UTC, date, datetime
 import pytest
 from pydantic import ValidationError
 
-from pai.common.provider import ProviderChain, ProviderError, ProviderFailure, ReadinessState, ServiceProvider
-from pai.common.provider_quota import QuotaLedger
+from pai.common.provider import ServiceProvider
 from pai.config.models.provider_order import AutoStrategy, ProviderQuota, QuotaPeriod
 from pai.config.models.web_search import WebSearchConfig
+from pai_providers import ProviderChain, ProviderError, ProviderFailure, QuotaLedger, ReadinessState
 
 DEC_16 = datetime(2026, 12, 16, 12, tzinfo=UTC)
 

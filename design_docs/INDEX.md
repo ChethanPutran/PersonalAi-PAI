@@ -244,6 +244,7 @@
 | PAI-BIP-008 | [Built-in plugin switching and the `text` family](12_builtin_plugins/builtin_switching_and_text.md) | Approved | Verified |
 | PAI-BIP-009 | [Built-in plugin layout and one contract format](12_builtin_plugins/builtin_layout.md) | Approved | Implemented |
 | PAI-BIP-010 | [Provider auto mode and failover](12_builtin_plugins/provider_auto_failover.md) | Approved | Implemented 2026-12-15 (phases A to C): readiness of every provider, `auto` with an ordered fallback, circuit breaker, admin probe; phase E 2026-12-16: provider allowances and the weighted strategy (web search); phase D (generation/OCR/voice) not started |
+| PAI-BIP-011 | [pai-providers: provider contract, failover chain and allowances as a standalone package](12_builtin_plugins/pai_providers_package.md) | Approved | Implemented |
 
 ### 13 Frontend
 | ID | Document | Design status | Implementation status |

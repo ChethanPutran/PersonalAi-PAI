@@ -148,7 +148,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.pythonLocation }}
-          key: pyenv-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('pyproject.toml', 'device/pyproject.toml', 'packages/pai-trace/pyproject.toml', 'packages/pai-prompts/pyproject.toml', 'uv.lock') }}
+          key: pyenv-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('pyproject.toml', 'device/pyproject.toml', 'packages/pai-trace/pyproject.toml', 'packages/pai-prompts/pyproject.toml', 'packages/pai-providers/pyproject.toml', 'uv.lock') }}
 
       - name: Install (CPU-only torch, because the default wheel is several GB of CUDA libraries)
         if: steps.pyenv.outputs.cache-hit != 'true'
@@ -158,6 +158,7 @@ jobs:
           pip install ./device                       # pai-device is a local package (uv workspace member), not on PyPI
           pip install ./packages/pai-trace           # so is pai-trace (tracing and logging), a dependency of the backend
           pip install ./packages/pai-prompts         # and pai-prompts (the prompt registry)
+          pip install ./packages/pai-providers       # and pai-providers (provider chain, quotas); after pai-trace, which it needs
           pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1   # xdist: the main part runs on every core
 
       # Only the main part, and removed again at the end: when pytest-cov was part of the cached installation the

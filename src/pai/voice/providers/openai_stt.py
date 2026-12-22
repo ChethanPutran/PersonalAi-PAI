@@ -30,10 +30,10 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
-from pai.common.provider import ProviderFailure, classify_http_error, classify_status
 from pai.voice.audio import resample
 from pai.voice.protocols import TranscriptEvent
 from pai.voice.providers.errors import VoiceProviderError
+from pai_providers import ProviderFailure, classify_http_error, classify_status
 
 _HTTP_OK = 200
 _REALTIME_RATE = 24000  # the realtime API takes PCM16 @ 24 kHz

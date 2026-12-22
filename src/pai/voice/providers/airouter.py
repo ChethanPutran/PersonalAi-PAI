@@ -18,11 +18,11 @@ from typing import TYPE_CHECKING, Any
 import httpx
 from loguru import logger
 
-from pai.common.provider import ProviderFailure, classify_http_error, classify_status
 from pai.voice import usage as voice_usage
 from pai.voice.audio import frame_bytes, resample
 from pai.voice.providers.errors import VoiceProviderError
 from pai.voice.providers.openai_stt import OpenAIBatchSTT
+from pai_providers import ProviderFailure, classify_http_error, classify_status
 
 if TYPE_CHECKING:
     from pai.llm.cost import CostTracker

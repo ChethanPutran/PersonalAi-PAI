@@ -434,10 +434,10 @@ def test_providers_are_chosen_per_kind_and_keys_are_separate():
 
 
 def test_generation_and_voice_share_the_provider_contract():
-    from pai.common.provider import ProviderError, ProviderHealth
     from pai.config.models.generation import GenerationConfig
     from pai.generation.service import GenerationError, GenerationService
     from pai.voice.providers.errors import VoiceConfigurationError, VoiceProviderError
+    from pai_providers import ProviderError, ProviderHealth
 
     assert issubclass(GenerationError, ProviderError) and issubclass(VoiceProviderError, ProviderError)
     assert issubclass(VoiceConfigurationError, ProviderError)

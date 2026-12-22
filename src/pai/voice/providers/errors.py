@@ -5,7 +5,7 @@ from __future__ import annotations
 from concurrent.futures import Future
 from typing import Any
 
-from pai.common.provider import ProviderError
+from pai_providers import ProviderError
 
 
 class VoiceProviderError(ProviderError):

@@ -6,9 +6,9 @@ import json
 import httpx
 import pytest
 
-from pai.common.provider import ProviderFailure
 from pai.maps.geo import MapsError, point
 from pai.maps.providers.google import MAX_RADIUS_M, Google
+from pai_providers import ProviderFailure
 
 KEY = "GOOGLE-SECRET"
 

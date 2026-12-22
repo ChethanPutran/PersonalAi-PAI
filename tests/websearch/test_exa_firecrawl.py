@@ -8,9 +8,9 @@ import json
 import httpx
 import pytest
 
-from pai.common.provider import ProviderFailure, ReadinessState
 from pai.websearch.providers.base import SearchError
 from pai.websearch.providers.impl import Exa, Firecrawl
+from pai_providers import ProviderFailure, ReadinessState
 
 
 def _client(reply, seen):

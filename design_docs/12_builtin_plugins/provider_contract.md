@@ -9,10 +9,10 @@
 | Module | [12 Built-in plugins](README.md) |
 | Status | Approved (as built) |
 | Implementation status | Verified: `tests/common/test_provider_contract.py` 12 tests passed 2026-12-11 |
-| Created / Updated | 2026-12-11 / 2026-12-15 |
-| Version | 1.1 |
+| Created / Updated | 2026-12-11 / 2026-12-22 |
+| Version | 1.2 |
 | Related | [provider_auto_failover](provider_auto_failover.md) (PAI-BIP-010), [web_search](web_search.md), [maps](maps.md), [LLM and voice module (not yet written)](../10_llm_and_voice/README.md) |
-| Implementation references | `src/pai/common/provider.py`, `websearch/providers/base.py`, `maps/providers/base.py`, `GET /admin/providers` |
+| Implementation references | `packages/pai-providers/src/pai_providers/` (`contract.py`, `errors.py`; PAI-BIP-011), `src/pai/common/provider.py` (PAI's key naming), `websearch/providers/base.py`, `maps/providers/base.py`, `GET /admin/providers` |
 
 ## 2. Problem
 
@@ -46,7 +46,6 @@ Verified: `.venv/bin/python -m pytest tests/common -q -p no:cacheprovider` -> 20
 
 ## 5. Known limitations
 
-- `ServiceProvider._label()` special-cases only `search` (a no-op mapping): leftover indirection.
 - `health()` / `readiness()` report "configured", not "reachable": a wrong key or an unreachable host shows as ready until a real call (which then opens the provider's circuit in auto mode) or an admin probe says otherwise.
 - LLM and OCR providers are outside the contract; their error wording differs.
 
@@ -60,3 +59,4 @@ Verified: `.venv/bin/python -m pytest tests/common -q -p no:cacheprovider` -> 20
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-15 | 1.1 | Failure kinds, `readiness()`, `http_error()`, chain and probes added to the contract | PAI-BIP-010 |
+| 2026-12-22 | 1.2 | The contract moved to the standalone `pai-providers` package; PAI's `.env` key naming and wording stay in `pai.common.provider.ServiceProvider` (`key_env_var`, `missing_key_message`, `missing_key_detail`); `_label()` removed | PAI-BIP-011 |

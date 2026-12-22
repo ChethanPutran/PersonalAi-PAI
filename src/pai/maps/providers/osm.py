@@ -9,8 +9,8 @@ import re
 import time
 from typing import Any
 
-from pai.common.provider import ProviderFailure
 from pai.maps.geo import MapsError, Point, haversine_m, point
+from pai_providers import ProviderFailure
 
 from .base import MapsProvider, Place, Route, Step
 

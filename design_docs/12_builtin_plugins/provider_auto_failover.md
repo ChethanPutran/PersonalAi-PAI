@@ -9,10 +9,10 @@
 | Module | [12 Built-in plugins](README.md) |
 | Status | Approved (as built, phases A to C and E) |
 | Implementation status | Implemented 2026-12-15 (phases A, B, C; branch feat/plugins-provider-auto-mode) and 2026-12-16 (phase E: allowances and the weighted strategy, web search; branch feat/websearch-weighted-quota-routing). Phase D not started |
-| Created / Updated | 2026-12-15 / 2026-12-16 |
-| Version | 1.2 |
+| Created / Updated | 2026-12-15 / 2026-12-22 |
+| Version | 1.3 |
 | Related | [provider_contract](provider_contract.md) (PAI-BIP-007, `ServiceProvider`), [web_search](web_search.md) (PAI-BIP-001), [maps](maps.md), [builtin_layout](builtin_layout.md) (PAI-BIP-009), settings editor and reload (CLAUDE.md "Settings editor and reload") |
-| Implementation references (where it lands) | `src/pai/common/provider.py` (new `ProviderChain`, `Readiness`, failure kinds), `src/pai/maps/service.py` and `maps/providers/`, `src/pai/websearch/service.py` and `websearch/providers/`, `src/pai/config/models/maps.py`, `config/models/web_search*.py` (provider enums gain `auto`, new `auto_order`), `src/pai/config/reload.py` (maps and web_search groups), `src/pai/api/routes/admin.py` (`GET /admin/providers`), admin Settings and Resources views |
+| Implementation references (where it lands) | `packages/pai-providers/src/pai_providers/` (`chain.py` `ProviderChain`, `contract.py` `Readiness`, `errors.py` failure kinds, `quota.py` `QuotaLedger`, `settings.py` `AutoStrategy` / `ProviderQuota`, `probe.py`; PAI-BIP-011, formerly `src/pai/common/provider.py` and `provider_quota.py`), `src/pai/maps/service.py` and `maps/providers/`, `src/pai/websearch/service.py` and `websearch/providers/`, `src/pai/config/models/maps.py`, `config/models/web_search*.py` (provider enums gain `auto`, new `auto_order`), `src/pai/config/reload.py` (maps and web_search groups), `src/pai/api/routes/admin.py` (`GET /admin/providers`), admin Settings and Resources views |
 
 ## 2. Problem Statement
 
@@ -100,7 +100,7 @@ Every provider of a family is BUILT (cheap: no network) so its readiness can be 
 
 ### 4.4 The chain and when it fails over
 
-`ProviderChain` (in `pai/common/provider.py`) wraps the family's providers for `auto`; the services (`MapsService`, `WebSearchService`) call `chain.call(op, ...)` where they call `self.provider.call(...)` today. For each provider in `auto_order`:
+`ProviderChain` (in `pai_providers/chain.py`, formerly `pai/common/provider.py`) wraps the family's providers for `auto`; the services (`MapsService`, `WebSearchService`) call `chain.call(op, ...)` where they call `self.provider.call(...)` today. For each provider in `auto_order`:
 
 1. skip it if not READY for this operation (missing key/URL, `op` not in its caps/kinds, circuit open);
 2. call it with the family's timeout;
@@ -186,7 +186,7 @@ Phase A is useful alone (the admin sees which providers would work) and has no b
 
 ## 10. As built (phases A to C, 2026-12-15)
 
-**Contract** (`src/pai/common/provider.py`, see [provider_contract](provider_contract.md)):
+**Contract** (`pai_providers` package, formerly `src/pai/common/provider.py`, see [provider_contract](provider_contract.md)):
 - `ProviderFailure` (StrEnum): `unreachable`, `timeout`, `server_error`, `rate_limited`, `auth`, `not_configured`, `unsupported`,
   `bad_reply`, `bad_request`. `ProviderError(message, failure=...)`; `fails_over` is true for every kind but `bad_request`; an
   error with no kind (e.g. "Could not find 'x'", "That place was not found", input validation) is a request error and never
@@ -271,7 +271,7 @@ web_search:
 `ProviderQuota`: `limit` (>= 1), `period` (`QuotaPeriod`: `day`, `month`, `once`; UTC), `cost_per_call` (>= 1), `reserve` (< limit,
 never spent by auto), `expires` (`once` only; lapsed credits count as used up). Unknown keys and `auto` as a key are refused.
 
-**Ledger** (`pai/common/provider_quota.py`, `QuotaLedger`): units spent per provider in its current period (`2026-12-16`,
+**Ledger** (`pai_providers/quota.py`, formerly `pai/common/provider_quota.py`, `QuotaLedger`): units spent per provider in its current period (`2026-12-16`,
 `2026-12`, `once`); a new period starts at zero. Persisted as one JSON file per family
 (`<storage.data_directory>/provider_usage/web_search.json`, written atomically off the event loop; an unreadable file is logged
 and counting restarts at zero). The service owns ONE ledger for its life, so a settings reload (new chain) keeps the counts.
@@ -316,3 +316,4 @@ unit left take it once, a call that does not fit is refused),
 | 1.0 | 2026-12-15 | Phases A to C built with the section 9 defaults; "As built" section 10 |
 | 1.1 | 2026-12-16 | Phase E: provider allowances, persistent usage counts, `auto_strategy: weighted`; `exa` and `firecrawl` web search providers (section 11) |
 | 1.2 | 2026-12-16 | Fix (ISS-0359): the pace weight counted units, not calls, so a provider whose call costs 2 units (Firecrawl) got the share of twice its searches and ran out early; it now uses calls left. Test `test_the_weight_counts_calls_so_a_two_credit_search_gets_half_the_share` |
+| 1.3 | 2026-12-22 | Chain, readiness, failure kinds, ledger and the `AutoStrategy` / `QuotaPeriod` / `ProviderQuota` models moved to the standalone `pai-providers` package (PAI-BIP-011); `provider_order.py` re-exports the models |

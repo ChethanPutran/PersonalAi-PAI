@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from pai.common.provider import (
+from pai.common.provider import ServiceProvider
+from pai_providers import (
     FAILOVER_FAILURES,
     CircuitState,
     ProbeRateLimitedError,
@@ -15,7 +16,6 @@ from pai.common.provider import (
     ProviderFailure,
     ProviderProbes,
     ReadinessState,
-    ServiceProvider,
     auto_readiness_warning,
     classify_http_error,
 )

@@ -23,16 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from pai.common.enums.llm import LLMRouteName
-from pai.common.provider import (
-    ChainResult,
-    ProviderChain,
-    ProviderError,
-    ProviderFailure,
-    ProviderFamilyView,
-    ProviderMode,
-    ServiceProvider,
-    auto_readiness_warning,
-)
+from pai.common.provider import ServiceProvider
 from pai.config.models.ocr import OCR_FAMILY, OcrConfig, OcrEngine
 from pai.documents import formats as F
 from pai.documents.tables import TableError
@@ -41,6 +32,15 @@ from pai.llm.guarded_call import ask_about_untrusted
 from pai.llm.models import MAX_IMAGE_BYTES, ImagePart
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.vision.images import sniff_image_type
+from pai_providers import (
+    ChainResult,
+    ProviderChain,
+    ProviderError,
+    ProviderFailure,
+    ProviderFamilyView,
+    ProviderMode,
+    auto_readiness_warning,
+)
 from pai_trace.tracer import get_tracer
 
 IMAGE_EXTS = {"png", "jpg", "jpeg", "webp", "gif", "tif", "tiff", "bmp"}

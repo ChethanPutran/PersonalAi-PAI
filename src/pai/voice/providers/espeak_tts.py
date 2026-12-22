@@ -9,9 +9,9 @@ import shutil
 import struct
 from collections.abc import AsyncIterator
 
-from pai.common.provider import ProviderFailure
 from pai.voice.audio import frame_bytes, resample
 from pai.voice.providers.errors import VoiceProviderError
+from pai_providers import ProviderFailure
 
 _WAV_HEADER_BYTES = 12  # RIFF tag, size, WAVE tag
 _PCM_BITS = 16

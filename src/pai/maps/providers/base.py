@@ -7,8 +7,9 @@ from typing import Any
 
 import httpx
 
-from pai.common.provider import ProviderFailure, ServiceProvider
+from pai.common.provider import ServiceProvider
 from pai.maps.geo import MapsError, Point
+from pai_providers import ProviderFailure
 from pai_trace.outbound import host_of
 from pai_trace.tracer import get_tracer
 

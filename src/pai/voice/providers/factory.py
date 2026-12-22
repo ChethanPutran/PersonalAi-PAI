@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING
 import httpx
 from loguru import logger
 
-from pai.common.provider import ProviderChain
 from pai.config.models.voice import (
     STT_FAMILY,
     TTS_FAMILY,
@@ -45,6 +44,7 @@ from pai.voice.providers.espeak_tts import EspeakTTS
 from pai.voice.providers.fake import FakeSTT, FakeTTS
 from pai.voice.providers.openai_stt import OpenAIBatchSTT, OpenAIRealtimeSTT
 from pai.voice.providers.openai_tts import OpenAITTS
+from pai_providers import ProviderChain
 
 if TYPE_CHECKING:
     from pai.llm.cost import CostTracker
