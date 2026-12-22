@@ -123,7 +123,7 @@ class ServerExecutor(BaseExecutor):
     async def execute_task(self, task: Any) -> dict[str, Any]:
         task_dict = self._as_dict(task)
         task_type = task_dict.get("type")
-        capability = task_dict.get("capability") or task_type
+        capability = str(task_dict.get("capability") or task_type or "")
 
         tracer = get_tracer()
         async with tracer.span(
@@ -167,7 +167,7 @@ class ServerExecutor(BaseExecutor):
 
             params = task_dict.get("parameters") or task_dict
             tracer.log_tool_call(
-                capability=capability or task_type,
+                capability=capability,
                 plugin=f"executor:{self.name}",
                 device_id=self._device_identifier(),
                 parameters=params,
@@ -179,7 +179,7 @@ class ServerExecutor(BaseExecutor):
                 duration_ms = (time.perf_counter() - t0) * 1000
 
                 tracer.log_tool_call(
-                    capability=capability or task_type,
+                    capability=capability,
                     plugin=f"executor:{self.name}",
                     device_id=self._device_identifier(),
                     result=result,
@@ -200,7 +200,7 @@ class ServerExecutor(BaseExecutor):
                 logger.exception("Server task failed: {}", task_type)
 
                 tracer.log_tool_call(
-                    capability=capability or task_type,
+                    capability=capability,
                     plugin=f"executor:{self.name}",
                     device_id=self._device_identifier(),
                     error=str(exc),
