@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [execution_trace.md](execution_trace.md), [admin_ai_assistant.md](admin_ai_assistant.md); package README `src/pai/causal/README.md` |
-| Implementation references | `src/pai/causal/{builder,graph,models,analyzer,compare,patterns,replay,proposals,view}.py`, `orchestration/builtins/assist.py` (`request.diagnose`), `api/routes/observability.py` |
+| Implementation references | engine `packages/pai-causal/src/pai_causal/{schema,builder,graph,models,analyzer,compare,patterns,proposals,view}.py` ([PAI-OBS-012](pai_causal_package.md)); PAI side `src/pai/causal/{schema,analyzer,compare,patterns,replay,proposals}.py`, `orchestration/builtins/assist.py` (`request.diagnose`), `api/routes/observability.py` |
 
 ## 2. Problem
 
@@ -48,4 +48,5 @@ Implemented. `.venv/bin/python -m pytest tests/causal -q -p no:cacheprovider`: *
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Replaced the placeholder with an audited design | Design docs system |
+| 2026-12-22 | 1.2 | The engine (graph, builder, analyzer core, compare, patterns, ledger, view) moved to the standalone `pai-causal` package with a pluggable span schema and rule list; PAI's schema (`PAI_SCHEMA`), rules, router replay and proposals stay in `pai.causal`, behaviour unchanged ([PAI-OBS-012](pai_causal_package.md)) | ISS-0397 |
 | 2026-12-12 | 1.1 | The causal graph has a `REPLACED_BY` edge from a step a replan replaced to its replacement (PAI-ORCH-022), so "why was a new plan generated?" is answered from the trace | ISS-0244 |

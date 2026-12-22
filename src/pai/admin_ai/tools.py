@@ -195,7 +195,7 @@ def build_tools(
 
     async def trace_graph(args: dict[str, Any]) -> Any:
         from pai.causal import build_graph
-        from pai.causal.view import graph_view
+        from pai_causal.view import graph_view
 
         events = trace_events(args)
         g = graph_view(build_graph(events))
@@ -218,7 +218,7 @@ def build_tools(
     async def diagnose(args: dict[str, Any]) -> Any:
         from pai.causal import build_graph, propose
         from pai.causal import diagnose as run
-        from pai.causal.view import diagnosis_view
+        from pai_causal.view import diagnosis_view
 
         graph = build_graph(trace_events(args))
         d = run(graph, args.get("failure_id") or None)

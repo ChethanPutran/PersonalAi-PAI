@@ -20,7 +20,8 @@ carries cost on LLM events.
 | `packages/pai-trace/` (`pai_trace`) | standalone package: `Tracer`, `TraceStore`, redaction, sensitive masking, code refs, loguru setup ([pai_trace_package.md](pai_trace_package.md)) |
 | `packages/pai-code-review/` (`pai_code_review`) | standalone package: the code review engine and the `pai-code-review` command ([pai_code_review_package.md](pai_code_review_package.md)); `src/pai/code_review/service.py` is PAI's wiring |
 | `src/pai/observability/` | PAI's rules for `pai_trace` (`profile.py`), device frames, views, trace chains, resource monitor, system stats, component health; contract page `TRACING.md` |
-| `src/pai/causal/` | graph builder, analyzer, compare, replay, proposals (stdlib only); `README.md` |
+| `packages/pai-causal/` (`pai_causal`) | standalone package: causal graph builder with a pluggable span schema, root-cause analyzer with a pluggable rule list, compare, patterns, proposal ledger ([pai_causal_package.md](pai_causal_package.md)) |
+| `src/pai/causal/` | PAI's schema, rules, compare differs, router replay and fix proposals for `pai_causal`; `README.md` |
 | `src/pai/admin_ai/` | read-only ReAct assistant, source reader; `README.md` |
 | `api/routes/observability.py`, `api/routes/admin_ai.py` | `/system/traces/*`, `POST /system/ai/ask` (admin only) |
 
@@ -39,6 +40,7 @@ carries cost on LLM events.
 | [admin_alerts.md](admin_alerts.md) (PAI-OBS-010) | admin Alerts: fixed rules (device offline, provider failing, request failures, usage near limit, database, device resources, cloud server hours), history, feed entries (`/admin/alerts`) | Approved (as built) | Implemented (Verified) |
 | [pai_trace_package.md](pai_trace_package.md) (PAI-OBS-011) | the tracer, store, redaction and logging setup as the standalone `pai-trace` package | Approved (as built) | Implemented (Verified) |
 | [pai_code_review_package.md](pai_code_review_package.md) (PAI-OBS-013) | the code review engine and CLI as the standalone `pai-code-review` package | Approved (as built) | Implemented (Verified) |
+| [pai_causal_package.md](pai_causal_package.md) (PAI-OBS-012) | the causal graph engine (builder, analyzer, compare, patterns, ledger) as the standalone `pai-causal` package; PAI's schema and rules stay in `pai.causal` | Approved (as built) | Implemented (Verified) |
 | [logging_and_health.md](logging_and_health.md) (PAI-OBS-006) | Loguru, resource monitor, system stats, health | Approved (as built) | Partially Implemented (not covered by tests run here) |
 
 ## Related ADRs
@@ -48,7 +50,7 @@ None yet. Candidate: whether to adopt OpenTelemetry export or drop it from the d
 ## Cross-module dependencies
 
 Everything emits spans (orchestration, executors, devices, memory, documents, voice, transfer, watch, terminal). `pai.causal` reads names and
-keys of orchestration spans (`dag.task:*`, `router.resolve`, `state.snapshot`). Plugin manifests feed `sensitive.load_manifest`. Admin panel JS reads traces.
+keys of orchestration spans (`dag.task:*`, `router.resolve`, `state.snapshot`) through `PAI_SCHEMA` for the `pai_causal` engine. Plugin manifests feed `sensitive.load_manifest`. Admin panel JS reads traces.
 
 ## CLAUDE.md claim check
 
@@ -85,3 +87,4 @@ per-component span coverage listed in TRACING.md section 6 (not checked span by 
 | 2026-12-17 | 1.3 | Added admin_alerts.md (PAI-OBS-010) |
 | 2026-12-22 | 1.4 | Added pai_trace_package.md (PAI-OBS-011) |
 | 2026-12-22 | 1.5 | Added pai_code_review_package.md (PAI-OBS-013) |
+| 2026-12-22 | 1.5 | Added pai_causal_package.md (PAI-OBS-012) |

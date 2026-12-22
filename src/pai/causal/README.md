@@ -1,7 +1,15 @@
 # pai.causal — causal execution graph (Steps 1 and 3)
 
 Turns one stored request trace (`data/traces/<day>/<trace_id>.jsonl`) into a graph that can be searched for causes.
-Offline and read-only: nothing here runs on the request path, and it imports only the standard library.
+Offline and read-only: nothing here runs on the request path.
+
+**Engine and PAI side.** The generic engine (models, graph, builder, analyzer core, compare, patterns, proposal ledger,
+views) is the standalone package `packages/pai-causal` (import `pai_causal`, see its README and design PAI-OBS-012). This
+package wires it with what only PAI knows: `schema.py` (`PAI_SCHEMA`: `dag.task:` tasks, `dag.execute` plan,
+`router.resolve` / `orchestrator.route` / `device_selector` decisions, `state.snapshot`, `orchestrator.replan`, and the
+`task.create` -> `task.submit|execute` LIFECYCLE hook), `analyzer.py` (PAI's messages and rules, `PAI_RULES`), `compare.py`
+(snapshot and routing differs), `patterns.py` (plugin version from the router record), `proposals.py` (`propose`, `LEDGER`)
+and `replay.py`. `from pai.causal import ...` keeps the same names as before.
 
 ```python
 from pai.causal import build_graph_from_file, EdgeType
@@ -21,7 +29,7 @@ for failure in g.failures():
 - Not yet (needs new events from the runtime, Step 2): routing alternatives, data lineage (`CONSUMED`), device/state
   snapshots (`EXECUTED_ON`, `state` nodes). Root-cause ranking is Step 3.
 
-Tests: `.venv/bin/python -m pytest tests/causal -q`.
+Tests: `.venv/bin/python -m pytest tests/causal packages/pai-causal/tests -q`.
 
 ## Root-cause analyzer (Step 3, `analyzer.py`)
 
@@ -32,7 +40,7 @@ d = diagnose(g)  # the failure nearest the root; diagnose(g, "task:t3") for a sp
 d.root_cause.code, d.confidence, d.summary, d.evidence, d.alternatives
 ```
 
-Deterministic, no model. Anomaly rules, one small function each: the step's own error (`rule_error_text`), what the router
+Deterministic, no model (ranking and confidence in `pai_causal.analyzer`; PAI's rules in `analyzer.py` here, `PAI_RULES`). Anomaly rules, one small function each: the step's own error (`rule_error_text`), what the router
 recorded when it found no target (`rule_router_rejections`: permission not allowed, not installed, incompatible, none),
 device state in the snapshot (`rule_device_state`: offline, remote use off), task-reference failures
 (`rule_reference_error`), an upstream device step that finished in under 5 ms (`rule_instant_upstream`), retries (added
@@ -47,7 +55,7 @@ with no verified path to the failure is only **temporal** and is never reported 
 | unknown | nothing explains it: `root_cause` is None, the raw error is the evidence |
 
 `diagnose(g, annotate=True)` adds a `FAILED_BECAUSE` edge with evidence `hypothesis` (only a replay, Step 5, may upgrade it).
-Codes and wording mirror `pai.plugins.operations.describe_failure` but are copied: this package imports only the standard library.
+Codes and wording mirror `pai.plugins.operations.describe_failure` but are copied: the analysis stays free of the runtime.
 
 `compare(good, bad)` lists what changed between two runs (runtime and prompt versions, device status and switches, what the
 router offered or left out, task outcomes). `analyze_traces(graphs)` finds repeated causes per device and capability and the
@@ -57,7 +65,7 @@ Tests: `tests/causal/test_analyzer.py` (traces are built the way the runtime wri
 
 ## Surfaces (Step 4)
 - `GET /system/traces/{id}/graph` and `GET /system/traces/{id}/diagnose[?failure_id=]` (admin only, like the rest of `/system/traces`).
-  Graph size is bounded (`view.py`: 400 nodes, 1200 edges, long strings cut, big attribute dicts reduced to key names; `truncated`
+  Graph size is bounded (`pai_causal.view`: 400 nodes, 1200 edges, long strings cut, big attribute dicts reduced to key names; `truncated`
   says so). Both read the stored trace, whose values are already redacted.
 - `/why [request id]` (slash command, builtin `request.diagnose`): the caller's OWN requests only (latest failed one by default;
   another user's id is "I can't find that request"; admins get no exception here). Only the cause, hint, confidence and a few

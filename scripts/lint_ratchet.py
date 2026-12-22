@@ -44,6 +44,7 @@ RUFF_PATHS = (
     "packages/pai-providers/src",
     "packages/pai-code-review/src",
     "packages/pai-bus/src",
+    "packages/pai-causal/src",
     "tests",
     "device/tests",
     "packages/pai-trace/tests",
@@ -51,9 +52,10 @@ RUFF_PATHS = (
     "packages/pai-providers/tests",
     "packages/pai-code-review/tests",
     "packages/pai-bus/tests",
+    "packages/pai-causal/tests",
     "scripts",
 )
-MYPY_PATHS = ("src/pai", "packages/pai-trace/src/pai_trace", "packages/pai-prompts/src/pai_prompts", "packages/pai-providers/src/pai_providers", "packages/pai-code-review/src/pai_code_review", "packages/pai-bus/src/pai_bus")
+MYPY_PATHS = ("src/pai", "packages/pai-trace/src/pai_trace", "packages/pai-prompts/src/pai_prompts", "packages/pai-providers/src/pai_providers", "packages/pai-code-review/src/pai_code_review", "packages/pai-bus/src/pai_bus", "packages/pai-causal/src/pai_causal")
 FORMAT_ROOTS = ("src/", "device/src/", "packages/", "tests/", "device/tests/", "scripts/")
 
 # `path:line: error: message  [code]` (mypy with pretty = false).

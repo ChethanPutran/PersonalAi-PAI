@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
-from pai.causal.models import CausalEdge, CausalNode, EdgeType, NodeStatus
+from pai_causal.models import CausalEdge, CausalNode, EdgeType, NodeStatus
+from pai_causal.schema import DEFAULT_SCHEMA, TraceSchema
 
 
 class CausalGraph:
-    def __init__(self, trace_id: str = "") -> None:
+    """Nodes and cause -> effect edges of one trace. ``schema`` is the vocabulary it was built with (the analyzer reads
+    the capability / device / state attributes through it)."""
+
+    def __init__(self, trace_id: str = "", schema: TraceSchema = DEFAULT_SCHEMA) -> None:
         self.trace_id = trace_id
+        self.schema = schema
         self._nodes: dict[str, CausalNode] = {}
         self._out: dict[str, list[CausalEdge]] = {}
         self._in: dict[str, list[CausalEdge]] = {}
@@ -59,12 +64,19 @@ class CausalGraph:
         return self._walk(node_id, self.parents, types)
 
     def descendants(self, node_id: str, types: Iterable[EdgeType] | None = None) -> list[CausalNode]:
+        """Every node `node_id` can reach, nearest first (breadth-first, cycle-safe)."""
         return self._walk(node_id, self.children, types)
 
     def failures(self) -> list[CausalNode]:
+        """Every node whose status is FAILED (skipped ones are victims, not failures)."""
         return [n for n in self._nodes.values() if n.status == NodeStatus.FAILED]
 
-    def _walk(self, start: str, step: Any, types: Iterable[EdgeType] | None) -> list[CausalNode]:
+    def _walk(
+        self,
+        start: str,
+        step: Callable[[str, Iterable[EdgeType] | None], list[CausalNode]],
+        types: Iterable[EdgeType] | None,
+    ) -> list[CausalNode]:
         if start not in self._nodes:
             return []
         seen: set[str] = {start}
@@ -82,6 +94,7 @@ class CausalGraph:
         return order
 
     def to_dict(self) -> dict[str, Any]:
+        """JSON-ready: trace id, nodes, edges."""
         return {
             "trace_id": self.trace_id,
             "nodes": [n.to_dict() for n in self._nodes.values()],

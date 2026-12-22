@@ -16,7 +16,7 @@ from pai.observability import get_tracer
 from pai.observability.chain import TraceChain, build_chain
 
 if TYPE_CHECKING:
-    from pai.causal.graph import CausalGraph
+    from pai_causal.graph import CausalGraph
 
 router = APIRouter(prefix="/system/traces", tags=["observability"])
 
@@ -232,7 +232,7 @@ def _graph_of(trace_id: str) -> CausalGraph:
 async def get_trace_graph(trace_id: str) -> dict[str, Any]:
     """The causal graph of one request (nodes, edges with their evidence level), size-bounded. Built on demand from
     the stored trace; nothing is cached or written."""
-    from pai.causal.view import graph_view
+    from pai_causal.view import graph_view
 
     return graph_view(_graph_of(trace_id))
 
@@ -241,7 +241,7 @@ async def get_trace_graph(trace_id: str) -> dict[str, Any]:
 async def diagnose_trace(trace_id: str, failure_id: str | None = Query(None)) -> dict[str, Any]:
     """Why did this request fail? Deterministic root-cause analysis (pai.causal.analyzer), no model call."""
     from pai.causal import diagnose, propose
-    from pai.causal.view import diagnosis_view
+    from pai_causal.view import diagnosis_view
 
     graph = _graph_of(trace_id)
     diagnosis = diagnose(graph, failure_id)
@@ -257,7 +257,7 @@ async def replay_trace(trace_id: str, probe: list[str] = Query(default_factory=l
     calls no model, opens no connection and writes nothing (not memory, not the trace). Admin only.
     """
     from pai.causal import Probe, diagnose, run_replay
-    from pai.causal.view import diagnosis_view
+    from pai_causal.view import diagnosis_view
 
     try:
         probes = [Probe.parse(p) for p in probe[:10]]

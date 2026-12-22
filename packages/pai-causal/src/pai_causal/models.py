@@ -12,6 +12,8 @@ from typing import Any
 
 
 class NodeKind(StrEnum):
+    """What a node stands for."""
+
     GOAL = "goal"  # the user's request (the trace root)
     DECISION = "decision"  # a choice the system made (route, plugin/device resolution)
     TASK = "task"  # one planned step of the DAG
@@ -23,6 +25,8 @@ class NodeKind(StrEnum):
 
 
 class NodeStatus(StrEnum):
+    """How the work behind a node ended."""
+
     OK = "ok"
     FAILED = "failed"
     SKIPPED = "skipped"  # never ran because a dependency failed
@@ -30,15 +34,17 @@ class NodeStatus(StrEnum):
 
 
 class EdgeType(StrEnum):
+    """Why one node leads to another (always cause -> effect)."""
+
     TRIGGERED = "TRIGGERED"  # the call stack: parent span started child span
-    DEPENDS_ON = "DEPENDS_ON"  # plan edge: dependency -> dependent (TaskSpec.depends_on)
+    DEPENDS_ON = "DEPENDS_ON"  # plan edge: dependency -> dependent (the plan's `depends_on`)
     PRODUCED = "PRODUCED"  # a node produced this observation / data
     LIFECYCLE = (
-        "LIFECYCLE"  # the runtime task created here is the one submitted / executed there (same runtime_task_id)
+        "LIFECYCLE"  # the work created here is the work run there (same id; added by an application's edge hook)
     )
-    CONSUMED = "CONSUMED"  # reserved for data lineage (Step 2)
-    EXECUTED_ON = "EXECUTED_ON"  # reserved: operation ran on a device (Step 2)
-    FAILED_BECAUSE = "FAILED_BECAUSE"  # reserved: analyzer output (Step 3)
+    CONSUMED = "CONSUMED"  # data lineage: the consumer read the producer's output
+    EXECUTED_ON = "EXECUTED_ON"  # reserved: operation ran on a device
+    FAILED_BECAUSE = "FAILED_BECAUSE"  # analyzer output (`diagnose(annotate=True)`), upgraded only by a replay
     REPLACED_BY = "REPLACED_BY"  # a step that failed because of its own call -> the step a replan put in its place
 
 
@@ -53,6 +59,8 @@ class Evidence(StrEnum):
 
 @dataclass
 class CausalNode:
+    """One node: a span, a planned task, a decision, a state snapshot or a point event."""
+
     id: str
     kind: NodeKind
     name: str
@@ -68,6 +76,8 @@ class CausalNode:
 
 @dataclass
 class CausalEdge:
+    """A directed edge, cause -> effect, with how strongly it is established."""
+
     source: str
     target: str
     type: EdgeType

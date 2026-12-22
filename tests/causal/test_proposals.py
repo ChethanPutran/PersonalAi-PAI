@@ -111,7 +111,7 @@ def test_proposals_name_the_switch_or_approval_they_depend_on():
     )
     snap_trace = run("files.read", error="not found", device="laptop")
     # remote use off: the proposal says only the owner can change it and that it is audited; the route is a reference only
-    from pai.causal.analyzer import Cause, Diagnosis
+    from pai_causal.analyzer import Cause, Diagnosis
 
     cause = Cause("remote_access_off", "m", "h", "task:t1", "device_state", "circumstantial", [])
     d = Diagnosis("tr", "task:t1", cause, "medium", [], [], False, "s")

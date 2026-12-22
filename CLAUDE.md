@@ -160,6 +160,12 @@ packages/pai-bus/     — SEPARATE installable package `pai-bus` (import name `p
                       on pydantic + pai-trace; `nats-py` is the extra `pai-bus[nats]` (PAI installs it). Event names are
                       any string: PAI's stay in `pai.event_bus.events.EventType`. Tests: `packages/pai-bus/tests`. Design PAI-COM-012
 
+packages/pai-causal/  — SEPARATE installable package `pai-causal` (import name `pai_causal`, uv workspace member): causal graph
+                      builder driven by a `TraceSchema` (documented `DEFAULT_SCHEMA`), root-cause analyzer driven by a
+                      `RuleSet`, compare, patterns, proposal ledger, bounded views. Depends on pai-trace only (stdlib
+                      otherwise); imports NOTHING from `pai` (a test fails if it does). PAI's schema, rules, router replay
+                      and proposals stay in `src/pai/causal/`. Tests: `packages/pai-causal/tests`. Design PAI-OBS-012
+
 device/               — SEPARATE installable package `pai-device` (import name `pai_device`): the device agent
   src/pai_device/   — agent/, sandbox/ (not imported by anything today), transport (HTTP/WS client), plugins, config, cli, _entry. Imports NOTHING from `pai`;
                       it only speaks the backend's public API. Install it alone on a device: `pip install ./device`
@@ -511,9 +517,9 @@ Things that bit before, so they do not come back:
 
 ## Causal analysis (why did a request fail?)
 
-- `src/pai/causal/` (see its README; stdlib only, offline, read-only) builds a graph from a stored trace, finds the root cause with deterministic rules (no model), replays the router's recorded decisions with counterfactual probes, and proposes fixes as TEXT for the user. Nothing in it executes a capability or changes a switch; replay is admin only; `/why` explains only the caller's own requests.
+- `src/pai/causal/` (see its README; offline, read-only) wires the standalone engine `packages/pai-causal` (`pai_causal`: graph, builder with a pluggable span schema, analyzer with a pluggable rule list; PAI-OBS-012) with PAI's span names (`PAI_SCHEMA`) and rules (`PAI_RULES`). It builds a graph from a stored trace, finds the root cause with deterministic rules (no model), replays the router's recorded decisions with counterfactual probes, and proposes fixes as TEXT for the user. Nothing in it executes a capability or changes a switch; replay is admin only; `/why` explains only the caller's own requests.
 - **Traces Overview** (admin Traces, default tab; PAI-OBS-009): one page per request built client-side by `static/js/trace_overview_model.js` (pure, node-tested) from the stored spans: tool calls (input/output/status), model calls, memory reads/writes, tasks per stage/replan, what the planner was shown, route and strategy; rows open their span. Linked traces (an agent's tool calls, an agent run the request started, the run a call belongs to) come from `GET /system/traces/{id}/chain` (`pai.observability.chain`, admin only, bounded). Values are shown as stored (already masked); never re-read.
-- Surfaces: admin `GET /system/traces/{id}/graph|diagnose|replay` and `/system/traces/proposals`, the `/why` slash command (`request.diagnose`), the admin Traces "Why did this fail?" button. Tests: `.venv/bin/python -m pytest tests/causal -q`.
+- Surfaces: admin `GET /system/traces/{id}/graph|diagnose|replay` and `/system/traces/proposals`, the `/why` slash command (`request.diagnose`), the admin Traces "Why did this fail?" button. Tests: `.venv/bin/python -m pytest tests/causal packages/pai-causal/tests -q`.
 
 - **Tool results in the reply prompt** (`orchestration.tool_summary_block_max_size`, default 4000) are fitted by `orchestration/result_block.fit_json`: compact JSON, long text fields shortened step by step so EVERY list item keeps a place; trailing items are dropped (and counted) only when short fields still do not fit. Never cut the JSON string (a plain `[:N]` once left the reply seeing 1 of 5 papers). Tests: `tests/orchestration/test_result_block.py`.
 
