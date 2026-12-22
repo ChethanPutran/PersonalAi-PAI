@@ -51,7 +51,7 @@ callers: `files.discover|resolve_root|read_text`, `store.list_runs|new_run_id|va
 |---|---|
 | `HttpLLM` and the CLI's model-list call go through `llm.open_http` (an `OpenerDirector` with http(s) handlers only, plus proxy, redirect and error handling) instead of `urllib.request.urlopen` | `urlopen` also opens `file:`, `ftp:` and `data:` URLs, including through a redirect; `require_http_url` only checked the first URL. It also clears the two baselined bandit B310 findings instead of carrying them to new paths |
 | The import guard test checks that importing the package loads nothing from `pai`, `pai_device` or `pai_update` (it used to check only a few PAI runtime packages) | The package must work without PAI |
-| `test_standalone.py`: AST check (no `pai` import, standard library only) and a clean subprocess import of every module; `--help` through the console-script function | Same guard as `pai-trace`, plus the "no dependencies" promise |
+| `test_code_review_standalone.py`: AST check (no `pai` import, standard library only) and a clean subprocess import of every module; `--help` through the console-script function | Same guard as `pai-trace`, plus the "no dependencies" promise |
 
 The CLI still reads `REVIEW_LLM_URL`, `REVIEW_LLM_MODEL`, `REVIEW_LLM_API_KEY` and, as before, falls back to
 `LLM_PROVIDERS__LOCAL__API_KEY` for the key (kept for compatibility; documented in the package README).

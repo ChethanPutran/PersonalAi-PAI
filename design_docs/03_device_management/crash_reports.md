@@ -62,3 +62,4 @@ The device-side `crash.redact` was run against 20 strings ([device_agent_deep_au
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-22 | 1.1 | A report file is named `<ms><seq>.json`, the first free name | Two crashes in the same millisecond overwrote each other (ISS-0403) |

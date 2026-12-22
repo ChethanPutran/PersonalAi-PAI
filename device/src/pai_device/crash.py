@@ -57,6 +57,22 @@ def _dir(state_dir: Path) -> Path:
     return Path(state_dir) / "crash"
 
 
+def _free_path(folder: Path) -> Path:
+    """A report file name that is not taken: `<ms since the epoch, 15 digits><sequence, 3 digits>.json`.
+
+    The millisecond stamp alone let two crashes in the same millisecond overwrite each other (one report lost, ISS-0403).
+    The sequence keeps names sorted oldest first, also against files saved before it existed (`<15 digits>.json` sorts
+    before `<15 digits><3 digits>.json`).
+    """
+    stamp = f"{int(time.time() * 1000):015d}"
+    sequence = 0
+    path = folder / f"{stamp}{sequence:03d}.json"
+    while path.exists():
+        sequence += 1
+        path = folder / f"{stamp}{sequence:03d}.json"
+    return path
+
+
 def record(state_dir: Path, exc: BaseException, *, kind: str = "crash") -> Path | None:
     """Save a redacted report of `exc`. Never raises: a crash handler that crashes helps nobody."""
     try:
@@ -74,7 +90,7 @@ def record(state_dir: Path, exc: BaseException, *, kind: str = "crash") -> Path 
         }
         folder = _dir(state_dir)
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{int(time.time() * 1000):015d}.json"
+        path = _free_path(folder)
         path.write_text(json.dumps(report))
         path.chmod(0o600)
         for old in sorted(folder.glob("*.json"))[:-KEEP]:
