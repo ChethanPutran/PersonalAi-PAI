@@ -72,7 +72,7 @@ Lower snake case. Same thing = same key everywhere.
 2. **Crossing an asyncio task boundary loses the parent** (`asyncio.create_task`, thread pools) unless the context is copied: use
    `contextvars.copy_context()` / `asyncio.create_task` inside the span, or pass nothing and the new spans become orphans at the root.
 3. **Related work in different branches is linked by a shared id key**, not by hoping the tree has it. The runtime task is the example:
-   `task.create` and `task.submit` are siblings, both carry `runtime_task_id`, and `pai.causal.builder` draws the `LIFECYCLE` edge.
+   `task.create` and `task.submit` are siblings, both carry `runtime_task_id`, and `pai.causal.schema.add_lifecycle_edges` draws the `LIFECYCLE` edge.
    If your span is about an entity that other spans also touch (a plan step, a runtime task, a transfer, a watch), emit its id under
    the canonical key above on EVERY span that touches it.
 4. A plan step's dependencies are read from the `tasks` attribute of `dag.execute` (`depends_on`), nothing else needed.

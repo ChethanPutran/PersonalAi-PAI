@@ -6,9 +6,9 @@ import pytest
 from fastapi import HTTPException
 
 from pai.api.routes import observability as obs
-from pai.causal.view import MAX_NODES, graph_view
 from pai.orchestration import slash_commands as sc
 from pai.orchestration.builtins.assist import build_assist_capabilities
+from pai_causal.view import MAX_NODES, graph_view
 from pai_trace.store import TraceStore
 from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
@@ -48,8 +48,8 @@ def test_the_endpoints_return_the_graph_and_the_diagnosis(store):
 
 
 def test_the_graph_view_is_bounded_and_keeps_the_failure_and_its_causes():
-    from pai.causal.graph import CausalGraph
-    from pai.causal.models import CausalNode, NodeKind, NodeStatus
+    from pai_causal.graph import CausalGraph
+    from pai_causal.models import CausalNode, NodeKind, NodeStatus
 
     g = CausalGraph("big")
     for i in range(MAX_NODES + 50):

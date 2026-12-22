@@ -1,40 +1,31 @@
-"""What changed between two runs of the same kind of request ("the last success and this failure")?
+"""What changed between two PAI runs of the same kind of request ("the last success and this failure")?
 
-Pure diff of what the traces recorded: the state snapshot (runtime version, prompt versions, device status and remote-use
-switches), what the router offered per capability, and each planned task's outcome. It states differences, not causes:
-a difference is a lead for a person (or the analyzer), never a verdict.
+PAI's differs for ``pai_causal.compare``: the state snapshot (runtime version, prompt versions, device status, remote-use
+switches and plugins) and what the router offered per capability; the engine adds each planned task's outcome. It states
+differences, not causes: a difference is a lead for a person (or the analyzer), never a verdict.
 """
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 from typing import Any
 
-from pai.causal.analyzer import _capability, _snapshot
-from pai.causal.graph import CausalGraph
-from pai.causal.models import NodeKind
+from pai.causal.schema import ROUTER_DECISION
+from pai_causal.analyzer import snapshot_of
+from pai_causal.compare import Change
+from pai_causal.compare import compare as compare_with
+from pai_causal.graph import CausalGraph
+from pai_causal.models import NodeKind
 
 DEVICE_FIELDS = ("status", "allow_remote_invoke", "allow_remote_install", "app_version")
 
 
-@dataclass
-class Change:
-    area: str  # "state" | "prompt" | "routing" | "task"
-    subject: str
-    before: Any
-    after: Any
-    note: str
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
 def compare(good: CausalGraph, bad: CausalGraph) -> list[Change]:
-    out: list[Change] = []
-    out += _state_changes(_snapshot(good), _snapshot(bad))
-    out += _routing_changes(good, bad)
-    out += _task_changes(good, bad)
-    return out
+    """What changed from `good` to `bad`: state, routing, then each task's outcome."""
+    return compare_with(good, bad, differs=(_snapshot_changes, _routing_changes))
+
+
+def _snapshot_changes(good: CausalGraph, bad: CausalGraph) -> list[Change]:
+    return _state_changes(snapshot_of(good), snapshot_of(bad))
 
 
 def _state_changes(a: dict[str, Any], b: dict[str, Any]) -> list[Change]:
@@ -134,7 +125,7 @@ def _plugin_changes(name: str, a: Any, b: Any) -> list[Change]:
 def _routing(graph: CausalGraph) -> dict[str, dict[str, set[str]]]:
     out: dict[str, dict[str, set[str]]] = {}
     for n in graph.nodes:
-        if n.kind != NodeKind.DECISION or not n.name.startswith("router.resolve"):
+        if n.kind != NodeKind.DECISION or not n.name.startswith(ROUTER_DECISION):
             continue
         dec = n.attributes.get("decision") or {}
         cap = str(n.attributes.get("capability") or "?")
@@ -166,36 +157,4 @@ def _routing_changes(good: CausalGraph, bad: CausalGraph) -> list[Change]:
                         f"{word}: no longer {sorted(lost)}, newly {sorted(gained)}",
                     )
                 )
-    return out
-
-
-def _tasks(graph: CausalGraph) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for n in graph.nodes:
-        if n.kind == NodeKind.TASK:
-            out[str(n.attributes.get("task_id") or n.id)] = n  # a retry overwrites: the last attempt counts
-    return out
-
-
-def _task_changes(good: CausalGraph, bad: CausalGraph) -> list[Change]:
-    ta, tb = _tasks(good), _tasks(bad)
-    out: list[Change] = []
-    for tid in sorted(set(ta) & set(tb)):
-        a, b = ta[tid], tb[tid]
-        if _capability(a) != _capability(b):
-            out.append(Change("task", tid, _capability(a), _capability(b), "the plan used a different capability"))
-        elif a.status != b.status:
-            out.append(
-                Change(
-                    "task",
-                    f"{tid} ({_capability(b)})",
-                    a.status.value,
-                    b.status.value,
-                    "outcome changed" + (f": {b.error}" if b.error else ""),
-                )
-            )
-    for tid in sorted(set(tb) - set(ta)):
-        out.append(Change("task", tid, None, _capability(tb[tid]), "a step that the earlier run did not have"))
-    for tid in sorted(set(ta) - set(tb)):
-        out.append(Change("task", tid, _capability(ta[tid]), None, "a step that this run does not have"))
     return out

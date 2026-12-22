@@ -20,9 +20,10 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from pai.causal.analyzer import Cause, Diagnosis
-from pai.causal.graph import CausalGraph
-from pai.causal.models import CausalEdge, CausalNode, EdgeType, Evidence, NodeKind
+from pai.causal.schema import ROUTER_DECISION
+from pai_causal.analyzer import Cause, Diagnosis
+from pai_causal.graph import CausalGraph
+from pai_causal.models import CausalEdge, CausalNode, EdgeType, Evidence, NodeKind
 
 #: A recorded candidate count above this is not compared with the listed candidates (the record is cut off).
 MAX_LISTED_CANDIDATES = 10
@@ -146,7 +147,7 @@ def _decisions(graph: CausalGraph) -> list[CausalNode]:
         n
         for n in graph.nodes
         if n.kind == NodeKind.DECISION
-        and n.name.startswith("router.resolve")
+        and n.name.startswith(ROUTER_DECISION)
         and isinstance(n.attributes.get("decision"), dict)
     ]
 

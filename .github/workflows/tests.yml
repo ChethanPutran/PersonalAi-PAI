@@ -148,7 +148,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.pythonLocation }}
-          key: pyenv-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('pyproject.toml', 'device/pyproject.toml', 'packages/pai-trace/pyproject.toml', 'packages/pai-prompts/pyproject.toml', 'packages/pai-providers/pyproject.toml', 'packages/pai-code-review/pyproject.toml', 'packages/pai-bus/pyproject.toml', 'uv.lock') }}
+          key: pyenv-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('pyproject.toml', 'device/pyproject.toml', 'packages/pai-trace/pyproject.toml', 'packages/pai-prompts/pyproject.toml', 'packages/pai-providers/pyproject.toml', 'packages/pai-code-review/pyproject.toml', 'packages/pai-bus/pyproject.toml', 'packages/pai-causal/pyproject.toml', 'uv.lock') }}
 
       - name: Install (CPU-only torch, because the default wheel is several GB of CUDA libraries)
         if: steps.pyenv.outputs.cache-hit != 'true'
@@ -161,6 +161,7 @@ jobs:
           pip install ./packages/pai-providers       # and pai-providers (provider chain, quotas); after pai-trace, which it needs
           pip install ./packages/pai-code-review     # and pai-code-review (the review engine and CLI)
           pip install "./packages/pai-bus[nats]"     # and pai-bus (the event bus), with the NATS extra the backend asks for
+          pip install ./packages/pai-causal       # and pai-causal (graph + root-cause engine), after pai-trace which it needs
           pip install -e ".[dev]" pytest-asyncio pytest-xdist==3.6.1   # xdist: the main part runs on every core
 
       # Only the main part, and removed again at the end: when pytest-cov was part of the cached installation the

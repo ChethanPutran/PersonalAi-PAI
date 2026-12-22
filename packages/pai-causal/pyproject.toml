@@ -1,0 +1,52 @@
+[build-system]
+requires = [
+    "setuptools>=61.0",
+    "wheel",
+]
+build-backend = "setuptools.build_meta"
+
+
+# ============================================================
+# Project metadata
+# ============================================================
+
+[project]
+name = "pai-causal"
+version = "0.1.0"
+description = "Causal graph and deterministic root-cause analysis of request traces written by pai-trace"
+readme = "README.md"
+requires-python = ">=3.12"
+
+# Standalone: never depend on the PAI backend (`pai`) or the device agent. The engine itself is stdlib only; it reads
+# traces in pai-trace's format.
+dependencies = [
+    "pai-trace",
+]
+
+
+[project.optional-dependencies]
+
+dev = [
+    "pytest>=8.0",
+]
+
+
+# ============================================================
+# Package discovery
+# ============================================================
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pai_causal = ["py.typed"]
+
+
+# ============================================================
+# Pytest configuration
+# ============================================================
+
+[tool.pytest.ini_options]
+testpaths = [
+    "tests",
+]

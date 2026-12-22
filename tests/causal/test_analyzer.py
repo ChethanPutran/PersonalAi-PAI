@@ -2,9 +2,9 @@
 (dag.task spans, router.resolve with a `decision`, a state.snapshot span, tool.result errors)."""
 
 from pai.causal import EdgeType, Evidence, build_graph, diagnose
-from pai.causal.analyzer import failure_origins
 from pai.causal.compare import compare
 from pai.causal.patterns import analyze_traces
+from pai_causal.analyzer import failure_origins
 
 
 def ev(kind, span, name, ts, parent=None, attrs=None, error=None, dur=None):

@@ -9,9 +9,9 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pai.causal.analyzer import DATA_EDGES
-from pai.causal.graph import CausalGraph
-from pai.causal.models import CausalNode, NodeKind
+from pai_causal.analyzer import DATA_EDGES, Diagnosis
+from pai_causal.graph import CausalGraph
+from pai_causal.models import CausalNode, NodeKind
 
 MAX_NODES = 400
 MAX_EDGES = 1200
@@ -42,6 +42,7 @@ def _slim(node: CausalNode) -> dict[str, Any]:
 
 
 def graph_view(graph: CausalGraph, *, max_nodes: int = MAX_NODES) -> dict[str, Any]:
+    """The graph as JSON, at most `max_nodes` nodes: failures and their causes first, then goal and tasks, then the rest."""
     nodes = graph.nodes
     important: set[str] = set()
     for f in graph.failures():
@@ -65,7 +66,8 @@ def graph_view(graph: CausalGraph, *, max_nodes: int = MAX_NODES) -> dict[str, A
     }
 
 
-def diagnosis_view(diagnosis: Any) -> dict[str, Any]:
+def diagnosis_view(diagnosis: Diagnosis) -> dict[str, Any]:
+    """A diagnosis as JSON, at most 10 alternatives."""
     d: dict[str, Any] = diagnosis.to_dict()
     d["alternatives"] = d["alternatives"][:10]
     return d

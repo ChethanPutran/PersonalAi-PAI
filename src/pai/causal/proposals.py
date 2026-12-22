@@ -9,39 +9,23 @@ it so.
 
 Only verified or circumstantial causes get a proposal; an `unknown` or `low` diagnosis gets none (nothing to fix is claimed).
 
-The `Ledger` remembers which proposals were shown and answers "did that failure stop recurring afterwards?" from later
-traces. It is in memory (bounded), not persisted: a restart forgets it.
+`Proposal` and the `Ledger` (which proposals were shown, and whether the failure stopped recurring afterwards; in memory,
+bounded, not persisted) are generic and live in ``pai_causal.proposals``; ``Ledger`` here diagnoses with PAI's rules.
 """
 
 from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Callable, Iterable
-from dataclasses import asdict, dataclass
-from typing import Any
+from collections.abc import Callable
 
-from pai.causal.analyzer import Diagnosis, _capability, _device_of, diagnose, failure_origins
-from pai.causal.graph import CausalGraph
-from pai.causal.models import NodeKind
-
-
-@dataclass
-class Proposal:
-    id: str
-    code: str  # the diagnosed cause this answers
-    title: str
-    steps: list[str]
-    where: str  # where the owner does it (screen); never something the system calls
-    reference: str = ""  # the REST route behind it, for people (informational)
-    needs: str = ""  # the owner's switch / approval it depends on
-    device_id: str | None = None
-    plugin_id: str | None = None
-    capability: str | None = None
-    auto_executable: bool = False  # never True
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+from pai.causal.analyzer import PAI_RULES, task_capability
+from pai.causal.schema import ROUTER_DECISION
+from pai_causal import proposals as engine
+from pai_causal.analyzer import Diagnosis, device_of
+from pai_causal.graph import CausalGraph
+from pai_causal.models import NodeKind
+from pai_causal.proposals import DEFAULT_MAX_RECORDS, Proposal
 
 
 def _alternatives(graph: CausalGraph, failure_id: str | None, avoid: str | None) -> list[str]:
@@ -51,7 +35,7 @@ def _alternatives(graph: CausalGraph, failure_id: str | None, avoid: str | None)
         return []
     out: list[str] = []
     for d in graph.descendants(node.id):
-        if d.kind == NodeKind.DECISION and d.name.startswith("router.resolve"):
+        if d.kind == NodeKind.DECISION and d.name.startswith(ROUTER_DECISION):
             for c in (d.attributes.get("decision") or {}).get("candidates") or []:
                 dev = c.get("device_id") if isinstance(c, dict) else None
                 if dev and dev != avoid and dev not in out:
@@ -60,14 +44,15 @@ def _alternatives(graph: CausalGraph, failure_id: str | None, avoid: str | None)
 
 
 def propose(graph: CausalGraph, diagnosis: Diagnosis) -> list[Proposal]:
+    """Steps the user can take for a verified or circumstantial cause; none for a `low` or `unknown` diagnosis."""
     cause = diagnosis.root_cause
     if cause is None or diagnosis.unknown or diagnosis.confidence in ("low", "unknown"):
         return []
     failure = graph.node(diagnosis.failure_id) if diagnosis.failure_id else None
     facts = cause.facts or {}
-    device = facts.get("device") or (_device_of(graph, failure) if failure else None)
+    device = facts.get("device") or (device_of(graph, failure) if failure else None)
     plugin = facts.get("plugin")
-    cap = _capability(failure) if failure else None
+    cap = task_capability(failure) if failure else None
     on = f" on {device}" if device else ""
 
     def make(title: str, steps: list[str], where: str, *, reference: str = "", needs: str = "") -> Proposal:
@@ -174,109 +159,11 @@ def propose(graph: CausalGraph, diagnosis: Diagnosis) -> list[Proposal]:
 # ------------------------------------------------------------------ tracking
 
 
-@dataclass
-class Record:
-    proposal: Proposal
-    user_id: str
-    trace_id: str
-    created_at: float
-    accepted: bool = False
+class Ledger(engine.Ledger):
+    """The pai-causal ledger, diagnosing later runs with PAI's rules."""
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            **asdict(self.proposal),
-            "user_id": self.user_id,
-            "trace_id": self.trace_id,
-            "created_at": self.created_at,
-            "accepted": self.accepted,
-        }
-
-
-@dataclass
-class Outcome:
-    proposal_id: str
-    status: str  # "stopped" | "recurred" | "no later runs"
-    later_runs: int
-    recurrences: int
-    accepted: bool
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
-class Ledger:
-    """Which proposals were shown, and what happened afterwards. In memory, bounded (oldest dropped)."""
-
-    def __init__(self, max_records: int = 500, clock: Callable[[], float] = time.time) -> None:
-        self._max = max_records
-        self._clock = clock
-        self._records: dict[str, Record] = {}
-
-    def record(self, user_id: str, trace_id: str, proposals: Iterable[Proposal]) -> list[Record]:
-        out = []
-        for p in proposals:
-            same = next(
-                (
-                    r
-                    for r in self._records.values()
-                    if (r.user_id, r.trace_id, r.proposal.code, r.proposal.title)
-                    == (user_id, trace_id, p.code, p.title)
-                ),
-                None,
-            )
-            if same is not None:  # asking /why twice about one request is not a second proposal
-                p.id = same.proposal.id
-                out.append(same)
-                continue
-            rec = Record(p, user_id, trace_id, self._clock())
-            self._records[p.id] = rec
-            out.append(rec)
-        while len(self._records) > self._max:
-            self._records.pop(next(iter(self._records)))
-        return out
-
-    def mark_accepted(self, proposal_id: str) -> bool:
-        """For whoever knows the owner acted on it (no screen reports this yet)."""
-        rec = self._records.get(proposal_id)
-        if rec is None:
-            return False
-        rec.accepted = True
-        return True
-
-    def records(self, user_id: str | None = None) -> list[Record]:
-        return [r for r in self._records.values() if user_id is None or r.user_id == user_id]
-
-    def evaluate(self, graphs: Iterable[CausalGraph], user_id: str | None = None) -> list[Outcome]:
-        """After each proposal: later runs of the same capability, and how many failed for the same cause again."""
-        graphs = list(graphs)
-        out: list[Outcome] = []
-        for rec in self.records(user_id):
-            p = rec.proposal
-            later = recurred = 0
-            for g in graphs:
-                if g.trace_id == rec.trace_id:
-                    continue
-                root = g.node("root")
-                if root is None or (root.started_at or 0.0) <= rec.created_at:
-                    continue
-                ran = any(n.kind == NodeKind.TASK and _capability(n) == p.capability for n in g.nodes)
-                if not ran:
-                    continue
-                later += 1
-                for origin in failure_origins(g):
-                    if _capability(origin) != p.capability:
-                        continue
-                    d = diagnose(g, origin.id)
-                    if (
-                        d.root_cause is not None
-                        and d.root_cause.code == p.code
-                        and (p.device_id is None or _device_of(g, origin) in (None, p.device_id))
-                    ):
-                        recurred += 1
-                        break
-            status = "no later runs" if later == 0 else "recurred" if recurred else "stopped"
-            out.append(Outcome(p.id, status, later, recurred, rec.accepted))
-        return out
+    def __init__(self, max_records: int = DEFAULT_MAX_RECORDS, clock: Callable[[], float] = time.time) -> None:
+        super().__init__(max_records, clock, PAI_RULES)
 
 
 LEDGER = Ledger()

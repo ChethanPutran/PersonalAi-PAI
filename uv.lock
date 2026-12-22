@@ -16,6 +16,7 @@ resolution-markers = [
 members = [
     "ai-personal-agent",
     "pai-bus",
+    "pai-causal",
     "pai-code-review",
     "pai-device",
     "pai-prompts",
@@ -47,6 +48,7 @@ dependencies = [
     { name = "openpyxl" },
     { name = "packaging" },
     { name = "pai-bus", extra = ["nats"] },
+    { name = "pai-causal" },
     { name = "pai-code-review" },
     { name = "pai-device" },
     { name = "pai-prompts" },
@@ -103,6 +105,7 @@ requires-dist = [
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "packaging", specifier = ">=24.0" },
     { name = "pai-bus", extras = ["nats"], editable = "packages/pai-bus" },
+    { name = "pai-causal", editable = "packages/pai-causal" },
     { name = "pai-code-review", editable = "packages/pai-code-review" },
     { name = "pai-device", editable = "device" },
     { name = "pai-prompts", editable = "packages/pai-prompts" },
@@ -3242,6 +3245,26 @@ requires-dist = [
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
 ]
 provides-extras = ["nats", "dev"]
+
+[[package]]
+name = "pai-causal"
+version = "0.1.0"
+source = { editable = "packages/pai-causal" }
+dependencies = [
+    { name = "pai-trace" },
+]
+
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pai-trace", editable = "packages/pai-trace" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+]
+provides-extras = ["dev"]
 
 [[package]]
 name = "pai-code-review"
