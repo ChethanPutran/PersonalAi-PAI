@@ -5,13 +5,13 @@ import uuid
 
 from pai.config.models.memory import LongTermMemoryConfig
 from pai.memory.long_term import LongTermMemory
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_tracer
 from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.orchestrator import TaskOrchestrator
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.models import TaskSpec
 from pai.tasks.models import TaskResult
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
 
 def _tracer():

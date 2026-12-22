@@ -12,7 +12,7 @@ import inspect
 from collections.abc import Callable
 from typing import Any
 
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 Attrs = Callable[..., dict[str, Any]]
 

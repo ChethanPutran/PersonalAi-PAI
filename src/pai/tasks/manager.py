@@ -22,8 +22,6 @@ from pai.event_bus.events import EventType
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
 from pai.files import DeviceCandidate, DeviceChoice, NeedsDeviceChoice, choose_device, has_path_parameter
-from pai.observability.sensitive import mask_parameters
-from pai.observability.tracer import NoOpSpan, Span, get_tracer
 from pai.observability.views import error_view, task_result_view, task_view
 from pai.orchestration.capability_resolver import CapabilityResolution, CapabilityResolver
 from pai.orchestration.capability_router import CapabilityTarget
@@ -55,6 +53,8 @@ from pai.tasks.models import (
 from pai.tasks.store import DuplicateIdempotencyKey, StaleTaskWrite, TaskStoreProtocol
 from pai.tasks.user_errors import error_fields
 from pai.tasks.verification import verify_output
+from pai_trace.sensitive import mask_parameters
+from pai_trace.tracer import NoOpSpan, Span, get_tracer
 
 _MIN_DEVICES_TO_CHOOSE = 2  # the device ladder only matters when more than one device could run the step
 

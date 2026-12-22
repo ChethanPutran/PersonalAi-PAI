@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from pai.observability.redact import redact, redact_text
 from pai.orchestration.state_snapshot import capture_state_snapshot
+from pai_trace.redact import redact, redact_text
 
 
 def test_keys_are_hidden_by_name_suffix_and_nested_value():
@@ -91,7 +91,7 @@ async def test_the_state_snapshot_copies_only_named_fields_never_a_credential():
 
 
 def test_a_blob_kept_for_view_complete_is_redacted_even_when_a_caller_skips_the_tracer(tmp_path):
-    from pai.observability.store import TraceStore
+    from pai_trace.store import TraceStore
 
     store = TraceStore(persist_dir=str(tmp_path))
     ref = store.put_blob("tr1", "long output ... password=hunter2 ... Bearer abcdefghijklmnopqrstuvwx ... end")
@@ -103,8 +103,8 @@ def test_a_blob_kept_for_view_complete_is_redacted_even_when_a_caller_skips_the_
 async def test_the_router_decision_record_has_only_ids_ranks_and_reasons(monkeypatch):
     import sys
 
-    from pai.observability.store import TraceStore
-    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    from pai_trace.store import TraceStore
+    from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
     sys.path.insert(0, "tests/orchestration")
     from test_router_decision_record import _router
@@ -135,8 +135,8 @@ def test_trace_event_error_text_is_redacted_in_the_store(tmp_path):
     """ISS-0056: an exception message with a secret must not reach the stored trace."""
     import time
 
-    from pai.observability.events import TraceEvent
-    from pai.observability.store import TraceStore
+    from pai_trace.events import TraceEvent
+    from pai_trace.store import TraceStore
 
     store = TraceStore(persist_dir=str(tmp_path))
     store.append(

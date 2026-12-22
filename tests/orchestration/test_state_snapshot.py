@@ -2,9 +2,9 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 
 from pai.causal import NodeKind, build_graph
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer
 from pai.orchestration.state_snapshot import capture_state_snapshot
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer
 
 
 async def test_snapshot_reports_devices_switches_and_prompt_versions():

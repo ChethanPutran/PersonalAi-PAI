@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from pai.observability.events import TraceEvent
+from pai_trace.events import TraceEvent
 
 
 def ev(kind, name, t, **attrs):

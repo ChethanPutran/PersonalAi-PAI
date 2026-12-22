@@ -38,7 +38,6 @@ from pai.memory.manager import MemoryManager
 from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.notifications.push_service import PushService
 from pai.observability.chain import FollowUpKind, record_follow_up
-from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.observability.views import error_view, plan_view, result_entries_view, task_spec_view
 from pai.orchestration.capability_resolver import CapabilityResolver
 from pai.orchestration.capability_router import CapabilityRouter
@@ -147,6 +146,7 @@ from pai.storage.repositories.chat import ChatRepository
 from pai.tasks.manager import TaskManager
 from pai.tasks.task_tracker import TaskTracker
 from pai.tasks.user_errors import explain_error
+from pai_trace.tracer import get_tracer, set_attribute_once
 
 if TYPE_CHECKING:
     from pai.llm.limits import UsageGuard

@@ -7,7 +7,6 @@ from typing import Any
 from loguru import logger
 
 from pai.core.lifecycle import Lifecycle
-from pai.observability.tracer import get_tracer
 from pai.orchestration.capability_router import (
     CapabilityRouter,
 )
@@ -17,6 +16,7 @@ from pai.planning.data_ops import selected_file_problem
 from pai.planning.foreach import ForeachLimits, spec_problem
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.references import RefError, aggregate_problem, find_items, find_refs, ref_denied
+from pai_trace.tracer import get_tracer
 
 
 class PlanVerifier(Lifecycle):

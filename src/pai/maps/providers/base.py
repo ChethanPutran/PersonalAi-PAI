@@ -9,8 +9,8 @@ import httpx
 
 from pai.common.provider import ProviderFailure, ServiceProvider
 from pai.maps.geo import MapsError, Point
-from pai.observability.outbound import host_of
-from pai.observability.tracer import get_tracer
+from pai_trace.outbound import host_of
+from pai_trace.tracer import get_tracer
 
 
 @dataclass

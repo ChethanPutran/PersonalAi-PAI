@@ -17,8 +17,8 @@ from loguru import logger
 from pydantic import BaseModel, Field, ValidationError
 
 from pai.memory.utils import keyword_tokens
-from pai.observability.tracer import get_tracer
 from pai.planning.lessons import MAX_PITFALLS, Pitfall
+from pai_trace.tracer import get_tracer
 
 _CAPABILITY_ID = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
 _MAX_STEPS = 20

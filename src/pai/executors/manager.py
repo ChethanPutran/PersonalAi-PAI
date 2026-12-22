@@ -15,7 +15,7 @@ from pai.config.models.executor import ExecutorConfig
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.executors.base import BaseExecutor
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 
 class ExecutorManager(Manager):

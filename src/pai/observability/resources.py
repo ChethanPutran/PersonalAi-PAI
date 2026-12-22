@@ -128,7 +128,7 @@ def _collection_sizes(ctx: Any) -> CollectionSizes:
         dev_exec = orch.executor_manager.get("device_executor")
 
     def tracer_traces() -> int:
-        from pai.observability.tracer import get_tracer
+        from pai_trace.tracer import get_tracer
 
         return len(get_tracer().store._events)
 

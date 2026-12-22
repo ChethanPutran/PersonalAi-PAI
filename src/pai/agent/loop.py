@@ -37,7 +37,7 @@ from pai.agent.tools import CONTROL_TOOLS, ToolContext, control_schema, validate
 from pai.llm.context_window import ContextFull, PromptTooLarge
 from pai.llm.limits import UsageLimitExceeded
 from pai.llm.models import LLMMessage
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 OBSERVATION_PREVIEW = (
     4000  # a full screen listing (default observation_max_chars); 500 cut it off around the 11th element

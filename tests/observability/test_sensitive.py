@@ -1,13 +1,13 @@
 import pytest
 
-from pai.observability import sensitive
-from pai.observability.sensitive import MASK, mask_parameters, mask_result
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_tracer
 from pai.observability.views import result_entries_view, task_result_view, task_spec_view
 from pai.planning.models import TaskSpec
 from pai.plugins.manifest import PluginManifest
 from pai.tasks.models import TaskResult
+from pai_trace import sensitive
+from pai_trace.sensitive import MASK, mask_parameters, mask_result
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
 
 @pytest.fixture(autouse=True)

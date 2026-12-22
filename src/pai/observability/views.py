@@ -10,9 +10,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from pai.observability.code_refs import code_refs, origin_text
-from pai.observability.sensitive import mask_parameters, mask_result, result_is_sensitive
 from pai.tasks.values import describe_output
+from pai_trace.code_refs import code_refs, origin_text
+from pai_trace.sensitive import mask_parameters, mask_result, result_is_sensitive
 
 MAX_CAUSE_CHAIN = 4
 

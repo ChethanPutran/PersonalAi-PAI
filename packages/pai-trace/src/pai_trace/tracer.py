@@ -13,12 +13,11 @@ from typing import Any
 
 from loguru import logger
 
-from pai.common.enums.llm import LLMModel, LLMProviderName
-from pai.observability.code_refs import code_refs, origin_text
-from pai.observability.events import EventKind, TraceEvent
-from pai.observability.redact import redact, truncate
-from pai.observability.sensitive import mask_parameters, mask_result
-from pai.observability.store import TraceStore
+from pai_trace.code_refs import code_refs, origin_text
+from pai_trace.events import EventKind, TraceEvent
+from pai_trace.redact import redact, truncate
+from pai_trace.sensitive import mask_parameters, mask_result
+from pai_trace.store import TraceStore
 
 MAX_WASTE_TRACES = 256
 MAX_LOGGED_REPEATS = 500
@@ -43,7 +42,9 @@ _WRITTEN_MAX = 2048
 
 
 def _digest(value: Any) -> str:
-    return hashlib.sha1(json.dumps(value, sort_keys=True, default=str).encode("utf-8", "replace"), usedforsecurity=False).hexdigest()[:16]
+    return hashlib.sha1(
+        json.dumps(value, sort_keys=True, default=str).encode("utf-8", "replace"), usedforsecurity=False
+    ).hexdigest()[:16]
 
 
 def _remember(trace_id: str, key: str, digest: str, span_id: str) -> None:
@@ -275,7 +276,7 @@ class Span:
         if exc_val is not None:
             self._error = f"{type(exc_val).__name__}: {exc_val}"
             if "code_refs" not in self.attributes and "code_refs" not in (self.attributes.get("error_detail") or {}):
-                refs = code_refs(exc_val)  # where in PAI's source it was raised (admin AI follows this)
+                refs = code_refs(exc_val)  # where in the configured source roots it was raised
                 if refs:
                     self.attributes["error_origin"] = origin_text(refs)
                     self.attributes["code_refs"] = refs
@@ -559,8 +560,8 @@ class Tracer:
     def log_llm_call(
         self,
         *,
-        provider: LLMProviderName,
-        model: LLMModel,
+        provider: str,
+        model: str,
         prompt: str,
         response: str | None = None,
         error: str | None = None,
@@ -580,7 +581,7 @@ class Tracer:
         if ctx is None:
             return
 
-        # Enums are written as their plain string values (never "LLMProviderName.AIROUTER").
+        # Enums are written as their plain string values (a StrEnum member never becomes "Provider.OPENAI").
         provider, model = _plain(provider), _plain(model)
         attrs: dict[str, Any] = {
             "provider": provider,

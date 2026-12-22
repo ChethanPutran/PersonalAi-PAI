@@ -28,7 +28,7 @@ from pai.agent.tools import DENY_PREFIXES, CapabilitySource, CapabilityTool, Too
 from pai.common.manager import Manager
 from pai.llm.cost import current_user
 from pai.llm.limits import UsageLimitExceeded
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 
 @dataclass(frozen=True)

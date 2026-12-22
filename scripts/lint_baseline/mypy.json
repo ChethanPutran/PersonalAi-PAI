@@ -243,7 +243,7 @@
   "var-annotated": 1
  },
  "src/pai/memory/knowledge_graph.py": {
-  "arg-type": 2
+  "arg-type": 1
  },
  "src/pai/memory/manager.py": {
   "arg-type": 2
@@ -279,9 +279,6 @@
  },
  "src/pai/observability/system_stats.py": {
   "operator": 1
- },
- "src/pai/observability/tracer.py": {
-  "assignment": 2
  },
  "src/pai/observability/views.py": {
   "arg-type": 1

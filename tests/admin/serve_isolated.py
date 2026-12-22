@@ -39,7 +39,7 @@ def main() -> None:
     async def startup(sockets=None):
         await original_startup(sockets)
         if not a.no_seed_traces:
-            from pai.observability.tracer import get_tracer
+            from pai_trace.tracer import get_tracer
 
             seed_traces(get_tracer().store)
             seed_overview_traces(get_tracer())

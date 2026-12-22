@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 
 from pai.api.dependencies import get_current_admin
 from pai.api.routes import observability as observability_routes
-from pai.observability.events import TraceChannel, TraceEvent, trace_channel
-from pai.observability.store import TraceStore
+from pai_trace.events import TraceChannel, TraceEvent, trace_channel
+from pai_trace.store import TraceStore
 
 
 def _start(trace_id: str, name: str, **attributes: Any) -> TraceEvent:

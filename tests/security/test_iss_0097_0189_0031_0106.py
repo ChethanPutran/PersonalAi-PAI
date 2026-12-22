@@ -12,8 +12,8 @@ from starlette.websockets import WebSocketDisconnect
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
 from helpers import isolated_config
 
-from pai.observability.access_redact import install_access_log_redaction
 from pai.server.factory import create_application
+from pai_trace.access_redact import install_access_log_redaction
 
 API = "/api/v1"
 DEVICE = {

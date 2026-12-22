@@ -132,7 +132,7 @@ async def test_real_app_shutdown_leaves_nothing_behind_and_inflight_tasks_stay_r
             assert stream.status_code == 200 and "event: done" in stream.text
 
             # ---- the real request path must not grow with traffic ----
-            from pai.observability.tracer import get_tracer
+            from pai_trace.tracer import get_tracer
 
             store = get_tracer().store
             store.max_traces = 40  # small ring: it fills in a few requests

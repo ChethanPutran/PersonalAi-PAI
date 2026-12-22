@@ -18,7 +18,6 @@ from loguru import logger
 
 from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
-from pai.observability.tracer import get_tracer
 from pai.planning.goal_decomposer import CHAT_CAPABILITY_IDS, GoalDecomposer
 from pai.planning.llm_capability_select import family_of, group_by_family
 from pai.planning.strategies.outline import (
@@ -31,6 +30,7 @@ from pai.planning.strategies.outline import (
     clip,
     outline_from_draft,
 )
+from pai_trace.tracer import get_tracer
 
 OUTLINE_PROMPT_ID = "planning.outline"
 FAMILY_BLURB_CHARS = 90

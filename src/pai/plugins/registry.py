@@ -12,13 +12,13 @@ from packaging.version import InvalidVersion, Version
 
 from pai.common.enums.device import DevicePlatform
 from pai.core.lifecycle import Lifecycle
-from pai.observability.tracer import get_tracer
 from pai.plugins.manifest import PluginManifest
 from pai.plugins.manifest_info import PluginInfo
 from pai.plugins.manifest_install import load_manifest_file
 from pai.plugins.packager import PluginPackager
 from pai.plugins.store import PluginArtifactStore
 from pai.version import RUNTIME_VERSION, Compatibility, check_compatibility, version_key
+from pai_trace.tracer import get_tracer
 
 MANIFEST_FILENAME = "manifest.json"
 

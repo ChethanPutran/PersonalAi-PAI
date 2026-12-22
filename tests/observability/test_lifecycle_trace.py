@@ -2,8 +2,8 @@
 
 import pytest
 
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_tracer
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
 
 @pytest.fixture(autouse=True)
@@ -14,7 +14,7 @@ def _restore_tracer():
 
 
 async def test_a_lifecycle_trace_collects_spans_from_separate_calls_and_ends_with_its_status():
-    from pai.observability.tracer import lifecycle_trace_id
+    from pai_trace.tracer import lifecycle_trace_id
 
     store = TraceStore(persist_dir=None)
     t = Tracer(store)

@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_tracer
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import Task, TaskStatus, TaskType
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
 
 @pytest.fixture(autouse=True)

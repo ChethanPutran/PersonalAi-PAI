@@ -21,7 +21,7 @@ from nats.errors import Error as NATSError
 
 from pai.config.models.event_bus import EventBusConfig
 from pai.event_bus.events import Event, EventType
-from pai.observability.tracer import current_span_id, current_trace_id, get_tracer
+from pai_trace.tracer import current_span_id, current_trace_id, get_tracer
 
 logger = logging.getLogger(__name__)
 

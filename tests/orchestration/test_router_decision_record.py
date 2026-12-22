@@ -4,10 +4,10 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 
 from pai.devices.models import DeviceStatus
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_tracer
 from pai.orchestration import capability_router as cr
 from pai.orchestration.capability_router import CapabilityRouter, _DeviceInstall
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
 
 def _router(monkeypatch):

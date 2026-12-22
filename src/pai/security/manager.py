@@ -21,7 +21,6 @@ from pai.common.enums.permission import (
 from pai.common.manager import Manager
 from pai.event_bus.bus import EventBus
 from pai.files import DeviceFolders, KnownFolders, PathProblem, PathResolution, ResolvedPath, resolve_path
-from pai.observability.tracer import get_tracer
 from pai.plugins.manifest import PluginManifest
 from pai.plugins.policies import ADMIN_ASKS_KEY, ASK_EACH_USE_REASON, PluginPolicyService
 from pai.security.authorization.context import AuthorizationContext, ManifestFacts, ScopeContext
@@ -32,6 +31,7 @@ from pai.security.permissions.requirement import PermissionRequirement
 from pai.security.remote_access import remote_access_denial
 from pai.storage.repositories.device import DeviceRepository
 from pai.storage.repositories.plugin import UserPluginRepository
+from pai_trace.tracer import get_tracer
 
 from .audit.logger import AuditLogger
 from .audit.models import AuditEventType

@@ -20,10 +20,10 @@ from pai.devices.models import DeviceFrame, DeviceMessage
 from pai.executors.base import BaseExecutor
 from pai.observability import frames as frame_trace
 from pai.observability.frames import mask_frame
-from pai.observability.sensitive import mask_parameters
-from pai.observability.tracer import get_tracer
 from pai.observability.views import error_view, task_result_view
 from pai.tasks.models import Task, TaskResult, get_task_timeout
+from pai_trace.sensitive import mask_parameters
+from pai_trace.tracer import get_tracer
 
 
 def device_timing(frame: DeviceFrame, round_trip_ms: float) -> dict[str, Any]:

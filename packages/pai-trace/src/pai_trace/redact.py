@@ -12,7 +12,6 @@ _PATTERNS = [
     (re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{16,}", re.IGNORECASE), "Bearer ***"),
     (re.compile(r"\bAIza[0-9A-Za-z\-_]{35}"), "AIza***"),
     (re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"), "***JWT***"),
-    (re.compile(r"\bpai_enr_[A-Za-z0-9_\-]+"), "pai_enr_***"),  # device enrollment secret
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), "gh*_***"),  # GitHub tokens
     (re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"), "xox*-***"),  # Slack tokens
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AKIA***"),  # AWS access key id
@@ -74,6 +73,18 @@ _SENSITIVE_SUFFIXES = (
 def _sensitive_key(key: str) -> bool:
     k = key.lower().replace("-", "_")
     return k in _SENSITIVE_KEYS or k.endswith(_SENSITIVE_SUFFIXES)
+
+
+def add_pattern(pattern: str | re.Pattern[str], replacement: str) -> None:
+    """Add an application-specific secret shape to the text rules (idempotent: the same pattern is added once).
+
+    Example: ``add_pattern(r"\\bmyapp_tok_[A-Za-z0-9]+", "myapp_tok_***")``. Added rules run before the built-in
+    ``key=value`` rule, after the built-in token shapes.
+    """
+    compiled = re.compile(pattern) if isinstance(pattern, str) else pattern
+    if any(existing.pattern == compiled.pattern and existing.flags == compiled.flags for existing, _ in _PATTERNS):
+        return
+    _PATTERNS.insert(len(_PATTERNS) - 1, (compiled, replacement))
 
 
 def redact_text(text: str) -> str:

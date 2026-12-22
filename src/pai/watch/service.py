@@ -23,8 +23,8 @@ from typing import Any, Protocol
 from loguru import logger
 
 from pai.files.placer import PathPlacer, place_path
-from pai.observability.tracer import get_tracer, lifecycle_trace_id
 from pai.watch.models import CONDITIONS, MAX_CONTEXT_LINE_BYTES, MAX_CONTEXT_LINES, MAX_CONTEXT_TOTAL_BYTES, WatchSpec
+from pai_trace.tracer import get_tracer, lifecycle_trace_id
 
 ACTIVE = "active"
 TERMINAL = ("finished", "error", "stopped", "expired")

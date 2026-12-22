@@ -14,8 +14,8 @@ from loguru import logger
 from pai.config.models.memory import LongTermBackend, LongTermMemoryConfig
 from pai.memory.models import MemoryRecord
 from pai.memory.utils import _json_default, keyword_tokens, like_pattern
-from pai.observability.tracer import get_tracer
 from pai.utils.sqlite_path import sqlite_path
+from pai_trace.tracer import get_tracer
 
 
 def _require_user(user_id: str | None) -> None:

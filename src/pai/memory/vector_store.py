@@ -14,7 +14,7 @@ from loguru import logger
 
 from pai.config.models.memory import VectorStoreConfig, VectorStoreProvider
 from pai.memory.utils import _matches_where
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 
 class VectorStore:

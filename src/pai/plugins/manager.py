@@ -12,8 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pai.common.manager import Manager
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
-from pai.observability import sensitive as sensitive_rules
-from pai.observability.tracer import get_tracer
 from pai.planning import artifacts as file_params
 from pai.planning import resources as resource_keys
 from pai.plugins.manifest import PluginManifest
@@ -25,6 +23,8 @@ from pai.plugins.store import PluginArtifactStore
 from pai.storage.models import UserPluginModel
 from pai.storage.repositories.device_plugin import PERMISSION_STATES, DevicePluginRepository
 from pai.storage.repositories.plugin import UserPluginRepository
+from pai_trace import sensitive as sensitive_rules
+from pai_trace.tracer import get_tracer
 
 T = TypeVar("T")
 

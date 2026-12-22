@@ -32,10 +32,10 @@ from pai.devices.utils import _device_summary, _normalize_status
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.observability import frames as frame_trace
-from pai.observability.tracer import NoOpSpan, Span, get_tracer, set_attribute_once
 from pai.security.tokens.device_revocation import DeviceTokenGuard
 from pai.storage.models import DeviceModel, DeviceRevocationModel
 from pai.storage.repositories.device import DeviceRepository
+from pai_trace.tracer import NoOpSpan, Span, get_tracer, set_attribute_once
 
 # ============================================================================
 # Helpers

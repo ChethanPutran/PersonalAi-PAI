@@ -12,8 +12,8 @@ from typing import Any, Protocol
 
 from sqlalchemy import delete, func, select
 
-from pai.observability.decorators import traced
 from pai.storage.models import NoteModel
+from pai_trace.decorators import traced
 
 
 class NoteError(ValueError):

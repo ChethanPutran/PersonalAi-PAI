@@ -541,8 +541,8 @@ async def test_both_devices_need_the_files_plugin_before_a_transfer_starts(env, 
 
 @pytest.fixture
 def traces():
-    from pai.observability.store import TraceStore
-    from pai.observability.tracer import Tracer, get_tracer, set_tracer
+    from pai_trace.store import TraceStore
+    from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
     before, store = get_tracer(), TraceStore(persist_dir=None)
     set_tracer(Tracer(store))

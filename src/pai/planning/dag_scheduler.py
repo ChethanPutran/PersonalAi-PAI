@@ -18,7 +18,6 @@ from pydantic import ValidationError
 from pai.core.lifecycle import Lifecycle
 from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
-from pai.observability.tracer import get_tracer
 from pai.observability.views import error_view, task_result_view, task_spec_view
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.artifacts import (
@@ -90,6 +89,7 @@ from pai.tasks.failure import classify_failure
 from pai.tasks.lifecycle import TaskControlError
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import TaskResult
+from pai_trace.tracer import get_tracer
 
 
 class _UserSlot:

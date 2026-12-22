@@ -8,7 +8,6 @@ from typing import Any
 from loguru import logger
 
 from pai.core.lifecycle import Lifecycle
-from pai.observability.tracer import get_tracer
 from pai.orchestration.capability_router import (
     CapabilityNotAvailable,
     CapabilityRouter,
@@ -16,6 +15,7 @@ from pai.orchestration.capability_router import (
 )
 from pai.plugins.manager import PluginManager
 from pai.plugins.manifest import PluginManifest
+from pai_trace.tracer import get_tracer
 
 
 @dataclass(frozen=True)

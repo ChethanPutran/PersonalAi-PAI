@@ -1,8 +1,8 @@
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer
 from pai.observability.views import error_view, plan_view, task_result_view, task_spec_view
 from pai.planning.models import Plan, TaskSpec
 from pai.tasks.models import TaskResult
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer
 
 
 def _plan():

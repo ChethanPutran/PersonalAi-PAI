@@ -4,8 +4,8 @@ import pytest
 from agent_fakes import FakeSource, ScriptedLLM, act, fin, finished, make_runtime
 
 from pai.agent.models import AgentSpec
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_tracer
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
 
 @pytest.fixture

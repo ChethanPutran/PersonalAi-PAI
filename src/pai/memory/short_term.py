@@ -12,7 +12,7 @@ from loguru import logger
 
 from pai.config.models.memory import ShortTermBackend, ShortTermMemoryConfig
 from pai.memory.models import MemoryRecord
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 
 class ShortTermMemory:

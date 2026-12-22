@@ -5,7 +5,7 @@ from typing import Any
 
 from loguru import logger
 
-from pai.config.models.logging import LoggingConfig
+from pai_trace.logging_config import LoggingConfig
 
 
 def _is_noise(record: Any, config: LoggingConfig) -> bool:

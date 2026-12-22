@@ -8,7 +8,7 @@ plugin manifest says so, and traces then show a placeholder instead of the value
     "sensitiveResult": true                                            # the capability's output
 
 The rules are loaded from every manifest at startup (`load_manifest`) and also built in for plugins released before
-the keys existed (`DEFAULTS`: released plugin versions are immutable). Only trace attributes are masked; the task
+the keys existed (`set_defaults`: released plugin versions are immutable). Only trace attributes are masked; the task
 itself, the device and the audit log still get the real values.
 
 How much of a tool's OUTPUT a trace may hold is one process-wide setting, `tracing.tool_results` (`configure_result_capture`):
@@ -45,18 +45,9 @@ def referenced_parameters(names: Iterable[str]) -> Iterator[None]:
         _referenced.reset(token)
 
 
-# capability id -> (sensitive parameter names, output is sensitive)
-DEFAULTS: dict[str, tuple[set[str], bool]] = {
-    "keyboard.type": ({"text"}, False),
-    "computer.type": ({"text"}, False),
-    "clipboard.write": ({"text"}, False),
-    "clipboard.read": (set(), True),
-    "files.write": ({"content"}, False),
-    "files.read": (set(), True),
-    "contacts.search": (set(), True),
-    "contacts.get": (set(), True),
-}
-
+# capability id -> (sensitive parameter names, output is sensitive). Empty here: an application states its own
+# built-in rules with `set_defaults` (they survive `reset`), and adds per-capability ones with `register`.
+DEFAULTS: dict[str, tuple[set[str], bool]] = {}
 _rules: dict[str, tuple[set[str], bool]] = dict(DEFAULTS)
 
 _result_mode: str = "hidden"  # strictest until the server says otherwise (tests that need another set it)
@@ -84,6 +75,17 @@ def configure_result_capture(mode: str, *, environment: str = "development") -> 
         )
     _result_mode = mode
     return mode
+
+
+def set_defaults(rules: dict[str, tuple[set[str], bool]]) -> None:
+    """Replace the built-in rules (`capability -> (sensitive parameter names, output is sensitive)`) and apply them.
+
+    Rules already added with `register` are kept; `reset` goes back to exactly these.
+    """
+    DEFAULTS.clear()
+    DEFAULTS.update({cap: (set(params), result) for cap, (params, result) in rules.items()})
+    for cap, (params, result) in DEFAULTS.items():
+        register(cap, params, result)
 
 
 def result_capture_mode() -> str:

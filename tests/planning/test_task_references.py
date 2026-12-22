@@ -6,9 +6,6 @@ import uuid
 
 import pytest
 
-from pai.observability.sensitive import REF_MASK, mask_parameters
-from pai.observability.store import TraceStore
-from pai.observability.tracer import Tracer, get_tracer, set_tracer
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.goal_decomposer import GoalDecomposer
@@ -28,6 +25,9 @@ from pai.planning.references import (
 )
 from pai.scheduler.validation import ScheduleValidator
 from pai.tasks.models import TaskResult
+from pai_trace.sensitive import REF_MASK, mask_parameters
+from pai_trace.store import TraceStore
+from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
 
 def ref(task, path=""):

@@ -46,9 +46,9 @@ from pai.memory.safety import (
 )
 from pai.memory.short_term import create_short_term_memory
 from pai.memory.vector_store import VectorStore, create_vector_store
-from pai.observability.tracer import current_trace_id, get_tracer
 from pai.planning.lessons import Pitfall
 from pai.planning.lessons import hints as lesson_hints
+from pai_trace.tracer import current_trace_id, get_tracer
 
 
 def _flatten_content(content: Any) -> str:

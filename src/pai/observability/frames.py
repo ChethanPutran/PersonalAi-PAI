@@ -16,8 +16,8 @@ import time
 from collections import deque
 from typing import Any
 
-from pai.observability.sensitive import mask_parameters, mask_result
-from pai.observability.tracer import current_span_id, current_trace_id, get_tracer
+from pai_trace.sensitive import mask_parameters, mask_result
+from pai_trace.tracer import current_span_id, current_trace_id, get_tracer
 
 MAX_FRAMES = 200  # hard cap of recorded frames per invocation (tracing.max_frames_per_request)
 STREAM_SAMPLE_EVERY = 25  # after the first STREAM_HEAD stream frames, record every Nth (tracing.stream_sample_every)

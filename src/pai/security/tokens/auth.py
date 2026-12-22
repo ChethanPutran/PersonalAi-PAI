@@ -33,7 +33,7 @@ import bcrypt
 import jwt
 from loguru import logger
 
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 # ---------------------------------------------------------------------------
 # Configuration

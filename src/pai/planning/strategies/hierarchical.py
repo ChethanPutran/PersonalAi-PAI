@@ -36,7 +36,6 @@ from loguru import logger
 
 from pai.common.enums.planning import PlanningStrategyName
 from pai.llm.limits import UsageLimitExceeded
-from pai.observability.tracer import get_tracer
 from pai.planning.models import Plan, PlanStatus, TaskSpec
 from pai.planning.output_shapes import resolve_shape
 from pai.planning.recovery import (
@@ -67,6 +66,7 @@ from pai.planning.strategies.outline import (
     StepTask,
     clip,
 )
+from pai_trace.tracer import get_tracer
 
 CHAT_PREFIX = "chat."
 CHAT_ASK_ID = "chat.ask"

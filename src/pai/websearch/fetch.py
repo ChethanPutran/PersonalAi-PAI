@@ -20,8 +20,8 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from pai.observability.outbound import host_of
-from pai.observability.tracer import get_tracer
+from pai_trace.outbound import host_of
+from pai_trace.tracer import get_tracer
 
 MAX_REDIRECTS = 5
 MAX_BYTES = 512 * 1024

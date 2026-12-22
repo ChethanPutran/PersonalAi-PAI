@@ -22,9 +22,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from pai.observability.sensitive import referenced_parameters
 from pai.security.consent.binding import BOUND_PARAMETERS
 from pai.tasks.values import ValueKind, describe_output
+from pai_trace.sensitive import referenced_parameters
 
 REF_KEY = "$ref"
 #: `{"$item": "/pointer"}`: the current item of a `foreach` task (design PAI-ORCH-006, planning/foreach.py).

@@ -40,7 +40,7 @@ from pai.config.models.memory import MemoryCurationConfig
 from pai.llm.guarded_call import fence
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.memory.extraction import ExtractedFact, FactKind
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 PROMPT_ID = "memory.extract"
 _USER_TAG = "USER_MESSAGE"

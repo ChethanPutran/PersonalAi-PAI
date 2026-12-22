@@ -39,8 +39,8 @@ from pai.common.provider import (
     classify_status,
 )
 from pai.config.models.generation import GEN_KINDS, GenerationConfig, GenProvider
-from pai.observability.outbound import host_of
-from pai.observability.tracer import get_tracer
+from pai_trace.outbound import host_of
+from pai_trace.tracer import get_tracer
 
 DEFAULT_BASE = "https://api.openai.com/v1"
 DEFAULT_GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"

@@ -31,13 +31,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pai.common.manager import Manager
 from pai.devices.manager import DeviceManager
 from pai.devices.models import DeviceStatus
-from pai.observability.tracer import get_tracer, set_attribute_once
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.planning.output_shapes import common_shape
 from pai.planning.parameter_contract import contract_parameters
 from pai.plugins.manager import PluginManager
 from pai.storage.repositories.device_plugin import NOT_ALLOWED, DevicePluginRepository
 from pai.storage.repositories.plugin import UserPluginRepository
+from pai_trace.tracer import get_tracer, set_attribute_once
 
 # ============================================================================
 # Executor ids

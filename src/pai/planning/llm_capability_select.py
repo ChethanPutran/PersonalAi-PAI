@@ -29,8 +29,8 @@ from loguru import logger
 
 from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
-from pai.observability.tracer import get_tracer
 from pai.planning.capability_select import ALWAYS_PREFIXES, Selection
+from pai_trace.tracer import get_tracer
 
 SMALL_FAMILY = 6  # a family with this many capabilities or fewer is taken whole
 MAX_BLURB = 70

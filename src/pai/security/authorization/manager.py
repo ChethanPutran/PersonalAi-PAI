@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from pai.observability.tracer import get_tracer
+from pai_trace.tracer import get_tracer
 
 from .context import AuthorizationContext
 from .decision import AuthorizationDecision, DecisionEffect
