@@ -155,7 +155,6 @@ row marked Covered means "a document discusses this path", not "the design is co
 | `frontend/lib/services` | [PAI-COM-001](04_communication/websocket_architecture.md), [PAI-FE-012](13_frontend/voice_call_bubble.md) | [PAI-LLM-004](10_llm_and_voice/voice_pipeline.md) | Covered |
 | `frontend/lib/tasks` | [PAI-FE-002](13_frontend/api_client_and_realtime.md), [PAI-ORCH-011](01_orchestration/dag_planner/task_references_design.md) | [PAI-FE-007](13_frontend/client_security_review.md) | Covered |
 | `frontend/lib/terminal` | [PAI-COM-006](04_communication/live_terminal.md) | [PAI-FE-002](13_frontend/api_client_and_realtime.md) | Covered |
-| `frontend/lib/test.dart` | [PAI-FE-000](13_frontend/README.md) | [PAI-FE-001](13_frontend/app_architecture.md), [PAI-FE-004](13_frontend/feature_screens.md) | Covered |
 | `frontend/lib/transfer` | [PAI-COM-000](04_communication/README.md), [PAI-COM-004](04_communication/file_transfer_relay.md) | [PAI-FE-007](13_frontend/client_security_review.md) | Covered |
 | `frontend/lib/ui` | [PAI-COM-009](04_communication/channels_design.md), [PAI-FE-004](13_frontend/feature_screens.md), [PAI-COM-010](04_communication/channels_todo.md), [PAI-FE-007](13_frontend/client_security_review.md) | - | Covered |
 | `frontend/lib/updates` | [PAI-FE-007](13_frontend/client_security_review.md), [PAI-FE-006](13_frontend/android_native_audit.md) | [PAI-FE-003](13_frontend/device_plugin_runtime.md) | Covered |

@@ -464,9 +464,11 @@ async function loadExtras(){
   const box = $("extras"); if (!box) return;
   const on = {}; let known = true;
   try { ((await api("/account/plugins")).plugins || []).forEach(p => { if (p.builtin && p.enabled) on[p.id] = true; }); } catch { known = false; }
+  let deviceHas = null;
+  try { const have = new Set((await api("/account/device-plugins")).plugin_ids || []); deviceHas = id => have.has(id); } catch { deviceHas = null; }
   if (!$("extras")) return;
   box.replaceChildren();
-  const sp = PAIPromptTools.split(PAIPromptTools.STARTERS, id => !!on[id]);
+  const sp = PAIPromptTools.split(PAIPromptTools.STARTERS, id => !!on[id], deviceHas);
   const ready = sp.ready.slice(0, 4), locked = known ? sp.locked.slice(0, 3) : [];
   if (ready.length || locked.length) {
     box.append(el("h2", "", "Try asking"));

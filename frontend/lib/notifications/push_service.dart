@@ -128,7 +128,6 @@ class PushService {
 
     // Token management.
     _currentToken = await FirebaseMessaging.instance.getToken();
-    debugPrint('[Push] token=$_currentToken');
 
     FirebaseMessaging.instance.onTokenRefresh.listen((t) {
       _currentToken = t;

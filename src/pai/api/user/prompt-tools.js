@@ -44,12 +44,17 @@
     { text: "Start an agent that keeps an eye on my server and tells me what it finds.", needs: ["agent"] }
   ];
 
-  /** Splits goals into those that can run now and those missing a built-in plugin (with its display names); goals that need a device plugin are left out. */
-  function split(goals, isOn) {
+  /** Splits goals into those that can run now and those missing a built-in plugin (with its display names).
+   *  A goal that needs a device plugin is kept only when `deviceHas(id)` says an online device has it; without that
+   *  callback (the list could not be read) such goals are left out. */
+  function split(goals, isOn, deviceHas) {
     var ready = [], locked = [];
     goals.forEach(function (g) {
-      if (!g.needs.every(function (id) { return BUILTIN.indexOf(id) >= 0; })) return;
-      var missing = g.needs.filter(function (id) { return !isOn(id); }).map(function (id) { return NAMES[id] || id; });
+      var ok = g.needs.every(function (id) {
+        return BUILTIN.indexOf(id) >= 0 || (typeof deviceHas === "function" && !!deviceHas(id));
+      });
+      if (!ok) return;
+      var missing = g.needs.filter(function (id) { return BUILTIN.indexOf(id) >= 0 && !isOn(id); }).map(function (id) { return NAMES[id] || id; });
       if (missing.length) locked.push({ goal: g, missing: missing }); else ready.push(g);
     });
     return { ready: ready, locked: locked };
