@@ -122,7 +122,7 @@ src/pai/
   orchestration/    — TaskOrchestrator, CapabilityRouter, TaskRunner, DAGScheduler
   planning/         — GoalDecomposer, PlanVerifier, DAGScheduler, models
   plugins/          — PluginManager, PluginRegistry, manifest parsing/validation
-  prompts/          — PromptRegistry (versioned Jinja2), PromptVersionTracker
+  prompts/          — PromptVersionTracker (DB), PAI's shrink steps; the registry itself is the `pai-prompts` package
   scheduler/        — SchedulerService (cron, interval, one-shot)
   security/         — SecurityManager, JWT auth, PromptGuard, PluginGuard, AuditLogger
   server/           — FastAPI app factory, lifespan, shutdown (backend only)
@@ -136,6 +136,11 @@ packages/pai-trace/   — SEPARATE installable package `pai-trace` (import name 
                       Imports NOTHING from `pai` (a test fails if it does); depends on loguru + pydantic only. PAI imports
                       it as `pai_trace.*`; app-specific rules (capability masks, `pai_enr_`, `src/pai` code root) are set by
                       `pai.observability.profile.install_pai_tracing()`. Tests: `packages/pai-trace/tests`. Design PAI-OBS-011
+packages/pai-prompts/ — SEPARATE installable package `pai-prompts` (import name `pai_prompts`, uv workspace member): the
+                      prompt registry (`PromptRegistry`, `PromptRegistryConfig`) and the generic prompt shrink engine.
+                      Imports NOTHING from `pai` (a test fails if it does); depends on jinja2 + pyyaml + pydantic. PAI
+                      imports `pai_prompts.*`; `pai.prompts` keeps the DB tracker, PAI's shrink steps and a
+                      `pai.prompts.registry` re-export. Tests: `packages/pai-prompts/tests`. Design PAI-FND-009
 
 device/               — SEPARATE installable package `pai-device` (import name `pai_device`): the device agent
   src/pai_device/   — agent/, sandbox/ (not imported by anything today), transport (HTTP/WS client), plugins, config, cli, _entry. Imports NOTHING from `pai`;
@@ -205,7 +210,7 @@ TaskSpec(
 ### Capabilities
 A capability is a named, schema-described action a device/server can perform. Registered via plugin manifests. The special sentinel `"chat.reply"` is always available and handled by `BuiltinExecutor`.
 
-### Prompt Registry (`src/pai/prompts/registry.py`)
+### Prompt Registry (`packages/pai-prompts/src/pai_prompts/registry.py`, also importable as `pai.prompts.registry`)
 - Loads versioned Jinja2 templates from `prompts/<id.replace('.','/')>/<version>.j2`
 - Constructor takes `PromptRegistryConfig`, not `Path` — use `PromptRegistryConfig(root="prompts", frozen=True)`
 - Templates use `StrictUndefined` — missing variables raise `ValueError` immediately

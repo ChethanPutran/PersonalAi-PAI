@@ -90,13 +90,14 @@ from pai.planning.staging import (
     EXPAND_MAX_TASKS_CONTEXT_KEY,
     continue_offered,
 )
-from pai.prompts.registry import PromptRegistry, PromptTemplate
-from pai.prompts.shrink import cuts_summary, planner_steps, shrink
+from pai.prompts.shrink import planner_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import PromptGuard
 from pai.security.scopes.filesystem import PATH_KEYS
 from pai.storage.repositories.chat import ChatRepository
 from pai.utils.structured import parse_structured
+from pai_prompts.registry import PromptRegistry, PromptTemplate
+from pai_prompts.shrink import cuts_summary
 from pai_trace.tracer import get_tracer, set_attribute_once
 
 # Sentinels used end-to-end. They never get a DB row; the orchestrator handles them.
@@ -506,16 +507,12 @@ class GoalDecomposer(Lifecycle):
         logger.info("GoalDecomposer initialized")
 
         for prompt_id in ["planning.goal_decomposition", "chat.reply"]:
-            meta = self.prompts._load_meta(prompt_id)
-            current = meta["current"]
-            template = self.prompts.get(prompt_id, version=current)
-            # Cheap sanity: render with dummies to catch undeclared vars now,
-            # not at 3am when the first user runs a goal.
-            declared = set(meta.get("variables", {}))
-            used = set(re.findall(r"{{\s*(\w+)", template.source))
-            undeclared = used - declared - {"loop"}  # `loop` is Jinja builtin
+            # Catch a variable the template uses but the meta does not declare now, not at 3am when the first user
+            # runs a goal (`loop`, Jinja's own, needs no declaration).
+            current = self.prompts.current_version(prompt_id)
+            undeclared = self.prompts.undeclared_variables(prompt_id, version=current)
             if undeclared:
-                raise RuntimeError(f"{prompt_id}@{current} references undeclared variables: {sorted(undeclared)}")
+                raise RuntimeError(f"{prompt_id}@{current} references undeclared variables: {undeclared}")
 
     async def shutdown(self) -> None:
         logger.info("GoalDecomposer shutdown complete")

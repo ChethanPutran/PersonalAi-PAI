@@ -66,10 +66,10 @@ from pai.planning.stage_first import probe_problems, stage_first_feedback
 from pai.planning.staging import CONTINUE_CAPABILITY_ID, EXPAND_CONTEXT_KEY, continue_offered, has_continue
 from pai.planning.strategies.outline import Outline, OutlineRevision
 from pai.planning.strategies.outline_planner import OutlinePlanner
-from pai.prompts.registry import PromptRegistry
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT, PromptGuard
 from pai.storage.repositories.chat import ChatRepository
+from pai_prompts.registry import PromptRegistry
 from pai_trace.tracer import Tracer, get_tracer, set_attribute_once
 
 #: Most model calls a request may spend correcting its plan (validation errors, verifier issues, coverage gaps together).

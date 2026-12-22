@@ -7954,7 +7954,7 @@
       "code": "63 \n64         self._jinja = Environment(\n65             loader=FileSystemLoader(str(self.root)),\n66             undefined=StrictUndefined,\n67             trim_blocks=True,\n68             lstrip_blocks=True,\n69             keep_trailing_newline=True,\n70         )\n71         self._cache: dict[str, PromptTemplate] = {}\n",
       "col_offset": 22,
       "end_col_offset": 9,
-      "filename": "src/pai/prompts/registry.py",
+      "filename": "packages/pai-prompts/src/pai_prompts/registry.py",
       "issue_confidence": "HIGH",
       "issue_cwe": {
         "id": 94,

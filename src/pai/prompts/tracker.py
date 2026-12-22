@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pai.prompts.registry import PromptTemplate
+from pai_prompts.registry import PromptTemplate
 
 logger = logging.getLogger(__name__)
 

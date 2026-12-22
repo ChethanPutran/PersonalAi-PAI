@@ -67,6 +67,9 @@ dependencies = [
 
     # Tracing and logging (standalone package in packages/pai-trace)
     "pai-trace",
+
+    # Versioned prompt templates (standalone package in packages/pai-prompts)
+    "pai-prompts",
 ]
 
 
@@ -195,6 +198,7 @@ where = ["src"]
 members = [
     "device",
     "packages/pai-trace",
+    "packages/pai-prompts",
 ]
 
 # Resolve the device agent from the local workspace rather than PyPI.
@@ -202,6 +206,7 @@ members = [
 
 pai-device = { workspace = true }
 pai-trace = { workspace = true }
+pai-prompts = { workspace = true }
 # CPU-only torch on Linux: the default PyPI wheel drags in ~4 GB of CUDA libs (nvidia-*, triton) the server
 # never uses (embeddings run on CPU). macOS/Windows keep the regular wheel.
 torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
@@ -308,7 +313,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 
-known-first-party = ["pai", "pai_device", "pai_update", "pai_trace"]
+known-first-party = ["pai", "pai_device", "pai_update", "pai_trace", "pai_prompts"]
 
 
 # =============================================================================
@@ -361,7 +366,7 @@ asyncio_mode = "auto"
 # Run from the repo root; tests import each other as `tests.<area>.<module>`.
 testpaths = ["tests"]
 # Workspace sources first: the CI environment is cached and holds an OLD pai_device (and may not hold pai_trace yet).
-pythonpath = [".", "device/src", "packages/pai-trace/src"]
+pythonpath = [".", "device/src", "packages/pai-trace/src", "packages/pai-prompts/src"]
 
 # Available test markers.
 markers = [

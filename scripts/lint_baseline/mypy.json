@@ -1,4 +1,7 @@
 {
+ "packages/pai-prompts/src/pai_prompts/registry.py": {
+  "import-untyped": 1
+ },
  "src/pai/admin_ai/tools.py": {
   "union-attr": 1
  },
@@ -366,9 +369,6 @@
  "src/pai/plugins/updates.py": {
   "arg-type": 6,
   "union-attr": 3
- },
- "src/pai/prompts/registry.py": {
-  "import-untyped": 1
  },
  "src/pai/scheduler/consent.py": {
   "no-untyped-call": 1

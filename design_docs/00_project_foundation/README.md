@@ -20,7 +20,8 @@ the versioned prompt registry and the prompts themselves, versioning and release
 | `src/pai/common/` | `Manager` base, wire/security enums, `TaskControls`, `provider.py` (see [PAI-BIP-007](../12_builtin_plugins/provider_contract.md)) |
 | `src/pai/session/` | `SessionManager` (session factory wrapper) |
 | `src/pai/config/` | `Config`, `SecretSettings`, strict loader, `settings_admin`, `reload` (`LIVE_GROUPS`), `model_registry` (overview; module 10 owns it), `models/*` per section |
-| `src/pai/prompts/` + `prompts/` | `PromptRegistry`, `PromptVersionTracker`, four prompt ids |
+| `packages/pai-prompts/` (`pai_prompts`) | standalone package: `PromptRegistry`, `PromptRegistryConfig`, generic prompt shrink engine ([pai_prompts_package](pai_prompts_package.md)) |
+| `src/pai/prompts/` + `prompts/` | `PromptVersionTracker` (database), PAI's shrink steps, the `pai.prompts.registry` re-export; the prompt templates |
 | `src/pai/utils/` | `sqlite_path`, `parse_structured`, `get_date` (the empty `errors.py` was deleted 2026-12-13) |
 | `src/pai/models/` | unused, partly broken SQLAlchemy stubs |
 | `pyproject.toml`, `.github/workflows/` | entry points, version source of truth, CI |
@@ -36,6 +37,7 @@ the versioned prompt registry and the prompts themselves, versioning and release
 | [project_layout_and_tooling](project_layout_and_tooling.md) | PAI-FND-005 | Approved (as built) | Implemented; leftovers listed |
 | [capability_map_status](capability_map_status.md) | PAI-FND-006 | Capability map status snapshot (moved from `docs/`; dated) | Snapshot | Not re-audited |
 | [coding_standards_and_enforcement](coding_standards_and_enforcement.md) | PAI-FND-008 | Approved | Implemented; ruff ratchet and tests run, CI workflow not run on GitHub |
+| [pai_prompts_package](pai_prompts_package.md) | PAI-FND-009 | Approved (as built) | Implemented; Verified (`packages/pai-prompts/tests`, `tests/prompts`) |
 
 ## Related ADRs
 
@@ -77,3 +79,4 @@ None specific. [ADR-0001](../99_architecture_decisions/ADR-0001-design-docs-vs-d
 |---|---|---|
 | 2026-12-11 | 0.1 | Module map created |
 | 2026-12-11 | 1.0 | Audited; five documents written |
+| 2026-12-22 | 1.1 | Added pai_prompts_package.md (PAI-FND-009) |
