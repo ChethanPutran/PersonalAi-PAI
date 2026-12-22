@@ -1,0 +1,56 @@
+[build-system]
+requires = [
+    "setuptools>=61.0",
+    "wheel",
+]
+build-backend = "setuptools.build_meta"
+
+
+# ============================================================
+# Project metadata
+# ============================================================
+
+[project]
+name = "pai-code-review"
+version = "0.1.0"
+description = "Resumable, model-driven code review of any codebase: chunk, review with an OpenAI-compatible model, check, report"
+readme = "README.md"
+requires-python = ">=3.12"
+
+# Standalone: never depend on the PAI backend (`pai`) or the device agent. The engine is standard library only.
+dependencies = []
+
+
+[project.optional-dependencies]
+
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]
+
+
+[project.scripts]
+
+pai-code-review = "pai_code_review.cli:main"
+
+
+# ============================================================
+# Package discovery
+# ============================================================
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pai_code_review = ["py.typed"]
+
+
+# ============================================================
+# Pytest configuration
+# ============================================================
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = [
+    "tests",
+]

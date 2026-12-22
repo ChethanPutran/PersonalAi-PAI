@@ -8,13 +8,13 @@
 | Title | Code Review: a resumable, model-driven review of a whole codebase, started from the admin panel or a terminal |
 | Module | [07 Observability](README.md) |
 | Status | Approved (as built) |
-| Implementation status | Implemented (Verified: `tests/code_review` and `tests/admin/js/code_review_model.test.mjs`; a live run with the local Qwen3-32B model on a small file, section 8). Not yet run over the whole codebase. |
+| Implementation status | Implemented (Verified: `packages/pai-code-review/tests`, `tests/code_review` and `tests/admin/js/code_review_model.test.mjs`; a live run with the local Qwen3-32B model on a small file, section 8). Not yet run over the whole codebase. |
 | Owner | PAI maintainers |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-22 |
+| Version | 1.3 |
 | Related Documents | [admin_ai_assistant.md](admin_ai_assistant.md) (PAI-OBS-005, the optional verifier), [admin_plugin_lab.md](../02_plugin_system/admin_plugin_lab.md) (PAI-PLG-014, the dev-only gate this copies), [token_budget_and_context_guard.md](../10_llm_and_voice/token_budget_and_context_guard.md) (PAI-LLM-009, the context window the chunk size respects) |
 | Related ADRs | none |
-| Implementation References | `src/pai/code_review/` (`models, files, chunker, parse, prompts, checks, llm, store, engine, verify, report` free of PAI runtime imports; `service.py` binds the run to the server; `cli.py`), `src/pai/api/routes/dev_code_review.py` (`/system/dev/code-review/*`), `api/admin/static/js/views/code_review.js`, CLI `pai-code-review` (`pyproject.toml` script) |
+| Implementation References | `packages/pai-code-review/src/pai_code_review/` (the standalone `pai-code-review` package, PAI-OBS-013: `models, files, chunker, parse, prompts, checks, llm, store, engine, verify, report, cli`, standard library only, no `pai` import), `src/pai/code_review/service.py` (binds the run to the server), `src/pai/api/routes/dev_code_review.py` (`/system/dev/code-review/*`), `api/admin/static/js/views/code_review.js`, CLI `pai-code-review` (`packages/pai-code-review/pyproject.toml` script) |
 
 ## 2. Problem Statement
 
@@ -182,7 +182,7 @@ All with a **fake LLM** (a scripted object); a live-model test is separate and s
 - Engine: resume skips done chunks and reviews an edited one; stop and deadline end cleanly; a crash mid-run (task cancelled) resumes; a torn JSONL line is ignored; the circuit breaker stops after N failures; a failed chunk does not stop the run; concurrency never exceeds `workers`.
 - Verifier: direct verdict parsing; Admin AI verifier with a scripted assistant; `none` leaves findings pending.
 - Routes: 404 when dev tools are off; 403 for non-admin; one active run; stop/resume; report formats; the audit entries.
-- Import check: the engine modules do not import PAI runtime packages (`pai.app_context`, `pai.api`, `pai.orchestration`).
+- Import check: the engine (`packages/pai-code-review`) imports nothing from `pai`, `pai_device` or `pai_update` and only the standard library (`packages/pai-code-review/tests/test_standalone.py`).
 - Acceptance: a run over a small fixture repo with a scripted model produces the expected report; a real run over `src/pai` with the local model finishes or resumes and yields a report (manual).
 
 ## 10. Known Limitations and Future Work
@@ -199,6 +199,7 @@ All with a **fake LLM** (a scripted object); a live-model test is separate and s
 | 2026-12-11 | 1.0 | Initial design; data models implemented | Overnight local-model review, reusable on other codebases |
 | 2026-12-11 | 1.1 | Implemented: engine, store, report, verifiers, service, dev routes, admin tab, `pai-code-review`; prompt checklist added after a live run | Build per section 7 |
 | 2026-12-14 | 1.2 | Admin tab no longer uses inline `style` attributes (ISS-0319): classes in `css/dev_views.css`, bar width set through the CSSOM | The admin CSP (`style-src 'self'`) blocked them, so rows lost their layout |
+| 2026-12-22 | 1.3 | The engine and the CLI moved to the standalone `packages/pai-code-review` package (PAI-OBS-013); `service.py` and the routes stay in PAI; model calls go through an http(s)-only opener | The owner wants the engine in other projects |
 
 ## 12. References
 

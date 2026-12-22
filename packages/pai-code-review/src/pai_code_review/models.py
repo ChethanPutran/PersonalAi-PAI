@@ -68,7 +68,10 @@ class ReviewConfig:
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> ReviewConfig:
         known = {f for f in cls.__dataclass_fields__}
-        clean = {k: (tuple(v) if isinstance(v, list) else v) for k, v in (data or {}).items() if k in known}
+        # Values come from a JSON file written by `to_json`, so their types are only known at run time.
+        clean: dict[str, Any] = {
+            k: (tuple(v) if isinstance(v, list) else v) for k, v in (data or {}).items() if k in known
+        }
         return cls(**clean)
 
 
@@ -86,9 +89,7 @@ class Chunk:
     @property
     def id(self) -> str:
         """Stable while the code is unchanged: a re-run skips it, an edited chunk is reviewed again."""
-        return (
-            f"{self.path}:{self.start}-{self.end}:{hashlib.sha1(self.text.encode('utf-8', 'replace'), usedforsecurity=False).hexdigest()[:10]}"
-        )
+        return f"{self.path}:{self.start}-{self.end}:{hashlib.sha1(self.text.encode('utf-8', 'replace'), usedforsecurity=False).hexdigest()[:10]}"
 
 
 @dataclass

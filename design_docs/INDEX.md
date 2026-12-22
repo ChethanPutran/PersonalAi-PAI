@@ -171,6 +171,7 @@
 | PAI-OBS-009 | [Trace Overview (admin Traces: one page per request, linked traces)](07_observability/trace_overview.md) | Approved | Implemented |
 | PAI-OBS-010 | [Admin Alerts (fixed rules, history, notification feed)](07_observability/admin_alerts.md) | Approved | Implemented |
 | PAI-OBS-011 | [pai-trace: tracer and logging as a standalone package](07_observability/pai_trace_package.md) | Approved | Implemented |
+| PAI-OBS-013 | [pai-code-review: the code review engine as a standalone package](07_observability/pai_code_review_package.md) | Approved | Implemented |
 | PAI-OBS-007 | [Trace Diagnostics (tool results, repeat warnings, failure fields, code references)](07_observability/trace_diagnostics.md) | Approved | Implemented |
 
 ### 08 Security

@@ -9,14 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from pai.code_review.checks import add_deduped, quote_in_file
-from pai.code_review.chunker import split_file
-from pai.code_review.engine import ReviewEngine
-from pai.code_review.files import discover, read_text, resolve_root
-from pai.code_review.models import Finding, ReviewConfig, ReviewError, parse_config
-from pai.code_review.parse import extract_json, parse_findings, parse_verdict
-from pai.code_review.store import RunStore, list_runs, new_run_id, valid_run_id
-from pai.code_review.verify import AdminAIVerifier, DirectVerifier, RepoView
+from pai_code_review.checks import add_deduped, quote_in_file
+from pai_code_review.chunker import split_file
+from pai_code_review.engine import ReviewEngine
+from pai_code_review.files import discover, read_text, resolve_root
+from pai_code_review.models import Finding, ReviewConfig, ReviewError, parse_config
+from pai_code_review.parse import extract_json, parse_findings, parse_verdict
+from pai_code_review.store import RunStore, list_runs, new_run_id, valid_run_id
+from pai_code_review.verify import AdminAIVerifier, DirectVerifier, RepoView
 
 BUGGY = '''import os
 
@@ -168,7 +168,7 @@ def test_a_huge_class_is_split_per_method_and_a_syntax_error_still_chunks():
 
 # ------------------------------------------------------------------ parsing and checks
 def test_parser_survives_fences_prose_truncation_and_bad_enums():
-    from pai.code_review.models import Chunk
+    from pai_code_review.models import Chunk
 
     c = Chunk("a.py", 10, 20, "x")
     reply = 'Here you go:\n```json\n{"findings":[{"line":"99","severity":"Critical","category":"vulnerability","claim":"sqli","quote":"q=1"},{"claim":"cut off'
@@ -332,7 +332,7 @@ async def test_the_admin_ai_verifier_turns_an_answer_into_a_verdict_and_errors_i
     f = Finding("1", "pkg/calc.py", 6, "high", "bug", "x", "q")
     v = await AdminAIVerifier(ask_yes).verify(f)
     assert (v.verdict, v.failing_input) == ("yes", "b=0")
-    from pai.code_review.verify import VerifyError
+    from pai_code_review.verify import VerifyError
 
     with pytest.raises(VerifyError):
         await AdminAIVerifier(ask_err).verify(f)
@@ -358,12 +358,15 @@ def test_config_parsing_bounds_everything_and_the_engine_has_no_pai_runtime_impo
         and c.categories == ("bug",)
     )
     assert "extra/**" in c.exclude and "**/.env*" in c.exclude  # user excludes ADD to the safe defaults
+    # Stronger than the old check (no PAI runtime module): nothing from `pai` at all, nor the device agent.
     code = (
-        "import sys, pai.code_review as m; bad=[n for n in sys.modules if n.startswith('pai.') and n.split('.')[1] in "
-        "('app_context','api','orchestration','server','llm','admin_ai','security')]; print(bad)"
+        "import sys, pai_code_review, pai_code_review.cli; "
+        "bad=[n for n in sys.modules if n.split('.')[0] in ('pai','pai_device','pai_update')]; print(bad)"
     )
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    path = os.pathsep.join(p for p in (src, os.environ.get("PYTHONPATH", "")) if p)
     out = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": "src"}
+        [sys.executable, "-c", code], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": path}
     ).stdout
     assert out.strip() == "[]", out
 
@@ -399,7 +402,7 @@ def _serve(handler):
 
 
 async def test_http_llm_sends_an_openai_request_and_turns_failures_into_llm_errors():
-    from pai.code_review.llm import HttpLLM, LLMError
+    from pai_code_review.llm import HttpLLM, LLMError
 
     seen = {}
 
@@ -425,7 +428,7 @@ async def test_http_llm_sends_an_openai_request_and_turns_failures_into_llm_erro
 
 
 def test_the_terminal_wrapper_runs_resumes_and_prints_a_report(tmp_path, monkeypatch, capsys):
-    from pai.code_review.cli import main
+    from pai_code_review.cli import main
 
     def model(payload, headers):
         user = payload["messages"][1]["content"]
@@ -465,7 +468,7 @@ def test_the_terminal_wrapper_runs_resumes_and_prints_a_report(tmp_path, monkeyp
 
 
 def test_model_server_url_must_be_http_or_https() -> None:
-    from pai.code_review.llm import HttpLLM, require_http_url
+    from pai_code_review.llm import HttpLLM, require_http_url
 
     assert require_http_url("https://llm.example/v1") == "https://llm.example/v1"
     for bad in ("file:///etc/passwd", "ftp://x/y", "/just/a/path"):

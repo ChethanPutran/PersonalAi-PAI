@@ -140,9 +140,9 @@ class RunStore:
                 continue
             by_id[f.id] = f
         for v in self._read("verdicts.jsonl"):
-            f = by_id.get(v.get("id"))
-            if f is not None and v.get("verdict") in ("yes", "no", "unsure", "skipped"):
-                f.verdict, f.verdict_reason, f.failing_input = (
+            match = by_id.get(str(v.get("id")))
+            if match is not None and v.get("verdict") in ("yes", "no", "unsure", "skipped"):
+                match.verdict, match.verdict_reason, match.failing_input = (
                     v["verdict"],
                     str(v.get("reason") or ""),
                     str(v.get("failing_input") or ""),

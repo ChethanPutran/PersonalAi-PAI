@@ -73,6 +73,9 @@ dependencies = [
 
     # Provider contract, failover chain and allowances (standalone package in packages/pai-providers)
     "pai-providers",
+
+    # Code review engine (standalone package in packages/pai-code-review; also installs the `pai-code-review` command)
+    "pai-code-review",
 ]
 
 
@@ -102,7 +105,6 @@ pai-provisioner = "pai.managed_servers.provisioner:main"
 
 # Plugin management
 bump-plugin = "pai.plugins.bump:main"
-pai-code-review = "pai.code_review.cli:main"
 pai-validate-manifests = "pai.plugins.manifest_install:main"
 pai-package-plugin = "pai.plugins.release:main"
 
@@ -203,6 +205,7 @@ members = [
     "packages/pai-trace",
     "packages/pai-prompts",
     "packages/pai-providers",
+    "packages/pai-code-review",
 ]
 
 # Resolve the device agent from the local workspace rather than PyPI.
@@ -212,6 +215,7 @@ pai-device = { workspace = true }
 pai-trace = { workspace = true }
 pai-prompts = { workspace = true }
 pai-providers = { workspace = true }
+pai-code-review = { workspace = true }
 # CPU-only torch on Linux: the default PyPI wheel drags in ~4 GB of CUDA libs (nvidia-*, triton) the server
 # never uses (embeddings run on CPU). macOS/Windows keep the regular wheel.
 torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
@@ -318,7 +322,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 
-known-first-party = ["pai", "pai_device", "pai_update", "pai_trace", "pai_prompts", "pai_providers"]
+known-first-party = ["pai", "pai_device", "pai_update", "pai_trace", "pai_prompts", "pai_providers", "pai_code_review"]
 
 
 # =============================================================================
@@ -371,7 +375,7 @@ asyncio_mode = "auto"
 # Run from the repo root; tests import each other as `tests.<area>.<module>`.
 testpaths = ["tests"]
 # Workspace sources first: the CI environment is cached and holds an OLD pai_device (and may not hold pai_trace yet).
-pythonpath = [".", "device/src", "packages/pai-trace/src", "packages/pai-prompts/src", "packages/pai-providers/src"]
+pythonpath = [".", "device/src", "packages/pai-trace/src", "packages/pai-prompts/src", "packages/pai-providers/src", "packages/pai-code-review/src"]
 
 # Available test markers.
 markers = [

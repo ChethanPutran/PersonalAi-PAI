@@ -148,6 +148,12 @@ packages/pai-providers/ — SEPARATE installable package `pai-providers` (import
                       pydantic, httpx, loguru. PAI's `.env` key naming is `pai.common.provider.ServiceProvider` (subclass every
                       PAI provider uses); everything else is imported from `pai_providers`. Tests: `packages/pai-providers/tests`. Design PAI-BIP-011
 
+packages/pai-code-review/ — SEPARATE installable package `pai-code-review` (import name `pai_code_review`, uv workspace member):
+                      the code review engine (discover, chunk, review, quote check, verify, report, resume) and the
+                      `pai-code-review` command. Standard library only, imports NOTHING from `pai` (a test fails if it does).
+                      PAI's wiring stays in `src/pai/code_review/service.py` + `api/routes/dev_code_review.py`, importing
+                      `pai_code_review.*`. Tests: `packages/pai-code-review/tests`. Design PAI-OBS-013
+
 device/               — SEPARATE installable package `pai-device` (import name `pai_device`): the device agent
   src/pai_device/   — agent/, sandbox/ (not imported by anything today), transport (HTTP/WS client), plugins, config, cli, _entry. Imports NOTHING from `pai`;
                       it only speaks the backend's public API. Install it alone on a device: `pip install ./device`
@@ -590,9 +596,9 @@ Things that bit before, so they do not come back:
 
 ## Code review (overnight model review of a codebase)
 
-- `src/pai/code_review/` (see its README; design `design_docs/07_observability/code_review.md`, PAI-OBS-008): discover files, split into chunks (ast for Python), review each chunk with the model, drop findings whose quoted code is not in the file, check each survivor against its whole function and other uses, write `report.md|json` and `issues.md`. Resumable (chunk id = path + lines + code hash), bounded, circuit-breaks a dead model. The engine modules import nothing from the PAI runtime, so the same code reviews any repo; `service.py` and `api/routes/dev_code_review.py` are the only PAI wiring.
+- The engine is the standalone package `packages/pai-code-review` (import `pai_code_review`, see its README; design `design_docs/07_observability/code_review.md`, PAI-OBS-008, and `pai_code_review_package.md`, PAI-OBS-013): discover files, split into chunks (ast for Python), review each chunk with the model, drop findings whose quoted code is not in the file, check each survivor against its whole function and other uses, write `report.md|json` and `issues.md`. Resumable (chunk id = path + lines + code hash), bounded, circuit-breaks a dead model. Standard library only and imports nothing from `pai`, so the same code reviews any repo; `src/pai/code_review/service.py` (router-backed model, usage attribution, one run at a time) and `api/routes/dev_code_review.py` are the only PAI wiring.
 - **Dev tools only**: every `/system/dev/code-review/*` route is 404 unless `admin.dev_tools` (or `PAI_ADMIN_DEV_TOOLS=1`) AND `app.environment == "development"`, and admin only (same gate as the Plugin Lab). Admin panel: Develop, Code Review. Roots: the repo PAI runs from plus `PAI_CODE_REVIEW_ROOTS`. The model is `llm_routes.admin_code_review`; calls count as the starting admin's usage. Never edits the reviewed code.
-- Terminal: `pai-code-review run|resume|report` (model from `REVIEW_LLM_URL`, `REVIEW_LLM_MODEL`, `REVIEW_LLM_API_KEY`). Tests: `.venv/bin/python -m pytest tests/code_review -q`; `node --test tests/admin/js/code_review_model.test.mjs`.
+- Terminal: `pai-code-review run|resume|report` (model from `REVIEW_LLM_URL`, `REVIEW_LLM_MODEL`, `REVIEW_LLM_API_KEY`; the console script is declared by the package and installed with PAI). Tests: `.venv/bin/python -m pytest packages/pai-code-review/tests tests/code_review -q`; `node --test tests/admin/js/code_review_model.test.mjs`.
 
 ## Backups
 

@@ -14,11 +14,11 @@ from typing import Any
 
 from loguru import logger
 
-from .engine import ReviewEngine
-from .files import discover, resolve_root
-from .models import Finding, ReviewConfig, ReviewError, parse_config, severity_rank
-from .store import RunStore, list_runs, new_run_id, valid_run_id
-from .verify import AdminAIVerifier, DirectVerifier, RepoView, Verifier
+from pai_code_review.engine import ReviewEngine
+from pai_code_review.files import discover, resolve_root
+from pai_code_review.models import Finding, ReviewConfig, ReviewError, parse_config, severity_rank
+from pai_code_review.store import RunStore, list_runs, new_run_id, valid_run_id
+from pai_code_review.verify import AdminAIVerifier, DirectVerifier, RepoView, Verifier
 
 MAX_LISTED_FINDINGS = 500
 
@@ -178,7 +178,7 @@ class ReviewService:
     def findings(
         self, run_id: str, *, verdict: str = "", severity: str = "", path: str = "", limit: int = MAX_LISTED_FINDINGS
     ) -> builtins.list[dict[str, Any]]:
-        from .checks import dedupe
+        from pai_code_review.checks import dedupe
 
         out: list[Finding] = dedupe(RunStore(self._folder(run_id)).findings())
         if verdict:

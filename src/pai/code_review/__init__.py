@@ -1,23 +1,5 @@
-"""Code review: a resumable, model-driven review of a codebase (design: design_docs/07_observability/code_review.md, PAI-OBS-008).
+"""PAI's wiring for the standalone ``pai-code-review`` package (``pai_code_review``, design PAI-OBS-008 / PAI-OBS-013).
 
-The modules here (models, files, chunker, parse, prompts, checks, store, report, llm, verify, engine) know nothing about the PAI
-runtime, so the same engine can review any repository. ``service`` and the dev routes are the only PAI-specific wiring.
+The engine (files, chunker, model calls, checks, store, report, verifier, CLI) lives in ``packages/pai-code-review``;
+``service`` runs it inside PAI: one run at a time, the ``admin_code_review`` LLM route, usage attributed to the admin.
 """
-
-from .engine import ReviewEngine
-from .llm import LLM, HttpLLM, LLMError
-from .models import Finding, Progress, ReviewConfig, ReviewError, parse_config
-from .store import RunStore
-
-__all__ = [
-    "LLM",
-    "Finding",
-    "HttpLLM",
-    "LLMError",
-    "Progress",
-    "ReviewConfig",
-    "ReviewEngine",
-    "ReviewError",
-    "RunStore",
-    "parse_config",
-]
