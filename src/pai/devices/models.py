@@ -36,7 +36,7 @@ class DeviceMessage(BaseModel):
     status: DeviceOpStatus = (
         DeviceOpStatus.NONE
     )  # The status of the request, indicating whether it was successful or failed.
-    sucess: bool | None = (
+    success: bool | None = (
         None  # An optional boolean indicating the success of the request (True for success, False for failure).
     )
     result: dict[str, Any] | None = (

@@ -228,7 +228,10 @@ class PluginOperations:
             requested_by_device=requested_by_device,
         )
 
+        superseded: list[dict[str, Any]] = []
+
         async def _do(s: AsyncSession) -> dict[str, Any]:
+            superseded.clear()  # a retried transaction must not report the same operation twice
             # A newer request replaces an older one still open for the same target.
             for old in (
                 await s.execute(
@@ -241,6 +244,7 @@ class PluginOperations:
             ).scalars():
                 self._finish(old, FAILED, "superseded", "A newer request replaced this one.", "", None)
                 self._held.pop(old.id, None)
+                superseded.append(view_of(old))
             await s.flush()
             # One operation at a time per device: wait behind whatever is still running there.
             busy = (
@@ -259,6 +263,8 @@ class PluginOperations:
             return view_of(row)
 
         view = await self._run(_do)
+        for old_view in superseded:  # the owner's devices must see the replaced operation end, not hang open
+            await self._notify(user_id, old_view)
         await self._notify(user_id, view)
         self._watch(row.id, user_id)
         return view

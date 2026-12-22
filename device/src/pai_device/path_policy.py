@@ -14,7 +14,7 @@ The backend enforces the same settings; the device does not trust that alone. Pu
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,6 +34,19 @@ READ_ONLY_BLOCKED = (
 )
 # plugin id -> environment variable holding the native upper bound (";"-separated)
 ROOTS_ENV = {"files": "PAI_FILES_ROOTS", "files_server": "PAI_FILES_ROOTS", "git_server": "PAI_GIT_ROOTS"}
+
+
+def unreadable_settings_refusal(plugin_id: str, unreadable: Collection[str]) -> str | None:
+    """Refusal for a folder plugin whose saved settings file could not be read (fail closed).
+
+    A corrupt file used to leave the plugin on its defaults, i.e. without the owner's denied folders and read-only
+    switch. Until the settings are fetched from the server again, nothing that touches files runs."""
+    if plugin_id in ROOTS_ENV and plugin_id in unreadable:
+        return (
+            "This plugin's saved folder settings could not be read on the device, so file access is paused. "
+            "Open the plugin's settings in the app and save them again."
+        )
+    return None
 
 
 def resolve(raw: str) -> str:

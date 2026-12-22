@@ -10,7 +10,7 @@ import pytest
 
 PLUGIN = (
     Path(__file__).resolve().parents[3]
-    / "plugins/shell_server/1.0.3/linux/artifact/shell_server_plugin.py"
+    / "plugins/shell_server/1.0.4/linux/artifact/shell_server_plugin.py"
 )
 spec = importlib.util.spec_from_file_location("shell_server_under_test", PLUGIN)
 SH = importlib.util.module_from_spec(spec)
@@ -127,3 +127,8 @@ def test_a_private_key_block_is_blanked(tmp_path):
     (tmp_path / "k.txt").write_text("a\n-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\nb\n")
     out = call(command="cat k.txt")
     assert "abc" not in out["stdout"] and "[private key removed]" in out["stdout"]
+
+
+def test_a_nul_byte_in_a_command_is_refused_not_an_exception():
+    out = call(command="ls\x00 -la")
+    assert out["ok"] is False

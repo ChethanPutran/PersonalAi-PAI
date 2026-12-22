@@ -80,3 +80,5 @@ Evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) section 4.3
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+**Change 2026-12-22 (low-severity issue pass):** ISS-0019/0166: `GET /updates/manifest` is on the device-token allow-list (`device_scope.py`; test in `tests/security/test_device_token_guard.py`); `CLOCK_SKEW_SECONDS` deleted, the expiry check stays exact (fail closed).

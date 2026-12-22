@@ -459,30 +459,8 @@ class PluginRegistry(Lifecycle):
     def get_manifest(self, plugin_id: str, version: str | None = None) -> PluginManifest | None:
         return self.get_version_manifest(plugin_id, version)
 
-    def get_plugins_for_capability(
-        self,
-        capability: str,
-        platform: str | None = None,
-        architecture: str | None = None,
-    ) -> list[PluginInfo]:
-
-        providers = self._capability_registry.get(capability, {})
-
-        plugins = list(providers.values())
-
-        if platform is not None:
-            plugins = [p for p in plugins if platform in p.platforms]
-
-        if architecture is not None:
-            plugins = [p for p in plugins if architecture in p.architectures]
-
-        return plugins
-
     def get_all_manifests(self, user_id: str | None = None) -> list[PluginManifest]:
         return list(self._manifests.values())
-
-    def get_all_capabilities(self) -> dict[str, list[str]]:
-        return {capability: list(providers.keys()) for capability, providers in self._capability_registry.items()}
 
     def has_plugin(self, plugin_id: str, version: str) -> bool:
         if version is not None:

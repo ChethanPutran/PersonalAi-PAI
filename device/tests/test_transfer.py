@@ -386,3 +386,12 @@ async def test_a_conflict_that_is_not_a_pause_still_fails_the_transfer(home):
     c.status = "cancelled"
     await handler(c).handle(upload_msg(f))
     assert c.failed and not c.finished
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["../../evil", "a/b", "x" * 80, "id with space"])
+async def test_a_transfer_id_that_is_not_a_plain_token_is_ignored(home, bad):
+    c = FakeClient()
+    await handler(c).handle(recv_msg(transfer_id=bad))
+    assert c.completed is None and c.failed is None
+    assert not (home / "PAI Transfers").exists() or not list((home / "PAI Transfers").iterdir())

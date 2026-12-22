@@ -27,7 +27,7 @@ in config.yaml; `PAI_PROVISIONER_TOKEN` and `DOCKER_GID` in `.env`; `docker comp
 - `service.py` `ManagedServerService`: create / start / stop / destroy / update, idle auto-stop, reconcile after a restart.
   Heavy steps run in background tasks; each change is saved (`managed_servers`), published (`managed_server.updated`)
   and pushed to the owner's devices as `{"type": "managed_server.update", "server": ...}`.
-- `provider.py` `ServerProvider`: the seam. `docker_provider.py` is the only implementation (the `docker` CLI).
+- `provider.py` `ServerProvider`: the seam. `docker_provider.py` (the `docker` CLI) and `remote_provider.py` (asks `pai-provisioner` over HTTP, the backend never holds the Docker socket) are the implementations.
 - Config: `managed_servers:` (`config/models/managed_servers.py`), **off by default**. Size presets, image, backend URL
   as the container sees it, `runtime` (gVisor `runsc`), `network`, idle timeouts.
 

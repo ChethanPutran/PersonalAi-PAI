@@ -640,6 +640,17 @@ async def uninstall_plugin(
             raise HTTPException(409, str(exc)) from exc
         await pm.operations.mark_delivered(operation["id"])
 
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.REMOTE_INSTALL_REQUESTED,
+        user_id=user_id,
+        plugin_id=plugin_id,
+        capability="plugin.uninstall",
+        device_id=payload.device_id,
+        allowed=True,
+        reason="plugin uninstall requested" + (" (queued)" if operation["status"] == "queued" else ""),
+        metadata={"version": plugin.version, "source_device_id": source_device_id, "operation_id": operation["id"]},
+    )
+
     return {
         "success": True,
         "plugin_id": plugin_id,
@@ -824,6 +835,16 @@ async def enable_plugin(
         except Exception as exc:  # noqa: BLE001 - the device flag failure is logged; the user enable already succeeded
             logger.warning("failed to set device enabled flag: %s", exc)
 
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.PLUGIN_ENABLED,
+        user_id=user_id,
+        plugin_id=plugin_id,
+        capability="plugin.enable",
+        device_id=device_id,
+        allowed=True,
+        reason="plugin enabled" + (" on one device" if device_id else " for the account"),
+        metadata={"source_device_id": source_device_id},
+    )
     return {"plugin_id": plugin_id, "user_id": user_id, "status": "enabled"}
 
 
@@ -866,6 +887,16 @@ async def disable_plugin(
         except Exception as exc:  # noqa: BLE001 - the device flag failure is logged; the user disable already succeeded
             logger.warning("failed to clear device enabled flag: %s", exc)
 
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.PLUGIN_DISABLED,
+        user_id=user_id,
+        plugin_id=plugin_id,
+        capability="plugin.disable",
+        device_id=device_id,
+        allowed=True,
+        reason="plugin disabled" + (" on one device" if device_id else " for the account"),
+        metadata={"source_device_id": source_device_id},
+    )
     return {"plugin_id": plugin_id, "user_id": user_id, "status": "disabled"}
 
 

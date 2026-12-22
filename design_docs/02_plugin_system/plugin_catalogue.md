@@ -115,3 +115,5 @@ Implemented: every listed manifest validates and packages. Verified only for the
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial catalogue from source audit | Design docs system |
 | 2026-12-15 | 1.1 | `input` 1.0.4 and `screen` 1.1.4 (no test file in the version folder; libraries unchanged); the in-folder tests of `input`, `screen` and `computer_control_linux` now run from `plugin_registry/tests/plugins/` | ISS-0389 |
+
+**Change 2026-12-22 (low-severity issue pass):** ISS-0045: tests added for `release.py` and `PluginManager.enable/disable` (`tests/plugins/test_release_and_enable.py`).

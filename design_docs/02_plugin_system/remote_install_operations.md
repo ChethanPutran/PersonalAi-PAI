@@ -72,3 +72,5 @@ Implemented. Tracker verified: `tests/plugins/test_operations.py` (11 tests) pas
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
 | 2026-12-22 | 1.1 | `POST /plugins/system/reload` calls `PluginManager.reload_registry` (no `PluginOperations.start`) and invalidates the capability router | ISS-0030 |
+
+**Change 2026-12-22 (low-severity issue pass):** ISS-0040: superseding an operation now pushes its `failed/superseded` state to the owner's devices (`PluginOperations.create`).

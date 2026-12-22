@@ -94,6 +94,19 @@ async def test_newer_request_supersedes_an_open_one_for_the_same_target(make):
 
 
 @pytest.mark.asyncio
+async def test_superseding_an_operation_pushes_its_end_to_the_owners_devices(make):
+    devices = FakeDevices(["B"], connected=["B"])
+    ops = make(devices)
+    first = await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="1", kind="install")
+    devices.sent.clear()
+    await ops.create(user_id="u1", device_id="B", plugin_id="camera", version="2", kind="install")
+    pushed = [frame["operation"] for _, frame in devices.sent]
+    ended = [op for op in pushed if op["id"] == first["id"]]
+    assert ended and ended[0]["terminal"] and ended[0]["error"]["code"] == "superseded"
+    await ops.stop()
+
+
+@pytest.mark.asyncio
 async def test_watchdog_fails_an_operation_whose_device_went_offline(make):
     devices = FakeDevices(["B"], connected=[])  # never connected
     ops = make(devices)
