@@ -126,6 +126,8 @@ def _wired(policy):
     o.command_registry = _Cmds()
     o._emit = lambda *a, **k: None
     seen = []
+    o.acting, o.release = asyncio.Event(), asyncio.Event()  # set when acting starts / lets acting finish
+    o.release.set()
 
     async def fake_run(*, user_id, goal, session_id=None, request_id=None, **kw):
         from pai.orchestration.orchestrator import _RUN_HANDLE
@@ -136,6 +138,8 @@ def _wired(policy):
             return o._superseded_result(request_id)
         if _RUN_HANDLE.get(None) is not None:
             _RUN_HANDLE.get().phase = Phase.ACTING
+        o.acting.set()
+        await o.release.wait()
         await asyncio.sleep(0.05)
         return {"status": "completed", "request_id": request_id}
 
@@ -158,11 +162,13 @@ async def test_run_amends_a_goal_that_is_still_being_planned():
 @pytest.mark.asyncio
 async def test_run_queues_a_message_behind_an_acting_goal():
     o, seen = _wired("amend")
+    o.release.clear()  # ISS-0396: hold the act open on an event, not on a wall-clock window
     first = asyncio.ensure_future(o.run(user_id="u", goal="a", session_id="s", request_id="r1"))
-    await asyncio.sleep(0.34)  # planning done, acting
+    await asyncio.wait_for(o.acting.wait(), 10)  # planning done, acting
     second = asyncio.ensure_future(o.run(user_id="u", goal="b", session_id="s", request_id="r2"))
-    await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
     assert not second.done() and seen == ["a"]  # held, not run concurrently
+    o.release.set()
     assert (await first)["status"] == "completed"
     assert (await second)["status"] == "completed" and seen == ["a", "b"]
 

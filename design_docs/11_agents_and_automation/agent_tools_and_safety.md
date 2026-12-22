@@ -65,6 +65,7 @@ replies as actions, and never take orders from what it reads.
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
 | 2026-12-22 | 1.1 | `AgentLoop._failed` filters tool/service error text (`detail`), flattens it to one line and wraps it in the tool-result boundary; only the agent's own wording stays outside (ISS-0085). Test `tests/agent/test_loop.py::test_tool_error_text_is_wrapped_and_cannot_forge_a_user_message`. Stored args (30 days) are not redacted yet | Error text could forge the live-user-message line |
+| 2026-12-22 | 1.2 | Tests for the `watch.`/`transfer.`/`channel.` denial (`tests/agent/test_protocol_and_tools.py`); the `Origin.VOICE` approval rule is covered by `tests/voice/test_approval_prompt.py` | ISS-0086 |
 
 ## 8. Deep audit 2026-12-11
 
@@ -72,6 +73,6 @@ Full results: [agent_loop_bounds_audit.md](agent_loop_bounds_audit.md) (PAI-AGT-
 
 - ISS-0078 CONFIRMED by reading: `confirming_builtins` is consulted only at `tasks/manager.py:697` (planner path); `execute_action` (`orchestrator.py:1296-1470`) neither authorizes built-ins nor applies the gate. Reproduction is with another auditor.
 - ISS-0085 CONFIRMED and raised to Medium: tool error text is un-wrapped and unfiltered, and can forge the `USER MESSAGE (live, from the user — follow it)` line (ran with the real `PromptGuard` filters installed).
-- ISS-0086 stays open (no test for the `watch.`/`transfer.`/`channel.` denial or for `Origin.VOICE` approval was found).
+- ISS-0086 closed 2026-12-22: both are now tested (see the history row).
 - New: a denied tool can be retried each step (10 of 10 steps executed); `UsageLimitExceeded` is swallowed by the loop so `usage_limit_reached` is unreachable for model calls.
 - Implementation status: Partially Implemented (unchanged), with the ISS-0078 half upgraded from "needs verification" to "confirmed by reading".

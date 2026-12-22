@@ -6,6 +6,8 @@ import asyncio
 import builtins
 import contextlib
 import dataclasses
+import hashlib
+import json
 import time
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from typing import Any
@@ -55,6 +57,17 @@ from pai.tasks.verification import verify_output
 from pai_bus import EventBus
 from pai_trace.sensitive import mask_parameters
 from pai_trace.tracer import NoOpSpan, Span, get_tracer
+
+#: Task metadata key holding the fingerprint of the spec a runtime task was created from (ISS-0146).
+CONTENT_HASH_KEY = "content_hash"
+_FINGERPRINT_LENGTH = 16
+
+
+def content_fingerprint(spec: TaskSpec) -> str:
+    """A short stable hash of what a planned step asks for (capability + parameters)."""
+    body = json.dumps({"capability": spec.capability, "parameters": spec.parameters}, sort_keys=True, default=str)
+    return hashlib.sha256(body.encode()).hexdigest()[:_FINGERPRINT_LENGTH]
+
 
 _MIN_DEVICES_TO_CHOOSE = 2  # the device ladder only matters when more than one device could run the step
 
@@ -775,7 +788,15 @@ class TaskManager(Manager):
         task_spec: TaskSpec,
         context: ExecutionContext,
         wait: bool = True,
+        *,
+        content_key: bool = False,
     ) -> TaskResult | None:
+        """Run one planned task once per (request, stage, step) AND content.
+
+        ``content_key`` is set by ``run`` itself when the key is already taken by a task with different
+        content (ISS-0146): the key then carries the content fingerprint, so a changed step runs instead of
+        joining, and reporting the result of, the old one.
+        """
         task_id = task_spec.id
         logger.info(
             "Running planned task {} (capability={})",
@@ -786,7 +807,11 @@ class TaskManager(Manager):
         # Idempotency: one (request, plan task) pair maps to exactly one runtime task.
         # A repeated run() (client retry, DAG re-drive, recovery) joins it instead of
         # creating — and executing — a duplicate.
+        fingerprint = content_fingerprint(task_spec)
         idempotency_key = context.task_key(task_id)
+        if content_key:
+            idempotency_key = f"{idempotency_key}#{fingerprint}"
+        task_spec = dataclasses.replace(task_spec, metadata={**dict(task_spec.metadata or {}), CONTENT_HASH_KEY: fingerprint})
         # A resumed plan adopts the task an earlier run of the goal already owns (see ExecutionContext.adopted_tasks).
         adopted_id = (getattr(context, "adopted_tasks", None) or {}).get(task_id)
         if adopted_id:
@@ -816,6 +841,15 @@ class TaskManager(Manager):
                 idempotency_key, user_id=context.user_id, session_id=context.session_id
             )
             if existing is not None:
+                stored = (existing.metadata or {}).get(CONTENT_HASH_KEY)
+                if stored is not None and stored != fingerprint and not content_key:
+                    logger.warning(
+                        "Task {} holds key {} with different content: running the changed step as its own task",
+                        existing.id,
+                        idempotency_key,
+                    )
+                    release()
+                    return await self.run(task_spec, context, wait, content_key=True)
                 logger.info("Task {} already exists for key {} — joining", existing.id, idempotency_key)
                 release()
                 return await self.join_existing(existing, wait)
