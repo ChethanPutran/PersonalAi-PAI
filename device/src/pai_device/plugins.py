@@ -720,55 +720,104 @@ class DevicePluginManager:
         check_manifest_schema(manifest)  # the backend filters too; the agent never trusts it alone
         _check_path_component("plugin id", plugin_id)  # both become folder names under plugin_root
         _check_path_component("plugin version", version)
+        previous: InstalledPlugin | None = None
+        was_running = False  # a failed upgrade restarts the old version only if it was running
         async with self._lock:
             if plugin_id in self._plugins:
+                previous = self._plugins[plugin_id]
+                was_running = previous.running
                 logger.info(
                     "Replacing existing %s@%s with %s@%s",
                     plugin_id,
-                    self._plugins[plugin_id].version,
+                    previous.version,
                     plugin_id,
                     version,
                 )
                 await self._stop_locked(plugin_id)
                 self._forget(plugin_id)
-
-            # Put the download in place. The backend serves a plugin as a .tar.gz package
-            # (<platform>/<files>); unpack it and find the library/script the manifest names.
-            # A bare artifact file (older backends, tests) is simply copied.
             target_dir = self.plugin_root / plugin_id / version
-            target_dir.mkdir(parents=True, exist_ok=True)
-            if tarfile.is_tarfile(artifact):
-                target_artifact = self._unpack_package(artifact, target_dir, manifest)
-            else:
-                target_artifact = target_dir / artifact.name
-                if artifact.resolve() != target_artifact.resolve():
-                    shutil.copy2(artifact, target_artifact)
-            if artifact.resolve() != target_artifact.resolve():
-                try:
-                    artifact.unlink()
-                except OSError:
-                    # Non-fatal: leftover in _downloads will be overwritten.
-                    logger.debug("Could not remove temp artifact %s", artifact)
-
-            (target_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
-            if sha256:
-                (target_dir / "sha256.txt").write_text(sha256)
-
-            plugin = InstalledPlugin(
-                id=plugin_id,
-                version=version,
-                dir=target_dir,
-                manifest=manifest,
-                artifact=target_artifact,
-                sha256=sha256,
-            )
-            self._register(plugin)
-            logger.info("Installed %s@%s at %s", plugin_id, version, target_dir)
+            try:
+                plugin = self._place(plugin_id, version, manifest, artifact, sha256, target_dir)
+            except Exception:
+                await self._roll_back(plugin_id, previous, target_dir, was_running)
+                raise
 
         # Start outside the lock so a slow adapter (dep install, etc.) does
         # not block other lifecycle operations.
-        await self.start(plugin_id)
+        try:
+            await self.start(plugin_id)
+        except Exception:
+            async with self._lock:
+                await self._roll_back(plugin_id, previous, target_dir, was_running)
+            raise
         return plugin
+
+    def _place(
+        self,
+        plugin_id: str,
+        version: str,
+        manifest: dict[str, Any],
+        artifact: Path,
+        sha256: str | None,
+        target_dir: Path,
+    ) -> InstalledPlugin:
+        """Put the download in place, write its records and register it (not started)."""
+        # The backend serves a plugin as a .tar.gz package (<platform>/<files>); unpack it and find the
+        # library/script the manifest names. A bare artifact file (older backends, tests) is simply copied.
+        target_dir.mkdir(parents=True, exist_ok=True)
+        if tarfile.is_tarfile(artifact):
+            target_artifact = self._unpack_package(artifact, target_dir, manifest)
+        else:
+            target_artifact = target_dir / artifact.name
+            if artifact.resolve() != target_artifact.resolve():
+                shutil.copy2(artifact, target_artifact)
+        if artifact.resolve() != target_artifact.resolve():
+            try:
+                artifact.unlink()
+            except OSError:
+                # Non-fatal: leftover in _downloads will be overwritten.
+                logger.debug("Could not remove temp artifact %s", artifact)
+
+        (target_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
+        if sha256:
+            (target_dir / "sha256.txt").write_text(sha256)
+
+        plugin = InstalledPlugin(
+            id=plugin_id,
+            version=version,
+            dir=target_dir,
+            manifest=manifest,
+            artifact=target_artifact,
+            sha256=sha256,
+        )
+        self._register(plugin)
+        logger.info("Installed %s@%s at %s", plugin_id, version, target_dir)
+        return plugin
+
+    async def _roll_back(
+        self, plugin_id: str, previous: InstalledPlugin | None, new_dir: Path, restart: bool
+    ) -> None:
+        """Undo a failed install or upgrade (ISS-0158): drop the new version and bring the old one back running.
+
+        The caller holds ``_lock``. A first install that failed leaves nothing registered or on disk; an upgrade that
+        failed restores the previous version exactly as it was (its folder is never touched by the new one).
+        """
+        await self._stop_locked(plugin_id)
+        self._forget(plugin_id)
+        if previous is None or new_dir.resolve() != previous.dir.resolve():
+            shutil.rmtree(new_dir, ignore_errors=True)
+        if previous is None:
+            logger.warning("Install of %s failed and was removed", plugin_id)
+            return
+        previous.running = False
+        previous.adapter = None
+        self._register(previous)
+        logger.warning("Upgrade of %s failed; restored %s", plugin_id, previous.version)
+        if restart:
+            try:
+                await self.start(plugin_id)
+            except Exception:
+                logger.exception("Could not restart the restored %s@%s", plugin_id, previous.version)
 
     async def start(self, plugin_id: str) -> None:
         """Start an installed plugin if it is not already running.

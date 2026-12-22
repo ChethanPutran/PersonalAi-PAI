@@ -10,7 +10,7 @@ import pytest
 
 PLUGIN = (
     Path(__file__).resolve().parents[3]
-    / "plugins/shell_server/1.0.2/linux/artifact/shell_server_plugin.py"
+    / "plugins/shell_server/1.0.3/linux/artifact/shell_server_plugin.py"
 )
 spec = importlib.util.spec_from_file_location("shell_server_under_test", PLUGIN)
 SH = importlib.util.module_from_spec(spec)
@@ -92,3 +92,38 @@ def test_the_result_follows_the_shared_shell_contract(tmp_path):
     assert out["exit_code"] == 0 and isinstance(out["stdout"], str) and isinstance(out["stderr"], str)
     # The older camelCase name is still read.
     assert call(command="ls", timeoutSec=5)["ok"]
+
+
+# ---- ISS-0160 (1.0.3): path arguments, streamed output, private keys
+
+
+@pytest.mark.parametrize("cmd", ["cat /etc/shadow", "cat /proc/self/environ", "ls /dev", "cat ~/.ssh/id_rsa", "cat ~/.pai/state/device_token",
+                                  "find /", "grep -r x /proc"])
+def test_system_and_secret_places_are_refused(cmd):
+    out = call(command=cmd)
+    assert out["ok"] is False and out["error"] == "path_denied", cmd
+
+
+def test_a_symlink_into_a_denied_place_is_refused(tmp_path):
+    (tmp_path / "link").symlink_to("/etc/hostname")
+    assert call(command="cat link")["error"] == "path_denied"
+
+
+def test_a_file_inside_a_secret_folder_is_refused_even_from_it(tmp_path, monkeypatch):
+    ssh = Path.home() / ".ssh"
+    monkeypatch.setenv("PAI_SHELL_CWD_ROOTS", str(Path.home()))
+    if ssh.is_dir():
+        assert call(command="ls", cwd=str(ssh))["error"] == "path_denied"
+
+
+def test_endless_output_is_cut_not_buffered(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAI_SHELL_WHITELIST", "yes")
+    out = call(command="yes AAAAAAAAAAAAAAAA", timeout_sec=20)
+    assert out["timed_out"] is False
+    assert len(out["stdout"]) < SH.OUTPUT_MAX + 100 and out["stdout"].endswith("[output cut]")
+
+
+def test_a_private_key_block_is_blanked(tmp_path):
+    (tmp_path / "k.txt").write_text("a\n-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\nb\n")
+    out = call(command="cat k.txt")
+    assert "abc" not in out["stdout"] and "[private key removed]" in out["stdout"]

@@ -49,3 +49,4 @@ Read again (not run: `playwright` is not installed in the venv). `page.goto` rec
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
 | 2026-12-15 | 1.1 | `browser_linux` 1.0.9: descriptions for every capability and parameter, `fields` as a typed map (lint accepts typed `additionalProperties`), nullable result fields described as the code returns them | ISS-0346 |
+| 2026-12-22 | 1.2 | browser 1.0.10: http(s) only, no loopback/private literal hosts unless `allow_private_hosts`, 0700 folder and 0600 cookie jars, jar name sanitised | ISS-0163 |

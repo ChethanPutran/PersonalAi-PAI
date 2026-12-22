@@ -149,3 +149,4 @@ Verified by running (2026-12-11): sections 3 to 7. `browser` is read only (secti
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial adversarial test record | Second-pass audit of the design docs system |
+| 2026-12-22 | 1.1 | shell_server 1.0.3 (path arguments, streamed output cap, private keys), files_server 1.1.12 (`~/.pai`, rc files, hard links), git_server 1.0.4 (parent repository) | ISS-0160, ISS-0161, ISS-0162 |

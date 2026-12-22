@@ -15,6 +15,26 @@ class PluginInstaller {
   static const _tag = '[PluginInstaller]';
 
   static const _artifactName = 'package.tar.gz';
+
+  /// Size caps for one plugin package (ISS-0125): the archive is read and expanded in memory, so a small download
+  /// that expands to gigabytes (a gzip bomb) must be refused before it is decoded further.
+  static const maxArchiveBytes = 200 * 1024 * 1024;
+  static const maxExpandedBytes = 512 * 1024 * 1024;
+  static const maxArchiveEntries = 20000;
+
+  /// Throws when a package is over a cap. Public only so a test can check the numbers.
+  @visibleForTesting
+  static void ensureWithinLimits({int? archiveBytes, int? expandedBytes, int? entries}) {
+    if (archiveBytes != null && archiveBytes > maxArchiveBytes) {
+      throw PluginRepositoryException('Plugin package is too large ($archiveBytes bytes, limit $maxArchiveBytes)');
+    }
+    if (expandedBytes != null && expandedBytes > maxExpandedBytes) {
+      throw PluginRepositoryException('Plugin package expands to too much data ($expandedBytes bytes, limit $maxExpandedBytes)');
+    }
+    if (entries != null && entries > maxArchiveEntries) {
+      throw PluginRepositoryException('Plugin package has too many files ($entries, limit $maxArchiveEntries)');
+    }
+  }
   static const _manifestName = 'manifest.json';
   static const _installedFileName = 'installed.json';
 
@@ -619,11 +639,23 @@ class PluginInstaller {
     await destination.create(recursive: true);
 
     // Read and decompress the gzip archive.
+    ensureWithinLimits(archiveBytes: await archiveFile.length());
     final compressedBytes = await archiveFile.readAsBytes();
+    // The gzip trailer states the expanded size (mod 2^32), so a bomb is refused before it is inflated.
+    if (compressedBytes.length >= 4) {
+      final n = compressedBytes.length;
+      final declared = compressedBytes[n - 4] |
+          (compressedBytes[n - 3] << 8) |
+          (compressedBytes[n - 2] << 16) |
+          (compressedBytes[n - 1] << 24);
+      ensureWithinLimits(expandedBytes: declared);
+    }
     final tarBytes = GZipDecoder().decodeBytes(compressedBytes);
+    ensureWithinLimits(expandedBytes: tarBytes.length);
 
     // Decode TAR entries.
     final archive = TarDecoder().decodeBytes(tarBytes);
+    ensureWithinLimits(entries: archive.length);
 
     final destinationPath = await destination.resolveSymbolicLinks();
 

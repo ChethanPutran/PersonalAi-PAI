@@ -71,3 +71,13 @@ def test_a_device_credential_may_post_its_own_report_but_not_read_or_clear_them(
     assert not device_path_allowed("POST", "/api/v1/devices/d2/crash-report", "d1")  # another device
     assert not device_path_allowed("GET", "/api/v1/devices/d1/crash-reports", "d1")
     assert not device_path_allowed("DELETE", "/api/v1/devices/d1/crash-reports", "d1")
+
+
+def test_server_redaction_matches_the_device_for_env_names_url_credentials_and_key_shapes():
+    """ISS-0164: the server repeats the device's redaction, so both must cover the same shapes."""
+    from pai.devices.crash_reports import redact
+
+    for line, secret in (("PAI_PASSWORD=hunter2", "hunter2"), ("postgresql://pai:s3cretpw@db/pai", "s3cretpw"),
+                         ("{'password': 'hunter2'}", "hunter2"), ("AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"),
+                         ("OPENAI_API_KEY=sk-abcdefghijklmnopqrstuv", "abcdefghijklmnop")):
+        assert secret not in redact(line), line

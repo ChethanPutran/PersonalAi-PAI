@@ -108,3 +108,18 @@ def test_git_output_is_capped(repo, monkeypatch):
     monkeypatch.setattr(GIT, "OUTPUT_MAX", 50)
     out = call(GIT, "git.show", path=str(repo), patch=True)
     assert out["ok"] and out["truncated"] is True and len(out["text"]) <= 50
+
+
+@needs_git
+def test_a_folder_inside_a_parent_repository_outside_the_allowed_root_is_refused(tmp_path, monkeypatch):
+    """ISS-0162: the allowed folder is not itself a repository but sits inside one (a stray ``git init`` in a parent)."""
+    outer = tmp_path / "outer"
+    inner = outer / "allowed"
+    inner.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(outer)], check=True, capture_output=True,
+                   env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"})
+    (outer / "leak.txt").write_text("secret")
+    monkeypatch.setenv(GIT.ROOTS_ENV, str(inner))
+    out = call(GIT, "git.status", path=str(inner))
+    assert out["ok"] is False and out["error"] in ("not_a_repository", "path_outside_allowed_roots")
+    assert "leak.txt" not in str(out)

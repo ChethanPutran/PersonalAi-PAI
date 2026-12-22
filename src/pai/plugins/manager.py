@@ -57,22 +57,30 @@ class PluginManager(Manager):
         tracer = get_tracer()
         async with tracer.span("plugin_manager.initialize"):
             logger.info("Initializing backend plugin manager")
-
-            # Initialize the plugin registry
-            await self.registry.initialize()
-            # Traces hide what manifests mark sensitive (parameters / outputs), from the very first request.
-            for info in self.registry.get_catalog():
-                try:
-                    manifest = self.registry.get_manifest(info.id, info.version)
-                    if manifest is not None:
-                        sensitive_rules.load_manifest(manifest)
-                        file_params.load_manifest(manifest)
-                        resource_keys.load_manifest(manifest)
-                except Exception as exc:  # noqa: BLE001 - a bad manifest must not stop startup; logged
-                    logger.debug("sensitive-rules: {} skipped: {}", info.id, exc)
+            await self.reload_registry()
             if self.operations is not None:
+                # Only a (re)start can say an operation will never finish: a reload must not (ISS-0030).
                 await self.operations.start()
             self._emit(EventType.PLUGIN_MANAGER_INITIALIZED, {})
+
+    async def reload_registry(self) -> int:
+        """Re-discover the plugin folders and refresh what is derived from the manifests; returns the plugin count.
+
+        Touches nothing else: in-flight install operations keep running (``PluginOperations.start`` is for a process
+        start, where it fails the operations a previous run left behind).
+        """
+        await self.registry.initialize()
+        # Traces hide what manifests mark sensitive (parameters / outputs), from the very first request.
+        for info in self.registry.get_catalog():
+            try:
+                manifest = self.registry.get_manifest(info.id, info.version)
+                if manifest is not None:
+                    sensitive_rules.load_manifest(manifest)
+                    file_params.load_manifest(manifest)
+                    resource_keys.load_manifest(manifest)
+            except Exception as exc:  # noqa: BLE001 - a bad manifest must not stop startup; logged
+                logger.debug("sensitive-rules: {} skipped: {}", info.id, exc)
+        return len(self.registry.get_catalog())
 
     def attach_operations(self, device_manager: Any) -> PluginOperations:
         """Create the operation tracker (needs the device manager to push updates)."""

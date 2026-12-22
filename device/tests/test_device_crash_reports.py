@@ -85,3 +85,22 @@ def test_an_older_report_name_still_sorts_before_a_new_one_of_the_same_milliseco
     legacy.write_text("{}")
     new = crash.record(tmp_path, make_exc())
     assert crash.pending(tmp_path) == [legacy, new]
+
+
+@pytest.mark.parametrize(
+    "line,secret",
+    [
+        ("PAI_PASSWORD=hunter2", "hunter2"),
+        ("OPENAI_API_KEY=sk-abcdefghijklmnopqrstuv", "abcdefghijklmnop"),
+        ("connect postgresql://pai:s3cretpw@db:5432/pai failed", "s3cretpw"),
+        ("{'password': 'hunter2', 'user': 'x'}", "hunter2"),
+        ('{"token": "abc123xyz"}', "abc123xyz"),
+        ("key AKIAIOSFODNN7EXAMPLE leaked", "AKIAIOSFODNN7EXAMPLE"),
+        ("gh token ghp_" + "a" * 36, "a" * 36),
+        ("DATABASE__PASSWORD: topsecretvalue", "topsecretvalue"),
+    ],
+)
+def test_redaction_covers_env_names_url_credentials_quoted_dicts_and_key_shapes(line, secret):
+    """ISS-0164: the 20-string audit found these slipping through."""
+    out = crash.redact(line)
+    assert secret not in out, out

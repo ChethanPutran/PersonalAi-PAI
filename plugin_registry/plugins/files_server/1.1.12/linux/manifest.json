@@ -1,0 +1,1421 @@
+{
+  "schemaVersion": 2,
+  "id": "files_server",
+  "name": "Files (server)",
+  "version": "1.1.12",
+  "type": "python",
+  "author": "PAI",
+  "license": "MIT",
+  "description": "Read, write and manage files on a server device, only inside the folders you allow.",
+  "runtime": {
+    "kind": "server",
+    "nativeModule": "pai.files.server",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/files_server_plugin.py",
+      "entrypoint": "create_plugin"
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "server"
+  ],
+  "permissions": [
+    "filesystem"
+  ],
+  "metadata": {
+    "allowedRoots": [
+      "/tmp/pai",
+      "/data/pai"
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "files.list",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "List a folder (inside the allowed folders). Returns entries (a list of names, paths when recursive), items (the same entries as objects: name, kind, size, modified) and details (one tab line per entry). To pick files (the largest, the newest, only logs) use sort, order, pattern, type and limit here instead of listing everything: sort size with limit 3 returns the 3 biggest, and the result is the answer. Use files.stat for one known path.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file or folder, absolute or relative to the device's first allowed folder; must be inside the allowed folders."
+          },
+          "recursive": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include everything inside sub-folders too."
+          },
+          "limit": {
+            "type": "integer",
+            "default": 500,
+            "description": "Largest number of entries to return (default 500)."
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "name",
+              "size",
+              "modified",
+              "changed",
+              "type",
+              "extension"
+            ],
+            "description": "Sort the entries by this. Without it, entries come by name."
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "description": "Default: desc for size, modified and changed (biggest / newest first), asc otherwise."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Only names matching this glob, case-insensitive, e.g. *.log."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "any",
+              "file",
+              "dir"
+            ],
+            "default": "any",
+            "description": "Only files (file), only folders (dir) or both (any, the default)."
+          },
+          "min_size": {
+            "type": "integer",
+            "description": "Only files at least this many bytes."
+          },
+          "max_size": {
+            "type": "integer",
+            "description": "Only files at most this many bytes."
+          },
+          "modified_after": {
+            "type": "string",
+            "description": "Only entries modified after this: 2026-12-01, 2026-12-01T10:30:00 (UTC) or epoch seconds."
+          },
+          "modified_before": {
+            "type": "string",
+            "description": "Only entries modified before this (same formats)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "path": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the names found (a name in the folder, a path when recursive), in the order asked for."
+          },
+          "details": {
+            "type": "string",
+            "description": "one line per entry: name, type, size in bytes and modified time (UTC) separated by tabs."
+          },
+          "items": {
+            "type": "array",
+            "description": "one object per entry, same order and same names as entries.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "exactly the matching element of entries (a name in the folder, a path when recursive)"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "dir"
+                  ],
+                  "description": "dir for a folder, file for anything else"
+                },
+                "size": {
+                  "type": "integer",
+                  "description": "size in bytes (0 for a folder)"
+                },
+                "modified": {
+                  "type": "string",
+                  "description": "last modified time, ISO-8601 UTC, e.g. 2026-12-01T10:30:00Z"
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "size",
+                "modified"
+              ]
+            }
+          }
+        },
+        "description": "entries is a list of names; details is text, one line per entry: name, type, size and modified time separated by tabs"
+      },
+      "resources": [
+        {
+          "param": "path",
+          "kind": "path",
+          "mode": "read",
+          "recursiveParam": "recursive"
+        }
+      ],
+      "confirmationReason": "PAI wants to list the files in a folder on this server. Please confirm."
+    },
+    {
+      "id": "files.read",
+      "permissions": [
+        "filesystem"
+      ],
+      "requireConfirmation": true,
+      "description": "Read a file's contents as text. Max 1 MB (10 MB hard cap). For a big file use tail (last N lines), head (first N lines) or offset + length instead of reading it all. For several whole files at once use files.read_many.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file or folder, absolute or relative to the device's first allowed folder; must be inside the allowed folders."
+          },
+          "max_bytes": {
+            "type": "integer",
+            "default": 1048576,
+            "description": "Largest number of bytes to return (default 1 MiB, at most 10 MiB)."
+          },
+          "binary": {
+            "type": "boolean",
+            "default": false,
+            "description": "Return a binary file base64-encoded instead of refusing it."
+          },
+          "tail": {
+            "type": "integer",
+            "description": "Only the last N lines (works on files too big to read whole, e.g. logs)."
+          },
+          "head": {
+            "type": "integer",
+            "description": "Only the first N lines."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Start at this byte; use with length."
+          },
+          "length": {
+            "type": "integer",
+            "description": "Read this many bytes from offset."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "content": {
+            "type": "string"
+          },
+          "encoding": {
+            "type": "string"
+          },
+          "part": {
+            "type": "boolean",
+            "description": "true when only part of the file was read (head, tail, offset/length)"
+          },
+          "returned_bytes": {
+            "type": "integer",
+            "description": "bytes returned by a partial read"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "true when a partial read was cut at max_bytes"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "path",
+          "kind": "path",
+          "mode": "read"
+        }
+      ],
+      "confirmationReason": "PAI wants to read a file on this server. Please confirm."
+    },
+    {
+      "id": "files.write",
+      "description": "Write text to a file (replacing it, or adding with append) and return the path and bytes_written. Creates missing parent folders unless create_dirs is false. For a document the user will open, prefer document.create.",
+      "requireConfirmation": true,
+      "confirmationReason": "Writing to files can be sensitive. Please confirm that you want to write to a file.",
+      "precondition": {
+        "type": "pathInRoots",
+        "field": "path",
+        "allowedRootsRef": "metadata.allowedRoots"
+      },
+      "permissions": [
+        "filesystem"
+      ],
+      "confirmationPreview": {
+        "fields": [
+          "path"
+        ],
+        "maxChars": 500
+      },
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file or folder, absolute or relative to the device's first allowed folder; must be inside the allowed folders."
+          },
+          "content": {
+            "type": "string",
+            "description": "The text to write (UTF-8)."
+          },
+          "append": {
+            "type": "boolean",
+            "default": false,
+            "description": "Add to the end of the file instead of replacing it."
+          },
+          "create_dirs": {
+            "type": "boolean",
+            "default": true,
+            "description": "Create missing parent folders (default true); false fails with parent_missing when the folder does not exist."
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "path": {
+            "type": "string"
+          },
+          "bytes_written": {
+            "type": "integer"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "path",
+          "kind": "path",
+          "mode": "write"
+        }
+      ]
+    },
+    {
+      "id": "files.stat",
+      "permissions": [
+        "filesystem"
+      ],
+      "description": "Say whether a path exists and return its size, is_dir, is_file, modified time (ISO and epoch), media type and mode. Use it to check one path; use files.list to find files in a folder.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file or folder, absolute or relative to the device's first allowed folder; must be inside the allowed folders."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "path": {
+            "type": "string"
+          },
+          "exists": {
+            "type": "boolean"
+          },
+          "is_dir": {
+            "type": "boolean"
+          },
+          "is_file": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "modified_epoch": {
+            "type": "integer"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "owner_uid": {
+            "type": "integer"
+          },
+          "changed_epoch": {
+            "type": "integer"
+          },
+          "modified": {
+            "type": "string"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "path",
+          "kind": "path",
+          "mode": "read"
+        }
+      ]
+    },
+    {
+      "id": "files.delete",
+      "permissions": [
+        "filesystem"
+      ],
+      "description": "Delete a file or directory. Use recursive=true for non-empty dirs.",
+      "requireConfirmation": true,
+      "confirmationReason": "Deleting files can be sensitive. Please confirm that you want to delete this file or directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file or folder, absolute or relative to the device's first allowed folder; must be inside the allowed folders."
+          },
+          "recursive": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include everything inside sub-folders too."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "path": {
+            "type": "string",
+            "description": "what was deleted"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "path",
+          "kind": "path",
+          "mode": "write",
+          "recursiveParam": "recursive"
+        }
+      ]
+    },
+    {
+      "id": "files.copy",
+      "permissions": [
+        "filesystem"
+      ],
+      "taskType": "one_shot",
+      "timeoutSeconds": 120,
+      "description": "Copy a file or folder to an exact destination path inside the allowed folders and return source and destination. An existing destination is replaced only with overwrite true. Use files.move to rename or relocate instead.",
+      "requireConfirmation": true,
+      "confirmationReason": "Copying files can be sensitive. Please confirm that you want to copy this file or directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "The file or folder to take from (inside the allowed folders)."
+          },
+          "destination": {
+            "type": "string",
+            "description": "The exact path to create (inside the allowed folders); it is not a folder to copy into."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "default": false,
+            "description": "Replace the destination when it already exists (default false: the call fails with destination_exists)."
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "source",
+          "kind": "path",
+          "mode": "read"
+        },
+        {
+          "param": "destination",
+          "kind": "path",
+          "mode": "write"
+        }
+      ]
+    },
+    {
+      "id": "files.move",
+      "permissions": [
+        "filesystem"
+      ],
+      "taskType": "one_shot",
+      "timeoutSeconds": 120,
+      "description": "Move or rename a file or folder to an exact destination path inside the allowed folders and return source and destination. An existing destination is replaced only with overwrite true. Use files.copy to keep the original.",
+      "requireConfirmation": true,
+      "confirmationReason": "Moving or renaming files can be sensitive. Please confirm that you want to move or rename this file or directory.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "The file or folder to take from (inside the allowed folders)."
+          },
+          "destination": {
+            "type": "string",
+            "description": "The exact path to create (inside the allowed folders); it is not a folder to copy into."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "default": false,
+            "description": "Replace the destination when it already exists (default false: the call fails with destination_exists)."
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "source",
+          "kind": "path",
+          "mode": "write"
+        },
+        {
+          "param": "destination",
+          "kind": "path",
+          "mode": "write"
+        }
+      ]
+    },
+    {
+      "id": "files.grep",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Search INSIDE a file, or every file under a folder, for text or a regular expression, on the device: only the matching lines come back (file:line: text), with optional context lines. Use it instead of reading logs to find errors. To search only the biggest or newest files, choose them here: sort (size or modified, biggest or newest first) with max_files, e.g. the errors in the 3 largest logs is path /data/pai, glob *.log, sort size, max_files 3 in ONE call; the result lists the files searched.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file or folder, absolute or relative to the device's first allowed folder; must be inside the allowed folders."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "Text to find (or a regular expression when regex is true)."
+          },
+          "regex": {
+            "type": "boolean",
+            "description": "Treat pattern as a regular expression instead of plain text."
+          },
+          "ignore_case": {
+            "type": "boolean",
+            "description": "Match without regard to upper and lower case."
+          },
+          "glob": {
+            "type": "string",
+            "description": "Only files whose name matches, e.g. *.log."
+          },
+          "context": {
+            "type": "integer",
+            "description": "Lines before and after each match, 0 to 5."
+          },
+          "max_matches": {
+            "type": "integer",
+            "default": 200,
+            "description": "Stop after this many matching lines (default 200, at most 1000)."
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "name",
+              "size",
+              "modified"
+            ],
+            "description": "Search the files in this order: size (biggest first) or modified (newest first). Use with max_files."
+          },
+          "order": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "description": "Default: desc for size and modified, asc for name."
+          },
+          "max_files": {
+            "type": "integer",
+            "description": "Search at most this many files (after sorting)."
+          }
+        },
+        "required": [
+          "path",
+          "pattern"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "path": {
+            "type": "string"
+          },
+          "matches": {
+            "type": "integer"
+          },
+          "files_with_matches": {
+            "type": "integer"
+          },
+          "files_scanned": {
+            "type": "integer"
+          },
+          "files_skipped": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "description": "matching lines, one per line: file:line: text"
+          },
+          "searched": {
+            "type": "string",
+            "description": "the files that were searched, one per line"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "path",
+          "kind": "path",
+          "mode": "read",
+          "recursive": true
+        }
+      ],
+      "confirmationReason": "PAI wants to search the contents of files on this server. Please confirm."
+    },
+    {
+      "id": "files.mkdir",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Create a folder (and its parents unless parents is false). Succeeds when it already exists.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file or folder, absolute or relative to the device's first allowed folder; must be inside the allowed folders."
+          },
+          "parents": {
+            "type": "boolean",
+            "default": true,
+            "description": "Also create missing parent folders (default true)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "path": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean",
+            "description": "true when the folder did not exist before"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "path",
+          "kind": "path",
+          "mode": "write"
+        }
+      ],
+      "confirmationReason": "PAI wants to create a folder on this server. Please confirm."
+    },
+    {
+      "id": "files.hash",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "The checksum of a file (sha256 by default, or sha1, md5). Use it to check that a copy or a transfer is intact.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file or folder, absolute or relative to the device's first allowed folder; must be inside the allowed folders."
+          },
+          "algorithm": {
+            "type": "string",
+            "enum": [
+              "sha256",
+              "sha1",
+              "md5"
+            ],
+            "default": "sha256",
+            "description": "Hash algorithm: sha256 (default), sha1 or md5."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "path": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "path",
+          "kind": "path",
+          "mode": "read"
+        }
+      ],
+      "confirmationReason": "PAI wants to read a file on this server to compute its checksum. Please confirm."
+    },
+    {
+      "id": "files.diff",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Compare two files: whether they are identical and, for text files, a short unified diff of what changed.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file or folder, absolute or relative to the device's first allowed folder; must be inside the allowed folders."
+          },
+          "other": {
+            "type": "string",
+            "description": "The second file."
+          }
+        },
+        "required": [
+          "path",
+          "other"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "identical": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "other_size": {
+            "type": "integer"
+          },
+          "diff": {
+            "type": "string"
+          },
+          "diff_truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "path",
+          "kind": "path",
+          "mode": "read"
+        },
+        {
+          "param": "other",
+          "kind": "path",
+          "mode": "read"
+        }
+      ],
+      "confirmationReason": "PAI wants to read two files on this server to compare them. Please confirm."
+    },
+    {
+      "id": "files.du",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "How much space a folder uses: total bytes, file and folder counts, and its biggest children (name, type, bytes, files).",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file or folder, absolute or relative to the device's first allowed folder; must be inside the allowed folders."
+          },
+          "top": {
+            "type": "integer",
+            "default": 20,
+            "description": "How many of the biggest children to return (default 20, at most 200)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "path": {
+            "type": "string"
+          },
+          "total_bytes": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "folders": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "names of the biggest children, biggest first (at most top)"
+          },
+          "details": {
+            "type": "string",
+            "description": "one line per child: name, type, bytes and number of files, separated by tabs"
+          },
+          "items": {
+            "type": "array",
+            "description": "the same children as objects, same order as entries",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "the child's name in the folder"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "dir"
+                  ],
+                  "description": "dir for a folder, file for anything else"
+                },
+                "size": {
+                  "type": "integer",
+                  "description": "bytes, everything inside for a folder"
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "size"
+              ]
+            }
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "path",
+          "kind": "path",
+          "mode": "read",
+          "recursive": true
+        }
+      ],
+      "confirmationReason": "PAI wants to measure the size of a folder on this server. Please confirm."
+    },
+    {
+      "id": "files.read_many",
+      "taskType": "one_shot",
+      "timeoutSeconds": 60,
+      "requireConfirmation": true,
+      "description": "Read several small text files in one call (at most 20, 2 MB in all). Each is headed by its path. Use it instead of one files.read per file. The paths are written in the plan, or are every entry of an earlier files.list (the plan references its /entries/*). To search inside the files a listing chose, use one files.grep with glob, sort and max_files instead.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files to read: written in the plan, or all the entries of a files.list through a reference."
+          }
+        },
+        "required": [
+          "paths"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "paths",
+          "kind": "path",
+          "mode": "read"
+        }
+      ],
+      "confirmationReason": "PAI wants to read several files on this server. Please confirm."
+    },
+    {
+      "id": "files.archive",
+      "taskType": "one_shot",
+      "timeoutSeconds": 300,
+      "requireConfirmation": true,
+      "description": "Pack a file or folder into a zip or tar.gz archive. Never overwrites: the destination must not exist.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "The file or folder to take from (inside the allowed folders)."
+          },
+          "destination": {
+            "type": "string",
+            "description": "The exact path to create (inside the allowed folders); it is not a folder to copy into."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "zip",
+              "tar.gz"
+            ],
+            "description": "Default: from the destination name, else zip."
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "source": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "source",
+          "kind": "path",
+          "mode": "read",
+          "recursive": true
+        },
+        {
+          "param": "destination",
+          "kind": "path",
+          "mode": "write"
+        }
+      ],
+      "confirmationReason": "PAI wants to pack files on this server into an archive. Please confirm."
+    },
+    {
+      "id": "files.extract",
+      "taskType": "one_shot",
+      "timeoutSeconds": 300,
+      "requireConfirmation": true,
+      "description": "Unpack a zip or tar.gz into a folder. Existing files are never overwritten; links, absolute and '..' names are skipped; size and file count are capped.",
+      "permissions": [
+        "filesystem"
+      ],
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "The file or folder to take from (inside the allowed folders)."
+          },
+          "destination": {
+            "type": "string",
+            "description": "The exact path to create (inside the allowed folders); it is not a folder to copy into."
+          }
+        },
+        "required": [
+          "source",
+          "destination"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string",
+            "description": "what to do next, present on some failures"
+          },
+          "extracted": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "skipped_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        }
+      },
+      "resources": [
+        {
+          "param": "source",
+          "kind": "path",
+          "mode": "read"
+        },
+        {
+          "param": "destination",
+          "kind": "path",
+          "mode": "write",
+          "recursive": true
+        }
+      ],
+      "confirmationReason": "PAI wants to unpack an archive on this server. This can create many files. Please confirm."
+    }
+  ],
+  "changelog": {
+    "summary": "The hard deny list adds the device agent's own folder (~/.pai, with its credential) and shell start-up files; a file with more than one hard link is refused (the real path cannot show where it lives)."
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "allowedPaths": {
+        "type": "array",
+        "title": "Folders PAI may use",
+        "description": "PAI can list, read and (unless read-only) change files only inside these folders on this server. Live logs and watches also read only inside them.",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "/tmp/pai",
+          "/data/pai"
+        ],
+        "maxItems": 50,
+        "x-pai": {
+          "widget": "paths",
+          "suggestions": [
+            {
+              "label": "Home folder",
+              "path": "~"
+            },
+            {
+              "label": "System logs",
+              "path": "/var/log"
+            },
+            {
+              "label": "Data",
+              "path": "/data"
+            },
+            {
+              "label": "Workspace",
+              "path": "/workspace"
+            },
+            {
+              "label": "Services",
+              "path": "/srv"
+            },
+            {
+              "label": "Mounted disks",
+              "path": "/mnt"
+            }
+          ]
+        }
+      },
+      "deniedPaths": {
+        "type": "array",
+        "title": "Folders PAI must never touch",
+        "description": "Always off limits, even inside an allowed folder. System folders and common secret folders are blocked regardless.",
+        "items": {
+          "type": "string"
+        },
+        "default": [
+          "~/.ssh",
+          "~/.gnupg",
+          "~/.aws",
+          "~/.kube",
+          "~/.docker",
+          "~/.config/gcloud",
+          "~/.password-store",
+          "~/.local/share/keyrings"
+        ],
+        "maxItems": 50,
+        "x-pai": {
+          "widget": "paths"
+        }
+      },
+      "readOnly": {
+        "type": "boolean",
+        "title": "Read-only",
+        "description": "PAI may look at and read files but not write, copy, move or delete them.",
+        "default": false
+      },
+      "redactPatterns": {
+        "type": "array",
+        "title": "Extra patterns to hide in logs",
+        "description": "Regular expressions. A match in a log line is replaced with [REDACTED] on this server before the line is sent anywhere (live logs and saved failure lines). Common secrets are always hidden; this adds your own, for example an internal id format.",
+        "items": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "default": [],
+        "maxItems": 20
+      }
+    }
+  }
+}
