@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Egress policy for PAI-managed cloud servers (run as root on the Docker host, once after the network exists).
 #
-#   sudo docker/managed-servers-egress.sh apply   [--network pai-servers] [--backend-port 8000]
-#   sudo docker/managed-servers-egress.sh remove  [--network pai-servers] [--backend-port 8000]
+#   sudo docker/managed-servers-egress.sh apply   [--network pai-servers] [--backend-port P]
+#   sudo docker/managed-servers-egress.sh remove  [--network pai-servers] [--backend-port P]
 #   docker/managed-servers-egress.sh print        (show the rules, change nothing)
 #
 # A managed server runs a user's code. It may reach the public internet and the PAI backend (to connect), and
@@ -13,7 +13,14 @@
 set -euo pipefail
 
 ACTION="${1:-print}"; shift || true
-NETWORK="pai-servers"; BACKEND_PORT="8000"
+NETWORK="pai-servers"
+# The backend's published port: PAI_PORT from the environment, else from the repo's .env (sudo drops the environment), else 8000.
+ENV_FILE="$(dirname "${BASH_SOURCE[0]}")/../.env"
+BACKEND_PORT="${PAI_PORT:-}"
+if [ -z "$BACKEND_PORT" ] && [ -r "$ENV_FILE" ]; then
+  BACKEND_PORT="$(sed -nE "s/^PAI_PORT=[\"']?([0-9]+).*/\1/p" "$ENV_FILE" | tail -n 1)"
+fi
+BACKEND_PORT="${BACKEND_PORT:-8000}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --network) NETWORK="$2"; shift 2;;

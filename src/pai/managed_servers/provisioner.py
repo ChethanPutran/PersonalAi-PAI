@@ -182,4 +182,4 @@ def main() -> None:  # pragma: no cover - process entry point
         enforce_disk_quota=env.get("PAI_PROVISIONER_DISK_QUOTA", "").lower() in ("1", "true", "yes"),
     )
     app = create_provisioner_app(provider, ProvisionerPolicy.from_env(), env.get("PAI_PROVISIONER_TOKEN", ""))
-    uvicorn.run(app, host=env.get("PAI_PROVISIONER_HOST", "0.0.0.0"), port=int(env.get("PAI_PROVISIONER_PORT", 9000)))
+    uvicorn.run(app, host=env.get("PAI_PROVISIONER_HOST", "0.0.0.0"), port=int(env.get("PAI_PROVISIONER_PORT") or 9000))

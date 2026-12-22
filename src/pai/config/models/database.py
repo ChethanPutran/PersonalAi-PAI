@@ -4,6 +4,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from pai.config.ports import default_database_admin_url
+
 
 class DatabaseBackend(StrEnum):
     SQLITE = "sqlite"
@@ -23,8 +25,8 @@ class DatabaseConfig(BaseModel):
     echo: bool = Field(default=False)
     pool_size: int = Field(default=5)
     admin_url: str | None = Field(
-        default=None,
-        description="Link the admin panel shows for the database's own admin page (Adminer in the compose files). Opened in YOUR browser, so use an address you can reach, e.g. http://localhost:8081. Empty = no link.",
+        default_factory=default_database_admin_url,
+        description="Link the admin panel shows for the database's own admin page (Adminer in the compose files). Opened in YOUR browser, so use an address you can reach, e.g. http://localhost:8082. Unset = Adminer on DATABASE_ADMIN_PORT (.env); null = no link.",
     )
 
     @model_validator(mode="after")

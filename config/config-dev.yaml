@@ -28,7 +28,6 @@ admin:
 managed_servers:
   enabled: true
   provider: remote
-  provisioner_url: http://pai-provisioner:9000
 resource_monitor:
   enabled: true
 orchestration:

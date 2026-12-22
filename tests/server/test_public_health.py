@@ -15,5 +15,5 @@ def test_compose_health_check_targets_a_public_path():
     import re
 
     compose = (pathlib.Path(__file__).resolve().parents[2] / "compose.yaml").read_text()
-    path = re.search(r"localhost:8000(/[^'\"]+)", compose).group(1)
+    path = re.search(r"localhost:\$\{PAI_PORT:-8000\}(/[^'\"]+)", compose).group(1)
     assert path in _PUBLIC_PATHS

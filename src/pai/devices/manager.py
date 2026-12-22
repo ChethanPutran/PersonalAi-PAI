@@ -445,19 +445,13 @@ class DeviceManager(Manager):
             connection_type=connection_type,
             connection_config=connection_config,
         ) as span:
-            if isinstance(registration, DeviceRegistration):
-                data = registration.device.model_dump()
-                device = DeviceInfo(
-                    # keep the caller's id when restoring (it was validated as not someone else's above)
-                    id=registration.device_id or str(uuid4()),
-                    user_id=user_id,
-                    **data,
-                )
-            else:
-                device = registration
-                if not device.id:
-                    device.id = str(uuid4())
-                device.user_id = user_id
+            data = registration.device.model_dump()
+            device = DeviceInfo(
+                # keep the caller's id when restoring (it was validated as not someone else's above)
+                id=registration.device_id or str(uuid4()),
+                user_id=user_id,
+                **data,
+            )
 
             device.status = DeviceStatus.ONLINE
             device.last_seen = datetime.now(UTC)  # registering is a sign of life (the app connects next)

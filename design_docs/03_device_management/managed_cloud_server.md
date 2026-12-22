@@ -10,8 +10,8 @@
 | Status | Approved (as built); feature is off by default |
 | Implementation status | Verified at unit and API level with fakes; a real Docker/provisioner run was not done in this audit |
 | Owner | Device management |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-22 |
+| Version | 1.1 |
 | Related Documents | [device_enrollment_and_credentials.md](device_enrollment_and_credentials.md), [remote_access_switches.md](remote_access_switches.md), [device_agent_package.md](device_agent_package.md); operator guide `docs/user_guides/cloud-infa-integration.md`; `src/pai/managed_servers/README.md` |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/managed_servers/service.py` (`ManagedServerService`, `ServerSwitches`, `normalize_agent_settings`), `provider.py` (`ServerProvider`, `ContainerSpec`, `UnconfiguredProvider`), `docker_provider.py`, `remote_provider.py`, `provisioner.py`, `src/pai/api/routes/servers.py`, `src/pai/config/models/managed_servers.py`, table `ManagedServerModel`, `docker/Dockerfile.provisioner`, `docker/managed-servers-egress.sh` |
@@ -67,6 +67,8 @@ Owner: `GET /options`, `GET /me`, `POST` (202), `PATCH /me`, `POST /me/start|sto
 - Containers are enrolled with a 7-day device token that nobody refreshes while the container is stopped; a start mints a new enrollment secret, so this is fine, but a running container offline for over 7 days cannot re-sign in until restarted.
 - Egress filtering is outside the codebase's runtime (host script).
 - Not exercised here: a real Docker daemon, the provisioner container, gVisor, and the egress script against iptables (the egress test checks the script text/commands only; see `tests/managed_servers/test_egress_script.py`).
+- `backend_url` and `provisioner_url` follow `PAI_PORT` / `PAI_PROVISIONER_PORT` (`src/pai/config/ports.py`) unless set (ISS-0404, fixed 2026-12-22). `docker/docker-compose.yml` still needs `backend_url: http://pai-api:<PAI_PORT>`, because its servers use a private network.
+- A host firewall that drops container-to-host traffic (ufw's default) blocks a server from reaching the published port; the operator must allow it (`sudo ufw allow in on docker0 to any port <PAI_PORT> proto tcp`).
 
 ## 6. Implementation Tasks / Acceptance (for follow-up)
 
@@ -82,3 +84,4 @@ Verified (unit/API with fakes). `.venv/bin/python -m pytest tests/devices tests/
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-22 | 1.1 | Default URLs take their port from the environment | A changed `PAI_PORT` left cloud servers on port 8000 (ISS-0404) |

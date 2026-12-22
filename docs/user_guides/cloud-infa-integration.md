@@ -102,8 +102,7 @@ becomes `failed`; a running record whose container is gone becomes `stopped`, re
    managed_servers:
      enabled: true
      provider: remote                       # the provisioner; `docker` = backend runs the CLI (development only)
-     provisioner_url: http://provisioner:9000
-     backend_url: http://pai-api:8000       # the backend as the CONTAINER sees it
+     backend_url: http://pai-api:8000       # the backend as the CONTAINER sees it (docker-compose.yml; use your PAI_PORT)
      require_sandbox_runtime: true          # refuse to start servers without the sandbox
      default_monthly_hours_limit: 200       # optional; null = unlimited
    ```
@@ -120,9 +119,9 @@ becomes `failed`; a running record whose container is gone becomes `stopped`, re
 |---|---|---|
 | `enabled` | `false` | master switch |
 | `provider` | `remote` | `remote` or `docker` |
-| `provisioner_url` | `http://provisioner:9000` | secret is `PAI_PROVISIONER_TOKEN` in `.env` |
+| `provisioner_url` | `http://provisioner:<PAI_PROVISIONER_PORT>` | secret is `PAI_PROVISIONER_TOKEN` in `.env` |
 | `image` | `pai-device:latest` | the provisioner only runs the image it was configured with (`PAI_PROVISIONER_IMAGE`) |
-| `backend_url` | `http://host.docker.internal:8000` | the backend's address from inside the container |
+| `backend_url` | `http://host.docker.internal:<PAI_PORT>` | the backend's address from inside the container; follows `PAI_PORT` in `.env` unless set |
 | `network` | none | Docker network for the containers |
 | `runtime` | none | sandbox runtime such as `runsc` |
 | `require_sandbox_runtime` | `false` | start fails with `sandbox_unavailable` unless the runtime is installed and in use |
@@ -195,7 +194,7 @@ Errors are `{"detail": {"code", "message"}}`. Codes: `managed_servers_disabled`,
 | Create answers 503 `managed_servers_disabled` | `managed_servers.enabled` is false |
 | Server goes `failed`: "provisioner is not reachable" / "PAI_PROVISIONER_TOKEN is not set" | the provisioner is not running (compose profile `cloud-servers`) or the token differs between `.env` of backend and provisioner |
 | `failed`: "refused by the provisioner policy: image" | `managed_servers.image` differs from the provisioner's `PAI_PROVISIONER_IMAGE` |
-| `failed`: `start_timeout` and the container is running | the container cannot reach `backend_url`. A host firewall such as ufw often blocks container -> host traffic: allow the Docker subnet to the backend port. Check `GET /servers/me/logs`. |
+| `failed`: `start_timeout` and the container is running | the container cannot reach `backend_url`. A host firewall such as ufw often blocks container -> host traffic: allow the Docker bridge to the backend port (`sudo ufw allow in on docker0 to any port <PAI_PORT> proto tcp`). Check `GET /servers/me/logs`. |
 | `failed`: `container_exited` | read the logs; commonly a wrong `backend_url` or an expired / already used enrollment secret (just start again, a new one is minted) |
 | `failed`: `sandbox_unavailable` | `require_sandbox_runtime` is on and `runsc` is not installed or `PAI_PROVISIONER_RUNTIME` is not set |
 | Server stopped by itself | idle timeout (`status_reason: idle`), monthly hours (`quota`) or an admin (`admin`); files are kept |

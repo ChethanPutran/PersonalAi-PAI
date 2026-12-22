@@ -45,7 +45,7 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     networks:
       - pai_network
     healthcheck:
@@ -59,8 +59,8 @@ services:
     image: nats:2.10-alpine
     command: -js
     ports:
-      - "4222:4222"
-      - "8222:8222"  # monitoring
+      - "${NATS_PORT:-4222}:4222"
+      - "${NATS_MONITOR_PORT:-8222}:8222"  # monitoring
     volumes:
       - nats_data:/data
     networks:
@@ -80,7 +80,7 @@ services:
     volumes:
       - chroma_data:/chroma/chroma
     ports:
-      - "8001:8000"
+      - "${CHROMA_PORT:-8001}:8000"
     networks:
       - pai_network
     healthcheck:
@@ -106,6 +106,9 @@ services:
       dockerfile: docker/Dockerfile.backend
     environment:
       - PAI_ENV=production
+      - PAI_PORT=${PAI_PORT:-8000}
+      - PAI_PROVISIONER_PORT=${PAI_PROVISIONER_PORT:-9000}
+      - DATABASE_ADMIN_PORT=${DATABASE_ADMIN_PORT:-8082}
       - DATABASE__URL=postgresql+asyncpg://pai@pai-database:5432/pai
       - DATABASE__PASSWORD=${DATABASE__PASSWORD:?set DATABASE__PASSWORD in .env}
       - REDIS_HOST=redis
@@ -118,7 +121,7 @@ services:
       - SECURITY__JWT_SECRET=${SECURITY__JWT_SECRET:?set SECURITY__JWT_SECRET (openssl rand -hex 32)}
       - SECURITY__ENCRYPTION_KEY=${SECURITY__ENCRYPTION_KEY:?set SECURITY__ENCRYPTION_KEY (openssl rand -base64 32)}
     ports:
-      - "8000:8000"
+      - "${PAI_PORT:-8000}:${PAI_PORT:-8000}"
     volumes:
       - ../src:/app/src
       - ../config:/app/config
@@ -137,7 +140,7 @@ services:
         condition: service_healthy
     networks:
       - pai_network
-      - pai_servers          # cloud-server containers reach the backend here as http://pai-api:8000
+      - pai_servers          # cloud-server containers reach the backend here as http://pai-api:<PAI_PORT>
     restart: unless-stopped
     deploy:
       resources:
@@ -151,7 +154,7 @@ services:
   # PAI-managed cloud servers (profile `cloud-servers`): the ONLY service that holds the Docker socket. The backend asks it
   # to run / stop / remove one container per user; it enforces the image, limits and names itself.
   # Turn the feature on in config.yaml:  managed_servers: {enabled: true, provider: remote,
-  #   provisioner_url: "http://provisioner:9000", backend_url: "http://pai-api:8000"}
+  #   backend_url: "http://pai-api:<PAI_PORT>"}      (provisioner_url follows PAI_PROVISIONER_PORT)
   # and set PAI_PROVISIONER_TOKEN (openssl rand -hex 32) and DOCKER_GID (stat -c %g /var/run/docker.sock) in .env.
   # Build the device image first:  docker build -f docker/Dockerfile.device -t pai-device .
   provisioner:
@@ -162,6 +165,7 @@ services:
       - PAI_PROVISIONER_TOKEN=${PAI_PROVISIONER_TOKEN:?set PAI_PROVISIONER_TOKEN (openssl rand -hex 32)}
       - PAI_PROVISIONER_IMAGE=${PAI_DEVICE_IMAGE:-pai-device:latest}
       - PAI_PROVISIONER_NETWORK=pai-servers
+      - PAI_PROVISIONER_PORT=${PAI_PROVISIONER_PORT:-9000}
       - PAI_PROVISIONER_RUNTIME=${PAI_PROVISIONER_RUNTIME:-}      # e.g. runsc (gVisor) for untrusted workloads
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
@@ -184,7 +188,7 @@ services:
   # Needs the NVIDIA container toolkit. Env (.env): LLM_GPU (default 0), LLM_MODEL (default Qwen/Qwen3-32B-AWQ),
   # LLM_MAX_LEN (16384), LLM_THINKING (server default for Qwen3 thinking, false), HF_TOKEN (gated models only), LLM_API_KEY (optional; same value as LLM_PROVIDERS__LOCAL__API_KEY).
   # Then point PAI at it (see docs/installation/local-models.md): provider local, model <LLM_MODEL>,
-  #   base_url http://llm-server:8000/v1 from pai-api (a container) or http://localhost:8001/v1 from the host.
+  #   base_url http://llm-server:8000/v1 from pai-api (a container) or http://localhost:${LLM_PORT:-8001}/v1 from the host.
   llm-server:
     image: ${VLLM_IMAGE:-vllm/vllm-openai:latest}
     command: >
@@ -201,7 +205,7 @@ services:
     volumes:
       - ../models:/root/.cache/huggingface
     ports:
-      - "${LLM_BIND:-127.0.0.1}:8001:8000"   # LLM_BIND=<host ip> to reach it from the network; then set LLM_API_KEY too
+      - "${LLM_BIND:-127.0.0.1}:${LLM_PORT:-8001}:8000"   # LLM_BIND=<host ip> to reach it from the network; then set LLM_API_KEY too
     ipc: host
     networks:
       - pai_network
@@ -229,7 +233,7 @@ services:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
       - prometheus_data:/prometheus
     ports:
-      - "9090:9090"
+      - "${PROMETHEUS_PORT:-9090}:9090"
     networks:
       - pai_network
     profiles:
@@ -243,7 +247,7 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
     ports:
-      - "3000:3000"
+      - "${GRAFANA_PORT:-3000}:3000"
     networks:
       - pai_network
     depends_on:
