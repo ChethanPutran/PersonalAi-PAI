@@ -1,4 +1,8 @@
-"""In-process async pub/sub event bus with an optional NATS transport for cross-process delivery."""
+"""In-process async pub/sub event bus with an optional NATS transport for cross-process delivery.
+
+``nats-py`` is optional (``pip install pai-bus[nats]``): it is imported only when NATS is enabled in the config, and
+without it the bus runs local-only.
+"""
 
 from __future__ import annotations
 
@@ -10,18 +14,16 @@ import time
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import (
-    Any,
-)
+from enum import Enum
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-import nats
-from nats.aio.client import Client as NATSClient
-from nats.errors import Error as NATSError
-
-from pai.config.models.event_bus import EventBusConfig
-from pai.event_bus.events import Event, EventType
+from pai_bus.config import EventBusConfig
+from pai_bus.events import Event
 from pai_trace.tracer import current_span_id, current_trace_id, get_tracer
+
+if TYPE_CHECKING:
+    from nats.aio.client import Client as NATSClient
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +122,15 @@ class EventBus:
             return
 
         try:
+            import nats
+            from nats.errors import Error as NATSError
+        except ImportError:
+            logger.warning(
+                "NATS is enabled but nats-py is not installed (pip install pai-bus[nats]); local-only EventBus"
+            )
+            return
+
+        try:
             self.nc = await asyncio.wait_for(
                 nats.connect(
                     self.config.nats.url,
@@ -201,7 +212,7 @@ class EventBus:
 
     async def publish(
         self,
-        event_type: EventType,
+        event_type: str,
         data: dict[str, Any] | None = None,
         *,
         source: str | None = None,
@@ -211,6 +222,7 @@ class EventBus:
         """
         Publish an event.
 
+        ``event_type`` is any dotted name (``task.created``); a ``StrEnum`` member is kept as it is.
         The event is always processed locally.
 
         If NATS is enabled, it is additionally published to NATS.
@@ -218,15 +230,6 @@ class EventBus:
         Returns:
             Event ID.
         """
-        if not isinstance(event_type, EventType):
-            # Try to coerce a plain string to a known EventType; if unknown,
-            # allow it through so callers aren't required to enumerate every
-            # event type in the enum before they can publish.
-            try:
-                event_type = EventType(event_type)
-            except ValueError:
-                pass  # Unknown/custom event type — publish as-is
-
         event = Event(
             event_type=event_type,
             data=data or {},
@@ -284,7 +287,7 @@ class EventBus:
 
     async def subscribe(
         self,
-        event_type: EventType | str,
+        event_type: str | Enum,
         handler: EventHandler,
     ) -> str:
         """
@@ -292,11 +295,13 @@ class EventBus:
 
         Supported patterns:
             task.created  -> exact match
-            task.*        -> one-level hierarchical wildcard
+            task.*        -> every event under ``task.`` (any depth: ``task.a.b`` too)
             *             -> all events
+
+        ``event_type`` may be a string or an enum member whose value is the name.
         """
 
-        pattern = event_type.value if isinstance(event_type, EventType) else event_type
+        pattern = event_type.value if isinstance(event_type, Enum) else event_type
 
         if not isinstance(pattern, str) or not pattern:
             raise ValueError("event_type must be a non-empty string")
@@ -522,7 +527,7 @@ class EventBus:
 
     async def emit_and_wait(
         self,
-        event_type: EventType,
+        event_type: str,
         data: dict[str, Any] | None = None,
         *,
         source: str | None = None,

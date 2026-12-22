@@ -19,7 +19,8 @@ It does **not** own what devices are or how they are authorized ([03 Device mana
 
 | Package | Role | State |
 |---|---|---|
-| `src/pai/event_bus/` | `EventBus`, `Event`/`EventType`, per-user task event log (`task_log.py`, memory + JetStream) | Implemented |
+| `packages/pai-bus/` (`pai_bus`) | standalone package: `EventBus`, `Event`, `EventBusConfig`; NATS as the optional extra `pai-bus[nats]` ([pai_bus_package.md](pai_bus_package.md)) | Implemented |
+| `src/pai/event_bus/` | PAI's `EventType` names, per-user task event log (`task_log.py`, memory + JetStream) | Implemented |
 | `src/pai/channels/` | Generic live channels + `log.tail/1`, JSON Schema, tickets, ring buffer. No README in the package (design: `design_docs/04_communication/channels_design.md`) | Implemented |
 | `src/pai/protocol/` | **Empty** (only `__pycache__`, nothing tracked). The enums live in `src/pai/common/enums/device.py`, models in `src/pai/devices/models.py` | Dead directory |
 | `src/pai/notifications/` | `PushService` (FCM), `PushTokenRepository`, `push_tokens` table; `NotificationFeed` + `NotificationRecorder` (per-user history, `notifications` table) | Push implemented, untested; feed implemented and tested |
@@ -44,6 +45,7 @@ It does **not** own what devices are or how they are authorized ([03 Device mana
 | [sse_streaming.md](sse_streaming.md) | PAI-COM-008 | Chat SSE, session stream, per-user task event log | Approved (as built) | Verified |
 | [channels_design.md](channels_design.md) | PAI-COM-009 | Long-form channels design (moved from `docs/`; its 'nothing implemented' line is stale) | Approved | Implemented, Verified (see channels_log_tail) |
 | [channels_todo.md](channels_todo.md) | PAI-COM-010 | Channels work items (moved from `docs/`) | Approved plan | Feature Implemented |
+| [pai_bus_package.md](pai_bus_package.md) | PAI-COM-012 | The event bus as the standalone `pai-bus` package; what stayed in PAI | Approved (as built) | Implemented (Verified) |
 
 ## Related ADRs
 
@@ -54,7 +56,7 @@ WebSocket query strings; keep or delete `src/pai/protocol/`.
 
 | Claim | Verdict |
 |---|---|
-| Event bus: local queue + optional NATS | Confirmed (`event_bus/bus.py:82,107-153`) |
+| Event bus: local queue + optional NATS | Confirmed (`event_bus/bus.py:82,107-153`, now `packages/pai-bus/src/pai_bus/bus.py`) |
 | Transfer is resumable and checksummed; limits (1 GiB, 16 MiB, 5, 15/30 min); 0600 relay copy deleted at end | Confirmed (`transfer/service.py:25-31,432-453`); brief 0644 window on server-produced copies |
 | Terminal is a WebSocket relay, never SSH; ticket single use 60 s; gates; session limits; nothing typed stored or logged | Confirmed (`terminal/service.py:31-36,69`; `routes/terminal.py:52-78`) |
 | "The login token never goes in a URL" (terminal) | Confirmed for terminal and channels; **contradicted for the device, chat-status and voice sockets** which take `?token=<jwt>` (`devices.py:700`, `tasks.py:408`) |
@@ -89,3 +91,4 @@ To be registered in [ISSUES.md](../ISSUES.md) by the index owner. Overlaps: ISS-
 |---|---|---|
 | 2026-12-11 | 0.1 | Module map created |
 | 2026-12-11 | 1.0 | Module audited; documents PAI-COM-001 to PAI-COM-008 written |
+| 2026-12-22 | 1.1 | Added pai_bus_package.md (PAI-COM-012): the bus moved to `packages/pai-bus` |

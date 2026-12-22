@@ -8,8 +8,7 @@ from fastapi import WebSocketDisconnect
 
 from pai.api.routes import chat as chat_routes
 from pai.api.routes import tasks as task_routes
-from pai.config.models.event_bus import EventBusConfig
-from pai.event_bus.bus import EventBus
+from pai_bus import EventBus, EventBusConfig
 
 
 class _DB:

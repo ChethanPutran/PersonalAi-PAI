@@ -42,10 +42,10 @@ from pai.alerts.models import (
 )
 from pai.alerts.rules import RESOLVED_TITLES, RULE_NAMES, RULES, describe
 from pai.config.models.alerts import RULE_UNITS, AlertRuleName, AlertsConfig, AlertSeverity
-from pai.event_bus.bus import EventBus
-from pai.event_bus.events import Event, EventType
+from pai.event_bus.events import EventType
 from pai.notifications.feed import NewNotification, NotificationKind, NotificationLevel, SubjectType
 from pai.storage.models import AlertModel, UserModel
+from pai_bus import Event, EventBus
 
 MAX_PAGE = 200
 MAX_TITLE_CHARS = 200

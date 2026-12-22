@@ -129,6 +129,7 @@
 | PAI-COM-003 | [Message Protocol](04_communication/message_protocol.md) | Approved | Partially Implemented |
 | PAI-COM-004 | [File Transfer Relay](04_communication/file_transfer_relay.md) | Approved | Verified for the backend broker and the Python device sender/receiver |
 | PAI-COM-005 | [Live Channels and Log Tail](04_communication/channels_log_tail.md) | Approved | Verified for the server and the Python device runner |
+| PAI-COM-012 | [pai-bus: the event bus as a standalone package](04_communication/pai_bus_package.md) | Approved | Implemented |
 | PAI-COM-006 | [Live Terminal](04_communication/live_terminal.md) | Approved | Verified |
 | PAI-COM-007 | [Push Notifications](04_communication/notifications.md) | Approved | Implemented |
 | PAI-COM-008 | [SSE Streaming and the Per-User Task Event Log](04_communication/sse_streaming.md) | Approved | Verified |

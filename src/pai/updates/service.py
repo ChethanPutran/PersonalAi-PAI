@@ -23,10 +23,10 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from pai.config.models.update import UpdateConfig
-from pai.event_bus.bus import EventBus
 from pai.security.audit.models import AuditEventType
 from pai.updates.plugin_installer import PluginRegistryInstaller, installed_plugin_versions
 from pai.version import RUNTIME_VERSION
+from pai_bus import EventBus
 from pai_update.errors import UpdateError
 
 if TYPE_CHECKING:

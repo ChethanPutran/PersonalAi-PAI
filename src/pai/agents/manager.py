@@ -8,7 +8,7 @@ from pai.agents.base import BaseAgent
 from pai.agents.conversation import ConversationAgent
 from pai.agents.productivity import ProductivityAgent
 from pai.common.manager import Manager
-from pai.event_bus.bus import EventBus
+from pai_bus import EventBus
 
 
 class AgentManager(Manager):

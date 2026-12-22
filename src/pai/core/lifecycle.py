@@ -35,8 +35,8 @@ from typing import Any
 
 from loguru import logger
 
-from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
+from pai_bus import EventBus
 
 
 class Lifecycle(ABC):

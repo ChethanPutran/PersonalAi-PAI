@@ -17,7 +17,7 @@ from typing import Any, Protocol
 from loguru import logger
 from pydantic import BaseModel, Field
 
-from pai.event_bus.events import Event, EventType
+from pai.event_bus.events import EventType
 from pai.notifications.feed import (
     NewNotification,
     NotificationFeed,
@@ -25,6 +25,7 @@ from pai.notifications.feed import (
     NotificationLevel,
     SubjectType,
 )
+from pai_bus import Event
 
 CHAT_PREFIX = "chat."
 MAX_TRACKED_REQUESTS = 1000

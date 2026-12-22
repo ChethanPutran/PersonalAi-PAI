@@ -18,8 +18,8 @@ from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from pai.event_bus.events import Event
 from pai.storage.models import ChatSessionModel
+from pai_bus import Event
 
 STREAM_PATTERNS: tuple[str, ...] = ("task.*", "dag.*")
 SSE_HEARTBEAT_SECONDS = 15.0

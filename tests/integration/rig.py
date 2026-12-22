@@ -11,11 +11,9 @@ from types import SimpleNamespace
 import pytest_asyncio
 
 from pai.common.task_controls import CancelMode, TaskControls
-from pai.config.models.event_bus import EventBusConfig
 from pai.config.models.executor import ExecutorConfig
 from pai.devices.manager import DeviceManager
 from pai.devices.websocket import WebSocketDeviceConnection
-from pai.event_bus.bus import EventBus
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
 from pai.orchestration.capability_router import CapabilityTarget
@@ -25,6 +23,7 @@ from pai.security.authorization.decision import AuthorizationDecision, DecisionE
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import TaskRetryPolicy
 from pai.tasks.store import TaskStore
+from pai_bus import EventBus, EventBusConfig
 
 DEVICE = "dev-1"
 

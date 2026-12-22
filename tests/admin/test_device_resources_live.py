@@ -11,12 +11,11 @@ import pytest
 
 from pai.api.admin.events import ADMIN_PATTERNS, HISTORY_SKIP, AdminEventStream
 from pai.api.routes.task_stream import STREAM_PATTERNS
-from pai.config.models.event_bus import EventBusConfig
 from pai.devices.resources import DeviceResourceService
-from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.notifications.recorder import NotificationRecorder
 from pai.orchestration.task_event_publisher import PATTERNS as TASK_EVENT_PATTERNS
+from pai_bus import EventBus, EventBusConfig
 
 API = "/api/v1"
 SAMPLE = {"v": 1, "cpu": {"percent": 37, "cores": 8}, "memory": {"total": 1000, "available": 400}}

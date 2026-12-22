@@ -50,7 +50,6 @@
   "no-any-return": 2
  },
  "src/pai/api/routes/account.py": {
-  "arg-type": 1,
   "attr-defined": 1,
   "no-any-return": 1,
   "union-attr": 1
@@ -174,7 +173,6 @@
   "import-untyped": 1
  },
  "src/pai/core/lifecycle.py": {
-  "arg-type": 2,
   "no-any-return": 1,
   "unreachable": 2
  },
@@ -201,9 +199,6 @@
  "src/pai/documents/tables.py": {
   "import-untyped": 1
  },
- "src/pai/event_bus/bus.py": {
-  "unreachable": 1
- },
  "src/pai/executors/builtin.py": {
   "arg-type": 2,
   "no-untyped-call": 4,
@@ -224,7 +219,7 @@
   "type-var": 1
  },
  "src/pai/managed_servers/service.py": {
-  "arg-type": 4,
+  "arg-type": 3,
   "dict-item": 1,
   "misc": 1,
   "no-any-return": 1,
@@ -428,7 +423,6 @@
   "no-any-return": 1
  },
  "src/pai/updates/service.py": {
-  "arg-type": 1,
   "import-untyped": 7,
   "no-any-return": 4
  },

@@ -27,7 +27,7 @@ from pai.api.dependencies import get_current_user
 from pai.app_context import PAIAppContext, get_app_context, get_db_session, get_orchestrator
 from pai.documents.attachments import MAX_ATTACHMENTS, load_attachments
 from pai.documents.uploads import UploadError
-from pai.event_bus.events import Event, EventType
+from pai.event_bus.events import EventType
 from pai.llm.context_window import ContextFull, PromptTooLarge
 from pai.llm.limits import UsageLimitExceeded
 from pai.memory.compaction import COMPACTION_FRAME_TYPE, ChatContextState
@@ -43,6 +43,7 @@ from pai.security.tokens.auth import decode_access_token
 from pai.security.tokens.login_revocation import login_token_is_current
 from pai.storage.models import ChatSessionModel
 from pai.storage.repositories.chat import ChatRepository
+from pai_bus import Event
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 

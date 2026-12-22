@@ -21,7 +21,6 @@ from pai.config.app import Config
 from pai.config.model_registry import ModelRegistry, check_configured, load_registry
 from pai.config.settings_admin import BASE_FILE, OVERRIDES_FILE
 from pai.devices.manager import DeviceManager
-from pai.event_bus.bus import EventBus
 from pai.executors.builtin import BuiltinExecutor
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
@@ -60,6 +59,7 @@ from pai.tasks.manager import TaskManager
 from pai.tasks.models import TaskRetryPolicy
 from pai.voice.runner import OrchestratorTurnRunner
 from pai.voice.service import VoiceService
+from pai_bus import EventBus
 from pai_prompts.registry import PromptRegistry
 
 

@@ -11,10 +11,8 @@ from fastapi import WebSocketDisconnect
 
 from pai.api.routes import chat as chat_routes
 from pai.config.models.context import SessionSummaryConfig
-from pai.config.models.event_bus import EventBusConfig
 from pai.config.models.memory import MemorySafetyConfig
 from pai.config.models.prompts import PromptRegistryConfig, PromptsGuardConfig
-from pai.event_bus.bus import EventBus
 from pai.llm.cost import current_user
 from pai.memory.compaction import (
     COMPACTION_FRAME_TYPE,
@@ -43,6 +41,7 @@ from pai.security.guards.llm_guard import PromptGuard
 from pai.storage.models import SessionSummaryModel, UserModel
 from pai.storage.repositories.chat import ChatRepository
 from pai.storage.repositories.session_summary import SessionSummaryRepository
+from pai_bus import EventBus, EventBusConfig
 
 GOOD = "Goal: the user wants the 3 largest logs summarized.\nEntities: /data/pai/a.log, /data/pai/b.log"
 

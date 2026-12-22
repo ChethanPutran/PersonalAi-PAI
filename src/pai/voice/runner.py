@@ -8,10 +8,10 @@ from typing import Any
 
 from loguru import logger
 
-from pai.event_bus.events import Event
 from pai.orchestration.streaming import ReplySink
 from pai.storage.repositories.chat import ChatRepository
 from pai.voice.session import StatusCallback, TurnOutcome
+from pai_bus import Event
 
 TURN_TIMEOUT_SECONDS = 120.0
 _TIMEOUT_REPLY = "Sorry, that is taking too long. Please try again."

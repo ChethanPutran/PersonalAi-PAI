@@ -14,7 +14,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pai.config.models.notification_feed import NotificationFeedConfig
-from pai.event_bus.events import Event
 from pai.notifications.feed import (
     PUSH_FRAME_TYPE,
     NewNotification,
@@ -25,6 +24,7 @@ from pai.notifications.feed import (
 )
 from pai.notifications.recorder import NotificationRecorder, RecordingNotifier
 from pai.server.factory import create_application
+from pai_bus import Event
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
 from helpers import isolated_config

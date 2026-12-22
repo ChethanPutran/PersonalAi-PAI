@@ -147,7 +147,7 @@ BACKEND_FILES = ("pyproject.toml", "uv.lock", "pytest.ini")
 WORKFLOW = ".github/workflows/tests.yml"
 # `plugin_registry/tests` (the registry's own tests) is run by plugin-manifests.yml, not tests.yml: what it reads
 # is what that workflow's `paths:` filter lists, and a test keeps the two in step.
-EXTRA_TEST_DIRS = ("device/tests", "packages/pai-trace/tests", "packages/pai-prompts/tests", "packages/pai-providers/tests", "packages/pai-code-review/tests", "plugin_registry/tests")
+EXTRA_TEST_DIRS = ("device/tests", "packages/pai-trace/tests", "packages/pai-prompts/tests", "packages/pai-providers/tests", "packages/pai-code-review/tests", "packages/pai-bus/tests", "plugin_registry/tests")
 REGISTRY_WORKFLOW = ".github/workflows/plugin-manifests.yml"
 REGISTRY_PREFIXES = ("plugin_registry/", "src/pai/plugins/", "device/src/pai_device/plugins/")
 REGISTRY_FILES = ("scripts/bump_plugin.py", "src/pai/version.py", "pyproject.toml")

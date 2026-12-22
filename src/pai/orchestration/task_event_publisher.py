@@ -11,10 +11,10 @@ from __future__ import annotations
 from loguru import logger
 from pydantic import BaseModel
 
-from pai.event_bus.bus import EventBus
-from pai.event_bus.events import Event, EventType
+from pai.event_bus.events import EventType
 from pai.event_bus.task_log import TaskEventLog
 from pai.tasks.serialization import serialize_task
+from pai_bus import Event, EventBus
 
 PATTERNS: tuple[str, ...] = ("task.*", "dag.*")
 _SKIPPED = {EventType.TASK_STREAM.value, EventType.TASK_CONTROL_ACK.value}

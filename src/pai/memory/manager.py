@@ -16,7 +16,6 @@ from loguru import logger
 
 from pai.common.manager import Manager
 from pai.config.models.memory import MemoryConfig
-from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.memory.curation import CuratedEntity, MemoryCurator, TurnDigest
 from pai.memory.episodic import create_episodic_memory
@@ -48,6 +47,7 @@ from pai.memory.short_term import create_short_term_memory
 from pai.memory.vector_store import VectorStore, create_vector_store
 from pai.planning.lessons import Pitfall
 from pai.planning.lessons import hints as lesson_hints
+from pai_bus import EventBus
 from pai_trace.tracer import current_trace_id, get_tracer
 
 
