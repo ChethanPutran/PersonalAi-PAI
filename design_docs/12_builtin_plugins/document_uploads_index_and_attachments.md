@@ -73,6 +73,7 @@ is listed in [prompt_registry_and_versions](../00_project_foundation/prompt_regi
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-22 | 1.1 | ISS-0182: `POST /documents/uploads` reads the body with `request.stream()` and answers 413 as soon as the running total passes the cap (a chunked body has no Content-Length). Test: `tests/documents/test_uploads.py::test_chunked_body_over_the_cap_is_refused_while_reading` | Whole body was buffered before the size check |
 
 ## 8. Deep audit 2026-12-11
 

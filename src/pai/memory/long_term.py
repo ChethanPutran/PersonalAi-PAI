@@ -480,6 +480,16 @@ class LongTermMemory:
             metadata=json.loads(row[7]),
         )
 
+    async def forget_user(self, user_id: str) -> int:
+        """Delete every preference and memory of one user (account deletion). Returns rows deleted."""
+        if not user_id:
+            raise ValueError("user_id is required")
+        if self._conn is None:
+            raise RuntimeError("LongTermMemory is not initialized")
+        cursor = await self._conn.execute("DELETE FROM memories WHERE user_id = ?", (user_id,))
+        await self._conn.commit()
+        return int(cursor.rowcount or 0)
+
     async def shutdown(self) -> None:
         if self._conn:
             await self._conn.close()

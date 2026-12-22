@@ -236,3 +236,22 @@ def test_chunk_ids_are_sha256_and_depend_on_every_part():
         )
         == 5
     )
+
+
+def test_chunked_body_over_the_cap_is_refused_while_reading(tmp_path, monkeypatch):
+    """ISS-0182: no Content-Length to check, so the cap applies to the bytes read; the file is never stored."""
+    monkeypatch.setattr(routes, "MAX_FILE_BYTES", 1000)
+    up = DocumentUploads(tmp_path / "d", DocumentIndex(FakeStore()))
+    read = []
+
+    def body():
+        for _ in range(50):
+            read.append(1)
+            yield b"x" * 100
+
+    with TestClient(make_app(up)) as c:
+        r = c.post("/api/v1/documents/uploads?filename=big.txt", content=body(), headers={"X-User": "u1"})
+        assert r.status_code == 413
+        assert up.list("u1") == []
+        ok = c.post("/api/v1/documents/uploads?filename=ok.txt", content=iter([b"a" * 400, b"b" * 400]), headers={"X-User": "u1"})
+        assert ok.status_code == 200

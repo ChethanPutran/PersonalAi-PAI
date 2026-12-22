@@ -269,9 +269,11 @@ class DeviceModel(Base):
         nullable=True,
     )
 
-    user_id: Mapped[str | None] = mapped_column(
+    # NOT NULL, so the owner's deletion removes the device (SET NULL raised IntegrityError, ISS-0185). A database
+    # created before this keeps the old rule; ``admin_delete_user`` unregisters the devices first either way.
+    user_id: Mapped[str] = mapped_column(
         String(128),
-        ForeignKey("users.id", ondelete="SET NULL"),
+        ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )

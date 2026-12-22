@@ -139,6 +139,16 @@ class ProceduralMemory:
                     best, best_key = wf, key
         return best
 
+    async def forget_user(self, user_id: str) -> int:
+        """Delete every learned workflow of one user (account deletion). Returns workflows removed."""
+        if not user_id:
+            raise ValueError("user_id is required")
+        async with self._lock:
+            removed = self.data.users.pop(user_id, None)
+            if removed is not None:
+                await self._save()
+            return len(removed or {})
+
     async def shutdown(self) -> None:
         async with self._lock:
             try:
