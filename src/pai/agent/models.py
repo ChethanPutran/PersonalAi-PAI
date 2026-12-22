@@ -71,6 +71,10 @@ class AgentLimits(BaseModel):
     history_full_observations: int = Field(default=6, ge=1, le=30)  # older results are collapsed
     max_format_errors: int = Field(default=3, ge=1, le=10)  # consecutive unparseable replies
     llm_retries: int = Field(default=2, ge=0, le=5)
+    max_denials: int = Field(default=3, ge=1, le=10)  # permission denials before the run stops (ISS-0177)
+    # Rough run budget (ISS-0179): estimated prompt tokens summed over every model call (history is re-sent each
+    # step, so this grows quadratically with steps). 4 characters per token; the run fails when it is spent.
+    max_prompt_tokens: int = Field(default=400_000, ge=1_000, le=5_000_000)
     temperature: float = Field(default=0.2, ge=0, le=1.5)
     max_tokens: int = Field(default=1200, ge=100, le=8000)
 

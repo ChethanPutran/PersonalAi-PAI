@@ -455,3 +455,49 @@ def test_voice_health_rows_never_leak_and_say_why_unavailable():
     rows = svc.health()
     assert [r.kind for r in rows] == ["speech-to-text", "text-to-speech"]
     assert all(not r.configured and "disabled" in r.detail for r in rows)
+
+
+class _LimitGuard:
+    """A guard with a limit and a reserve, like UsageGuard."""
+
+    def __init__(self, limit):
+        self.limit, self.held, self.released = limit, [], []
+
+    async def limit_for(self, user_id):
+        return self.limit, "account"
+
+    async def reserve(self, user_id, amount=None):
+        self.held.append(amount)
+        return amount or 0.0
+
+    def release(self, user_id, held):
+        self.released.append(held)
+
+
+@pytest.mark.asyncio
+async def test_priced_generation_holds_its_exact_cost_and_releases_it():
+    """ISS-0172: the call holds its price while it runs."""
+
+    def h(req):
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(PNG).decode()}]})
+
+    g = _LimitGuard(5.0)
+    cfg = GenerationConfig(image={"cost_per_image_usd": 0.04})
+    await svc(h, cfg, cost_tracker=Tracker(), usage_guard=g).image("u1", "a fox")
+    assert g.held == [0.04] and g.released == [0.04]
+
+
+@pytest.mark.asyncio
+async def test_unpriced_generation_is_refused_for_a_limited_user_only():
+    """ISS-0176: an unpriced call cannot be counted, so a user with a limit may not make one."""
+    calls = []
+
+    def h(req):
+        calls.append(1)
+        return httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(PNG).decode()}]})
+
+    with pytest.raises(GenerationError, match="no price configured"):
+        await svc(h, usage_guard=_LimitGuard(5.0)).image("u1", "a fox")
+    assert calls == []
+    await svc(h, usage_guard=_LimitGuard(None)).image("u1", "a fox")  # unlimited user: fine
+    assert calls

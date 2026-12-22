@@ -76,3 +76,4 @@ Whether a given model obeys a spoofed line was not tested (no live model); the s
 | Date | Change |
 |---|---|
 | 2026-12-11 | Created from the deep audit |
+| 2026-12-22 | ISS-0177: a refused tool call is remembered per run (`AgentRun.denied_calls`), the same call is never executed again, and `AgentLimits.max_denials` (3) refusals fail the run (`permission_denied`). ISS-0179: `AgentLimits.max_prompt_tokens` (400 000, estimated 4 chars/token, summed over every model call) fails the run with `token_budget`. Tests: `tests/agent/test_loop.py` |

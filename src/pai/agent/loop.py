@@ -64,6 +64,9 @@ class _Turn:
     keep: bool = False  # never collapse (user messages)
 
 
+_CHARS_PER_TOKEN = 4  # rough estimate for the run budget; exact counts are not available from the client
+
+
 def _identity(text: str) -> str:
     return text
 
@@ -149,6 +152,8 @@ class ReactLoop:
 
             feedback, collapsed = await self._call_tool(run, call, step)
             history.append(_Turn(canonical_reply(call), feedback, collapsed))
+            if run.denials >= lim.max_denials:
+                return await run.fail(f"permission_denied: {run.denials} actions were refused; stopping")
 
         await run.fail(f"max_steps: used all {lim.max_steps} steps without finishing")
 
@@ -225,9 +230,16 @@ class ReactLoop:
     # ── model I/O ────────────────────────────────────────────────────────
     async def _ask_model(self, run: AgentRun, system: str, history: list[_Turn], deadline: float) -> str | None:
         lim = run.spec.limits
-        messages = self._messages(system, history, lim.history_full_observations)
+        full_window = lim.history_full_observations
+        messages = self._messages(system, history, full_window)
+        run.prompt_tokens_estimated += sum(len(m.content) for m in messages) // _CHARS_PER_TOKEN
+        if run.prompt_tokens_estimated > lim.max_prompt_tokens:
+            await run.fail(f"token_budget: the run used about {run.prompt_tokens_estimated} prompt tokens")
+            return None
         last: Exception | None = None
-        for attempt in range(lim.llm_retries + 1):
+        attempt = -1
+        while attempt < lim.llm_retries:
+            attempt += 1
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 await run.fail("max_runtime: the time budget ran out")
@@ -255,6 +267,13 @@ class ReactLoop:
                 last = exc
                 logger.warning("agent {} LLM call failed (attempt {}): {}", run.id, attempt + 1, exc)
                 await run.emit(AgentEventKind.ERROR, category="llm", error=f"{type(exc).__name__}: {exc}"[:300])
+                if isinstance(exc, PromptTooLarge) and full_window > 0:
+                    # The history does not fit the model's window (ISS-0212): collapse older observations further
+                    # (down to none) and ask again; this does not use up a retry.
+                    full_window //= 2
+                    messages = self._messages(system, history, full_window)
+                    attempt -= 1
+                    continue
                 if isinstance(exc, (PromptTooLarge, ContextFull)):
                     break  # the same prompt will not fit on the next try
                 if attempt < lim.llm_retries:
@@ -341,6 +360,13 @@ class ReactLoop:
             names = ", ".join(run.tools.names() + list(CONTROL_TOOLS))
             return await self._failed(run, call, f"unknown tool {call.tool!r}. Use one of: {names}")
 
+        denied_key = f"{call.tool}:{json.dumps(call.args, sort_keys=True, default=str)}"
+        if denied_key in run.denied_calls:
+            run.denials += 1
+            return await self._failed(
+                run, call, "DENIED earlier: this exact action was refused and is not run again. Choose another way or finish."
+            )
+
         err = validate_args(tool.spec.parameters, call.args)
         if err:
             return await self._failed(run, call, f"invalid arguments: {err}")
@@ -370,6 +396,8 @@ class ReactLoop:
                 "(it may still be running); do not assume it succeeded",
             )
         except PermissionError as exc:
+            run.denied_calls.add(denied_key)
+            run.denials += 1
             return await self._failed(
                 run,
                 call,

@@ -161,3 +161,14 @@ def test_config_group_is_reloadable_and_strict():
     from pai.config.reload import LIVE_GROUPS
 
     assert "llm_context" in LIVE_GROUPS["llm"]
+
+
+def test_a_prompt_that_fits_but_leaves_less_than_the_callers_room_is_refused_not_clamped():
+    """ISS-0212: the planner needs room for a whole plan; 900 tokens left would cut it off."""
+    g = _guard(window=16384)
+    msgs = _msgs(14900)  # about 16384 - 14900 - margin = ~990 left
+    _, attrs = g.check("planner", MODEL, msgs, 6000)  # no caller room: only clamped
+    assert attrs["ctx_result"] == "clamped"
+    with pytest.raises(PromptTooLarge) as err:
+        g.check("planner", MODEL, msgs, 6000, min_output=2000)
+    assert err.value.min_output == 2000 and err.value.over_by > 500

@@ -47,6 +47,9 @@ class AgentRun:
         self.started_at: datetime | None = None
         self.finished_at: datetime | None = None
         self.steps = 0
+        self.denied_calls: set[str] = set()  # tool + args the user/policy refused: never executed again (ISS-0177)
+        self.denials = 0
+        self.prompt_tokens_estimated = 0  # run budget, see AgentLimits.max_prompt_tokens (ISS-0179)
         self.result: str | None = None
         self.error: str | None = None
         self.pending_question: str | None = None

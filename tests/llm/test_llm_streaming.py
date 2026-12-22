@@ -445,3 +445,57 @@ async def test_base_class_fallback_yields_one_chunk():
     assert len(chunks) == 1
     assert chunks[0].delta == "whole reply" and chunks[0].finish_reason == "length"
     assert chunks[0].usage.completion_tokens == 2
+
+
+async def test_sse_cancelled_stream_still_records_usage():
+    """ISS-0173: a stream cut by barge-in is counted (estimated) instead of costing nothing."""
+    from pai.llm.cost import CostTracker
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield sse(data(choices=[{"delta": {"content": "x" * 400}}]))
+            await asyncio.sleep(30)
+            yield b""
+
+        async def aclose(self):
+            pass
+
+    p = KimiProvider(cfg(LLMProviderName.KIMI))
+    p.cost_tracker = CostTracker()
+    attach(p, Handler(httpx.Response(200, stream=Body(), headers={"content-type": "text/event-stream"})))
+    got: list[str] = []
+
+    async def consume():
+        async for c in p.stream(req()):
+            got.append(c.delta)
+
+    task = asyncio.create_task(consume())
+    for _ in range(100):
+        await asyncio.sleep(0.01)
+        if got:
+            break
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    recent = list(p.cost_tracker._recent)
+    assert len(recent) == 1 and recent[0].completion_tokens == 100 and recent[0].prompt_tokens >= 1
+
+
+async def test_sse_stream_has_a_total_deadline_even_with_keepalives():
+    """ISS-0174: keep-alive comments reset the read timeout but not the wall-clock cap."""
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield sse(data(choices=[{"delta": {"content": "hi"}}]))
+            while True:
+                await asyncio.sleep(0.02)
+                yield b": keep-alive\n\n"
+
+        async def aclose(self):
+            pass
+
+    p = KimiProvider(cfg(LLMProviderName.KIMI))
+    p.stream_max_seconds = 0.2
+    attach(p, Handler(httpx.Response(200, stream=Body(), headers={"content-type": "text/event-stream"})))
+    with pytest.raises(LLMProviderError, match="ran longer than"):
+        await collect(p)

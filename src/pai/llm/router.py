@@ -18,7 +18,7 @@ from pai_trace.tracer import current_span_id, current_trace_id, get_tracer
 
 from .breakdown import current_breakdown, role_breakdown
 from .context_window import ContextGuard, PromptTooLarge
-from .cost import CostTracker, PriceBook, current_route, current_user
+from .cost import CostTracker, PriceBook, compute_cost, current_route, current_user
 from .models import (
     LLMMessage,
     LLMRequest,
@@ -94,6 +94,9 @@ def _usage_attrs(span: Any, response: Any) -> None:
         span.set_attribute("cost_source", u.cost_source)
 
 
+_DEFAULT_OUTPUT_TOKENS = 4096  # output cap assumed for the reserve when a request sets no max_tokens
+
+
 @dataclass
 class ModelRoute:
     """
@@ -109,7 +112,7 @@ def _limited_call(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[
 
     @functools.wraps(fn)
     async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
-        user, held = await self._reserve_usage()
+        user, held = await self._reserve_usage(self._worst_case_cost(args, kwargs))
         try:
             return await fn(self, *args, **kwargs)
         finally:
@@ -123,7 +126,7 @@ def _limited_stream(fn: Callable[..., Any]) -> Callable[..., AsyncIterator[Any]]
 
     @functools.wraps(fn)
     async def wrapper(self: Any, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
-        user, held = await self._reserve_usage()
+        user, held = await self._reserve_usage(self._worst_case_cost(args, kwargs))
         try:
             async with contextlib.aclosing(fn(self, *args, **kwargs)) as chunks:
                 async for chunk in chunks:
@@ -237,7 +240,11 @@ class LLMRouter:
     def _check_context(self, request: LLMRequest, route: str | None) -> dict[str, Any]:
         """Clamp max_tokens to what fits after the prompt, or raise PromptTooLarge. Returns trace attributes."""
         _, attrs = self.context.check(
-            route or "default", self._model_name(request), request.messages, request.max_tokens
+            route or "default",
+            self._model_name(request),
+            request.messages,
+            request.max_tokens,
+            min_output=request.min_output_tokens,
         )
         clamp = attrs.pop("clamp_to", None)
         if clamp is not None and self.context.enforce:
@@ -479,12 +486,34 @@ class LLMRouter:
     # ------------------------------------------------------------------
     # Streaming
     # ------------------------------------------------------------------
-    async def _reserve_usage(self) -> tuple[str | None, float]:
+    def _worst_case_cost(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> float | None:
+        """Most this call can cost: estimated prompt tokens x input price + ``max_tokens`` x output price.
+
+        ``None`` (the guard then holds its fixed reserve) when the model has no price or the request cannot be read.
+        The prompt is over-estimated (3 characters per token) so the hold is on the safe side."""
+        try:
+            first = args[0] if args else kwargs.get("request") or kwargs.get("messages")
+            messages: list[LLMMessage]
+            if isinstance(first, LLMRequest):
+                messages, max_tokens, model = first.messages, first.max_tokens, first.model
+            else:
+                messages, max_tokens, model = list(first or []), kwargs.get("max_tokens", 1000), _as_model(kwargs.get("model"))
+            selected = self.resolve_route(kwargs.get("route"))
+            price = getattr(self.get_provider(selected.provider), "price_book", None)
+            price = price.price_for(model or selected.model) if price is not None else None
+            if price is None:
+                return None
+            prompt_tokens = sum(len(str(getattr(m, "content", "") or "")) for m in messages) // 3 + 1
+            return compute_cost(prompt_tokens, max_tokens or _DEFAULT_OUTPUT_TOKENS, price)
+        except (AttributeError, TypeError, KeyError, ValueError):
+            return None
+
+    async def _reserve_usage(self, worst_case_usd: float | None = None) -> tuple[str | None, float]:
         """Refuse the call if the user it is for has used up their limit, else hold a reserve until it ends
         (system work has no user: not limited)."""
         user = current_user.get()
         if user and self.usage_guard is not None:
-            return user, await self.usage_guard.reserve(user)
+            return user, await self.usage_guard.reserve(user, worst_case_usd)
         return None, 0.0
 
     def _release_usage(self, user: str | None, held: float) -> None:

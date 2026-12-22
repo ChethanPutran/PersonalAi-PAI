@@ -122,6 +122,12 @@ def test_filters_and_errors_are_plain(xlsx):
         ("", None),
         (None, None),
         (True, None),
+        ("1,5", None),
+        ("INV-1001", None),
+        ("12abc34", None),
+        ("1e400", None),
+        ("1,234,567", "1234567"),
+        ("USD 12.50", "12.50"),
     ],
 )
 def test_to_number(raw, want):

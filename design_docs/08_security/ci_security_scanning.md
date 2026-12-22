@@ -85,3 +85,7 @@ PostgreSQL is the production default, but only DDL text was tested before. `test
 ## 11. Tests
 
 `.venv/bin/python -m pytest tests/utils/test_audit_ratchet.py tests/storage/test_postgres_container.py -q` (the second needs Docker)
+
+## 12. Remaining advisories checked 2026-12-22 (ISS-0302)
+
+The baseline (`scripts/lint_baseline/pip_audit.json`) has chromadb (3), orjson (4) and pillow (1). OSV lists no fixed version for any: chromadb 1.5.9, orjson 3.13.0 and pillow 13.0.0 are the latest releases and the advisories name them as `last_affected`. The lock is already on the newest of each, so nothing can be upgraded; re-run `pip-audit` when a release appears.
