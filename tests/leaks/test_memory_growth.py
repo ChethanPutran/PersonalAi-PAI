@@ -16,10 +16,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))  # rig.py
 from rig import rig  # noqa: F401
 
-from pai.config.models.event_bus import EventBusConfig
 from pai.config.models.memory import MemoryConfig, MemorySafetyConfig
 from pai.config.models.voice import VADConfig, VoiceConfig
-from pai.event_bus.bus import EventBus
 from pai.memory.manager import MemoryManager
 from pai.memory.safety import MemoryGuard, MemoryLayer, MemorySource, Provenance
 from pai.orchestration.execution_context import ContextManager, ExecutionContext
@@ -32,6 +30,7 @@ from pai.tasks.store import TaskStore
 from pai.voice.audio import sine
 from pai.voice.providers.fake import FakeSTT, FakeTTS
 from pai.voice.session import TurnOutcome, VoiceSession
+from pai_bus import EventBus, EventBusConfig
 from pai_trace.store import TraceStore
 
 N = 300

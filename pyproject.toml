@@ -76,6 +76,9 @@ dependencies = [
 
     # Code review engine (standalone package in packages/pai-code-review; also installs the `pai-code-review` command)
     "pai-code-review",
+
+    # Event bus (standalone package in packages/pai-bus; the extra keeps NATS installed)
+    "pai-bus[nats]",
 ]
 
 
@@ -206,6 +209,7 @@ members = [
     "packages/pai-prompts",
     "packages/pai-providers",
     "packages/pai-code-review",
+    "packages/pai-bus",
 ]
 
 # Resolve the device agent from the local workspace rather than PyPI.
@@ -216,6 +220,7 @@ pai-trace = { workspace = true }
 pai-prompts = { workspace = true }
 pai-providers = { workspace = true }
 pai-code-review = { workspace = true }
+pai-bus = { workspace = true }
 # CPU-only torch on Linux: the default PyPI wheel drags in ~4 GB of CUDA libs (nvidia-*, triton) the server
 # never uses (embeddings run on CPU). macOS/Windows keep the regular wheel.
 torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
@@ -322,7 +327,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 
-known-first-party = ["pai", "pai_device", "pai_update", "pai_trace", "pai_prompts", "pai_providers", "pai_code_review"]
+known-first-party = ["pai", "pai_device", "pai_update", "pai_trace", "pai_prompts", "pai_providers", "pai_code_review", "pai_bus"]
 
 
 # =============================================================================
@@ -375,7 +380,7 @@ asyncio_mode = "auto"
 # Run from the repo root; tests import each other as `tests.<area>.<module>`.
 testpaths = ["tests"]
 # Workspace sources first: the CI environment is cached and holds an OLD pai_device (and may not hold pai_trace yet).
-pythonpath = [".", "device/src", "packages/pai-trace/src", "packages/pai-prompts/src", "packages/pai-providers/src", "packages/pai-code-review/src"]
+pythonpath = [".", "device/src", "packages/pai-trace/src", "packages/pai-prompts/src", "packages/pai-providers/src", "packages/pai-code-review/src", "packages/pai-bus/src"]
 
 # Available test markers.
 markers = [

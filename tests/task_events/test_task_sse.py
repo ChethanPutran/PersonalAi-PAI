@@ -13,9 +13,8 @@ from pai.api.middleware.auth import AuthMiddleware
 from pai.api.routes import tasks as tasks_routes
 from pai.api.routes.task_stream import SessionEventStream, sse_events
 from pai.common.constants import API_PREFIX
-from pai.config.models.event_bus import EventBusConfig
-from pai.event_bus.bus import EventBus
 from pai.security.tokens.auth import create_access_token
+from pai_bus import EventBus, EventBusConfig
 
 
 @pytest_asyncio.fixture

@@ -26,8 +26,8 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.core.lifecycle import Lifecycle
-from pai.event_bus.bus import EventBus
 from pai.session.manager import SessionManager
+from pai_bus import EventBus
 
 T = TypeVar("T")
 

@@ -12,9 +12,10 @@ from sqlalchemy import select
 from pai.alerts.models import AlertState, DeviceSignal, ResolvedBy, RuleUpdate, Signals
 from pai.alerts.service import AlertNotFoundError, AlertService
 from pai.config.models.alerts import AlertRuleName, AlertsConfig, AlertSeverity
-from pai.event_bus.events import Event, EventType
+from pai.event_bus.events import EventType
 from pai.notifications.feed import NewNotification, NotificationKind, NotificationLevel, SubjectType
 from pai.storage.models import AlertModel, UserModel
+from pai_bus import Event
 
 
 class _Clock:

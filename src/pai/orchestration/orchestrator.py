@@ -27,7 +27,6 @@ from pai.common.manager import Manager
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.devices.manager import DeviceManager
 from pai.documents.attachments import MAX_ATTACHMENTS, Attachment, render_block
-from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.executors.manager import ExecutorManager
 from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, TOOL_DATA, USER_PROMPT, estimate_tokens, prompt_breakdown
@@ -145,6 +144,7 @@ from pai.storage.repositories.chat import ChatRepository
 from pai.tasks.manager import TaskManager
 from pai.tasks.task_tracker import TaskTracker
 from pai.tasks.user_errors import explain_error
+from pai_bus import EventBus
 from pai_prompts.registry import PromptRegistry
 from pai_prompts.shrink import cuts_summary
 from pai_trace.tracer import get_tracer, set_attribute_once

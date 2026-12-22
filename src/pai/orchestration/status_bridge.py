@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 from pydantic import BaseModel, ConfigDict
 
-from pai.event_bus.bus import EventBus
-from pai.event_bus.events import Event, EventType
+from pai.event_bus.events import EventType
+from pai_bus import Event, EventBus
 
 if TYPE_CHECKING:
     from pai.devices.manager import DeviceManager

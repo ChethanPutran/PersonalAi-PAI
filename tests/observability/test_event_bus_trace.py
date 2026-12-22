@@ -4,8 +4,7 @@ import asyncio
 
 import pytest
 
-from pai.config.models.event_bus import EventBusConfig
-from pai.event_bus.bus import EventBus
+from pai_bus import EventBus, EventBusConfig
 from pai_trace.store import TraceStore
 from pai_trace.tracer import Tracer, get_tracer, set_tracer
 
@@ -65,7 +64,7 @@ async def test_events_published_outside_a_trace_record_nothing_and_are_not_seria
     await bus.publish("demo.event", {})
     await bus._event_queue.join()
     assert store.get_trace("tr") == []
-    from pai.event_bus.events import Event
+    from pai_bus import Event
 
     ev = Event(event_type="a", trace=("t", "s"))
     assert "trace" not in ev.to_dict()

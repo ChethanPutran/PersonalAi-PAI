@@ -58,7 +58,7 @@ jobs:
 
       # -ll = medium severity and up; tests are not scanned (asserts and fake secrets are their job).
       - name: Medium and high findings (known ones are in the baseline)
-        run: bandit -q -ll -r src device/src packages/pai-trace/src packages/pai-prompts/src packages/pai-providers/src packages/pai-code-review/src -b scripts/lint_baseline/bandit.json
+        run: bandit -q -ll -r src device/src packages/pai-trace/src packages/pai-prompts/src packages/pai-providers/src packages/pai-code-review/src packages/pai-bus/src -b scripts/lint_baseline/bandit.json
 
   pip-audit:
     name: pip-audit

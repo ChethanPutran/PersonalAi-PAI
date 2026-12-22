@@ -17,7 +17,6 @@ from pai.common.enums.permission import Origin
 from pai.common.manager import Manager
 from pai.common.task_controls import CancelOutcomeKind, TaskControls
 from pai.devices.models import DeviceFrame
-from pai.event_bus.bus import EventBus
 from pai.event_bus.events import EventType
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
@@ -53,6 +52,7 @@ from pai.tasks.models import (
 from pai.tasks.store import DuplicateIdempotencyKey, StaleTaskWrite, TaskStoreProtocol
 from pai.tasks.user_errors import error_fields
 from pai.tasks.verification import verify_output
+from pai_bus import EventBus
 from pai_trace.sensitive import mask_parameters
 from pai_trace.tracer import NoOpSpan, Span, get_tracer
 

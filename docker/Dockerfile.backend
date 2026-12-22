@@ -25,6 +25,7 @@ COPY packages/pai-trace/pyproject.toml ./packages/pai-trace/
 COPY packages/pai-prompts/pyproject.toml ./packages/pai-prompts/
 COPY packages/pai-providers/pyproject.toml ./packages/pai-providers/
 COPY packages/pai-code-review/pyproject.toml ./packages/pai-code-review/
+COPY packages/pai-bus/pyproject.toml ./packages/pai-bus/
 RUN uv sync --frozen --no-dev --no-install-project --no-install-workspace
 
 COPY README.md ./
@@ -33,12 +34,14 @@ COPY packages/pai-trace/README.md ./packages/pai-trace/
 COPY packages/pai-prompts/README.md ./packages/pai-prompts/
 COPY packages/pai-providers/README.md ./packages/pai-providers/
 COPY packages/pai-code-review/README.md ./packages/pai-code-review/
+COPY packages/pai-bus/README.md ./packages/pai-bus/
 COPY src/ ./src/
 COPY device/src/ ./device/src/
 COPY packages/pai-trace/src/ ./packages/pai-trace/src/
 COPY packages/pai-prompts/src/ ./packages/pai-prompts/src/
 COPY packages/pai-providers/src/ ./packages/pai-providers/src/
 COPY packages/pai-code-review/src/ ./packages/pai-code-review/src/
+COPY packages/pai-bus/src/ ./packages/pai-bus/src/
 # voice-local = Piper text-to-speech + Vosk speech-to-text (free, offline). Only here, in the last step, so the
 # big dependency layer above stays cached. The voice models themselves download on first use into data/voice_models.
 RUN uv sync --frozen --no-dev --extra voice-local
@@ -51,7 +54,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr e
 RUN useradd --create-home --uid 1000 pai
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
-# The project and the pai-device, pai-trace, pai-prompts, pai-providers and pai-code-review workspace members are installed editable (pointing at these paths), so
+# The project and the pai-device, pai-trace, pai-prompts, pai-providers, pai-code-review and pai-bus workspace members are installed editable (pointing at these paths), so
 # the sources must be in the final image too.
 COPY --chown=pai:pai src/ ./src/
 COPY --chown=pai:pai device/src/ ./device/src/
@@ -59,6 +62,7 @@ COPY --chown=pai:pai packages/pai-trace/src/ ./packages/pai-trace/src/
 COPY --chown=pai:pai packages/pai-prompts/src/ ./packages/pai-prompts/src/
 COPY --chown=pai:pai packages/pai-providers/src/ ./packages/pai-providers/src/
 COPY --chown=pai:pai packages/pai-code-review/src/ ./packages/pai-code-review/src/
+COPY --chown=pai:pai packages/pai-bus/src/ ./packages/pai-bus/src/
 COPY --chown=pai:pai config/ ./config/
 COPY --chown=pai:pai prompts/ ./prompts/
 COPY --chown=pai:pai plugin_registry/ ./plugin_registry/

@@ -12,7 +12,6 @@ from loguru import logger
 
 from pai.common.enums.task import TaskType
 from pai.core.lifecycle import Lifecycle
-from pai.event_bus.bus import EventBus
 from pai.llm.router import LLMRouter
 from pai.memory.manager import MemoryManager
 from pai.observability.views import plan_view
@@ -69,6 +68,7 @@ from pai.planning.strategies.outline_planner import OutlinePlanner
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT, PromptGuard
 from pai.storage.repositories.chat import ChatRepository
+from pai_bus import EventBus
 from pai_prompts.registry import PromptRegistry
 from pai_trace.tracer import Tracer, get_tracer, set_attribute_once
 

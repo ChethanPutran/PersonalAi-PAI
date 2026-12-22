@@ -2,10 +2,9 @@
 
 import pytest
 
-from pai.config.models.event_bus import EventBusConfig
 from pai.devices.manager import DeviceManager
 from pai.devices.models import DeviceStatus
-from pai.event_bus.bus import EventBus
+from pai_bus import EventBus, EventBusConfig
 from tests.devices.test_reinstall_dedupe import _reg
 
 

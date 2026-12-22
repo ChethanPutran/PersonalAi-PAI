@@ -14,12 +14,11 @@ from pai.api.middleware.auth import AuthMiddleware
 from pai.api.routes import tasks as tasks_routes
 from pai.api.routes.task_stream import parse_resume_point, user_task_sse
 from pai.common.constants import API_PREFIX
-from pai.config.models.event_bus import EventBusConfig
-from pai.event_bus.bus import EventBus
 from pai.event_bus.task_log import InMemoryTaskEventLog
 from pai.orchestration.task_event_publisher import TaskEventPublisher
 from pai.security.tokens.auth import create_access_token
 from pai.tasks.models import Task, TaskStatus, TaskType
+from pai_bus import EventBus, EventBusConfig
 
 
 def parse(frame: str) -> dict:

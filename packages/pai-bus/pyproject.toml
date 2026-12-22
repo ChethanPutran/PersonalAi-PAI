@@ -1,0 +1,59 @@
+[build-system]
+requires = [
+    "setuptools>=61.0",
+    "wheel",
+]
+build-backend = "setuptools.build_meta"
+
+
+# ============================================================
+# Project metadata
+# ============================================================
+
+[project]
+name = "pai-bus"
+version = "0.1.0"
+description = "Async in-process publish/subscribe event bus with wildcard subscriptions and an optional NATS transport"
+readme = "README.md"
+requires-python = ">=3.12"
+
+# Standalone: never depend on the PAI backend (`pai`) or the device agent. NATS is an optional extra.
+dependencies = [
+    "pai-trace",
+    "pydantic>=2.0",
+]
+
+
+[project.optional-dependencies]
+
+# Cross-process fan-out through NATS (`event_bus.nats_enabled`); without it the bus is local-only.
+nats = [
+    "nats-py>=2.8",
+]
+
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]
+
+
+# ============================================================
+# Package discovery
+# ============================================================
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pai_bus = ["py.typed"]
+
+
+# ============================================================
+# Pytest configuration
+# ============================================================
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = [
+    "tests",
+]

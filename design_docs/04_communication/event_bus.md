@@ -10,11 +10,11 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented for local mode (used by every manager; covered only indirectly by tests); NATS mode Partially Implemented and untested |
 | Owner | Communication |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-22 |
+| Version | 1.1 |
 | Related Documents | [sse_streaming.md](sse_streaming.md) (consumers: task event log, session SSE), [message_protocol.md](message_protocol.md), [06 executors](../06_executors/executor_architecture.md) (publishes `executor.*`) |
 | Related ADRs | none yet |
-| Implementation References | `src/pai/event_bus/bus.py` (`EventBus`), `src/pai/event_bus/events.py` (`Event`, `EventType`), `src/pai/config/models/event_bus.py`, `src/pai/common/manager.py` (`Manager._emit`), `src/pai/core/lifecycle.py` |
+| Implementation References | `packages/pai-bus/src/pai_bus/bus.py` (`EventBus`), `packages/pai-bus/src/pai_bus/events.py` (`Event`), `packages/pai-bus/src/pai_bus/config.py` (`EventBusConfig`, re-exported by `src/pai/config/models/event_bus.py`), `src/pai/event_bus/events.py` (`EventType`), `src/pai/common/manager.py` (`Manager._emit`), `src/pai/core/lifecycle.py`. Since 2026-12-22 the bus is the standalone `pai-bus` package: [pai_bus_package.md](pai_bus_package.md) (PAI-COM-012). Line numbers below refer to the code before the move |
 
 ## 2. Problem Statement
 
@@ -38,7 +38,7 @@ Managers must announce state changes (task created, device connected, plan faile
 
 `Event` (`events.py:101-171`, slotted dataclass): `event_type` (str), `data` (dict), `source`, `correlation_id`, `event_id` (uuid4), `timestamp` (UTC),
 and `trace` = (trace id, span id), local only, never serialised. `to_dict`/`from_dict` are the NATS wire format. `EventType` is a `StrEnum` of ~70 built-in names grouped
-task / memory / plugin / agent / device / execution / executor / plan / dag / chat / managed_server; `publish` accepts any string (an unknown name is sent as is, `bus.py:230-237`).
+task / memory / plugin / agent / device / execution / executor / plan / dag / chat / managed_server; `publish` accepts any string (since PAI-COM-012 every name is kept as given; before, a known name was turned into the `EventType` member).
 
 ### 4.2 Publishing and dispatch
 
@@ -71,7 +71,7 @@ Off by default (`config.yaml: event_bus.nats_enabled: false`). When enabled `ini
 |---|---|
 | "Async pub/sub (local queue + optional NATS transport)" | Confirmed (`bus.py:82,107-153`) |
 | "Hot-loop tests must wait for the event bus queue (`await bus._event_queue.join()`)" | Confirmed: `task_done()` is called per event (`bus.py:378`) |
-| "Pub/Sub | asyncio queue + optional NATS" (tech stack) | Confirmed. Note `import nats` at the top of `bus.py:21-23` makes `nats-py` a hard dependency even when NATS is off |
+| "Pub/Sub | asyncio queue + optional NATS" (tech stack) | Confirmed. Was: `import nats` at the top of `bus.py` made `nats-py` a hard dependency. Since PAI-COM-012 it is imported only when NATS is enabled (`pai-bus[nats]` extra) |
 
 ## 7. Known Limitations and Findings
 
@@ -90,3 +90,4 @@ Off by default (`config.yaml: event_bus.nats_enabled: false`). When enabled `ini
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
+| 2026-12-22 | 1.1 | Bus, `Event` and its settings moved to the standalone `pai-bus` package (PAI-COM-012); `EventType` stays in PAI; names no longer coerced to `EventType`; `nats` imported lazily | Owner wants the bus in other projects |

@@ -2,8 +2,9 @@
 
 from types import SimpleNamespace
 
-from pai.event_bus.events import Event, EventType
+from pai.event_bus.events import EventType
 from pai.orchestration.status_bridge import StatusBridge, TaskEventFrame
+from pai_bus import Event
 
 
 class FakeDM:

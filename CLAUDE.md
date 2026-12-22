@@ -112,7 +112,7 @@ src/pai/
   config/           — Pydantic config models + YAML/env loader
   core/             — Lifecycle protocol, batch init/shutdown helpers
   devices/          — Device registry, WebSocket connections, capabilities
-  event_bus/        — Async pub/sub (local queue + optional NATS transport)
+  event_bus/        — PAI's event names (`EventType`) and the per-user task event log; the bus itself is `pai_bus`
   executors/        — DeviceExecutor, ServerExecutor, BuiltinExecutor, Scheduler
   llm/              — LLMRouter, provider implementations (openai, gemini, openrouter, airouter, kimi, local; there is no Anthropic provider)
   memory/           — EpisodicMemory, LongTermMemory, KnowledgeGraph, ShortTermMemory
@@ -153,6 +153,12 @@ packages/pai-code-review/ — SEPARATE installable package `pai-code-review` (im
                       `pai-code-review` command. Standard library only, imports NOTHING from `pai` (a test fails if it does).
                       PAI's wiring stays in `src/pai/code_review/service.py` + `api/routes/dev_code_review.py`, importing
                       `pai_code_review.*`. Tests: `packages/pai-code-review/tests`. Design PAI-OBS-013
+
+packages/pai-bus/     — SEPARATE installable package `pai-bus` (import name `pai_bus`, uv workspace member): the async
+                      pub/sub `EventBus` (local queue, `prefix.*` / `*` subscriptions, optional NATS), `Event`,
+                      `EventBusConfig` (re-exported by `pai.config.models.event_bus`). Imports NOTHING from `pai`; depends
+                      on pydantic + pai-trace; `nats-py` is the extra `pai-bus[nats]` (PAI installs it). Event names are
+                      any string: PAI's stay in `pai.event_bus.events.EventType`. Tests: `packages/pai-bus/tests`. Design PAI-COM-012
 
 device/               — SEPARATE installable package `pai-device` (import name `pai_device`): the device agent
   src/pai_device/   — agent/, sandbox/ (not imported by anything today), transport (HTTP/WS client), plugins, config, cli, _entry. Imports NOTHING from `pai`;
@@ -243,7 +249,7 @@ Wraps every LLM call: inspects request (memory/history blocks) for injection, sa
 | LLM | OpenAI / Gemini / OpenRouter / AIRouter / Kimi / local (router selects; no Anthropic provider) |
 | Vector DB | ChromaDB 0.5 + Sentence Transformers |
 | Knowledge Graph | Neo4j 5.22 |
-| Pub/Sub | asyncio queue + optional NATS |
+| Pub/Sub | asyncio queue + optional NATS (`pai-bus` package) |
 | Config | Pydantic v2 + pydantic-settings |
 | Logging | Loguru |
 | Tracing | Custom tracer (`pai-trace` package), JSONL files under `data/traces/` (not OpenTelemetry) |
