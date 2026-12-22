@@ -54,6 +54,16 @@ test("split: ready, locked with display names, and device-plugin goals left to t
   assert.ok(!all.some((g) => g.needs.includes("camera")));
 });
 
+test("split: with the online devices' plugin ids, device-plugin goals appear (ISS-0282)", () => {
+  const have = new Set(["camera", "system_server"]);
+  const out = tools.split(tools.STARTERS, () => true, (id) => have.has(id));
+  const ready = out.ready.map((g) => g.text);
+  assert.ok(ready.includes("Take a photo with my phone."));
+  assert.ok(ready.includes("How much disk space is left on my server?"));
+  assert.ok(!ready.includes("List the files in my Downloads folder, newest first."), "no files plugin online");
+  assert.ok(!ready.includes("Show the latest commits in my project repository on the server."));
+});
+
 test("the goal list is the app's list", () => {
   const dart = readFileSync(new URL("../../../frontend/lib/home/starter_goals.dart", import.meta.url), "utf8");
   const listing = dart.slice(dart.indexOf("const List<StarterGoal> kStarterGoals"));

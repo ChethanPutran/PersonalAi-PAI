@@ -1,7 +1,7 @@
 /// Public keys this build trusts to sign update manifests: key id -> base64 raw 32-byte Ed25519 public key.
 ///
-/// EMPTY ON PURPOSE. With no key the updater refuses every update (`no_trusted_keys`) and says why, instead of
-/// installing something nobody vouched for.
+/// A build with no key here refuses every update (`no_trusted_keys`) and says why, instead of installing something
+/// nobody vouched for. The release key is listed below.
 ///
 /// To enable updates:
 ///   1. `pai-update-tool keygen` prints a public key, its key id and a private seed. The seed goes into the CI

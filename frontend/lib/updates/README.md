@@ -37,7 +37,7 @@ older than ~6 h, and on a periodic 6 h timer. Downloads are automatic only on an
 ## Trust model
 
 * Only PUBLIC keys are in the app (`trusted_keys.dart`). With none, every update is refused (`no_trusted_keys`) and
-  the Updates screen says so. This is the shipped state until you add a key.
+  the Updates screen says so. A build ships with the release key in `trusted_keys.dart` (id `47e69bc7e6bf6b3f`).
 * The backend, GitHub and any proxy are untrusted transport: they can delay or withhold an update (and show an old
   one, which the sequence number and expiry limit) but cannot make the app install anything unsigned.
 * Artifacts are bound to the signed manifest by size and sha256.

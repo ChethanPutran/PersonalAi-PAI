@@ -26,6 +26,7 @@ from pai.devices.models import DeviceStatus
 from pai.security.tokens.auth import ahash_password, averify_password, create_access_token
 from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now
 from pai.storage.models import UserModel
+from pai.storage.repositories.device_plugin import DevicePluginRepository
 from pai.storage.repositories.plugin import UserPluginRepository
 from pai.users.profile import Personalization, load_personalization
 
@@ -305,6 +306,33 @@ async def my_devices(
         )
     out.sort(key=lambda x: (not x.connected, x.name.lower()))
     return AccountDevicesOut(devices=out)
+
+
+class DevicePluginIdsOut(BaseModel):
+    """Plugin ids usable right now on at least one of the caller's online devices."""
+
+    plugin_ids: list[str]
+
+
+@router.get("/device-plugins")
+async def my_device_plugins(
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> DevicePluginIdsOut:
+    """Which device plugins the caller's online devices have installed and enabled (ids only, read-only).
+
+    `/account/plugins` only knows the built-in switches; the web chat page uses this to offer starter goals that
+    need a device plugin (camera, files, server tools) the same way the app does.
+    """
+    dm = context.orchestrator.device_manager
+    repo = DevicePluginRepository(session)
+    ids: set[str] = set()
+    for d in await dm.list_devices(user_id):
+        if not (await dm.is_connected(d.id) or d.status == DeviceStatus.ONLINE):
+            continue
+        ids.update(r.plugin_id for r in await repo.list_for_device(d.id) if r.is_installed and r.enabled_on_device)
+    return DevicePluginIdsOut(plugin_ids=sorted(ids))
 
 
 # ============================================================

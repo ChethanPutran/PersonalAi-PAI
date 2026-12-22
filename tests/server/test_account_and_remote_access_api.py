@@ -316,3 +316,24 @@ def test_the_capabilities_help_page_is_public_static_and_has_no_user_data(world)
     page = client.get("/api/v1/account/help")
     assert page.status_code == 200 and "text/html" in page.headers["content-type"]
     assert "What you can ask PAI" in page.text and "alice@example.com" not in page.text
+
+
+def test_device_plugins_lists_ids_from_online_devices_only(world):
+    """ISS-0282: the web chat starters need what the caller's online devices have; others' devices never leak."""
+    client, alice, mallory, dev = world
+    assert client.get("/api/v1/account/device-plugins").status_code == 401
+    assert client.get("/api/v1/account/device-plugins", headers=mallory).json() == {"plugin_ids": []}
+
+    from pai.storage.repositories.device_plugin import DevicePluginRepository
+
+    async def install() -> None:
+        async with client.app.state.context.database.session() as session:
+            repo = DevicePluginRepository(session)
+            await repo.mark_installed(dev, "camera", version="1.0.0")
+            await repo.set_device_enabled(dev, "camera", True)
+            await session.commit()
+
+    client.portal.call(install)
+    got = client.get("/api/v1/account/device-plugins", headers=alice).json()["plugin_ids"]
+    assert "camera" in got
+    assert client.get("/api/v1/account/device-plugins", headers=mallory).json() == {"plugin_ids": []}
