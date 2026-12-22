@@ -9,6 +9,7 @@ before running.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path
 from typing import Any, Literal
@@ -159,12 +160,27 @@ async def _announce(request: Request, name: str, **data: Any) -> None:
         logger.debug("user event {} not published: {}", name, exc)
 
 
+# Registrations run one at a time, commit included: "is this the first account?" is a count read, so two
+# concurrent first registrations would both see zero and both become admin (ISS-0098). One backend process only.
+_REGISTER_LOCK = asyncio.Lock()
+
+
 @router.post("/register", response_model=TokenResponse)
 async def register(
     request: Request,
     payload: RegisterRequest,
     session: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    """Create an account; the first one ever becomes admin."""
+    async with _REGISTER_LOCK:
+        response = await _register_locked(request, payload, session)
+        # Commit before the lock is released, or the next registration still counts zero users.
+        await session.commit()
+    return response
+
+
+async def _register_locked(request: Request, payload: RegisterRequest, session: AsyncSession) -> TokenResponse:
+    """The registration steps; call only while holding ``_REGISTER_LOCK``."""
     tracer = get_tracer()
     email = normalize_email(payload.email)
 
