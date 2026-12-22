@@ -121,3 +121,15 @@ async def test_an_over_broad_grant_already_in_the_store_is_never_honoured(kit):
         )
     )
     assert (await kit.run("shell.exec", {"command": "ls"}, session="s1")).status == TaskStatus.PAUSED
+
+
+def test_a_pinned_command_is_previewed_whole_not_cut_at_the_general_limit():
+    """ISS-0124: a long pinned shell command was approved but only its first 119 characters were shown."""
+    from pai.security.consent.binding import PINNED_PREVIEW_MAX, PREVIEW_MAX, preview_parameters
+
+    command = "ls " + "x" * 500
+    shown = {p.name: p.value_preview for p in preview_parameters({"command": command, "cwd": "y" * 500}, capability="shell.exec")}
+    assert shown["command"] == command and len(command) > PREVIEW_MAX
+    assert len(shown["cwd"]) == PREVIEW_MAX  # an unpinned value is still cut
+    huge = {p.name: p.value_preview for p in preview_parameters({"command": "z" * 9000}, capability="shell.exec")}
+    assert len(huge["command"]) == PINNED_PREVIEW_MAX and huge["command"].endswith("…")

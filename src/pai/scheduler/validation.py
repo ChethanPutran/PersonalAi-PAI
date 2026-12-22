@@ -15,6 +15,7 @@ could be wrong is checked up front and the reasons are returned as field errors:
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -157,8 +158,17 @@ def _max_risk(a: str, b: str) -> Risk:
 
 
 class ScheduleValidator:
-    def __init__(self, *, capability_router: Any, device_manager: Any, security_manager: Any) -> None:
+    def __init__(
+        self,
+        *,
+        capability_router: Any,
+        device_manager: Any,
+        security_manager: Any,
+        confirming_builtins: Mapping[str, str] | None = None,
+    ) -> None:
         self.router = capability_router
+        # Built-ins that ask first (capability id -> reason): the SAME mapping the TaskManager gates on (ISS-0141).
+        self.confirming_builtins: Mapping[str, str] = confirming_builtins if confirming_builtins is not None else {}
         self.devices = device_manager
         self.security = security_manager
 
@@ -309,6 +319,14 @@ class ScheduleValidator:
             # The admin asks for approval each time this plugin is used: nobody is there to approve a scheduled run.
             return Preflight(effect="deny", risk="high", reason=ASK_EACH_USE_SCHEDULE_REASON)
         manifest_risk = self._manifest_risk(plugin_id, capability)
+        if executor_id != DEVICE_EXECUTOR and capability in self.confirming_builtins:
+            # A built-in that asks first waits for a dialog nobody sees on a scheduled run (timeout, failed every
+            # firing). Say so up front: it runs only under the user's standing consent (ISS-0141).
+            return Preflight(
+                effect="approval_required",
+                risk=_max_risk("medium", manifest_risk),
+                reason=self.confirming_builtins[capability],
+            )
         if executor_id != DEVICE_EXECUTOR:
             # Server plugins and built-ins skip device authorization in TaskManager.run too.
             return Preflight(effect="allow", risk=manifest_risk)

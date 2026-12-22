@@ -72,3 +72,13 @@ async def test_search_is_not_faked_as_an_empty_success():
 async def test_a_missing_task_type_is_not_retryable():
     r = await _run(None, {"capability": "x"})
     assert r["status"] == "failed" and r["retryable"] is False
+
+
+@pytest.mark.asyncio
+async def test_dispatch_follows_the_capability_not_the_task_type():
+    """ISS-0109: TaskManager hands over type="one_shot"; the handler must still be found by capability."""
+    llm = _Llm()
+    r = await _run(llm, {"type": "one_shot", "capability": "llm_reason", "parameters": {"prompt": "hi"}})
+    assert r["status"] == "success" and r["result"] == {"response": "ok"} and llm.calls == 1
+    s = await _run(None, {"type": "one_shot", "capability": "search", "parameters": {"query": "cats"}})
+    assert s["status"] == "failed" and "web_search" in s["error"]  # reached the handler, not no_handler
