@@ -4,6 +4,7 @@ import asyncio
 import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -151,7 +152,10 @@ def test_any_other_engine_can_be_plugged_in_by_name():
         async def aclose(self): ...
 
     factory.register_tts("mine", lambda cfg: MyTTS())
-    cfg = VoiceConfig.model_construct(tts="mine", stt="fake")  # a name the enums do not list
-    assert factory.create_tts(cfg).name == "mine"
+
+    def named(provider: str) -> VoiceConfig:  # a name the enum does not list (ISS-0395: the old `tts=` field is gone)
+        return VoiceConfig.model_construct(text_to_speech=SimpleNamespace(provider=provider, auto_order=None))
+
+    assert factory.create_tts(named("mine")).name == "mine"
     with pytest.raises(VoiceConfigurationError, match="unknown TTS"):
-        factory.create_tts(VoiceConfig.model_construct(tts="nope"))
+        factory.create_tts(named("nope"))

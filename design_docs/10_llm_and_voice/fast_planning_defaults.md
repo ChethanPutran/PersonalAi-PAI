@@ -139,6 +139,7 @@ routes (Settings) keeps them until changed in Settings.
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-20 | 1.0 | Initial design and implementation | Planning took 9 s (median), up to 84 s |
+| 2026-12-22 | 1.1 | Test fix: the live planner tests run on one module-scoped loop (`loop_scope="module"` on the fixtures and a collection hook), not a custom `event_loop` fixture that pytest-asyncio 1.x ignores | ISS-0394 |
 
 ## 12. References
 

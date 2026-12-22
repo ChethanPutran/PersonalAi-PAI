@@ -163,6 +163,7 @@ Captions (ISS-0387): `frontend/test/voice/voice_captions_test.dart`, `voice_cont
 | 2026-12-14 | 2.4 | **Wake-word warm-up:** no detection until the mel and embedding buffers hold real audio (`WakePipeline.fillChunks`). Tests: `frontend/test/voice/wake/wake_pipeline_test.dart` | The detector fired right after being switched on |
 | 2026-12-17 | 2.5 | **Live captions in voice mode** (app and web, both looks): both speakers' words while they are said (`VoiceCaptions`, `voice-captions.js`, `VoiceCaptionsView`); echo partials hidden while PAI speaks, a cut reply keeps only what was spoken (ISS-0387) | The user saw no transcript of either side during a call |
 | 2026-12-17 | 2.6 | The app's voice call outlives its screen: floating bubble, Android microphone service, notification and bubble over other apps ([PAI-FE-012](../13_frontend/voice_call_bubble.md)); the web call still ends when the chat page is left | Leaving the voice screen ended the call |
+| 2026-12-22 | 2.7 | Test fix: the custom-TTS-engine test built its config with the removed `tts=` field; it now sets `text_to_speech.provider` | ISS-0395 |
 
 ## 8. Deep audit 2026-12-11
 

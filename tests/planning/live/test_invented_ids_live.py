@@ -18,7 +18,7 @@ UNKNOWN_ID = "which is not available for this user"
 SAMPLE = LONG_GOALS[:6]
 
 
-@pytest_asyncio.fixture(scope="module")
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
 async def planner(tmp_path_factory):
     planner = await fleet.build_fleet_planner(tmp_path_factory.mktemp("invented_ids"))
     planner.goal_decomposer.constrain_capability_ids = True

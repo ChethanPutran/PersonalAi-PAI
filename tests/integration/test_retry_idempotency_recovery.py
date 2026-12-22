@@ -219,6 +219,20 @@ async def test_second_stage_task_with_the_same_id_is_executed_not_joined_to_the_
     assert len(dev.invokes) == 2, "stage 2 joined stage 1's task and never reached the device"
 
 
+async def test_same_request_and_step_id_with_different_content_is_executed_not_joined(rig):
+    """ISS-0146: the key is (request, step); a step with other parameters must run, not report the old result."""
+    dev = Device(rig, lambda n, f: ok(rig, f))
+    c = ctx("req-changed")
+    a = spec("task_1")
+    b = dataclasses.replace(a, parameters={**a.parameters, "changed": True})
+    r1 = await asyncio.wait_for(rig.dag.execute([a], c), 10)
+    r2 = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=rig.tm).execute([b], c), 10)
+    r3 = await asyncio.wait_for(DAGScheduler(event_bus=rig.bus, task_manager=rig.tm).execute([a], c), 10)  # same again
+    await dev.close()
+    assert r1.status == r2.status == r3.status == "completed"
+    assert len(dev.invokes) == 2, "the changed step joined the old task, or the unchanged retry ran twice"
+
+
 class SilentDevice:
     """A device that receives the invoke and never answers; records every frame it is sent."""
 
