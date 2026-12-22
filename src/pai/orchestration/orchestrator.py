@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -23,6 +24,7 @@ from pai.agents.manager import AgentManager
 from pai.common.enums.llm import LLMRouteName
 from pai.common.enums.permission import Origin
 from pai.common.enums.planning import PlanningStrategyName
+from pai.common.enums.skills import SkillRunStatus
 from pai.common.manager import Manager
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.devices.manager import DeviceManager
@@ -140,6 +142,8 @@ from pai.security.guards.llm_guard import PromptGuard
 from pai.security.guards.plugin_guard import PluginGuard
 from pai.security.guards.stream_guard import StreamingSanitizer
 from pai.security.manager import SecurityManager
+from pai.skills.run import LAUNCH_RECORD_KEY, SkillStrategy
+from pai.skills.service import RUN_COMMAND, SkillError, SkillService, parse_run_command, status_of
 from pai.storage.repositories.chat import ChatRepository
 from pai.tasks.manager import TaskManager
 from pai.tasks.task_tracker import TaskTracker
@@ -255,8 +259,16 @@ async def _choose_strategy(
     return registry.choose(requested, override_allowed=allowed)
 
 
+def _own_steps(strategy: HierarchicalStrategy) -> tuple[PlanningStrategy, StrategyChoice]:
+    """The pin of a run whose steps are given (a skill)."""
+    return strategy, StrategyChoice(
+        strategy=strategy.name, chosen_by=StrategyChosenBy.SKILL, reason="the steps of a skill"
+    )
+
+
 class TaskOrchestrator(Manager):
     name = "TaskOrchestrator"
+    skills: SkillService | None = None  # wired in app_context; None = /run is not offered
 
     def __init__(
         self,
@@ -656,18 +668,76 @@ class TaskOrchestrator(Manager):
             if not planning.done():
                 planning.cancel()
 
+    async def _run_skill(self, user_id: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """A ``/run <skill>`` message (PAI-ORCH-023): the user's own steps, run in order as one request.
+
+        The steps are pinned as the request's planning strategy; every action still passes the gates every plan
+        passes. A skill that cannot start is answered in words and runs nothing."""
+        skills = self.skills
+        assert skills is not None  # the caller checked
+        request_id = kwargs.get("request_id") or uuid.uuid4().hex
+        try:
+            strategy = await skills.launch(user_id, kwargs["goal"], request_id=request_id)
+        except SkillError as exc:
+            return self._command_response(
+                status="completed",
+                command_name=RUN_COMMAND,
+                message=str(exc),
+                data={"code": exc.code},
+                session_id=kwargs.get("session_id"),
+                request_id=request_id,
+            )
+        return await self._following_skill(
+            user_id,
+            strategy,
+            self.run(
+                user_id=user_id,
+                **{**kwargs, "goal": strategy.launch.goal, "request_id": request_id, "strategy": strategy},
+            ),
+        )
+
+    async def _following_skill[ResultT: dict[str, Any] | None](
+        self, user_id: str, strategy: SkillStrategy, running: Awaitable[ResultT]
+    ) -> ResultT:
+        """Await a skill run and record how it ended. No result (a resume that found no steps to go on with) = failed."""
+        status = SkillRunStatus.FAILED
+        try:
+            result = await running
+            if result is not None:
+                status = status_of(result)
+            return result
+        except asyncio.CancelledError:
+            status = SkillRunStatus.STOPPED
+            raise
+        finally:
+            if self.skills is not None:
+                await self.skills.finish(user_id, strategy.launch, status)
+
     async def run(self, *, user_id: str, **kwargs: Any) -> dict[str, Any]:
         """Run a goal for ``user_id`` (arguments: see :meth:`_run`). Every LLM call made while it runs is
-        attributed to that user (per-account usage and limit); the attribution ends with the run."""
+        attributed to that user (per-account usage and limit); the attribution ends with the run.
+
+        ``strategy``: a planning strategy with its own steps (a skill run), pinned instead of the configured one."""
+        own: HierarchicalStrategy | None = kwargs.pop("strategy", None)
+        if (
+            own is None
+            and getattr(self, "skills", None) is not None
+            and not kwargs.get("agent_id")
+            and parse_run_command(kwargs.get("goal") or "") is not None
+        ):
+            return await self._run_skill(user_id, kwargs)
         token = current_user.set(user_id)
         handle: ActiveRun | None = None
         handle_token = None
         strategy_token = None
         try:
-            strategy_token = _REQUEST_STRATEGY.set(await _choose_strategy(self, user_id, kwargs.get("context")))
+            strategy_token = _REQUEST_STRATEGY.set(
+                _own_steps(own) if own is not None else await _choose_strategy(self, user_id, kwargs.get("context"))
+            )
             goal = kwargs.get("goal") or ""
             if (
                 getattr(self, "busy_session_policy", "allow") == "amend"
+                and own is None  # the steps of a skill are fixed: a newer message neither amends nor replaces them
                 and goal.strip()
                 and not kwargs.get("agent_id")
                 and not self.command_registry.is_command(goal)
@@ -796,7 +866,8 @@ class TaskOrchestrator(Manager):
 
         # The previous turn asked a question (chat.ask) and this message answers it: plan the WHOLE original request.
         planning_goal = goal
-        pending = None if agent_id else self._pending().take(user_id, execution_context.session_id)
+        own_steps = bool(getattr(self._request_strategy(), "own_outline", False))  # a skill run (PAI-ORCH-023)
+        pending = None if agent_id or own_steps else self._pending().take(user_id, execution_context.session_id)
         if pending is not None:
             planning_goal = resume_goal(pending, goal)
 
@@ -904,7 +975,7 @@ class TaskOrchestrator(Manager):
                     strategy_span.set_attribute("reason", pinned[1].reason)
 
             # ---- "try again" (PAI-ORCH-035 phase B): rerun the same plan, plan it again, or explain first ----
-            retry_turn = await self._retry_turn(goal, execution_context)
+            retry_turn = None if own_steps else await self._retry_turn(goal, execution_context)
             if retry_turn is not None and retry_turn.planning_goal:
                 planning_goal = retry_turn.planning_goal
             elif retry_turn is not None and retry_turn.plan is not None:
@@ -918,6 +989,8 @@ class TaskOrchestrator(Manager):
             async with tracer.span("orchestrator.route") as route_span:
                 if retry_turn is not None and retry_turn.planning_goal is None:
                     route, route_how = TurnRoute.ACT, "retry"  # nothing to classify: a rerun or an explanation
+                elif own_steps:
+                    route, route_how = TurnRoute.ACT, "skill"
                 else:
                     quick = self.fast_router.quick(planning_goal)
                     if quick is not None:
@@ -936,6 +1009,7 @@ class TaskOrchestrator(Manager):
 
             # ---- Planner (span covers full planner work) ----
             hier: HierarchicalRun | None = None  # the running outline of a hierarchical request
+            nothing_ran = False  # its first step could not even be planned: only the closing reply is left
             async with tracer.span(
                 "orchestrator.planner",
                 goal=goal[:200],
@@ -960,6 +1034,7 @@ class TaskOrchestrator(Manager):
                     )
                     plan = cast("Plan", started.plan if started is not None else None)  # None = superseded, handled below
                     hier = started.run if started is not None else None
+                    nothing_ran = started is not None and started.nothing_ran
                     if started is not None and started.run is None:
                         planner_span.set_attribute("hierarchical_fallback", started.fallback_reason or "unknown")
                 elif classify_while_planning:
@@ -1055,15 +1130,18 @@ class TaskOrchestrator(Manager):
                 tasks=[task_spec_view(t) for t in task_specs],
             ) as exec_span:
                 rerun = retry_turn is not None and retry_turn.plan is not None
-                result = await self._execute_plan(
-                    plan=plan,
-                    task_specs=task_specs,
-                    context=execution_context,
-                    reply_sink=reply_sink,
-                    allow_replan=hier is None,  # an outline re-expands a failed step itself
-                    # a rerun reuses what completed steps already produced: they are never sent again
-                    prior_outputs=retry_turn.prior if rerun and retry_turn is not None else None,
-                )
+                if nothing_ran:
+                    result = {}  # `drive` composes the reply that says what did not run and why
+                else:
+                    result = await self._execute_plan(
+                        plan=plan,
+                        task_specs=task_specs,
+                        context=execution_context,
+                        reply_sink=reply_sink,
+                        allow_replan=hier is None,  # an outline re-expands a failed step itself
+                        # a rerun reuses what completed steps already produced: they are never sent again
+                        prior_outputs=retry_turn.prior if rerun and retry_turn is not None else None,
+                    )
                 if rerun and retry_turn is not None:
                     result = {
                         **result,
@@ -1109,7 +1187,7 @@ class TaskOrchestrator(Manager):
                     "results", result_entries_view(result.get("results"), {t.id: t.capability for t in task_specs})
                 )
 
-            if not agent_id:
+            if not agent_id and not own_steps:  # a short message after a skill run is a new request, not a correction
                 self._remember_failed_run(
                     result, user_id, execution_context.session_id, planning_goal, execution_context.request_id
                 )
@@ -1500,8 +1578,16 @@ class TaskOrchestrator(Manager):
         """``run_resume`` for a wave of a hierarchical outline (None: not one). The strategy is pinned for the run, since
         a resume has no request of its own to choose it."""
         registry: StrategyRegistry | None = getattr(self, "strategies", None)
-        if registry is None or not (job.row.get("extra") or {}).get("outline"):
+        extra = job.row.get("extra") or {}
+        if registry is None or not extra.get("outline"):
             return None
+        if extra.get(LAUNCH_RECORD_KEY) and self.skills is not None:
+            skill = await self.skills.relaunch(extra)
+            token = _REQUEST_STRATEGY.set(_own_steps(skill))
+            try:
+                return await self._following_skill(job.context.user_id, skill, self._hier.resume(job, skill))
+            finally:
+                _REQUEST_STRATEGY.reset(token)
         strategy = registry.strategies.get(PlanningStrategyName.HIERARCHICAL)
         if not isinstance(strategy, HierarchicalStrategy):
             return None

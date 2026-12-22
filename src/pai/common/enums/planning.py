@@ -28,3 +28,4 @@ class StrategyChosenBy(StrEnum):
     CONFIG = "config"  # orchestration.planning_strategy (or its staged_planning alias)
     OVERRIDE = "override"  # the dev-only per-request override
     AUTO = "auto"  # the `auto` strategy's own rules (phase 4)
+    SKILL = "skill"  # a skill run: the user's own steps are the outline, whatever the configured strategy is

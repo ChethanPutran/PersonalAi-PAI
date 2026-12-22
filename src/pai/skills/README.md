@@ -1,0 +1,29 @@
+# pai.skills: step-by-step processes a user teaches PAI (PAI-ORCH-023)
+
+A skill is a name, some guidance and ordered steps. Running it makes PAI do exactly those steps, in that order, as one
+request. Off by default (`skills.enabled`, reloadable). Design: `design_docs/01_orchestration/skills.md`.
+
+| Module | What it does |
+|---|---|
+| `models.py` | `SkillDraft` (what an author writes), `Skill`, `SkillStep` (`say` = words the planner expands, `do` + `with` = one fixed call), `SkillRunInfo` |
+| `placeholders.py` | `{{ parameter }}`, `{{ today }}`, `{{ now }}`, `{{ today - days }}`: filled by code, no expressions |
+| `files.py` | Built-in skills: `skills/<slug>/SKILL.md` + `steps.yaml`, read at startup |
+| `lint.py` | Errors that refuse a save, warnings that come back with it |
+| `run.py` | `SkillLaunch` (one run, fixed when it starts), `SkillRun` (the outline engine with these steps), `SkillStrategy` (pins it for the request) |
+| `service.py` | `SkillService`: owner-only storage, `/run`, run records, the live checklist events |
+| `commands.py` | `/skills`, `/skill show|on|off <name>`, `/run <name> [value ...]` |
+
+How a run goes: the chat message `/run weekly-report recipient=dana` reaches `TaskOrchestrator.run`, which asks
+`SkillService.launch` for a `SkillStrategy` and runs the request with it pinned. Everything after that is the
+`hierarchical` engine: each step becomes a plan and goes through `_execute_plan`.
+
+Rules that must stay true:
+- **A skill has no authority.** Nothing here executes or approves anything; every action is authorized, confirmed and
+  audited when it happens. `test_a_skill_has_no_authority_of_its_own` holds this.
+- No model adds, drops, rewords or reorders a step. A fixed step costs no planner call and is never tried twice.
+- A failure stops the run, a denial included. `on_failure: continue` lets the run go on, except for steps that read the
+  failed step's result (`$ref`).
+- Editing a skill never changes a run that has started; a restart resumes with the steps the run began with.
+- Only the signed-in owner stores a skill. Text from a model, a tool or the web never does.
+
+Tests: `.venv/bin/python -m pytest tests/skills -q -n 4`.

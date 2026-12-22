@@ -1,12 +1,13 @@
 import 'dart:convert';
 
 import '../models/chat.dart';
+import '../skills/skill_checklist.dart';
 import 'sse_client.dart';
 
 /// Typed events of `POST /chat/stream`:
 ///   event `status` {stage,message,elapsed_ms} · `plan` {steps,stage} · `step` {task_id,capability,state,error,title,
 ///   device_id,device_name,duration_ms,elapsed_ms} · `confirm` {task_id,...} · `confirm_done` {task_id,outcome} ·
-///   `delta` {delta} · `done` {…ChatResponse, elapsed_ms = the total} · `error` {message}
+///   `skill.run` {name,steps} · `skill.step` {step,title,status,note} · `delta` {delta} · `done` {…ChatResponse, elapsed_ms = the total} · `error` {message}
 sealed class ChatStreamEvent {
   const ChatStreamEvent();
 
@@ -54,6 +55,20 @@ sealed class ChatStreamEvent {
         return ChatStreamConfirm(taskId: json['task_id']?.toString() ?? '', done: false);
       case 'confirm_done':
         return ChatStreamConfirm(taskId: json['task_id']?.toString() ?? '', done: true);
+      case 'skill.run':
+        final steps = json['steps'];
+        return ChatStreamSkillRun(
+          SkillChecklist(
+            name: json['name']?.toString() ?? '',
+            steps: [
+              if (steps is List)
+                for (final s in steps) ?SkillChecklistStep.tryParse(s),
+            ],
+          ),
+        );
+      case 'skill.step':
+        final step = SkillChecklistStep.tryParse(json);
+        return step == null ? null : ChatStreamSkillStep(step);
       case 'delta':
         return ChatStreamDelta(json['delta']?.toString() ?? '');
       case 'done':
@@ -120,6 +135,18 @@ class ChatStreamConfirm extends ChatStreamEvent {
   const ChatStreamConfirm({required this.taskId, required this.done});
   final String taskId;
   final bool done;
+}
+
+/// The request runs a skill: its steps, before the first one starts.
+class ChatStreamSkillRun extends ChatStreamEvent {
+  const ChatStreamSkillRun(this.checklist);
+  final SkillChecklist checklist;
+}
+
+/// One step of the running skill changed.
+class ChatStreamSkillStep extends ChatStreamEvent {
+  const ChatStreamSkillStep(this.step);
+  final SkillChecklistStep step;
 }
 
 class ChatStreamStatus extends ChatStreamEvent {

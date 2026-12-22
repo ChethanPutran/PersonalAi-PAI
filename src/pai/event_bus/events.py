@@ -102,3 +102,5 @@ class EventType(StrEnum):
     CHAT_DELTA = "chat.delta"
     CHAT_REPLY_DONE = "chat.reply_done"
     CHAT_STATUS = "chat.status"
+    SKILL_RUN = "skill.run"  # a skill run started: its steps (the live checklist, PAI-ORCH-023)
+    SKILL_STEP = "skill.step"  # one of its steps changed

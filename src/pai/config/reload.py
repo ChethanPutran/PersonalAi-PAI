@@ -42,6 +42,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "appearance": ("appearance",),
     "alerts": ("alerts",),
     "backups": ("backups.enabled", "backups.schedule", "backups.at", "backups.weekday", "backups.keep_last", "backups.include_files"),
+    "skills": ("skills.enabled", "skills.max_per_user", "skills.max_body_chars", "skills.run_retention_days"),
     "planning": (
         "orchestration.planning_strategy",
         "orchestration.staged_planning",
@@ -213,6 +214,15 @@ def _reload_backups(context: Any, config: Any) -> str:
     return f"backups: {'on' if b.enabled else 'off'}, {b.schedule.value} at {b.at} UTC, keep {b.keep_last}"
 
 
+def _reload_skills(context: Any, config: Any) -> str:
+    """Hand the switch and the limits to the running SkillService (PAI-ORCH-023); a run already going is untouched."""
+    service = getattr(context, "skills", None)
+    if service is None:
+        return "skills are not running on this server"
+    service.update_config(config.skills)
+    return f"skills: {'on' if config.skills.enabled else 'off'}"
+
+
 def _reload_planning(context: Any, config: Any) -> str:
     """Swap the planning strategy registry (PAI-ORCH-031). A request already running keeps the strategy it started
     with (it holds its own reference); the new registry is built completely before the single assignment."""
@@ -265,6 +275,7 @@ _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "appearance": _reload_appearance,
     "alerts": _reload_alerts,
     "backups": _reload_backups,
+    "skills": _reload_skills,
 }
 
 

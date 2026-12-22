@@ -309,9 +309,12 @@ async def _run_chat_turn(
     await db_session.commit()
 
     # 1b. Over the account's usage limit: say so plainly instead of failing a plan. Slash commands call no
-    # model, so they still run (/usage shows why).
+    # model, so they still run (/usage shows why); one that starts a full request (/run) is refused like any other.
     guard = getattr(orchestrator, "usage_guard", None)
-    if guard is not None and not orchestrator.command_registry.is_command(request.message):
+    if guard is not None and (
+        not orchestrator.command_registry.is_command(request.message)
+        or orchestrator.command_registry.acts(request.message)
+    ):
         try:
             await guard.check(user_id)
         except UsageLimitExceeded as exc:
@@ -512,11 +515,17 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
+#: What a client is told about a skill run (the bus event also carries the user and session it belongs to).
+_SKILL_FRAME_FIELDS = ("run_id", "skill_id", "name", "steps", "step", "title", "status", "note")
+
+
 class ChatStreamEvent(StrEnum):
     """SSE event names of ``POST /chat/stream`` that carry the plan card (the wire values the clients read)."""
 
     PLAN = "plan"
     STEP = "step"
+    SKILL_RUN = "skill.run"  # a skill run started: its steps
+    SKILL_STEP = "skill.step"  # one of them changed
 
 
 class StreamPlanStep(BaseModel):
@@ -597,7 +606,8 @@ async def chat_stream(
     device_id, device_name, duration_ms, elapsed_ms} as each plan task starts/finishes;
     ``confirm`` {task_id, capability, reason, confirmation} when a step
     needs the user's approval (the page answers with ``POST /tasks/{id}/confirm`` or ``/deny``), then ``confirm_done`` {task_id, outcome} when it was
-    answered on any device (the page closes its dialog); ``delta`` {delta}
+    answered on any device (the page closes its dialog); ``skill.run`` {run_id, skill_id, name, steps: [{step, title,
+    status}]} when a skill starts and ``skill.step`` {run_id, step, title, status, note} as its steps change; ``delta`` {delta}
     for each piece of the reply (already sanitized); ``done`` — the same JSON as
     ``POST /chat``'s ChatResponse; ``error`` {message}. Closing the connection stops the
     request (the user pressed stop).
@@ -711,6 +721,14 @@ async def chat_stream(
             ).model_dump(mode="json"),
         )
 
+    async def _on_skill(event: Event) -> None:
+        d = event.data
+        if d.get("request_id") != request_id:
+            return
+        name = ChatStreamEvent(str(getattr(event.event_type, "value", event.event_type)))
+        frame = {k: d[k] for k in _SKILL_FRAME_FIELDS if k in d}
+        hub.put(name, {**frame, "elapsed_ms": _elapsed_ms(request_started)})
+
     async def _on_confirm(event: Event) -> None:
         """A step of THIS chat needs the user's approval: the web page shows its own dialog (the same choice the
         app offers). Only the server-built, secret-masked `confirmation` goes out, never the raw parameters."""
@@ -740,6 +758,7 @@ async def chat_stream(
     sub_id = await orchestrator.event_bus.subscribe("chat.status", _on_status)
     step_ids = [await orchestrator.event_bus.subscribe(EventType.DAG_STARTED.value, _on_plan)]
     step_ids += [await orchestrator.event_bus.subscribe(t, _on_step) for t in ("dag.task_started", "dag.task_finished")]
+    step_ids += [await orchestrator.event_bus.subscribe(t, _on_skill) for t in (EventType.SKILL_RUN, EventType.SKILL_STEP)]
     step_ids.append(await orchestrator.event_bus.subscribe("task.confirmation_requested", _on_confirm))
     step_ids.append(await orchestrator.event_bus.subscribe("task.confirmation_resolved", _on_confirm_done))
     runner = asyncio.create_task(_run(), name=f"chat_stream:{request_id}")

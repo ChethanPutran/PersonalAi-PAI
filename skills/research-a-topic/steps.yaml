@@ -1,0 +1,24 @@
+steps:
+  - id: find
+    say: "Search the web for {{ topic }}"
+    do: web.search
+    with: {query: "{{ topic }}", limit: "{{ results }}"}
+  - id: sources
+    say: List what was found
+    do: text.render_list
+    with:
+      items: {$ref: {task: find, path: /results}}
+      template: "- {title} ({url}): {snippet}"
+  - id: summary
+    say: Write the summary
+    do: text.summarize
+    with:
+      text: {$ref: {task: sources, path: /text}}
+      instruction: "Summarize what these search results say about {{ topic }} in at most 8 bullet points, then list the links used."
+  - id: save
+    say: Save it as a note
+    do: notes.create
+    with:
+      title: "{{ topic }} ({{ today }})"
+      body: {$ref: {task: summary, path: /text}}
+      tags: [research]

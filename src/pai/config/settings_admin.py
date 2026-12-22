@@ -167,17 +167,26 @@ def secret_paths(schema: Mapping[str, Any]) -> list[str]:
 # ───────────────────────────────────────────────────────────── files
 
 
+def parse_yaml_dict(text: str, source: str) -> dict[str, Any]:
+    """The mapping a YAML text holds ({} when it is empty); ``source`` names it in the error."""
+    try:
+        data = yaml.safe_load(text) or {}
+    except yaml.YAMLError as exc:
+        raise SettingsError(f"{source}: cannot read: {exc}", status=500) from exc
+    if not isinstance(data, dict):
+        raise SettingsError(f"{source}: the top level must be a mapping", status=500)
+    return data
+
+
 def load_yaml_dict(path: str | Path) -> dict[str, Any]:
     p = Path(path)
     if not p.is_file():
         return {}
     try:
-        data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError) as exc:
+        text = p.read_text(encoding="utf-8")
+    except OSError as exc:
         raise SettingsError(f"{p}: cannot read: {exc}", status=500) from exc
-    if not isinstance(data, dict):
-        raise SettingsError(f"{p}: the top level must be a mapping", status=500)
-    return data
+    return parse_yaml_dict(text, str(p))
 
 
 HEADER = (

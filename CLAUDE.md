@@ -127,6 +127,7 @@ src/pai/
   security/         — SecurityManager, JWT auth, PromptGuard, PluginGuard, AuditLogger
   server/           — FastAPI app factory, lifespan, shutdown (backend only)
   session/          — AsyncSession management
+  skills/           — Step-by-step processes a user saves and runs by name (`/run`, see its README)
   storage/          — SQLAlchemy ORM models, async database, repositories
   tasks/            — TaskManager, state machine, TaskStore
   utils/            — Timezone, structured-text parsing, sqlite path helpers (no shared error hierarchy: exceptions live in their modules)
@@ -171,6 +172,8 @@ device/               — SEPARATE installable package `pai-device` (import name
                       it only speaks the backend's public API. Install it alone on a device: `pip install ./device`
   src/pai_update/   — the signed-update client library shipped in the same package (the backend imports it too: `pai.updates`)
   tests/            — device tests (run with the device package alone)
+
+skills/                — Built-in skills, one folder each (`SKILL.md` + `steps.yaml`), read by `src/pai/skills/files.py`
 
 prompts/
   chat/reply/       — versioned, current v1.8.0 (see its _meta.yaml)
@@ -583,6 +586,12 @@ Things that bit before, so they do not come back:
 - Tool output is untrusted DATA: sanitised by `PromptGuard`, size-bounded, boundary-wrapped. Never put it in the instruction part of a prompt. Never send empty text to `sanitize_response` (it returns a canned reply).
 - Prompt: `prompts/agent/react` (versioned like any other; see Prompt Versioning).
 - Tests: `.venv/bin/python -m pytest tests/agent tests/prompts/test_agent_react_prompt.py -q`.
+
+## Skills (step-by-step processes)
+
+- `src/pai/skills/` (see its README; PAI-ORCH-023, `skills.enabled`, default off, reloadable): a user's named procedure, run by `/run <name> [value ...]` or `POST /skills/{id}/run`. `SkillRun` is the `hierarchical` engine with the user's steps as the outline, pinned for the request (`SkillStrategy`, `own_outline`) whatever `planning_strategy` says. A step is words (`say`, one planner call) or a fixed call (`do` + `with`, no model); `{{ }}` takes parameters and dates only. Built-in skills are files in `skills/<slug>/`.
+- **No authority**: every action still goes through authorization, confirmation and audit; no model adds, drops or rewords a step; only the signed-in owner stores a skill. A denial stops the run. Steps that read a result (`$ref`) need `orchestration.task_references`.
+- The chat stream carries `skill.run` / `skill.step` (the live checklist: `frontend/lib/ui/skills/`, the app's Skills tab). Tests: `.venv/bin/python -m pytest tests/skills -q -n 4`; `flutter test test/skills`.
 
 ## Watchers (long-running jobs)
 

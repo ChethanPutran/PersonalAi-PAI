@@ -130,6 +130,9 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
             event_bus=context.orchestrator._event_bus,
         )
         await context.alerts.start()
+        skills = getattr(context, "skills", None)
+        if skills is not None:
+            await skills.initialize()  # reads the built-in skills, closes runs a stopped server left open
         backups = getattr(context, "backups", None)
         if backups is not None:
             await backups.start()  # admin Backups: recovers an interrupted run, starts the schedule

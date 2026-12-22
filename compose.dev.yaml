@@ -116,6 +116,7 @@ services:
       - ./device/src:/app/device/src
       - ./config:/app/config
       - ./prompts:/app/prompts
+      - ./skills:/app/skills
       - ./plugin_registry:/app/plugin_registry
       - pai-data:/app/data
       - pai-logs:/app/logs

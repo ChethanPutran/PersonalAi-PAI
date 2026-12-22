@@ -53,6 +53,7 @@ class ChatCommand(ABC):
     aliases: Sequence[str] = ()
     description: str = ""
     usage: str = ""
+    acts: bool = False  # True: it starts a full request (models, tools), so the usage limit applies to it
 
     @abstractmethod
     async def execute(
@@ -95,6 +96,11 @@ class CommandRegistry:
         except IndexError:
             return False
         return bool(_NAME_RE.match(first))
+
+    def acts(self, text: str) -> bool:
+        """True iff `text` is a command that starts a full request (``/run``)."""
+        resolved = self.resolve(text)
+        return resolved is not None and resolved[0].acts
 
     def resolve(self, text: str) -> tuple[ChatCommand, list[str]] | None:
         """

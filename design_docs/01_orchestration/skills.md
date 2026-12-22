@@ -7,12 +7,12 @@
 | Document ID | PAI-ORCH-023 |
 | Title | Skills: step-by-step processes PAI runs in order, and guidance the planner is offered |
 | Module | [01 Orchestration](README.md) |
-| Status | Proposed |
-| Implementation status | Not started. Design only (first 2026-12-13, revised 2026-12-22). Nothing in this document exists in code yet |
+| Status | Accepted |
+| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Section 9 has the rest |
 | Created / Updated | 2026-12-13 / 2026-12-22 |
-| Version | 0.2 |
+| Version | 0.3 |
 | Related | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) (PAI-ORCH-018), [dag_planner/plan_checks.md](dag_planner/plan_checks.md) (PAI-ORCH-017), [dag_planner/task_references_design.md](dag_planner/task_references_design.md) (taint), [capability_routing.md](capability_routing.md) (capability retrieval is the model for skill selection), [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) (the `hierarchical` run executes a procedure), [integrations_mcp.md](../02_plugin_system/integrations_mcp.md) (PAI-PLG-019: the services skills use), [routines plan](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part A, replaced by procedures) |
-| Implementation references | none yet. Expected: `src/pai/skills/` (store, linter, selector), `src/pai/api/routes/skills.py`, `prompts/planning/goal_decomposition` (new version with a SKILLS block), `skills/` (built-in skill files in the repo), `config/models` (`skills:` group), `src/pai/storage/models.py` (`skills`, `skill_versions`, `skill_runs`), `frontend/lib/skills/`, `frontend/lib/ui/skills/` |
+| Implementation references | `src/pai/skills/` (README there), `src/pai/api/routes/skills.py`, `src/pai/storage/repositories/skill.py`, `src/pai/config/models/skills.py`, `skills/` (built-in skills), `src/pai/planning/strategies/hierarchical.py` (the engine and its hooks), `tests/skills/`. `frontend/lib/skills/`, `frontend/lib/ui/skills/`, `frontend/test/skills/` |
 
 ## 2. Problem Statement
 
@@ -102,9 +102,9 @@ steps:
 | Step field | Meaning |
 |---|---|
 | `say` | A step in words. The planner turns this one step into tasks when it is its turn |
-| `do` + `with` | A fixed call. No model is used. `with` takes literals, `{{ parameter }}` or a `$ref` to an earlier fixed step |
+| `do` + `with` | A fixed call. No model is used, and `say` beside it is only the label in the checklist. `with` takes literals, `{{ parameter }}` or a `$ref` to an earlier fixed step |
 | `after` | Steps it waits for. Default: the previous one, so a plain list is strictly in order. `after: []` lets steps run side by side |
-| `on_failure` | `stop` (default) or `continue` |
+| `on_failure` | `stop` (default) or `continue`: the run goes on, except for steps that read this step's result with a `$ref`. Steps that only come later still run |
 | `checkpoint` | Pause after the step, show the result, ask to continue |
 | `expects` | What the result should be, in words (shown to the planner) |
 
@@ -118,12 +118,12 @@ the plan record. A procedure is that run with **the user's steps as the outline*
 
 1. `SkillRunner` checks what the skill needs. Missing connector or device: say so with a Connect button, run nothing.
 2. Parameters come from the message or the run form; a missing required one is asked **before** step 1.
-3. The steps become an `Outline`; the outline model call is skipped. `HierarchicalRun` already accepts one in its constructor; it needs a
-   `start_with(outline)` entry, and the three-step minimum (a rule for model-written outlines) does not apply.
+3. The steps become an `Outline`; the outline model call is skipped (`SkillRun`, a `HierarchicalRun` whose steps are given), and the
+   three-step minimum (a rule for model-written outlines) does not apply.
 4. Worded steps are expanded one at a time by the planner, with the guidance text and earlier results as data. Fixed steps skip the
    planner but **not** the verifier. A skill of fixed steps only makes no planning call at all.
 5. `hierarchical_revise` is off for procedures: a model may not reword, drop or add the user's steps.
-6. A step whose own call was wrong is planned once more (existing behaviour). A denial, timeout or lost device stops the run
+6. A worded step whose own call was wrong is planned once more (existing behaviour); a fixed step is not, since the same call would fail again. A denial, timeout or lost device stops the run
    (or that step, with `on_failure: continue`) and is never worked around.
 7. At a checkpoint the run is saved as `waiting` and its result shown. "Continue" resumes through the plan-resume path; "change it: ..."
    repeats that step once with the note; "stop" ends it. A wait ends after `skills.checkpoint_timeout_hours` (24).
@@ -152,7 +152,9 @@ Procedures are never pasted into the planner prompt; this section is about guide
 ### 5.5 Authoring
 - **From a finished request ("Save as skill", phase 2):** built by code from the plan that ran: each task becomes a fixed step, `$ref`s are kept,
   and the user picks which values become parameters. No model writes it. Values that came from untrusted content are left blank for the user to fill in.
-- **In chat ("make a skill that ..."):** a model writes a draft, shown in the editor. Only the user's Save stores it.
+- **PAI writes it ("make a skill that ...", phase 2, asked for by the owner 2026-12-22):** the user says what the skill should do, a model writes a draft from
+  the capabilities they have, the linter checks it and its findings go back to the model once, and the draft opens for review. Only the user's Save stores it,
+  and they can edit it first. Works from chat and from the editor's "Describe it" box, beside writing one by hand.
 - API (`/skills`, owner only; someone else's skill = 404): list, get, create, update, delete, fork, reset, `POST /skills/dry-run {text}` (which skills would match, and why), `POST /skills/{id}/run`, `GET /skills/runs`, `POST /skills/runs/{id}/continue|stop`, versions and diff.
 - Lint on every save: valid header; every `do` capability exists and its `with` fits the schema; `after` has no cycle; every `{{ }}` is declared; no `agent.*`, `schedule.*` or skill started from a skill; body at most `skills.max_body_chars`; description present and not vague (too short, no verb); no secret-looking strings (tokens, passwords, private keys); no instruction that tries to name an approval bypass. Errors reject the save; warnings are returned with it.
 - Slash commands: `/skills`, `/skill show <name>`, `/skill off|on <name>`, `/run <name> [param=value ...]`.
@@ -212,20 +214,40 @@ New events on the existing chat stream: `skill.run` (steps and states), `skill.s
 
 ## 9. Implementation Status
 
-Not started. Order (each line is one PR unless noted):
+Phase 1 is built. Order (each line is one PR unless noted):
 
 | Phase | Backend | Frontend |
 |---|---|---|
-| 1 | Loader, tables, store, linter, `SkillRunner` over `HierarchicalRun` (worded and fixed steps, parameters), `/skills` API and run routes, `/run`, events, `skills.enabled` (off), no-authority test | Skills list, run form, live checklist (own PR) |
-| 2 | Checkpoints and waiting runs, "Save as skill" from a finished plan, trigger phrases | Checkpoint card, editor, Save as skill, notification |
+| 1 (built) | Loader, tables, store, linter, `SkillRunner` over `HierarchicalRun` (worded and fixed steps, parameters), `/skills` API and run routes, `/run`, events, `skills.enabled` (off), no-authority test | Skills list, run form, live checklist |
+| 2 | PAI drafts a skill from a description, checkpoints and waiting runs, "Save as skill" from a finished plan, trigger phrases | Editor with "Describe it", draft review in chat, checkpoint card, Save as skill, notification |
 | 3 | Guides: selector, SKILLS block in a new `goal_decomposition` version and in the agent prompt, dry run, forks and update diff | Guide editing, "which skill matches?" |
-| 4 | Drafting in chat, schedules for fixed skills, stats | Admin page, web Skills list |
+| 4 | Schedules for fixed skills, stats | Admin page, web Skills list |
 | Later | Admin-shared skills, import from a file, scheduled worded steps | |
 
 Phase 1 does not depend on integrations: it is useful with files, notes and web search. First built-ins: *Research a topic* (web search,
 summary, note), *Check my server* (system, disk, containers), and *Morning brief* once Calendar and Gmail are connected.
 
+What phase 1 built, and where it differs from the text above:
+
+- `SkillStrategy` pins the steps for the request (`own_outline`): no route classification, no "try again" or pending-question handling, and a newer chat
+  message neither amends nor replaces the run (`busy_session_policy`).
+- A step is planned with only its own words and the guidance as the goal, so a device or file another step names cannot steer it.
+- Before anything runs: the required plugins, and the capability of every fixed step (not of an `on_failure: continue` step), must be available now.
+- A built-in skill's folder is its short name, and a user cannot take that name, so `/run <name>` means one skill. The name may be typed with spaces.
+- `/skill off` works on the user's own skills. Switching a built-in off for one user needs a table and comes with forks (phase 3).
+- `skill_runs` keeps `request_id` (known at the start, and the key of the trace and plan records) instead of `plan_id`. `skill_versions`, `skill_stats`, `forked_from`
+  and guides (`kind: guide`) come with the phases that use them. `checkpoint` is refused as an unknown field until phase 2.
+- Steps that read an earlier step's result need `orchestration.task_references`; without it the save and the run are refused in plain words.
+- The app has a Skills tab (group Automate) in both looks: list with what is missing and the last result, a page per skill (steps, guidance, last runs, on/off
+  and delete for the user's own) and a form for the values. Run sends the `/run` message to the Assistant, so approvals, history and Stop are the chat's own.
+  The form shows each parameter's description and default, which the saved-prompt form (PAI-FE-009) has no room for, so it is its own dialog.
+- The checklist card sits above the activity feed, which keeps showing the tool calls inside a step. The web chat ignores the two new frames until phase 4.
+- Until the phase 2 editor, a user's own skill is created with `POST /skills`.
+- Runs left open by a stopped server are marked `stopped` at startup and go back to `running` if the plan is resumed.
+
 ## 10. Testing and Validation
+
+Phase 1: `.venv/bin/python -m pytest tests/skills -q -n 4` (definition and linter, the run on the real engine, the API on the real app); `flutter test test/skills` (reading, the `/run` message, the checklist, the screens in both looks).
 
 Procedures: order is kept for worded and fixed steps; no step is added, dropped or reworded; a fixed-only skill makes zero planner calls (counted on a fake); a denied step
 stops the run; `on_failure: continue` skips only dependants; a checkpoint survives a restart and runs nothing twice; a missing connector runs nothing; a skill
@@ -247,6 +269,7 @@ Guides and storage: header parsing and lint cases (unknown capability, oversize,
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-13 | First design (proposal), written from the design discussion. Not implemented |
+| 0.3 | 2026-12-22 | Phase 1 built; "PAI writes the skill" moved from phase 4 to phase 2 at the owner's request |
 | 0.2 | 2026-12-22 | Procedures added (ordered steps run through `HierarchicalRun`, fixed steps, checkpoints, run records), frontend designed, integrations used by steps; replaces routines (PAI-AGT-006 Part A); open decisions settled |
 
 ## 13. References

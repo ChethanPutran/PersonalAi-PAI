@@ -75,6 +75,8 @@ class HierarchicalStart:
     plan: Plan
     run: HierarchicalRun | None
     fallback_reason: str | None = None
+    #: the run ended before anything could be planned: ``plan`` is only its closing reply, which ``drive`` composes
+    nothing_ran: bool = False
 
 
 def usage_stop_text(run: HierarchicalRun) -> str:
@@ -105,6 +107,9 @@ class HierarchicalFlow:
         """The outline and the first plan; the goal planned in one shot when the outline is not usable."""
         run = strategy.new_run(self.host.planner, goal, planning_context)
         plan = await run.start()
+        await run.notify()
+        if plan is None and run.fallback_reason is None and run.stop is not None:
+            return HierarchicalStart(run.reply_plan(), run, nothing_ran=True)
         if plan is None:
             logger.info("Hierarchical: planning in one shot ({})", run.fallback_reason)
             return HierarchicalStart(
@@ -139,8 +144,10 @@ class HierarchicalFlow:
             while not run.asked:
                 if host.is_cancel_requested(context.request_id):
                     run.cancel(last_result)
+                    await run.notify()
                     break
                 nxt = await run.advance(last_result)
+                await run.notify()
                 await self._report(run, context, reply_sink)
                 if nxt is None:
                     break
@@ -269,9 +276,8 @@ class HierarchicalFlow:
             "source_device_id": context.source_device_id,
         }
         restored = await self._restore_results(job, outline)
-        run = HierarchicalRun.from_record(
+        run = strategy.restore_run(
             host.planner,
-            strategy.limits,
             job.row["goal"],
             planning_context,
             meta,

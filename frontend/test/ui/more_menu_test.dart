@@ -68,9 +68,13 @@ void main() {
     await t.pumpAndSettle();
     final sheet = find.byKey(const Key('more-sheet'));
     expect(sheet, findsOneWidget);
-    for (final label in ['Agents', 'Notes', 'Capabilities', 'Automations', 'Settings']) {
+    final list = find.descendant(of: sheet, matching: find.byType(Scrollable));
+    for (final label in ['Agents', 'Automations', 'Skills', 'Notes', 'Capabilities', 'Settings']) {
+      await t.scrollUntilVisible(find.byKey(Key('more-$label')), 60, scrollable: list); // taller than the sheet
       expect(find.descendant(of: sheet, matching: find.text(label)), findsOneWidget, reason: label);
     }
+    await t.ensureVisible(find.byKey(const Key('more-Capabilities')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('more-Capabilities')));
     await t.pumpAndSettle();
     expect(selected, [PaiTab.plugins.index]);
