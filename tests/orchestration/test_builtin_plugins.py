@@ -154,9 +154,9 @@ def test_metadata_is_declared_on_the_family_and_read_by_the_planner_side_code():
 
     assert all(
         output_trusted(c)
-        for c in ("calc.eval", "time.now", "task.list", "schedule.list", "watch.status", "device.list", "usage.get")
+        for c in ("calc.eval", "time.now", "task.list", "schedule.list", "device.list", "usage.get")
     )
     assert not any(
-        output_trusted(c) for c in ("web.search", "notes.get", "document.read", "text.summarize", "text.render_list", "artifact.create")
+        output_trusted(c) for c in ("web.search", "notes.get", "document.read", "text.summarize", "text.render_list", "artifact.create", "watch.status")
     )
     assert {"transfer", "watch", "agent", "artifact"} <= set(family_keywords())

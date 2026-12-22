@@ -1410,7 +1410,10 @@ class MemoryManager(Manager):
     # Session / maintenance
     # ------------------------------------------------------------------
 
-    async def clear_session(self, session_id: str | None = None) -> None:
+    async def clear_session(self, session_id: str) -> None:
+        """Clear ONE session's short-term records. A missing id is refused: it used to wipe every user's records."""
+        if not session_id:
+            raise ValueError("clear_session requires a session_id")
         await self._ensure_initialized()
         try:
             await self.short_term.clear(session_id=session_id)

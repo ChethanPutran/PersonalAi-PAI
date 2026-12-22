@@ -89,7 +89,7 @@ Declare the action in the manifest (`permissions: ["filesystem:write"]`) so risk
 | Step | Task | Status | Reference |
 |---|---|---|---|
 | 1 | Registry and scope evaluators | Done | `permissions/`, `scopes/` |
-| 2 | Supply `network_hosts` and accept host/port capabilities | Not started | `network.py`, `manager.py` |
+| 2 | Supply `network_hosts` and accept host/port capabilities | Done 2026-12-22 (config `security.authorization.network_hosts`, default empty = deny) | `network.py`, `manager.py` |
 | 3 | Action-aware manifest permissions | Not started | `manager.py:308-312` |
 
 ## 8. Implementation Status
@@ -111,6 +111,7 @@ See sections 4 and 6.
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-22 | 1.1 | `NetworkScope` accepts a `host` (+ optional `port`) as well as a `url`, validates both, and reads its allowlist from `security.authorization.network_hosts` (`SecurityManager` fills `ScopeContext.network_hosts`; empty = deny, `"*"` = any host). Tests `tests/security/test_network_scope.py` (ISS-0008) | `network.check` was always denied |
 
 ## 12. References
 
