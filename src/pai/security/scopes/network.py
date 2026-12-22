@@ -29,9 +29,11 @@ def _port_ok(raw: object) -> bool:
         return True
     if isinstance(raw, bool):
         return False
+    if not isinstance(raw, (int, str)):
+        return False
     try:
         return 1 <= int(raw) <= MAX_PORT
-    except (TypeError, ValueError):
+    except ValueError:
         return False
 
 
