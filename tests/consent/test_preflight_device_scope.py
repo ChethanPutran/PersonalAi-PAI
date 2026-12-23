@@ -50,9 +50,12 @@ async def test_device_scoped_capabilities_reach_the_confirmation_step(sec, manif
     assert "allowlisted" not in r.reason
 
 
-async def test_an_admin_is_allowed_without_a_prompt_but_never_around_the_scope(sec):
+async def test_an_admin_is_not_denied_by_the_scope_but_a_high_risk_action_still_asks(sec):
+    """The device scope never denies an admin's own device; screen.capture is HIGH risk, so since ISS-0438 the admin's
+    tester skip does not cover it: it asks (confirm), it is not allowed silently."""
     r = await preflight(sec, SCREEN, "screen.capture", admin=True)
-    assert r.decision == PreflightDecision.ALLOW, r.reason
+    assert r.decision == PreflightDecision.CONFIRM, r.reason
+    assert "allowlisted" not in r.reason
 
 
 async def test_only_the_device_being_tested_is_allowlisted(sec):

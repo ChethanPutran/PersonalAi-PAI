@@ -728,9 +728,11 @@ async def invoke_on_device(
 
     Same path as every other task: resolve -> authorize (policies, risk, audit) -> task record
     -> confirmation gate -> execute. The only special case: an ADMIN (decided here from the DB)
-    skips the confirmation prompt; policy DENY still blocks them. A non-admin whose action needs
-    confirmation gets HTTP 202 with ``awaiting_confirmation`` and the ``confirmation`` details;
-    they approve via ``POST /tasks/{task_id}/confirm`` and poll/stream the task.
+    skips the confirmation prompt of LOW/MEDIUM risk actions; policy DENY still blocks them, and a
+    HIGH/CRITICAL or parameter-bound action (shell.exec, process.kill, docker.stop, files.write ...)
+    asks them like anyone else (ISS-0438: a stolen admin token must not run host commands unasked).
+    Whoever's action needs confirmation gets HTTP 202 with ``awaiting_confirmation`` and the
+    ``confirmation`` details; they approve via ``POST /tasks/{task_id}/confirm`` and poll/stream the task.
     """
     dm = context.orchestrator.device_manager
     device = await dm.get(device_id)
@@ -749,6 +751,8 @@ async def invoke_on_device(
         session_id=payload.session_id or f"tester:{user_id}",
         origin=Origin.USER_DIRECT,
         pre_approved=is_admin,  # set by the server only; never from the request
+        # ... and only an admin's convenience: a HIGH/CRITICAL or parameter-bound action still asks (ISS-0438).
+        admin_pre_approval=is_admin,
         device_id=device_id,
         source_device_id=source_device_id,  # the target's "allow remote use" switch applies unless == device_id
         # Trusted scope: the device was just checked to be this user's own and online.

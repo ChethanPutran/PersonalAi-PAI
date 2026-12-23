@@ -58,7 +58,9 @@ blindly and without letting a device run work it was not asked for.
 
 ### 4.4 Interactive/remote use cases
 
-`POST /devices/{id}/invoke` (plugin tester) is not a shortcut: it builds an `ExecutionContext` (`origin=USER_DIRECT`, `source_device_id` from `X-PAI-Device-Id`) and a `TaskSpec` and calls `TaskManager.run`, so authorization, confirmation and audit are unchanged. Only a server-decided admin skips the confirmation prompt (never policy denies). Needs the device owned by the caller and connected (409 otherwise).
+`POST /devices/{id}/invoke` (plugin tester) is not a shortcut: it builds an `ExecutionContext` (`origin=USER_DIRECT`, `source_device_id` from `X-PAI-Device-Id`) and a `TaskSpec` and calls `TaskManager.run`, so authorization, confirmation and audit are unchanged. Only a server-decided admin skips the confirmation prompt (never policy denies), and only below HIGH risk: a HIGH/CRITICAL action (static registry or manifest `risk`) or one whose approval is pinned to exact parameters (`consent.binding.BOUND_PARAMETERS`: `shell.exec`, `process.kill`, `docker.start|stop|restart`, `transfer.*`) waits for approval like anyone's (HTTP 202, `awaiting_confirmation`). The route marks the skip `ExecutionContext.admin_pre_approval`; `TaskManager.run` drops it once the capability is resolved (`security/risk/pre_approval.admin_pre_approval_covers`). The app's local tester preflight (`POST /authorize/preflight`) applies the same rule (ISS-0438: a stolen admin token must not run host commands unasked). Needs the device owned by the caller and connected (409 otherwise).
+
+`POST /system/actions/execute` (admin only) runs an action AS another user through `execute_action`: nothing is pre-approved (that user's grants and confirmations apply) and every call is audited as `action_execute` (admin, user, capability, device).
 
 ## 5. Known Limitations (confirmed in source)
 
@@ -126,3 +128,4 @@ Full evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) (PAI-D
 | 2026-12-13 | 1.4 | Heartbeat lease (`tasks` in the heartbeat, `min_age` reconcile) | ISS-0258 |
 | 2026-12-13 | 1.5 | Turning remote use off cancels running remote tasks, backend and device (section 5.2) | ISS-0266 |
 | 2026-12-13 | 1.6 | Disabling a plugin or revoking a permission cancels the running tasks it covers (section 5.3) | ISS-0273 |
+| 2026-12-23 | 1.7 | The admin tester skip no longer covers HIGH/CRITICAL or parameter-bound actions; admin execute-as-user is audited (section 4.4) | ISS-0438 |

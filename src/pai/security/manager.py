@@ -28,6 +28,7 @@ from pai.security.authorization.enforcement import enforce
 from pai.security.authorization.request import Actor, AuthorizationRequest, ResourceRef
 from pai.security.permissions.requirement import PermissionRequirement
 from pai.security.remote_access import remote_access_denial
+from pai.security.risk.pre_approval import admin_pre_approval_covers
 from pai.storage.repositories.device import DeviceRepository
 from pai.storage.repositories.plugin import UserPluginRepository
 from pai_bus import EventBus
@@ -115,6 +116,12 @@ from pai.plugins.config_schema import READ_ONLY_BLOCKED, path_policy  # noqa: E4
 DENY_ALL_PATHS: dict[str, Any] = {"allowed": [], "denied": ["/"], "read_only": True}
 
 _RISK_ORDER = [RiskLevel.LOW, RiskLevel.MEDIUM, RiskLevel.HIGH, RiskLevel.CRITICAL]
+
+
+def _manifest_risk(plugin_manifest: Any, capability: str) -> Any:
+    """The capability's declared ``risk`` in its manifest, or None (no manifest / not declared there)."""
+    cap_spec = plugin_manifest.get_capability(capability) if plugin_manifest is not None else None
+    return getattr(cap_spec, "risk", None)
 
 
 def _manifest_filesystem_roots(plugin_manifest: Any) -> list[str]:
@@ -982,7 +989,8 @@ class SecurityManager(Manager):
         """Would this call be allowed / need confirmation / be denied? (no side effects but audit)
 
         Used by the app's LOCAL (on-device) tester before it runs natively. The admin flag is
-        decided by the SERVER (never a client field); admin skips only the confirmation prompt.
+        decided by the SERVER (never a client field); admin skips only the confirmation prompt, and
+        never for a HIGH/CRITICAL or parameter-bound action (ISS-0438, ``admin_pre_approval_covers``).
         """
 
         def _done(decision: PreflightDecision, reason: str, info: ConfirmationInfo | None = None) -> PreflightResult:
@@ -1011,7 +1019,7 @@ class SecurityManager(Manager):
             parameters=parameters,
             origin=Origin.USER_DIRECT,
             session_id=session_id,
-            approved=is_admin,
+            approved=is_admin and admin_pre_approval_covers(capability, _manifest_risk(plugin_manifest, capability)),
             dry_run=True,
             # The route has verified this is the user's own, online device; without it every
             # device-scoped permission (screen, camera, input) is denied as "Device is not allowlisted".

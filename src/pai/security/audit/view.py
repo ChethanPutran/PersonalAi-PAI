@@ -183,6 +183,7 @@ _ADMIN_ACTIONS: dict[str, tuple[str, AuditCategory]] = {
     "run_goal": ("Ran a goal", AuditCategory.RUNS),
     "run_dag": ("Ran a test plan", AuditCategory.RUNS),
     "dag_node_kill": ("Stopped a step", AuditCategory.RUNS),
+    "action_execute": ("Ran an action as a user", AuditCategory.RUNS),
 }
 _ADMIN_PREFIX_CATEGORY: tuple[tuple[str, AuditCategory], ...] = (
     ("task_", AuditCategory.RUNS),

@@ -39,6 +39,10 @@ class ExecutionContext:
     # approved (e.g. a scheduled action under a valid standing consent). It resolves
     # APPROVAL_REQUIRED, never DENY.
     pre_approved: bool = False
+    # Set ONLY by trusted server code: ``pre_approved`` is an admin's convenience (the plugin tester), not a standing
+    # consent. It then never covers a HIGH/CRITICAL or parameter-bound action (`security.risk.pre_approval`, ISS-0438):
+    # `TaskManager.run` drops the pre-approval for those once the capability is resolved, so they ask like any other.
+    admin_pre_approval: bool = False
 
     goal: str | None = None
 
