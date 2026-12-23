@@ -98,6 +98,28 @@ export function fmtCost(usd) {
   return `${sign}$${trim(a.toFixed(6), 2)}`;
 }
 
+/** A USD amount shown in `currency` (ISO 4217 code) at `rate` units per 1 USD. USD = fmtCost exactly. */
+export function fmtMoney(usd, currency = 'USD', rate = 1) {
+  const code = String(currency || 'USD').toUpperCase();
+  if (code === 'USD' && Number(rate || 1) === 1) return fmtCost(usd);
+  if (usd == null || Number.isNaN(Number(usd))) return '—';
+  const v = Number(usd) * Number(rate || 1);
+  const digits = Math.abs(v) >= 1 || v === 0 ? 2 : 4;
+  try {
+    return new Intl.NumberFormat(undefined, { style: 'currency', currency: code, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
+  } catch {
+    return `${v.toFixed(digits)} ${code}`;                // an unknown code still shows the number and the code
+  }
+}
+
+/** What the admin typed for a balance: a decimal number in the shown currency, comma or dot. null = not a valid amount. */
+export function parseAmount(text) {
+  const t = String(text ?? '').trim().replace(/\s/g, '');
+  if (!/^\d+(?:[.,]\d+)?$/.test(t)) return null;
+  const v = Number(t.replace(',', '.'));
+  return Number.isFinite(v) ? v : null;
+}
+
 /** Token count, compact: 842, 1.2k, 3.4M. */
 export function fmtTokens(n) {
   if (n == null || Number.isNaN(Number(n))) return '—';

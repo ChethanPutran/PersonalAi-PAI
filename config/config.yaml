@@ -269,6 +269,10 @@ llm_cost:
   # price (see llm_pricing) cannot be deducted.
   initial_credits_usd: 2
   credits_path: ./data/llm_credits.json
+  # The currency the Usage page shows and takes the balance in (ISO 4217: USD, INR, EUR...), and how many units of it
+  # make 1 USD (fixed; nothing is fetched). Prices and the ledger stay in USD. Reloadable.
+  currency: USD
+  usd_exchange_rate: 1.0
 
 # ============================================================
 # EXECUTOR

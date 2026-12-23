@@ -5,7 +5,7 @@ import { h, clear, patchInto } from '../dom.js';
 import { icon } from '../icons.js';
 import { get, api } from '../api.js';
 import { skeletonRows, errorState, pageHead, btn, toast, busy, callout } from '../ui.js';
-import { fmtCost, fmtTokens, fmtNumber, fmtEpoch, sectionShares, sectionLabel, fmtSize, fmtModelPrice } from '../format.js';
+import { fmtCost, fmtMoney, parseAmount, fmtTokens, fmtNumber, fmtEpoch, sectionShares, sectionLabel, fmtSize, fmtModelPrice } from '../format.js';
 import { barChart } from '../charts.js';
 import { seriesArrays, goalBars } from '../usage_data.js';
 import { every } from '../poll.js';
@@ -109,14 +109,20 @@ export async function mount(container) {
   }
 
   function creditsCard(c) {
-    const input = h('input', { class: 'input', type: 'number', min: '0', step: '0.01', id: 'credits-input', 'aria-label': 'Credits you have now, in USD',
-      placeholder: 'Credits you have now (USD)', value: c.configured ? String(c.remaining_usd > 0 ? Number(c.remaining_usd.toFixed(4)) : 0) : '' });
+    // Shown and typed in llm_cost.currency; stored in USD (prices and the ledger are USD). A text field with a decimal
+    // keypad, not type=number: a number field's step made the browser refuse most decimals.
+    const cur = c.currency || 'USD';
+    const rate = Number(c.usd_exchange_rate) > 0 ? Number(c.usd_exchange_rate) : 1;
+    const money = (usd) => fmtMoney(usd, cur, rate);
+    const shown = c.configured ? Math.max(0, c.remaining_usd * rate) : null;
+    const input = h('input', { class: 'input', type: 'text', inputmode: 'decimal', autocomplete: 'off', id: 'credits-input', 'aria-label': `Credits you have now, in ${cur}`,
+      placeholder: `Credits you have now (${cur})`, value: shown == null ? '' : String(Number(shown.toFixed(4))) });
     input.addEventListener('focus', () => { editing = true; });
     input.addEventListener('blur', () => { editing = false; });
     const save = btn('Set balance', { variant: 'primary', ic: 'check', onclick: () => busy(save, async () => {
-      const v = Number(input.value);
-      if (input.value === '' || !Number.isFinite(v) || v < 0) { toast('Enter a credit amount in USD (0 or more).', 'error'); return; }
-      try { await api('PUT', '/system/llm/credits', { body: { balance_usd: v } }); toast('Credits updated.', 'success'); editing = false; await load(); }
+      const v = parseAmount(input.value);
+      if (v == null) { toast(`Enter a credit amount in ${cur}, e.g. 12.50 (0 or more).`, 'error'); return; }
+      try { await api('PUT', '/system/llm/credits', { body: { balance_usd: v / rate } }); toast('Credits updated.', 'success'); editing = false; await load(); }
       catch (e) { toast(e.message || 'Could not update credits', 'error'); }
     }) });
     const reset = btn('Use config value', { ic: 'retry', title: 'Drop the balance set here and go back to llm_cost.initial_credits_usd', onclick: () => busy(reset, async () => {
@@ -127,7 +133,7 @@ export async function mount(container) {
 
     if (!c.configured) {
       return h('div', { class: 'card credits' }, h('div', { class: 'stat-label' }, icon('coins'), 'Credits remaining'),
-        h('div', { class: 'faint' }, 'No balance set. Enter the credits you have on the gateway (USD) to track what is left — or set llm_cost.initial_credits_usd in config.'), form);
+        h('div', { class: 'faint' }, `No balance set. Enter the credits you have on the gateway (${cur}) to track what is left — or set llm_cost.initial_credits_usd (USD) in config.`), form);
     }
     const left = c.remaining_usd;
     const pctLeft = c.initial_usd > 0 ? Math.max(0, Math.min(100, 100 - (c.used_pct ?? 0))) : 0;
@@ -135,9 +141,10 @@ export async function mount(container) {
     const fill = h('div', { class: `credit-fill ${level}` }); fill.style.width = `${pctLeft}%`;
     return h('div', { class: 'card credits' },
       h('div', { class: 'stat-label' }, icon('coins'), 'Credits remaining'),
-      h('div', { class: `stat-value credit-${level}` }, fmtCost(left), c.exhausted ? h('small', {}, ' exhausted') : null),
+      h('div', { class: `stat-value credit-${level}` }, money(left), c.exhausted ? h('small', {}, ' exhausted') : null),
+      cur !== 'USD' ? h('div', { class: 'faint' }, `${fmtCost(left)} at ${rate} ${cur} per USD (llm_cost.usd_exchange_rate)`) : null,
       h('div', { class: 'credit-track', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(pctLeft)), 'aria-label': 'Credits remaining' }, fill),
-      h('div', { class: 'stat-foot' }, h('span', {}, `${fmtCost(c.spent_usd)} spent of ${fmtCost(c.initial_usd)} · ${c.source === 'admin' ? `balance set ${c.as_of ? fmtEpoch(c.as_of) : ''}` : 'from config, all tracked spend'}`)),
+      h('div', { class: 'stat-foot' }, h('span', {}, `${money(c.spent_usd)} spent of ${money(c.initial_usd)} · ${c.source === 'admin' ? `balance set ${c.as_of ? fmtEpoch(c.as_of) : ''}` : 'from config, all tracked spend'}`)),
       c.unpriced_calls ? h('div', { class: 'faint' }, `${c.unpriced_calls} call(s) have no known price and could not be deducted — set llm_pricing in config.`) : null,
       form);
   }

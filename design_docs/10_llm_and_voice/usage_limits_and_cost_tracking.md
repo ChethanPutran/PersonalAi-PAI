@@ -10,8 +10,8 @@
 | Status | Approved (as built) |
 | Implementation status | Partially Implemented (LLM token calls: Verified; voice STT/TTS and non-token usage are not attributed to a user or limited, section 5) |
 | Owner | LLM layer |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-23 |
+| Version | 1.1 |
 | Related Documents | [llm_router_and_providers.md](llm_router_and_providers.md), [model_registry_and_pricing.md](model_registry_and_pricing.md), [voice_pipeline.md](voice_pipeline.md), [media_generation.md](media_generation.md), [react_agent_runtime.md](../11_agents_and_automation/react_agent_runtime.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/llm/cost.py`, `src/pai/llm/limits.py`, `src/pai/llm/router.py:257-263`, `src/pai/app_context.py:196-201`, `src/pai/orchestration/orchestrator.py:404-412`, `src/pai/api/routes/chat.py:255-270,307`, `src/pai/api/routes/account.py:196`, `src/pai/api/routes/system.py:125,263,276`, `src/pai/agent/runtime.py:227,241` |
@@ -91,6 +91,7 @@ orchestrator attribution and reset), `test_llm_cost.py`, `test_llm_breakdown_cre
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited description | Design documentation system |
+| 2026-12-23 | 1.1 | Credits in a currency: `llm_cost.currency` (ISO 4217, default USD) and `llm_cost.usd_exchange_rate` (units per 1 USD, fixed), reloadable (group `credits`, `CostTracker.set_currency`), returned in the credits summary. The Usage page shows and takes the balance in that currency (`format.fmtMoney`, `parseAmount`) and sends `balance_usd = amount / rate`; the input is a decimal text field, not `type=number step=0.01` | ISS-0419: the balance field refused most decimals (the number field's step marked them invalid) and only showed USD. Tests: `tests/admin/js/credits_currency.test.mjs`, `tests/llm/test_llm_breakdown_credits.py`, `tests/admin/test_reload.py` |
 
 ## 8. Deep audit 2026-12-11
 
