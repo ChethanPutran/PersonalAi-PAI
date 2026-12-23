@@ -772,7 +772,11 @@ class QuietAssistantMessage extends StatelessWidget {
     this.progress,
     this.onShowSteps,
     this.approval,
+    this.footer,
   });
+
+  /// Shown under the finished reply ("Save as skill").
+  final Widget? footer;
 
   /// An approval this request waits for, shown under its plan ([QuietApprovalCard]).
   final Widget? approval;
@@ -830,6 +834,7 @@ class QuietAssistantMessage extends StatelessWidget {
                       child: BlinkingCursor(color: context.design.accentText, width: 2),
                     ),
                   ),
+                ?footer,
               ],
             ),
           ),

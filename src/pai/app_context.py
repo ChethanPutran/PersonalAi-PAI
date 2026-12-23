@@ -817,6 +817,7 @@ def _build_skills(
         references_enabled=config.orchestration.task_references,
         timezone_of=timezone_of,
         drafter=SkillDrafter(orchestrator.planner.goal_decomposer),
+        plans=orchestrator.plan_repo,
     )
     orchestrator.skills = service
     register_skill_commands(orchestrator.command_registry, service)
