@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import httpx2
@@ -17,22 +18,33 @@ import pytest
 import pytest_asyncio
 import yaml
 from fastapi import FastAPI
+from mcp.client.oauth import issuer_hash
+from mcp.shared.auth import OAuthClientInformationFull
+from pydantic import AnyUrl
 from sqlalchemy import text
 
-from pai.common.enums.integrations import AuthKind, ConnectionStatus
+from pai.common.enums.integrations import AuthKind, ConnectionStatus, SignInClient
 from pai.common.enums.permission import ConsentScope
 from pai.integrations import wiring
 from pai.integrations.catalog import ConnectorSpec
 from pai.integrations.client import CallProblem, ServiceCallError, ServiceClient
-from pai.integrations.oauth import LINK_SECONDS, build_oauth_app
+from pai.integrations.oauth import CALLBACK_ROUTE, COMPANIES, LINK_SECONDS, ClientKeys, SignInCompany, build_oauth_app
 from pai.security.consent.binding import BindingMode, ParamBinding
 from pai.server.factory import create_application
 from tests.integrations.fake_service import MAX_BYTES, FakeService, build_server, running
-from tests.integrations.fake_sign_in import FakeSignIn, sign_in_settings
+from tests.integrations.fake_sign_in import ISSUER, FakeSignIn, sign_in_settings
 from tests.leaks.helpers import isolated_config
 
 HOME = "http://localhost:8000"
 API = "/api/v1"
+#: What the owner got for PAI at a company that does not let it register itself.
+OWN = OAuthClientInformationFull(
+    client_id="owners-app",
+    client_secret="owners-secret",
+    redirect_uris=[AnyUrl(f"{HOME}{API}/integrations/oauth/{issuer_hash(ISSUER)}/callback")],
+    token_endpoint_auth_method="client_secret_post",
+    scope="read",
+)
 
 
 @dataclass
@@ -92,18 +104,26 @@ class World:
 
 
 @pytest_asyncio.fixture
-async def world(tmp_path: Path, full_spec: ConnectorSpec, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[World]:
+async def world(
+    tmp_path: Path, full_spec: ConnectorSpec, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> AsyncIterator[World]:
+    """Parametrized with a dict, the connector file gets those entries too."""
     sign_in = FakeSignIn()
+    company = SignInCompany(ISSUER, COMPANIES[SignInClient.GOOGLE].params)
+    monkeypatch.setitem(COMPANIES, SignInClient.GOOGLE, company)
     async with running(build_server(auth_server_provider=sign_in, auth=sign_in_settings())) as service:
         service.token = None  # the server checks its own tokens
         folder = tmp_path / "connectors"
         folder.mkdir()
         spec = full_spec.model_dump(mode="json") | {"auth": "oauth", "token_help": "", "scopes": ["read"]}
+        spec |= getattr(request, "param", {})
         (folder / "demo.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
         config = isolated_config(tmp_path)
         config.integrations.enabled = True
         config.integrations.directory = str(folder)
         config.integrations.public_base_url = HOME
+        config.secrets.integrations_google_client_id = OWN.client_id
+        config.secrets.integrations_google_client_secret = OWN.client_secret
         client = ServiceClient(max_result_bytes=MAX_BYTES, transport=service)
         monkeypatch.setattr(wiring, "ServiceClient", lambda **_: client)
         monkeypatch.setattr(wiring, "build_oauth_app", partial(build_oauth_app, transport=service))
@@ -127,6 +147,33 @@ async def test_signing_in_connects_the_service(world: World) -> None:
         stored = " ".join(str(row) for row in (await session.execute(text("SELECT * FROM integration_oauth"))).all())
     secrets = [*world.sign_in.access, *world.sign_in.refresh]
     assert stored and not [secret for secret in secrets if secret in stored]
+
+
+@pytest.mark.parametrize("world", [{"client": "google"}], indirect=True)
+async def test_a_company_that_registers_nobody_gets_the_owners_client(world: World) -> None:
+    world.sign_in.clients = {"owners-app": OWN}
+    async with world.browser() as browser:
+        onward = (await world.press(browser, await world.link())).headers["location"]
+        asked = parse_qs(urlsplit(onward).query)
+        assert asked["client_id"] == ["owners-app"] and asked["access_type"] == ["offline"]
+        assert (await browser.get(await world.at_the_service(onward))).status_code == 200
+    assert await world.search() == {"found": ["milk"]}
+    assert list(world.sign_in.clients) == ["owners-app"], "PAI did not register itself"
+    world.sign_in.forget(only_access=True)
+    assert await world.search() == {"found": ["milk"]} and world.sign_in.refreshed == 1
+
+
+def test_a_service_without_the_owners_client_is_not_offered(full_spec: ConnectorSpec) -> None:
+    google = full_spec.model_copy(update={"id": "g", "auth": AuthKind.OAUTH, "client": SignInClient.GOOGLE})
+    both = {"demo": full_spec, "g": google}
+    assert set(wiring._usable(both, {})) == {"demo"}
+    assert set(wiring._usable(both, {SignInClient.GOOGLE: ClientKeys("id", "secret")})) == {"demo", "g"}
+
+
+def test_the_setup_guide_names_the_callback_google_must_know() -> None:
+    guide = Path(__file__).parents[2] / "docs" / "installation" / "google-services.md"
+    path = CALLBACK_ROUTE.format(issuer_hash=issuer_hash(COMPANIES[SignInClient.GOOGLE].issuer))
+    assert f"http://localhost:8000{API}{path}" in guide.read_text(encoding="utf-8")
 
 
 async def test_the_page_names_the_account_and_cannot_be_framed_or_scripted(world: World) -> None:

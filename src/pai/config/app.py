@@ -193,6 +193,13 @@ class SecretSettings(BaseSettings):
     )
     generation_api_key: str | None = Field(default=None, validation_alias="GENERATION__API_KEY", repr=False)
     maps_google_api_key: str | None = Field(default=None, validation_alias="MAPS__GOOGLE_API_KEY", repr=False)
+    # The owner's app at Google, for signing in to Gmail, Calendar and Drive (docs/installation/google-services.md).
+    integrations_google_client_id: str | None = Field(
+        default=None, validation_alias="INTEGRATIONS__GOOGLE__CLIENT_ID", repr=False
+    )
+    integrations_google_client_secret: str | None = Field(
+        default=None, validation_alias="INTEGRATIONS__GOOGLE__CLIENT_SECRET", repr=False
+    )
     web_search_semanticscholar_api_key: str | None = Field(
         default=None, validation_alias="WEB_SEARCH__SEMANTICSCHOLAR_API_KEY", repr=False
     )

@@ -8,11 +8,11 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts Phase 3 built: Google Calendar, Gmail and Drive with the owner's own client at Google; left: a real sign-in |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 1.4 |
+| Version | 1.5 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
-| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/` |
+| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `docs/installation/google-services.md`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/` |
 
 ## 2. Problem Statement
 
@@ -162,7 +162,7 @@ The manifest `authorize` needs is made from the connector file at startup (`capa
 connector ids apart from every plugin and built-in family.
 
 ### 5.3 Names
-- Catalog connectors: `<connector>.<tool>`: `gmail.search_threads`, `calendar.list_events`, `drive.read_file_content`,
+- Catalog connectors: `<connector>.<tool>`: `gmail.search_threads`, `google_calendar.list_events`, `google_drive.read_file_content`,
   `github.*`, `youtube.*`. The part before the dot is the family, so capability retrieval works unchanged.
 - Custom servers: `x_<slug>.<tool>`. The `x_` prefix is reserved, so a custom server can never shadow a real family.
 - A tool id has only `a-z0-9_` (planning reads ids of that form). A server that uses others gets PAI's name in the connector file and its
@@ -209,9 +209,9 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 
 | Connector | Read | Write | Later (outward / destructive) |
 |---|---|---|---|
-| gmail | `search_threads`, `get_thread`, `get_message`, `list_labels`, `list_drafts` | `create_draft`, `update_draft`, `label_thread` | `send_message`, `reply`, `forward`, `trash_thread` |
-| calendar | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event`, `update_event` (no attendees) | with attendees, `respond_to_event`, `delete_event` |
-| drive | `search_files`, `list_recent_files`, `get_file_metadata`, `read_file_content`, `download_file_content` | `create_file`, `copy_file` | `share_file`, `update_file`, `trash_file` |
+| gmail | `search_threads`, `get_thread`, `get_message`, `list_labels`, `list_drafts` | `create_draft` | `send_message`, `reply`, `forward`, `trash_thread`, labels |
+| google_calendar | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event` (no guests, own main calendar) | `update_event`, guests, `respond_to_event`, `delete_event` |
+| google_drive | `search_files`, `list_recent_files`, `get_file_metadata`, `read_file_content` | `create_file` (own My Drive) | `copy_file`, `share_file`, `update_file`, `trash_file` |
 | github | toolsets `repos`, `issues`, `pull_requests` on the `/readonly` URL | none in phase 1 | issue and PR writes, merge; exact names taken from a recorded `tools/list` |
 | notion | `search`, `list_pages`, `fetch`, `query_database`, `get_comments` | `create_pages`, `update_page` (add text, replace words, properties; never a whole page) | comments, moving, deleting, sharing |
 | canva | `search_designs`, `read_design`, `list_comments`, folders, `list_brand_kits`, `get_export_formats`, `export_design`, `get_new_design` | `copy_design`, `create_design`, `create_folder`, `move_to_folder` | comments, editing inside a design, brand templates, uploads |
@@ -220,6 +220,12 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 | youtube (ours) | `search`, `get_video`, `list_my_playlists`, `list_playlist_items`, `list_subscriptions` | `create_playlist`, `add_to_playlist` | none |
 
 `gmail.compose` technically also allows sending. What stops a send in phase 3 is the `v1self` endpoint and our allow-list.
+
+What Google's own texts changed in this plan (its servers give their tool lists without an account; read on 2026-12-23):
+- `update_event` moved to phase 4. Google mails the guests of an event on every change unless told not to, and PAI cannot know before the
+  call whether an event has guests. For the same reason a new event has no guest parameter and no choice of calendar.
+- Labels need `gmail.modify`, which can also trash mail, so they were left out.
+- Drive's raw download is base64, which PAI cannot use. `drive.file` lets PAI write only files it made.
 
 ### 5.5 Connecting an account
 **Token services (GitHub, phase 1):** the user pastes a fine-grained token; PAI calls `tools/list` once to check it, encrypts
@@ -249,11 +255,13 @@ set `PAI_HTTPS_HOST` to it, drop `tls internal` so Caddy gets a public certifica
 callback address with each provider. Only `integrations.public_base_url` changes in PAI. The admin page checks this setting and says plainly what is wrong. Google accepts the `localhost`
 address, and an app left in "testing" loses its refresh token after a week (4.2).
 
-**Google is three servers.** Tokens are stored per server, so Calendar, Gmail and Drive may mean three consents. The "Connect
-Google" card walks through the ones the user ticked. Whether one consent can cover all is a spike question.
+**Google is three servers.** Tokens are stored per server, so Calendar, Gmail and Drive mean three consents, each for its own scopes. One
+redirect address serves all three.
 
-**Client credentials** live in `.env` (`INTEGRATIONS__GOOGLE__CLIENT_ID|CLIENT_SECRET`, `INTEGRATIONS__GITHUB__...`) like every other key;
-Settings shows set or missing only.
+**The owner's client** (`client: google` in a connector file): Google registers no app by itself, so the owner does it once and puts
+`INTEGRATIONS__GOOGLE__CLIENT_ID` and `..._SECRET` in `.env` (`docs/installation/google-services.md`). `oauth.COMPANIES` holds what is special about
+a company: its sign-in server and, for Google, the two parameters without which it gives no refresh token. Without the keys the services are
+left out of the catalogue and the log says so: a Connect button that cannot work helps no user.
 
 **Disconnect** revokes at the provider (when it can be reached), deletes the secrets and tools and voids remembered approvals for the
 connector. Not built yet: it lists the schedules and skills that will stop working. Account deletion does the same through `user_id` on each table.
@@ -456,6 +464,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 1.2 | 2026-12-23 | Phase 2, second part: signing in from the app and the web Settings page, and a notification when a service has to be connected again. No `integration.changed` event |
 | 1.3 | 2026-12-23 | Phase 2, third part: Notion, Canva and Hugging Face with an account, from their recorded tool lists (4.3, 5.3, 5.4). Results sent as JSON text are read as data; the account name may be inside another field |
 | 1.4 | 2026-12-23 | Phase 2, fourth part: the Connect button in chat |
+| 1.5 | 2026-12-23 | Phase 3: Google Calendar, Gmail and Drive with the owner's client. `effect_rules` waits for phase 4, which needs it first |
 
 ## 13. References
 

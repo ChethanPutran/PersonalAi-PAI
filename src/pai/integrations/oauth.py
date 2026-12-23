@@ -11,14 +11,21 @@ from __future__ import annotations
 import secrets
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlencode
 
 import httpx2
 from loguru import logger
-from mcp.client.oauth import AuthorizationFailedError, OAuthApp, OAuthError, OAuthStore, ServerSettings
+from mcp.client.oauth import (
+    AuthorizationFailedError,
+    OAuthApp,
+    OAuthError,
+    OAuthStore,
+    RegisteredClient,
+    ServerSettings,
+)
 
-from pai.common.enums.integrations import AuthKind
+from pai.common.enums.integrations import AuthKind, SignInClient
 from pai.integrations.catalog import ConnectorSpec
 from pai.integrations.service import IntegrationError, IntegrationService
 
@@ -31,23 +38,56 @@ MAX_OPEN_PER_USER = 10
 _DECLINED = "access_denied"
 
 
+@dataclass(frozen=True)
+class SignInCompany:
+    """A sign-in server where the owner registers PAI by hand."""
+
+    issuer: str
+    params: Mapping[str, str]  # what its sign-in page has to be told besides the standard
+
+
+@dataclass(frozen=True)
+class ClientKeys:
+    """What a company gave the owner for PAI."""
+
+    client_id: str
+    client_secret: str = field(repr=False)
+
+
+COMPANIES: dict[SignInClient, SignInCompany] = {
+    # Without these two Google gives no refresh token, and the user would have to sign in every hour.
+    SignInClient.GOOGLE: SignInCompany("https://accounts.google.com", {"access_type": "offline", "prompt": "consent"}),
+}
+
+
+def _settings(spec: ConnectorSpec, keys: Mapping[SignInClient, ClientKeys]) -> ServerSettings:
+    if spec.client is None:
+        return ServerSettings(scopes=spec.scopes or None)
+    company, own = COMPANIES[spec.client], keys[spec.client]
+    return ServerSettings(
+        scopes=spec.scopes or None,
+        client=RegisteredClient(issuer=company.issuer, client_id=own.client_id, client_secret=own.client_secret),
+        authorization_params=company.params,
+    )
+
+
 def build_oauth_app(
     connectors: Mapping[str, ConnectorSpec],
     store: OAuthStore,
     address: str,
+    keys: Mapping[SignInClient, ClientKeys],
     *,
     transport: httpx2.AsyncBaseTransport | None = None,
 ) -> OAuthApp:
-    """The one OAuth client of this server. ``address`` is where a browser reaches PAI's API."""
+    """The one OAuth client of this server. ``address`` is where a browser reaches PAI's API;
+    ``keys`` has an entry for every company the connectors name."""
     factory = None if transport is None else lambda: httpx2.AsyncClient(transport=transport)  # tests: no network
     return OAuthApp(
         CLIENT_NAME,
         store=store,
         redirect_uri=address + CALLBACK_ROUTE,
         server_settings={
-            spec.url: ServerSettings(scopes=spec.scopes or None)
-            for spec in connectors.values()
-            if spec.auth is AuthKind.OAUTH
+            spec.url: _settings(spec, keys) for spec in connectors.values() if spec.auth is AuthKind.OAUTH
         },
         http_client_factory=factory,
     )

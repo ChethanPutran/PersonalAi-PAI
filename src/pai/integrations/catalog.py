@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 
-from pai.common.enums.integrations import AuthKind, ToolEffect
+from pai.common.enums.integrations import AuthKind, SignInClient, ToolEffect
 from pai.config.settings_admin import SettingsError, parse_yaml_dict
 
 _ID = r"^[a-z][a-z0-9_]{1,40}$"
@@ -67,6 +67,7 @@ class ConnectorSpec(_Strict):
     auth: AuthKind
     token_help: str = ""  # how to make the token, for AuthKind.TOKEN
     scopes: tuple[str, ...] = ()  # what to ask for, for AuthKind.OAUTH; empty = what the server suggests
+    client: SignInClient | None = None  # set where PAI cannot register itself; None = it can
     account: AccountSource | None = None  # shown to the user as "connected as ..."
     url: str
     keywords: str = ""  # words that make the planner consider this service
@@ -93,6 +94,8 @@ class ConnectorSpec(_Strict):
             raise ValueError("a service with a token needs token_help")
         if self.scopes and self.auth is not AuthKind.OAUTH:
             raise ValueError("scopes are only for a service with a sign-in page")
+        if self.client and self.auth is not AuthKind.OAUTH:
+            raise ValueError("client is only for a service with a sign-in page")
         if self.account and self.account.tool not in self.tools:
             raise ValueError(f"account names a tool that is not offered: {self.account.tool}")
         return self

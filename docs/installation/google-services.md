@@ -1,0 +1,72 @@
+# Google Calendar, Gmail and Drive
+
+Google lets no app sign users in that it does not know, so whoever runs PAI registers it at Google once. Until the two keys are
+in `.env`, the three services are not shown under Integrations.
+
+## 1. Register PAI at Google
+
+**One Google account, the quick way.** Open Google's setup page for personal use:
+<https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true>
+
+1. Choose or create a project, and enter a name such as `PAI`.
+2. Under **Authorized redirect URIs** add the address below, exactly as written.
+3. Leave **Use this client for an AI-powered agent** ticked.
+4. Accept the policy, press **Continue**, and copy the **Client ID** and **Client secret**.
+
+This client works only for the Google account that made it. Google asks for no app review.
+
+**The redirect address** (one for all three services):
+
+```
+http://localhost:8000/api/v1/integrations/oauth/89a8000a68d759c68bfaeab5056d6734/callback
+```
+
+With another `integrations.public_base_url`, replace `http://localhost:8000` by it. Google accepts `https://<a public name>` and
+`http://localhost:<port>`, but no other IP address.
+
+**Several Google accounts.** In the Google Cloud console:
+
+1. Enable `gmailmcp.googleapis.com`, `calendarmcp.googleapis.com`, `drivemcp.googleapis.com`, `gmail.googleapis.com`,
+   `calendar-json.googleapis.com` and `drive.googleapis.com`.
+2. Google Auth Platform: set up **Branding**; under **Audience** choose Internal, or External and add each account as a test user. While an
+   External app is in "Testing", every sign-in ends after 7 days.
+3. **Data Access**: add the scopes listed in `connectors/gmail.yaml`, `google_calendar.yaml` and `google_drive.yaml`.
+4. **Clients**: create a **Web application** with the redirect address above and **Use this client for an AI-powered agent** ticked.
+
+## 2. Tell PAI
+
+`.env` (never `config.yaml`):
+
+```
+INTEGRATIONS__GOOGLE__CLIENT_ID=...
+INTEGRATIONS__GOOGLE__CLIENT_SECRET=...
+```
+
+`config/config.yaml`:
+
+```yaml
+integrations:
+  enabled: true
+  public_base_url: http://localhost:8000
+```
+
+Restart the backend. If PAI runs on another machine, open a tunnel on the computer with the browser and keep it open while you
+connect: `ssh -L 8000:localhost:8000 <server>`.
+
+## 3. Connect
+
+Settings, Integrations, **Connect** next to Google Calendar, Gmail and Google Drive. Google asks for each one separately.
+
+## When it does not work
+
+| You see | Cause |
+|---|---|
+| The three services are missing | A key is missing in `.env`, or the backend was not restarted. The log says "is not offered" |
+| Google: `redirect_uri_mismatch` | The address at Google is not exactly the one above |
+| Google: access blocked, or the app is not verified | You signed in with an account that is not the owner's (quick way) or not a test user |
+| PAI asks to connect again every week | The app is in "Testing" |
+
+## What PAI can do there
+
+Read calendars, mail and files. After asking you: add an event to your own main calendar, write a mail **draft**, add a file to your My Drive.
+It cannot send mail, invite people, share, change or delete.
