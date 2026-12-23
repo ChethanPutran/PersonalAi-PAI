@@ -459,6 +459,24 @@ class PluginService {
   }
 
   // ---------------------------------------------------------------------------
+  // Sign-out
+  // ---------------------------------------------------------------------------
+
+  /// Signing out: unloads the native module of every plugin this session knows and forgets them, so nothing the
+  /// account installed keeps running, or can be invoked, after another account signs in on this install. Each
+  /// account's installed state is kept in its own folder and loads again at its next sign-in. Never throws.
+  Future<void> unloadAllForSignOut() async {
+    for (final plugin in registry.all()) {
+      try {
+        await runtime.unloadNativeModule(plugin.info.runtimeSpec.nativeModule);
+      } catch (e) {
+        debugPrint('[PluginService] sign-out: unloading ${plugin.id} failed: $e');
+      }
+      registry.remove(plugin.id);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Disable
   // ---------------------------------------------------------------------------
 

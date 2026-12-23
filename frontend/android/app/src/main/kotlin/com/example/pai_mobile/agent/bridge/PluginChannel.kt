@@ -50,9 +50,11 @@ class PluginChannel(
                 val entrypoint = call.argument<String>("entrypoint") ?: ""
                 @Suppress("UNCHECKED_CAST")
                 val config = call.argument<Map<String, Any?>>("config")
+                // The signed-in account: a Kotlin plugin's files and cache are that account's own.
+                val accountId = call.argument<String>("accountId")
                 scope.launch(Dispatchers.IO) {
                     val out = when (type) {
-                        "kotlin" -> installKotlinModule(path, entrypoint, config)
+                        "kotlin" -> installKotlinModule(path, entrypoint, config, accountId)
                         else -> installNativeModule(path)
                     }
                     Dispatchers.Main.run { result.success(out) }
@@ -218,9 +220,13 @@ class PluginChannel(
         dexPath: String,
         className: String,
         config: Map<String, Any?>? = null,
+        accountId: String? = null,
     ): Map<String, Any?> {
         if (className.isBlank()) {
             return mapOf("ok" to false, "error" to "missing_entrypoint_class")
+        }
+        if (accountId != null && !DefaultPluginContext.isSafeSegment(accountId)) {
+            return mapOf("ok" to false, "error" to "invalid_account_id")
         }
 
         val loaded = kotlinLoader.load(dexPath, className).getOrElse { t ->
@@ -232,10 +238,15 @@ class PluginChannel(
 
         // Attach context BEFORE reading perms — the plugin may want
         // to inspect its own storage during the permission phase.
+        if (!DefaultPluginContext.isSafeSegment(loaded.name)) {
+            // Never attached, so nothing to tear down: its name could point its storage outside its folder.
+            return mapOf("ok" to false, "error" to "invalid_plugin_name")
+        }
         val ctx = DefaultPluginContext(
             activity.applicationContext,
             pluginId = loaded.name,
             pluginVersion = "0.0.0",
+            accountId = accountId,
         )
         loaded.attach(ctx)
         // Settings the user chose (install dialog / earlier session) apply from the first call.

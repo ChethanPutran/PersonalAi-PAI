@@ -12,7 +12,25 @@ const List<String> kDeviceFeatures = ['transfer.pause'];
 class DeviceRegistration {
   final ApiClient api;
 
-  DeviceRegistration(this.api);
+  /// The signed-in account. Each account on this install keeps its OWN device id (`device_id@<account>`): with one
+  /// shared id, a second account was given a new device by the backend (it never hands one account's device to
+  /// another) and the app saved that id over the first account's, so the first account came back to yet another
+  /// new device and lost its plugins. Null = the shared key (tests, older callers).
+  final String? accountId;
+
+  DeviceRegistration(this.api, {this.accountId});
+
+  /// The key app versions before per-account ids used for every account.
+  static const sharedKey = 'device_id';
+
+  String get _key => accountId == null ? sharedKey : 'device_id@$accountId';
+
+  /// Set by [register]: true when this account had no id of its own, the shared id of an older app version was
+  /// sent, and the backend answered with that same id, i.e. the device (and the plugins installed for it on this
+  /// install) belongs to this account. Only then may the caller move the shared plugins and settings to it.
+  bool adoptedSharedDevice = false;
+
+  String? _sentSharedId;
 
   // -----------------------------------------------------------------
   // Payload
@@ -20,7 +38,14 @@ class DeviceRegistration {
 
   Future<Map<String, dynamic>> createRegistrationPayload() async {
     final prefs = await SharedPreferences.getInstance();
-    final existingId = prefs.getString('device_id');
+    _sentSharedId = null;
+    var existingId = prefs.getString(_key);
+    if ((existingId == null || existingId.isEmpty) && accountId != null) {
+      // First sign-in of this account since per-account ids: offer the shared id; the backend keeps it only if the
+      // device is this account's (otherwise it registers a new device for this account and the shared id stays).
+      existingId = prefs.getString(sharedKey);
+      if (existingId != null && existingId.isNotEmpty) _sentSharedId = existingId;
+    }
 
     final payload = <String, dynamic>{
       'device': {
@@ -92,7 +117,12 @@ class DeviceRegistration {
     }
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('device_id', deviceId);
+    await prefs.setString(_key, deviceId);
+    adoptedSharedDevice = _sentSharedId != null && _sentSharedId == deviceId;
+    if (adoptedSharedDevice) {
+      // The owner took it over: no other account may offer it again.
+      await prefs.remove(sharedKey);
+    }
 
     return device;
   }
@@ -103,12 +133,12 @@ class DeviceRegistration {
 
   Future<String?> getStoredDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('device_id');
+    return prefs.getString(_key);
   }
 
   Future<void> clearDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('device_id');
+    await prefs.remove(_key);
   }
 
   // -----------------------------------------------------------------

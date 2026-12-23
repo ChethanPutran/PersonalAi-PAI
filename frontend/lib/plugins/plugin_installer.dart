@@ -40,7 +40,26 @@ class PluginInstaller {
 
   final PluginRepository repository;
 
-  PluginInstaller(this.repository);
+  /// The signed-in account whose plugins this installer manages: each account on the same install has its own
+  /// folder (`<app support>/account_plugins/<account>`), so one account never sees, loads or reports another's
+  /// plugins. Null = the single shared folder of app versions before per-account folders (kept for tests and for
+  /// [adoptSharedPlugins], which moves that folder to its owner).
+  final String? accountId;
+
+  /// Where the app keeps its private files (tests pass a temporary folder).
+  final Future<Directory> Function() _supportDirectory;
+
+  PluginInstaller(this.repository, {this.accountId, Future<Directory> Function()? supportDirectory})
+    : _supportDirectory = supportDirectory ?? getApplicationSupportDirectory {
+    final id = accountId;
+    if (id != null) _validatePathSegment(id, 'account id');
+  }
+
+  /// Folder of every account's plugins, one sub-folder per account id.
+  static const accountsFolderName = 'account_plugins';
+
+  /// The folder app versions before per-account folders used for every account.
+  static const sharedFolderName = 'plugins';
 
   /// Optional: told which stage an install reached (`downloading`, `verifying`, `installing`).
   /// Set by whoever runs one install at a time and wants to report progress (a remote request).
@@ -59,9 +78,10 @@ class PluginInstaller {
   // ---------------------------------------------------------------
 
   Future<Directory> pluginsRoot() async {
-    final base = await getApplicationSupportDirectory();
+    final base = await _supportDirectory();
+    final id = accountId;
 
-    final dir = Directory('${base.path}/plugins');
+    final dir = id == null ? Directory('${base.path}/$sharedFolderName') : Directory('${base.path}/$accountsFolderName/$id');
 
     if (!await dir.exists()) {
       await dir.create(recursive: true);
@@ -69,6 +89,32 @@ class PluginInstaller {
     }
 
     return dir;
+  }
+
+  /// Moves what an older app version installed into the single shared folder (plugin folders and
+  /// `installed.json`) into this account's folder, and returns how many entries moved.
+  ///
+  /// Call it ONLY for the account that owns those plugins: the one the backend confirmed as the owner of the
+  /// device id the older version saved ([DeviceRegistration.adoptedSharedDevice]). Any other account starts with
+  /// an empty folder. An entry already present in the account's folder is left where it was (never overwritten).
+  Future<int> adoptSharedPlugins() async {
+    if (accountId == null) return 0;
+    final base = await _supportDirectory();
+    final shared = Directory('${base.path}/$sharedFolderName');
+    if (!await shared.exists()) return 0;
+    final root = await pluginsRoot();
+    var moved = 0;
+    await for (final entry in shared.list(followLinks: false)) {
+      final target = p.join(root.path, p.basename(entry.path));
+      if (await FileSystemEntity.type(target, followLinks: false) != FileSystemEntityType.notFound) {
+        debugPrint('$_tag adopt: ${p.basename(entry.path)} already in the account folder, left in place');
+        continue;
+      }
+      await entry.rename(target);
+      moved++;
+    }
+    debugPrint('$_tag adopted $moved shared plugin entr${moved == 1 ? 'y' : 'ies'} into the account folder');
+    return moved;
   }
 
   Future<Directory> pluginRoot(String id) async {

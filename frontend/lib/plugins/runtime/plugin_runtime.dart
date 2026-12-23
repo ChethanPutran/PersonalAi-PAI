@@ -17,6 +17,12 @@ class PluginRuntime {
   static const _tag = '[PluginRuntime]';
   static const _channel = MethodChannel('pai/plugin_runtime');
 
+  /// The signed-in account, sent with every load: on Android a plugin's files and cache are that account's own
+  /// (another account on this install never sees them). Null = no account scope (tests, older callers).
+  final String? accountId;
+
+  PluginRuntime({this.accountId});
+
   // ---------------------------------------------------------------
   // Load / unload
   // ---------------------------------------------------------------
@@ -60,6 +66,7 @@ class PluginRuntime {
         'type': wireLanguage(type),
         // The plugin's settings (effective values); a plugin without settings ignores them.
         'config': ?config,
+        'accountId': ?accountId,
       });
 
       final map = (r ?? const <dynamic, dynamic>{}).cast<String, dynamic>();
