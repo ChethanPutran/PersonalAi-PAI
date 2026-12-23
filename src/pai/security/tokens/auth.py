@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -231,6 +232,7 @@ def create_access_token(user_id: str) -> str:
       - sub: user_id
       - iat: issued-at (Unix seconds)
       - exp: expiry (Unix seconds), JWT_EXPIRES_MINUTES from now
+      - jti: a random id of this token, so ``POST /auth/logout`` can revoke just this one (ISS-0443)
     """
     if not user_id:
         raise ValueError("user_id must be a non-empty string")
@@ -244,6 +246,7 @@ def create_access_token(user_id: str) -> str:
             "sub": user_id,
             "iat": int(now.timestamp()),
             "exp": int(exp.timestamp()),
+            "jti": secrets.token_hex(16),
         }
         token = jwt.encode(payload, _signing_secret(), algorithm=JWT_ALGORITHM)
 
@@ -310,3 +313,17 @@ def login_token_issued_at(token: str | None) -> int:
         return int(claims.get("iat") or 0)
     except (jwt.InvalidTokenError, TypeError, ValueError):
         return 0
+
+
+def login_token_claims(token: str | None) -> tuple[int, str | None, int]:
+    """``(iat, jti, exp)`` of a login token that :func:`decode_access_token` accepted, else ``(0, None, 0)``. ``jti``
+    is ``None`` for a token issued before tokens carried one (they keep working until they expire). Never raises."""
+    try:
+        claims = jwt.decode(token or "", _signing_secret(), algorithms=[JWT_ALGORITHM], options={"require": ["exp"]})
+    except (jwt.InvalidTokenError, TypeError, ValueError):
+        return 0, None, 0
+    jti = claims.get("jti")
+    try:
+        return int(claims.get("iat") or 0), jti if isinstance(jti, str) and jti else None, int(claims.get("exp") or 0)
+    except (TypeError, ValueError):
+        return 0, None, 0

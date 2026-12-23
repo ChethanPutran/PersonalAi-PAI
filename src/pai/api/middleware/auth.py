@@ -9,6 +9,7 @@ from loguru import logger
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse, Response
 
+from pai.api.csrf import cookie_request_allowed, public_host
 from pai.common.constants import API_PREFIX
 from pai.security.tokens.auth import decode_access_token
 from pai.security.tokens.device_scope import decode_device_token, device_path_allowed, device_token_issued_at
@@ -92,6 +93,17 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         if not token:
             token = request.cookies.get("access_token")
+            if token and not cookie_request_allowed(
+                method,
+                request.headers,
+                (request.headers.get("host"), public_host(getattr(request.app.state, "context", None))),
+            ):
+                # Signed in by the cookie, changing something, and not from a page of this server (ISS-0443).
+                logger.warning("authz: reject {} {}: cookie request from another origin", method, path)
+                return JSONResponse(
+                    {"detail": "This request did not come from a page of this server", "code": "cross_site_request"},
+                    status_code=403,
+                )
 
         # EventSource cannot set headers: allow ?token= for the SSE status stream ONLY.
         if not token and method == "GET" and _SSE_PATH.match(path):

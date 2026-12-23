@@ -1,7 +1,7 @@
 // App shell: login gate (same token key as the legacy page), sidebar + top bar, hash router, shared live connections.
 import { h, s as svg, clear } from './dom.js';
 import { icon } from './icons.js';
-import { session, login, loginTwoFactor, whoAmI, get, openAdminEvents, ApiError, AUTH_EVENT, TWO_FACTOR_SETUP_EVENT } from './api.js';
+import { session, login, loginTwoFactor, logout, whoAmI, get, openAdminEvents, ApiError, AUTH_EVENT, TWO_FACTOR_SETUP_EVENT } from './api.js';
 import { DIGITS, digitsAfterInput, codeOf, normalizeRecovery, twoFactorMessage } from './two_factor_model.js';
 import { every } from './poll.js';
 import { toast, btn, busy } from './ui.js';
@@ -329,7 +329,7 @@ function stopLive() {
   current?.unmount?.(); current = null; started = false;
 }
 
-function signOut() { import('./ai_widget.js').then((m) => m.forgetAiHistory()).catch(() => {}); session.clear(); renderLogin('Signed out.'); }
+function signOut() { import('./ai_widget.js').then((m) => m.forgetAiHistory()).catch(() => {}); logout().finally(() => renderLogin('Signed out.')); }
 
 async function start() {
   if (started) return;

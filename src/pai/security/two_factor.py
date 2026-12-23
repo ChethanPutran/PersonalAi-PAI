@@ -55,6 +55,11 @@ CHALLENGE_TTL = timedelta(minutes=5)
 CHALLENGE_TOKEN_TYPE = "2fa"
 MAX_WRONG_CODES = 5
 WRONG_CODE_WINDOW_SECONDS = 5 * 60.0
+# Sign-in back-off kept on the account (survives a restart, ISS-0443): every LOCK_EVERY-th wrong code in a row locks
+# the code step for BASE_LOCK_SECONDS, doubling with each lock up to MAX_LOCK_SECONDS. A right code resets it.
+LOCK_EVERY = 5
+BASE_LOCK_SECONDS = 5 * 60
+MAX_LOCK_SECONDS = 24 * 60 * 60
 
 
 class TwoFactorRefusal(StrEnum):
@@ -280,6 +285,32 @@ def admins_must_use_two_factor(context: object) -> bool:
 def is_enabled(user: object) -> bool:
     """True when the account has two-step verification on."""
     return bool(getattr(user, "two_factor_enabled_at", None))
+
+
+def sign_in_locked_for(user: Any, now: float) -> int:
+    """Seconds the account's two-step sign-in is still locked for (0 = not locked)."""
+    until = int(getattr(user, "two_factor_locked_until", None) or 0)
+    return max(0, until - int(now))
+
+
+def record_wrong_sign_in_code(user: Any, now: float) -> int:
+    """Count a wrong code at sign-in on ``user`` (the caller commits). Returns the lock just applied in seconds, or 0.
+    Locks 1, 2, 3 ... last 5 min, 10 min, 20 min ... capped at 24 h, so guessing a 6-digit code (3 valid at a time)
+    stays far below one success in a lifetime."""
+    failures = int(getattr(user, "two_factor_failures", None) or 0) + 1
+    user.two_factor_failures = failures
+    if failures % LOCK_EVERY:
+        return 0
+    level = failures // LOCK_EVERY - 1
+    seconds = min(MAX_LOCK_SECONDS, BASE_LOCK_SECONDS << min(level, 20))
+    user.two_factor_locked_until = int(now) + seconds
+    return seconds
+
+
+def clear_sign_in_failures(user: Any) -> None:
+    """A right code: the account's back-off starts again from nothing (the caller commits)."""
+    user.two_factor_failures = 0
+    user.two_factor_locked_until = None
 
 
 def check_code(user: Any, code: str, now: float) -> CodeKind | None:

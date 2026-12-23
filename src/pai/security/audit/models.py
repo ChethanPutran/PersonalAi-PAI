@@ -43,6 +43,8 @@ class AuditEventType(StrEnum):
     TWO_FACTOR_DISABLED = "two_factor_disabled"  # a user turned it off
     TWO_FACTOR_RECOVERY_CODES = "two_factor_recovery_codes"  # a user made new recovery codes (never the codes)
     TWO_FACTOR_RESET = "two_factor_reset"  # an admin turned it off for an account that lost its authenticator
+    TWO_FACTOR_LOCKED = "two_factor_locked"  # too many wrong two-step codes at sign-in: the code step is locked
+    SESSIONS_ENDED = "sessions_ended"  # a user signed out everywhere (every login token ended)
     REMOTE_INSTALL_REQUESTED = "remote_install_requested"
     REMOTE_INSTALL_DENIED = "remote_install_denied"
     PLAN_AUTO_RESUMED = "plan_auto_resumed"  # the server resumed an interrupted plan by itself after a restart

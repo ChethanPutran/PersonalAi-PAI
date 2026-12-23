@@ -30,6 +30,7 @@ from pai.api.dependencies import get_current_user, get_db
 from pai.appearance import look_of_app, stamp_look
 from pai.common.enums.account import AccountStatus, RegistrationMode
 from pai.plugins.policies import apply_new_account_defaults
+from pai.security.audit.models import AuditEventType
 from pai.security.login_throttle import LoginThrottle
 from pai.security.password_reset import ResetAttempts, ResetRefusal, code_matches, password_resets_for
 from pai.security.registration.models import MAX_INVITE_CODE_INPUT_CHARS, RegistrationInfo, RegistrationPending
@@ -45,16 +46,19 @@ from pai.security.tokens.auth import (
     averify_password,
     create_access_token,
 )
-from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now
+from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now, revoke_login_token
 from pai.security.two_factor import (
     CHALLENGE_TTL,
     CodeKind,
     TwoFactorRefusal,
     admins_must_use_two_factor,
     check_code,
+    clear_sign_in_failures,
     create_challenge_token,
     decode_challenge_token,
     is_enabled,
+    record_wrong_sign_in_code,
+    sign_in_locked_for,
     two_factor_for,
 )
 from pai.storage.models import UserModel
@@ -116,6 +120,13 @@ class TwoFactorChallenge(BaseModel):
 class TwoFactorLoginRequest(BaseModel):
     challenge_token: str = Field(min_length=1, max_length=2048)
     code: str = Field(min_length=1, max_length=32)
+
+
+class LogoutResponse(BaseModel):
+    ok: bool = True
+    #: False when the token was issued before tokens carried an id: it cannot be ended alone and stays valid until
+    #: it expires (use ``POST /auth/logout-all``).
+    revoked: bool
 
 
 class MeResponse(BaseModel):
@@ -363,15 +374,20 @@ def _login_throttle(request: Request) -> LoginThrottle:
     return throttle
 
 
+LOGIN_COOKIE = "access_token"
+
+
 def _issue_login(request: Request, response: Response, user: UserModel) -> TokenResponse:
     """The login token (and cookie) for ``user``, once every factor was checked."""
     token = create_access_token(user.id)
     response.set_cookie(
-        key="access_token",
+        key=LOGIN_COOKIE,
         value=token,
         httponly=True,
         secure=True,  # HTTPS only
-        samesite="lax",
+        # Strict: a page on another site, even a sibling subdomain, never gets the cookie sent along (ISS-0443). The
+        # web pages are same-origin; a link from elsewhere lands on a page that signs in with its stored token.
+        samesite="strict",
         max_age=60 * 60,  # 1 hour; align with JWT expiration
         path="/",
     )
@@ -516,15 +532,34 @@ async def login_two_factor(
             span.set_attribute("outcome", "stale_challenge")
             raise HTTPException(401, TwoFactorRefusal.CHALLENGE_EXPIRED.value)
 
-        kind = check_code(user, payload.code, state.now())
+        now = state.now()
+        if sign_in_locked_for(user, now):
+            span.set_attribute("outcome", "locked_persistent")
+            raise HTTPException(429, TwoFactorRefusal.TOO_MANY_ATTEMPTS.value)
+
+        kind = check_code(user, payload.code, now)
         if kind is None:
             used_up = state.attempts.failed(user.id)
+            locked_for = record_wrong_sign_in_code(user, now)
+            await session.commit()
             span.set_attribute("outcome", "wrong_code")
             await _announce(request, "user.login_failed", reason="wrong two-step code", user_id=user.id)
-            if used_up:
+            if locked_for:
+                logger.warning("Two-step sign-in of user {} locked for {} s after wrong codes", user.id, locked_for)
+                _audit_auth(
+                    request.app.state.context,
+                    AuditEventType.TWO_FACTOR_LOCKED,
+                    user.id,
+                    "too many wrong two-step codes",
+                    locked_seconds=locked_for,
+                    failures=int(user.two_factor_failures or 0),
+                    client=client_address(request),
+                )
+            if used_up or locked_for:
                 raise HTTPException(429, TwoFactorRefusal.TOO_MANY_ATTEMPTS.value)
             raise HTTPException(401, TwoFactorRefusal.INVALID_CODE.value)
 
+        clear_sign_in_failures(user)
         await session.commit()
         state.attempts.succeeded(user.id)
         span.set_attribute("outcome", "success")
@@ -608,6 +643,76 @@ async def login_panel(request: Request) -> HTMLResponse:
 # ============================================================
 # Me
 # ============================================================
+
+
+# ============================================================
+# Sign out (ISS-0443)
+# ============================================================
+
+
+def _request_token(request: Request) -> str | None:
+    """The login token this request was authenticated with: the bearer header, else the cookie."""
+    header = request.headers.get("Authorization", "")
+    if header.startswith("Bearer "):
+        return header[len("Bearer ") :].strip() or None
+    return request.cookies.get(LOGIN_COOKIE) or None
+
+
+def _clear_login_cookie(response: Response) -> None:
+    response.delete_cookie(LOGIN_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+
+
+@router.post("/logout", response_model=LogoutResponse)
+async def logout(
+    request: Request,
+    response: Response,
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> LogoutResponse:
+    """Sign out: the token of THIS request stops working at once (its id is kept until it would have expired) and the
+    cookie is cleared. Other sessions of the account keep working (``POST /auth/logout-all`` ends them)."""
+    token = _request_token(request)
+    revoked = bool(token) and await revoke_login_token(request.app.state.context, session, user_id, token or "")
+    await session.commit()
+    _clear_login_cookie(response)
+    await _announce(request, "user.logout", user_id=user_id, revoked=revoked)
+    return LogoutResponse(revoked=revoked)
+
+
+@router.post("/logout-all", response_model=LogoutResponse)
+async def logout_all(
+    request: Request,
+    response: Response,
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> LogoutResponse:
+    """Sign out everywhere: every login token of the account issued before now stops working, this one included
+    (the same mechanism as a password change). Audited."""
+    user = await session.get(UserModel, user_id)
+    if user is None:
+        raise HTTPException(404, "User not found")
+    revoke_before_now(user)
+    await session.commit()  # committed BEFORE the cache is dropped, or a lookup in between re-caches the old value
+    context = request.app.state.context
+    login_guard_for(context).forget(user_id)
+    token = _request_token(request)
+    if token:  # the current token may share the revocation second: end it by its id as well
+        await revoke_login_token(context, session, user_id, token)
+        await session.commit()
+    _clear_login_cookie(response)
+    _audit_auth(context, AuditEventType.SESSIONS_ENDED, user_id, "signed out everywhere")
+    await _announce(request, "user.logout_all", user_id=user_id)
+    return LogoutResponse(revoked=True)
+
+
+def _audit_auth(context: Any, event: AuditEventType, user_id: str, reason: str, **metadata: Any) -> None:
+    """Record a sign-in security event in the audit log (never a token, password or code)."""
+    try:
+        audit = context.orchestrator.security_manager.audit_logger
+    except AttributeError:
+        logger.warning("audit log unavailable; {} for user {} not recorded", event.value, user_id)
+        return
+    audit.record(event, user_id=user_id, capability="account.session", allowed=True, reason=reason, metadata=metadata)
 
 
 @router.get("/me", response_model=MeResponse)

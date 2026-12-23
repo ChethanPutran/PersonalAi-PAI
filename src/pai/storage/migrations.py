@@ -68,6 +68,9 @@ MIGRATIONS: list[AddColumn] = [
     AddColumn("users", "two_factor_last_step", "BIGINT"),
     # account waiting for admin approval (PAI-SEC-016); every existing account is active
     AddColumn("users", "status", "VARCHAR(16) NOT NULL DEFAULT 'active'"),
+    # persistent wrong-code back-off of the two-step sign-in (ISS-0443)
+    AddColumn("users", "two_factor_failures", "INTEGER"),
+    AddColumn("users", "two_factor_locked_until", "BIGINT"),
     # per-device switches for remote plugin install / invocation (off by default)
     AddColumn("devices", "allow_remote_install", "BOOLEAN NOT NULL DEFAULT 0"),
     AddColumn("devices", "allow_remote_invoke", "BOOLEAN NOT NULL DEFAULT 0"),

@@ -111,7 +111,18 @@ class AuthService extends ChangeNotifier {
     await _persist(token, userId, email ?? '');
   }
 
-  Future<void> logout() async {
+  /// Signs out. With [endOnServer] (a sign-out the user asked for) the token is also ended on the server, so a copy
+  /// of it stops working at once (ISS-0443); best effort, never awaited, never fails the sign-out. A 401 that already
+  /// ended the session passes `false`.
+  Future<void> logout({bool endOnServer = true}) async {
+    final token = _token;
+    if (endOnServer && token != null) {
+      unawaited(
+        _api
+            .post('/auth/logout', const <String, dynamic>{}, headers: {'Authorization': 'Bearer $token'})
+            .then<void>((_) {}, onError: (Object e) => debugPrint('$_tag server sign-out failed: $e')),
+      );
+    }
     _token = null;
     _userId = null;
     _email = null;
@@ -131,7 +142,7 @@ class AuthService extends ChangeNotifier {
   void handleUnauthorized() {
     if (!isAuthenticated) return;
     debugPrint('$_tag 401 → clearing stale session');
-    unawaited(logout());
+    unawaited(logout(endOnServer: false));
   }
 
   // -----------------------------------------------------------------

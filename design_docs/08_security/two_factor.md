@@ -112,13 +112,23 @@ Implemented 2026-12-17.
 
 ## 10. Known Limitations and Future Work
 
-See ISS-0377 (device password sign-in, no QR on the web pages). Persisting the wrong-code counter, passkeys.
+See ISS-0377 (device password sign-in, no QR on the web pages). Passkeys.
+
+**Wrong-code back-off kept on the account (ISS-0443, 2026-12-23).** Besides the in-memory 5-per-5-minutes counter, the
+sign-in code step counts wrong codes on the user row (`users.two_factor_failures`, `two_factor_locked_until`): every 5th
+wrong code in a row locks it for 5 minutes, doubling with each lock up to 24 hours (`two_factor.record_wrong_sign_in_code`,
+`sign_in_locked_for`), so a restart no longer hands a guesser a fresh budget. Each lock is audited
+(`two_factor_locked`, "Two-step sign-in locked after wrong codes", with the client address). A right code resets both; so
+does an admin's two-step reset (the recovery path for a locked-out owner). Someone who already has the password can still
+keep the real user's code step locked; that needs the password, so the owner changes it. The account settings routes
+(set up, turn off, new recovery codes) keep only the in-memory counter: they need a signed-in session already.
 
 ## 11. Change History
 
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-17 | 1.0 | First version, implemented |
+| 2026-12-23 | 1.1 | Persistent wrong-code back-off at sign-in (doubling locks up to 24 h, audited), ISS-0443 |
 
 ## 12. References
 

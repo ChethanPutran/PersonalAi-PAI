@@ -1427,7 +1427,9 @@ function showAuth(msg) {
   $("#app").hidden = true; $("#auth").hidden = false;
   const e = $("#login-error"); e.hidden = !msg; e.textContent = msg || "";
 }
-function signOut(expired) { if (window.PAIWebDevice) PAIWebDevice.stop(); store.del(TOKEN_KEY); profile = null; showAuth(expired ? "Your session ended. Please sign in again." : ""); }
+// End the token on the server (ISS-0443); best effort.
+function endServerSession(t) { if (t) try { fetch("/api/v1/auth/logout", { method: "POST", headers: { Authorization: "Bearer " + t }, keepalive: true }).catch(() => {}); } catch (_) {} }
+function signOut(expired) { if (window.PAIWebDevice) PAIWebDevice.stop(); if (!expired) endServerSession(store.get(TOKEN_KEY)); store.del(TOKEN_KEY); profile = null; showAuth(expired ? "Your session ended. Please sign in again." : ""); }
 async function start() {
   $("#auth").hidden = true; $("#app").hidden = false;
   try {

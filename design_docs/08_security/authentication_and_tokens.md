@@ -126,6 +126,19 @@ user. `AuthMiddleware` and the device WebSocket both ask it (revoked = 401 `devi
 `/devices/token/refresh`. `POST /devices/register` alone tolerates a not-yet-registered device (the enrollment bootstrap). A positive answer is
 cached 30 s; deletion forgets it at once. **Login tokens now die with the account's credentials (F-SEC-A7, ISS-0272, 2026-12-13).** `users.tokens_valid_after` (epoch seconds) is set by a password change (`POST /account/password`) and an admin reset (`PATCH /system/users/{id}` with a password); `LoginTokenGuard` (`security/tokens/login_revocation.py`) refuses a login token whose `iat` is before it, or whose user row no longer exists (admin delete). `AuthMiddleware` (401 `login_revoked`) and every WebSocket that takes `?token=` ask it: chat, agents, task stream and voice through the one helper `authenticate_login_token` (signature, expiry and revocation; ISS-0434, the voice and task-stream sockets used to decode only, so a stolen token outlived a password change there; a test fails if a WebSocket route decodes a token on its own), the device socket (device or login token) itself; a lookup failure fails closed (middleware 401, WebSocket closed). A positive answer is cached 30 s; a change or deletion forgets it at once on this process. `decode_access_token` now also requires an `exp` claim. The password change hands back a fresh `access_token` so the caller keeps its own session (the web Settings page stores it); every other session must sign in again. Limits: an old token minted in the very second of the change survives (whole-second `iat`); with several server processes another process may honour the old token for up to 30 s (the cache); login cookies are not cleared. Still open: a separate signing key for device tokens, and re-checking a permission during a long run (ISS-0015 remainder).
 
+**Sign out and cookie origin (ISS-0443, 2026-12-23).**
+- Login tokens carry a random `jti`. `POST /auth/logout` ends the token of that request: its `jti` goes into
+  `revoked_login_tokens` (pruned once past its expiry) and the guard refuses it at once in this process; another process
+  notices within the 30 s cache (`LoginTokenGuard.jti_is_current`). The cookie is cleared. A token issued before tokens had
+  a `jti` answers `revoked: false` and lives until it expires. `POST /auth/logout-all` ("sign out everywhere") sets
+  `tokens_valid_after` like a password change and also ends the calling token by its id; audited `sessions_ended`. The
+  admin panel, the legacy admin page, the web chat and settings pages and the app call `/auth/logout` when the user signs out
+  (best effort; a 401 that already ended the session does not).
+- The `access_token` cookie is `SameSite=Strict`, and a request that authenticated with the COOKIE and is not
+  GET/HEAD/OPTIONS must carry an `Origin` (else `Referer`) naming this server (`Host` or `integrations.public_base_url`),
+  or it gets 403 `cross_site_request` (`pai/api/csrf.py`, `AuthMiddleware`). Sibling sub-domains are the same "site" for
+  SameSite, so the cookie alone was not enough. Bearer-header requests are unaffected.
+
 ## 11. Change History
 
 | Date | Version | Change | Reason |
@@ -136,6 +149,7 @@ cached 30 s; deletion forgets it at once. **Login tokens now die with the accoun
 | 2026-12-14 | 1.3 | Failed-login throttle on `/auth/login` | ISS-0091, ISS-0193 |
 | 2026-12-23 | 1.4 | Every `?token=` WebSocket (chat, agents, tasks, voice) authenticates through `authenticate_login_token` (revocation included); voice keeps only an owned source device | ISS-0434 |
 | 2026-12-23 | 1.5 | Throttle keyed on the real client behind a trusted proxy (`api.trusted_proxies`); per-account failure limit with known-address exemption | ISS-0436 |
+| 2026-12-23 | 1.6 | Sign out (`/auth/logout` per token by `jti`, `/auth/logout-all`); cookie `SameSite=Strict` and origin check on cookie-signed writes | ISS-0443 |
 
 ## 12. References
 

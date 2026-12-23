@@ -728,6 +728,8 @@ async def admin_reset_two_factor(
     user.two_factor_enabled_at = None
     user.two_factor_recovery = None
     user.two_factor_last_step = None
+    user.two_factor_failures = 0  # the sign-in back-off ends with it (ISS-0443)
+    user.two_factor_locked_until = None
     revoke_before_now(user)
     await session.commit()
     login_guard_for(context).forget(user_id)

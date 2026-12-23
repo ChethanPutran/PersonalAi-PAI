@@ -168,6 +168,17 @@ class ChatMessageModel(Base):
 # =====================================================
 
 
+class RevokedLoginTokenModel(Base):
+    """A login token ended by ``POST /auth/logout`` before it expired (pai.security.tokens.login_revocation, ISS-0443).
+    Keyed by the token's ``jti``; the row is useless once ``expires_at`` (epoch seconds) has passed and is pruned."""
+
+    __tablename__ = "revoked_login_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    expires_at: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+
+
 class UserModel(Base):
     __tablename__ = "users"
 
@@ -216,6 +227,11 @@ class UserModel(Base):
     # pai.common.enums.account.AccountStatus: "pending" = registered on a server that wants new accounts approved and
     # not approved yet; it cannot sign in and none of its tokens count (PAI-SEC-016). Existing rows are "active".
     status: Mapped[str] = mapped_column(String(16), default=AccountStatus.ACTIVE.value, nullable=False)
+    # Wrong two-step codes at sign-in since the last right one, and until when (epoch) the code step is locked:
+    # every 5th wrong code locks it, 5 minutes doubling up to 24 hours (ISS-0443). Kept here so a restart does not
+    # hand a guesser a fresh budget.
+    two_factor_failures: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    two_factor_locked_until: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
