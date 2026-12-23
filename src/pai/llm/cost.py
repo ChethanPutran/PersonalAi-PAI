@@ -143,6 +143,9 @@ class CostTracker:
     ledger_path: Path | None = None
     initial_credits_usd: float | None = None
     credits_path: Path | None = None
+    # How the admin panel shows the balance: ISO 4217 code and units of it per 1 USD (everything stored stays USD).
+    currency: str = "USD"
+    usd_exchange_rate: float = 1.0
     recent_size: int = 200
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _all: _Totals = field(default_factory=_Totals, repr=False)
@@ -294,6 +297,11 @@ class CostTracker:
             self._credit_spent = self._all.cost_usd if self._credit is not None else 0.0
             self._credit_unpriced = self._all.unpriced_calls if self._credit is not None else 0
 
+    def set_currency(self, currency: str, usd_exchange_rate: float) -> None:
+        """Settings reload: the currency the balance is shown in (display only; nothing stored changes)."""
+        with self._lock:
+            self.currency, self.usd_exchange_rate = currency, float(usd_exchange_rate)
+
     def set_credits(self, balance_usd: float, *, now: float | None = None) -> dict[str, Any]:
         """The operator says: I have this many USD of credits right now. Counting restarts from now."""
         balance = float(balance_usd)
@@ -364,6 +372,8 @@ class CostTracker:
                     "exhausted": False,
                     "as_of": None,
                     "unpriced_calls": 0,
+                    "currency": self.currency,
+                    "usd_exchange_rate": self.usd_exchange_rate,
                 }
             spent = round(self._credit_spent, 8)
             remaining = round(c["balance_usd"] - self._credit_spent, 8)
@@ -378,6 +388,8 @@ class CostTracker:
                 "exhausted": remaining <= 0,
                 "as_of": c["as_of"] or None,
                 "unpriced_calls": self._credit_unpriced,
+                "currency": self.currency,
+                "usd_exchange_rate": self.usd_exchange_rate,
             }
 
     def record_metered(

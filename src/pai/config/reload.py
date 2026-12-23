@@ -5,7 +5,7 @@ swapped safely and says plainly what cannot:
 
   applied live            llm_providers, llm_routes, llm_reasoning, llm_pricing, models_file (+ the prices in models.yaml)  -> LLMRouter
                           voice (providers, models, prices, limits)                                         -> VoiceService
-                          llm_cost.initial_credits_usd                                                      -> CostTracker
+                          llm_cost.initial_credits_usd, currency, usd_exchange_rate                         -> CostTracker
                           admin.history_retention_days                                                      -> AdminHistory
                           web_search, maps, generation (providers, keys, auto order)                       -> their services
                           tracing.*, context.summary, memory.curation, appearance, alerts, backups schedule   -> their owners (see LIVE_GROUPS)
@@ -31,7 +31,7 @@ from pai.config import settings_admin as S
 LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "llm": ("llm_providers", "llm_routes", "llm_reasoning", "llm_pricing", "models_file", "llm_context"),
     "voice": ("voice",),
-    "credits": ("llm_cost.initial_credits_usd",),
+    "credits": ("llm_cost.initial_credits_usd", "llm_cost.currency", "llm_cost.usd_exchange_rate"),
     "history": ("admin.history_retention_days",),
     "web_search": ("web_search",),
     "maps": ("maps",),
@@ -137,6 +137,7 @@ def _reload_credits(context: Any, config: Any) -> str:
     if tracker is None:
         return "cost tracking is off"
     tracker.set_initial_credits(config.llm_cost.initial_credits_usd)
+    tracker.set_currency(config.llm_cost.currency, config.llm_cost.usd_exchange_rate)
     return "credits updated"
 
 

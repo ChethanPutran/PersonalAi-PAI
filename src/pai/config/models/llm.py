@@ -101,6 +101,11 @@ class LLMCostConfig(BaseModel):
     # The admin panel can set a balance at runtime, which replaces this until cleared.
     initial_credits_usd: float | None = Field(default=None, ge=0)
     credits_path: str | None = "./data/llm_credits.json"
+    # The currency the admin panel shows the credit balance in and takes it in (ISO 4217 code: USD, INR, EUR...).
+    # Prices and the ledger stay in USD; `usd_exchange_rate` converts (units of `currency` per 1 USD; fixed, never
+    # fetched). USD = 1.
+    currency: str = Field(default="USD", min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
+    usd_exchange_rate: float = Field(default=1.0, gt=0, le=1e6)
     # Monthly LLM spend limit in USD for an account that has no limit of its own (an admin sets those per account).
     # null = unlimited. At the limit, new LLM calls for that user are refused until next month or a higher limit.
     default_user_limit_usd: float | None = Field(default=None, ge=0)

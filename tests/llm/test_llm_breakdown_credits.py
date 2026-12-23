@@ -518,3 +518,22 @@ def test_a_missing_or_zero_total_means_prompt_plus_completion():
         ).total_tokens
         == 0
     )
+
+
+def test_credits_carry_the_display_currency_and_keep_decimal_balances_in_usd():
+    t = CostTracker(currency="INR", usd_exchange_rate=85.0)
+    assert t.credits_summary()["currency"] == "INR" and t.credits_summary()["usd_exchange_rate"] == 85.0
+    t.set_credits(12.345678)  # what the page sends for 1049.38 INR: a decimal USD balance is kept as is
+    summary = t.credits_summary()
+    assert summary["initial_usd"] == 12.345678 and summary["currency"] == "INR"
+
+
+def test_the_currency_must_be_an_iso_code_and_the_rate_positive():
+    from pydantic import ValidationError
+
+    from pai.config.models.llm import LLMCostConfig
+
+    assert LLMCostConfig(currency="EUR", usd_exchange_rate=0.92).currency == "EUR"
+    for bad in ({"currency": "rupees"}, {"currency": "inr"}, {"usd_exchange_rate": 0}):
+        with pytest.raises(ValidationError):
+            LLMCostConfig(**bad)

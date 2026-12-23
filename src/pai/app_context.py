@@ -233,6 +233,8 @@ def create_app_context(config: Config) -> PAIAppContext:
             ledger_path=Path(config.llm_cost.ledger_path) if config.llm_cost.ledger_path else None,
             initial_credits_usd=config.llm_cost.initial_credits_usd,
             credits_path=Path(config.llm_cost.credits_path) if config.llm_cost.credits_path else None,
+            currency=config.llm_cost.currency,
+            usd_exchange_rate=config.llm_cost.usd_exchange_rate,
         )
         if config.llm_cost.track
         else None

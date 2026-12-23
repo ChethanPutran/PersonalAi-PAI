@@ -210,3 +210,13 @@ async def test_app_look_applies_live(tmp_path):
     r = await run(ctx, new)
     assert r["ok"] and [a["group"] for a in r["applied"]] == ["appearance"] and r["restart_required"] == []
     assert current_look(ctx.running_settings) is AppLook.HUD
+
+
+async def test_the_credit_currency_follows_the_config_live(tmp_path):
+    ctx, new = make(tmp_path)
+    tracker = ctx.orchestrator.planner.llm.cost_tracker
+    assert tracker.credits_summary()["currency"] == "USD" and tracker.credits_summary()["usd_exchange_rate"] == 1.0
+    new.llm_cost.currency, new.llm_cost.usd_exchange_rate = "INR", 85.5
+    assert "credits" in [a["group"] for a in (await run(ctx, new))["applied"]]
+    summary = tracker.credits_summary()
+    assert summary["currency"] == "INR" and summary["usd_exchange_rate"] == 85.5
