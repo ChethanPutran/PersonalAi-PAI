@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from pai.websearch.fetch import _public
+from pai.websearch.fetch import is_public_address
 
 
 @pytest.mark.parametrize(
@@ -22,9 +22,9 @@ from pai.websearch.fetch import _public
     ],
 )
 def test_internal_multicast_and_nat64_wrapped_addresses_are_refused(address: str) -> None:
-    assert _public(address) is False
+    assert is_public_address(address) is False
 
 
 @pytest.mark.parametrize("address", ["8.8.8.8", "93.184.216.34", "2606:4700:4700::1111", "64:ff9b::808:808"])
 def test_public_addresses_including_nat64_of_a_public_one_are_allowed(address: str) -> None:
-    assert _public(address) is True
+    assert is_public_address(address) is True

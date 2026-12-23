@@ -3,7 +3,7 @@ user, so one user can never see or change another's."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import uuid4
@@ -35,6 +35,11 @@ class IntegrationRepository:
         """The user's connections, oldest first."""
         model = IntegrationConnectionModel
         stmt = select(model).where(model.user_id == user_id).order_by(model.created_at)
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def list_custom(self) -> list[IntegrationConnectionModel]:
+        """Every user's connections to servers they added themselves. For the start of the server only."""
+        stmt = select(IntegrationConnectionModel).where(IntegrationConnectionModel.custom_spec.is_not(None))
         return list((await self._session.execute(stmt)).scalars().all())
 
     async def get(self, user_id: str, connection_id: str) -> IntegrationConnectionModel | None:
@@ -122,18 +127,29 @@ class IntegrationRepository:
 
     # ----------------------------------------------------------------- tools
 
-    async def save_tools(self, row: IntegrationConnectionModel, definitions: Mapping[str, dict[str, Any]]) -> None:
-        """Replace what the server offers. A tool the user switched off stays off; a tool that is gone is forgotten."""
+    async def save_tools(
+        self,
+        row: IntegrationConnectionModel,
+        definitions: Mapping[str, dict[str, Any]],
+        switch_off: Collection[str] = (),
+    ) -> None:
+        """Replace what the server offers. A tool the user switched off stays off; a tool that is gone is forgotten.
+        ``switch_off``: tools the user has to look at first."""
         known = {t.name: t for t in await self.list_tools(row.user_id, row.id)}
         for name in known.keys() - definitions.keys():
             await self._session.delete(known[name])
         for name, definition in definitions.items():
             if name in known:
                 known[name].definition = definition
+                known[name].enabled = known[name].enabled and name not in switch_off
             else:
                 self._session.add(
                     IntegrationToolModel(
-                        connection_id=row.id, name=name, user_id=row.user_id, definition=definition, enabled=True
+                        connection_id=row.id,
+                        name=name,
+                        user_id=row.user_id,
+                        definition=definition,
+                        enabled=name not in switch_off,
                     )
                 )
         await self._session.flush()

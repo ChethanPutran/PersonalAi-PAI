@@ -40,7 +40,9 @@ enum ToolEffect {
   write('write', 'Changes, after asking you'),
   outward('outward', 'Sends or shares, asks every time'),
   destructive('destructive', 'Deletes, asks every time'),
-  unknown('', 'Other');
+
+  /// A tool of a server the user added (`unknown`), or an effect this app does not know.
+  unknown('', 'Not checked by PAI, always asks');
 
   const ToolEffect(this.wire, this.heading);
   final String wire;
@@ -91,6 +93,7 @@ class Integration {
     required this.auth,
     this.description = '',
     this.tokenHelp = '',
+    this.custom = false,
     this.connection,
   });
 
@@ -101,6 +104,9 @@ class Integration {
 
   /// How to make the token, for a service that needs one.
   final String tokenHelp;
+
+  /// An MCP server the user added by its address.
+  final bool custom;
   final IntegrationConnection? connection;
 
   /// A row without an id or a name is dropped.
@@ -113,9 +119,17 @@ class Integration {
       auth: IntegrationAuth.fromWire(raw['auth']),
       description: text(raw['description']),
       tokenHelp: text(raw['token_help']),
+      custom: raw['custom'] == true,
       connection: IntegrationConnection.tryParse(raw['connection']),
     );
   }
+}
+
+/// Every service the user can see, and whether they may add an MCP server of their own.
+class IntegrationList {
+  const IntegrationList(this.services, {this.canAdd = false});
+  final List<Integration> services;
+  final bool canAdd;
 }
 
 /// A service a chat request named that PAI cannot use for the user yet.

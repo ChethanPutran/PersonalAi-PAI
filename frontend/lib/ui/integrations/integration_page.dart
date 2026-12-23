@@ -32,6 +32,7 @@ class IntegrationPage extends StatefulWidget {
 class _IntegrationPageState extends State<IntegrationPage> {
   List<IntegrationTool>? _tools; // null until the first answer
   bool _failed = false;
+  bool _looking = false;
   final _switching = <String>{};
   late IntegrationConnection _connection = widget.connection;
   late final AppLifecycleListener _lifecycle; // back from the browser, the user may have signed in again
@@ -54,7 +55,7 @@ class _IntegrationPageState extends State<IntegrationPage> {
   /// How the connection stands now, and what PAI can do with it.
   Future<void> _refresh() async {
     try {
-      final services = await widget.api.list();
+      final services = (await widget.api.list()).services;
       final now = services.where((s) => s.id == widget.service.id).firstOrNull?.connection;
       if (now != null && mounted) setState(() => _connection = now);
     } catch (_) {
@@ -88,6 +89,22 @@ class _IntegrationPageState extends State<IntegrationPage> {
     }
     await _load();
     if (mounted) setState(() => _switching.remove(tool.name));
+  }
+
+  Future<void> _lookAgain() async {
+    setState(() => _looking = true);
+    String? problem;
+    try {
+      await widget.api.lookAgain(_connection.id);
+    } on IntegrationRefusedException catch (e) {
+      problem = e.message;
+    } catch (_) {
+      problem = "Couldn't reach PAI. Try again.";
+    }
+    if (!mounted) return;
+    _snack(problem ?? 'Up to date. New and changed actions are switched off.');
+    await _refresh();
+    if (mounted) setState(() => _looking = false);
   }
 
   Future<void> _newToken() async {
@@ -162,6 +179,15 @@ class _IntegrationPageState extends State<IntegrationPage> {
               style: muted.copyWith(color: p.amber),
             ),
           ),
+        if (widget.service.custom)
+          Padding(
+            padding: const EdgeInsets.only(top: PaiSpacing.sm),
+            child: Text(
+              'PAI did not check this server. The texts below are its own. Read them, then switch on only what you need.',
+              key: const Key('integration-custom'),
+              style: muted,
+            ),
+          ),
         const SizedBox(height: PaiSpacing.lg),
         if (_failed)
           Padding(
@@ -173,6 +199,15 @@ class _IntegrationPageState extends State<IntegrationPage> {
         if (tools != null)
           for (final effect in ToolEffect.values)
             if (tools.any((t) => t.effect == effect)) ..._group(effect, [...tools.where((t) => t.effect == effect)]),
+        if (widget.service.custom)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const Key('integration-look-again'),
+              onPressed: _looking ? null : () => unawaited(_lookAgain()),
+              child: Text(_looking ? 'Asking the server…' : 'Look for new actions'),
+            ),
+          ),
         if (widget.service.auth == IntegrationAuth.token)
           Align(
             alignment: Alignment.centerLeft,

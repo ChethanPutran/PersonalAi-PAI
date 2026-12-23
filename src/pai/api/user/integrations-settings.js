@@ -25,7 +25,7 @@
   function groupTools(tools) {
     const known = new Set(EFFECTS.map(e => e[0]));
     const groups = EFFECTS.map(([effect, heading]) => [heading, tools.filter(t => t.effect === effect)]);
-    groups.push(["Other", tools.filter(t => !known.has(t.effect))]);
+    groups.push(["Not checked by PAI, always asks", tools.filter(t => !known.has(t.effect))]);
     return groups.filter(([, list]) => list.length);
   }
 
@@ -102,7 +102,9 @@
       let tools;
       try { ({ tools } = await api(path(id, "/tools"))); }
       catch (e) { into.replaceChildren(h("div", { class: "banner bad" }, e.message)); return; }
-      into.replaceChildren(...groupTools(tools).flatMap(([heading, list]) => [
+      const note = service.custom && h("p", { class: "meta", style: "padding:0 20px" },
+        "PAI did not check this server. The texts below are its own. Read them, then switch on only what you need.");
+      into.replaceChildren(...(note ? [note] : []), ...groupTools(tools).flatMap(([heading, list]) => [
         h("h4", { style: "margin:12px 20px 0" }, heading),
         ...list.map(t => h("div", { class: "list-item" },
           h("div", { class: "grow" }, h("div", { style: "font-weight:600" }, toolLabel(t.name)), h("div", { class: "meta" }, t.description)),
@@ -137,19 +139,43 @@
         const renew = tokenPanel(service, "New token", token => api(path(link.id, "/token"), { method: "PUT", body: { token } }), link.status === "needs_reconnect");
         buttons.push(renew.button); panel = renew.panel;
       }
+      if (service.custom) {
+        const look = h("button", { class: "btn", type: "button", title: "New and changed actions are switched off until you switch them on",
+          onclick: () => act(look, "Asking…", null, () => api(path(link.id, "/look-again"), { method: "POST", body: {} })) }, "Look for new actions");
+        buttons.push(look);
+      }
       if (service.auth === "oauth") buttons.push(signInButton(service, "Sign in again", link.status === "needs_reconnect"));
       buttons.push(disconnectButton(service));
       return h("div", {}, head(...buttons), panel, tools);
     }
 
+    /** Adding an MCP server by its address, for those the server lets do so. */
+    function addForm() {
+      const field = (label, more) => h("input", { class: "input", "aria-label": label, placeholder: label, autocomplete: "off", ...more });
+      const name = field("Name", { required: true, maxlength: "60" }), url = field("https://example.com/mcp", { type: "url", required: true, "aria-label": "Address" });
+      const token = field("Token, if it needs one", { type: "password" });
+      const errors = h("div", { class: "op-err", role: "alert", hidden: true });
+      const button = h("button", { class: "btn primary" }, "Add");
+      const form = h("form", { hidden: true, style: "padding:0 20px 16px", onsubmit: e => {
+        e.preventDefault(); errors.hidden = true;
+        const body = { name: name.value.trim(), url: url.value.trim() };
+        if (token.value.trim()) body.token = token.value.trim();
+        if (body.name && body.url) return act(button, "Trying it…", errors, () => api("/integrations/custom", { method: "POST", body }));
+      } }, h("div", { class: "actions" }, name, url, token, button), errors,
+        h("p", { class: "meta" }, "PAI tries it now. Only you can use it, its actions start switched off, and PAI asks before each one. What you ask it to do there is sent to that server."));
+      const open = h("button", { class: "btn", type: "button", onclick: () => { form.hidden = !form.hidden; } }, "Add a server");
+      return h("div", { style: "border-top:1px solid var(--line)" }, h("div", { class: "list-item" },
+        h("div", { class: "grow" }, h("div", { class: "meta" }, "Do you have the address of another MCP server? PAI can use that too.")), open), form);
+    }
+
     async function load() {
-      let services;
-      try { ({ services } = await api("/integrations")); }
+      let services, can_add;
+      try { ({ services, can_add } = await api("/integrations")); }
       catch (e) {
         box.replaceChildren(e.status === 403 ? ui.empty("Switched off", "Integrations are switched off on this server.") : h("div", { class: "banner bad" }, e.message));
         return;
       }
-      box.replaceChildren(...(services.length ? services.map((s, i) => h("div", { style: i ? "border-top:1px solid var(--line)" : null }, row(s))) : [ui.empty("No services yet", "This server offers none.")]));
+      box.replaceChildren(...(services.length ? services.map((s, i) => h("div", { style: i ? "border-top:1px solid var(--line)" : null }, row(s))) : [ui.empty("No services yet", "This server offers none.")]), ...(can_add ? [addForm()] : []));
     }
     // Only after a sign-in was started: drawing the section again would clear a token being pasted.
     ui.onReturn(() => { if (signingIn) { signingIn = false; return load(); } });

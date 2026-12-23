@@ -84,6 +84,8 @@ MIGRATIONS: list[AddColumn] = [
     AddColumn("managed_servers", "agent_settings", "JSON"),
     # one (request, plan step) pair is one task: the key is also a column so the database enforces it
     AddColumn("tasks", "idempotency_key", "VARCHAR"),
+    # an MCP server the user added by its address (PAI-PLG-019 5.8)
+    AddColumn("integration_connections", "custom_spec", "JSON"),
 ]
 
 

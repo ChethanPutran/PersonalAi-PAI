@@ -23,15 +23,17 @@ const TOOLS = [{ name: "create_issue", effect: "write", enabled: true, descripti
   { name: "list_issues", effect: "read", enabled: true, description: "Lists issues." }];
 
 /** The section on a pretend server where only the token "good" works. */
-async function page({ connection = null, auth = "token", listError = null, sure = true, blocked = false } = {}) {
-  const service = { id: "github", name: "GitHub", auth, description: "Your repositories.", token_help: "Make a token.", connection };
+async function page({ connection = null, auth = "token", listError = null, sure = true, blocked = false, canAdd = false, custom = false } = {}) {
+  const service = { id: "github", name: "GitHub", auth, description: "Your repositories.", token_help: "Make a token.", connection, custom };
   const sent = [], toasts = [], switches = {}, tabs = [], returns = [];
   async function api(path, opts = {}) {
-    if (path === "/integrations") { if (listError) throw listError; return { services: [service] }; }
+    if (path === "/integrations") { if (listError) throw listError; return { services: [service], can_add: canAdd }; }
     if (path.endsWith("/tools")) return { tools: TOOLS };
     sent.push([opts.method, path, opts.body]);
     if (path.endsWith("/sign-in")) { if (service.signInError) throw service.signInError; return { url: "https://pai.example/start?ticket=t1" }; }
     if (opts.body && opts.body.token === "bad") throw new Error("GitHub did not accept the token.");
+    if (path === "/integrations/custom") { if (opts.body.url !== "https://box.example/mcp") throw new Error("Box cannot be reached."); return; }
+    if (path.endsWith("/look-again")) return;
     if (opts.method === "DELETE") service.connection = null;
     else if (!path.includes("/tools/")) service.connection = { id: "c1", status: "active", account: "ana-dev", tools_on: 2, tools_total: 2 };
   }
@@ -137,5 +139,32 @@ test("switched off and unreachable read differently", async () => {
 });
 
 test("an effect this page does not know is still listed", () => {
-  assert.deepEqual(section.groupTools([{ name: "x", effect: "new" }]).map(g => g[0]), ["Other"]);
+  assert.deepEqual(section.groupTools([{ name: "x", effect: "new" }]).map(g => g[0]), ["Not checked by PAI, always asks"]);
+});
+
+test("a server is added by its address, only by those who may, and its reason is shown when it does not answer", async () => {
+  assert.equal(button((await page()).box, "Add a server"), undefined);
+  const { box, sent } = await page({ canAdd: true });
+  const form = all(box).find(e => e.tag === "form" && /starts? switched off/.test(e.kids.map(text).join(" ")));
+  assert.ok(form.hidden);
+  button(box, "Add a server").a.onclick();
+  assert.ok(!form.hidden);
+  const [name, url, token] = all(form).filter(e => e.tag === "input");
+  const submit = async () => { await form.a.onsubmit({ preventDefault() {} }); await tick(); };
+  await submit();
+  assert.deepEqual(sent, []);
+  name.value = " Box "; url.value = "https://nobody.example/";
+  await submit();
+  assert.match(text(form), /Box cannot be reached\./);
+  url.value = "https://box.example/mcp"; token.value = "secret";
+  await submit();
+  assert.deepEqual(sent.map(s => s[2]), [{ name: "Box", url: "https://nobody.example/" }, { name: "Box", url: "https://box.example/mcp", token: "secret" }]);
+});
+
+test("a server the user added says that nobody checked it, and can be asked for new actions", async () => {
+  const { box, sent } = await page({ auth: "none", custom: true, connection: { id: "c9", status: "active", account: "box.example", tools_on: 0, tools_total: 2 } });
+  await button(box, "Actions").a.onclick();
+  assert.match(text(box), /PAI did not check this server/);
+  await button(box, "Look for new actions").a.onclick();
+  assert.deepEqual(sent, [["POST", "/integrations/c9/look-again", {}]]);
 });

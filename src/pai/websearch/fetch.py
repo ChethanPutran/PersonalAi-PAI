@@ -35,7 +35,7 @@ class FetchError(RuntimeError):
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")  # well-known prefix: the last 4 bytes are an IPv4 address
 
 
-def _public(ip: str) -> bool:
+def is_public_address(ip: str) -> bool:
     """True only for an address that is global unicast; a NAT64 address is judged by the IPv4 inside it."""
     try:
         addr = ipaddress.ip_address(ip)
@@ -64,7 +64,7 @@ async def check_url(url: str) -> str:
         except OSError:
             raise FetchError(f"The address '{host}' could not be found.") from None
         addrs = sorted({i[4][0] for i in infos})
-    if not addrs or not all(_public(a) for a in addrs):
+    if not addrs or not all(is_public_address(a) for a in addrs):
         raise FetchError("That link points to a private or internal address, so it is not opened.")
     return parts.geturl()
 

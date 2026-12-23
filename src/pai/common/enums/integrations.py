@@ -29,6 +29,15 @@ class ToolEffect(StrEnum):
     WRITE = "write"  # changes something only the user sees
     OUTWARD = "outward"  # other people see it: send, share, comment
     DESTRUCTIVE = "destructive"  # hard or impossible to take back
+    UNKNOWN = "unknown"  # a tool of a server the user added: nobody checked what it does
+
+
+class CustomServers(StrEnum):
+    """Who may add an MCP server by its address."""
+
+    OFF = "off"  # nobody, and servers added earlier are not used
+    ADMINS = "admins"
+    USERS = "users"
 
 
 class ConnectionStatus(StrEnum):

@@ -15,7 +15,14 @@ class IntegrationRefusedException implements Exception {
 /// What the Integrations screens need from the backend (a fake in tests). A token goes in and is never read back.
 abstract class IntegrationsApi {
   /// Every service PAI knows, with the user's connections. Throws [IntegrationsDisabledException].
-  Future<List<Integration>> list();
+  Future<IntegrationList> list();
+
+  /// Adds an MCP server by its address; its actions start switched off. Throws [IntegrationRefusedException].
+  Future<void> addServer({required String name, required String url, String? token});
+
+  /// Asks a server the user added what it offers now; new and changed actions are off afterwards. Throws
+  /// [IntegrationRefusedException].
+  Future<void> lookAgain(String connectionId);
 
   /// Connects a service; [token] only for one that needs it. Throws [IntegrationRefusedException].
   Future<void> connect(String serviceId, {String? token});
@@ -58,10 +65,19 @@ class HttpIntegrationsApi implements IntegrationsApi {
   }
 
   @override
-  Future<List<Integration>> list() => _explained(() async {
+  Future<IntegrationList> list() => _explained(() async {
     final raw = await api.get('/integrations');
-    return [for (final r in _rows(raw, 'services')) ?Integration.tryParse(r)];
+    final services = [for (final r in _rows(raw, 'services')) ?Integration.tryParse(r)];
+    return IntegrationList(services, canAdd: raw is Map && raw['can_add'] == true);
   });
+
+  @override
+  Future<void> addServer({required String name, required String url, String? token}) =>
+      _explained(() async => api.post('/integrations/custom', {'name': name, 'url': url, 'token': ?token}));
+
+  @override
+  Future<void> lookAgain(String connectionId) =>
+      _explained(() async => api.post(_path(connectionId, '/look-again'), {}));
 
   @override
   Future<void> connect(String serviceId, {String? token}) =>

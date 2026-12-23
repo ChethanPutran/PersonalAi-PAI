@@ -13,6 +13,10 @@ class FakeIntegrations implements IntegrationsApi {
   final _off = <String>{};
   final calls = <String>[];
 
+  /// May the user add a server? "https://box.example/mcp" is the only address that answers.
+  bool canAdd = false;
+  bool _added = false;
+
   /// Thrown by the next [list] calls.
   Object? failure;
 
@@ -38,9 +42,9 @@ class FakeIntegrations implements IntegrationsApi {
   }
 
   @override
-  Future<List<Integration>> list() async {
+  Future<IntegrationList> list() async {
     if (failure != null) throw failure!;
-    return [
+    return IntegrationList(canAdd: canAdd, [
       Integration(
         id: 'github',
         name: 'GitHub',
@@ -63,8 +67,27 @@ class FakeIntegrations implements IntegrationsApi {
         description: 'The pages of your workspace.',
         connection: _connection('notion', 'Ana'),
       ),
-    ];
+      if (_added)
+        const Integration(
+          id: 'x_box_1',
+          name: 'Box',
+          auth: IntegrationAuth.none,
+          description: 'A server you added, at box.example.',
+          custom: true,
+          connection: IntegrationConnection(id: 'c9', status: IntegrationStatus.active, toolsTotal: 1),
+        ),
+    ]);
   }
+
+  @override
+  Future<void> addServer({required String name, required String url, String? token}) async {
+    calls.add('add:$name:$url:$token');
+    if (url != 'https://box.example/mcp') throw const IntegrationRefusedException('Box cannot be reached.');
+    _added = true;
+  }
+
+  @override
+  Future<void> lookAgain(String connectionId) async => calls.add('look:$connectionId');
 
   void _check(String? token) {
     if (token == 'bad') throw const IntegrationRefusedException('GitHub did not accept the token.');

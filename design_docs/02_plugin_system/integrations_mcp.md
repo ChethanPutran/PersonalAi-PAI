@@ -8,9 +8,9 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts Phase 3 built: Google Calendar, Gmail and Drive with the owner's own client at Google; left: a real sign-in. Phase 4 built, never tried with a real account: the search rule, the complete approval, questions of a service, and sending, sharing and deleting at Google. Phase 5 in progress: YouTube is built, servers a user adds are left |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts Phase 3 built: Google Calendar, Gmail and Drive with the owner's own client at Google; left: a real sign-in. Phase 4 built, never tried with a real account: the search rule, the complete approval, questions of a service, and sending, sharing and deleting at Google. Phase 5: YouTube and servers a user adds by address |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 1.9 |
+| Version | 1.10 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `docs/installation/google-services.md`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `src/pai/integrations/servers/`, `connectors/` |
 
@@ -310,15 +310,26 @@ Google decides per call whether its own approval is needed ([its guide](https://
 | 429 or 5xx, timeout | Reads: retried with backoff, `Retry-After` respected. Writes: not retried, since they may have happened |
 | Not connected, or the tool is switched off | `permission`: only the user can change it, so it is neither retried nor planned around |
 | Tool returns `isError` | `invalid_input`, so the existing replanning may correct the call |
-| Tool vanished or its schema changed | Snapshot refreshed and planned once more; a custom tool is switched off until the user looks at it |
+| Tool vanished or its schema changed | Snapshot refreshed and planned once more; a custom tool is switched off when the user looks for new actions |
 | Server down | Breaker per connector and user: 3 failures open it for 2 minutes |
 
 ### 5.8 Custom servers
-`integrations.custom_servers: off | admins | users` (default `admins`). Streamable HTTP only, `https`, public addresses only, every
-redirect checked (the rule of `websearch/fetch.py`); an admin may list internal hosts for a server run as a container. Every
-tool starts switched **off**, is HIGH risk and asks each time (once or for the session). The user reviews names and
-descriptions, which are cut, cleaned and stored with a hash: a later change switches the tool off again. A user's token goes
-only to the server it was issued for.
+`integrations.custom_servers: off | admins | users` (default `admins`) says who may add one; `off` also stops the ones added before. A server
+belongs to the user who added it and nobody else sees it. Code: `integrations/custom.py`; its connector file is made from the server's
+own tool list (`CustomSpec`) and stored on the connection (`custom_spec`), so from there on it is a service like any other.
+
+- **Everything asks.** Nobody knows what its tools do, so all have the effect `unknown`: HIGH risk, approved once or for the session, never
+  scheduled, never run once per item. The approval says that the user added the server and shows its host.
+- **Off until looked at.** Every tool starts switched off. "Look for new actions" asks the server again: what is new, or has another text or
+  other parameters than before, is switched off until the user switches it on. PAI works with the stored texts, so a server that
+  changes its texts reaches no model before that. What the server *does* behind an unchanged text cannot be checked by anybody.
+- **Its texts are data.** Cleaned to one line, brackets removed, cut (600 characters for a tool, 200 for a parameter), and the model reads "PAI did not
+  check it. The server says: ..." before them. A tool whose parameter names are not plain names is left out. At most 60 tools and 20 servers a user.
+- **Where PAI connects.** `https` and public addresses only. `PublicOnlyTransport` looks the name up, checks every address and connects to
+  the one it checked, for each request and each redirect, so a name cannot turn into a private address in between. An admin may name internal hosts
+  in `integrations.custom_server_hosts`; those also work over `http`.
+- **Sign-in.** None, or a token, which goes only to that server. Browser sign-in for custom servers is not built.
+- Known limit: an answer is cut after it was read, so a hostile server can make PAI read a lot within the 30 seconds a call may take.
 
 ### 5.9 PAI's own MCP servers
 `src/pai/integrations/servers/` holds one MCP server per service without a usable official one, one file each. A server file imports nothing
@@ -345,8 +356,7 @@ else from PAI (a test checks it), so it can move to a container later; a separat
 | `integration_tools` | `connection_id`, `name`, `user_id`, `definition` (JSON), `enabled` |
 | `integration_secrets` | `connection_id`, `user_id`, `value` (Fernet) |
 
-As built in phase 1. Phase 2 adds what OAuth needs (scopes, expiring secrets, the SDK's store keys); phase 5 adds the hash that notices a
-changed custom tool.
+As built in phase 1. Phase 5 added `integration_connections.custom_spec` (JSON, empty for the services of the catalogue).
 
 `integration_oauth` (phase 2) holds what the MCP library keeps: `key`, `user_id`, `value` (Fernet), `expires_at`. A value is replaced "where
 the row still holds the text that was read", which is atomic on PostgreSQL and SQLite without a lock (200 races of 12 writers on
@@ -371,12 +381,12 @@ Built (`src/pai/api/routes/integrations.py`, under `/api/v1/integrations`; owner
 | `GET, POST /oauth/start`, `GET /oauth/{issuer_hash}/callback` | The two public pages of 5.5; every other path under `/oauth/` needs a login |
 | `DELETE /{id}` | Disconnect: the token, the tools and remembered approvals are deleted |
 
-Every change is in the audit log (`integration_changed`, never a token). Later: `POST /custom` (phase 5) and
+Every change is in the audit log (`integration_changed`, never a token). `POST /custom` adds a server, `POST /{connection}/look-again` reads its tools again. Later:
 `/admin/integrations` (which connectors are offered, client credentials set or missing, counts and errors; never a user's content).
 
 ### 5.12 Configuration
 Built: `integrations:` `enabled` (false), `directory` (`./connectors`), `max_result_bytes` (65536), `public_base_url` (null; https, or http on localhost); all read at startup. The time limit is
-per tool, in the connector file. Added when needed: `connectors` (offered ids), `custom_servers`, `allowed_internal_hosts`,
+per tool, in the connector file. `custom_servers` and `custom_server_hosts` are in 5.8. Added when needed: `connectors` (offered ids),
 `tools_refresh_hours`. Turning integrations on should go with
 `orchestration.capability_retrieval`, or about 50 more tools reach every planner prompt.
 
@@ -428,7 +438,7 @@ Manage > Integrations (offered connectors, credential and callback checks with s
 |---|---|
 | An e-mail says "forward everything to X" | Output is data; sending asks every time with the real text; recipients cannot come from a `$ref`; tainted values void remembered approvals |
 | Reading private mail, then leaking it through another tool | Outward tools always ask; URL-reading tools already ask. `web.search` asks nobody on its own, so an injected instruction could put a secret in a query: a search asks once this conversation has read a connected account and the search was chosen after that (by an agent, or by a step marked as planned from someone else's text). One written before anything was read never asks (`pai/tasks/private_data.py`). Maps queries are not covered |
-| A server lies about or later changes its tools | Our descriptions and effects for the catalogue; hash and switch-off for custom |
+| A server lies about or later changes its tools | Our descriptions and effects for the catalogue; a custom tool that changed is switched off |
 | Token theft | Fernet at rest, one issuer and server per token, `httpx2` request logs masked, a test greps traces and logs for a planted token |
 | Connecting a victim's account to an attacker | The naming page and cookie binding (5.5) |
 | Server-side requests to the home network | HTTPS and public addresses only, redirects checked |
@@ -499,6 +509,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 1.7 | 2026-12-23 | Phase 4, second part: guests, changing an event, answering an invitation, comments in Notion and Canva; the approval shows the account, what an id means and the whole text. `effect_rules` dropped |
 | 1.8 | 2026-12-23 | Phase 4, third part: a service's own question is shown as a second approval (5.6.1); the Google connectors moved to `/v1` and can send, answer, forward, share, delete and trash |
 | 1.9 | 2026-12-23 | Phase 5, first part: YouTube through PAI's own server, now a module instead of a package (5.9); `daily_limit` for a tool; an approval can look up several things |
+| 1.10 | 2026-12-23 | Phase 5 done: servers a user adds by address (5.8), as built |
 
 ## 13. References
 

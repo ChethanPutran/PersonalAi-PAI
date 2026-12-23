@@ -32,6 +32,7 @@ from mcp.types import (
 )
 
 from pai.integrations.catalog import ConnectorSpec
+from pai.integrations.custom import CustomSpec
 from pai.tasks.failure import FailureClass
 from pai_trace.tracer import get_tracer
 
@@ -95,10 +96,11 @@ class ServiceCallError(Exception):
 
 @dataclass(frozen=True)
 class ServerTool:
-    """A tool as the server describes it. Its own texts are not kept: they are never shown to a model."""
+    """A tool as the server describes it. ``description`` is used only for a server the user added (``custom``)."""
 
     name: str
     input_schema: dict[str, Any]
+    description: str = ""
 
 
 def _problem_of_status(status: int) -> CallProblem:
@@ -179,10 +181,12 @@ class ServiceClient:
         max_result_bytes: int,
         transport: httpx2.AsyncBaseTransport | None = None,
         mounts: Mapping[str, httpx2.AsyncBaseTransport] | None = None,
+        custom: Callable[[], httpx2.AsyncBaseTransport] | None = None,
     ) -> None:
         self._max_result_bytes = max_result_bytes
         self._transport = transport  # tests answer without a network
         self._mounts = mounts  # PAI's own servers, by address
+        self._custom = custom  # makes the guarded network for a server a user added; None: the same as the others
 
     async def list_tools(self, spec: ConnectorSpec, credential: Credential) -> dict[str, ServerTool]:
         """What the server offers now, by name."""
@@ -191,7 +195,7 @@ class ServiceClient:
             cursor: str | None = None
             for _ in range(MAX_TOOL_PAGES):
                 page = await client.list_tools(cursor=cursor)
-                tools |= {t.name: ServerTool(t.name, dict(t.input_schema)) for t in page.tools}
+                tools |= {t.name: ServerTool(t.name, dict(t.input_schema), t.description or "") for t in page.tools}
                 cursor = page.next_cursor
                 if not cursor:
                     break
@@ -256,6 +260,7 @@ class ServiceClient:
             limit.reschedule(asyncio.get_running_loop().time() + seconds)
             return ElicitResult(action="accept", content=dict(yes))
 
+        guarded = isinstance(spec, CustomSpec)
         headers = {"Authorization": f"Bearer {credential}"} if isinstance(credential, str) else {}
         async with get_tracer().span("integration.call", connector=spec.id, tool=what) as span:
             try:
@@ -265,8 +270,8 @@ class ServiceClient:
                         headers=headers,
                         auth=credential if isinstance(credential, httpx2.Auth) else None,
                         timeout=seconds,
-                        transport=self._transport,
-                        mounts=self._mounts,
+                        transport=self._custom() if guarded and self._custom else self._transport,
+                        mounts=None if guarded else self._mounts,
                         event_hooks={"response": [note_refusal]},
                     ) as http,
                     # Results are data nobody trusts, so checking them would only cost a second request.
