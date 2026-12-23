@@ -1,0 +1,69 @@
+# OneDrive of a personal Microsoft account, through PAI's own MCP server (src/pai/integrations/servers/onedrive.py), inside
+# the backend. onedrive_work.yaml offers the same for a work account; {name} is the name of the service in both. Left out on
+# purpose: files others shared with the user (that needs a permission for everything the user can reach), changing or
+# moving a file, a link for everybody, and the folder of a new file (others may see that folder).
+id: onedrive
+name: OneDrive
+description: Find and read your files, and add new text files after asking you. PAI asks every time before it shares a file or moves one to the recycle bin.
+auth: oauth
+client: microsoft
+scopes: [offline_access, User.Read, Files.ReadWrite]
+account: {tool: get_account, field: address}
+url: https://onedrive.pai.invalid/mcp
+keywords: "onedrive microsoft office word excel file files folder folders document documents spreadsheet shared"
+tools:
+  get_account:
+    effect: read
+    description: The name and mail address of the connected {name} account. Only needed when the user asks which account it is.
+  search_files:
+    effect: read
+    description: >-
+      Find files and folders in the user's {name} by words in their name or text, with the file_id that the other tools
+      need. Files on the user's own devices are not here, and files others shared with the user are not found.
+    parameters:
+      query: A few words from the name or the text, for example "budget 2026". Not a sentence.
+      limit: Files to return, 1 to 100; 20 when left out.
+  list_folder:
+    effect: read
+    description: List what is in one folder of the user's {name}, or at its top when no folder is given, with name, size and file_id.
+    parameters:
+      folder_id: The file_id of the folder, from search_files or list_folder. Leave out for the top of the drive.
+      limit: Entries to return, 1 to 100; 50 when left out.
+  get_file:
+    effect: read
+    description: Read what is known about one file or folder in the user's {name} (name, kind, size, date, folder, address) without its content.
+    parameters:
+      file_id: The file_id from search_files or list_folder.
+  read_file:
+    effect: read
+    description: >-
+      Read the text of one file in the user's {name} (Word, Excel, PDF, text) by its file_id. When only the name is known,
+      find it with search_files first. A long file comes shortened; PowerPoint, pictures and scans cannot be read.
+    parameters:
+      file_id: The file_id from search_files or list_folder.
+    timeout_seconds: 60
+  create_file:
+    effect: write
+    description: >-
+      Add a new text file at the top of the user's {name}: txt, md, csv or json. It cannot make a Word or Excel file, and
+      it never changes or replaces a file that exists.
+    parameters:
+      name: The name with its ending, for example notes.md. Use .csv for a table.
+      text: The text of the file.
+  share_file:
+    effect: outward
+    description: >-
+      Share one file or folder of the user's {name} with one person, who gets a mail with the link and has to sign in. It
+      cannot make a link for everybody. Only when the user asked for it and said with whom.
+    parameters:
+      file_id: The file_id from search_files or list_folder.
+      person: The mail address of the person, only one the user gave.
+      role: reader to look or writer to change it. reader unless the user says more.
+    literal: [person]
+    subject: [{label: File, tool: get_file, fields: [name, kind, folder]}]
+  trash_file:
+    effect: destructive
+    description: Move one file or folder of the user's {name} to its recycle bin. A folder takes everything in it along.
+    parameters:
+      file_id: The file_id from search_files or list_folder.
+    subject: [{label: File, tool: get_file, fields: [name, kind, folder]}]

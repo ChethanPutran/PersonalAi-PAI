@@ -10,7 +10,7 @@
 | Status | Approved |
 | Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts Phase 3 built: Google Calendar, Gmail and Drive with the owner's own client at Google; left: a real sign-in. Phase 4 built, never tried with a real account: the search rule, the complete approval, questions of a service, and sending, sharing and deleting at Google. Phase 5: YouTube and servers a user adds by address |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 1.11 |
+| Version | 1.12 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `docs/installation/google-services.md`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `src/pai/integrations/servers/`, `connectors/` |
 
@@ -137,7 +137,7 @@ connectors/<id>.yaml (reviewed)      user connects an account (app / web)
 | `integrations/client.py` | Opens a `Client`, lists and calls tools, timeouts, size caps, error mapping, SSRF guard |
 | `integrations/capabilities.py` | Tool + connector rule -> capability entry and generated `PluginManifest` |
 | `executors/mcp.py` `McpExecutor` | Third executor id `mcp_executor`; runs one authorized task |
-| `src/pai/integrations/servers/` | PAI's own MCP servers (YouTube, Outlook); they import nothing else from `pai` |
+| `src/pai/integrations/servers/` | PAI's own MCP servers (YouTube, Outlook, OneDrive, Teams); they import nothing else from `pai` |
 
 **Library:** the official Python SDK, `mcp>=2.4,<3`. It speaks 2026-07-28 and falls back to the older handshake. Its
 `OAuthApp` is made for this case: consent starts in one HTTP request and finishes in another, pending state lives in our
@@ -352,6 +352,12 @@ else from PAI (a test checks it), so it can move to a container later; a separat
 - **Outlook** (`outlook.py` on `graph.py`): mail and calendar over Microsoft Graph. It runs twice, once for each kind of account, because
   the address decides where a user signs in. `outlook_work.yaml` says `same_as: outlook` and only its own name, address and sign-in; `{name}` in a tool's text
   becomes the name of the service, so the planner can tell the two apart. A user connects one or both.
+- **OneDrive** (`onedrive.py`, personal and work, like Outlook): find, read, add, share and trash files in the user's own drive. A new file is stored with
+  "fail when the name is taken", because Microsoft would replace the old one. The content of a file comes from another address, which gets no
+  token. Text comes from the readers for uploads: `wiring.py` hands `file_text` to the server, which itself knows nothing of PAI. Files up to 20 MB,
+  the first 50,000 characters. Files others shared are left out: they need a permission for everything the user can reach.
+- **Teams** (`teams.py`, work and school accounts only, as Microsoft demands): read chats, write into a chat or a channel, which asks every time and
+  names the people or the channel. The posts of a channel cannot be read: an administrator would have to allow that for the whole organisation.
 - Ids go into a Graph address only when they look like one, and escaped, so an id cannot lead to another part of the API. Times are read in the
   user's time zone, which the planner has to give. What Microsoft says about an error is not passed on; PAI has its own words.
 - YouTube's developer policies (read 2026-12-23, long parts only as a summary) say nothing about assistants or AI models. They limit how long
@@ -520,6 +526,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 1.9 | 2026-12-23 | Phase 5, first part: YouTube through PAI's own server, now a module instead of a package (5.9); `daily_limit` for a tool; an approval can look up several things |
 | 1.10 | 2026-12-23 | Phase 5 done: servers a user adds by address (5.8), as built |
 | 1.11 | 2026-12-23 | Phase 6, first part: Outlook mail and calendar for personal and work accounts (5.9), as built. A work account is a service of its own instead of a second account of one connector |
+| 1.12 | 2026-12-23 | Phase 6 done: OneDrive for personal and work accounts, Teams for work accounts (5.9), as built. Not tried with a real account |
 
 ## 13. References
 

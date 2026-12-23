@@ -1,0 +1,68 @@
+# Microsoft Teams, through PAI's own MCP server (src/pai/integrations/servers/teams.py), inside the backend. Microsoft allows
+# it for work and school accounts only. Left out on purpose: reading what is written in a channel (an administrator must allow
+# that for the whole organisation), starting a chat with somebody new, meetings, and changing or deleting a message.
+id: teams
+name: Teams
+description: Read your chats and see your teams and channels. PAI asks every time before it writes a message. For work and school accounts; your organisation may have to allow PAI first.
+auth: oauth
+client: microsoft_work
+scopes: [offline_access, User.Read, Chat.Read, ChatMessage.Send, Team.ReadBasic.All, Channel.ReadBasic.All, ChannelMessage.Send]
+account: {tool: get_account, field: address}
+url: https://teams.pai.invalid/mcp
+keywords: "teams microsoft chat chats message messages channel channels colleague colleagues post wrote"
+tools:
+  get_account:
+    effect: read
+    description: The name and mail address of the connected Teams account. Only needed when the user asks which account it is.
+  list_chats:
+    effect: read
+    description: >-
+      List the user's Microsoft Teams chats, the latest first, with the people in them, the last message and the chat_id
+      that the other chat tools need. Give words to find the chat with a person or about a topic.
+    parameters:
+      words: Names of people or words of the chat's title; only chats with all of them. Looks through the latest 50 chats.
+      limit: Chats to return, 1 to 50; 20 when left out.
+  get_chat:
+    effect: read
+    description: Read who is in one Teams chat and what it is called, without its messages, by its chat_id from list_chats.
+    parameters:
+      chat_id: The chat_id from list_chats.
+  read_chat:
+    effect: read
+    description: Read the messages of one Teams chat, the latest first, with sender and time. Find the chat with list_chats first.
+    parameters:
+      chat_id: The chat_id from list_chats.
+      limit: Messages to look at, 1 to 50; 20 when left out.
+  send_to_chat:
+    effect: outward
+    description: >-
+      Write a message into one Teams chat, at once; everybody in the chat sees it. Only when the user clearly asked to send
+      it. Find the chat with list_chats first; it cannot start a chat with somebody new.
+    parameters:
+      chat_id: The chat_id from list_chats.
+      text: The message, plain text without Markdown.
+    subject: [{label: Chat, tool: get_chat, fields: [topic, people]}]
+  list_teams:
+    effect: read
+    description: List the teams in Microsoft Teams the user is a member of, with the team_id that the channel tools need.
+  list_channels:
+    effect: read
+    description: List the channels of one team in Microsoft Teams with their channel_id. What is written in them cannot be read.
+    parameters:
+      team_id: The team_id from list_teams.
+  get_channel:
+    effect: read
+    description: Read the name of one Teams channel and of the team it belongs to. The messages in it cannot be read.
+    parameters:
+      team_id: The team_id from list_teams.
+      channel_id: The channel_id from list_channels.
+  post_to_channel:
+    effect: outward
+    description: >-
+      Write a new post into one Teams channel, at once; everybody in the channel sees it. Only when the user clearly asked
+      to post it and said where. Find the ids with list_teams and list_channels first.
+    parameters:
+      team_id: The team_id from list_teams.
+      channel_id: The channel_id from list_channels.
+      text: The post, plain text without Markdown.
+    subject: [{label: Channel, tool: get_channel, fields: [team, channel]}]
