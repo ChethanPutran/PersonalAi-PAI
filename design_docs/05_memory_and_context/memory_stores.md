@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (knowledge graph: Partially Implemented, write-only) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Version | 1.4 |
 | Related | [memory_architecture.md](memory_architecture.md), [memory_safety_guard.md](memory_safety_guard.md) |
 | Implementation references | `src/pai/memory/{short_term,episodic,long_term,vector_store,knowledge_graph,procedural}.py`, `config/models/memory.py` |
 
@@ -57,6 +57,7 @@ downloaded embedding model (the vector test uses a `tmp_path`; whether it exerci
 | 2026-12-14 | 1.1 | Real-Neo4j container test for `KnowledgeGraph` | The class had no direct test (CI to-do list, PAI-SEC-012) |
 | 2026-12-17 | 1.2 | `pai-neo4j` service in `compose.yaml` / `compose.dev.yaml`, graph on in config.yaml, reconnect after a failed start (`RECONNECT_SECONDS`), no-address warning; test `tests/memory/test_knowledge_graph_reconnect.py` | The curator (PAI-MEM-011) writes entities to the graph; the connection was made once at start, so a Neo4j that booted after the backend stayed off until a restart |
 | 2026-12-22 | 1.3 | `MemoryManager.clear_session` requires a `session_id` (ValueError otherwise; it used to wipe every user's short-term records). Test `tests/memory/test_memory_pipeline.py::test_clear_session_needs_an_id_and_clears_only_that_session` (ISS-0060). The graph is read by the inspector (`get_user_graph`) but not by recall: still open | Audit finding |
+| 2026-12-23 | 1.4 | `VectorStore` runs its Chroma calls in threads of its own; `shutdown` waits for them before it closes the database | ISS-0426: the process crashed |
 
 ## 6. Deep audit 2026-12-11
 

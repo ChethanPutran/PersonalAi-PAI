@@ -65,7 +65,7 @@ def postgres_url() -> Iterator[str]:
         port = _docker("port", name, "5432/tcp").stdout.strip().rsplit(":", 1)[-1]
         yield f"postgresql+asyncpg://pai:{PASSWORD}@127.0.0.1:{port}/pai"
     finally:
-        _docker("rm", "-f", name)
+        _docker("rm", "-f", "-v", name)  # -v: its data too
 
 
 async def test_schema_is_created_upgraded_twice_and_reports_healthy(postgres_url: str) -> None:

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import functools
 import time
 import uuid
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import chromadb
@@ -16,6 +20,8 @@ from pai.config.models.memory import VectorStoreConfig, VectorStoreProvider
 from pai.memory.utils import _matches_where
 from pai_trace.tracer import get_tracer
 
+MAX_THREADS = 8  # blocking Chroma calls at the same time
+
 
 def _where_names_a_user(where: dict[str, Any] | None) -> bool:
     """Whether a Chroma ``where`` filter constrains ``user_id`` (directly or inside ``$and``)."""
@@ -24,6 +30,10 @@ def _where_names_a_user(where: dict[str, Any] | None) -> bool:
     if "user_id" in where:
         return where["user_id"] is not None
     return any(_where_names_a_user(part) for part in where.get("$and", []) if isinstance(part, dict))
+
+
+def _new_threads() -> ThreadPoolExecutor:
+    return ThreadPoolExecutor(max_workers=MAX_THREADS, thread_name_prefix="vector-store")
 
 
 class VectorStore:
@@ -51,6 +61,12 @@ class VectorStore:
 
         self._fallback_documents: list[dict[str, Any]] = []
         self._embed_lock = asyncio.Lock()
+        self._threads = _new_threads()
+
+    async def _in_thread[T](self, call: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
+        """Run a blocking Chroma call. In threads of our own, so ``shutdown`` can wait for a call whose caller gave up."""
+        run = functools.partial(contextvars.copy_context().run, call, *args, **kwargs)
+        return await asyncio.get_running_loop().run_in_executor(self._threads, run)
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -201,7 +217,7 @@ class VectorStore:
         ) as span:
             if self.collection is not None:
                 try:
-                    await asyncio.to_thread(
+                    await self._in_thread(
                         self.collection.delete,
                         ids=list(ids),
                     )
@@ -251,7 +267,7 @@ class VectorStore:
             if self.collection is not None:
                 try:
                     before = self.collection.count()
-                    await asyncio.to_thread(
+                    await self._in_thread(
                         self.collection.delete,
                         where=where,
                     )
@@ -305,7 +321,7 @@ class VectorStore:
         ) as span:
             if self.collection is not None:
                 try:
-                    results = await asyncio.to_thread(
+                    results = await self._in_thread(
                         self.collection.get,
                         where=where or None,
                         limit=limit,
@@ -350,13 +366,13 @@ class VectorStore:
                 if where:
                     # Chroma's count() doesn't accept where in older
                     # versions. Get with a large limit and count.
-                    results = await asyncio.to_thread(
+                    results = await self._in_thread(
                         self.collection.get,
                         where=where,
                         include=[],
                     )
                     return len(results.get("ids") or [])
-                return await asyncio.to_thread(self.collection.count)
+                return await self._in_thread(self.collection.count)
             except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
                 logger.warning("vector_store.count failed: {}", exc)
                 return 0
@@ -374,7 +390,7 @@ class VectorStore:
         removed = await self.count()
         if self.collection is not None:
             try:
-                await asyncio.to_thread(self.collection.delete, ids=None)
+                await self._in_thread(self.collection.delete, ids=None)
                 logger.info("VectorStore.clear: removed {} doc(s)", removed)
                 return removed
             except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
@@ -426,7 +442,7 @@ class VectorStore:
 
             try:
                 await self._ensure_embedder()
-                await asyncio.to_thread(
+                await self._in_thread(
                     self.collection.add,
                     documents=[text],
                     metadatas=[metadata],
@@ -458,7 +474,7 @@ class VectorStore:
                 self._fallback_documents.append({"id": i, "text": t, "metadata": m})
             return len(texts)
         await self._ensure_embedder()
-        await asyncio.to_thread(self.collection.upsert, documents=texts, metadatas=metadatas, ids=ids)
+        await self._in_thread(self.collection.upsert, documents=texts, metadatas=metadatas, ids=ids)
         return len(texts)
 
     # ------------------------------------------------------------------
@@ -503,7 +519,7 @@ class VectorStore:
             # round-trip. Do it ourselves so the warning never fires and
             # the trace shows the effective limit.
             try:
-                index_size = await asyncio.to_thread(self.collection.count)
+                index_size = await self._in_thread(self.collection.count)
             except Exception:  # noqa: BLE001 - boundary: logged or fallback returned
                 index_size = None
 
@@ -524,7 +540,7 @@ class VectorStore:
             t0 = time.perf_counter()
             try:
                 await self._ensure_embedder()
-                results = await asyncio.to_thread(
+                results = await self._in_thread(
                     self.collection.query,
                     query_texts=[query],
                     n_results=effective_limit,
@@ -602,7 +618,7 @@ class VectorStore:
         ) as span:
             if self.collection is not None:
                 try:
-                    await asyncio.to_thread(
+                    await self._in_thread(
                         self.collection.delete,
                         ids=[document_id],
                     )
@@ -622,6 +638,10 @@ class VectorStore:
         client, self.client = self.client, None
         self.collection = None
         self.embed_fn = None
+        # Closing the database under a running call crashes the whole process (ISS-0426), and a call goes on in its
+        # thread when the request that made it is cancelled.
+        threads, self._threads = self._threads, _new_threads()
+        await asyncio.to_thread(threads.shutdown, cancel_futures=True)
         if client is not None:
             # chromadb keeps a shared "system" (sqlite handle + worker threads) alive until it
             # is stopped explicitly: dropping our reference is not enough.
