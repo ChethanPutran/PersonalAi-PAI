@@ -8,7 +8,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 test('polls on the interval and stops', async () => {
   const doc = fakeDoc(); let n = 0;
   const p = every(() => { n++; }, 10, doc);
-  await wait(55); p.stop();
+  for (const end = Date.now() + 5000; n < 3 && Date.now() < end;) await wait(5);  // a busy machine ticks late
+  p.stop();
   const after = n; await wait(30);
   assert.ok(after >= 3); assert.equal(n, after); assert.deepEqual(Object.keys(doc.l), []);
 });

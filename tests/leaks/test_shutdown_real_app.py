@@ -4,6 +4,7 @@ then prove nothing was left behind and in-flight work stayed recoverable."""
 import asyncio
 import contextlib
 import gc
+import importlib
 import json
 import sqlite3
 import tracemalloc
@@ -150,6 +151,9 @@ async def test_real_app_shutdown_leaves_nothing_behind_and_inflight_tasks_stay_r
                 if len(store._events) >= store.max_traces:
                     break
                 await hit()
+            # A background job makes the first HTTP call at some point: loading the library then is 1.1 MB, once, not a leak.
+            importlib.import_module("httpcore")
+
             gc.collect()
             tracemalloc.start()
             try:

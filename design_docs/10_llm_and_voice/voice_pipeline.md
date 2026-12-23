@@ -165,6 +165,7 @@ Captions (ISS-0387): `frontend/test/voice/voice_captions_test.dart`, `voice_cont
 | 2026-12-17 | 2.6 | The app's voice call outlives its screen: floating bubble, Android microphone service, notification and bubble over other apps ([PAI-FE-012](../13_frontend/voice_call_bubble.md)); the web call still ends when the chat page is left | Leaving the voice screen ended the call |
 | 2026-12-22 | 2.7 | Test fix: the custom-TTS-engine test built its config with the removed `tts=` field; it now sets `text_to_speech.provider` | ISS-0395 |
 | 2026-12-23 | 2.8 | Test fix: the test for a second voice session waits until the first one's slot is free instead of a fixed 0.2 seconds | ISS-0428 |
+| 2026-12-23 | 2.9 | A user's voice slot is freed also when the connection ends while its session is closing | ISS-0430 |
 
 ## 8. Deep audit 2026-12-11
 
