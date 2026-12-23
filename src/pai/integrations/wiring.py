@@ -9,7 +9,7 @@ from loguru import logger
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pai.common.enums.integrations import SignInClient, ToolEffect
+from pai.common.enums.integrations import AuthKind, SignInClient, ToolEffect
 from pai.config.app import SecretSettings
 from pai.config.models.integrations import IntegrationsConfig
 from pai.executors.manager import ExecutorManager
@@ -20,7 +20,12 @@ from pai.integrations.client import ServiceClient
 from pai.integrations.oauth import BrowserSignIn, ClientKeys, build_oauth_app
 from pai.integrations.service import IntegrationService
 from pai.notifications.feed import NewNotification, NotificationFeed, NotificationKind, NotificationLevel, SubjectType
-from pai.orchestration.builtin_metadata import register_keywords, register_literal, register_read_only
+from pai.orchestration.builtin_metadata import (
+    register_keywords,
+    register_literal,
+    register_private,
+    register_read_only,
+)
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.plugins.manager import PluginManager
 from pai.security.manager import SecurityManager
@@ -36,6 +41,8 @@ def register_connector(spec: ConnectorSpec, plugins: PluginManager) -> None:
         capability = spec.capability_id(tool)
         register_risk(capability, EFFECT_POLICIES[rule.effect].risk)
         register_literal(capability, rule.literal)
+        if spec.auth is not AuthKind.NONE:
+            register_private(capability)
         if rule.effect is ToolEffect.READ:
             register_read_only(capability)
 

@@ -51,6 +51,7 @@ from pai.tasks.models import (
     get_task_timeout,
     utc_now,
 )
+from pai.tasks.private_data import search_reason
 from pai.tasks.store import DuplicateIdempotencyKey, StaleTaskWrite, TaskStoreProtocol
 from pai.tasks.user_errors import error_fields
 from pai.tasks.verification import verify_output
@@ -800,6 +801,8 @@ class TaskManager(Manager):
             reason = ASK_EACH_USE_REASON
         elif task.capability in self.confirming_builtins and (not context.pre_approved or self._must_ask(task)):
             reason = self.confirming_builtins[task.capability]  # a built-in that opted in to approval
+        elif found := await search_reason(task, self.store, by_agent=context.agent_id is not None):
+            reason = found
         else:
             return
         task.requires_confirmation = True

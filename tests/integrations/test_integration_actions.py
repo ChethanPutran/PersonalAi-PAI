@@ -27,7 +27,9 @@ from pai.plugins.policies import ASK_EACH_USE_REASON
 from pai.security.audit.models import AuditEventType
 from pai.security.authorization.decision import DecisionEffect
 from pai.security.consent.models import ConsentError, GrantRequest
+from pai.storage.models import UserModel
 from pai.tasks.models import Task, TaskStatus
+from pai.tasks.private_data import REASON
 from pai_trace import sensitive
 from tests.integrations.fake_service import GOOD_TOKEN, FakeService
 
@@ -236,3 +238,19 @@ async def test_traces_do_not_keep_someones_own_data(world: World) -> None:
     assert world.ctx.integrations.connectors["demo"].auth is AuthKind.TOKEN
     sensitive.configure_result_capture("declared")
     assert "milk" not in str(sensitive.mask_result("demo.search", {"found": ["milk"]}))
+
+
+async def test_a_web_search_asks_once_the_account_was_read(world: World) -> None:
+    async with world.ctx.database.session() as session:
+        session.add(UserModel(id="ana", email="ana@example.com", hashed_password="x"))
+        await session.commit()
+    await world.ctx.orchestrator.plugin_manager.enable("ana", "web_search")
+    await world.run("demo.search", query="milk", limit=1)
+    call = asyncio.create_task(world.agent_call("c3", "web.search", query="what the mail said"))
+    try:
+        asked = await world.waiting_or_done("web.search")
+        assert asked.status == TaskStatus.PAUSED and asked.confirmation_reason == REASON
+        assert not call.done()
+    finally:
+        call.cancel()
+        await asyncio.gather(call, return_exceptions=True)
