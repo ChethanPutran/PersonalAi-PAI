@@ -38,14 +38,12 @@ def build(llm, source=None, limits=None):
 
 @pytest.fixture(autouse=True)
 def ws_token_is_the_user(monkeypatch):
-    monkeypatch.setattr(
-        agents_routes, "decode_access_token", lambda t: t if t != "bad" else (_ for _ in ()).throw(ValueError("bad"))
-    )
+    # The stub app has no users table: the token IS the user id ("bad" is refused). The real check (signature, expiry,
+    # revocation: F-SEC-A7, ISS-0434) is tested in tests/security/test_login_token_revocation.py.
+    async def _authenticate(context, token):
+        return token if token and token != "bad" else None
 
-    async def _current(context, user_id, token):  # the stub app has no users table (F-SEC-A7 is tested elsewhere)
-        return True
-
-    monkeypatch.setattr(agents_routes, "login_token_is_current", _current)
+    monkeypatch.setattr(agents_routes, "authenticate_login_token", _authenticate)
 
 
 def H(user="alice"):

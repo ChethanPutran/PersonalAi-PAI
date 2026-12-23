@@ -39,8 +39,7 @@ from pai.orchestration.orchestrator import (
 from pai.orchestration.streaming import ReplySink
 from pai.planning.dag_models import DagStartedEvent
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
-from pai.security.tokens.auth import decode_access_token
-from pai.security.tokens.login_revocation import login_token_is_current
+from pai.security.tokens.login_revocation import authenticate_login_token
 from pai.storage.models import ChatSessionModel
 from pai.storage.repositories.chat import ChatRepository
 from pai_bus import Event
@@ -846,16 +845,8 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
     user is rejected with 4403.
     """
     # ── 1. Auth ──
-    token = websocket.query_params.get("token")
-    user_id: str | None = None
-    if token:
-        try:
-            user_id = decode_access_token(token)
-        except Exception as exc:  # noqa: BLE001 - stream error is logged; cleanup follows
-            logger.debug("chat stream token decode failed: %s", exc)
-
-    if user_id is not None and token and not await login_token_is_current(websocket.app.state.context, user_id, token):
-        user_id = None  # password changed or account deleted since (F-SEC-A7)
+    # Signature, expiry AND revocation (password changed or account deleted since: F-SEC-A7, ISS-0429).
+    user_id = await authenticate_login_token(websocket.app.state.context, websocket.query_params.get("token"))
     if user_id is None:
         await websocket.close(code=4401)
         return

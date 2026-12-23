@@ -140,6 +140,44 @@ def test_an_admin_reset_and_an_admin_delete_end_the_sessions(world):
     assert gone.status_code == 401 and gone.json()["code"] == "login_revoked"
 
 
+def test_every_token_websocket_refuses_a_login_from_before_a_password_change(world):
+    """ISS-0429: the voice and task-stream sockets decoded the token without the revocation check, so a stolen token
+    kept opening them for its whole life after the password was changed."""
+    from starlette.websockets import WebSocketDisconnect
+
+    client = world
+    signup(client, "root3@example.com")
+    old, _ = signup(client, "erin@example.com")
+    time.sleep(1.1)
+    r = client.post(
+        "/api/v1/account/password",
+        headers=bearer(old),
+        json={"current_password": "correct-horse-1", "new_password": "another-pass-9"},
+    )
+    fresh = r.json()["access_token"]
+    for path in ("/api/v1/voice/stream", "/api/v1/tasks/s-erin/stream", "/api/v1/chat/s-erin/stream"):
+        with pytest.raises(WebSocketDisconnect) as closed:
+            with client.websocket_connect(f"{path}?token={old}") as ws:
+                ws.receive_text()
+        assert closed.value.code in (4401, 4001), (path, closed.value.code)
+    with client.websocket_connect(f"/api/v1/tasks/s-erin/stream?token={fresh}"):
+        pass  # the new token still opens it
+
+
+def test_no_websocket_route_decodes_a_login_token_on_its_own():
+    """Every ``?token=`` socket goes through ``authenticate_login_token`` (signature, expiry AND revocation), so a new
+    socket cannot forget the revocation check again. The device socket also takes device tokens and checks both."""
+    routes = Path(__file__).resolve().parents[2] / "src" / "pai" / "api" / "routes"
+    offenders = [
+        f.name
+        for f in routes.glob("*.py")
+        if ".websocket(" in f.read_text()
+        and "decode_access_token" in f.read_text()
+        and f.name != "devices.py"  # device + login tokens; runs login_token_is_current itself
+    ]
+    assert offenders == []
+
+
 def test_a_token_without_an_expiry_is_refused(world):
     from pai.security.tokens import auth
 

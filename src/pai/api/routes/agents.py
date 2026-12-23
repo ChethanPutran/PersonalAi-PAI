@@ -30,8 +30,7 @@ from pai.agent.plugin import AGENT_PLUGIN_DISABLED_MESSAGE, AGENT_PLUGIN_ID
 from pai.agent.runtime import AgentRuntime
 from pai.api.dependencies import get_current_user, get_source_device_id
 from pai.app_context import PAIAppContext, get_app_context
-from pai.security.tokens.auth import decode_access_token
-from pai.security.tokens.login_revocation import login_token_is_current
+from pai.security.tokens.login_revocation import authenticate_login_token
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -245,13 +244,8 @@ async def agent_ws(websocket: WebSocket, agent_id: str) -> None:
     """Talk to the agent. Server -> client: events (``{"seq", "kind", ...}``). Client -> server:
     ``{"type": "message", "text": "..."}``, ``{"type": "pause"|"resume"|"cancel"}``, ``{"type": "ping"}``.
     Reconnect with ``?after=<last seq>`` to replay what was missed."""
-    token = websocket.query_params.get("token")
-    try:
-        user_id = decode_access_token(token) if token else None
-    except Exception:  # noqa: BLE001 - a bad token means unauthenticated; the socket is refused below
-        user_id = None
-    if user_id and not await login_token_is_current(websocket.app.state.context, user_id, token):
-        user_id = None  # password changed or account deleted since (F-SEC-A7)
+    # Signature, expiry AND revocation (password changed or account deleted since: F-SEC-A7, ISS-0429).
+    user_id = await authenticate_login_token(websocket.app.state.context, websocket.query_params.get("token"))
     if not user_id:
         await websocket.close(code=WS_UNAUTHORIZED)
         return
