@@ -1964,14 +1964,7 @@ class TaskOrchestrator(Manager):
                     },
                 )
                 runtime_task.plugin = runtime_task.plugin or plugin_resolution.plugin_id
-                if authorization is not None:  # built-ins have none (see above)
-                    await self.task_manager.apply_authorization(runtime_task, authorization, context)
-                elif capability in self.task_manager.confirming_builtins:
-                    # Built-in that asks first (image.describe, document.generate_*, transfer.send...): an
-                    # agent call pauses behind the same gate as on the planner path; never pre-approved (ISS-0078).
-                    runtime_task.requires_confirmation = True
-                    runtime_task.confirmation_reason = self.task_manager.confirming_builtins[capability]
-                    await self.task_manager.store.save(runtime_task)
+                await self.task_manager.gate(runtime_task, plugin_resolution.plugin_id, authorization, context)
 
             async with tracer.span(
                 "action.submit_task",
