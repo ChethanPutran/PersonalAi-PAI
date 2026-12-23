@@ -1,0 +1,7 @@
+# OneDrive of a work or school account: the tools of onedrive.yaml, with a sign-in that only takes such accounts.
+id: onedrive_work
+same_as: onedrive
+name: OneDrive (work)
+description: The same as OneDrive, for a work or school account. PAI asks every time before it shares a file or moves one to the recycle bin. Your organisation may have to allow PAI first.
+client: microsoft_work
+url: https://onedrive-work.pai.invalid/mcp

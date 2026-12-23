@@ -1,7 +1,7 @@
-# Outlook
+# Outlook, OneDrive and Teams
 
 Microsoft lets no app sign users in that it does not know, so whoever runs PAI registers it at Microsoft once. Until the two keys
-are in `.env`, Outlook is not shown under Integrations.
+are in `.env`, these services are not shown under Integrations.
 
 ## 1. Register PAI at Microsoft
 
@@ -13,7 +13,7 @@ Microsoft says so and offers to create one (a free Azure account is enough).
 3. Redirect URI: platform **Web**, with the first address below. After registering, add the second under **Authentication**.
 4. Copy the **Application (client) ID** from the overview.
 5. **Certificates & secrets**, **New client secret**. Copy its **Value** (not the Secret ID) at once; it is shown only now. The secret has an end
-   date: make a new one before that day, or nobody can use Outlook in PAI any more.
+   date: make a new one before that day, or nobody can use these services in PAI any more.
 
 **The redirect addresses**, exactly as written:
 
@@ -49,21 +49,29 @@ connect: `ssh -L 8000:localhost:8000 <server>`.
 
 ## 3. Connect
 
-Settings, Integrations: **Outlook** for a personal account (outlook.com, hotmail, live), **Outlook (work)** for one from work or school. You can
-connect both; in chat, say which one you mean.
+Settings, Integrations. Each service is connected on its own:
+
+| Account | Services |
+|---|---|
+| Personal (outlook.com, hotmail, live) | **Outlook**, **OneDrive** |
+| Work or school | **Outlook (work)**, **OneDrive (work)**, **Teams** |
+
+You can connect both kinds; in chat, say which one you mean. Microsoft does not open Teams to apps for personal accounts.
 
 ## When it does not work
 
 | You see | Cause |
 |---|---|
-| Outlook is missing | A key is missing in `.env`, or the backend was not restarted. The log says "is not offered" |
+| The services are missing | A key is missing in `.env`, or the backend was not restarted. The log says "is not offered" |
 | Microsoft: the redirect URI does not match | One of the two addresses is missing at Microsoft, or was added for another platform than Web |
 | Microsoft: approval required | The organisation decides which apps its people may use. Its administrator has to allow PAI; PAI cannot get around that |
-| Microsoft: this account does not exist here | A work account at **Outlook**, or a personal one at **Outlook (work)** |
+| Microsoft: this account does not exist here | A work account at a service for personal ones, or the other way round |
 | Everybody has to connect again and it still fails | The client secret has ended. Make a new one and put it in `.env` |
 
 ## What PAI can do there
 
-Find and read mail and events. After asking you: write a draft, or add an event for you alone. After asking you **every time**: send, answer or
-forward a mail, move one to Deleted Items, invite people to an event, change, answer or delete an event. It cannot delete a mail for good, read
-what is inside an attachment, make an event that repeats, or change the guests of an event.
+| Service | Without asking | After asking you | Asks every time | Cannot |
+|---|---|---|---|---|
+| Outlook | Find and read mail and events | Write a draft, add an event for you alone | Send, answer or forward a mail, move one to Deleted Items, invite people, change, answer or delete an event | Delete a mail for good, read inside attachments, make an event that repeats, change the guests of an event |
+| OneDrive | Find files, read Word, Excel, PDF and text files | Add a text file (txt, md, csv, json) | Share a file with one person, move one to the recycle bin | Change or replace a file, make Word or Excel files, see files others shared with you, make a link for everybody |
+| Teams | Read your chats, list your teams and channels | | Write into a chat or a channel | Read what is written in a channel, start a chat with somebody new |

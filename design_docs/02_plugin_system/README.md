@@ -51,7 +51,7 @@ own the backend's built-in families (module 12).
 | [native_abi_v2.md](native_abi_v2.md) | PAI-PLG-016 | Native C ABI v2: typed JSON in and out, binary blobs, v1 dropped | Approved | Partially Implemented |
 | [admin_plugin_policies.md](admin_plugin_policies.md) | PAI-PLG-017 | Admin plugin policies: "Enabled for new users" and "Ask before each use" | Implemented | Implemented |
 | [linux_location_device_info.md](linux_location_device_info.md) | PAI-PLG-018 | `location.get` and `device.info` on Linux desktops (XDG Location portal, kernel files), same contract as Android | Implemented | Implemented |
-| [integrations_mcp.md](integrations_mcp.md) | PAI-PLG-019 | Outside accounts over MCP: Google, GitHub, YouTube, Microsoft, custom servers; OAuth, tool effects and approvals, app and web screens | Approved | Phases 1 to 5 and Outlook built, not tried with real accounts |
+| [integrations_mcp.md](integrations_mcp.md) | PAI-PLG-019 | Outside accounts over MCP: Google, GitHub, YouTube, Microsoft, custom servers; OAuth, tool effects and approvals, app and web screens | Approved | All phases built, not tried with real accounts |
 | [server_plugin_adversarial_tests.md](server_plugin_adversarial_tests.md) | PAI-PLG-013 | Adversarial run of `files_server`, `shell_server`, `git_server`, `docker_server`, `system_server`; `browser` read | Audit record | Verified by running (findings open) |
 
 Not documented separately (covered in the catalogue): `camera`, `contacts`, `desktop`, `device_info`, `input`, `location`,

@@ -18,8 +18,9 @@ from pai.integrations.capabilities import EFFECT_POLICIES, service_manifest
 from pai.integrations.catalog import ConnectorSpec, load_connectors
 from pai.integrations.client import ServiceClient
 from pai.integrations.custom import PublicOnlyTransport
+from pai.integrations.file_text import file_text
 from pai.integrations.oauth import BrowserSignIn, ClientKeys, build_oauth_app
-from pai.integrations.servers import outlook, youtube
+from pai.integrations.servers import onedrive, outlook, teams, youtube
 from pai.integrations.servers.local import LocalServers
 from pai.integrations.service import IntegrationService
 from pai.notifications.feed import NewNotification, NotificationFeed, NotificationKind, NotificationLevel, SubjectType
@@ -65,8 +66,10 @@ def _client_keys(secrets: SecretSettings) -> dict[SignInClient, ClientKeys]:
 
 def _own_servers() -> LocalServers:
     """PAI's own MCP servers, for the services that have none PAI could use."""
-    mail = {f"https://{host}": outlook.build_app(account) for account, host in outlook.HOSTS.items()}
-    return LocalServers({youtube.ORIGIN: youtube.build_app(), **mail})
+    mail = {host: outlook.build_app(account) for account, host in outlook.HOSTS.items()}
+    files = {host: onedrive.build_app(account, file_text) for account, host in onedrive.HOSTS.items()}
+    microsoft = {f"https://{host}": app for host, app in {**mail, **files, teams.HOST: teams.build_app()}.items()}
+    return LocalServers({youtube.ORIGIN: youtube.build_app(), **microsoft})
 
 
 def _usable(
