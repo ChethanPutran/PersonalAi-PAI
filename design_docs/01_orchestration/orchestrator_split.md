@@ -11,7 +11,7 @@
 | Owner | Chethan |
 | Created | 2026-12-23 |
 | Last Updated | 2026-12-23 |
-| Version | 1.4 |
+| Version | 1.5 |
 | Related Documents | [request pipeline](request_pipeline.md), [durable state](execution_engine/durable_state.md), [goal checks](dag_planner/goal_checks.md) |
 | Related ADRs | none |
 | Implementation References | `src/pai/orchestration/orchestrator.py`, `resume_flow.py`, `auto_resume.py`, `capability_effects.py`, `request_strategy.py`, `hierarchical_flow.py` |
@@ -48,7 +48,8 @@ audit stay the ones every plan passes. Pure decisions become plain functions, wi
 | 3 | Composing the reply (`_chat_reply`, `_ask_user`, `_say_directly`, `_deliver_text`) | `reply_composer.py` | Done 2026-12-23 |
 | 4 | Outcome check, replanning a failed part, and what a failure means to the user and the trace | `outcome_flow.py`, `recovery_flow.py`, `failure_report.py` | Done 2026-12-23 |
 | 5 | Plan records, memory storage, the memory sweep and remembering a failed run | `plan_records.py`, `run_memory.py`, `pending_question.py` | Done 2026-12-23 |
-| 6 | `_run` itself, cut into named phases | stays in `orchestrator.py` | Planned |
+| 6 | `_run` itself, cut into named phases | stays in `orchestrator.py` | Done 2026-12-23 |
+| 7 | `_execute_plan_body`, cut into its phases (tools, replanning, outcome check, reply, result) | stays in `orchestrator.py` | Planned |
 
 ## 6. Design Alternatives
 
@@ -76,6 +77,10 @@ functions in `failure_report.py`. `orchestrator.py` has 2202 lines. `apply_goal_
 Step 5 done: plain functions that take the store they write to; a failed run is remembered by `PendingQuestions` itself. `orchestrator.py`
 has 2009 lines.
 
+Step 6 done: `_run` went from 453 lines to 126 and reads as the list of phases: context, device snapshot, goal event, planning inputs, "try
+again", route, plan, stages, what is kept. They share a `RequestTurn`. The order, the spans and the events are the same. The file has 2093
+lines; the new method headers cost a little.
+
 ## 9. Testing and Validation
 
 The existing suites are the proof: a moved piece keeps its tests, and only the name they reach it by may change. Step 1:
@@ -84,7 +89,7 @@ The existing suites are the proof: a moved piece keeps its tests, and only the n
 ## 10. Known Limitations and Future Work
 
 - `auto_resume.py` still imports the chat route's message formatter (it did before the move). It gets its own change.
-- A host's private methods are part of these protocols until step 6 shows which deserve a public name.
+- A host's private methods are part of these protocols. They get public names when a second kind of host needs them.
 
 ## 11. Change History
 
@@ -95,3 +100,4 @@ The existing suites are the proof: a moved piece keeps its tests, and only the n
 | 1.2 | 2026-12-23 | Step 3 |
 | 1.3 | 2026-12-23 | Step 4 |
 | 1.4 | 2026-12-23 | Step 5 |
+| 1.5 | 2026-12-23 | Step 6; step 7 added |
