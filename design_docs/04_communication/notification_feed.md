@@ -11,7 +11,7 @@
 | Implementation status | Implemented (backend and app tested with fakes; not run against a live stack) |
 | Owner | Communication |
 | Created / Updated | 2026-12-16 / 2026-12-16 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related Documents | [notifications.md](notifications.md) (FCM push), [sse_streaming.md](sse_streaming.md), [message_protocol.md](message_protocol.md), [ui_redesign.md](../13_frontend/ui_redesign.md) |
 | Related ADRs | none |
 | Implementation References | `src/pai/notifications/{feed,recorder}.py`, `src/pai/api/routes/notifications.py`, `src/pai/config/models/notification_feed.py`, `src/pai/storage/models.py` (`NotificationModel`), `src/pai/app_context.py` (`RecordingNotifier`), `src/pai/server/lifespan.py`, `frontend/lib/notifications/notification_feed_api.dart`, `frontend/lib/ui/notifications/pai_notifications.dart`, `frontend/lib/core/pai_links.dart` |
@@ -46,6 +46,7 @@ desktop, a watch that failed while the app was closed left no entry, and a reque
 | `device.disconnected` then no reconnect for `device_offline_grace_seconds` (120) | `device_offline` | A blip says nothing (the timer is cancelled on reconnect). |
 | `device.connected` after an offline row | `device_online` | |
 | `plugin.operation` with status failed | `plugin_failed` (error) | Body is the operation's stable plain message, never raw device text. |
+| A connected service refused the user (written by `integrations/wiring.py`, not from an event) | `integration` (attention) | "Connect <service> again"; once per ended sign-in or token (PAI-PLG-019). Opens Capabilities. |
 | `PushNotifier.notify` from watches, agents, transfers | `watch`, `agent`, `transfer` | `RecordingNotifier` wraps the notifier: it records, then forwards to FCM. An agent's body is replaced by "Open the agent to see it" (its text is model output). |
 
 **Storage**: table `notifications` (`NotificationModel`): id, user_id, kind, level, title (<= 200), body (<= 400), subject
@@ -90,3 +91,4 @@ frames, read posts, 404 fallback, goldens `quiet_notifications_feed_*`, deep lin
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-16 | 1.0 | Feed, recorder, routes, frame, app reading it, deep links | App gaps after phase 7a (ISS-0365) |
+| 2026-12-23 | 1.1 | Kind `integration` | A sign-in at a connected service can end while nobody looks (PAI-PLG-019) |

@@ -81,9 +81,10 @@ async def test_a_refused_token_marks_the_connection_and_a_good_call_clears_it(se
     async with session_factory() as session:
         repo = IntegrationRepository(session)
         row = await repo.create("ana", "github", "ana-dev", token=TOKEN)
-        await repo.set_status(row, ConnectionStatus.NEEDS_RECONNECT, error="auth")
+        assert [await repo.mark_refused(row.user_id, row.id, "auth") for _ in range(2)] == [True, False]
+        await session.refresh(row)
         assert (row.status, row.last_error) == (ConnectionStatus.NEEDS_RECONNECT, "auth")
-        await repo.set_status(row, ConnectionStatus.ACTIVE)
+        await repo.mark_working(row)
         assert (row.status, row.last_error) == (ConnectionStatus.ACTIVE, None)
 
 

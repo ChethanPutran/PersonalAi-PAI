@@ -53,8 +53,8 @@ class _Breaker:
     open_until: float = 0.0
 
 
-async def _no_approvals(user_id: str, capability: str) -> None:
-    """For a service that runs without authorization around it (tests)."""
+async def _ignore(user_id: str, what: str) -> None:
+    """For a service that runs without the rest of PAI around it (tests)."""
 
 
 class IntegrationService:
@@ -69,7 +69,8 @@ class IntegrationService:
         on_change: Callable[[str], None] = lambda user_id: None,
         audit: AuditLogger | None = None,
         oauth: OAuthApp | None = None,
-        forget_approvals: Callable[[str, str], Awaitable[object]] = _no_approvals,
+        forget_approvals: Callable[[str, str], Awaitable[object]] = _ignore,
+        on_refused: Callable[[str, str], Awaitable[object]] = _ignore,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.connectors = connectors
@@ -78,6 +79,7 @@ class IntegrationService:
         self._on_change = on_change  # told the user id whenever the tools a user can reach may differ
         self._audit = audit
         self._forget_approvals = forget_approvals  # (user id, capability): what the user once allowed for good
+        self._on_refused = on_refused  # (user id, connector id): the user has to connect it again
         self._oauth = oauth  # None: this server has no address a service could send a browser back to
         self._clock = clock
         self._breakers: dict[tuple[str, str], _Breaker] = {}
@@ -140,7 +142,7 @@ class IntegrationService:
                 current = await repo.create(user_id, spec.id, account, token=None)
             else:
                 current.account_label = account  # they may have signed in with another account this time
-                await repo.set_status(current, ConnectionStatus.ACTIVE)
+                await repo.mark_working(current)
             await repo.save_tools(current, tools)
             await session.commit()
         self._forget_failures(user_id, spec.id)
@@ -158,7 +160,7 @@ class IntegrationService:
             row = await self._row(repo, user_id, connection_id)
             await repo.set_token(row, checked)
             await repo.save_tools(row, tools)
-            await repo.set_status(row, ConnectionStatus.ACTIVE)
+            await repo.mark_working(row)
             await session.commit()
         self._forget_failures(user_id, spec.id)
         self._changed(user_id, spec.id, "given a new token")
@@ -223,7 +225,7 @@ class IntegrationService:
         if spec.auth is AuthKind.OAUTH:
             credential = self._sign_in_of(spec, user_id)
         if spec.auth is AuthKind.TOKEN and credential is None:  # unreadable: the server's encryption key was changed
-            await self._refused(user_id, row.id)
+            await self._refused(user_id, row)
             raise ServiceCallError(CallProblem.AUTH, spec.name)
         self._check_breaker(user_id, spec)
         try:
@@ -307,21 +309,20 @@ class IntegrationService:
         result = await self._client.call(spec, spec.account.tool, {}, credential)
         return str(result.get(spec.account.field) or "")[:MAX_ACCOUNT_CHARS]
 
-    async def _refused(self, user_id: str, connection_id: str) -> None:
-        """The service refused the token: its tools are not offered until the user connects again."""
+    async def _refused(self, user_id: str, row: IntegrationConnectionModel) -> None:
+        """The service refused the user: its tools are not offered until they connect again, and they are told once."""
         async with self._sessions() as session:
-            repo = IntegrationRepository(session)
-            row = await repo.get(user_id, connection_id)
-            if row is None or row.status == ConnectionStatus.NEEDS_RECONNECT:
-                return
-            await repo.set_status(row, ConnectionStatus.NEEDS_RECONNECT, error=CallProblem.AUTH.value)
+            changed = await IntegrationRepository(session).mark_refused(user_id, row.id, CallProblem.AUTH.value)
             await session.commit()
+        if not changed:
+            return
         logger.info("Integrations: {} of user {} needs to be connected again", row.connector_id, user_id)
         self._on_change(user_id)
+        await self._on_refused(user_id, row.connector_id)
 
     async def _note_failure(self, user_id: str, row: IntegrationConnectionModel, err: ServiceCallError) -> None:
         if err.problem is CallProblem.AUTH:
-            await self._refused(user_id, row.id)
+            await self._refused(user_id, row)
         elif err.problem in _SERVICE_DOWN:
             breaker = self._breakers.setdefault((user_id, row.connector_id), _Breaker())
             breaker.failures += 1

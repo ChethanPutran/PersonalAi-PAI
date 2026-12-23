@@ -6,9 +6,9 @@
   const EFFECTS = [["read", "Looks at"], ["write", "Changes, after asking you"], ["outward", "Sends or shares, asks every time"],
     ["destructive", "Deletes, asks every time"]];
 
-  /** "list_issues" as people read it: "List issues". */
+  /** "list_issues" or "list-issues" as people read it: "List issues". */
   function toolLabel(name) {
-    const words = String(name).replace(/_/g, " ").trim();
+    const words = String(name).replace(/[_-]/g, " ").trim();
     return words ? words[0].toUpperCase() + words.slice(1) : name;
   }
 
@@ -16,6 +16,7 @@
   function statusLine(service) {
     const c = service.connection;
     if (!c) return service.description;
+    if (c.status === "needs_reconnect" && service.auth === "oauth") return "Your sign-in there has ended. Sign in again to keep using it.";
     if (c.status === "needs_reconnect") return "Needs a new token: the service no longer accepts the one PAI has.";
     return `${c.account ? "Connected as " + c.account : "Connected"} · ${c.tools_on} of ${c.tools_total} actions on`;
   }
@@ -28,11 +29,13 @@
     return groups.filter(([, list]) => list.length);
   }
 
-  /** Draws the section into `box`. `ui` is the page's {h, api, sw, toast, confirmDialog, setBusy, empty}. */
+  /** Draws the section into `box`. `ui` is the page's {h, api, sw, toast, confirmDialog, setBusy, empty} and
+      {openTab: () => a new empty tab or null, onReturn: (run) => runs it whenever the user comes back to this page}. */
   function mount(box, ui) {
     const { h, api } = ui;
     const path = (id, rest) => "/integrations/" + encodeURIComponent(id) + (rest || "");
     let open = null;    // the connection whose actions are shown
+    let signingIn = false;    // the user went to another tab to sign in: look again when they return
 
     /** Runs a button's request; a refusal is shown in `errors` (or a toast) and the button works again. */
     async function act(button, label, errors, request) {
@@ -68,10 +71,26 @@
       return { panel, button };
     }
 
+    /** Sends the user to the service's sign-in in a new tab. The tab is opened at once: browsers block one opened later. */
+    function signInButton(service, label, primary) {
+      const button = h("button", { class: "btn" + (primary ? " primary" : ""), type: "button", onclick: async () => {
+        const tab = ui.openTab();
+        if (!tab) { ui.toast("Your browser blocked the new tab. Allow pop-ups for this page and try again.", true); return; }
+        ui.setBusy(button, true, "Opening…");
+        try {
+          const { url } = await api(path(service.id, "/sign-in"), { method: "POST" });
+          signingIn = true;
+          tab.location.replace(url);
+        } catch (e) { tab.close(); ui.toast(e.message, true); }
+        ui.setBusy(button, false);
+      } }, label);
+      return button;
+    }
+
     function disconnectButton(service) {
       const button = h("button", { class: "btn ghost danger", type: "button", onclick: async () => {
         const sure = await ui.confirmDialog(`Disconnect ${service.name}?`,
-          `PAI forgets the token and can no longer use ${service.name}. Skills and schedules that use it will stop working.`, "Disconnect");
+          `PAI forgets the ${service.auth === "oauth" ? "sign-in" : "token"} and can no longer use ${service.name}. Skills and schedules that use it will stop working.`, "Disconnect");
         if (sure) await act(button, "Disconnecting…", null, () => api(path(service.connection.id), { method: "DELETE" }));
       } }, "Disconnect");
       return button;
@@ -99,6 +118,7 @@
         const { panel, button } = tokenPanel(service, "Connect", token => api(path(service.id, "/connect"), { method: "POST", body: { token } }), true);
         return h("div", {}, head(button), panel);
       }
+      if (!link && service.auth === "oauth") return h("div", {}, head(signInButton(service, "Connect", true)));
       if (!link) {
         const button = h("button", { class: "btn primary", type: "button",
           onclick: () => act(button, "Connecting…", null, () => api(path(service.id, "/connect"), { method: "POST", body: {} })) }, "Connect");
@@ -117,6 +137,7 @@
         const renew = tokenPanel(service, "New token", token => api(path(link.id, "/token"), { method: "PUT", body: { token } }), link.status === "needs_reconnect");
         buttons.push(renew.button); panel = renew.panel;
       }
+      if (service.auth === "oauth") buttons.push(signInButton(service, "Sign in again", link.status === "needs_reconnect"));
       buttons.push(disconnectButton(service));
       return h("div", {}, head(...buttons), panel, tools);
     }
@@ -130,6 +151,8 @@
       }
       box.replaceChildren(...(services.length ? services.map((s, i) => h("div", { style: i ? "border-top:1px solid var(--line)" : null }, row(s))) : [ui.empty("No services yet", "This server offers none.")]));
     }
+    // Only after a sign-in was started: drawing the section again would clear a token being pasted.
+    ui.onReturn(() => { if (signingIn) { signingIn = false; return load(); } });
     return load();
   }
 

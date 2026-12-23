@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pai.common.enums.integrations import ToolEffect
@@ -15,6 +17,7 @@ from pai.integrations.catalog import ConnectorSpec, load_connectors
 from pai.integrations.client import ServiceClient
 from pai.integrations.oauth import BrowserSignIn, build_oauth_app
 from pai.integrations.service import IntegrationService
+from pai.notifications.feed import NewNotification, NotificationFeed, NotificationKind, NotificationLevel, SubjectType
 from pai.orchestration.builtin_metadata import register_keywords, register_literal, register_read_only
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.plugins.manager import PluginManager
@@ -56,6 +59,7 @@ def build_integrations(
     router: CapabilityRouter,
     security: SecurityManager,
     executors: ExecutorManager,
+    feed: NotificationFeed,
     api_prefix: str,
     client: ServiceClient | None = None,
 ) -> IntegrationService | None:
@@ -64,6 +68,23 @@ def build_integrations(
         return None
     connectors = load_connectors(Path(config.directory))
     address = _address(config, api_prefix)
+
+    async def tell_the_user(user_id: str, connector_id: str) -> None:
+        name = connectors[connector_id].name
+        entry = NewNotification(
+            user_id=user_id,
+            kind=NotificationKind.INTEGRATION,
+            level=NotificationLevel.ATTENTION,
+            title=f"Connect {name} again",
+            body=f"{name} no longer accepts PAI, so PAI cannot use it. Open Integrations to connect it again.",
+            subject_type=SubjectType.INTEGRATION,
+            subject_id=connector_id,
+        )
+        try:
+            await feed.record(entry)
+        except SQLAlchemyError as err:  # the request that met the refusal has its own answer to give
+            logger.warning("Integrations: no notification that {} needs connecting again: {}", connector_id, err)
+
     service = IntegrationService(
         connectors,
         sessions,
@@ -71,6 +92,7 @@ def build_integrations(
         on_change=router.invalidate,
         audit=security.audit_logger,
         forget_approvals=lambda user_id, capability: security.consents.revoke_grants(user_id, capability=capability),
+        on_refused=tell_the_user,
         oauth=build_oauth_app(connectors, DatabaseOAuthStore(sessions), address) if address else None,
     )
     for spec in service.connectors.values():

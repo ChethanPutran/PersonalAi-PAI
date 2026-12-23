@@ -1428,7 +1428,9 @@ async function start() {
   if (window.PAIWebDevice) await PAIWebDevice.start(store.get(TOKEN_KEY));   // this browser appears under Devices, kept online by heartbeats
   await loadCloud(); await loadDevices(); loadPersonal(); loadVoice(); loadWake(); loadPlugins(); loadActivity(); loadTwoFactor();
   PAITodo.mount($("#todo-items"), { h, api, toast, confirmDialog, setBusy, empty });
-  PAIIntegrations.mount($("#integrations-list"), { h, api, sw, toast, confirmDialog, setBusy, empty });
+  PAIIntegrations.mount($("#integrations-list"), { h, api, sw, toast, confirmDialog, setBusy, empty,
+    openTab: () => { const tab = window.open("", "_blank"); if (tab) tab.opener = null; return tab; },
+    onReturn: run => window.addEventListener("focus", run) });
 }
 $("#login-form").addEventListener("submit", async e => {
   e.preventDefault(); const b = $("#login-btn"); setBusy(b, true, "Signing in…"); $("#login-error").hidden = true;

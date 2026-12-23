@@ -87,6 +87,7 @@ class PaiNotification {
       'agent' => PaiNotificationKind.agent,
       'transfer' => PaiNotificationKind.transfer,
       'plugin_failed' => PaiNotificationKind.plugin,
+      'integration' => PaiNotificationKind.plugin, // both open Capabilities, where Integrations is
       _ => e.level == 'error' ? PaiNotificationKind.failed : PaiNotificationKind.finished,
     },
     id: e.id,

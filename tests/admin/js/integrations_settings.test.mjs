@@ -23,21 +23,26 @@ const TOOLS = [{ name: "create_issue", effect: "write", enabled: true, descripti
   { name: "list_issues", effect: "read", enabled: true, description: "Lists issues." }];
 
 /** The section on a pretend server where only the token "good" works. */
-async function page({ connection = null, auth = "token", listError = null, sure = true } = {}) {
+async function page({ connection = null, auth = "token", listError = null, sure = true, blocked = false } = {}) {
   const service = { id: "github", name: "GitHub", auth, description: "Your repositories.", token_help: "Make a token.", connection };
-  const sent = [], toasts = [], switches = {};
+  const sent = [], toasts = [], switches = {}, tabs = [], returns = [];
   async function api(path, opts = {}) {
     if (path === "/integrations") { if (listError) throw listError; return { services: [service] }; }
     if (path.endsWith("/tools")) return { tools: TOOLS };
     sent.push([opts.method, path, opts.body]);
+    if (path.endsWith("/sign-in")) { if (service.signInError) throw service.signInError; return { url: "https://pai.example/start?ticket=t1" }; }
     if (opts.body && opts.body.token === "bad") throw new Error("GitHub did not accept the token.");
     if (opts.method === "DELETE") service.connection = null;
     else if (!path.includes("/tools/")) service.connection = { id: "c1", status: "active", account: "ana-dev", tools_on: 2, tools_total: 2 };
   }
   const box = h("div");
-  await section.mount(box, { h, api, toast: m => toasts.push(m), confirmDialog: async () => sure, setBusy: (b, busy) => { b.disabled = busy; },
+  await section.mount(box, { h, api, toast: m => toasts.push(m), confirmDialog: async () => sure, openTab: () => {
+      if (blocked) return null;
+      const tab = { at: null, closed: false, close() { tab.closed = true; }, location: { replace(url) { tab.at = url; } } };
+      tabs.push(tab); return tab;
+    }, onReturn: run => returns.push(run), setBusy: (b, busy) => { b.disabled = busy; },
     empty: (title, body) => h("div", {}, title, " ", body), sw: (on, label, change) => { switches[label] = change; return h("switch", { on }); } });
-  return { box, sent, toasts, switches };
+  return { box, sent, toasts, switches, service, tabs, comeBack: () => Promise.all(returns.map(run => run())) };
 }
 async function paste(box, token) {
   const form = all(box).find(e => e.tag === "form");
@@ -81,6 +86,40 @@ test("actions are switched one by one, looking first; a new token and disconnect
   assert.deepEqual(sent, [["PUT", "/integrations/c1/tools/create_issue", { enabled: false }],
     ["PUT", "/integrations/c1/token", { token: "good" }], ["DELETE", "/integrations/c1", undefined]]);
   assert.ok(button(box, "Connect"));
+});
+
+test("signing in happens in a new tab, and the section looks again when the user returns", async () => {
+  const { box, sent, service, tabs, comeBack } = await page({ auth: "oauth" });
+  await button(box, "Connect").a.onclick();
+  assert.deepEqual(sent, [["POST", "/integrations/github/sign-in", undefined]]);
+  assert.equal(tabs[0].at, "https://pai.example/start?ticket=t1");
+  service.connection = { id: "c1", status: "active", account: "ana", tools_on: 2, tools_total: 2 };
+  await comeBack();
+  assert.match(text(box), /Connected as ana/);
+  service.connection.status = "needs_reconnect";
+  await comeBack();
+  assert.match(text(box), /Connected as ana/, "nothing was started, so nothing is drawn again");
+});
+
+test("a sign-in that ended says so; a refusal closes the tab; a blocked tab is explained", async () => {
+  const connection = { id: "c1", status: "needs_reconnect", account: "ana", tools_on: 2, tools_total: 2 };
+  const ended = await page({ auth: "oauth", connection });
+  assert.match(text(ended.box), /Your sign-in there has ended/);
+  assert.equal(button(ended.box, "New token"), undefined);
+  ended.service.signInError = new Error("This server has no public address yet.");
+  await button(ended.box, "Sign in again").a.onclick();
+  assert.deepEqual([ended.tabs[0].closed, ended.toasts], [true, ["This server has no public address yet."]]);
+  const stopped = await page({ auth: "oauth", blocked: true });
+  await button(stopped.box, "Connect").a.onclick();
+  assert.match(stopped.toasts[0], /blocked the new tab/);
+  assert.deepEqual(stopped.sent, []);
+});
+
+test("coming back does not clear a token being pasted", async () => {
+  const { box, comeBack } = await page();
+  const form = all(box).find(e => e.tag === "form");
+  await comeBack();
+  assert.equal(all(box).find(e => e.tag === "form"), form);
 });
 
 test("nothing is disconnected without a yes", async () => {
