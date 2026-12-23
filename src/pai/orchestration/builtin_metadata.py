@@ -13,6 +13,7 @@ _TRUSTED_IDS: set[str] = set()
 _TRUSTED_PREFIXES: set[str] = set()
 _KEYWORDS: dict[str, str] = {}
 _READ_ONLY_IDS: set[str] = set()
+_PRIVATE_IDS: set[str] = set()
 _LITERAL: dict[str, frozenset[str]] = {}
 
 
@@ -44,6 +45,16 @@ def register_read_only(capability: str) -> None:
 def is_read_only(capability: str) -> bool:
     """Was the capability registered as one that only looks?"""
     return capability in _READ_ONLY_IDS
+
+
+def register_private(capability: str) -> None:
+    """A capability that returns data from the user's account at a service (`pai.tasks.private_data`)."""
+    _PRIVATE_IDS.add(capability)
+
+
+def is_private(capability: str) -> bool:
+    """Was the capability registered as one that returns account data?"""
+    return capability in _PRIVATE_IDS
 
 
 def register_literal(capability: str, parameters: Iterable[str]) -> None:
