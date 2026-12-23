@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/config` 21 tests passed 2026-12-11 (part of `tests/common tests/utils tests/prompts tests/config`: 204 passed) |
 | Created / Updated | 2026-12-11 / 2026-12-23 |
-| Version | 1.4 |
+| Version | 1.5 |
 | Related | [versioning_and_release_tooling](versioning_and_release_tooling.md), [docs/installation/configuration-and-secrets.md](../../docs/installation/configuration-and-secrets.md), module 09 API (not yet written: `/system/settings`, `/system/reload`), module 10 LLM (model registry, not yet written) |
 | Implementation references | `src/pai/config/app.py` (`Config`, `SecretSettings`), `loader.py`, `strict.py`, `settings_admin.py`, `reload.py`, `model_registry.py` (overview only), `src/pai/config/models/*.py` |
 
@@ -85,6 +85,8 @@ Implemented and verified by `.venv/bin/python -m pytest tests/config -q -p no:ca
 
 `tests/config/test_config_yaml.py` (21): shipped files valid, typos with suggestions at any depth, aliases and free-form maps, editor and strict check agree, CLI exit codes, registry validation, canonicalisation.
 
+`tests/server/test_api_docs_and_cors.py` (13): `api.docs` (setting, else development only) decides whether `/docs`, `/redoc`, `/openapi.json` exist and whether the home page links to them; CORS defaults to no origin, refuses `"*"` with credentials, and answers an unlisted origin's preflight without an allow header.
+
 `tests/admin/js/settings_schema.test.mjs` (run against the real schema by `tests/admin/test_settings_ui_model.py`): the Settings page's form model, including the map-setting merge (`effective`, `deepMerge`) and the ISS-0415 regression.
 
 ## 8. Change history
@@ -96,3 +98,4 @@ Implemented and verified by `.venv/bin/python -m pytest tests/config -q -p no:ca
 | 2026-12-12 | 1.2 | `config/config-dev.yaml` (development settings, in git) is merged between config.yaml and the overrides when `PAI_CONFIG_EXTRA=config/config-dev.yaml` (compose.dev.yaml sets it); `settings_admin.load_base` merges the extra files so the Settings page shows their values as defaults; `pai-validate-config` always checks the file | Dev-only settings (local LLM, dev tools, remote provisioner, ...) were only in the untracked, admin-written overrides file |
 | 2026-12-12 | 1.3 | `app.timezone` / `scheduler.timezone` accept any IANA name (was a 6-value enum); `pai.utils.timezone.configure_timezone` applies it to the process at start-up | Log times followed the container clock (UTC) (ISS-0221) |
 | 2026-12-23 | 1.4 | Settings page: the value of a map setting (`llm_routes`, `llm_providers`, `llm_reasoning`, `web_search.quotas` ...) is config.yaml's map with the saved keys merged over it (`settings_model.effective` + `deepMerge`, the rule of `settings_admin.deep_merge`: dicts merge, lists and scalars replace), not the saved keys alone | Cause: `effective()` returned the overrides value of a map as the whole value, while the server deep-merges it over config.yaml, so a route only config.yaml defines (`memory_extract`) looked missing; the page's route check (`llmProblems`) then reported "every route needs a provider and a model" and kept Save disabled for every route edit. Saving from that view would also have written routes without it. Test: `tests/admin/js/settings_schema.test.mjs` (two tests, both fail on the old code) (ISS-0415) |
+| 2026-12-23 | 1.5 | `api.docs` (true, false or null; default null = served only while `app.environment` is `development`): `pai.server.application.docs_routes` builds FastAPI with `docs_url`/`redoc_url`/`openapi_url` None when off (404), `/system/info` `documentation` follows it and the home page drops its API link. `api.cors.allow_origins` defaults to none (was `["*"]`) and `CORSConfig` refuses `"*"` together with `allow_credentials` | Production served Swagger UI, ReDoc and the full OpenAPI schema to anyone without a login; the CORS defaults, if config.yaml ever lost its list, made Starlette echo any origin with credentials (the login cookie). Test: `tests/server/test_api_docs_and_cors.py` (ISS-0417) |

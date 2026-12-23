@@ -39,9 +39,17 @@ from pai.api.routes.push_tokens import router as push_tokens_router
 from pai.api.routes.schedules import router as schedules_router
 from pai.app_context import PAIAppContext
 from pai.config.app import Config
+from pai.config.models.app import api_docs_enabled
 from pai.security.encryption import configure_encryption_key
 from pai.security.tokens.auth import configure_jwt_secret
 from pai.server.lifespan import create_lifespan
+
+
+def docs_routes(config: Config) -> dict[str, str | None]:
+    """FastAPI's docs arguments: its defaults when the docs are on, None for all three (no route, 404) when off."""
+    if api_docs_enabled(config.api, config.app.environment):
+        return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+    return {"docs_url": None, "redoc_url": None, "openapi_url": None}
 
 
 def create_app(config: Config, context: PAIAppContext) -> FastAPI:
@@ -56,6 +64,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
         description=config.app.description,
         version=config.app.version,
         lifespan=create_lifespan(config, context),
+        **docs_routes(config),
     )
 
     app.state.context = context

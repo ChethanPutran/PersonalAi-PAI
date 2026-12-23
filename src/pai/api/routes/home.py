@@ -10,6 +10,7 @@ from pai.api.user_pages import SitePage, render_user_page
 router = APIRouter()
 
 _PAGE = Path(__file__).resolve().parent.parent / "user" / "home.html"
+_DOCS_LINK = '<a href="/docs">API</a>'
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -18,6 +19,8 @@ async def home_page(request: Request) -> HTMLResponse:
     if not _PAGE.is_file():
         return HTMLResponse("<h1>PAI</h1><p>Home page not installed.</p>", status_code=500)
     page = render_user_page(request.app, _PAGE, SitePage.HOME)
+    if request.app.docs_url is None:  # api.docs off (production): no link to a page that answers 404
+        page = page.replace(_DOCS_LINK, "", 1)
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
