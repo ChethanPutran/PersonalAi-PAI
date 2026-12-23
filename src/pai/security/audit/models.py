@@ -34,6 +34,7 @@ class AuditEventType(StrEnum):
     CHANNEL_CLOSED = "channel_closed"
     CHANNEL_DENIED = "channel_denied"
     PLUGIN_POLICY_CHANGED = "plugin_policy_changed"  # an admin changed "Enabled for new users" / "Ask before each use"
+    INTEGRATION_CHANGED = "integration_changed"  # a user connected, changed or disconnected a service (never a token)
     SKILL_CHANGED = "skill_changed"  # a user created, edited, switched or deleted a skill (never its text)
     SKILL_RUN = "skill_run"  # a run of a skill started or ended
     USAGE_LIMIT_CHANGED = "usage_limit_changed"  # an admin set or cleared an account's monthly LLM limit

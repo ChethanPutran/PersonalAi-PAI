@@ -51,6 +51,7 @@ def build_integrations(
         sessions,
         client or ServiceClient(max_result_bytes=config.max_result_bytes),
         on_change=router.invalidate,
+        audit=security.audit_logger,
     )
     for spec in service.connectors.values():
         register_connector(spec, plugins)

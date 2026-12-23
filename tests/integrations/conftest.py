@@ -4,16 +4,22 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 import pytest_asyncio
+import yaml
+from fastapi import FastAPI
 
 from pai.common.enums.integrations import AuthKind
+from pai.integrations import wiring
 from pai.integrations.catalog import ConnectorSpec
 from pai.integrations.client import ServiceClient
 from pai.security.encryption import configure_encryption_key
+from pai.server.factory import create_application
 from tests.integrations.fake_service import MAX_BYTES, FakeService, build_server
+from tests.leaks.helpers import isolated_config
 
 
 def _rule(about: str, parameters: dict[str, str] | None = None, **more: Any) -> dict[str, Any]:
@@ -78,3 +84,40 @@ def encryption_key() -> Iterator[None]:
     configure_encryption_key("test-key")
     yield
     configure_encryption_key(None)
+
+
+@pytest.fixture
+def full_spec(spec: ConnectorSpec) -> ConnectorSpec:
+    """The pretend service with a tool of each effect the tests need."""
+    about = "This is a tool of a service that exists only in the tests of PAI."
+    tools = {
+        "note": {"effect": "write", "description": f"Save a note. {about}", "parameters": {"text": "The note."}},
+        "send": {
+            "effect": "outward",
+            "description": f"Send a message. {about}",
+            "parameters": {"to": "Who gets it.", "text": "The message."},
+            "literal": ["to"],
+        },
+    }
+    data = spec.model_dump(mode="json")
+    return ConnectorSpec.model_validate({**data, "keywords": "gizmo", "tools": {**data["tools"], **tools}})
+
+
+@pytest_asyncio.fixture
+async def app(
+    tmp_path: Path,
+    full_spec: ConnectorSpec,
+    client: ServiceClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[FastAPI]:
+    """The whole of PAI, running, with the pretend service as its only connector."""
+    folder = tmp_path / "connectors"
+    folder.mkdir()
+    (folder / "demo.yaml").write_text(yaml.safe_dump(full_spec.model_dump(mode="json")), encoding="utf-8")
+    config = isolated_config(tmp_path)
+    config.integrations.enabled = True
+    config.integrations.directory = str(folder)
+    monkeypatch.setattr(wiring, "ServiceClient", lambda **_: client)
+    application = create_application(config)
+    async with application.router.lifespan_context(application):
+        yield application
