@@ -510,6 +510,13 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
       <div class="card" id="todo-items"></div>
     </section>
 
+    <!-- Skills -->
+    <section class="panel" id="skills">
+      <h2>Skills</h2>
+      <p class="lead">Step-by-step processes PAI runs in your order, and guides it reads. A run opens in the chat.</p>
+      <div class="card" id="skills-list"></div>
+    </section>
+
     <!-- Integrations -->
     <section class="panel" id="integrations">
       <h2>Integrations</h2>
@@ -574,6 +581,7 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
 <script src="/voice-prefs.js"></script>
 <script src="/integrations-settings.js"></script>
 <script src="/todo-settings.js"></script>
+<script src="/skills-settings.js"></script>
 <script>
 "use strict";
 const API = "/api/v1";
@@ -686,7 +694,7 @@ function sw(on, label, onchange) {
 }
 
 /* ---- sections / nav ---- */
-const SECTIONS = [["profile", "Profile", "user"], ["personal", "Personalization", "sun"], ["voice", "Voice", "mic"], ["devices", "Devices", "device"], ["plugins", "Plugins", "plug"], ["todo", "To-do", "check"], ["integrations", "Integrations", "link"],
+const SECTIONS = [["profile", "Profile", "user"], ["personal", "Personalization", "sun"], ["voice", "Voice", "mic"], ["devices", "Devices", "device"], ["plugins", "Plugins", "plug"], ["todo", "To-do", "check"], ["skills", "Skills", "plug"], ["integrations", "Integrations", "link"],
   ["activity", "Activity", "clock"], ["security", "Security", "lock"], ["appearance", "Appearance", "sun"]];
 function buildNav() {
   const nav = $("#nav"); nav.replaceChildren();
@@ -1428,6 +1436,7 @@ async function start() {
   if (window.PAIWebDevice) await PAIWebDevice.start(store.get(TOKEN_KEY));   // this browser appears under Devices, kept online by heartbeats
   await loadCloud(); await loadDevices(); loadPersonal(); loadVoice(); loadWake(); loadPlugins(); loadActivity(); loadTwoFactor();
   PAITodo.mount($("#todo-items"), { h, api, toast, confirmDialog, setBusy, empty });
+  PAISkills.mount($("#skills-list"), { h, api, sw, toast, empty, store: sessionStorage, openChat: () => { location.href = "/chat"; } });
   PAIIntegrations.mount($("#integrations-list"), { h, api, sw, toast, confirmDialog, setBusy, empty,
     openTab: () => { const tab = window.open("", "_blank"); if (tab) tab.opener = null; return tab; },
     onReturn: run => window.addEventListener("focus", run) });

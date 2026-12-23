@@ -26,6 +26,7 @@ export const ROUTES = [
   { group: 'Manage' },
   { id: 'devices', label: 'Devices', ic: 'devices', title: 'Devices', mod: 'devices', badge: 'devicesTotal' },
   { id: 'plugins', label: 'Plugins', ic: 'puzzle', title: 'Plugins', mod: 'plugins', badge: 'pluginsTotal' },
+  { id: 'skills', label: 'Skills', ic: 'sparkle', title: 'Skills', mod: 'skills' },
   { id: 'artifacts', label: 'Artifacts', ic: 'code', title: 'Held files (artifacts)', mod: 'artifacts' },
   { id: 'users', label: 'Users', ic: 'users', title: 'Users', mod: 'users', badge: 'usersTotal' },
   { id: 'wakewords', label: 'Wake words', ic: 'mic', title: 'Wake-word requests', mod: 'wake_requests' },

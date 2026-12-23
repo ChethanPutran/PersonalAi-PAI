@@ -589,6 +589,14 @@ void main() {
       expect(find.text('From PAI'), findsOneWidget, reason: 'back on the list');
     });
 
+    testWidgets('a skill that mostly fails says so on the list and on its page', (t) async {
+      final row = _row('Weekly report')..['mostly_fails'] = true;
+      await open(t, [row], AppLook.quiet);
+      expect(find.text('Fails more often than it works'), findsOneWidget);
+      await open(t, [row], AppLook.quiet, page: 'Weekly report');
+      expect(find.byKey(const Key('skill-mostly-fails')), findsOneWidget);
+    });
+
     for (final (key, take) in [('skill-original-take', true), ('skill-original-keep', false)]) {
       testWidgets("PAI's newer version is shown before it is ${take ? 'taken' : 'declined'}", (t) async {
         final row = _row('Check my server')

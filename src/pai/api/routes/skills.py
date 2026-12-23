@@ -28,6 +28,7 @@ class SkillView(Skill):
     needs: list[str] = Field(default_factory=list)  # what is missing to run it
     update_available: bool = False  # a copy of a skill that comes with PAI, and PAI has a newer version of that one
     last_run: SkillRunInfo | None = None
+    mostly_fails: bool = False  # more than half of the last runs of this version failed
 
 
 class DraftOut(BaseModel):
@@ -131,6 +132,7 @@ async def list_skills(
     """The caller's skills and the built-in ones, with what each needs and how it last went."""
     skills = await service.list_all(user_id)
     needs, last = await service.needs(user_id, skills), await service.last_runs(user_id)
+    failing = await service.mostly_failing(user_id, skills)
     pending = service.pending_draft(user_id)
     return SkillsOut(
         skills=[
@@ -138,6 +140,7 @@ async def list_skills(
                 **s.model_dump(by_alias=True),
                 needs=needs[s.id],
                 last_run=last.get(s.id),
+                mostly_fails=s.id in failing,
                 update_available=service.newer_original(s) is not None,
             )
             for s in skills

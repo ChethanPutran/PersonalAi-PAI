@@ -8,9 +8,9 @@
 | Title | Skills: step-by-step processes PAI runs in order, and guidance the planner is offered |
 | Module | [01 Orchestration](README.md) |
 | Status | Accepted |
-| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 built (2026-12-23): PAI writes a skill on request, the app editor, "Save as skill", start phrases, checkpoints. Section 9 has the rest. Phase 3 built (2026-12-23): guides in the planner and agent prompts, "which skill fits?", own copies of built-in skills. Phase 4a built (2026-12-23): skills on a schedule |
+| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 built (2026-12-23): PAI writes a skill on request, the app editor, "Save as skill", start phrases, checkpoints. Section 9 has the rest. Phase 3 built (2026-12-23): guides in the planner and agent prompts, "which skill fits?", own copies of built-in skills. Phase 4 built (2026-12-23): skills on a schedule, use and failure counts, the admin page, the web Skills list and checklist |
 | Created / Updated | 2026-12-13 / 2026-12-23 |
-| Version | 0.8 |
+| Version | 0.9 |
 | Related | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) (PAI-ORCH-018), [dag_planner/plan_checks.md](dag_planner/plan_checks.md) (PAI-ORCH-017), [dag_planner/task_references_design.md](dag_planner/task_references_design.md) (taint), [capability_routing.md](capability_routing.md) (capability retrieval is the model for skill selection), [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) (the `hierarchical` run executes a procedure), [integrations_mcp.md](../02_plugin_system/integrations_mcp.md) (PAI-PLG-019: the services skills use), [routines plan](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part A, replaced by procedures) |
 | Implementation references | `src/pai/skills/` (README there), `src/pai/api/routes/skills.py`, `src/pai/storage/repositories/skill.py`, `src/pai/config/models/skills.py`, `skills/` (built-in skills), `src/pai/planning/strategies/hierarchical.py` (the engine and its hooks), `tests/skills/`. `frontend/lib/skills/`, `frontend/lib/ui/skills/`, `frontend/test/skills/` |
 
@@ -222,7 +222,7 @@ Phase 1 is built. Order (each line is one PR unless noted):
 | 2 (built) | PAI drafts a skill from a description, checkpoints and waiting runs, "Save as skill" from a finished plan, trigger phrases | Editor with "Describe it", draft review in chat, checkpoint card, Save as skill, notification |
 | 3 (built) | Guides: selector, SKILLS block in a new `goal_decomposition` version and in the agent prompt, dry run, forks and update diff | Guide editing, "which skill matches?" |
 | 4a (built) | Schedules for fixed skills | "Run it on a schedule", skills in the automation editor |
-| 4b | Run and failure counts | Admin page, web Skills list |
+| 4b (built) | Run and failure counts | Admin page, web Skills list |
 | Later | Admin-shared skills, import from a file, scheduled worded steps | |
 
 Phase 1 does not depend on integrations: it is useful with files, notes and web search. First built-ins: *Research a topic* (web search,
@@ -313,6 +313,18 @@ What phase 4a built (`src/pai/skills/scheduled.py`):
   the old ones ends and the schedule is skipped until it is approved again. A new label or description changes nothing.
 - A run is in `skill_runs` like any other. A skill that is deleted, switched off or lacks a value runs nothing and the schedule says why.
 
+What phase 4b built, and where it differs from 5.6:
+
+- **No `skill_stats` table.** Runs are counted from `skill_runs`, which are kept `skills.run_retention_days` (30). A second store of the same facts would have to be kept in step.
+  How often a guide was offered is not counted; the span `skills.guides` has it per request.
+- **A skill that mostly fails** is pointed out to its owner (`mostly_fails` in `GET /skills`; app list and page, web list): at least 3 runs of the current version ended and more
+  than half failed. Changing the skill starts the count again. A run also counts as failed when only the reply could not be written.
+- **Admin, Manage > Skills** (`GET /admin/skills`, read only): per built-in skill the runs, users, failures, and how many accounts switched it off or copied it. Of the
+  skills people wrote only totals, never a name, a step or an account.
+- **Web Settings, Skills** (`api/user/skills-settings.js`): the list, on/off, *Run* with its values, *Continue*. A run is an ordinary chat message, handed to the chat page through the
+  tab's `sessionStorage`. It is not in the address on purpose: a link could then start something.
+- **Web chat** (`api/user/skill-run.js`): the live checklist, and *Continue*, *Change it*, *Stop here* under a checkpoint. Writing, editing, copying and scheduling stay in the app.
+
 Also from phase 1:
 
 - Runs left open by a stopped server are marked `stopped` at startup and go back to `running` if the plan is resumed.
@@ -326,6 +338,8 @@ stops the run; `on_failure: continue` skips only dependants; a checkpoint surviv
 edited during a run does not change it; a schedule with a worded step is refused. Widgets in both looks for every run state.
 
 Phase 3: `tests/skills/test_skill_guides.py` and the group "guides and copies" in `frontend/test/skills/skills_test.dart`.
+
+Phase 4b: `tests/admin/test_admin_skills.py`, `tests/server/test_web_skills.py`, `tests/admin/js/{skills_model,web_skills}.test.mjs`; the three pages were also driven once in a real browser against a throwaway server (2026-12-23).
 
 Phase 4a: `tests/scheduler/test_skill_schedules.py`, `test_a_skill_runs_on_a_schedule_on_the_real_app` and `frontend/test/schedules/skill_schedule_test.dart`.
 
@@ -349,6 +363,7 @@ Guides and storage: header parsing and lint cases (unknown capability, oversize,
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-13 | First design (proposal), written from the design discussion. Not implemented |
+| 0.9 | 2026-12-23 | Failure counts, admin page, web Skills list and web checklist (phase 4b); `skill_stats` not built |
 | 0.8 | 2026-12-23 | Skills on a schedule (phase 4a); phase 4 split in two |
 | 0.7 | 2026-12-23 | Guides, the dry run and own copies of built-in skills (phase 3) |
 | 0.6 | 2026-12-23 | Checkpoints: a run stops, asks, and goes on in a new request (phase 2c) |

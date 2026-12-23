@@ -38,11 +38,14 @@ from pai.skills.guides import GuideChoice, GuideSelector
 from pai.skills.lint import LintContext, errors, lint
 from pai.skills.models import (
     MAX_PARAMETER_VALUE_CHARS,
+    BuiltinUse,
     LintIssue,
     ParameterValue,
     Skill,
     SkillDraft,
     SkillRunInfo,
+    SkillsOverview,
+    SkillUse,
     slugify,
 )
 from pai.skills.pause import PauseError, SkillPauses, StepOutputs
@@ -350,6 +353,35 @@ class SkillService(Lifecycle):
         async with self._sessions() as session:
             rows = await SkillRepository(session).last_runs(user_id)
         return {skill_id: run_from_row(row) for skill_id, row in rows.items()}
+
+    async def mostly_failing(self, user_id: str, skills: Iterable[Skill]) -> set[str]:
+        """The ids of the skills whose current version mostly failed for this user."""
+        async with self._sessions() as session:
+            use = await SkillRepository(session).use_by_version(user_id)
+        return {s.id for s in skills if use.get((s.id, s.version), SkillUse()).mostly_fails}
+
+    async def overview(self) -> SkillsOverview:
+        """Use and failure counts for the admin panel."""
+        async with self._sessions() as session:
+            repo = SkillRepository(session)
+            use, off, copies = await repo.use_of_builtin(), await repo.count_switched_off(), await repo.count_copies()
+            own, own_skills = await repo.use_of_own(), await repo.count_own()
+        builtin = [
+            BuiltinUse(
+                **use.get(s.id, SkillUse()).model_dump(),
+                **s.model_dump(include={"id", "name", "description", "kind", "version"}),
+                switched_off=off.get(s.id, 0),
+                copies=copies.get(s.id, 0),
+            )
+            for s in self._builtin.values()
+        ]
+        return SkillsOverview(
+            enabled=self.config.enabled,
+            days=self.config.run_retention_days,
+            builtin=builtin,
+            own=own,
+            own_skills=own_skills,
+        )
 
     async def runs(self, user_id: str, *, skill_id: str | None = None, limit: int = 50) -> list[SkillRunInfo]:
         """The user's runs, newest first."""

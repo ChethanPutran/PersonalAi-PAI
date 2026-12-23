@@ -3,20 +3,42 @@ change another's."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from pai.common.enums.skills import SkillRunStatus
+from pai.skills.files import BUILTIN_ID_PREFIX
+from pai.skills.models import SkillUse
 from pai.storage.models import SkillModel, SkillOffModel, SkillRunModel
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
 
     from pai.skills.models import SkillDraft
+
+
+def _runs_that(status: SkillRunStatus) -> ColumnElement[int]:
+    return func.coalesce(func.sum(case((SkillRunModel.status == status.value, 1), else_=0)), 0)
+
+
+#: how a group of runs went, in the order of ``SkillUse``
+_USE = (
+    func.count(func.distinct(SkillRunModel.user_id)),
+    func.count(),
+    _runs_that(SkillRunStatus.COMPLETED),
+    _runs_that(SkillRunStatus.FAILED),
+)
+
+
+def _use(counts: Sequence[Any]) -> SkillUse:
+    users, runs, completed, failed = counts
+    return SkillUse(users=users, runs=runs, completed=completed, failed=failed)
 
 
 class SkillLimitError(Exception):
@@ -161,6 +183,43 @@ class SkillRepository:
             .where(SkillRunModel.user_id == user_id)
         )
         return {row.skill_id: row for row in (await self._session.execute(stmt)).scalars().all()}
+
+    async def use_by_version(self, user_id: str) -> dict[tuple[str, int], SkillUse]:
+        """(skill id, version) -> how the user's runs of it went."""
+        key = (SkillRunModel.skill_id, SkillRunModel.skill_version)
+        rows = await self._session.execute(select(*key, *_USE).where(SkillRunModel.user_id == user_id).group_by(*key))
+        return {(row[0], row[1]): _use(row[2:]) for row in rows}
+
+    async def use_of_builtin(self) -> dict[str, SkillUse]:
+        """Built-in skill id -> how every account's runs of it went."""
+        rows = await self._session.execute(
+            select(SkillRunModel.skill_id, *_USE)
+            .where(SkillRunModel.skill_id.startswith(BUILTIN_ID_PREFIX, autoescape=True))
+            .group_by(SkillRunModel.skill_id)
+        )
+        return {row[0]: _use(row[1:]) for row in rows}
+
+    async def use_of_own(self) -> SkillUse:
+        """How the runs of all skills people wrote themselves went, in total."""
+        rows = await self._session.execute(
+            select(*_USE).where(~SkillRunModel.skill_id.startswith(BUILTIN_ID_PREFIX, autoescape=True))
+        )
+        return _use(rows.one())
+
+    async def count_own(self) -> int:
+        """How many skills people stored."""
+        return int((await self._session.execute(select(func.count()).select_from(SkillModel))).scalar_one())
+
+    async def count_switched_off(self) -> dict[str, int]:
+        """Built-in skill id -> how many accounts switched it off."""
+        stmt = select(SkillOffModel.skill_id, func.count()).group_by(SkillOffModel.skill_id)
+        return {row[0]: row[1] for row in await self._session.execute(stmt)}
+
+    async def count_copies(self) -> dict[str, int]:
+        """Built-in skill id -> how many accounts have their own copy."""
+        source = SkillModel.forked_from
+        stmt = select(source, func.count()).where(source.is_not(None)).group_by(source)
+        return {str(row[0]): row[1] for row in await self._session.execute(stmt)}
 
     async def waiting_run(
         self, user_id: str, *, session_id: str | None = None, skill_id: str | None = None

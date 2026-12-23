@@ -25,6 +25,7 @@ MAX_DESCRIPTION_CHARS = 300
 MAX_BODY_CHARS = 10_000  # the hard ceiling; the configured limit (``skills.max_body_chars``) is checked by the linter
 MAX_PARAMETER_VALUE_CHARS = 200
 MAX_CHECKPOINT_CHARS = 200
+MIN_RUNS_TO_JUDGE = 3
 SLUG_PATTERN = r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
@@ -125,6 +126,43 @@ class LintIssue(BaseModel):
     level: LintLevel
     message: str
     step: str | None = None
+
+
+class SkillUse(BaseModel):
+    """How often a skill ran and how it went, over the run records that are kept."""
+
+    users: int = 0
+    runs: int = 0
+    completed: int = 0
+    failed: int = 0
+
+    @property
+    def mostly_fails(self) -> bool:
+        """Enough finished runs to judge, and more than half of them failed."""
+        finished = self.completed + self.failed
+        return finished >= MIN_RUNS_TO_JUDGE and 2 * self.failed > finished
+
+
+class BuiltinUse(SkillUse):
+    """The use of one skill that comes with PAI, over every account."""
+
+    id: str
+    name: str
+    description: str
+    kind: SkillKind
+    version: int
+    switched_off: int = 0  # accounts that switched it off
+    copies: int = 0  # accounts that changed it through a copy
+
+
+class SkillsOverview(BaseModel):
+    """What an admin sees of the skills on this server. Of the skills people wrote only totals: they are private."""
+
+    enabled: bool
+    days: int  # how long run records are kept, so what the counts cover
+    builtin: list[BuiltinUse]
+    own: SkillUse
+    own_skills: int
 
 
 class SkillRunInfo(BaseModel):
