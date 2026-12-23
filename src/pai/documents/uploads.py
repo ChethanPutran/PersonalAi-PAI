@@ -25,7 +25,7 @@ import time
 import unicodedata
 import uuid
 import zipfile
-from collections.abc import Callable
+from collections.abc import AsyncIterable, AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +36,11 @@ from pai.documents.index import MAX_CHUNKS_PER_FILE, MAX_CHUNKS_PER_USER, SERVER
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_FILES_PER_USER = 200
+# All of one user's uploads together, and how many uploads of one user may be written at the same time (ISS-0444).
+# The app sets both from ``uploads:`` in config.yaml; these are the defaults for a service built without config.
+MAX_BYTES_PER_USER = 1024 * 1024 * 1024
+MAX_CONCURRENT_UPLOADS_PER_USER = 2
+_MAGIC_BYTES = 4  # the longest file signature checked before a file is kept (``%PDF``)
 MAX_PARALLEL_JOBS = 2
 BATCH = 32  # chunks embedded per step (a Stop/Cancel lands between steps)
 TEXT_EXTENSIONS = {
@@ -198,11 +203,17 @@ class DocumentUploads:
         *,
         clock: Callable[[], float] = time.time,
         max_file_bytes: int = MAX_FILE_BYTES,
+        max_bytes_per_user: int = MAX_BYTES_PER_USER,
+        max_concurrent_per_user: int = MAX_CONCURRENT_UPLOADS_PER_USER,
     ) -> None:
         self._dir = Path(directory)
         self._index = index
         self._clock = clock
         self._max = max_file_bytes
+        self._quota = max_bytes_per_user
+        self._max_concurrent = max_concurrent_per_user
+        self._writing: dict[str, int] = {}  # user -> uploads being written now
+        self._reserved: dict[str, int] = {}  # user -> bytes written so far by those uploads (counted in the quota)
         self._recs: dict[str, dict[str, Any]] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._halt: dict[str, str] = {}
@@ -312,49 +323,131 @@ class DocumentUploads:
     def get(self, user_id: str, doc_id: str) -> dict[str, Any]:
         return self.view(self._own(user_id, doc_id))
 
-    async def upload(self, user_id: str, filename: str, data: bytes) -> dict[str, Any]:
+    def used_bytes(self, user_id: str) -> int:
+        """Bytes the user's kept uploads take, plus what their uploads in progress have written so far."""
         self._load()
+        kept = sum(int(r.get("size") or 0) for r in self._recs.values() if r["user_id"] == user_id)
+        return kept + self._reserved.get(user_id, 0)
+
+    def _quota_error(self) -> UploadError:
+        mb = self._quota // (1024 * 1024)
+        return UploadError(f"your uploads would take more than your {mb} MB of space; delete some files first", 409)
+
+    def _too_large(self) -> UploadError:
+        return UploadError(f"the file is larger than the {self._max // (1024 * 1024)} MB limit", 413)
+
+    @staticmethod
+    def _check_name(filename: str) -> tuple[str, str]:
         name = clean_filename(filename)
         ext = extension_of(name)
         if not ext:
             raise UploadError("give the file a name with an extension, for example notes.txt", 415)
         if ext in BLOCKED_EXTENSIONS:
             raise UploadError(f"'.{ext}' files are programs or scripts and are not accepted", 415)
-        if not data:
-            raise UploadError("the file is empty")
-        if len(data) > self._max:
-            raise UploadError(f"the file is larger than the {self._max // (1024 * 1024)} MB limit", 413)
-        if ext == "pdf" and not data.startswith(b"%PDF"):
+        return name, ext
+
+    @staticmethod
+    def _check_signature(ext: str, head: bytes) -> None:
+        if ext == "pdf" and not head.startswith(b"%PDF"):
             raise UploadError("this does not look like a PDF file", 415)
-        if ext == "docx" and not data.startswith(b"PK"):
+        if ext == "docx" and not head.startswith(b"PK"):
             raise UploadError("this does not look like a Word (.docx) file", 415)
-        if ext == "xlsx" and not data.startswith(b"PK"):
+        if ext == "xlsx" and not head.startswith(b"PK"):
             raise UploadError("this does not look like an Excel (.xlsx) file", 415)
+
+    async def upload(self, user_id: str, filename: str, data: bytes) -> dict[str, Any]:
+        """Keep ``data`` (already in memory: a generated or converted file) as one of the user's uploads."""
+        if len(data) > self._max:  # refused before anything is written, like a too-large Content-Length
+            raise self._too_large()
+
+        async def one_piece() -> AsyncIterator[bytes]:
+            yield data
+
+        return await self.upload_stream(user_id, filename, one_piece(), declared_size=len(data))
+
+    async def upload_stream(
+        self, user_id: str, filename: str, chunks: AsyncIterable[bytes], *, declared_size: int | None = None
+    ) -> dict[str, Any]:
+        """Write an upload to disk piece by piece, never holding the whole file in memory (ISS-0444).
+
+        The size cap and the user's space quota are checked before the first byte (from ``declared_size``) and again
+        while writing, so a body without a Content-Length is cut off at the cap too. The file is written to a
+        ``.part`` file next to its final place and renamed only when complete and valid; any refusal, error or
+        dropped connection deletes the part file. At most ``max_concurrent_per_user`` uploads of one user are
+        written at the same time (429 otherwise).
+        """
+        self._load()
+        name, ext = self._check_name(filename)
+        if declared_size is not None:
+            if declared_size > self._max:
+                raise self._too_large()
+            if self.used_bytes(user_id) + declared_size > self._quota:
+                raise self._quota_error()
         if sum(1 for r in self._recs.values() if r["user_id"] == user_id) >= MAX_FILES_PER_USER:
             raise UploadError(f"you can keep at most {MAX_FILES_PER_USER} uploaded files; delete some first", 409)
-        now = self._clock()
-        rec: dict[str, Any] = {
-            "id": f"doc_{uuid.uuid4().hex[:16]}",
-            "user_id": user_id,
-            "filename": name,
-            "ext": ext,
-            "size": len(data),
-            "sha256": hashlib.sha256(data).hexdigest(),
-            "status": "uploaded",
-            "error": None,
-            "chunks_total": 0,
-            "chunks_done": 0,
-            "uploaded_at": now,
-            "indexed_at": None,
-            "updated_at": now,
-        }
+        if self._writing.get(user_id, 0) >= self._max_concurrent:
+            raise UploadError(
+                f"you can upload at most {self._max_concurrent} files at the same time; wait for one to finish", 429
+            )
+        doc_id = f"doc_{uuid.uuid4().hex[:16]}"
         d = self._user_dir(user_id)
         d.mkdir(parents=True, exist_ok=True)
-        self._blob(rec).write_bytes(data)
-        self._blob(rec).chmod(0o600)
-        self._recs[rec["id"]] = rec
-        self._save(rec)
-        return self.view(rec)
+        part = d / f"{doc_id}.part"
+        self._writing[user_id] = self._writing.get(user_id, 0) + 1
+        size = 0
+        reserved = 0  # what this upload added to self._reserved (taken back in finally)
+        digest = hashlib.sha256()
+        head = b""
+        try:
+            with part.open("wb") as out:
+                part.chmod(0o600)
+                async for chunk in chunks:
+                    if not chunk:
+                        continue
+                    size += len(chunk)
+                    if size > self._max:
+                        raise self._too_large()
+                    self._reserved[user_id] = self._reserved.get(user_id, 0) + len(chunk)
+                    reserved += len(chunk)
+                    if self.used_bytes(user_id) > self._quota:
+                        raise self._quota_error()
+                    if len(head) < _MAGIC_BYTES:
+                        head += chunk[: _MAGIC_BYTES - len(head)]
+                        if len(head) >= _MAGIC_BYTES:
+                            self._check_signature(ext, head)  # a wrong file type stops at its first bytes
+                    digest.update(chunk)
+                    await asyncio.to_thread(out.write, chunk)
+            if not size:
+                raise UploadError("the file is empty")
+            self._check_signature(ext, head)  # a file shorter than the longest signature
+            now = self._clock()
+            rec: dict[str, Any] = {
+                "id": doc_id,
+                "user_id": user_id,
+                "filename": name,
+                "ext": ext,
+                "size": size,
+                "sha256": digest.hexdigest(),
+                "status": "uploaded",
+                "error": None,
+                "chunks_total": 0,
+                "chunks_done": 0,
+                "uploaded_at": now,
+                "indexed_at": None,
+                "updated_at": now,
+            }
+            part.replace(self._blob(rec))
+            self._recs[rec["id"]] = rec
+            self._save(rec)
+            return self.view(rec)
+        finally:
+            part.unlink(missing_ok=True)  # gone already after the rename; removed after any refusal or error
+            self._reserved[user_id] = self._reserved.get(user_id, 0) - reserved
+            if self._reserved[user_id] <= 0:
+                self._reserved.pop(user_id, None)
+            self._writing[user_id] -= 1
+            if self._writing[user_id] <= 0:
+                self._writing.pop(user_id, None)
 
     def exists(self, user_id: str, filename: str) -> bool:
         self._load()
@@ -377,6 +470,10 @@ class DocumentUploads:
                 raise UploadError("the change produced an empty file")
             if len(data) > self._max:
                 raise UploadError(f"the file would be larger than the {self._max // (1024 * 1024)} MB limit", 413)
+            if len(data) > int(rec.get("size") or 0) and (
+                self.used_bytes(user_id) - int(rec.get("size") or 0) + len(data) > self._quota
+            ):
+                raise self._quota_error()  # an edit may not grow the user's uploads past their space (ISS-0444)
             tmp = path.with_suffix(".tmp")
             tmp.write_bytes(data)
             tmp.chmod(0o600)

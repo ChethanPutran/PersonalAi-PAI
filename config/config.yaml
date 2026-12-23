@@ -25,6 +25,8 @@ api:
   # IPs or CIDR ranges of the DIRECT peer. Empty = the peer address is used. Behind cloudflared/Caddy put the proxy's
   # docker network subnet here, or every caller shares one login-throttle bucket (ISS-0436). Restart to change.
   trusted_proxies: []
+  # Largest request body (bytes) a route accepts; file routes have their own larger caps (ISS-0444). Restart to change.
+  max_request_body_bytes: 4194304
   # Other web origins allowed to call the API from a browser (a separately run dev front end). The admin panel, the
   # user web pages and the apps need none. "*" with allow_credentials is refused at startup. Production: off.
   cors:
@@ -735,6 +737,12 @@ maps:
 # ============================================================
 # DOCUMENTS: OCR and file generation (document.ocr, document.generate_*)
 # ============================================================
+uploads:
+  # Files users upload to the server (documents). All of one user's files together, in bytes (an upload or edit past it
+  # is refused), and how many uploads of one user may be written at the same time. Restart to change (ISS-0444).
+  max_bytes_per_user: 1073741824   # 1 GiB
+  max_concurrent_per_user: 2
+
 ocr:
   # document.ocr: text from images and scanned PDFs. tesseract = local program (apt install tesseract-ocr; nothing leaves the
   # server) | vision = the vision model (asks the user first; the pictures leave the server). Changing the engine needs a restart.

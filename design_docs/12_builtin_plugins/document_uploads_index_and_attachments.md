@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/documents/test_uploads.py` (8) and `test_chat_attachments.py` (10) passed 2026-12-11 |
 | Created / Updated | 2026-12-11 / 2026-12-23 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Related | [documents_and_formats](documents_and_formats.md), [document_ocr_and_ask](document_ocr_and_ask.md), [memory module (not yet written)](../05_memory_and_context/README.md) |
 | Implementation references | `src/pai/documents/uploads.py` (`DocumentUploads`), `index.py` (`DocumentIndex`, `policy_from_effective`), `service.py` (`DocumentService`), `attachments.py`, `src/pai/api/routes/documents.py` |
 
@@ -22,8 +22,15 @@ quote a file, without a file ever becoming an instruction or leaking across user
 ## 3. Current implementation
 
 **Uploads** (`uploads.py`): files live at `<dir>/<sha1(user_id)[:24]>/<doc_id>.bin` (+ `.json` record; the user id is never a path;
-`doc_id` must match `doc_[0-9a-f]{16}`; blob mode 0600). Limits: 25 MB per file, 200 files per user, 2 indexing jobs in parallel. Rules at
-upload: name must have an extension, `BLOCKED_EXTENSIONS` refused (415), empty refused, pdf must start `%PDF`, docx/xlsx must start `PK`.
+`doc_id` must match `doc_[0-9a-f]{16}`; blob mode 0600). Limits: 25 MB per file, 200 files per user, `uploads.max_bytes_per_user`
+(default 1 GiB, all of a user's files; 409) and `uploads.max_concurrent_per_user` (default 2 uploads written at once; 429), 2 indexing jobs
+in parallel. Rules at upload: name must have an extension, `BLOCKED_EXTENSIONS` refused (415), empty refused, pdf must start `%PDF`,
+docx/xlsx must start `PK`. `upload_stream` (ISS-0444) writes the body to `<doc_id>.part` piece by piece (never the whole file in memory),
+checks the cap and the space quota before the first byte (declared size) and on every piece (chunked bodies), checks the signature on the
+first 4 bytes, renames the part file into place when complete and deletes it on any refusal, error or dropped connection; bytes being
+written count toward the quota. `upload(bytes)` (generated and converted files) goes through the same path. An `edit` may not grow the
+user's files past the quota. Every other request body is limited app-wide by `api.max_request_body_bytes` (default 4 MiB, FastAPI
+`max_body_size`); the upload route (25 MB), transfer chunks (16 MB) and the admin speech test (64 MB) set their own larger caps.
 Records load lazily; a job found `queued/indexing` after a restart becomes `stopped` with a reason. Someone else's file = 404 `file not found`.
 `edit()` serialises per file with a lock, runs the change in a thread, keeps the previous bytes as `<id>.prev`, replaces atomically, and
 drops a now-stale index of that file.
@@ -80,6 +87,7 @@ is listed in [prompt_registry_and_versions](../00_project_foundation/prompt_regi
 | 2026-12-22 | 1.1 | ISS-0182: `POST /documents/uploads` reads the body with `request.stream()` and answers 413 as soon as the running total passes the cap (a chunked body has no Content-Length). Test: `tests/documents/test_uploads.py::test_chunked_body_over_the_cap_is_refused_while_reading` | Whole body was buffered before the size check |
 | 2026-12-23 | 1.2 | A request with attached files never uses the planner's pre-written `chat.reply` answer (`TaskOrchestrator._reply`): the reply is composed, so the ATTACHED FILES block is read | ISS-0418: "Summarize the document" with a file attached got the planner's "none of my capabilities can read a document" sent as is (`orchestrator.chat_direct`, no model call), because the planner does not see attachments; the file was then discarded by the app. Test: `tests/orchestration/test_outcome_check.py::test_with_attached_files_the_planners_answer_is_not_used_and_the_reply_is_composed` (fails on the old code) |
 | 2026-12-23 | 1.3 | The planner is told which files are attached: `planning/attachment_names.attachment_names_block` renders `- name (id doc_...)` per file (names cleaned of control characters, cut to 120 characters, `<<<`/`>>>` broken; an id that is not `doc_<hex>` is left out), shown by `goal_decomposition` v1.3.22 in an ATTACHED FILES data block with three rules (the goal's "this file" means them; read/summarize = a composed `chat.reply`; a tool step takes the id). The chat route adds the id to the request context. Without attachments the prompt is byte-identical to v1.3.21 | ISS-0421: with a file attached the planner still asked "Which document would you like me to summarize?" or listed uploads, since it did not know a file was attached. Tests: `tests/prompts/test_goal_decomposition_attachments.py` |
+| 2026-12-23 | 1.4 | ISS-0444: uploads are streamed to a `.part` file and renamed into place (no whole-file buffer), with a per-user space quota (`uploads.max_bytes_per_user`) and concurrent-upload limit (`uploads.max_concurrent_per_user`); every request body is capped app-wide (`api.max_request_body_bytes`), file routes keep their own caps; edits respect the quota | Each upload was held whole in memory (25 MB) and only the file count was capped (200 x 25 MB per user); JSON bodies and transfer chunks sent without a Content-Length had no size limit at all. Tests: `tests/documents/test_upload_streaming_quota.py` |
 
 ## 8. Deep audit 2026-12-11
 

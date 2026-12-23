@@ -66,6 +66,10 @@ class APIConfig(BaseModel):
     # X-Forwarded-For hop): IP addresses or CIDR ranges of the DIRECT peer. Empty = the peer address is always used.
     # Login throttles key on the result (ISS-0436). Restart to change.
     trusted_proxies: list[str] = Field(default_factory=list)
+    # Largest request body any route accepts, in bytes (ISS-0444). Without it a JSON body of any size was read into
+    # memory. Routes that take files set their own larger cap (document uploads 25 MB, transfer chunks 16 MB, admin
+    # speech tests 64 MB). Restart to change.
+    max_request_body_bytes: int = Field(default=4 * 1024 * 1024, ge=64 * 1024)
     host: str = Field(default="0.0.0.0")
     port: int = Field(default_factory=lambda: env_port(PortVar.BACKEND))  # PAI_PORT in .env
 

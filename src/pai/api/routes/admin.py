@@ -423,7 +423,11 @@ def _to_mono_pcm16(raw: bytes, content_type: str, sample_rate: int) -> tuple[byt
     return raw[: len(raw) // 2 * 2], sample_rate
 
 
-@router.post("/test/stt", response_model=SttResponse)
+# A speech clip may exceed the app-wide body limit; admin.max_test_upload_bytes is still checked below (ISS-0444).
+_STT_UPLOAD_CEILING = 64 * 1024 * 1024
+
+
+@router.post("/test/stt", response_model=SttResponse, max_body_size=_STT_UPLOAD_CEILING)
 async def test_stt(
     request: Request,
     sample_rate: int = Query(16000, ge=8000, le=48000),
