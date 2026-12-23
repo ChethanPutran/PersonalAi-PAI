@@ -16,13 +16,15 @@ connected in the app (Capabilities, Integrations) or on the web Settings page. O
 | `pai/api/routes/integrations_sign_in.py` | `POST /integrations/{id}/sign-in` and the two public pages; needs `integrations.public_base_url` |
 | `capabilities.py` | A service's tools as PAI sees them: `EFFECT_POLICIES` (effect -> risk, asks, how long an approval lasts), the manifest for authorization, the entry for the planner |
 | `custom.py` | Servers a user adds by address: the connector file made from the server's own list, and the network that only reaches public addresses |
-| `servers/` | PAI's own MCP servers (`youtube.py`) and `LocalServers`, which runs them in this process under an address that exists nowhere else |
+| `servers/` | PAI's own MCP servers (`youtube.py`; `outlook.py` on `graph.py`) and `LocalServers`, which runs them in this process under an address that exists nowhere else |
 | `wiring.py` | The one place that connects the feature to the router, authorization, risk levels, planning and executors at startup |
 | `pai/api/routes/integrations.py` | `/integrations`: list, connect, new token, switch a tool, disconnect. Owner only |
 | `pai/api/user/integrations-settings.js`, `frontend/lib/{integrations,ui/integrations}/` | The web section and the app screens |
 | `pai/executors/mcp.py` `McpExecutor` | Runs a task through `IntegrationService.call`; a service's question goes to `TaskManager.ask_while_running`, except for a schedule or a once-per-item step |
 | `pai/storage/repositories/integration.py` | Connections, their tools and their encrypted tokens, always per user |
 | `pai/security/encryption.py` | One key per purpose from `SECURITY__ENCRYPTION_KEY` |
+
+**Outlook** needs one at Microsoft (`docs/installation/microsoft-services.md`), for personal and work accounts together.
 
 **Google** needs an app the owner registers: `docs/installation/google-services.md`. A connector file with `client: google` is offered only when its keys are in `.env`; what is special
 about such a company is in `oauth.COMPANIES`.

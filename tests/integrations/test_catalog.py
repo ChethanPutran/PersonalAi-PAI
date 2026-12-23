@@ -41,6 +41,7 @@ def write(folder: Path, name: str = "demo.yaml", **change: object) -> Path:
 
 #: What the real servers answered on 2026-12-23, their types only.
 RECORDED = Path(__file__).parent / "recorded"
+OUTLOOKS = ("outlook", "outlook_work")
 #: Every shipped tool that changes something. A new one is added here on purpose.
 CHANGES = {
     "youtube.create_playlist",
@@ -54,6 +55,7 @@ CHANGES = {
     "gmail.create_draft",
     "google_calendar.create_event",
     "google_drive.create_file",
+    *(f"{outlook}.{tool}" for outlook in OUTLOOKS for tool in ("create_draft", "draft_reply", "create_event")),
 }
 #: Those that can reach other people: they ask every time.
 OUTWARD = {
@@ -67,17 +69,23 @@ OUTWARD = {
     "google_calendar.create_event_with_guests",
     "google_calendar.update_event",
     "google_calendar.respond_to_event",
+    *(f"{outlook}.{tool}" for outlook in OUTLOOKS for tool in ("send_mail", "reply", "forward")),
+    *(f"{outlook}.{tool}" for outlook in OUTLOOKS for tool in ("create_event_with_guests", "update_event")),
+    *(f"{outlook}.respond_to_event" for outlook in OUTLOOKS),
 }
 
 #: Those that take something away, always into a trash or with a notice; they ask every time.
-DESTRUCTIVE = {"gmail.trash_message", "google_calendar.delete_event", "google_drive.trash_file"}
+DESTRUCTIVE = {
+    *("gmail.trash_message", "google_calendar.delete_event", "google_drive.trash_file"),
+    *(f"{outlook}.{tool}" for outlook in OUTLOOKS for tool in ("trash_mail", "delete_event")),
+}
 
 
 def test_the_shipped_connectors_load_and_only_the_named_tools_change_anything() -> None:
     connectors = load_connectors(SHIPPED)
     assert set(connectors) == {
         *("canva", "github", "gmail", "google_calendar", "google_drive"),
-        *("huggingface", "huggingface_account", "mslearn", "notion", "youtube"),
+        *("huggingface", "huggingface_account", "mslearn", "notion", "outlook", "outlook_work", "youtube"),
     }
     assert connectors["github"].auth is AuthKind.TOKEN and connectors["github"].url.endswith("/readonly")
     assert connectors["github"].capability_id("list_issues") == "github.list_issues"
@@ -137,6 +145,33 @@ def test_what_reaches_other_people_at_google_is_marked_as_such() -> None:
     assert calendar["update_event"].literal == ("addedAttendees", "removedAttendeeEmails")
     assert all(calendar[tool].subject for tool in ("update_event", "respond_to_event")), "an id alone says nothing"
     assert "parentId" not in google["google_drive"].tools["create_file"].parameters
+
+
+def test_the_work_outlook_is_the_same_service_under_its_own_name() -> None:
+    connectors = load_connectors(SHIPPED)
+    private, work = connectors["outlook"], connectors["outlook_work"]
+    assert (private.client, work.client) == (SignInClient.MICROSOFT, SignInClient.MICROSOFT_WORK)
+    assert private.url != work.url and private.scopes == work.scopes and set(private.tools) == set(work.tools)
+    for name, rule in work.tools.items():
+        assert rule.model_copy(update={"description": ""}) == private.tools[name].model_copy(update={"description": ""})
+        assert (
+            "Outlook (work)" in rule.description and "{name}" not in rule.description + private.tools[name].description
+        )
+    for name, rule in private.tools.items():
+        if rule.effect in (ToolEffect.OUTWARD, ToolEffect.DESTRUCTIVE):
+            people = {"to", "cc", "bcc", "guests"} & set(rule.parameters)
+            assert set(rule.literal) == people and (rule.subject or people), f"{name}: the approval says too little"
+
+
+def test_a_file_can_share_the_tools_of_another(tmp_path: Path) -> None:
+    write(tmp_path)
+    (tmp_path / "second.yaml").write_text("{id: second, same_as: demo, name: Second}", encoding="utf-8")
+    second = load_connectors(tmp_path)["second"]
+    assert (second.name, second.url, set(second.tools)) == ("Second", GOOD["url"], {"send"})
+    for other in ("nobody", "second"):
+        (tmp_path / "third.yaml").write_text(f"{{id: third, same_as: {other}}}", encoding="utf-8")
+        with pytest.raises(ConnectorFileError, match=r"third\.yaml.*same_as"):
+            load_connectors(tmp_path)
 
 
 SUBJECT = {"label": "Page", "tool": "send", "fields": ["title"]}  # not a tool that only reads

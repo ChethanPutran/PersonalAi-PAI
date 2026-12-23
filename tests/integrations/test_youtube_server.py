@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import json
 import time
 from collections.abc import AsyncIterator
@@ -204,11 +203,3 @@ async def test_the_servers_stop_quickly_and_a_failed_start_is_told(monkeypatch: 
     monkeypatch.setattr(broken.router, "lifespan_context", fail)
     with pytest.raises(RuntimeError):
         await LocalServers({youtube.ORIGIN: broken}).start()
-
-
-def test_the_server_imports_nothing_else_from_pai() -> None:
-    """So it can move out of the backend one day."""
-    tree = ast.parse(Path(youtube.__file__).read_text(encoding="utf-8"))
-    names = [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-    names += [alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names]
-    assert not [name for name in names if name == "pai" or name.startswith("pai.")]

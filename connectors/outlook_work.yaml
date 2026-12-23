@@ -1,0 +1,9 @@
+# Outlook of a work or school account: the tools of outlook.yaml, with a sign-in that only takes such accounts. A user can
+# connect both. An organisation may demand that its administrator allows PAI first; Microsoft's page says so then.
+id: outlook_work
+same_as: outlook
+name: Outlook (work)
+description: The same as Outlook, for a work or school account. PAI asks every time before it sends a mail, invites people, or changes or deletes something. Your organisation may have to allow PAI first.
+client: microsoft_work
+url: https://outlook-work.pai.invalid/mcp
+keywords: "outlook office microsoft mail mails email emails inbox message messages unread sender draft reply calendar event events meeting meetings appointment appointments agenda"

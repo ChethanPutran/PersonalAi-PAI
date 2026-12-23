@@ -20,6 +20,8 @@ class SignInClient(StrEnum):
     """A company whose sign-in only knows apps the server's owner registered there (the keys are in ``.env``)."""
 
     GOOGLE = "google"
+    MICROSOFT = "microsoft"  # personal accounts
+    MICROSOFT_WORK = "microsoft_work"  # work and school accounts; the same app as MICROSOFT
 
 
 class ToolEffect(StrEnum):

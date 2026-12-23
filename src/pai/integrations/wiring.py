@@ -19,7 +19,7 @@ from pai.integrations.catalog import ConnectorSpec, load_connectors
 from pai.integrations.client import ServiceClient
 from pai.integrations.custom import PublicOnlyTransport
 from pai.integrations.oauth import BrowserSignIn, ClientKeys, build_oauth_app
-from pai.integrations.servers import youtube
+from pai.integrations.servers import outlook, youtube
 from pai.integrations.servers.local import LocalServers
 from pai.integrations.service import IntegrationService
 from pai.notifications.feed import NewNotification, NotificationFeed, NotificationKind, NotificationLevel, SubjectType
@@ -53,8 +53,20 @@ def register_connector(spec: ConnectorSpec, plugins: PluginManager) -> None:
 
 def _client_keys(secrets: SecretSettings) -> dict[SignInClient, ClientKeys]:
     """The companies where the owner registered PAI."""
-    client_id, client_secret = secrets.integrations_google_client_id, secrets.integrations_google_client_secret
-    return {SignInClient.GOOGLE: ClientKeys(client_id, client_secret)} if client_id and client_secret else {}
+    google = (secrets.integrations_google_client_id, secrets.integrations_google_client_secret)
+    microsoft = (secrets.integrations_microsoft_client_id, secrets.integrations_microsoft_client_secret)
+    found = {
+        SignInClient.GOOGLE: google,
+        SignInClient.MICROSOFT: microsoft,
+        SignInClient.MICROSOFT_WORK: microsoft,
+    }
+    return {company: ClientKeys(name, secret) for company, (name, secret) in found.items() if name and secret}
+
+
+def _own_servers() -> LocalServers:
+    """PAI's own MCP servers, for the services that have none PAI could use."""
+    mail = {f"https://{host}": outlook.build_app(account) for account, host in outlook.HOSTS.items()}
+    return LocalServers({youtube.ORIGIN: youtube.build_app(), **mail})
 
 
 def _usable(
@@ -63,7 +75,8 @@ def _usable(
     """Without the services nobody could sign in to: a Connect button that cannot work helps no user."""
     missing = [spec for spec in connectors.values() if spec.client and spec.client not in keys]
     for spec in missing:
-        name = f"INTEGRATIONS__{str(spec.client).upper()}__CLIENT_ID"
+        company = str(spec.client).removesuffix("_work").upper()
+        name = f"INTEGRATIONS__{company}__CLIENT_ID"
         logger.info("Integrations: {} is not offered: {} and ..._SECRET are not set in .env", spec.name, name)
     return {spec.id: spec for spec in connectors.values() if spec not in missing}
 
@@ -103,7 +116,7 @@ def build_integrations(
     connectors = _usable(load_connectors(Path(config.directory)), keys)
     address = _address(config, api_prefix)
     hosts = frozenset(host.lower() for host in config.custom_server_hosts)
-    local = LocalServers({youtube.ORIGIN: youtube.build_app()})
+    local = _own_servers()
 
     async def tell_the_user(user_id: str, connector_id: str) -> None:
         name = service.spec(connector_id).name
