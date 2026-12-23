@@ -36,6 +36,11 @@ class AuthenticationConfig(BaseModel):
     registration_approval: bool = Field(default=False)
     # How long an admin-issued invite code works unless the admin picks another lifetime (days).
     invite_code_days: int = Field(default=DEFAULT_INVITE_CODE_DAYS, ge=1, le=MAX_INVITE_CODE_DAYS)
+    # DEPRECATED (ISS-0442): accept the long-lived login token as ``?token=`` in a WebSocket URL, where proxies and
+    # access logs can record it. Clients PAI ships now send an ``Authorization`` header or a single-use 60-second
+    # ``?ticket=`` (``POST /auth/stream-ticket``). On by default only so apps and device agents installed before
+    # that keep connecting; turn it off once every client is updated. The SSE task stream never takes ``?token=``.
+    allow_token_in_url: bool = Field(default=True)
 
 
 class AuthorizationPolicy(StrEnum):

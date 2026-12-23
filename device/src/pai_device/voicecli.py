@@ -34,6 +34,7 @@ import websockets
 
 from .chatcli import load_session, save_session
 from .cli_support import Ctx, dim, error_text, read_line
+from .transport import bearer_headers
 
 INPUT_RATE = 16000
 FRAME_MS = 40
@@ -358,10 +359,11 @@ class VoiceClient:
 
     async def run(self) -> int:
         token = await self.ctx.client.ensure_token()
-        url = f"{self.ctx.config.ws_url}/voice/stream?token={token}"
+        # The login token goes in a header, never in the URL, where proxies and access logs keep it (ISS-0442).
+        url = f"{self.ctx.config.ws_url}/voice/stream"
         tasks = []
         try:
-            async with self._connect(url, max_size=2 * 1024 * 1024) as ws:
+            async with self._connect(url, additional_headers=bearer_headers(token), max_size=2 * 1024 * 1024) as ws:
                 self._ws = ws
                 await self._send_json(self._start_message())
                 if not self.text_only:

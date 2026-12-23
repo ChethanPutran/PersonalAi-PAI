@@ -165,17 +165,22 @@ def test_every_token_websocket_refuses_a_login_from_before_a_password_change(wor
 
 
 def test_no_websocket_route_decodes_a_login_token_on_its_own():
-    """Every ``?token=`` socket goes through ``authenticate_login_token`` (signature, expiry AND revocation), so a new
-    socket cannot forget the revocation check again. The device socket also takes device tokens and checks both."""
+    """Every login socket goes through ``authenticate_stream`` (header, single-use ticket, or the deprecated ``?token=``
+    behind its switch; signature, expiry AND revocation each way), so a new socket cannot forget the revocation check or
+    read the token from its URL on its own (ISS-0434, ISS-0442). The device socket also takes device tokens and checks
+    both itself; the terminal and channel sockets take only their own tickets."""
     routes = Path(__file__).resolve().parents[2] / "src" / "pai" / "api" / "routes"
+    sockets = {f.name: f.read_text() for f in routes.glob("*.py") if ".websocket(" in f.read_text()}
+    assert sockets, "no WebSocket routes found"
     offenders = [
-        f.name
-        for f in routes.glob("*.py")
-        if ".websocket(" in f.read_text()
-        and "decode_access_token" in f.read_text()
-        and f.name != "devices.py"  # device + login tokens; runs login_token_is_current itself
+        name
+        for name, text in sockets.items()
+        if name != "devices.py"  # device + login tokens; runs login_token_is_current itself
+        and ("decode_access_token" in text or 'query_params.get("token")' in text)
     ]
     assert offenders == []
+    for name in ("chat.py", "agents.py", "tasks.py", "voice.py"):
+        assert "authenticate_stream(" in sockets[name], name
 
 
 def test_a_token_without_an_expiry_is_refused(world):

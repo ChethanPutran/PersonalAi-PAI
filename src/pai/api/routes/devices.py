@@ -946,7 +946,8 @@ async def device_websocket(websocket: WebSocket, device_id: str) -> None:
     """
     Persistent WebSocket for a device.
 
-    Endpoint: /api/v1/devices/{device_id}/ws?token=<jwt>
+    Endpoint: /api/v1/devices/{device_id}/ws  (``Authorization: Bearer`` header, single-use ``?ticket=``, or the
+    deprecated ``?token=<jwt>``: ISS-0442)
 
     Behaviour on connect:
       1. JWT in query string is decoded → user_id. Missing/invalid → close 4401.
@@ -956,10 +957,18 @@ async def device_websocket(websocket: WebSocket, device_id: str) -> None:
          the client must register again (``POST /devices/register``).
     """
     # ---------- 1. Authenticate ----------
-    token = websocket.query_params.get("token")
+    # An ``Authorization: Bearer`` header (login or device credential), a single-use ``?ticket=`` (login only), or the
+    # deprecated ``?token=`` while ``allow_token_in_url`` is on (agents and apps installed before ISS-0442).
+    from pai.security.tokens.stream_ticket import bearer_token, redeem_stream_ticket, token_in_url_allowed
+
+    ws_context = websocket.app.state.context
+    token = bearer_token(websocket.headers)
+    ticket = None if token else websocket.query_params.get("ticket")
+    if not token and not ticket and token_in_url_allowed(ws_context):
+        token = websocket.query_params.get("token")
     user_id: str | None = None
 
-    if not token:
+    if not token and not ticket:
         logger.warning("Device WS: no token for device %s", device_id)
         # Accept first so the client receives a close code instead of a
         # bare 403 upgrade rejection. Without this, dart:io surfaces a
@@ -979,23 +988,29 @@ async def device_websocket(websocket: WebSocket, device_id: str) -> None:
         from pai.security.tokens.auth import decode_access_token
         from pai.security.tokens.device_scope import decode_device_token, device_token_issued_at
 
-        user_id = decode_access_token(token)
-        if user_id is not None:
-            from pai.security.tokens.login_revocation import login_token_is_current
+        if ticket:
+            # A ticket is a login's: the owner's app; revocation was checked when it was redeemed.
+            user_id = await redeem_stream_ticket(ws_context, ticket)
+            token = ""
+        else:
+            token = token or ""
+            user_id = decode_access_token(token)
+            if user_id is not None:
+                from pai.security.tokens.login_revocation import login_token_is_current
 
-            if not await login_token_is_current(websocket.app.state.context, user_id, token):
-                logger.warning(
-                    "Device WS: login token for device %s refused: password changed or account gone", device_id
-                )
-                user_id = None
-        elif user_id is None:
-            scoped = decode_device_token(token)  # a managed container: valid for its own device only
-            if scoped and scoped[1] == device_id:
-                user_id = scoped[0]
-                dm = websocket.app.state.context.orchestrator.device_manager
-                if not await dm.token_is_current(scoped[0], device_id, device_token_issued_at(token)):
-                    logger.warning("Device WS: token for deleted or revoked device %s refused", device_id)
+                if not await login_token_is_current(websocket.app.state.context, user_id, token):
+                    logger.warning(
+                        "Device WS: login token for device %s refused: password changed or account gone", device_id
+                    )
                     user_id = None
+            elif user_id is None:
+                scoped = decode_device_token(token)  # a managed container: valid for its own device only
+                if scoped and scoped[1] == device_id:
+                    user_id = scoped[0]
+                    dm = websocket.app.state.context.orchestrator.device_manager
+                    if not await dm.token_is_current(scoped[0], device_id, device_token_issued_at(token)):
+                        logger.warning("Device WS: token for deleted or revoked device %s refused", device_id)
+                        user_id = None
     except Exception as exc:  # noqa: BLE001 - token decode failure is logged; the socket is refused
         # Log the actual reason + a safe token fingerprint so the next
         # 403 is diagnosable from the server log alone.
@@ -1003,7 +1018,7 @@ async def device_websocket(websocket: WebSocket, device_id: str) -> None:
             "WS token decode failed for device %s: %s (token_len=%d)",
             device_id,
             exc,
-            len(token),
+            len(token or ""),
         )
         user_id = None
 
@@ -1011,7 +1026,7 @@ async def device_websocket(websocket: WebSocket, device_id: str) -> None:
         logger.warning(
             "Device WS: invalid/expired token for device %s (token_len=%d)",
             device_id,
-            len(token),
+            len(token or ""),
         )
         await websocket.accept()
         await websocket.send_json(

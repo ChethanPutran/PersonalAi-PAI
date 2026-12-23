@@ -936,7 +936,9 @@ async function voiceStart(){
     voice.ctx = new AudioContext(); await voice.ctx.resume();
     await voice.ctx.audioWorklet.addModule("/mic-worklet.js");  // a same-origin file: the page's CSP allows no blob: scripts
     if (!sessionId) sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).replace(/-/g, "");
-    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + API + "/voice/stream?token=" + encodeURIComponent(token));
+    // A single-use ticket, never the login token, goes in the socket URL (ISS-0442).
+    const { ticket } = await api("/auth/stream-ticket", { method: "POST", body: {} });
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + API + "/voice/stream?ticket=" + encodeURIComponent(ticket));
     ws.binaryType = "arraybuffer"; voice.ws = ws;
     ws.onopen = () => {
       ws.send(JSON.stringify({ type: "session.start", session_id: sessionId, device_id: deviceId, input_sample_rate: voice.rate, ...(window.PAIVoicePrefs ? PAIVoicePrefs.load() : {}), client: { name: "pai-web", version: "1" } }));

@@ -12,6 +12,7 @@ class FakeWebSocket:
     def __init__(self, app, query: dict):
         self.app = app
         self.query_params = query
+        self.headers: dict[str, str] = {}  # a real socket always has headers; none here (the ?token= path)
         self._inbox: asyncio.Queue[dict] = asyncio.Queue()
         self.sent_text: list[str] = []
         self.sent_bytes = 0

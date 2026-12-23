@@ -38,6 +38,7 @@ from pai.memory.summary import (
 )
 from pai.prompts.registry import PromptRegistry
 from pai.security.guards.llm_guard import PromptGuard
+from pai.security.tokens import stream_ticket
 from pai.storage.models import SessionSummaryModel, UserModel
 from pai.storage.repositories.chat import ChatRepository
 from pai.storage.repositories.session_summary import SessionSummaryRepository
@@ -482,6 +483,7 @@ class _NoRows:
 class _Viewer:
     def __init__(self, context):
         self.query_params = {"token": "t"}
+        self.headers = {}  # no Authorization header: the (deprecated) ?token= path
         self.app = SimpleNamespace(state=SimpleNamespace(context=context))
         self.sent = []
         self.gone = asyncio.Event()
@@ -502,7 +504,7 @@ async def test_the_chat_status_stream_forwards_only_its_owners_session_fold_stat
     async def _authenticate(context, token):  # no users table here; the real check: tests/security
         return "u1"
 
-    monkeypatch.setattr(chat_routes, "authenticate_login_token", _authenticate)
+    monkeypatch.setattr(stream_ticket, "authenticate_login_token", _authenticate)  # behind authenticate_stream
     bus = EventBus(config=EventBusConfig())
     await bus.initialize()
     await bus.start()

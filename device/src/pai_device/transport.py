@@ -70,6 +70,22 @@ def _token_expired(token: str, leeway: float = 60.0) -> bool:
 # ---------------------------------------------------------------------------
 
 
+
+def bearer_headers(token: str) -> dict[str, str]:
+    """The header a WebSocket sends its credential in (the backend reads it before any ``?token=``)."""
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def connect_with_bearer(url: str, token: str, **kwargs: Any) -> websockets.asyncio.client.ClientConnection:
+    """``websockets.connect`` with the credential as an ``Authorization`` header: ``additional_headers`` on the
+    asyncio client (websockets 14+), ``extra_headers`` on the legacy one that older installs may still have."""
+    try:
+        return await websockets.connect(url, additional_headers=bearer_headers(token), **kwargs)
+    except TypeError as err:
+        if "additional_headers" not in str(err):
+            raise
+        return await websockets.connect(url, extra_headers=bearer_headers(token), **kwargs)
+
 class APIClient:
     """Async wrapper over the backend's REST surface, with auto-login."""
 
@@ -759,8 +775,9 @@ class WSClient:
 
     async def connect(self, device_id: str) -> None:
         token = await self._api.ensure_token()
-        url = f"{self._base}/devices/{device_id}/ws?token={token}"
-        self._ws = await websockets.connect(url, ping_interval=None, max_size=16 * 1024 * 1024)
+        # The credential goes in a header, never in the URL, where proxies and access logs keep it (ISS-0442).
+        url = f"{self._base}/devices/{device_id}/ws"
+        self._ws = await connect_with_bearer(url, token, ping_interval=None, max_size=16 * 1024 * 1024)
         logger.info("WS connected: device=%s", device_id)
 
     async def close(self) -> None:

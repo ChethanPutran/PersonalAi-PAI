@@ -8,6 +8,7 @@ from fastapi import WebSocketDisconnect
 
 from pai.api.routes import chat as chat_routes
 from pai.api.routes import tasks as task_routes
+from pai.security.tokens import stream_ticket
 from pai_bus import EventBus, EventBusConfig
 
 
@@ -31,6 +32,7 @@ class _ClientSocket:
 
     def __init__(self, context):
         self.query_params = {"token": "t"}
+        self.headers = {}  # no Authorization header: the (deprecated) ?token= path
         self.app = SimpleNamespace(state=SimpleNamespace(context=context))
         self.sent = []
         self._forever = asyncio.Event()
@@ -50,7 +52,7 @@ async def test_status_websocket_ends_when_server_shuts_down(module, monkeypatch)
     async def _authenticate(context, token):  # no users table behind this stub context
         return "u"
 
-    monkeypatch.setattr(module, "authenticate_login_token", _authenticate)
+    monkeypatch.setattr(stream_ticket, "authenticate_login_token", _authenticate)  # behind authenticate_stream
     bus = EventBus(config=EventBusConfig())
     await bus.initialize()
     await bus.start()

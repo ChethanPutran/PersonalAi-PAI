@@ -32,7 +32,7 @@ from pai.api.dependencies import get_current_user, get_source_device_id
 from pai.api.routes.task_stream import session_owned_by_other
 from pai.api.stream_stop import wait_or_stop
 from pai.app_context import PAIAppContext, get_app_context
-from pai.security.tokens.login_revocation import authenticate_login_token
+from pai.security.tokens.stream_ticket import authenticate_stream
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -253,7 +253,7 @@ async def agent_ws(websocket: WebSocket, agent_id: str) -> None:
     ``{"type": "message", "text": "..."}``, ``{"type": "pause"|"resume"|"cancel"}``, ``{"type": "ping"}``.
     Reconnect with ``?after=<last seq>`` to replay what was missed."""
     # Signature, expiry AND revocation (password changed or account deleted since: F-SEC-A7, ISS-0429).
-    user_id = await authenticate_login_token(websocket.app.state.context, websocket.query_params.get("token"))
+    user_id = await authenticate_stream(websocket.app.state.context, websocket.headers, websocket.query_params)
     if not user_id:
         await websocket.close(code=WS_UNAUTHORIZED)
         return

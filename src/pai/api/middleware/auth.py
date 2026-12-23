@@ -14,6 +14,7 @@ from pai.common.constants import API_PREFIX
 from pai.security.tokens.auth import decode_access_token
 from pai.security.tokens.device_scope import decode_device_token, device_path_allowed, device_token_issued_at
 from pai.security.tokens.login_revocation import login_token_is_current
+from pai.security.tokens.stream_ticket import redeem_stream_ticket
 
 # ============================================================
 # Public paths — exact match after trailing-slash normalization
@@ -106,9 +107,26 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     status_code=403,
                 )
 
-        # EventSource cannot set headers: allow ?token= for the SSE status stream ONLY.
-        if not token and method == "GET" and _SSE_PATH.match(path):
-            token = request.query_params.get("token")
+        # EventSource cannot set headers: the SSE status stream ONLY may be opened with a single-use ?ticket= from
+        # POST /auth/stream-ticket (ISS-0442). The long-lived login token is never taken from its URL any more.
+        if not token and method == "GET" and _SSE_PATH.match(path) and request.query_params.get("ticket"):
+            context = getattr(request.app.state, "context", None)
+            ticket_user = await redeem_stream_ticket(context, request.query_params.get("ticket")) if context else None
+            if ticket_user is None:
+                logger.warning("authz: reject {} {} — invalid, used or expired stream ticket", method, path)
+                return JSONResponse(
+                    {"detail": "Invalid or expired stream ticket", "code": "invalid_ticket"},
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+            if "state" not in request.scope:
+                request.scope["state"] = {}
+            request.scope["state"]["user_id"] = ticket_user
+            request.scope["state"]["token"] = None
+            request.state.user_id = ticket_user
+            request.state.token = None
+            request.state.device_scope = None
+            return await call_next(request)
 
         if not token:
             logger.warning(

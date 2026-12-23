@@ -18,7 +18,7 @@ speaker ◄─ PCM ◄──────────────── TTS strea
   connections immediately; the client is told to flush its queued audio. History keeps only
   the part the user actually heard.
 
-## Wire protocol — `WS /api/v1/voice/stream?token=<jwt>`
+## Wire protocol — `WS /api/v1/voice/stream` (`Authorization: Bearer` header or a single-use `?ticket=` from `POST /auth/stream-ticket`; the deprecated `?token=<jwt>` only while `allow_token_in_url` is on: ISS-0442)
 Typed in `models.py` (the single source of truth).
 
 | direction | frame | content |

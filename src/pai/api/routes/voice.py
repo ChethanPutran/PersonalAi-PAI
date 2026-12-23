@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user, get_db, owned_source_device
 from pai.app_context import PAIAppContext, get_app_context
-from pai.security.tokens.login_revocation import authenticate_login_token
+from pai.security.tokens.stream_ticket import authenticate_stream
 from pai.storage.models import UserModel
 from pai.voice import user_voice as uv
 from pai.voice.models import (
@@ -300,10 +300,10 @@ class _Wire:
 
 @router.websocket("/stream")
 async def voice_stream(websocket: WebSocket) -> None:
-    # ── 1. auth (token in the query string, like the device WebSocket) ──
+    # ── 1. auth: Bearer header, single-use ?ticket=, or the deprecated ?token= (ISS-0442) ──
     context: PAIAppContext = websocket.app.state.context
     # Signature, expiry AND revocation: a token from before a password change is refused here too (ISS-0429).
-    user_id = await authenticate_login_token(context, websocket.query_params.get("token"))
+    user_id = await authenticate_stream(context, websocket.headers, websocket.query_params)
     if user_id is None:
         await websocket.close(code=CLOSE_UNAUTHORIZED)
         return

@@ -12,6 +12,7 @@ from rig import DEVICE, device_sends, fake_device, frame_dict, rig, spec  # noqa
 from pai.api.routes import tasks as tasks_routes
 from pai.common.enums.permission import Origin
 from pai.orchestration.execution_context import ExecutionContext
+from pai.security.tokens import stream_ticket
 from pai.tasks.models import TaskStatus, TaskType
 
 
@@ -20,6 +21,7 @@ class FrontendWS:
 
     def __init__(self, bus):
         self.query_params = {"token": "t"}
+        self.headers = {}  # no Authorization header: the (deprecated) ?token= path
         self.app = SimpleNamespace(
             state=SimpleNamespace(
                 context=SimpleNamespace(orchestrator=SimpleNamespace(event_bus=bus), database=_FakeDB())
@@ -61,7 +63,7 @@ def frontend(rig, monkeypatch):
     async def _authenticate(context, token):  # the rig has no users table; the real check: tests/security
         return "u"
 
-    monkeypatch.setattr(tasks_routes, "authenticate_login_token", _authenticate)
+    monkeypatch.setattr(stream_ticket, "authenticate_login_token", _authenticate)  # behind authenticate_stream
     return FrontendWS(rig.bus)
 
 

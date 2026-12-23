@@ -353,6 +353,9 @@ security:
     allow_registration: true
     registration_approval: false
     invite_code_days: 7          # default lifetime of a new invite code (1 to 90; the admin may pick another per code)
+    # DEPRECATED: also accept the login token as ?token= in a WebSocket URL (apps and device agents from before
+    # ISS-0442). Current clients use an Authorization header or a single-use ?ticket=. Turn off once all are updated.
+    allow_token_in_url: true
 
   authorization:
     enabled: true
