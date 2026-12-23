@@ -7,11 +7,21 @@ rule out silently could offer a tool without its limits.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from pai.common.enums.integrations import AuthKind, SignInClient, ToolEffect
 from pai.config.settings_admin import SettingsError, parse_yaml_dict
@@ -99,6 +109,14 @@ class ConnectorSpec(_Strict):
             raise ValueError("must be an https address without a user name or password")
         return value
 
+    @field_validator("tools")
+    @classmethod
+    def _name_the_service(cls, value: dict[str, ToolRule], info: ValidationInfo) -> dict[str, ToolRule]:
+        """``{name}`` in a tool's text is the service: files can share tools, and the model still tells them apart."""
+        name = str(info.data.get("name", ""))
+        texts = {tool: rule.description.replace("{name}", name) for tool, rule in value.items()}
+        return {tool: rule.model_copy(update={"description": texts[tool]}) for tool, rule in value.items()}
+
     @model_validator(mode="after")
     def _token_is_explained(self) -> ConnectorSpec:
         if self.auth is AuthKind.TOKEN and not self.token_help:
@@ -124,15 +142,35 @@ class ConnectorSpec(_Strict):
         return self.tools[tool].on_server or tool
 
 
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        return parse_yaml_dict(path.read_text(encoding="utf-8"), path.name)
+    except (OSError, SettingsError) as err:
+        raise ConnectorFileError(f"{path.name}: {err}") from err
+
+
+def _with_shared(own: dict[str, Any], files: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
+    """A file that says ``same_as`` another one: everything it does not say itself comes from there."""
+    other = own.get("same_as")
+    if other is None:
+        return own
+    shared = files.get(str(other))
+    if shared is None or "same_as" in shared:
+        raise ValueError(f"same_as: {other} is not a connector file with tools of its own")
+    return {**shared, **{key: value for key, value in own.items() if key != "same_as"}}
+
+
 def load_connectors(directory: Path) -> dict[str, ConnectorSpec]:
     """Connector id -> spec for every file of ``directory``. ``ConnectorFileError`` names the first bad file."""
     if not directory.is_dir():
         raise ConnectorFileError(f"{directory} is not a folder")
     out: dict[str, ConnectorSpec] = {}
-    for path in sorted(directory.glob("*.yaml")):
+    paths = sorted(directory.glob("*.yaml"))
+    files = {path.stem: _read(path) for path in paths}
+    for path in paths:
         try:
-            spec = ConnectorSpec.model_validate(parse_yaml_dict(path.read_text(encoding="utf-8"), path.name))
-        except (OSError, SettingsError, ValidationError) as err:
+            spec = ConnectorSpec.model_validate(_with_shared(files[path.stem], files))
+        except (ValueError, ValidationError) as err:
             raise ConnectorFileError(f"{path.name}: {err}") from err
         if spec.id != path.stem:
             raise ConnectorFileError(f"{path.name}: the file must be called {spec.id}.yaml")

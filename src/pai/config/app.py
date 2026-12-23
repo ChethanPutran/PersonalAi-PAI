@@ -200,6 +200,13 @@ class SecretSettings(BaseSettings):
     integrations_google_client_secret: str | None = Field(
         default=None, validation_alias="INTEGRATIONS__GOOGLE__CLIENT_SECRET", repr=False
     )
+    # The owner's app at Microsoft, for Outlook (docs/installation/microsoft-services.md).
+    integrations_microsoft_client_id: str | None = Field(
+        default=None, validation_alias="INTEGRATIONS__MICROSOFT__CLIENT_ID", repr=False
+    )
+    integrations_microsoft_client_secret: str | None = Field(
+        default=None, validation_alias="INTEGRATIONS__MICROSOFT__CLIENT_SECRET", repr=False
+    )
     web_search_semanticscholar_api_key: str | None = Field(
         default=None, validation_alias="WEB_SEARCH__SEMANTICSCHOLAR_API_KEY", repr=False
     )

@@ -1,0 +1,163 @@
+# Outlook mail and calendar of a personal Microsoft account (outlook.com, hotmail, live). Microsoft's own MCP server needs an
+# organisation with a Copilot licence, so this one is PAI's own (src/pai/integrations/servers/outlook.py), inside the
+# backend. outlook_work.yaml offers the same for a work account; {name} is the name of the service in both. Left out on
+# purpose: rules, folders, HTML, the content of attachments, sending a draft by its id (the approval could not show its
+# text), answering all, events that repeat, and changing the guests of an event.
+id: outlook
+name: Outlook
+description: Find and read your mail and calendar, and write drafts or add events after asking you. PAI asks every time before it sends a mail, invites people, or changes or deletes something.
+auth: oauth
+client: microsoft
+scopes: [offline_access, User.Read, Mail.ReadWrite, Mail.Send, Calendars.ReadWrite]
+account: {tool: get_account, field: address}
+url: https://outlook.pai.invalid/mcp
+keywords: "outlook hotmail microsoft mail mails email emails inbox message messages unread sender draft reply calendar event events meeting meetings appointment appointments agenda"
+tools:
+  get_account:
+    effect: read
+    description: The name and mail address of the connected {name} account. Only needed when the user asks which account it is.
+  search_mail:
+    effect: read
+    description: >-
+      Find mails in the user's {name}, newest first, with subject, sender, date, a short preview and the message_id that
+      the other mail tools need. Without a query it lists the inbox. The full text is not included.
+    parameters:
+      query: >-
+        Words, and from:, to:, subject:, received>=2026-02-01, received<2026-02-03, hasattachments:true, AND, OR, NOT. For
+        example "from:dana subject:invoice". Not a sentence; few words find more. Leave out for the latest mail.
+      unread_only: true for mail that is not read yet.
+      limit: Mails to return, 1 to 50; 20 when left out.
+  get_mail:
+    effect: read
+    description: Read one mail of the user's {name} in full, with the names of its attachments, by its message_id from search_mail.
+    parameters:
+      message_id: The message_id from search_mail.
+  create_draft:
+    effect: write
+    description: >-
+      Write a new mail as a DRAFT in the user's {name}. It is not sent: the user reads it there and sends it. Use it when
+      the user wants a draft or did not clearly ask to send; say that it is a draft.
+    parameters:
+      to: Mail addresses of the recipients, only ones the user gave.
+      cc: Mail addresses for a copy, only ones the user gave.
+      bcc: Mail addresses for a hidden copy, only ones the user gave.
+      subject: The subject line.
+      body: The text of the mail, plain text without Markdown.
+    literal: [to, cc, bcc]
+  draft_reply:
+    effect: write
+    description: Write an answer to one mail as a DRAFT in the user's {name}. It is not sent; the user sends it there.
+    parameters:
+      message_id: The message_id of the mail that is answered, from search_mail.
+      body: The text of the answer, plain text without Markdown.
+  send_mail:
+    effect: outward
+    description: >-
+      Send a new mail from the user's {name}, at once. Only when the user clearly asked to send it and said to whom;
+      otherwise write a draft with create_draft. To answer a mail use reply.
+    parameters:
+      to: Mail addresses of the recipients, only ones the user gave.
+      cc: Mail addresses for a copy, only ones the user gave.
+      bcc: Mail addresses for a hidden copy, only ones the user gave.
+      subject: The subject line.
+      body: The text of the mail, plain text without Markdown.
+    literal: [to, cc, bcc]
+  reply:
+    effect: outward
+    description: >-
+      Answer one mail from the user's {name}, at once; the answer goes to its sender. Only when the user clearly asked to
+      send it, otherwise use draft_reply. Find the mail with search_mail first.
+    parameters:
+      message_id: The message_id of the mail that is answered, from search_mail.
+      body: The text of the answer, plain text without Markdown.
+    subject: [{label: Answers, tool: get_mail, fields: [sender, subject]}]
+  forward:
+    effect: outward
+    description: >-
+      Send one mail of the user's {name} on to somebody else, at once, with its attachments. Only when the user asked for
+      it and said to whom.
+    parameters:
+      message_id: The message_id of the mail, from search_mail.
+      to: Mail addresses of the recipients, only ones the user gave.
+      comment: A few words above the forwarded mail, plain text in one paragraph.
+    literal: [to]
+    subject: [{label: Forwards, tool: get_mail, fields: [sender, subject]}]
+  trash_mail:
+    effect: destructive
+    description: Move one mail of the user's {name} to its Deleted Items folder. It is not deleted for good.
+    parameters:
+      message_id: The message_id of the mail, from search_mail.
+    subject: [{label: Mail, tool: get_mail, fields: [sender, subject]}]
+  list_events:
+    effect: read
+    description: >-
+      List the events of the user's {name} calendar between two times, such as "what is on tomorrow", in their order.
+      Without times it lists the next 7 days. Give words to look for an event by its title.
+    parameters:
+      time_zone: The user's time zone, for example Europe/Zurich.
+      start: Start of the time range, local time without an offset, for example 2026-04-30T00:00:00. Now when left out.
+      end: End of the time range, written like start. 7 days after the start when left out.
+      words: Only events with these words in the title.
+      limit: Events to return, 1 to 100; 50 when left out.
+  get_event:
+    effect: read
+    description: Read one event of the user's {name} calendar in full (guests, place, text) by its event_id from list_events.
+    parameters:
+      event_id: The event_id from list_events.
+      time_zone: The user's time zone, for example Europe/Zurich.
+  create_event:
+    effect: write
+    description: >-
+      Add an event for the user alone to their {name} calendar. With guests use create_event_with_guests. It cannot make an
+      event that repeats. For a reminder from PAI itself use a schedule instead.
+    parameters:
+      title: The title.
+      start: When it starts, local time without an offset, for example 2026-04-30T10:00:00.
+      end: When it ends, written like start. One hour after the start when the user gives no end.
+      time_zone: The user's time zone, for example Europe/Zurich.
+      all_day: true for whole days; start is then the first day and end the day after the last, both at 00:00:00.
+      location: The place.
+      text: More text about the event.
+  create_event_with_guests:
+    effect: outward
+    description: >-
+      Add an event to the user's {name} calendar and invite people to it. Every guest gets an invitation by mail. Only when
+      the user said whom to invite; for an event without guests use create_event.
+    parameters:
+      title: The title.
+      start: When it starts, local time without an offset, for example 2026-04-30T10:00:00.
+      end: When it ends, written like start. One hour after the start when the user gives no end.
+      time_zone: The user's time zone, for example Europe/Zurich.
+      guests: Mail addresses of the guests, only ones the user gave.
+      location: The place.
+      text: More text about the event; the guests see it.
+    literal: [guests]
+  update_event:
+    effect: outward
+    description: >-
+      Change an event of the user's {name} calendar: move it, rename it or change its place. Its guests may be told. Find
+      the event_id with list_events first, and give only what changes.
+    parameters:
+      event_id: The event_id from list_events.
+      title: The new title.
+      start: The new start, local time without an offset. To move an event give start, end and time_zone together.
+      end: The new end, written like start.
+      time_zone: The user's time zone, for example Europe/Zurich.
+      location: The new place.
+    subject: [{label: Event, tool: get_event, fields: [title, start, time_zone]}]
+  respond_to_event:
+    effect: outward
+    description: Answer an invitation in the user's {name} calendar with yes, no or maybe. The organizer gets the answer by mail.
+    parameters:
+      event_id: The event_id from list_events.
+      answer: accepted, declined or tentative.
+      comment: A short note to the organizer, only if the user wants one.
+    subject: [{label: Event, tool: get_event, fields: [title, start, time_zone]}]
+  delete_event:
+    effect: destructive
+    description: >-
+      Delete an event from the user's {name} calendar. Guests of a meeting the user organised are told that it is
+      cancelled. Find the event_id with list_events first.
+    parameters:
+      event_id: The event_id from list_events.
+    subject: [{label: Event, tool: get_event, fields: [title, start, time_zone]}]

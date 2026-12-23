@@ -25,6 +25,7 @@ from sqlalchemy import text
 
 from pai.common.enums.integrations import AuthKind, ConnectionStatus, SignInClient
 from pai.common.enums.permission import ConsentScope
+from pai.config.app import SecretSettings
 from pai.integrations import wiring
 from pai.integrations.catalog import ConnectorSpec
 from pai.integrations.client import CallProblem, ServiceCallError, ServiceClient
@@ -170,10 +171,22 @@ def test_a_service_without_the_owners_client_is_not_offered(full_spec: Connector
     assert set(wiring._usable(both, {SignInClient.GOOGLE: ClientKeys("id", "secret")})) == {"demo", "g"}
 
 
-def test_the_setup_guide_names_the_callback_google_must_know() -> None:
-    guide = Path(__file__).parents[2] / "docs" / "installation" / "google-services.md"
-    path = CALLBACK_ROUTE.format(issuer_hash=issuer_hash(COMPANIES[SignInClient.GOOGLE].issuer))
+@pytest.mark.parametrize("company", list(SignInClient))
+def test_the_setup_guide_names_the_callback_the_company_must_know(company: SignInClient) -> None:
+    name = "google" if company is SignInClient.GOOGLE else "microsoft"
+    guide = Path(__file__).parents[2] / "docs" / "installation" / f"{name}-services.md"
+    path = CALLBACK_ROUTE.format(issuer_hash=issuer_hash(COMPANIES[company].issuer))
     assert f"http://localhost:8000{API}{path}" in guide.read_text(encoding="utf-8")
+
+
+def test_one_app_at_microsoft_serves_both_kinds_of_account() -> None:
+    both = {SignInClient.MICROSOFT, SignInClient.MICROSOFT_WORK}
+    own = SecretSettings.model_construct(
+        integrations_microsoft_client_id="id", integrations_microsoft_client_secret="secret"
+    )
+    assert set(wiring._client_keys(own)) == both
+    half = SecretSettings.model_construct(integrations_microsoft_client_id="id")
+    assert not wiring._client_keys(half), "a key without its secret is worth nothing"
 
 
 async def test_the_page_names_the_account_and_cannot_be_framed_or_scripted(world: World) -> None:

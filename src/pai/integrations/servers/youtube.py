@@ -1,6 +1,6 @@
 """An MCP server over the YouTube Data API v3: Google offers none of its own.
 
-It imports nothing else from PAI. The caller signs in at Google; its access token comes with each request, is passed on to
+The caller signs in at Google; its access token comes with each request, is passed on to
 YouTube and is not kept. The API's facts used here (read 2026-12-23): 100 searches a day for the whole Google project,
 10,000 units for everything else, 1 for reading and 50 for changing something, renewed at midnight Pacific Time.
 """
@@ -14,13 +14,11 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx2
-from mcp.server.auth.middleware.auth_context import get_access_token
-from mcp.server.auth.provider import AccessToken
-from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
+
+from pai.integrations.servers.signed_in import as_app, callers_token, signed_in_server
 
 HOST = "youtube.pai.invalid"
 ORIGIN = f"https://{HOST}"
@@ -38,14 +36,6 @@ _TEXTS: Mapping[int, str] = {
     HTTPStatus.NOT_FOUND: "YouTube does not know this video or playlist.",
     HTTPStatus.TOO_MANY_REQUESTS: "YouTube gets too many requests right now. Try again later.",
 }
-
-
-class _PassOn:
-    """Accepts any token: YouTube itself checks it, and only this process can reach the server."""
-
-    async def verify_token(self, token: str) -> AccessToken | None:
-        """The token as it came."""
-        return AccessToken(token=token, client_id="pai", scopes=[])
 
 
 class YouTubeApi:
@@ -67,10 +57,10 @@ class YouTubeApi:
     async def _send(
         self, method: str, resource: str, params: dict[str, Any], body: dict[str, Any] | None
     ) -> dict[str, Any]:
-        token = get_access_token()
+        token = callers_token()
         if token is None:  # the web layer refused it already
             raise ToolError(_TEXTS[HTTPStatus.UNAUTHORIZED])
-        headers = {"Authorization": f"Bearer {token.token}"}
+        headers = {"Authorization": f"Bearer {token}"}
         try:
             async with httpx2.AsyncClient(transport=self._transport, timeout=TIMEOUT_SECONDS) as http:
                 answer = await http.request(method, API + resource, params=params, json=body, headers=headers)
@@ -137,15 +127,7 @@ def _playlist(item: dict[str, Any]) -> dict[str, Any]:
 
 def build_server(api: YouTubeApi) -> MCPServer:
     """The server and its tools. PAI's words for them are in ``connectors/youtube.yaml``."""
-    server = MCPServer(
-        "youtube",
-        token_verifier=_PassOn(),
-        auth=AuthSettings(
-            issuer_url=AnyHttpUrl(GOOGLE),
-            resource_server_url=AnyHttpUrl(f"{ORIGIN}/mcp"),
-            validate_token_resource=False,  # Google does not say what a token was issued for
-        ),
-    )
+    server = signed_in_server("youtube", HOST, GOOGLE)
 
     @server.tool()
     async def get_account() -> dict[str, Any]:
@@ -243,5 +225,4 @@ def build_server(api: YouTubeApi) -> MCPServer:
 
 def build_app(transport: httpx2.AsyncBaseTransport | None = None) -> Starlette:
     """The server as a web application for ``LocalServers``."""
-    server = build_server(YouTubeApi(transport))
-    return server.streamable_http_app(host=HOST, stateless_http=True, json_response=True)
+    return as_app(build_server(YouTubeApi(transport)), HOST)

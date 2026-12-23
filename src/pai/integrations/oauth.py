@@ -27,6 +27,7 @@ from mcp.client.oauth import (
 
 from pai.common.enums.integrations import AuthKind, SignInClient
 from pai.integrations.catalog import ConnectorSpec
+from pai.integrations.servers.graph import MicrosoftSignIn
 from pai.integrations.servers.local import LOCAL_SUFFIX
 from pai.integrations.service import IntegrationError, IntegrationService
 
@@ -46,6 +47,8 @@ class SignInCompany:
 
     issuer: str
     params: Mapping[str, str]  # what its sign-in page has to be told besides the standard
+    lists_pkce: bool = True  # False: it supports PKCE, but its metadata does not say so
+    names_itself: bool = True  # False: its metadata has a placeholder where its own address belongs
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,11 @@ class ClientKeys:
 COMPANIES: dict[SignInClient, SignInCompany] = {
     # Without these two Google gives no refresh token, and the user would have to sign in every hour.
     SignInClient.GOOGLE: SignInCompany("https://accounts.google.com", {"access_type": "offline", "prompt": "consent"}),
+    # Asking for consent each time would lock out people whose administrator gave it for them; choosing an account does not.
+    SignInClient.MICROSOFT: SignInCompany(MicrosoftSignIn.PERSONAL, {"prompt": "select_account"}, lists_pkce=False),
+    SignInClient.MICROSOFT_WORK: SignInCompany(
+        MicrosoftSignIn.WORK, {"prompt": "select_account"}, lists_pkce=False, names_itself=False
+    ),
 }
 
 
@@ -74,6 +82,8 @@ def _settings(spec: ConnectorSpec, keys: Mapping[SignInClient, ClientKeys]) -> S
         client=RegisteredClient(issuer=company.issuer, client_id=own.client_id, client_secret=own.client_secret),
         authorization_params={**company.params, **unnamed},
         token_params=unnamed,
+        assume_pkce_support=not company.lists_pkce,
+        skip_issuer_metadata_validation=not company.names_itself,
     )
 
 
