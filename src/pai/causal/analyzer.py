@@ -208,6 +208,8 @@ def rule_reference_error(graph: CausalGraph, node: CausalNode) -> list[Cause]:
     )
     if code == "reference_needs_transfer":
         cause.hint = "Turn on orchestration.task_reference_file_staging, or run both steps on the same device."
+    elif code == "reference_empty":
+        cause.hint = "The earlier step returned an empty list: nothing was found (no plan or code fault)."
     return [cause]
 
 

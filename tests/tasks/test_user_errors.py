@@ -149,3 +149,16 @@ def test_reference_errors_are_explained_as_an_internal_problem_not_the_users():
         info = explain_error(raw, "files.grep")
         assert info.code == "plan_reference_error" and "not something you did wrong" in info.message
         assert "reference_" not in info.short() and "files.grep" not in info.message
+
+
+def test_an_empty_list_from_an_earlier_step_is_said_plainly_not_as_a_planning_fault():
+    """ISS-0420: "summarize the first document" with no documents (production trace idem_a8e865b2...)."""
+    from pai.tasks.user_errors import explain_error
+
+    raw = (
+        "RefError: reference_empty: the earlier step returned an empty list at '/documents', "
+        "so '/documents/0/id' has nothing to use"
+    )
+    info = explain_error(raw, "document.summarize")
+    assert info.code == "source_empty" and "found nothing" in info.message
+    assert "internal planning problem" not in info.short() and "reference_" not in info.short()

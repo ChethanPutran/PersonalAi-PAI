@@ -67,6 +67,10 @@ class Aggregator(StrEnum):
     COLLECT = "collect"  # the value at `path` of every item's result, in input order; a failed item is a gap
 
 
+# An index into a list the earlier step returned EMPTY ("summarize the first document" when there are none).
+EMPTY_LIST_CODE = "reference_empty"
+
+
 class RefError(ValueError):
     """A reference that is invalid, refused, or could not be resolved. `code` is stable; the message is for people."""
 
@@ -166,7 +170,9 @@ def parse_item(value: Any) -> str:
     if pointer is None:
         pointer = ""
     if not isinstance(pointer, str) or (pointer and not pointer.startswith("/")):
-        raise RefError("reference_invalid", f'{ITEM_KEY} is a JSON Pointer starting with "/" (or "" for the whole item)')
+        raise RefError(
+            "reference_invalid", f'{ITEM_KEY} is a JSON Pointer starting with "/" (or "" for the whole item)'
+        )
     if len(pointer) > MAX_POINTER_LEN or WILDCARD in pointer.split("/")[1:]:
         raise RefError("reference_invalid", f"{ITEM_KEY} {pointer!r} is too long or holds {WILDCARD!r}")
     return pointer
@@ -292,6 +298,14 @@ def _walk(value: Any, tokens: list[str], pointer: str) -> Any:
             return out
         elif isinstance(value, list) and token.isascii() and token.isdigit() and int(token) < len(value):
             value = value[int(token)]
+        elif isinstance(value, list) and not value and token.isascii() and token.isdigit():
+            # The earlier step found nothing (an empty list): not a plan error, and the user should hear it plainly
+            # (tasks/user_errors.py `source_empty`), not "an internal planning problem".
+            where = "/" + "/".join(tokens[:i]) if i else "its result"
+            raise RefError(
+                EMPTY_LIST_CODE,
+                f"the earlier step returned an empty list at {where!r}, so {pointer!r} has nothing to use",
+            )
         else:
             raise RefError(
                 "reference_unresolved", f"path {pointer!r} does not exist in the output (stopped at {token!r})"

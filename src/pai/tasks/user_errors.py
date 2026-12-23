@@ -39,6 +39,16 @@ _PREFIXES = re.compile(r"^(authorization (denied|not granted)|security evaluatio
 
 # (regex, code, kind, message, hint). First match wins: most specific first.
 _RULES: list[tuple[re.Pattern[str], str, str, str, str | None]] = [
+    # An earlier step found nothing (planning/references.py EMPTY_LIST_CODE): say so plainly. Before the generic
+    # reference rule below, which would call it an internal planning problem.
+    (
+        re.compile(r"\breference_empty\b", re.I),
+        "source_empty",
+        "failed",
+        "An earlier step found nothing (its list was empty), so there was nothing for the next step to work on.",
+        "Check that what you asked about exists for this account (for example, that the file is uploaded or attached), "
+        "then try again.",
+    ),
     # Task references (planning/references.py RefError codes). A plan that cannot hand one step's result to the next is
     # OUR fault (the plan or the scheduler), never the user's input: say that, do not repeat the internal rule text.
     # First, so a message that happens to contain "does not exist" is not read as a missing file.
