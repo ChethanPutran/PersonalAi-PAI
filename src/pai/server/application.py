@@ -40,6 +40,7 @@ from pai.api.routes import voice as voice_routes
 from pai.api.routes import watches as watches_routes
 from pai.api.routes.push_tokens import router as push_tokens_router
 from pai.api.routes.schedules import router as schedules_router
+from pai.api.security_headers import SecurityHeadersMiddleware
 from pai.app_context import PAIAppContext
 from pai.config.app import Config
 from pai.config.models.app import api_docs_enabled
@@ -102,6 +103,9 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     # Logging middleware should be added after CORS to ensure that logs capture the final
     # response status, including any CORS headers.
     app.add_middleware(LoggingMiddleware)
+
+    # Outermost: browser security headers on every response, the auth middleware's 401s included (ISS-0441).
+    app.add_middleware(SecurityHeadersMiddleware, hsts_max_age_seconds=config.api.hsts_max_age_seconds)
 
     # Malformed /schedules bodies get the same 422 shape as our own schedule validation.
     from fastapi.exceptions import RequestValidationError

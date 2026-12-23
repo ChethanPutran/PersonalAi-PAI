@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user, get_db
+from pai.api.security_headers import user_page_response
 from pai.api.user_pages import SitePage, render_user_page
 from pai.app_context import PAIAppContext, get_app_context
 from pai.devices.models import DeviceStatus
@@ -49,7 +50,7 @@ async def help_page(request: Request) -> HTMLResponse:
     if not _HELP_PAGE.is_file():
         return HTMLResponse("<h1>Help page not installed</h1>", status_code=500)
     page = render_user_page(request.app, _HELP_PAGE, SitePage.HELP)
-    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+    return user_page_response(request, page, cache_control="no-store")
 
 
 @router.get("/settings", response_class=HTMLResponse, include_in_schema=False)
@@ -57,7 +58,7 @@ async def settings_page(request: Request) -> HTMLResponse:
     if not _PAGE.exists():
         return HTMLResponse(f"<h1>Settings page not installed</h1><p>Expected: {_PAGE}</p>", status_code=500)
     page = render_user_page(request.app, _PAGE, SitePage.SETTINGS, signed_in=True)
-    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+    return user_page_response(request, page, cache_control="no-store")
 
 
 # ============================================================
