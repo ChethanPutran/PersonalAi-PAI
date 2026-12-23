@@ -11,7 +11,7 @@
 | Owner | Chethan |
 | Created | 2026-12-23 |
 | Last Updated | 2026-12-23 |
-| Version | 1.5 |
+| Version | 1.6 |
 | Related Documents | [request pipeline](request_pipeline.md), [durable state](execution_engine/durable_state.md), [goal checks](dag_planner/goal_checks.md) |
 | Related ADRs | none |
 | Implementation References | `src/pai/orchestration/orchestrator.py`, `resume_flow.py`, `auto_resume.py`, `capability_effects.py`, `request_strategy.py`, `hierarchical_flow.py` |
@@ -49,7 +49,7 @@ audit stay the ones every plan passes. Pure decisions become plain functions, wi
 | 4 | Outcome check, replanning a failed part, and what a failure means to the user and the trace | `outcome_flow.py`, `recovery_flow.py`, `failure_report.py` | Done 2026-12-23 |
 | 5 | Plan records, memory storage, the memory sweep and remembering a failed run | `plan_records.py`, `run_memory.py`, `pending_question.py` | Done 2026-12-23 |
 | 6 | `_run` itself, cut into named phases | stays in `orchestrator.py` | Done 2026-12-23 |
-| 7 | `_execute_plan_body`, cut into its phases (tools, replanning, outcome check, reply, result) | stays in `orchestrator.py` | Planned |
+| 7 | `_execute_plan_body`, cut into its phases (tools, replanning, outcome check, reply, result) | stays in `orchestrator.py` | Done 2026-12-23 |
 
 ## 6. Design Alternatives
 
@@ -81,6 +81,9 @@ Step 6 done: `_run` went from 453 lines to 126 and reads as the list of phases: 
 again", route, plan, stages, what is kept. They share a `RequestTurn`. The order, the spans and the events are the same. The file has 2093
 lines; the new method headers cost a little.
 
+Step 7 done: `_execute_plan_body` went from 266 lines to 40; its phases share a `StageRun`. The file has 2123 lines (3,474 before step 1).
+The split is finished. What is left in the class is starting and stopping its parts, running a request, and `execute_action`.
+
 ## 9. Testing and Validation
 
 The existing suites are the proof: a moved piece keeps its tests, and only the name they reach it by may change. Step 1:
@@ -101,3 +104,4 @@ The existing suites are the proof: a moved piece keeps its tests, and only the n
 | 1.3 | 2026-12-23 | Step 4 |
 | 1.4 | 2026-12-23 | Step 5 |
 | 1.5 | 2026-12-23 | Step 6; step 7 added |
+| 1.6 | 2026-12-23 | Step 7; finished |
