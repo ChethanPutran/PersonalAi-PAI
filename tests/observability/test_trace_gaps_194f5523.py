@@ -6,7 +6,7 @@ import uuid
 from pai.config.models.memory import LongTermMemoryConfig
 from pai.memory.long_term import LongTermMemory
 from pai.orchestration.execution_context import ExecutionContext
-from pai.orchestration.orchestrator import TaskOrchestrator
+from pai.orchestration.failure_report import outcome_for_trace
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.models import TaskSpec
 from pai.tasks.models import TaskResult
@@ -72,14 +72,14 @@ def test_a_failed_root_trace_names_the_failing_step():
             ],
         }
         with tracer.start_trace("orchestrator.run", trace_id="tr") as session:
-            session.set_status("failed", **TaskOrchestrator._outcome_for_trace(result))
+            session.set_status("failed", **outcome_for_trace(result))
         end = next(e for e in store.get_trace("tr") if e.kind == "trace.end")
     finally:
         set_tracer(before)
     assert end.error.startswith("files.grep: RefError: reference_not_allowed")
     assert end.attributes["status"] == "failed" and end.attributes["skipped_count"] == 1
     assert end.attributes["failed_steps"][0]["task_id"] == "task_2"
-    assert TaskOrchestrator._outcome_for_trace({"status": "completed", "results": []}) == {}
+    assert outcome_for_trace({"status": "completed", "results": []}) == {}
 
 
 def test_long_term_recall_reports_where_the_time_went(tmp_path):

@@ -84,7 +84,7 @@ Verified for the validation stack. `.venv/bin/python -m pytest tests/plugins tes
 ## Undo hint (ISS-0265)
 
 `undoHint` is the manifest author's one-sentence answer to "how do I undo this?" ("Delete the file it created."). It is text for the user:
-nothing runs it and the model does not write it. `TaskOrchestrator._add_undo_hints` uses it only when a step of a request FAILED: every
+nothing runs it and the model does not write it. `failure_report.add_undo_hints` uses it only when a step of a request FAILED: every
 completed step of the same request whose capability declares one is listed in the result's `undo` and appended to the first failed step's
 `hint`, which the reply is told to report ("Steps that already ran were not undone: ..."). Built-ins and capabilities without the field add
 nothing; a lookup error is swallowed so a reply is never lost. No plugin declares one yet; add it where a capability's `sideEffects` is

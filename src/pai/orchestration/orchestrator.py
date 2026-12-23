@@ -46,21 +46,19 @@ from pai.orchestration.execution_context import (
     ContextManager,
     ExecutionContext,
 )
+from pai.orchestration.failure_report import add_undo_hints, explain_failures, outcome_for_trace
 from pai.orchestration.fast_route import FastRouter, TurnRoute
 from pai.orchestration.hierarchical_flow import HierarchicalFlow, HierarchicalStart
 from pai.orchestration.idempotency import IdempotencyPolicy, IdempotencyRegistry
 from pai.orchestration.outcome_check import (
-    CheckedBy,
     OutcomeReport,
-    OutputContract,
-    check_outcome,
     failure_classes_of,
-    is_tool_entry,
     render_outcome_block,
 )
-from pai.orchestration.outcome_check import trace_view as outcome_trace_view
-from pai.orchestration.outcome_judge import JudgeSkip, OutcomeJudge, apply_judgements, judgeable
+from pai.orchestration.outcome_flow import OutcomeFlow
+from pai.orchestration.outcome_judge import OutcomeJudge
 from pai.orchestration.pending_question import PendingQuestions, resume_goal
+from pai.orchestration.recovery_flow import RecoveryFlow
 from pai.orchestration.reply_composer import ReplyComposer
 from pai.orchestration.request_strategy import REQUEST_STRATEGY, choose_strategy, legacy_strategy, own_steps
 from pai.orchestration.resume_flow import OnDone, ResumeFlow
@@ -79,13 +77,7 @@ from pai.planning.llm_capability_select import LLMCapabilitySelector
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.planner import Planner
 from pai.planning.recovery import (
-    MAX_REPEAT_REASKS,
-    carried_after_failure,
-    rename_tasks,
-    repeat_refused_note,
-    repeated_calls,
     replan_decision,
-    replan_stage,
 )
 from pai.planning.requirements import (
     REQUIREMENTS_CONTEXT_KEY,
@@ -94,7 +86,6 @@ from pai.planning.requirements import (
 )
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import (
-    CONTINUE_CAPABILITY_ID,
     OFFER_CONTINUE_CONTEXT_KEY,
     stage_digest,
     stage_untrusted,
@@ -124,7 +115,6 @@ from pai.skills.service import RUN_COMMAND, SkillError, SkillService, status_of
 from pai.storage.repositories.chat import ChatRepository
 from pai.tasks.manager import TaskManager
 from pai.tasks.task_tracker import TaskTracker
-from pai.tasks.user_errors import explain_error
 from pai_bus import EventBus
 from pai_prompts.registry import PromptRegistry
 from pai_trace.tracer import get_tracer, set_attribute_once
@@ -1146,7 +1136,7 @@ class TaskOrchestrator(Manager):
                 result.get("status", "unknown"),
                 elapsed_ms,
             )
-            trace_session.set_status(result.get("status", "completed"), **self._outcome_for_trace(result))
+            trace_session.set_status(result.get("status", "completed"), **outcome_for_trace(result))
 
             self._emit(
                 EventType.CHAT_STATUS,
@@ -1317,242 +1307,12 @@ class TaskOrchestrator(Manager):
             return []
 
 
-    async def _output_contracts(self, user_id: str, capabilities: set[str]) -> dict[str, OutputContract]:
-        """What each capability declares about its result (shape, and side effects where a manifest says), for the
-        outcome check. Unknown or unreadable = no contract (its steps stay ``unchecked``)."""
-        shapes: dict[str, Any] = {}
-        router = getattr(self, "capability_router", None)
-        if router is not None and capabilities:
-            try:
-                entries = await router.describe_capabilities_with_schema(user_id)
-                shapes = {c: (entries.get(c) or {}).get("output") for c in capabilities}
-            except Exception as exc:  # noqa: BLE001 - boundary: the check degrades to "unchecked", the request goes on
-                logger.warning("outcome check: capability contracts unavailable: {}", exc)
-        side_effects = self._declared_side_effects(capabilities)
-        return {
-            c: OutputContract(
-                output=shapes.get(c) if isinstance(shapes.get(c), dict) else None, side_effects=side_effects.get(c)
-            )
-            for c in capabilities
-        }
-
-    def _declared_side_effects(self, capabilities: set[str]) -> dict[str, str]:
-        """capability id -> the ``sideEffects`` a known manifest declares for it (only for ``capabilities``)."""
-        out: dict[str, str] = {}
-        pm = getattr(self, "plugin_manager", None)
-        if pm is None or not capabilities:
-            return out
-        try:
-            catalog = list(pm.get_catalog())
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("outcome check: plugin catalog unreadable: {}", exc)
-            return out
-        for info in catalog:
-            try:
-                manifest = pm.get_manifest(info.id)
-                for cap in getattr(manifest, "capabilities", None) or []:
-                    declared = getattr(cap, "sideEffects", None)
-                    if cap.id in capabilities and declared and cap.id not in out:
-                        out[cap.id] = str(declared)
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("outcome check: manifest of {} unreadable: {}", getattr(info, "id", "?"), exc)
-        return out
-
     def apply_goal_check_flags(self, orchestrator_config: Any) -> None:
         """Switch the model-backed goal checks (PAI-ORCH-035) on or off from ``orchestration.*``: the requirement
         checklist and the plan check live on the planner, the outcome judge here. Called at start and by the reload."""
         self.outcome_check_judge = bool(orchestrator_config.outcome_check_judge)
         self.planner.requirement_checklist = bool(orchestrator_config.requirement_checklist)
         self.planner.plan_check_llm = bool(orchestrator_config.plan_check_llm)
-
-    async def _check_outcome(
-        self, plan: Any, all_results: list[dict[str, Any]], context: ExecutionContext
-    ) -> OutcomeReport | None:
-        """Run the outcome check on the request's results; record it on the plan and in the trace. Bookkeeping: a
-        failure here is logged and the request goes on as if the check were off."""
-        tracer = get_tracer()
-        async with tracer.span("orchestrator.outcome_check", plan_id=self._get_id(plan)) as span:
-            try:
-                caps = {str(r.get("capability")) for r in all_results if is_tool_entry(r)}
-                contracts = await self._output_contracts(context.user_id, caps) if caps else {}
-                # the checklist the planner made (phase C), with the steps that cover each part; none = the plan's steps
-                checklist = requirements_from_record((getattr(plan, "metadata", None) or {}).get(REQUIREMENTS_METADATA_KEY))
-                report = check_outcome(all_results, contracts, checklist)
-            except Exception as exc:  # noqa: BLE001 - boundary: never fails the request
-                logger.warning("outcome check of plan {} failed: {}", self._get_id(plan), exc)
-                span.set_error(f"outcome_check_failed: {exc}")
-                return None
-            report = await self._judge_outcome(plan, report, all_results, span)
-            span.set_attribute("by", "code+judge" if any(v.by is CheckedBy.JUDGE for v in report.verdicts) else "code")
-            span.set_attribute("implicit", report.implicit)
-            span.set_attribute("goal_met", report.goal_met.value)
-            span.set_attribute("verdicts", outcome_trace_view(report))
-            span.set_attribute("not_done", [v.requirement for v in report.not_done()])
-            if isinstance(getattr(plan, "metadata", None), dict):
-                plan.metadata["outcome"] = {"goal_met": report.goal_met.value, "verdicts": outcome_trace_view(report)}
-            return report
-
-    async def _judge_outcome(
-        self, plan: Any, report: OutcomeReport, all_results: list[dict[str, Any]], span: Any
-    ) -> OutcomeReport:
-        """Phase D: a small model judges what the code could not (``unchecked`` parts). Never fails the request: any
-        problem leaves the report as the code made it."""
-        if not getattr(self, "outcome_check_judge", False) or not judgeable(report):
-            return report
-        try:
-            result = await self.outcome_judge.judge(str(getattr(plan, "goal", "") or ""), report, all_results)
-        except Exception as exc:  # noqa: BLE001 - boundary: the judge is an extra, never a requirement
-            logger.warning("outcome judge failed: {}", exc)
-            span.set_attribute("judge", f"skipped:{JudgeSkip.ERROR.value}")
-            return report
-        span.set_attribute("judge", "ok" if result.ok else f"skipped:{(result.skipped or JudgeSkip.ERROR).value}")
-        span.set_attribute("judge_asked", result.asked)
-        span.set_attribute("judge_ms", round(result.elapsed_ms, 1))
-        if not result.ok:
-            return report
-        span.set_attribute("judge_verdicts", [j.model_dump(mode="json") for j in result.judgements])
-        return apply_judgements(report, result.judgements)
-
-    async def _replan_failed_steps(
-        self,
-        *,
-        plan: Any,
-        ran_specs: list[TaskSpec],
-        failed: list[dict[str, Any]],
-        context: ExecutionContext,
-        stage: int,
-        attempt: int,
-        all_results: list[dict[str, Any]],
-        all_completed: list[str],
-        all_failed: list[str],
-        context_outputs: dict[str, dict[str, Any]] | None = None,
-    ) -> list[TaskSpec] | None:
-        """Ask the planner to replace the steps that failed because of their own call, run the replacement, and merge
-        the outcome into the plan's results IN PLACE. Returns the replacement steps that ran, or None when nothing was
-        run (the planner failed, offered no step, or only repeated a call that already failed): the failures stand.
-
-        What carries over: the steps that worked keep their results; the replaced failures (and the steps skipped
-        because of them) are dropped and one ``plan.replan`` note says which and why, so the reply can be honest about it.
-        Safety: the planner sees the outputs and the failures only as the boundary-escaped data block staging uses; every
-        replacement step is marked tainted (no remembered grant, no pre-approval: each asks again, once) and goes through
-        the normal authorization path; a replacement that repeats a failed call exactly is refused."""
-        tracer = get_tracer()
-        failed_ids = [str(f.get("spec_id") or f.get("task_id")) for f in failed]
-        async with tracer.span(
-            "orchestrator.replan", plan_id=self._get_id(plan), attempt=attempt, failed_steps=failed_ids
-        ) as span:
-            self._emit(
-                EventType.CHAT_STATUS,
-                {
-                    "session_id": context.session_id,
-                    "request_id": context.request_id,
-                    "stage": "replanning",
-                    "message": "A step could not be done as planned; trying another way...",
-                },
-            )
-            planning_context = {
-                **(getattr(plan, "context", None) or {}),
-                "stage": self.staged_max_stages,
-                "max_stages": self.staged_max_stages,
-                "stage_results": stage_digest(all_results, ran_specs),
-                "recovery": True,
-            }
-            failed_specs = [t for t in ran_specs if t.id in set(failed_ids)]
-            for ask in range(MAX_REPEAT_REASKS + 1):
-                try:
-                    new_plan = await self.planner.create_plan(getattr(plan, "goal", "") or "", planning_context)
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("Replan {} of plan {} could not be planned: {}", attempt, self._get_id(plan), exc)
-                    span.set_error(f"replan_failed: {exc}")
-                    return None
-                tool_new = [
-                    t for t in new_plan.tasks if not self._is_chat_task(t) and t.capability != CONTINUE_CAPABILITY_ID
-                ]
-                if not tool_new:
-                    span.set_attribute("outcome", "nothing_to_run")
-                    return None
-                repeated = repeated_calls(tool_new, failed_specs)
-                if not repeated:
-                    break
-                span.set_attribute("repeated_calls", repeated)
-                logger.info("Replan {} repeats failed call(s) {}: not run", attempt, repeated)
-                if ask >= MAX_REPEAT_REASKS:
-                    # asked once more with only that fact and it repeated again: the failures stand and the reply says
-                    # what failed. The repeat is never run (it would fail the same way).
-                    span.set_attribute("outcome", "no_progress")
-                    return None
-                span.set_attribute("repeat_reasked", True)
-                planning_context = {
-                    **planning_context,
-                    "stage_results": f"{planning_context['stage_results']}\n{repeat_refused_note(repeated, tool_new)}",
-                }
-            tool_new = taint_stage(rename_tasks(tool_new, f"r{attempt}_"))
-            new_stage = replan_stage(stage, attempt)
-            new_plan.tasks = tool_new
-            new_plan.metadata.update(
-                {
-                    "goal_id": context.request_id,
-                    "parent_plan_id": self._get_id(plan),
-                    "kind": "replan",
-                    "version": attempt + 1,
-                }
-            )
-            ctx = dataclasses.replace(context, stage=new_stage)
-            await self._record_plan_started(new_plan, ctx, new_stage)
-            span.set_attribute("replacement_plan_id", new_plan.id)
-            span.set_attribute("replacement_steps", [t.id for t in tool_new])
-            try:
-                dag_result = await self.dag_scheduler.execute(tool_new, context=ctx, context_outputs=context_outputs)
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("Replacement plan {} failed to run: {}", new_plan.id, exc)
-                dag_result = DagResult(status=DagStatus.FAILED, failed=[t.id for t in tool_new])
-                extra = [
-                    {
-                        "task_id": t.id,
-                        "status": "failed",
-                        "capability": t.capability,
-                        "error": str(exc) or type(exc).__name__,
-                    }
-                    for t in tool_new
-                ]
-            else:
-                extra = []
-            carried = carried_after_failure({"results": all_results}, failed)
-            note = carried["results"][-1]
-            gone = {
-                id(r)
-                for r in all_results
-                if isinstance(r, dict)
-                and (r.get("status") == "skipped" or (r.get("spec_id") or r.get("task_id")) in failed_ids)
-            }
-            skipped_ids = {
-                str(r.get("task_id")) for r in all_results if isinstance(r, dict) and r.get("status") == "skipped"
-            }
-            all_results[:] = [r for r in all_results if id(r) not in gone]
-            all_failed[:] = [i for i in all_failed if i not in set(failed_ids) and i not in skipped_ids]
-            all_results.append(note)
-            all_results.extend(r.model_dump(mode="json") for r in dag_result.results)
-            all_results.extend(extra)
-            self._explain_failures(all_results)
-            all_completed.extend(dag_result.completed)
-            all_failed.extend(dag_result.failed + dag_result.skipped)
-            ok = not dag_result.failed and not dag_result.skipped and not extra
-            # What had to be repaired, as closed-set codes: kept with the goal's procedure only if the whole run then
-            # succeeds (memory stores pitfalls only for a successful run) and only when plan_lessons is on.
-            from pai.planning.lessons import MAX_PITFALLS, from_failure_classes
-            from pai.planning.recovery import failure_class_of
-
-            learned = [p.value for p in from_failure_classes(failure_class_of(f).value for f in failed)]
-            if learned and isinstance(getattr(plan, "metadata", None), dict):
-                have = list(plan.metadata.get("corrections") or [])
-                plan.metadata["corrections"] = (have + [c for c in learned if c not in have])[:MAX_PITFALLS]
-            await self._record_plan_ended(
-                new_plan,
-                "completed" if ok else "failed",
-                {"completed": list(dag_result.completed), "failed": list(dag_result.failed) + list(dag_result.skipped)},
-            )
-            span.set_attribute("outcome", "completed" if ok else "failed")
-            return tool_new
 
     async def _execute_plan_body(
         self,
@@ -1647,7 +1407,7 @@ class TaskOrchestrator(Manager):
                 # `stage` says which plan of the request a result belongs to: a later stage names an earlier stage's step
                 # `s<stage>_<id>` (planning/stage_refs.py), because every plan numbers its steps task_1.. again
                 all_results.extend({**r.model_dump(mode="json"), "stage": stage} for r in dag_result.results)
-                self._explain_failures(all_results)
+                explain_failures(all_results)
                 all_completed.extend(dag_result.completed)
                 all_failed.extend(dag_result.failed + dag_result.skipped)
                 # The outcome of each step; the outputs are in the parent's `orchestrator.execute_plan.results`.
@@ -1679,7 +1439,7 @@ class TaskOrchestrator(Manager):
                     if decision.failed:
                         logger.info("Not replanning plan {}: {}", self._get_id(plan), decision.reason)
                     break
-                new_specs = await self._replan_failed_steps(
+                new_specs = await RecoveryFlow(self).replan(
                     plan=plan,
                     ran_specs=ran_specs,
                     failed=decision.failed,
@@ -1712,7 +1472,7 @@ class TaskOrchestrator(Manager):
             and not asks_user
             and not self._request_strategy().wants_next_stage(task_specs, provisional, stage=stage)
         ):
-            outcome = await self._check_outcome(plan, all_results, context)
+            outcome = await OutcomeFlow(self).check(plan, all_results, context)
 
         # ---------- Phase 2: chat task (always runs last) ----------
         for chat_task in chat_tasks:
@@ -1784,8 +1544,8 @@ class TaskOrchestrator(Manager):
 
         # ---------- Phase 3: publish result ----------
         status = "failed" if all_failed else "completed"
-        self._explain_failures(all_results)
-        undo = self._add_undo_hints(all_results)
+        explain_failures(all_results)
+        undo = add_undo_hints(all_results, getattr(self, "plugin_manager", None))
         result: dict[str, Any] = {
             "request_id": context.request_id,
             "plan_id": self._get_id(plan),
@@ -1902,84 +1662,6 @@ class TaskOrchestrator(Manager):
 
     # CHAT HANDLING
     # =============================================================
-
-    @staticmethod
-    def _outcome_for_trace(result: dict[str, Any]) -> dict[str, Any]:
-        """Why a request ended failed, for the root `trace.end`: the failed steps (capability + raw error, cut) and how many
-        were skipped behind them. Empty for a request that completed."""
-        if result.get("status") == "completed":
-            return {}
-        steps = [r for r in result.get("results") or [] if isinstance(r, dict)]
-        failed = [
-            {
-                "task_id": r.get("task_id"),
-                "capability": r.get("capability"),
-                "error": str(r.get("error") or r.get("user_message") or "failed")[:200],
-            }
-            for r in steps
-            if r.get("status") == "failed" or r.get("success") is False
-        ]
-        skipped = sum(1 for r in steps if r.get("status") == "skipped")
-        first = failed[0] if failed else None
-        return {
-            "error": f"{first['capability']}: {first['error']}" if first else "the request did not complete",
-            "failed_steps": failed[:10],
-            "skipped_count": skipped,
-        }
-
-    def _add_undo_hints(self, results: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """When a step failed, tell the user how to undo the steps of the same request that already ran and whose
-        manifest declares an ``undoHint``. The hint is the manifest author's text, shown as is and never run. Returns
-        the list (also appended to the first failed step's ``hint``); empty when nothing failed or nothing declares one."""
-        dicts = [r for r in results if isinstance(r, dict)]
-        failed = [r for r in dicts if r.get("success") is False or r.get("status") in ("failed", "cancelled")]
-        pm = getattr(self, "plugin_manager", None)
-        if not failed or pm is None or not hasattr(pm, "get_plugin_for_capability"):
-            return []
-        out: list[dict[str, Any]] = []
-        for r in dicts:
-            cap = r.get("capability")
-            if (
-                not cap
-                or r in failed
-                or (r.get("success") is not True and r.get("status") not in ("completed", "success"))
-            ):
-                continue
-            try:
-                info = pm.get_plugin_for_capability(cap)
-                manifest = pm.get_manifest(info.id) if info is not None else None
-                spec = manifest.get_capability(cap) if manifest is not None else None
-            except Exception as exc:  # noqa: BLE001 - a lookup must not fail a reply
-                logger.debug("undo hint lookup for {} failed: {}", cap, exc)
-                continue
-            hint = getattr(spec, "undoHint", None)
-            if isinstance(hint, str) and hint.strip():
-                out.append({"task_id": r.get("task_id"), "capability": cap, "undo": hint.strip()})
-        if out:
-            text = "Steps that already ran were not undone: " + " ".join(f"{u['capability']}: {u['undo']}" for u in out)
-            first = failed[0]
-            first["hint"] = f"{first['hint']} {text}" if first.get("hint") else text
-        return out
-
-    @staticmethod
-    def _explain_failures(results: list[dict[str, Any]]) -> None:
-        """Add ``user_message`` / ``hint`` / ``error_kind`` to every result that did not succeed.
-
-        These are what the chat reply is told to report, and what clients show: a failed or
-        skipped step is never summarised as "done", and the user always learns why.
-        """
-        for r in results:
-            if not isinstance(r, dict) or r.get("user_message"):
-                continue
-            failed = r.get("success") is False or r.get("status") in ("failed", "skipped", "cancelled")
-            if not failed:
-                continue
-            if r.get("status") == "skipped":
-                r["user_message"] = "Skipped because an earlier step it depends on did not succeed."
-                r["error_kind"] = "failed"
-                continue
-            info = explain_error(r.get("error"), r.get("capability"))
-            r["user_message"], r["hint"], r["error_kind"] = info.message, info.hint, info.kind
 
     @classmethod
     def _is_chat_task(cls, task: Any) -> bool:
