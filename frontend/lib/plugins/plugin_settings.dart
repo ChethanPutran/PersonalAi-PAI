@@ -169,9 +169,42 @@ class PluginSettingsException implements Exception {
 }
 
 /// The effective settings of each plugin installed on THIS device, kept locally so the plugin gets them at
-/// load time (also offline, before the app has reached the server).
+/// load time (also offline, before the app has reached the server). One set per signed-in account
+/// (`plugin_config@<account>.<plugin>`): another account on the same install never reads them.
 class PluginConfigStore {
-  static const _prefix = 'plugin_config.';
+  /// Keys of app versions before per-account settings (one set for every account).
+  static const sharedPrefix = 'plugin_config.';
+
+  /// The account these settings belong to; null = the shared keys (tests, older callers).
+  final String? accountId;
+
+  PluginConfigStore({this.accountId});
+
+  String get _prefix => accountId == null ? sharedPrefix : 'plugin_config@$accountId.';
+
+  /// Moves the shared settings of an older app version to this account (see [PluginInstaller.adoptSharedPlugins]:
+  /// only for the account that owns the shared plugins). A setting this account already has is kept. Returns how
+  /// many moved.
+  Future<int> adoptShared() async {
+    if (accountId == null) return 0;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var moved = 0;
+      for (final key in prefs.getKeys().where((k) => k.startsWith(sharedPrefix)).toList()) {
+        final target = '$_prefix${key.substring(sharedPrefix.length)}';
+        final value = prefs.getString(key);
+        if (value != null && !prefs.containsKey(target)) {
+          await prefs.setString(target, value);
+          moved++;
+        }
+        await prefs.remove(key);
+      }
+      return moved;
+    } catch (e) {
+      debugPrint('[PluginConfigStore] adopting shared settings failed: $e');
+      return 0;
+    }
+  }
 
   Future<Map<String, dynamic>?> get(String pluginId) async {
     try {

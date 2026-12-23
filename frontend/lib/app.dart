@@ -86,6 +86,7 @@ import 'profile/account_service.dart';
 import 'plugins/plugin_installer.dart';
 import 'plugins/plugin_repository.dart';
 import 'plugins/plugin_registry.dart';
+import 'plugins/plugin_settings.dart';
 import 'plugins/plugin_command_handler.dart';
 import 'plugins/plugin_command_router.dart';
 import 'plugins/remote_lifecycle.dart';
@@ -556,7 +557,11 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       // 1. Register device (backend assigns device id, attached
       //    to the authenticated user).
       // --------------------------------------------------------
-      final registration = DeviceRegistration(api);
+      // Everything this install keeps per device (its id, installed plugins, plugin settings) is kept per ACCOUNT:
+      // another account signing in on the same app never sees, loads or reports this account's plugins.
+      final accountId = auth.userId;
+      if (accountId == null || accountId.isEmpty) throw StateError('No signed-in account');
+      final registration = DeviceRegistration(api, accountId: accountId);
       final device = await registration.register();
       final id = device.id;
       debugPrint('[PaiApp] Device registered: $id');
@@ -601,9 +606,16 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       // --------------------------------------------------------
       // 2. Plugin runtime + service.
       // --------------------------------------------------------
-      final runtime = PluginRuntime();
+      final runtime = PluginRuntime(accountId: accountId);
       final repository = PluginRepository(api: api);
-      final installer = PluginInstaller(repository);
+      final installer = PluginInstaller(repository, accountId: accountId);
+      final configStore = PluginConfigStore(accountId: accountId);
+      if (registration.adoptedSharedDevice) {
+        // Upgrade from the single shared folder: the backend confirmed this account owns the device those plugins
+        // were installed for, so they are this account's. Any other account starts with none.
+        await installer.adoptSharedPlugins();
+        await configStore.adoptShared();
+      }
       final registry = PluginRegistry();
 
       final pluginService = PluginService(
@@ -611,6 +623,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         repository: repository,
         runtime: runtime,
         registry: registry,
+        configStore: configStore,
       );
 
       await pluginService.restoreInstalled();
@@ -1332,6 +1345,15 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
   Future<void> _logout() async {
     unawaited(_voiceCall.end()); // a call must not outlive the account that started it
+    // The next account must not find this account's plugins running (or invokable) in the app.
+    final signedOutPlugins = _pluginManager?.service;
+    if (signedOutPlugins != null) {
+      try {
+        await signedOutPlugins.unloadAllForSignOut().timeout(const Duration(seconds: 5));
+      } catch (e) {
+        debugPrint('[PaiApp] unloading plugins at sign-out: $e');
+      }
+    }
     _stopDocumentIndexing();
     _connectionService?.dispose();
     _testTaskRunner?.dispose();

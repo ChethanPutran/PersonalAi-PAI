@@ -10,8 +10,8 @@
 | Status | Approved (as built) |
 | Implementation status | Partially Implemented (Dart side read; native side read at structure level, never run) |
 | Owner | Frontend |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.1 |
+| Created / Updated | 2026-12-11 / 2026-12-23 |
+| Version | 1.2 |
 | Related Documents | [README](README.md) |
 | Related ADRs | none yet |
 | Implementation References | `lib/plugins/` (26 files, 6.8k lines), `lib/device/remote_access.dart`, `android/app/src/main/kotlin/.../agent/`, `android/app/src/main/cpp/`, `linux/runner/agent/`, `plugin_registry/interface/c/pai_plugin_abi.h` |
@@ -53,6 +53,10 @@ Remote switches: `RemoteAccess{install, invoke}` parsed from the `connected` fra
 
 ## 4. Known Limitations
 
+- Per-account storage (1.2) separates what the app keeps; the operating system's own permission grants (camera,
+  microphone, all-files access) are per app, so a permission one account granted is already granted for the next.
+- A Kotlin plugin's cache from before 1.2 (`cacheDir/plugins/<plugin>`) is left behind, not moved (it is a cache).
+
 - Android `.so`/DEX plugins run in the app process with no sandbox; trust rests on the checksum from the catalog and on the user's permission grants.
 - Linux native runner and Android Kotlin code were not built or run in this audit.
 - `lib/plugins/plugin_manager.dart` (1470) and `plugin_service.dart` (1059) are large and mix UI state with lifecycle.
@@ -71,3 +75,4 @@ The Kotlin, JNI and Linux C++ code was read line by line: see [android_native_au
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited document | Audit pass |
 | 2026-12-11 | 1.1 | Deep audit section | Deep audit |
+| 2026-12-23 | 1.2 | Per-account plugin storage: the device id (`device_id@<account>`), installed plugins (`<app support>/account_plugins/<account>/`, `PluginInstaller.accountId`), plugin settings (`plugin_config@<account>.<plugin>`) and, on Android, a Kotlin plugin's files and cache (`DefaultPluginContext`, account id sent with every `loadNativeModule`) belong to the signed-in account; sign-out unloads every plugin of the session (`PluginService.unloadAllForSignOut`). Upgrade: the shared folder, settings and id of an older version go to the account the backend confirms owns that device id (`DeviceRegistration.adoptedSharedDevice`), never to another | After an account switch the app showed (and reported as installed) the previous account's plugins, and the previous account came back to a new device without its plugins (ISS-0416) |
