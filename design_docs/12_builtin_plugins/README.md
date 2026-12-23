@@ -45,6 +45,7 @@ and `document.generate_*`), `text`, and the provider contract they share.
 | [builtin_layout](builtin_layout.md) | PAI-BIP-009 | Approved | Implemented 2026-12-15 (contract gaps listed, shrink-only) |
 | [provider_auto_failover](provider_auto_failover.md) | PAI-BIP-010 | Approved (as built) | Implemented 2026-12-15 (phases A to C), 2026-12-16 (phase E: allowances, weighted strategy); D later |
 | [pai_providers_package](pai_providers_package.md) | PAI-BIP-011 | Approved (as built) | Implemented 2026-12-22 (Verified) |
+| [todo](todo.md) | PAI-BIP-012 | Proposed | Not started (design only) |
 
 "Verified" means I ran the named tests myself on 2026-12-11. See each document.
 
