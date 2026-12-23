@@ -157,10 +157,15 @@ def test_second_concurrent_session_for_a_user_is_refused_and_slot_is_reusable():
             with c.websocket_connect(url(token)) as second:
                 err = json.loads(second.receive_text())
                 assert err["type"] == "error" and err["code"] == "too_many_sessions" and err["fatal"]
-        time.sleep(0.2)
-        with c.websocket_connect(url(token)) as again:  # first one closed -> slot free
-            again.send_text(start_msg())
-            recv_until(again, lambda e: e["type"] == "session.ready")
+        # The server notices on its own time that the first one closed: ask again until the slot is free.
+        deadline = time.monotonic() + 10
+        answer = "error"
+        while answer == "error" and time.monotonic() < deadline:
+            with c.websocket_connect(url(token)) as again:
+                again.send_text(start_msg())
+                answer = json.loads(again.receive_text())["type"]
+            time.sleep(0.05)
+        assert answer == "session.ready"
 
 
 def test_protocol_errors_are_reported_without_killing_the_session():
