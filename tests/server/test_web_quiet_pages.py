@@ -137,3 +137,12 @@ def test_a_token_stored_as_undefined_is_no_sign_in(name):
     """The old home-page form stored "undefined" as the token (ISS-0447): every page that reads it drops it."""
     page = (USER_DIR / name).read_text(encoding="utf-8")
     assert '"undefined"' in page or "'undefined'" in page
+
+
+def test_the_sign_in_page_sends_a_signed_in_visitor_to_the_chat():
+    """The sign-in page showed the form even with a working sign-in in the browser (ISS-0449)."""
+    page = (USER_DIR / "login.html").read_text(encoding="utf-8")
+    head = page.split("</head>", 1)[0]
+    assert "html.auth-check body{visibility:hidden}" in head and 'classList.add("auth-check")' in head
+    assert 'location.replace("/chat")' in page and "signedInAlready" in page
+    assert 'if (!token) throw new Error("Something went wrong' in page, "a missing token must never be stored"

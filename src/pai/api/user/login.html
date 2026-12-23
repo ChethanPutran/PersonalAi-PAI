@@ -9,6 +9,10 @@
     <link rel="stylesheet" href="/theme/css/fonts.css">
     <link rel="stylesheet" href="/site.css">
     <script>try{var t=localStorage.getItem("pai.settings.theme")||"dark";if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+    <!-- Already signed in: keep the form hidden while the server checks the token, then go to the chat (ISS-0449). -->
+    <style>html.auth-check body{visibility:hidden}</style>
+    <script>(function(){var k="pai.settings.token",t=null;try{t=localStorage.getItem(k)||sessionStorage.getItem(k)}catch(e){}
+    if(t&&t!=="undefined"&&t!=="null")document.documentElement.classList.add("auth-check")})();</script>
     <style>
         /* HUD look (and the base the quiet rules in site.css refine): one centred card. */
         body { margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.5 var(--font); }
@@ -96,6 +100,7 @@ const TOKEN_KEY = "pai.settings.token";   // the key the home, chat and settings
 // localStorage, not sessionStorage: every tab of this browser profile shares it, so a new tab is signed in too (the
 // admin panel does the same). It lasts until sign-out or the token expires.
 function keepToken(token) {
+    if (!token) throw new Error("Something went wrong. Please try again.");   // never store a missing token (ISS-0447)
     try { localStorage.setItem(TOKEN_KEY, token); sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* storage blocked: the chat page asks again */ }
 }
 const $ = id => document.getElementById(id);
@@ -200,6 +205,24 @@ $("auth-form").addEventListener("submit", async event => {
         message.textContent = x.message === "Failed to fetch" ? "Can't reach the server." : x.message;
     } finally { btn.disabled = false; }
 });
+
+// Already signed in (ISS-0449): a token the server still accepts goes straight to the chat; an expired or broken one is
+// dropped and the form is shown. A server that cannot be reached shows the form too.
+(async function signedInAlready() {
+    const root = document.documentElement;
+    if (!root.classList.contains("auth-check")) {
+        try { localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY); } catch { /* storage off */ }
+        return;
+    }
+    let token = null;
+    try { token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY); } catch { /* storage off */ }
+    try {
+        const r = await fetch("/api/v1/account/profile", { headers: { Authorization: "Bearer " + token } });
+        if (r.ok) { location.replace("/chat"); return; }
+        if (r.status === 401) { try { localStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(TOKEN_KEY); } catch { /* storage off */ } }
+    } catch { /* unreachable: let the person try to sign in */ }
+    root.classList.remove("auth-check");
+})();
 
 async function finish(token) {
     keepToken(token);
