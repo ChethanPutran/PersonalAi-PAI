@@ -87,6 +87,13 @@ ROUTE_SPECS: dict[LLMRouteName, RouteSpec] = {
             "Capability selection",
             "Picks which capability families the planner is shown (capability_retrieval llm / hybrid).",
         ),
+        _spec(
+            R.SKILL_DRAFT,
+            G.PLANNING,
+            "Skill draft",
+            "Writing a skill the user asked for (the user reviews and saves it).",
+            tools=True,
+        ),
         _spec(R.CHAT, G.CHAT, "Reply", "Chat replies and voice replies (latency matters most)."),
         _spec(R.CHAT_ROUTER, G.CHAT, "Chat or act", "The fast router's one small call: chat only, or plan an action."),
         _spec(R.CHAT_SUMMARY, G.CHAT, "Conversation summary", "Folds older chat turns into a running summary."),

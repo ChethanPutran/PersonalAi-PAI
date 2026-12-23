@@ -1,0 +1,19 @@
+id: skills.draft
+current: v1.0.0
+description: >
+  Writes a skill (PAI-ORCH-023 phase 2): turns what a user says a process should do into a named list of steps, or
+  changes a draft as they ask. Output is one JSON object in the shape of pai.skills.models.SkillDraft, checked by the
+  same linter as a skill written by hand. The draft is shown to the user; only the user's Save stores it.
+
+variables:
+  description:        "What the user asked for (boundary tokens escaped)"
+  current_draft:      "The draft to change, as JSON (empty string for a new skill)"
+  problems:           "What the check refused in the previous answer (empty list on the first try)"
+  capabilities_block: "One line per tool the user can use now: id, parameters, what it does"
+  references:         "Whether a fixed step may read an earlier fixed step's result"
+  max_steps:          "Most steps a skill may have"
+
+versions:
+  v1.0.0:
+    created_at: "2026-12-22"
+    notes: "Initial version."

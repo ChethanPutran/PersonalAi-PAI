@@ -792,6 +792,7 @@ def _build_skills(
     from pai.common.enums.planning import PlanningStrategyName
     from pai.planning.strategies import HierarchicalLimits, HierarchicalStrategy
     from pai.skills.commands import register_skill_commands
+    from pai.skills.draft import SkillDrafter
 
     def is_known(capability: str) -> bool:
         registry = orchestrator.plugin_manager.registry
@@ -815,6 +816,7 @@ def _build_skills(
         limits=limits,
         references_enabled=config.orchestration.task_references,
         timezone_of=timezone_of,
+        drafter=SkillDrafter(orchestrator.planner.goal_decomposer),
     )
     orchestrator.skills = service
     register_skill_commands(orchestrator.command_registry, service)

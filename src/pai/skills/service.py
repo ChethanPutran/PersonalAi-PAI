@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import itertools
 import shlex
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
@@ -21,11 +23,13 @@ from pai.common.enums.skills import OnFailure, SkillRunStatus, SkillSource
 from pai.config.models.skills import SkillsConfig
 from pai.core.lifecycle import Lifecycle
 from pai.event_bus.events import EventType
+from pai.llm.cost import current_user
 from pai.planning.references import find_refs
 from pai.planning.strategies.hierarchical import HierarchicalLimits, HierarchicalRun
 from pai.planning.strategies.outline import OutlineStepStatus
 from pai.security.audit.logger import AuditLogger
 from pai.security.audit.models import AuditEventType
+from pai.skills.draft import MAX_DESCRIPTION_CHARS, MIN_DESCRIPTION_CHARS, DraftError, SkillDrafter
 from pai.skills.files import BUILTIN_ID_PREFIX, load_builtin_skills
 from pai.skills.lint import LintContext, errors, lint
 from pai.skills.models import (
@@ -46,6 +50,7 @@ from pai_bus import EventBus
 
 RUN_COMMAND = "run"
 MAX_RUNS_LISTED = 100
+MAX_PENDING_DRAFTS = 500  # users with an unsaved draft; the oldest is dropped
 MAX_NAME_WORDS = 8  # how much of a /run message may be the skill's name
 
 
@@ -57,6 +62,14 @@ class SkillError(Exception):
         self.code = code
         self.status = status
         self.issues = list(issues)
+
+
+@dataclass(frozen=True)
+class PendingDraft:
+    """A draft PAI wrote that its user has not saved yet, and what the check says about it."""
+
+    draft: SkillDraft
+    issues: list[LintIssue]
 
 
 class CapabilitySource(Protocol):
@@ -184,6 +197,7 @@ class SkillService(Lifecycle):
         limits: Callable[[], HierarchicalLimits],
         references_enabled: bool,
         timezone_of: Callable[[str], Awaitable[str | None]] | None = None,
+        drafter: SkillDrafter | None = None,
     ) -> None:
         self.config = config
         self._sessions = session_factory
@@ -194,6 +208,9 @@ class SkillService(Lifecycle):
         self._limits = limits
         self._references = references_enabled
         self._timezone_of = timezone_of
+        self._drafter = drafter
+        #: user id -> the last draft PAI wrote for them. In memory on purpose: only a save stores a skill.
+        self._pending: OrderedDict[str, PendingDraft] = OrderedDict()
         self._builtin: dict[str, Skill] = {}
         self._initialized = False
 
@@ -295,6 +312,60 @@ class SkillService(Lifecycle):
             ),
         )
 
+    # ------------------------------------------------------------------ PAI writes a skill (a draft; nothing is stored)
+
+    async def draft(self, user_id: str, description: str, *, current: SkillDraft | None = None) -> PendingDraft:
+        """Let the model write a skill, or change ``current`` as described, and keep it as the user's unsaved draft."""
+        wanted = description.strip()
+        if self._drafter is None:
+            raise SkillError("draft_unavailable", "This server cannot write skills.", status=503)
+        if not MIN_DESCRIPTION_CHARS <= len(wanted) <= MAX_DESCRIPTION_CHARS:
+            raise SkillError(
+                "bad_description",
+                f"Say in {MIN_DESCRIPTION_CHARS} to {MAX_DESCRIPTION_CHARS} characters what the skill should do.",
+                status=422,
+            )
+        offered = await self._capabilities.describe_capabilities_with_schema(user_id)
+        token = current_user.set(user_id)  # the call is this user's usage, and stops at their limit
+        try:
+            draft, issues = await self._drafter.write(
+                user_id,
+                wanted,
+                offered=offered,
+                references=self._references,
+                lint=lambda written: self.check(user_id, written),
+                current=current,
+            )
+        except DraftError as err:
+            logger.warning("Skills: no usable draft for user={}: {}", user_id, err)
+            raise SkillError(
+                "draft_failed", "I couldn't write that skill. Try describing it step by step.", status=502
+            ) from err
+        finally:
+            current_user.reset(token)
+        pending = PendingDraft(draft=draft, issues=issues)
+        self._pending[user_id] = pending
+        self._pending.move_to_end(user_id)
+        while len(self._pending) > MAX_PENDING_DRAFTS:
+            self._pending.popitem(last=False)
+        return pending
+
+    def pending_draft(self, user_id: str) -> PendingDraft | None:
+        """The draft PAI wrote for this user that is not saved yet."""
+        return self._pending.get(user_id)
+
+    def discard_draft(self, user_id: str) -> None:
+        """Forget the unsaved draft."""
+        self._pending.pop(user_id, None)
+
+    async def save_draft(self, user_id: str) -> Skill:
+        """Store the unsaved draft because the user said so."""
+        pending = self.pending_draft(user_id)
+        if pending is None:
+            raise SkillError("no_draft", "There is no draft to save.", status=404)
+        skill, _issues = await self.create(user_id, pending.draft)
+        return skill
+
     async def _checked(self, user_id: str, draft: SkillDraft) -> list[LintIssue]:
         issues = await self.check(user_id, draft)
         bad = errors(issues)
@@ -317,6 +388,7 @@ class SkillService(Lifecycle):
         except SkillNameTakenError as err:
             raise SkillError("skill_name_taken", f"You already have a skill called {err}.") from err
         self._record(AuditEventType.SKILL_CHANGED, user_id, skill.id, "created")
+        self.discard_draft(user_id)  # saved from chat or from the editor: it is no longer waiting
         return skill, issues
 
     async def update(self, user_id: str, skill_id: str, draft: SkillDraft) -> tuple[Skill, list[LintIssue]]:

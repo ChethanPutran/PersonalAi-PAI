@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../skills/skill.dart';
+import '../../skills/skill_draft.dart';
 import '../../skills/skills_api.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
+import 'skill_editor.dart';
 import 'skill_page.dart';
 import 'skill_run_dialog.dart';
 
@@ -25,6 +27,7 @@ class SkillsScreen extends StatefulWidget {
 
 class _SkillsScreenState extends State<SkillsScreen> {
   List<Skill> _skills = const [];
+  WrittenDraft? _pending;
   bool _loaded = false;
   bool _off = false;
   String? _error;
@@ -37,10 +40,11 @@ class _SkillsScreenState extends State<SkillsScreen> {
 
   Future<void> _load() async {
     try {
-      final skills = await widget.api.list();
+      final found = await widget.api.list();
       if (!mounted) return;
       setState(() {
-        _skills = skills;
+        _skills = found.skills;
+        _pending = found.pending;
         _off = false;
         _error = null;
         _loaded = true;
@@ -79,6 +83,29 @@ class _SkillsScreenState extends State<SkillsScreen> {
     } else {
       await _load(); // it may have been switched off or deleted there
     }
+  }
+
+  /// Opens the editor: empty, or with the draft PAI wrote.
+  Future<void> _write([WrittenDraft? from]) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => SkillEditor(api: widget.api, start: from),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _discard() async {
+    try {
+      await widget.api.discardDraft();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(
+          context,
+        )?.showSnackBar(const SnackBar(content: Text("Couldn't drop the draft. Try again.")));
+      }
+    }
+    if (mounted) await _load();
   }
 
   String _subtitle(Skill s) {
@@ -133,11 +160,35 @@ class _SkillsScreenState extends State<SkillsScreen> {
             style: muted.copyWith(color: context.pai.red),
           ),
         ),
+      if (_pending != null) ...[
+        PaiGroup(
+          children: [
+            PaiRow(
+              key: const Key('skills-pending'),
+              title: _pending!.draft.name,
+              subtitle: 'Draft by PAI, not saved',
+              leading: const PaiTile(PaiGlyphs.edit, color: PaiTileColors.orange),
+              trailing: PaiIconButton(
+                key: const Key('skills-pending-discard'),
+                glyph: PaiGlyphs.trash,
+                tooltip: 'Drop the draft',
+                onPressed: () => unawaited(_discard()),
+              ),
+              onTap: () => unawaited(_write(_pending)),
+            ),
+          ],
+        ),
+        const SizedBox(height: PaiSpacing.lg),
+      ],
       if (mine.isNotEmpty) _group('Mine', mine),
       if (shipped.isNotEmpty) _group('From PAI', shipped),
       if (_skills.isEmpty && _error == null) Text('No skills yet.', key: const Key('skills-empty'), style: muted),
     ];
   }
+
+  Widget? get _newButton => _loaded && !_off
+      ? PaiPillButton(key: const Key('skills-new'), label: 'New', glyph: PaiGlyphs.plus, onPressed: _write)
+      : null;
 
   @override
   Widget build(BuildContext context) {
@@ -149,9 +200,13 @@ class _SkillsScreenState extends State<SkillsScreen> {
         padding: EdgeInsets.all(phone ? PaiSpacing.lg : 28),
         children: [
           if (!d.brackets)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 18),
-              child: PaiLargeTitle('Skills', subtitle: 'Processes PAI does step by step, the same way every time.'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 18),
+              child: PaiLargeTitle(
+                'Skills',
+                subtitle: 'Processes PAI does step by step, the same way every time.',
+                trailing: phone ? _newButton : null,
+              ),
             ),
           ..._content(context),
         ],
@@ -161,7 +216,11 @@ class _SkillsScreenState extends State<SkillsScreen> {
       return HudScaffold(
         appBar: HudAppBar(
           title: 'Skills',
-          actions: [HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load)],
+          actions: [
+            if (_loaded && !_off)
+              HudIconButton(key: const Key('skills-new'), tooltip: 'New skill', icon: Icons.add, onPressed: _write),
+            HudIconButton(tooltip: 'Refresh', icon: Icons.refresh, onPressed: _load),
+          ],
         ),
         body: list,
       );
@@ -175,7 +234,10 @@ class _SkillsScreenState extends State<SkillsScreen> {
             if (!phone)
               PaiPageHeader(
                 title: 'Skills',
-                actions: [PaiIconButton(glyph: PaiGlyphs.refresh, tooltip: 'Refresh', onPressed: _load)],
+                actions: [
+                  PaiIconButton(glyph: PaiGlyphs.refresh, tooltip: 'Refresh', onPressed: _load),
+                  ?_newButton,
+                ],
               ),
             Expanded(child: list),
           ],

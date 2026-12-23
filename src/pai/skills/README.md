@@ -9,6 +9,8 @@ request. Off by default (`skills.enabled`, reloadable). Design: `design_docs/01_
 | `placeholders.py` | `{{ parameter }}`, `{{ today }}`, `{{ now }}`, `{{ today - days }}`: filled by code, no expressions |
 | `files.py` | Built-in skills: `skills/<slug>/SKILL.md` + `steps.yaml`, read at startup |
 | `lint.py` | Errors that refuse a save, warnings that come back with it |
+| `draft.py` | `SkillDrafter`: PAI writes or changes a skill (route `skill_draft`, prompt `skills.draft`); the answer is a draft, checked by `lint.py` |
+| `commands.py` drafts | "make me a skill that ..." = `/skill new`; then `/skill change`, `save`, `discard` |
 | `run.py` | `SkillLaunch` (one run, fixed when it starts), `SkillRun` (the outline engine with these steps), `SkillStrategy` (pins it for the request) |
 | `service.py` | `SkillService`: owner-only storage, `/run`, run records, the live checklist events |
 | `commands.py` | `/skills`, `/skill show|on|off <name>`, `/run <name> [value ...]` |
@@ -24,6 +26,6 @@ Rules that must stay true:
 - A failure stops the run, a denial included. `on_failure: continue` lets the run go on, except for steps that read the
   failed step's result (`$ref`).
 - Editing a skill never changes a run that has started; a restart resumes with the steps the run began with.
-- Only the signed-in owner stores a skill. Text from a model, a tool or the web never does.
+- Only the signed-in owner stores a skill. A draft a model wrote waits in memory until they save it.
 
 Tests: `.venv/bin/python -m pytest tests/skills -q -n 4`.

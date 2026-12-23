@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../skills/skill.dart';
+import '../../skills/skill_draft.dart';
 import '../../skills/skills_api.dart';
 import '../theme/theme.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
+import 'skill_editor.dart';
 
 /// One skill: what it does, its steps in order, its last runs and, for the user's own, on/off and delete. Pops `true`
 /// when the user wants to run it.
@@ -71,6 +73,20 @@ class _SkillPageState extends State<SkillPage> {
     } catch (_) {
       if (mounted) _snack("Couldn't delete the skill. Try again.");
     }
+  }
+
+  /// The list reloads when this page closes, so a saved change goes straight back to it.
+  Future<void> _edit() async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => SkillEditor(
+          api: widget.api,
+          skillId: _skill.id,
+          start: WrittenDraft(draft: SkillDraft.fromJson(_skill.content)),
+        ),
+      ),
+    );
+    if (saved == true && mounted) Navigator.of(context).pop();
   }
 
   static String _when(DateTime? t) {
@@ -158,6 +174,14 @@ class _SkillPageState extends State<SkillPage> {
             ],
           ),
           const SizedBox(height: PaiSpacing.md),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const Key('skill-edit'),
+              onPressed: () => unawaited(_edit()),
+              child: const Text('Edit skill'),
+            ),
+          ),
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(

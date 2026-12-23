@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pai.api.dependencies import get_current_user
 from pai.api.routes.chat import ChatRequest, ChatResponse, chat
 from pai.app_context import PAIAppContext, get_app_context, get_db_session
+from pai.llm.limits import UsageLimitExceeded
 from pai.skills.models import LintIssue, ParameterValue, Skill, SkillDraft, SkillRunInfo
 from pai.skills.service import MAX_RUNS_LISTED, SkillError, SkillService, run_command
 
@@ -28,10 +29,25 @@ class SkillView(Skill):
     last_run: SkillRunInfo | None = None
 
 
+class DraftOut(BaseModel):
+    """A skill PAI wrote that is not saved, and what the check says about it."""
+
+    draft: SkillDraft
+    issues: list[LintIssue]
+
+
 class SkillsOut(BaseModel):
     """The caller's skills, then the built-in ones."""
 
     skills: list[SkillView]
+    pending: DraftOut | None = None  # the draft PAI wrote last, while it is not saved
+
+
+class DraftIn(BaseModel):
+    """What PAI should write, or change in ``current``."""
+
+    description: str
+    current: SkillDraft | None = None
 
 
 class SkillSaved(BaseModel):
@@ -87,9 +103,34 @@ async def list_skills(
     """The caller's skills and the built-in ones, with what each needs and how it last went."""
     skills = await service.list_all(user_id)
     needs, last = await service.needs(user_id, skills), await service.last_runs(user_id)
+    pending = service.pending_draft(user_id)
     return SkillsOut(
-        skills=[SkillView(**s.model_dump(by_alias=True), needs=needs[s.id], last_run=last.get(s.id)) for s in skills]
+        skills=[SkillView(**s.model_dump(by_alias=True), needs=needs[s.id], last_run=last.get(s.id)) for s in skills],
+        pending=DraftOut(draft=pending.draft, issues=pending.issues) if pending is not None else None,
     )
+
+
+@router.post("/draft", response_model=DraftOut)
+async def draft_skill(
+    body: DraftIn, user_id: str = Depends(get_current_user), service: SkillService = Depends(get_skills)
+) -> DraftOut:
+    """Let PAI write a skill, or change one. The answer is a draft to review: only ``POST /skills`` stores it."""
+    try:
+        written = await service.draft(user_id, body.description, current=body.current)
+    except SkillError as exc:
+        _raise(exc)
+    except UsageLimitExceeded as exc:
+        raise HTTPException(429, {"code": "usage_limit_exceeded", "message": str(exc)}) from exc
+    return DraftOut(draft=written.draft, issues=written.issues)
+
+
+@router.delete("/draft", status_code=204)
+async def discard_draft(
+    user_id: str = Depends(get_current_user), service: SkillService = Depends(get_skills)
+) -> Response:
+    """Forget the draft PAI wrote last."""
+    service.discard_draft(user_id)
+    return Response(status_code=204)
 
 
 @router.post("", response_model=SkillSaved, status_code=201)

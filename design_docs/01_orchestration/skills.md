@@ -8,9 +8,9 @@
 | Title | Skills: step-by-step processes PAI runs in order, and guidance the planner is offered |
 | Module | [01 Orchestration](README.md) |
 | Status | Accepted |
-| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Section 9 has the rest |
+| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 in part: PAI writes a skill on request, and the app editor. Section 9 has the rest |
 | Created / Updated | 2026-12-13 / 2026-12-22 |
-| Version | 0.3 |
+| Version | 0.4 |
 | Related | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) (PAI-ORCH-018), [dag_planner/plan_checks.md](dag_planner/plan_checks.md) (PAI-ORCH-017), [dag_planner/task_references_design.md](dag_planner/task_references_design.md) (taint), [capability_routing.md](capability_routing.md) (capability retrieval is the model for skill selection), [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) (the `hierarchical` run executes a procedure), [integrations_mcp.md](../02_plugin_system/integrations_mcp.md) (PAI-PLG-019: the services skills use), [routines plan](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part A, replaced by procedures) |
 | Implementation references | `src/pai/skills/` (README there), `src/pai/api/routes/skills.py`, `src/pai/storage/repositories/skill.py`, `src/pai/config/models/skills.py`, `skills/` (built-in skills), `src/pai/planning/strategies/hierarchical.py` (the engine and its hooks), `tests/skills/`. `frontend/lib/skills/`, `frontend/lib/ui/skills/`, `frontend/test/skills/` |
 
@@ -219,7 +219,7 @@ Phase 1 is built. Order (each line is one PR unless noted):
 | Phase | Backend | Frontend |
 |---|---|---|
 | 1 (built) | Loader, tables, store, linter, `SkillRunner` over `HierarchicalRun` (worded and fixed steps, parameters), `/skills` API and run routes, `/run`, events, `skills.enabled` (off), no-authority test | Skills list, run form, live checklist |
-| 2 | PAI drafts a skill from a description, checkpoints and waiting runs, "Save as skill" from a finished plan, trigger phrases | Editor with "Describe it", draft review in chat, checkpoint card, Save as skill, notification |
+| 2 (drafting and editor built) | PAI drafts a skill from a description, checkpoints and waiting runs, "Save as skill" from a finished plan, trigger phrases | Editor with "Describe it", draft review in chat, checkpoint card, Save as skill, notification |
 | 3 | Guides: selector, SKILLS block in a new `goal_decomposition` version and in the agent prompt, dry run, forks and update diff | Guide editing, "which skill matches?" |
 | 4 | Schedules for fixed skills, stats | Admin page, web Skills list |
 | Later | Admin-shared skills, import from a file, scheduled worded steps | |
@@ -242,7 +242,21 @@ What phase 1 built, and where it differs from the text above:
   and delete for the user's own) and a form for the values. Run sends the `/run` message to the Assistant, so approvals, history and Stop are the chat's own.
   The form shows each parameter's description and default, which the saved-prompt form (PAI-FE-009) has no room for, so it is its own dialog.
 - The checklist card sits above the activity feed, which keeps showing the tool calls inside a step. The web chat ignores the two new frames until phase 4.
-- Until the phase 2 editor, a user's own skill is created with `POST /skills`.
+
+What phase 2a built (PAI writes a skill, and the editor):
+
+- `skills/draft.py`: the route `skill_draft` and the prompt `skills.draft` turn a description into a `SkillDraft`, or change one. It gets the tools the user has
+  now, and the linter's findings go back to it once. A draft that still has errors is shown with them; it cannot be saved until they are fixed.
+- In chat, "make me a skill that ..." is read by a fixed pattern (no model) as `/skill new <what>`; `/skill change <what>`, `/skill save` and `/skill discard`
+  follow. The pattern needs "a skill" plus "that / to / for / called ...", so other sentences about skills are ordinary requests.
+- **Nothing is stored before the user's own save** (`/skill save`, or Save in the editor). The unsaved draft is held in memory, one per user, and is lost on a
+  restart. `GET /skills` returns it as `pending`, so a draft made in chat opens in the app.
+- `POST /skills/draft` (429 at the usage limit), `DELETE /skills/draft`. The call counts as the user's usage.
+- The editor edits words, order, values and guidance. A fixed call is shown and kept, but its values cannot be edited there yet.
+- Still open in phase 2: checkpoints, "Save as skill" on a finished request, trigger phrases, the form for a fixed call, the notification.
+
+Also in phase 1:
+
 - Runs left open by a stopped server are marked `stopped` at startup and go back to `running` if the plan is resumed.
 
 ## 10. Testing and Validation
@@ -269,6 +283,7 @@ Guides and storage: header parsing and lint cases (unknown capability, oversize,
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-13 | First design (proposal), written from the design discussion. Not implemented |
+| 0.4 | 2026-12-22 | PAI writes a skill on request, and the app editor (phase 2a) |
 | 0.3 | 2026-12-22 | Phase 1 built; "PAI writes the skill" moved from phase 4 to phase 2 at the owner's request |
 | 0.2 | 2026-12-22 | Procedures added (ordered steps run through `HierarchicalRun`, fixed steps, checkpoints, run records), frontend designed, integrations used by steps; replaces routines (PAI-AGT-006 Part A); open decisions settled |
 

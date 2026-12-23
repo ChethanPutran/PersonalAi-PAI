@@ -58,6 +58,9 @@ class LLMReasoningConfig(BaseModel):
     planner_capability_select: ReasoningEffort | None = Field(
         default=None, description="Choosing which capability families the planner is shown. " + _EFFORT_HELP
     )
+    skill_draft: ReasoningEffort | None = Field(
+        default=None, description="Writing a skill the user asked for. " + _EFFORT_HELP
+    )
     chat: ReasoningEffort | None = Field(
         default=None, description="Chat replies and voice (latency matters). " + _EFFORT_HELP
     )
