@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from loguru import logger
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pai.common.enums.integrations import ToolEffect
+from pai.common.enums.integrations import SignInClient, ToolEffect
+from pai.config.app import SecretSettings
 from pai.config.models.integrations import IntegrationsConfig
 from pai.executors.manager import ExecutorManager
 from pai.executors.mcp import McpExecutor
 from pai.integrations.capabilities import EFFECT_POLICIES, service_manifest
 from pai.integrations.catalog import ConnectorSpec, load_connectors
 from pai.integrations.client import ServiceClient
-from pai.integrations.oauth import BrowserSignIn, build_oauth_app
+from pai.integrations.oauth import BrowserSignIn, ClientKeys, build_oauth_app
 from pai.integrations.service import IntegrationService
 from pai.notifications.feed import NewNotification, NotificationFeed, NotificationKind, NotificationLevel, SubjectType
 from pai.orchestration.builtin_metadata import register_keywords, register_literal, register_read_only
@@ -38,6 +40,23 @@ def register_connector(spec: ConnectorSpec, plugins: PluginManager) -> None:
             register_read_only(capability)
 
 
+def _client_keys(secrets: SecretSettings) -> dict[SignInClient, ClientKeys]:
+    """The companies where the owner registered PAI."""
+    google = (secrets.integrations_google_client_id, secrets.integrations_google_client_secret)
+    return {SignInClient.GOOGLE: ClientKeys(*google)} if google[0] and google[1] else {}
+
+
+def _usable(
+    connectors: Mapping[str, ConnectorSpec], keys: Mapping[SignInClient, ClientKeys]
+) -> dict[str, ConnectorSpec]:
+    """Without the services nobody could sign in to: a Connect button that cannot work helps no user."""
+    missing = [spec for spec in connectors.values() if spec.client and spec.client not in keys]
+    for spec in missing:
+        name = f"INTEGRATIONS__{str(spec.client).upper()}__CLIENT_ID"
+        logger.info("Integrations: {} is not offered: {} and ..._SECRET are not set in .env", spec.name, name)
+    return {spec.id: spec for spec in connectors.values() if spec not in missing}
+
+
 def _address(config: IntegrationsConfig, api_prefix: str) -> str | None:
     """Where a browser reaches the API; None while the server has no address a service could send it back to."""
     return config.public_base_url + api_prefix if config.public_base_url else None
@@ -53,6 +72,7 @@ def build_sign_in(
 
 def build_integrations(
     config: IntegrationsConfig,
+    secrets: SecretSettings,
     sessions: async_sessionmaker[AsyncSession],
     *,
     plugins: PluginManager,
@@ -66,7 +86,8 @@ def build_integrations(
     """The running service, known to the router, authorization and the executors; None while switched off."""
     if not config.enabled:
         return None
-    connectors = load_connectors(Path(config.directory))
+    keys = _client_keys(secrets)
+    connectors = _usable(load_connectors(Path(config.directory)), keys)
     address = _address(config, api_prefix)
 
     async def tell_the_user(user_id: str, connector_id: str) -> None:
@@ -93,7 +114,7 @@ def build_integrations(
         audit=security.audit_logger,
         forget_approvals=lambda user_id, capability: security.consents.revoke_grants(user_id, capability=capability),
         on_refused=tell_the_user,
-        oauth=build_oauth_app(connectors, DatabaseOAuthStore(sessions), address) if address else None,
+        oauth=build_oauth_app(connectors, DatabaseOAuthStore(sessions), address, keys) if address else None,
     )
     for spec in service.connectors.values():
         register_connector(spec, plugins)

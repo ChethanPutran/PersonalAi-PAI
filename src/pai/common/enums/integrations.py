@@ -16,6 +16,12 @@ class AuthKind(StrEnum):
     OAUTH = "oauth"  # the user signs in at the service in their browser
 
 
+class SignInClient(StrEnum):
+    """A company whose sign-in only knows apps the server's owner registered there (the keys are in ``.env``)."""
+
+    GOOGLE = "google"
+
+
 class ToolEffect(StrEnum):
     """What a tool does to the world. PAI decides this in the connector file; the server's own hints are not used."""
 

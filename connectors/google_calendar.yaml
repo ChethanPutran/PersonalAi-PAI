@@ -1,0 +1,68 @@
+# Google Calendar. Tools published by the server on 2026-12-23. Reading, and adding events for the user alone. Left out on
+# purpose: guests, answering invitations, deleting, and changing an event: Google writes to an event's guests when it
+# changes, and PAI cannot know beforehand whether it has any. An event goes to the user's main calendar only, because
+# others may see the rest.
+id: google_calendar
+name: Google Calendar
+description: See your calendars and events, and add events after asking you. It cannot invite people, change or delete events.
+auth: oauth
+client: google
+scopes: ["https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events.freebusy",
+  "https://www.googleapis.com/auth/calendar.events"]
+url: https://calendarmcp.googleapis.com/mcp/v1self
+keywords: "calendar event events meeting meetings appointment appointments agenda schedule busy free today tomorrow week"
+tools:
+  list_calendars:
+    effect: read
+    description: List the calendars the user has or follows, with the ids that the other calendar tools take as calendarId.
+  list_events:
+    effect: read
+    description: >-
+      List the events of a calendar between two times, such as "what is on tomorrow". Without times: the next 7 days.
+      Use it for anything about a day or a week; to look for an event by its topic use search_events.
+    parameters:
+      startTime: Start of the time range, local time without an offset, for example 2026-04-30T00:00:00. Now when left out.
+      endTime: End of the time range, written like startTime. 7 days after the start when left out.
+      timeZone: Only when the user names a time zone, for example Europe/Zurich.
+      calendarId: Id from list_calendars; the user's main calendar when left out.
+      fullText: Only events with these exact words in the title, text, place or guests.
+      orderBy: startTime for the order of the day, or startTimeDesc.
+      pageSize: Events to return, at most 250; 100 when left out.
+  search_events:
+    effect: read
+    description: Find events on the user's main calendar by topic when the day is not known, for example "dentist".
+    parameters:
+      query: What the event is about.
+      pageSize: Events to return, at most 50; 20 when left out.
+  get_event:
+    effect: read
+    description: Read one event in full (guests, place, text, links) by its id from list_events or search_events.
+    parameters:
+      eventId: The id of the event.
+      calendarId: The calendar it is on; the user's main calendar when left out.
+  suggest_time:
+    effect: read
+    description: >-
+      Find times when the user, or several people whose calendars the user may see, are free. It reads only; nobody is
+      invited or told.
+    parameters:
+      attendeeEmails: Mail addresses of the people, only ones the user gave.
+      startTime: Start of the time range to look in, local time without an offset, for example 2026-04-30T09:00:00.
+      endTime: End of the time range, written like startTime.
+      durationMinutes: How long the free time must be; 30 when left out.
+      timeZone: Only when the user names a time zone, for example Europe/Zurich.
+    literal: [attendeeEmails]
+  create_event:
+    effect: write
+    description: >-
+      Add an event to the user's own main Google calendar. Nobody can be invited: if the user wants guests, say that they
+      have to add them in Google Calendar. For a reminder from PAI itself use a schedule instead.
+    parameters:
+      summary: The title.
+      startTime: When it starts, local time without an offset, for example 2026-04-30T10:00:00.
+      endTime: When it ends, written like startTime. One hour after the start when the user gives no end.
+      allDay: true for whole days; startTime is then the first day and endTime the day after the last, both at 00:00:00.
+      timeZone: Only when the user names a time zone, for example Europe/Zurich.
+      location: The place.
+      description: More text about the event.
+      recurrenceData: 'For an event that repeats, a list with one rule, for example ["RRULE:FREQ=WEEKLY;BYDAY=MO"].'

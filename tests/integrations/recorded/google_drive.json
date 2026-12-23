@@ -1,0 +1,344 @@
+{
+ "copy_file": {
+  "properties": {
+   "fileId": {
+    "type": "string"
+   },
+   "parentId": {
+    "type": "string"
+   },
+   "pregeneratedId": {
+    "type": "string"
+   },
+   "title": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "fileId"
+  ],
+  "type": "object"
+ },
+ "create_file": {
+  "$defs": {
+   "AppProperty": {
+    "properties": {
+     "isPublic": {
+      "type": "boolean"
+     },
+     "name": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   }
+  },
+  "properties": {
+   "addAppProperties": {
+    "items": {
+     "$ref": "#/$defs/AppProperty"
+    },
+    "type": "array"
+   },
+   "base64Content": {
+    "type": "string"
+   },
+   "content": {
+    "type": "string"
+   },
+   "contentMimeType": {
+    "type": "string"
+   },
+   "disableConversionToGoogleType": {
+    "type": "boolean"
+   },
+   "inheritedPermissionsDisabled": {
+    "type": "boolean"
+   },
+   "mimeType": {
+    "type": "string"
+   },
+   "parentId": {
+    "type": "string"
+   },
+   "pregeneratedId": {
+    "type": "string"
+   },
+   "textContent": {
+    "type": "string"
+   },
+   "title": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "title"
+  ],
+  "type": "object"
+ },
+ "download_file_content": {
+  "properties": {
+   "exportMimeType": {
+    "type": "string"
+   },
+   "fileId": {
+    "type": "string"
+   },
+   "revisionId": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "fileId"
+  ],
+  "type": "object"
+ },
+ "get_file_metadata": {
+  "properties": {
+   "excludeContentSnippets": {
+    "type": "boolean"
+   },
+   "fileId": {
+    "type": "string"
+   },
+   "includeExternalityState": {
+    "type": "boolean"
+   },
+   "includeRichMetadata": {
+    "type": "boolean"
+   },
+   "snippetVerbosity": {
+    "enum": [
+     "UNSPECIFIED",
+     "BRIEF",
+     "MEDIUM",
+     "DETAILED",
+     "MAX_ALLOWED"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "fileId"
+  ],
+  "type": "object"
+ },
+ "get_file_permissions": {
+  "properties": {
+   "fileId": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "fileId"
+  ],
+  "type": "object"
+ },
+ "get_shared_drive_metadata": {
+  "properties": {
+   "sharedDriveId": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "sharedDriveId"
+  ],
+  "type": "object"
+ },
+ "list_file_revisions": {
+  "properties": {
+   "fileId": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "fileId"
+  ],
+  "type": "object"
+ },
+ "list_recent_files": {
+  "properties": {
+   "excludeContentSnippets": {
+    "type": "boolean"
+   },
+   "includeExternalityState": {
+    "type": "boolean"
+   },
+   "orderBy": {
+    "type": "string"
+   },
+   "pageSize": {
+    "format": "int32",
+    "type": "integer"
+   },
+   "pageToken": {
+    "type": "string"
+   },
+   "snippetVerbosity": {
+    "enum": [
+     "UNSPECIFIED",
+     "BRIEF",
+     "MEDIUM",
+     "DETAILED",
+     "MAX_ALLOWED"
+    ],
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "read_file_content": {
+  "properties": {
+   "fileId": {
+    "type": "string"
+   },
+   "includeComments": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "fileId"
+  ],
+  "type": "object"
+ },
+ "search_files": {
+  "properties": {
+   "excludeContentSnippets": {
+    "type": "boolean"
+   },
+   "includeExternalityState": {
+    "type": "boolean"
+   },
+   "includeRichMetadata": {
+    "type": "boolean"
+   },
+   "orderBy": {
+    "type": "string"
+   },
+   "pageSize": {
+    "format": "int32",
+    "type": "integer"
+   },
+   "pageToken": {
+    "type": "string"
+   },
+   "query": {
+    "type": "string"
+   },
+   "snippetVerbosity": {
+    "enum": [
+     "UNSPECIFIED",
+     "BRIEF",
+     "MEDIUM",
+     "DETAILED",
+     "MAX_ALLOWED"
+    ],
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "trash_file": {
+  "properties": {
+   "fileId": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "fileId"
+  ],
+  "type": "object"
+ },
+ "update_file": {
+  "$defs": {
+   "AppProperty": {
+    "properties": {
+     "isPublic": {
+      "type": "boolean"
+     },
+     "name": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
+   "DownloadRestriction": {
+    "properties": {
+     "restrictedReader": {
+      "type": "boolean"
+     },
+     "restrictedWriter": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "properties": {
+   "description": {
+    "type": "string"
+   },
+   "downloadRestriction": {
+    "$ref": "#/$defs/DownloadRestriction"
+   },
+   "etag": {
+    "type": "string"
+   },
+   "fileId": {
+    "type": "string"
+   },
+   "folderColorRgb": {
+    "type": "string"
+   },
+   "inheritedPermissionsDisabled": {
+    "type": "boolean"
+   },
+   "parentId": {
+    "type": "string"
+   },
+   "readOnly": {
+    "type": "boolean"
+   },
+   "readOnlyReason": {
+    "type": "string"
+   },
+   "removeAppProperties": {
+    "items": {
+     "$ref": "#/$defs/AppProperty"
+    },
+    "type": "array"
+   },
+   "starred": {
+    "type": "boolean"
+   },
+   "title": {
+    "type": "string"
+   },
+   "upsertAppProperties": {
+    "items": {
+     "$ref": "#/$defs/AppProperty"
+    },
+    "type": "array"
+   },
+   "writersCanShare": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "fileId"
+  ],
+  "type": "object"
+ }
+}

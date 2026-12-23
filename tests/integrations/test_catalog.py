@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pai.common.enums.integrations import AuthKind, ToolEffect
+from pai.common.enums.integrations import AuthKind, SignInClient, ToolEffect
 from pai.integrations.capabilities import service_manifest
 from pai.integrations.catalog import ConnectorFileError, load_connectors
 from pai.integrations.client import ServerTool
@@ -49,12 +49,18 @@ CHANGES = {
     "canva.create_design",
     "canva.create_folder",
     "canva.move_to_folder",
+    "gmail.create_draft",
+    "google_calendar.create_event",
+    "google_drive.create_file",
 }
 
 
 def test_the_shipped_connectors_load_and_only_the_named_tools_change_anything() -> None:
     connectors = load_connectors(SHIPPED)
-    assert set(connectors) == {"canva", "github", "huggingface", "huggingface_account", "mslearn", "notion"}
+    assert set(connectors) == {
+        *("canva", "github", "gmail", "google_calendar", "google_drive"),
+        *("huggingface", "huggingface_account", "mslearn", "notion"),
+    }
     assert connectors["github"].auth is AuthKind.TOKEN and connectors["github"].url.endswith("/readonly")
     assert connectors["github"].capability_id("list_issues") == "github.list_issues"
     effects = {
@@ -71,6 +77,9 @@ def test_the_shipped_connectors_load_and_only_the_named_tools_change_anything() 
         ("canva", "canva"),
         ("huggingface", "huggingface"),
         ("huggingface_account", "huggingface"),
+        ("gmail", "gmail"),
+        ("google_calendar", "google_calendar"),
+        ("google_drive", "google_drive"),
     ],
 )
 def test_a_connector_file_fits_the_real_server(connector: str, recording: str) -> None:
@@ -88,6 +97,18 @@ def test_pai_cannot_wipe_a_notion_page() -> None:
     assert not {"new_str", "allow_deleting_content", "template_id", "is_skill"} & set(rule.parameters)
 
 
+def test_nothing_pai_does_at_google_reaches_other_people() -> None:
+    connectors = load_connectors(SHIPPED)
+    google = {spec.id: spec for spec in connectors.values() if spec.client is SignInClient.GOOGLE}
+    assert set(google) == {"gmail", "google_calendar", "google_drive"}
+    assert all(spec.url.endswith("/mcp/v1self") for spec in google.values())
+    assert "https://www.googleapis.com/auth/gmail.modify" not in google["gmail"].scopes
+    assert google["gmail"].tools["create_draft"].literal == ("to", "cc", "bcc")
+    event = set(google["google_calendar"].tools["create_event"].parameters)
+    assert not {"attendees", "attendeeEmails", "calendarId", "visibility"} & event
+    assert "parentId" not in google["google_drive"].tools["create_file"].parameters
+
+
 def test_a_file_that_follows_the_rules_is_read(tmp_path: Path) -> None:
     rule = load_connectors(write(tmp_path))["demo"].tools["send"]
     assert rule.effect is ToolEffect.OUTWARD and rule.literal == ("to",) and rule.timeout_seconds == 30
@@ -100,6 +121,8 @@ def test_a_file_that_follows_the_rules_is_read(tmp_path: Path) -> None:
         ({"url": "https://user:pw@demo.example/mcp"}, "https"),
         ({"id": "x_demo"}, "reserved"),
         ({"auth": "token"}, "token_help"),
+        ({"client": "google"}, "client"),
+        ({"client": "nobody"}, "client"),
         ({"account": {"tool": "whoami", "field": "login"}}, "whoami"),
         ({"surprise": 1}, "surprise"),
         ({"tools": {}}, "tools"),

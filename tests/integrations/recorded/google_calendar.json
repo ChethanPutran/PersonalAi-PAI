@@ -1,0 +1,612 @@
+{
+ "create_event": {
+  "$defs": {
+   "Attachment": {
+    "properties": {
+     "fileUrl": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "fileUrl"
+    ],
+    "type": "object"
+   },
+   "Attendee": {
+    "properties": {
+     "additionalGuests": {
+      "format": "int32",
+      "type": "integer"
+     },
+     "comment": {
+      "type": "string"
+     },
+     "displayName": {
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "optionalAttendee": {
+      "type": "boolean"
+     },
+     "organizer": {
+      "type": "boolean"
+     },
+     "resource": {
+      "type": "boolean"
+     },
+     "responseStatus": {
+      "type": "string"
+     },
+     "self": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "email"
+    ],
+    "type": "object"
+   },
+   "GuestPermissions": {
+    "properties": {
+     "guestsCanInviteOthers": {
+      "type": "boolean"
+     },
+     "guestsCanModify": {
+      "type": "boolean"
+     },
+     "guestsCanSeeGuests": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "OfficeLocationDetails": {
+    "properties": {
+     "buildingId": {
+      "type": "string"
+     },
+     "deskId": {
+      "type": "string"
+     },
+     "floorId": {
+      "type": "string"
+     },
+     "floorSectionId": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "Reminder": {
+    "properties": {
+     "method": {
+      "type": "string"
+     },
+     "minutes": {
+      "format": "int32",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "method",
+     "minutes"
+    ],
+    "type": "object"
+   },
+   "WorkingLocationProperties": {
+    "properties": {
+     "customLocationLabel": {
+      "type": "string"
+     },
+     "officeLocation": {
+      "$ref": "#/$defs/OfficeLocationDetails"
+     },
+     "timeZone": {
+      "type": "string"
+     },
+     "type": {
+      "enum": [
+       "WORKING_LOCATION_TYPE_UNSPECIFIED",
+       "HOME_OFFICE",
+       "CUSTOM_LOCATION",
+       "OFFICE_LOCATION"
+      ],
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "properties": {
+   "addGoogleMeetUrl": {
+    "type": "boolean"
+   },
+   "allDay": {
+    "type": "boolean"
+   },
+   "attachments": {
+    "items": {
+     "$ref": "#/$defs/Attachment"
+    },
+    "type": "array"
+   },
+   "attendeeEmails": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "attendees": {
+    "items": {
+     "$ref": "#/$defs/Attendee"
+    },
+    "type": "array"
+   },
+   "availability": {
+    "enum": [
+     "AVAILABILITY_UNSPECIFIED",
+     "AVAILABILITY_BUSY",
+     "AVAILABILITY_FREE"
+    ],
+    "type": "string"
+   },
+   "calendarId": {
+    "type": "string"
+   },
+   "colorId": {
+    "type": "string"
+   },
+   "description": {
+    "type": "string"
+   },
+   "endTime": {
+    "type": "string"
+   },
+   "eventType": {
+    "enum": [
+     "EVENT_TYPE_UNSPECIFIED",
+     "DEFAULT",
+     "OUT_OF_OFFICE",
+     "FOCUS_TIME",
+     "WORKING_LOCATION",
+     "BIRTHDAY",
+     "FROM_GMAIL"
+    ],
+    "type": "string"
+   },
+   "googleMeetUrl": {
+    "type": "string"
+   },
+   "guestPermissions": {
+    "$ref": "#/$defs/GuestPermissions"
+   },
+   "location": {
+    "type": "string"
+   },
+   "notificationLevel": {
+    "enum": [
+     "NOTIFICATION_LEVEL_UNSPECIFIED",
+     "NONE",
+     "EXTERNAL_ONLY",
+     "ALL"
+    ],
+    "type": "string"
+   },
+   "overrideReminders": {
+    "items": {
+     "$ref": "#/$defs/Reminder"
+    },
+    "type": "array"
+   },
+   "recurrenceData": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "startTime": {
+    "type": "string"
+   },
+   "summary": {
+    "type": "string"
+   },
+   "timeZone": {
+    "type": "string"
+   },
+   "useDefaultReminders": {
+    "type": "boolean"
+   },
+   "visibility": {
+    "type": "string"
+   },
+   "workingLocationProperties": {
+    "$ref": "#/$defs/WorkingLocationProperties"
+   }
+  },
+  "required": [
+   "summary",
+   "startTime",
+   "endTime"
+  ],
+  "type": "object"
+ },
+ "get_event": {
+  "properties": {
+   "calendarId": {
+    "type": "string"
+   },
+   "eventId": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "eventId"
+  ],
+  "type": "object"
+ },
+ "list_calendars": {
+  "properties": {
+   "pageSize": {
+    "format": "int32",
+    "type": "integer"
+   },
+   "pageToken": {
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "list_events": {
+  "properties": {
+   "calendarId": {
+    "type": "string"
+   },
+   "endTime": {
+    "type": "string"
+   },
+   "eventType": {
+    "items": {
+     "enum": [
+      "EVENT_TYPE_UNSPECIFIED",
+      "DEFAULT",
+      "OUT_OF_OFFICE",
+      "FOCUS_TIME",
+      "WORKING_LOCATION",
+      "BIRTHDAY",
+      "FROM_GMAIL"
+     ],
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "eventTypeFilter": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "fullText": {
+    "type": "string"
+   },
+   "orderBy": {
+    "type": "string"
+   },
+   "pageSize": {
+    "format": "int32",
+    "type": "integer"
+   },
+   "pageToken": {
+    "type": "string"
+   },
+   "startTime": {
+    "type": "string"
+   },
+   "timeZone": {
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "respond_to_event": {
+  "properties": {
+   "calendarId": {
+    "type": "string"
+   },
+   "eventId": {
+    "type": "string"
+   },
+   "notificationLevel": {
+    "enum": [
+     "NOTIFICATION_LEVEL_UNSPECIFIED",
+     "NONE",
+     "EXTERNAL_ONLY",
+     "ALL"
+    ],
+    "type": "string"
+   },
+   "responseComment": {
+    "type": "string"
+   },
+   "responseStatus": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "eventId",
+   "responseStatus"
+  ],
+  "type": "object"
+ },
+ "search_events": {
+  "properties": {
+   "pageSize": {
+    "format": "int32",
+    "type": "integer"
+   },
+   "pageToken": {
+    "type": "string"
+   },
+   "query": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "query"
+  ],
+  "type": "object"
+ },
+ "suggest_time": {
+  "$defs": {
+   "Preferences": {
+    "properties": {
+     "endHour": {
+      "type": "string"
+     },
+     "excludeWeekends": {
+      "type": "boolean"
+     },
+     "pageSize": {
+      "format": "int32",
+      "type": "integer"
+     },
+     "startHour": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   }
+  },
+  "properties": {
+   "attendeeEmails": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "durationMinutes": {
+    "format": "int32",
+    "type": "integer"
+   },
+   "endTime": {
+    "type": "string"
+   },
+   "preferences": {
+    "$ref": "#/$defs/Preferences"
+   },
+   "startTime": {
+    "type": "string"
+   },
+   "timeZone": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "attendeeEmails",
+   "startTime",
+   "endTime"
+  ],
+  "type": "object"
+ },
+ "update_event": {
+  "$defs": {
+   "Attachment": {
+    "properties": {
+     "fileUrl": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "fileUrl"
+    ],
+    "type": "object"
+   },
+   "Attendee": {
+    "properties": {
+     "additionalGuests": {
+      "format": "int32",
+      "type": "integer"
+     },
+     "comment": {
+      "type": "string"
+     },
+     "displayName": {
+      "type": "string"
+     },
+     "email": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "optionalAttendee": {
+      "type": "boolean"
+     },
+     "organizer": {
+      "type": "boolean"
+     },
+     "resource": {
+      "type": "boolean"
+     },
+     "responseStatus": {
+      "type": "string"
+     },
+     "self": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "email"
+    ],
+    "type": "object"
+   },
+   "GuestPermissions": {
+    "properties": {
+     "guestsCanInviteOthers": {
+      "type": "boolean"
+     },
+     "guestsCanModify": {
+      "type": "boolean"
+     },
+     "guestsCanSeeGuests": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "Reminder": {
+    "properties": {
+     "method": {
+      "type": "string"
+     },
+     "minutes": {
+      "format": "int32",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "method",
+     "minutes"
+    ],
+    "type": "object"
+   }
+  },
+  "properties": {
+   "addGoogleMeetUrl": {
+    "type": "boolean"
+   },
+   "addedAttachments": {
+    "items": {
+     "$ref": "#/$defs/Attachment"
+    },
+    "type": "array"
+   },
+   "addedAttendeeEmails": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "addedAttendees": {
+    "items": {
+     "$ref": "#/$defs/Attendee"
+    },
+    "type": "array"
+   },
+   "allDay": {
+    "type": "boolean"
+   },
+   "availability": {
+    "enum": [
+     "AVAILABILITY_UNSPECIFIED",
+     "AVAILABILITY_BUSY",
+     "AVAILABILITY_FREE"
+    ],
+    "type": "string"
+   },
+   "calendarId": {
+    "type": "string"
+   },
+   "colorId": {
+    "type": "string"
+   },
+   "description": {
+    "type": "string"
+   },
+   "endTime": {
+    "type": "string"
+   },
+   "eventId": {
+    "type": "string"
+   },
+   "googleMeetUrl": {
+    "type": "string"
+   },
+   "guestPermissions": {
+    "$ref": "#/$defs/GuestPermissions"
+   },
+   "location": {
+    "type": "string"
+   },
+   "notificationLevel": {
+    "enum": [
+     "NOTIFICATION_LEVEL_UNSPECIFIED",
+     "NONE",
+     "EXTERNAL_ONLY",
+     "ALL"
+    ],
+    "type": "string"
+   },
+   "overrideReminders": {
+    "items": {
+     "$ref": "#/$defs/Reminder"
+    },
+    "type": "array"
+   },
+   "removedAttachmentFileUrls": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "removedAttendeeEmails": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "startTime": {
+    "type": "string"
+   },
+   "summary": {
+    "type": "string"
+   },
+   "timeZone": {
+    "type": "string"
+   },
+   "useDefaultReminders": {
+    "type": "boolean"
+   },
+   "visibility": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "eventId"
+  ],
+  "type": "object"
+ }
+}

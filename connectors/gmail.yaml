@@ -1,0 +1,55 @@
+# Gmail. Tools published by the server on 2026-12-23. Reading mail and writing drafts. Left out on purpose: sending,
+# replying and forwarding, trash and spam, and labels: they need the permission `gmail.modify`, which can also trash mail.
+# `gmail.compose` could send too; what stops it is this list and the address (/v1self has no tool that sends).
+id: gmail
+name: Gmail
+description: Find and read your mail, and write drafts after asking you. It cannot send or delete mail.
+auth: oauth
+client: google
+scopes: ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"]
+url: https://gmailmcp.googleapis.com/mcp/v1self
+keywords: "gmail mail mails email emails inbox message messages thread unread sender draft drafts reply newsletter"
+tools:
+  search_threads:
+    effect: read
+    description: >-
+      Find mail conversations in the user's Gmail, newest first: subject, sender, date, a short preview and the ids that
+      get_thread and get_message need. The full text is not included.
+    parameters:
+      query: >-
+        A Gmail search, not a sentence. Words, and from:, to:, subject:, is:unread, in:inbox, has:attachment,
+        newer_than:2d, after:2026/02/01, before:2026/02/02 (that day is not included), OR, and - to leave out. For example
+        "from:dana is:unread newer_than:7d". Few words find more. Leave out to list the latest mail.
+      pageSize: Conversations to return, 1 to 50; 20 when left out.
+  get_thread:
+    effect: read
+    description: Read one mail conversation in full, every message of it, by the id from search_threads. Drafts are left out.
+    parameters:
+      threadId: The id of the conversation (`id` of an entry of `threads`).
+  get_message:
+    effect: read
+    description: Read one single mail in full, with the names of its attachments, by its message id from search_threads.
+    parameters:
+      messageId: The id of the message.
+  list_labels:
+    effect: read
+    description: List the labels of the user's Gmail with their names, to search with label:NAME in search_threads.
+  list_drafts:
+    effect: read
+    description: List the drafts in the user's Gmail that are not sent yet, with their ids and who they are for.
+    parameters:
+      query: A Gmail search to choose among the drafts, for example "subject:invoice"; leave out for all.
+      pageSize: Drafts to return, 1 to 50; 20 when left out.
+  create_draft:
+    effect: write
+    description: >-
+      Write a new mail, or an answer to one, as a DRAFT in the user's Gmail. It is not sent: the user reads it in Gmail
+      and sends it there. PAI cannot send mail, so say that it is a draft.
+    parameters:
+      to: Mail addresses of the recipients, only ones the user gave.
+      cc: Mail addresses for a copy, only ones the user gave.
+      bcc: Mail addresses for a hidden copy, only ones the user gave.
+      subject: The subject line.
+      body: The text of the mail, plain text without Markdown.
+      replyToMessageId: For an answer, the id of the message that is answered.
+    literal: [to, cc, bcc]

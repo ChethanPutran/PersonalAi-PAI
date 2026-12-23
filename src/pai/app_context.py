@@ -388,6 +388,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     )
     integrations = build_integrations(
         config.integrations,
+        config.secrets,
         database.sessionmaker,
         plugins=plugin_manager,
         router=capability_router,
