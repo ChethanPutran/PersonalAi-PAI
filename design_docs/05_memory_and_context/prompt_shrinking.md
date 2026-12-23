@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 1.0 |
 | Related | [token_budget_and_context_guard.md](../10_llm_and_voice/token_budget_and_context_guard.md) (PAI-LLM-009), [rolling_conversation_summary.md](rolling_conversation_summary.md) (PAI-MEM-008), [recall_for_prompts.md](recall_for_prompts.md), [context_management.md](context_management.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) |
-| Implementation references | `prompts/shrink.py` (`shrink`, `planner_steps`, `reply_steps`), `planning/goal_decomposer.py` (retry after `PromptTooLarge`), `orchestration/orchestrator.py` (`_chat_reply`). Before the change: | `planning/goal_decomposer.py` (history 10 x 300 chars, memory 2000 chars, `widen`), `orchestration/orchestrator.py:~1117` (history, `memory_block_max_size`, `tool_summary_block_max_size`), `orchestration/result_block.py` (`fit_json`), `planning/capability_select.py` (`restrict`, `widen`), `agent/loop.py` (`HISTORY_CHAR_BUDGET`, `_messages`) |
+| Implementation references | `prompts/shrink.py` (`shrink`, `planner_steps`, `reply_steps`), `planning/goal_decomposer.py` (retry after `PromptTooLarge`), `orchestration/reply_composer.py` (`ReplyComposer.compose`). Before the change: | `planning/goal_decomposer.py` (history 10 x 300 chars, memory 2000 chars, `widen`), `orchestration/orchestrator.py:~1117` (history, `memory_block_max_size`, `tool_summary_block_max_size`), `orchestration/result_block.py` (`fit_json`), `planning/capability_select.py` (`restrict`, `widen`), `agent/loop.py` (`HISTORY_CHAR_BUDGET`, `_messages`) |
 
 ## 2. Problem Statement
 

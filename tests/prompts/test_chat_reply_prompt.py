@@ -219,7 +219,7 @@ def test_reply_may_only_claim_steps_that_ran():
 
 
 def test_steps_block_lists_each_result_with_its_status():
-    from pai.orchestration.orchestrator import _steps_block
+    from pai.orchestration.reply_composer import _steps_block
 
     assert _steps_block([]) == "(none)"
     out = _steps_block(
