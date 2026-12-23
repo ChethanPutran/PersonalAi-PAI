@@ -8,11 +8,11 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`; the API and the screens to connect one are next |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and the API to connect one exists; the screens are next |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 0.8 |
+| Version | 0.9 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
-| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/executors/mcp.py`, `connectors/`. Expected: `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
+| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `connectors/`. Expected: `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
 
 ## 2. Problem Statement
 
@@ -287,10 +287,19 @@ unique key already permits a second. Microsoft needs that second one in phase 6
 (a personal and a work account).
 
 ### 5.11 API
-`/api/v1/integrations`: `GET` (catalog + my status) · `POST /{connector}/connect` · `POST /{connector}/token` · `GET
-/oauth/{issuer_hash}/callback` · `GET|PATCH /{id}/tools` · `POST /{id}/check` · `DELETE /{id}` · `POST /custom`. Owner only,
-someone else's = 404; device tokens refused. Admin: `/admin/integrations` (which connectors are offered, client credentials
-set or missing, callback check, counts and errors; never a user's content).
+Built (`src/pai/api/routes/integrations.py`, under `/api/v1/integrations`; owner only, someone else's = 404, device tokens refused, 403
+`integrations_disabled` while switched off):
+
+| Route | Does |
+|---|---|
+| `GET /` | Every service of the catalogue, each with the caller's connection (account, status, tools on) or none |
+| `POST /{connector}/connect` `{token?}` | Tries the token, then connects. 422 `auth`, `forbidden` or `bad_token`: another token is needed; 502: the service's fault |
+| `PUT /{id}/token` | A new token for a connection; the old one stays if the new one is refused |
+| `GET /{id}/tools`, `PUT /{id}/tools/{tool}` `{enabled}` | What PAI can do there, in our words, and a switch for each |
+| `DELETE /{id}` | Disconnect: the token and the tools are deleted |
+
+Every change is in the audit log (`integration_changed`, never a token). Later: the OAuth callback (phase 2), `POST /custom` (phase 5) and
+`/admin/integrations` (which connectors are offered, client credentials set or missing, counts and errors; never a user's content).
 
 ### 5.12 Configuration
 Built: `integrations:` `enabled` (false), `directory` (`./connectors`), `max_result_bytes` (65536); all read at startup. The time limit is
@@ -391,6 +400,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 0.6 | 2026-12-23 | Phase 1, first part: connector files for GitHub, Hugging Face and Microsoft Learn, their checks, the tables and encrypted tokens. Parameters are described in PAI's words too; the tables hold only what phase 1 needs |
 | 0.7 | 2026-12-23 | Phase 1, second part: the client, the schema filter and `IntegrationService`. Tried on the live Hugging Face and Microsoft Learn servers; GitHub refused a made-up token as it should |
 | 0.8 | 2026-12-23 | Phase 1, third part: the tools are capabilities with authorization, approvals, audit, risk and taint. Tested through the whole app with a pretend service: chat, agent, schedule, admin policy, two users. An error that names its own `FailureClass` is no longer classified from its words. Found on the way: the admin policy did not hold for agents (ISS-0410, fixed) |
+| 0.9 | 2026-12-23 | Phase 1, fourth part: the API |
 
 ## 13. References
 

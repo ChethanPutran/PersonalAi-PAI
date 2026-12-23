@@ -75,7 +75,7 @@ def isolated_config(tmp_path):
     """
     from pai.config.loader import load_config
 
-    c = load_config()
+    c = load_config().model_copy(deep=True)  # load_config hands everyone the same object
     c.database.url = f"sqlite+aiosqlite:///{tmp_path / 'pai.db'}"
     c.memory.long_term.db_url = f"sqlite+aiosqlite:///{tmp_path / 'lt.db'}"
     c.memory.episodic.db_url = f"sqlite+aiosqlite:///{tmp_path / 'ep.db'}"

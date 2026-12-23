@@ -191,6 +191,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 | 2026-12-22 | Skills phase 2a (PAI-ORCH-023): "make me a skill that ..." writes a draft the user reviews and saves (route `skill_draft`, `/skill new`, `POST /skills/draft`), and the app's skill editor |
 | 2026-12-22 | Skills phase 1 (PAI-ORCH-023): step-by-step procedures through the hierarchical engine, `/skills` API, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default |
 | 2026-12-22 | Designed, no code: integrations over MCP (PAI-PLG-019) and Skills 0.2 with step-by-step procedures (PAI-ORCH-023); they replace Parts C and A of PAI-AGT-006 |
+| 2026-12-23 | Integrations phase 1, fourth part (PAI-PLG-019): the API to connect a service, switch its tools and disconnect it |
 | 2026-12-23 | Integrations phase 1, third part (PAI-PLG-019): the tools of a connected service work from chat, agents and schedules with approvals and audit; off by default, no screen to connect one yet. ISS-0410 fixed: "Ask before each use" now holds for agents |
 | 2026-12-23 | Integrations phase 1, second part (PAI-PLG-019): services can be connected and called in code; not yet from chat or the app |
 | 2026-12-23 | Integrations phase 1, first part (PAI-PLG-019): connector files and encrypted storage; nothing calls a service yet |

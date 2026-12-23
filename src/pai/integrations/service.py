@@ -18,7 +18,9 @@ from pai.integrations.capabilities import tool_entry
 from pai.integrations.catalog import ConnectorSpec
 from pai.integrations.client import CallProblem, ServiceCallError, ServiceClient
 from pai.integrations.tools import offered_tools
-from pai.storage.models import IntegrationConnectionModel
+from pai.security.audit.logger import AuditLogger
+from pai.security.audit.models import AuditEventType
+from pai.storage.models import IntegrationConnectionModel, IntegrationToolModel
 from pai.storage.repositories.integration import AlreadyConnectedError, IntegrationRepository
 from pai.tasks.failure import FailureClass
 
@@ -59,12 +61,14 @@ class IntegrationService:
         client: ServiceClient,
         *,
         on_change: Callable[[str], None] = lambda user_id: None,
+        audit: AuditLogger | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.connectors = connectors
         self._sessions = sessions
         self._client = client
         self._on_change = on_change  # told the user id whenever the tools a user can reach may differ
+        self._audit = audit
         self._clock = clock
         self._breakers: dict[tuple[str, str], _Breaker] = {}
 
@@ -74,6 +78,11 @@ class IntegrationService:
         """The user's connections, oldest first."""
         async with self._sessions() as session:
             return await IntegrationRepository(session).list_for_user(user_id)
+
+    async def tools(self, user_id: str) -> list[IntegrationToolModel]:
+        """The tools of all the user's connections, by name."""
+        async with self._sessions() as session:
+            return await IntegrationRepository(session).list_tools(user_id)
 
     async def connect(self, user_id: str, connector_id: str, token: str | None = None) -> IntegrationConnectionModel:
         """Connect a service after trying it: only a token that works is stored."""
@@ -92,12 +101,12 @@ class IntegrationService:
             await repo.save_tools(row, tools)
             await session.commit()
         self._forget_failures(user_id, spec.id)
-        self._on_change(user_id)
+        self._changed(user_id, spec.id, "connected")
         return row
 
     async def replace_token(self, user_id: str, connection_id: str, token: str) -> None:
         """Give a connection a new token (an old one ran out), after trying it. The tools switched off stay off."""
-        spec = self._spec((await self._owned(user_id, connection_id)).connector_id)
+        spec = self._spec((await self.connection(user_id, connection_id)).connector_id)
         checked = self._checked_token(spec, token)
         if checked is None:
             raise IntegrationError("no_token_needed", f"{spec.name} works without a token.")
@@ -110,24 +119,25 @@ class IntegrationService:
             await repo.set_status(row, ConnectionStatus.ACTIVE)
             await session.commit()
         self._forget_failures(user_id, spec.id)
-        self._on_change(user_id)
+        self._changed(user_id, spec.id, "given a new token")
 
     async def disconnect(self, user_id: str, connection_id: str) -> None:
         """Forget a connection with its token and tools."""
+        row = await self.connection(user_id, connection_id)
         async with self._sessions() as session:
-            if not await IntegrationRepository(session).delete(user_id, connection_id):
-                raise self._not_found()
+            await IntegrationRepository(session).delete(user_id, connection_id)
             await session.commit()
-        self._on_change(user_id)
+        self._changed(user_id, row.connector_id, "disconnected")
 
     async def set_tool_enabled(self, user_id: str, connection_id: str, tool: str, *, enabled: bool) -> None:
         """Switch one tool of a connection on or off."""
+        row = await self.connection(user_id, connection_id)
         async with self._sessions() as session:
             repo = IntegrationRepository(session)
             if not await repo.set_tool_enabled(user_id, connection_id, tool, enabled=enabled):
                 raise self._not_found()
             await session.commit()
-        self._on_change(user_id)
+        self._changed(user_id, row.connector_id, f"{tool} switched {'on' if enabled else 'off'}")
 
     # --------------------------------------------------------------- offering
 
@@ -176,6 +186,14 @@ class IntegrationService:
 
     # --------------------------------------------------------------- helpers
 
+    def _changed(self, user_id: str, connector_id: str, what: str) -> None:
+        """The user changed a connection: write it to the audit log and refresh what they can reach."""
+        if self._audit is not None:
+            self._audit.record(
+                AuditEventType.INTEGRATION_CHANGED, user_id=user_id, plugin_id=connector_id, allowed=True, reason=what
+            )
+        self._on_change(user_id)
+
     def _spec(self, connector_id: str) -> ConnectorSpec:
         spec = self.connectors.get(connector_id)
         if spec is None:
@@ -192,7 +210,8 @@ class IntegrationService:
             raise self._not_found()
         return row
 
-    async def _owned(self, user_id: str, connection_id: str) -> IntegrationConnectionModel:
+    async def connection(self, user_id: str, connection_id: str) -> IntegrationConnectionModel:
+        """One connection of the user; ``IntegrationError`` ``not_found`` when it is not theirs."""
         async with self._sessions() as session:
             return await self._row(IntegrationRepository(session), user_id, connection_id)
 

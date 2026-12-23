@@ -3,22 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import pytest
 import pytest_asyncio
-import yaml
+from fastapi import FastAPI
 
 from pai.agent.sources import OrchestratorCapabilitySource, ToolFailed
 from pai.app_context import PAIAppContext
 from pai.common.enums.integrations import MCP_EXECUTOR, SERVER_TARGET, AuthKind
 from pai.common.enums.permission import Origin
-from pai.integrations import wiring
-from pai.integrations.catalog import ConnectorSpec
-from pai.integrations.client import ServiceClient
 from pai.integrations.service import IntegrationService
 from pai.orchestration.capability_effects import irreversible_capabilities, unavailable_capabilities
 from pai.orchestration.capability_router import CapabilityNotAvailable
@@ -32,11 +27,9 @@ from pai.plugins.policies import ASK_EACH_USE_REASON
 from pai.security.audit.models import AuditEventType
 from pai.security.authorization.decision import DecisionEffect
 from pai.security.consent.models import ConsentError, GrantRequest
-from pai.server.factory import create_application
 from pai.tasks.models import Task, TaskStatus
 from pai_trace import sensitive
 from tests.integrations.fake_service import GOOD_TOKEN, FakeService
-from tests.leaks.helpers import isolated_config
 
 SETTLE_SECONDS = 5.0
 
@@ -86,43 +79,11 @@ class World:
         )
 
 
-@pytest.fixture
-def full_spec(spec: ConnectorSpec) -> ConnectorSpec:
-    """The pretend service with a tool of each effect the tests need."""
-    about = "This is a tool of a service that exists only in the tests of PAI."
-    tools = {
-        "note": {"effect": "write", "description": f"Save a note. {about}", "parameters": {"text": "The note."}},
-        "send": {
-            "effect": "outward",
-            "description": f"Send a message. {about}",
-            "parameters": {"to": "Who gets it.", "text": "The message."},
-            "literal": ["to"],
-        },
-    }
-    data = spec.model_dump(mode="json")
-    return ConnectorSpec.model_validate({**data, "keywords": "gizmo", "tools": {**data["tools"], **tools}})
-
-
 @pytest_asyncio.fixture
-async def world(
-    tmp_path: Path,
-    full_spec: ConnectorSpec,
-    client: ServiceClient,
-    service: FakeService,
-    monkeypatch: pytest.MonkeyPatch,
-) -> AsyncIterator[World]:
-    folder = tmp_path / "connectors"
-    folder.mkdir()
-    (folder / "demo.yaml").write_text(yaml.safe_dump(full_spec.model_dump(mode="json")), encoding="utf-8")
-    config = isolated_config(tmp_path)
-    config.integrations.enabled = True
-    config.integrations.directory = str(folder)
-    monkeypatch.setattr(wiring, "ServiceClient", lambda **_: client)
-    app = create_application(config)
-    async with app.router.lifespan_context(app):
-        ctx = app.state.context
-        await ctx.integrations.connect("ana", "demo", GOOD_TOKEN)
-        yield World(ctx, ctx.integrations, service)
+async def world(app: FastAPI, service: FakeService) -> World:
+    ctx = app.state.context
+    await ctx.integrations.connect("ana", "demo", GOOD_TOKEN)
+    return World(ctx, ctx.integrations, service)
 
 
 async def offered(world: World, user: str) -> dict[str, Any]:
