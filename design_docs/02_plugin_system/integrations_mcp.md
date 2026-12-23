@@ -10,7 +10,7 @@
 | Status | Proposed |
 | Implementation status | Not started. Design only (2026-12-22) |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 0.2 |
+| Version | 0.3 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | none yet. Expected: `src/pai/integrations/`, `src/pai/executors/mcp.py`, `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
 
@@ -18,7 +18,7 @@
 
 PAI acts on the user's devices and on data it holds itself. It cannot read the user's mail, calendar, cloud files or
 repositories. The owner wants Google Calendar, Gmail, Drive, GitHub and YouTube first, then Microsoft (Outlook, Teams, OneDrive)
-and others, all over one protocol: MCP. PAI becomes an MCP **host** (client). Exposing PAI itself as an MCP server is a
+and others (Hugging Face, Notion, Todoist, Canva), all over one protocol: MCP. PAI becomes an MCP **host** (client). Exposing PAI itself as an MCP server is a
 different feature and not covered.
 
 ## 3. Goals and Non-Goals
@@ -40,20 +40,28 @@ different feature and not covered.
 
 | Service | Official MCP server | How PAI connects | Consequence |
 |---|---|---|---|
-| Gmail | Yes, generally available: `https://gmailmcp.googleapis.com/mcp/v1` | OAuth with the owner's own Google Cloud client | Phase 2 |
-| Google Calendar | Yes: `https://calendarmcp.googleapis.com/mcp/v1` | same client | Phase 2 |
-| Google Drive | Yes: `https://drivemcp.googleapis.com/mcp/v1` | same client | Phase 2 |
+| Gmail | Yes, generally available: `https://gmailmcp.googleapis.com/mcp/v1` | OAuth with the owner's own Google Cloud client | Phase 3 |
+| Google Calendar | Yes: `https://calendarmcp.googleapis.com/mcp/v1` | same client | Phase 3 |
+| Google Drive | Yes: `https://drivemcp.googleapis.com/mcp/v1` | same client | Phase 3 |
 | GitHub | Yes: `https://api.githubcopilot.com/mcp/`, read-only form `/readonly`, `X-MCP-Toolsets` header | Personal access token, or an own GitHub App (no dynamic registration) | Phase 1: a token needs no callback URL |
-| YouTube | **No** server in Google's lists | PAI's own small MCP server over the YouTube Data API v3 | Phase 4 |
+| Hugging Face | Yes: `https://huggingface.co/mcp` | Answers without an account; OAuth for the user's own data | Phase 1 without sign-in, phase 2 with it |
+| Notion | Yes: `https://mcp.notion.com/mcp` | OAuth, PAI registers itself | Phase 2 |
+| Todoist | Yes: `https://ai.todoist.net/mcp` | OAuth, PAI registers itself | Phase 2 |
+| Canva | Yes: `https://mcp.canva.com/mcp` | OAuth, PAI registers itself | Phase 2 |
+| YouTube | **No** server in Google's lists | PAI's own small MCP server over the YouTube Data API v3 | Phase 5 |
 | Spotify | **None found** | see 4.1 | **Dropped** (owner, 2026-12-23) |
-| Outlook mail and calendar, OneDrive | Only Work IQ, for organisations (below) | PAI's own MCP server over Microsoft Graph, one Entra app for personal and work accounts | Phase 5 |
-| Teams (chats, channels) | same | same server; Graph supports it for **work or school accounts only** | Phase 5, hidden for a personal account |
+| Outlook mail and calendar, OneDrive | Only Work IQ, for organisations (below) | PAI's own MCP server over Microsoft Graph, one Entra app for personal and work accounts | Phase 6 |
+| Teams (chats, channels) | same | same server; Graph supports it for **work or school accounts only** | Phase 6, hidden for a personal account |
 | Work IQ (Microsoft 365) | Yes: `https://workiq.svc.cloud.microsoft/mcp` | Entra app, tenant admin consent, a Microsoft 365 Copilot licence per user and usage-based billing | Not used: Graph covers the same services without the licence |
-| Microsoft Learn | Yes: `https://learn.microsoft.com/api/mcp`, no sign-in (from the owner's notes, not re-checked) | none | Phase 1 smoke test |
+| Microsoft Learn | Yes: `https://learn.microsoft.com/api/mcp`, no sign-in (checked 2026-12-23) | none | Phase 1 smoke test |
 
 Notes that shape the design:
+- **Self-registration.** The sign-in metadata of Hugging Face, Notion, Todoist and Canva (read from the servers on 2026-12-23) offers a
+  registration endpoint and client metadata documents, so the owner creates no app there. Google, GitHub, Slack, Asana and Box offer
+  neither. That is why these four come before Google: they prove the OAuth flow without a cloud project. Not yet known: which
+  callback addresses each of them accepts, and what their free plans allow. No account was connected and no tool was called.
 - Google also serves `/mcp/v1self` for hosts without *elicitation* (the server asking the user something mid-call). Gmail
-  `send_message` and Calendar `delete_event` are missing there, so phase 2 cannot send mail **by construction**.
+  `send_message` and Calendar `delete_event` are missing there, so phase 3 cannot send mail **by construction**.
 - Google requires "Use this client for an AI-powered agent" on the OAuth client, and offline access for refresh tokens.
 - YouTube allows 100 `search.list` calls a day **per Google project** (all PAI users share them), and captions can be
   downloaded only with permission to edit the video, so "summarise this video's transcript" is not possible officially.
@@ -161,9 +169,10 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 | calendar | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event`, `update_event` (no attendees) | with attendees, `respond_to_event`, `delete_event` |
 | drive | `search_files`, `list_recent_files`, `get_file_metadata`, `read_file_content`, `download_file_content` | `create_file`, `copy_file` | `share_file`, `update_file`, `trash_file` |
 | github | toolsets `repos`, `issues`, `pull_requests` on the `/readonly` URL | none in phase 1 | issue and PR writes, merge; exact names taken from a recorded `tools/list` |
+| huggingface, notion, todoist, canva | to be written from a recorded `tools/list` when the phase starts | reading, and private writes such as adding a task or a page (asks) | sharing, inviting, publishing, deleting |
 | youtube (ours) | `search`, `get_video`, `list_my_playlists`, `list_playlist_items`, `list_subscriptions` | `create_playlist`, `add_to_playlist` | none |
 
-`gmail.compose` technically also allows sending. What stops a send in phase 2 is the `v1self` endpoint and our allow-list.
+`gmail.compose` technically also allows sending. What stops a send in phase 3 is the `v1self` endpoint and our allow-list.
 
 ### 5.5 Connecting an account
 **Token services (GitHub, phase 1):** the user pastes a fine-grained token; PAI calls `tools/list` once to check it, encrypts
@@ -184,7 +193,7 @@ machine or on a machine with an SSH tunnel to it (`ssh -L 9000:localhost:9000 <s
 serves a private IP address with its own private certificate (`tls internal`), so sign-in uses the tunnel. **Later:** a public name:
 set `PAI_HTTPS_HOST` to it, drop `tls internal` so Caddy gets a public certificate, open ports 80 and 443, and register the new
 callback address with each provider. Only `integrations.public_base_url` changes in PAI. The admin page checks this setting and says plainly what is wrong. Google's exact redirect rules, and whether an
-app left in "testing" loses its refresh token after a week, must be confirmed in the phase 2 spike.
+app left in "testing" loses its refresh token after a week, must be confirmed in the phase 3 spike.
 
 **Google is three servers.** Tokens are stored per server, so Calendar, Gmail and Drive may mean three consents. The "Connect
 Google" card walks through the ones the user ticked. Whether one consent can cover all is a spike question.
@@ -205,8 +214,8 @@ lists the schedules and skills that will stop working. Account deletion does the
 5. Output is untrusted: it goes through `PromptGuard`, sits in a data block and taints everything that reads it by `$ref`.
    No integration may declare `trusted_output`.
 
-**The server asks something mid-call** (`input_required`): phases 1 and 2 declare no elicitation, so it cannot happen. Phase
-3 relays the question to the user's own dialog. PAI **never** answers for the user, even after its own approval; unattended
+**The server asks something mid-call** (`input_required`): phases 1 to 3 declare no elicitation, so it cannot happen. Phase
+4 relays the question to the user's own dialog. PAI **never** answers for the user, even after its own approval; unattended
 runs (schedules) decline. A link in such a question is shown with its host and opened only by the user.
 
 ### 5.7 Errors
@@ -244,7 +253,7 @@ do not apply. YouTube search keeps a per-user daily share of the 100 calls throu
 
 The key is derived from `SECURITY__ENCRYPTION_KEY` with its own label, as two-step verification does. Without that variable the
 feature refuses to start. Backups include the encrypted rows but never the key. Version 1 allows one account per connector; the
-unique key already permits a second. Microsoft needs that second one in phase 5
+unique key already permits a second. Microsoft needs that second one in phase 6
 (a personal and a work account).
 
 ### 5.11 API
@@ -278,7 +287,7 @@ Integrations
 - **Manage screen:** account, last successful use, tools grouped as *Looks at*, *Changes*, *Sends or shares*, *Deletes*, a
   switch for each, remembered approvals, Disconnect (says which skills and schedules stop).
 - **Approval dialog** (existing): adds the service icon, the account, and full recipient and body text. It must also show
-  `untrusted_inputs`, which the app does not read today (open item in `TODO.md`); this is **required** before phase 3.
+  `untrusted_inputs`, which the app does not read today (open item in `TODO.md`); this is **required** before phase 4.
 - **Chat:** activity lines say "Searching Gmail · 12 threads". When a goal needs a service that is not connected, the reply
   carries a Connect button instead of a plain failure.
 
@@ -311,11 +320,12 @@ Manage > Integrations (offered connectors, credential and callback checks with s
 | Phase | Backend | Frontend | Done when |
 |---|---|---|---|
 | 0 | uvicorn upgrade; SDK spike: `OAuthApp` + DB store against Google; answers to section 11 | none | Spike notes added here |
-| 1 | Tables, catalogue, client, executor, router source, authorization rule, `/integrations`, GitHub by token (read-only), Microsoft Learn | Integrations screen, manage screen, web section | "What are my open issues?" works from chat and from an agent |
-| 2 | OAuth flow, Google Calendar, Gmail, Drive on `/v1self` | Connect flow, reconnect notice, Connect button in chat | "What is on tomorrow?", "draft a reply to Dana"; nothing can be sent |
-| 3 | Elicitation relay, `/v1` endpoints, outward and destructive tools, `web.search` rule | Approval dialog with account, full text and untrusted parts | Sending asks every time, with the exact text |
-| 4 | `pai-mcp-servers`: YouTube; custom servers | Custom server form and tool review | Playlist created from chat |
-| 5 | Microsoft over Graph in `pai-mcp-servers`: Outlook mail and calendar, OneDrive, then Teams; a user may connect a personal and a work account | Cards; Teams only for a work account | Same exit tests as phases 2 and 3 |
+| 1 | Tables, catalogue, client, executor, router source, authorization rule, `/integrations`, GitHub by token (read-only), Hugging Face and Microsoft Learn without sign-in | Integrations screen, manage screen, web section | "What are my open issues?" and "find small speech models" work from chat and from an agent |
+| 2 | OAuth flow with self-registration: Notion, Todoist, Canva, Hugging Face with an account; reading and private writes only | Connect flow, reconnect notice, Connect button in chat | "What is due today?", "add this to my project page", "open my poster design" |
+| 3 | OAuth with the owner's client: Google Calendar, Gmail, Drive on `/v1self` | Setup steps on the admin page | "What is on tomorrow?", "draft a reply to Dana"; nothing can be sent |
+| 4 | Elicitation relay, `/v1` endpoints, outward and destructive tools, `web.search` rule | Approval dialog with account, full text and untrusted parts | Sending asks every time, with the exact text |
+| 5 | `pai-mcp-servers`: YouTube; custom servers | Custom server form and tool review | Playlist created from chat |
+| 6 | Microsoft over Graph in `pai-mcp-servers`: Outlook mail and calendar, OneDrive, then Teams; a user may connect a personal and a work account | Cards; Teams only for a work account | Same exit tests as phases 3 and 4 |
 
 Phase 1 is several PRs: tables and catalogue; client and executor; router and authorization; API; app.
 
@@ -345,6 +355,7 @@ behaves when two processes refresh; whether GitHub's server needs a Copilot plan
 |---|---|---|
 | 0.1 | 2026-12-22 | First design. Not implemented |
 | 0.2 | 2026-12-23 | Owner decisions: no Spotify; loopback sign-in until there is a public name; Microsoft over Graph for both account kinds, no Work IQ |
+| 0.3 | 2026-12-23 | Added Hugging Face, Notion, Todoist and Canva (owner); they come before Google, so phases 3 to 6 moved by one |
 
 ## 13. References
 
