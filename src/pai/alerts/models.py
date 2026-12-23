@@ -29,6 +29,7 @@ class AlertSubject(StrEnum):
     USER = "user"
     DATABASE = "database"
     CLOUD_SERVER = "cloud_server"
+    LLM_ROUTE = "llm_route"
 
 
 class ResolvedBy(StrEnum):
@@ -96,6 +97,14 @@ class CloudServerSignal(BaseModel):
     limit_hours: float | None = None
 
 
+class LLMRouteSignal(BaseModel):
+    route: str
+    provider: str
+    model: str
+    consecutive_failures: int = 0
+    last_error: str = ""
+
+
 class Signals(BaseModel):
     """Everything one check read. ``None`` = that signal could not be read this time: its rule is skipped and its open
     alerts stay as they are (a missing signal never resolves anything)."""
@@ -107,6 +116,7 @@ class Signals(BaseModel):
     database: DatabaseSignal | None = None
     resources: list[ResourceSignal] | None = None
     cloud_servers: list[CloudServerSignal] | None = None
+    llm_routes: list[LLMRouteSignal] | None = None
 
 
 class Finding(BaseModel):

@@ -10,6 +10,7 @@ from pai.alerts.models import (
     CloudServerSignal,
     DatabaseSignal,
     DeviceSignal,
+    LLMRouteSignal,
     ProviderSignal,
     RequestWindow,
     ResourceSignal,
@@ -138,3 +139,23 @@ def test_server_quota_only_with_a_limit() -> None:
 def test_description_uses_the_current_threshold() -> None:
     rc = AlertRuleConfig(threshold=25)
     assert describe(AlertRuleName.DEVICE_OFFLINE, rc, CFG) == "A paired device has been offline for 25 minutes"
+
+
+def test_llm_route_failing_after_threshold_calls_in_a_row() -> None:
+    """ISS-0422: AIRouter retired a model and every reply quietly failed; nothing told the admin."""
+    routes = [
+        LLMRouteSignal(
+            route="chat",
+            provider="airouter",
+            model="inclusionai/ling-3.0-flash",
+            consecutive_failures=3,
+            last_error="LLMProviderError: AIRouter HTTP 404 (invalid request or auth)",
+        ),
+        LLMRouteSignal(route="planner", provider="airouter", model="deepseek/deepseek-v4-flash-0731"),
+        LLMRouteSignal(route="tool_text", provider="airouter", model="x", consecutive_failures=2),
+    ]
+    found = _run(AlertRuleName.LLM_ROUTE_FAILING, Signals(llm_routes=routes), threshold=3)
+    assert [f.subject_id for f in found] == ["chat"]
+    assert found[0].title == "Model route chat is failing"
+    assert "inclusionai/ling-3.0-flash on airouter" in found[0].detail and "HTTP 404" in found[0].detail
+    assert _run(AlertRuleName.LLM_ROUTE_FAILING, Signals(llm_routes=[]), threshold=3) == []

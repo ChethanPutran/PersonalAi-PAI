@@ -34,7 +34,7 @@ export function deliveryLabel(rule) {
   return rule?.notify ? 'In panel + bell' : 'In panel';
 }
 
-const UNIT_WORD = { minutes: 'minutes', percent: '%', ms: 'ms', none: '' };
+const UNIT_WORD = { minutes: 'minutes', percent: '%', ms: 'ms', calls: 'calls in a row', none: '' };
 
 /** A threshold for display: "10 minutes", "80%", "500 ms"; '' for a rule without one. Whole numbers lose their ".0". */
 export function thresholdText(value, unit) {

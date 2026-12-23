@@ -22,6 +22,7 @@ RULE_NAMES: dict[AlertRuleName, str] = {
     AlertRuleName.DATABASE_UNHEALTHY: "Database",
     AlertRuleName.DEVICE_RESOURCES_HIGH: "Device resources",
     AlertRuleName.SERVER_QUOTA: "Cloud server hours",
+    AlertRuleName.LLM_ROUTE_FAILING: "Model route failing",
 }
 
 #: title of the feed entry sent when an alert clears by itself (``{label}`` = the subject's name)
@@ -33,6 +34,7 @@ RESOLVED_TITLES: dict[AlertRuleName, str] = {
     AlertRuleName.DATABASE_UNHEALTHY: "The database is healthy again",
     AlertRuleName.DEVICE_RESOURCES_HIGH: "{label} is back under the resource alert level",
     AlertRuleName.SERVER_QUOTA: "{label} is back under its hours alert level",
+    AlertRuleName.LLM_ROUTE_FAILING: "Model route {label} is answering again",
 }
 
 
@@ -54,6 +56,7 @@ def describe(rule: AlertRuleName, cfg: AlertRuleConfig, alerts: AlertsConfig) ->
         AlertRuleName.DATABASE_UNHEALTHY: f"The database is unreachable or answers slower than {t} ms",
         AlertRuleName.DEVICE_RESOURCES_HIGH: f"A device's disk or memory is more than {t}% full",
         AlertRuleName.SERVER_QUOTA: f"A cloud server has used {t}% of its monthly hours",
+        AlertRuleName.LLM_ROUTE_FAILING: f"{t} calls in a row to a model route fail (a retired model, a refused key)",
     }
     return texts[rule]
 
@@ -218,6 +221,28 @@ def server_quota(s: Signals, cfg: AlertRuleConfig, alerts: AlertsConfig, now: da
     return out
 
 
+def llm_route_failing(s: Signals, cfg: AlertRuleConfig, alerts: AlertsConfig, now: datetime) -> list[Finding] | None:
+    """The last ``threshold`` calls of a model route (on its current provider and model) all failed."""
+    if s.llm_routes is None:
+        return None
+    need = max(1, int(cfg.threshold))
+    return [
+        Finding(
+            rule=AlertRuleName.LLM_ROUTE_FAILING,
+            subject_type=AlertSubject.LLM_ROUTE,
+            subject_id=r.route,
+            subject_label=r.route,
+            title=f"Model route {r.route} is failing",
+            detail=(
+                f"{r.model} on {r.provider}: the last {r.consecutive_failures} calls failed. Last error: "
+                f"{r.last_error or 'unknown'}"
+            )[:400],
+        )
+        for r in s.llm_routes
+        if r.consecutive_failures >= need
+    ]
+
+
 RuleFn = Callable[[Signals, AlertRuleConfig, AlertsConfig, datetime], "list[Finding] | None"]
 
 RULES: dict[AlertRuleName, RuleFn] = {
@@ -228,4 +253,5 @@ RULES: dict[AlertRuleName, RuleFn] = {
     AlertRuleName.DATABASE_UNHEALTHY: database_unhealthy,
     AlertRuleName.DEVICE_RESOURCES_HIGH: device_resources_high,
     AlertRuleName.SERVER_QUOTA: server_quota,
+    AlertRuleName.LLM_ROUTE_FAILING: llm_route_failing,
 }

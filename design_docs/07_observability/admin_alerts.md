@@ -5,12 +5,12 @@
 | Field | Value |
 |---|---|
 | Document ID | PAI-OBS-010 |
-| Title | Admin Alerts: seven fixed rules checked every minute, alert history in the database, entries in the admins' notification feed |
+| Title | Admin Alerts: eight fixed rules checked every minute, alert history in the database, entries in the admins' notification feed |
 | Module | [07 Observability](README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented (Verified: `tests/alerts`, `tests/admin/test_admin_alerts.py`, `tests/admin/js/alerts_model.test.mjs`, headless Chromium screenshots) |
 | Created / Updated | 2026-12-17 / 2026-12-17 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related | [notification_feed.md](../04_communication/notification_feed.md) (PAI-COM-011), [logging_and_health.md](logging_and_health.md), [ui_redesign.md](../13_frontend/ui_redesign.md) (board AdminAlerts), [admin_panel.md](../09_api_and_server/admin_panel.md) |
 | Implementation references | `src/pai/alerts/` (`models.py`, `rules.py`, `signals.py`, `service.py`), `src/pai/config/models/alerts.py`, `src/pai/api/routes/alerts.py`, `AlertModel` in `src/pai/storage/models.py`, `src/pai/api/admin/static/js/views/alerts.js`, `js/alerts_model.js`, `css/quiet_alerts.css` |
 
@@ -115,6 +115,7 @@ Implemented (this change). Checked in headless Chromium against an isolated serv
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-17 | 1.0 | Initial document | Alerts board (ISS-0369) needed a backend |
+| 2026-12-23 | 1.1 | Eighth rule `llm_route_failing` (threshold = calls in a row, default 3, critical; unit `calls`): `LLMRouter` records each call's outcome per route in `pai.llm.route_health.RouteHealth` (provider failures only: `PromptTooLarge`, a usage limit or a cancelled call do not count; streams too), `ContextSignals._llm_routes` reads it filtered to the routes' CURRENT provider + model, and the rule fires for a route whose last N calls all failed (title "Model route chat is failing", detail = model, provider and the last error). A success or a route moved to another model resolves it. In memory: a restart starts clean | ISS-0422: AIRouter retired `inclusionai/ling-3.0-flash` (HTTP 404) and five routes failed on every call for hours; replies fell back quietly and nothing told the admin. Tests: `tests/llm/test_route_health.py`, `tests/alerts/test_alert_rules.py` |
 
 ## 12. References
 

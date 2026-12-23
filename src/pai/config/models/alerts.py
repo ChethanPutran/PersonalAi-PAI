@@ -2,7 +2,7 @@
 
 A fixed set of rules (``AlertRuleName``) is checked by the server every ``check_interval_seconds`` over signals it
 already has: device presence, provider circuits, request outcomes, usage against limits, the database, device resource
-reports and cloud-server hours. Each rule has a switch, a threshold (its unit is the rule's own: minutes, percent or
+reports, cloud-server hours and model routes whose calls keep failing. Each rule has a switch, a threshold (its unit is the rule's own: minutes, percent or
 milliseconds, see ``RULE_UNITS``), a severity and whether admins get an entry in their notification feed.
 """
 
@@ -28,6 +28,7 @@ class AlertRuleName(StrEnum):
     DATABASE_UNHEALTHY = "database_unhealthy"
     DEVICE_RESOURCES_HIGH = "device_resources_high"
     SERVER_QUOTA = "server_quota"
+    LLM_ROUTE_FAILING = "llm_route_failing"
 
 
 class AlertSeverity(StrEnum):
@@ -40,6 +41,7 @@ class ThresholdUnit(StrEnum):
     MINUTES = "minutes"
     PERCENT = "percent"
     MILLISECONDS = "ms"
+    CALLS = "calls"  # calls in a row
     NONE = "none"  # the rule has no number (it fires on a state, e.g. an open circuit)
 
 
@@ -52,6 +54,7 @@ RULE_UNITS: dict[AlertRuleName, ThresholdUnit] = {
     AlertRuleName.DATABASE_UNHEALTHY: ThresholdUnit.MILLISECONDS,
     AlertRuleName.DEVICE_RESOURCES_HIGH: ThresholdUnit.PERCENT,
     AlertRuleName.SERVER_QUOTA: ThresholdUnit.PERCENT,
+    AlertRuleName.LLM_ROUTE_FAILING: ThresholdUnit.CALLS,
 }
 
 
@@ -80,6 +83,10 @@ class AlertRulesConfig(BaseModel):
     )
     device_resources_high: AlertRuleConfig = Field(default_factory=lambda: AlertRuleConfig(threshold=90))
     server_quota: AlertRuleConfig = Field(default_factory=lambda: AlertRuleConfig(threshold=100))
+    # every call of a model route failed N times in a row (a retired model, a refused key): replies quietly degrade
+    llm_route_failing: AlertRuleConfig = Field(
+        default_factory=lambda: AlertRuleConfig(threshold=3, severity=AlertSeverity.CRITICAL)
+    )
 
     def get(self, rule: AlertRuleName) -> AlertRuleConfig:
         value: AlertRuleConfig = getattr(self, rule.value)
