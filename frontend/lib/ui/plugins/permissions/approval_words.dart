@@ -45,12 +45,20 @@ String _action(String capability) {
 
 /// "Run a shell command on Desk Linux?"; without a device name, without "on ...".
 String approvalQuestion(ConfirmationRequest r) {
+  if (r.facts.isNotEmpty) {
+    return '${r.facts.first.valuePreview}: ${r.capability.split('.').last.replaceAll('_', ' ')}?';
+  }
   final device = r.deviceName;
   return '${_action(r.capability)}${device == null || device.isEmpty ? '' : ' on $device'}?';
 }
 
-/// The one value worth showing in a box (the shell command), or null.
+/// What to show in a box: the shell command, for a connected service everything it gets, or null.
 String? approvalSubject(ConfirmationRequest r) {
+  if (r.facts.isNotEmpty) {
+    return [
+      for (final x in [...r.facts, ...r.parametersSummary]) '${x.name}: ${x.valuePreview}',
+    ].join('\n');
+  }
   for (final p in r.parametersSummary) {
     if (p.name == 'command' || p.name == 'cmd') return p.valuePreview;
   }

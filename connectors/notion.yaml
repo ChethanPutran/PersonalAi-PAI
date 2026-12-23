@@ -1,9 +1,9 @@
 # Notion. Tools recorded from the server on 2026-12-23 (scripts/record_connector_tools.py). Reading, adding pages and
-# small edits. Left out on purpose: comments, sharing and suggested edits (others see them), deleting, moving and
+# small edits, and comments, which others see (`outward`). Left out on purpose: sharing and suggested edits, deleting, moving and
 # restoring, Notion's own "skills" and memory (they instruct another assistant), and its calendar.
 id: notion
 name: Notion
-description: Find and read your pages and databases, and add or change pages after asking you. It cannot delete or share.
+description: Find and read your pages and databases, and add, change or comment on pages after asking you. It cannot delete or share.
 auth: oauth
 account: {tool: get_self, field: user.name}
 url: https://mcp.notion.com/mcp
@@ -93,3 +93,13 @@ tools:
         For update_content, a list of {"old_str": "exact text on the page", "new_str": "the text instead"}. Read the page
         first to copy old_str exactly.
       properties: 'For update_properties, the new values by property name, e.g. {"title": "New title"}.'
+  add_comment:
+    on_server: notion-create-comment
+    effect: outward
+    description: >-
+      Leave a comment on one Notion page, or answer in a discussion that is already there. Everybody who can see the page
+      sees it. To add text to the page itself use notion.update_page.
+    parameters:
+      page_id: Address or id of the page; always needed.
+      markdown: The comment; always needed. Bold, italics, code and links work, headings and lists do not.
+      discussion_id: Only to answer, the discussion:// address from notion.get_comments.

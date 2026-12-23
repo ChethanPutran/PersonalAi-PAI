@@ -133,14 +133,21 @@ PREVIEW_MAX = 120
 # A value the approval PINS (a shell command, a file path) is what the person actually approves, so it is shown whole
 # up to a generous bound instead of being cut at PREVIEW_MAX (ISS-0124).
 PINNED_PREVIEW_MAX = 4000
+# What a connected service gets may reach other people: the person approving it sees all of it.
+WHOLE_PREVIEW_MAX = 20_000
 
 
 def preview_parameters(
-    parameters: Mapping[str, Any] | None, only: list[str] | None = None, capability: str | None = None
+    parameters: Mapping[str, Any] | None,
+    only: list[str] | None = None,
+    capability: str | None = None,
+    *,
+    whole: bool = False,
 ) -> list[ParamPreview]:
     """(name, value_preview) pairs for the approval dialog. Secret-looking values are masked,
     long values truncated, except the parameters ``capability`` must pin (``BOUND_PARAMETERS``), shown in full up to
-    ``PINNED_PREVIEW_MAX``. Returns ParamPreview models (imported lazily to avoid a cycle)."""
+    ``PINNED_PREVIEW_MAX``. ``whole``: every value in full up to ``WHOLE_PREVIEW_MAX``, and a cut says how much is
+    missing. Returns ParamPreview models (imported lazily to avoid a cycle)."""
     from pai.security.consent.models import ParamPreview
 
     out = []
@@ -153,7 +160,11 @@ def preview_parameters(
             text = "••••••"
         else:
             text = value if isinstance(value, str) else json.dumps(value, default=str, ensure_ascii=False)
-            limit = PINNED_PREVIEW_MAX if name in pinned else PREVIEW_MAX
-            text = text if len(text) <= limit else text[: limit - 1] + "…"
+            if whole:
+                missing = len(text) - WHOLE_PREVIEW_MAX
+                text = f"{text[:WHOLE_PREVIEW_MAX]}… ({missing} more characters are not shown)" if missing > 0 else text
+            else:
+                limit = PINNED_PREVIEW_MAX if name in pinned else PREVIEW_MAX
+                text = text if len(text) <= limit else text[: limit - 1] + "…"
         out.append(ParamPreview(name=name, value_preview=text))
     return out

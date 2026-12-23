@@ -8,9 +8,9 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts Phase 3 built: Google Calendar, Gmail and Drive with the owner's own client at Google; left: a real sign-in |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts Phase 3 built: Google Calendar, Gmail and Drive with the owner's own client at Google; left: a real sign-in. Phase 4 in progress: the search rule, the complete approval and the calendar's guests are built; left: sending mail, deleting and sharing, which exist only on Google's `/v1` address |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 1.6 |
+| Version | 1.7 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `docs/installation/google-services.md`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/` |
 
@@ -188,8 +188,13 @@ tools:                                   # allow-list: a tool not named here is 
 | `outward` | send, reply, invite, share, comment, open a PR | HIGH | **every time, once only** | never | no |
 | `destructive` | trash, delete, merge | HIGH | **every time, once only** | never | no |
 
-- `effect_rules` raise (never lower) the effect from the call's own parameters: a calendar event with attendees is
-  `outward`.
+- One tool of a server can be two of PAI's: `create_event` (for the user alone, `write`) and `create_event_with_guests` (`outward`) are the same
+  tool there, with other parameters offered. This replaced the planned `effect_rules`, which would have judged each call by its values.
+- `subject` names a reading tool that says what an id in the call stands for (an event's title and start). PAI looks it up itself for the
+  approval, because a text written by the model could be wrong. If it cannot, the approval says so.
+- Known limit: a comment in Notion or Canva is approved with the account, the whole text and the page's or design's *id*, not its title. The
+  services do not publish what their results look like; a `subject` is added once a real result was seen.
+- Canva's comments need the scope `comment:write`: an account connected before 2026-12-23 has to be connected again to use them.
 - `literal` parameters (recipients, share targets) never take a `$ref`: an address found in an e-mail cannot flow there.
 - Descriptions shown to the planner are **ours**, for tools and for their parameters. A server that changes its text cannot instruct the
   model. Only the parameters named in the file are offered; types and required ones come from the server's schema.
@@ -210,11 +215,11 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 | Connector | Read | Write | Later (outward / destructive) |
 |---|---|---|---|
 | gmail | `search_threads`, `get_thread`, `get_message`, `list_labels`, `list_drafts` | `create_draft` | `send_message`, `reply`, `forward`, `trash_thread`, labels |
-| google_calendar | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event` (no guests, own main calendar) | `update_event`, guests, `respond_to_event`, `delete_event` |
+| google_calendar | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event` (no guests, own main calendar) | built: `create_event_with_guests`, `update_event`, `respond_to_event`; later: `delete_event` |
 | google_drive | `search_files`, `list_recent_files`, `get_file_metadata`, `read_file_content` | `create_file` (own My Drive) | `copy_file`, `share_file`, `update_file`, `trash_file` |
 | github | toolsets `repos`, `issues`, `pull_requests` on the `/readonly` URL | none in phase 1 | issue and PR writes, merge; exact names taken from a recorded `tools/list` |
-| notion | `search`, `list_pages`, `fetch`, `query_database`, `get_comments` | `create_pages`, `update_page` (add text, replace words, properties; never a whole page) | comments, moving, deleting, sharing |
-| canva | `search_designs`, `read_design`, `list_comments`, folders, `list_brand_kits`, `get_export_formats`, `export_design`, `get_new_design` | `copy_design`, `create_design`, `create_folder`, `move_to_folder` | comments, editing inside a design, brand templates, uploads |
+| notion | `search`, `list_pages`, `fetch`, `query_database`, `get_comments` | `create_pages`, `update_page` (add text, replace words, properties; never a whole page) | built: `add_comment` (also answers a discussion); left out: moving, deleting, sharing |
+| canva | `search_designs`, `read_design`, `list_comments`, folders, `list_brand_kits`, `get_export_formats`, `export_design`, `get_new_design` | `copy_design`, `create_design`, `create_folder`, `move_to_folder` | built: `add_comment`, `reply_to_comment`; left out: editing inside a design, brand templates, uploads |
 | huggingface | `hf_fs`, `hub_repo_details` (public, no account) | none | none planned |
 | huggingface_account | `whoami`, `browse`, `repo_details` (the user's own, private too) | none | running Spaces, images |
 | youtube (ours) | `search`, `get_video`, `list_my_playlists`, `list_playlist_items`, `list_subscriptions` | `create_playlist`, `add_to_playlist` | none |
@@ -222,8 +227,8 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 `gmail.compose` technically also allows sending. What stops a send in phase 3 is the `v1self` endpoint and our allow-list.
 
 What Google's own texts changed in this plan (its servers give their tool lists without an account; read on 2026-12-23):
-- `update_event` moved to phase 4. Google mails the guests of an event on every change unless told not to, and PAI cannot know before the
-  call whether an event has guests. For the same reason a new event has no guest parameter and no choice of calendar.
+- `update_event` is `outward`: Google mails the guests of an event on every change unless told not to, and PAI cannot know before the call
+  whether an event has guests. For the same reason `create_event` has no guest parameter and no choice of calendar.
 - Labels need `gmail.modify`, which can also trash mail, so they were left out.
 - Drive's raw download is base64, which PAI cannot use. `drive.file` lets PAI write only files it made.
 
@@ -381,8 +386,9 @@ Integrations
   opens (`url_launcher`, already a dependency). The card is checked again when the app resumes.
 - **Manage screen:** account, last successful use, tools grouped as *Looks at*, *Changes*, *Sends or shares*, *Deletes*, a
   switch for each, remembered approvals, Disconnect (says which skills and schedules stop).
-- **Approval dialog** (existing): adds the service icon, the account, and full recipient and body text. The untrusted
-  parts are shown in the app (both looks) and the web chat.
+- **Approval** (existing dialog, chat card, Activity pane, web chat): for a connected service it shows `ConfirmationInfo.facts` (the account and
+  the `subject`) and every parameter in full, up to 20,000 characters; a longer one says how much is missing. Other actions still show
+  120 characters of each value. The untrusted parts are shown in all of them.
 - **Chat:** activity lines say "Searching Gmail · 12 threads". When a request names a service that is not connected, or
   has to be connected again, the answer lists it (`ChatResponse.connect`) and the app and the web chat show a Connect button under the
   reply (`ConnectOffers`, `connectLinks`). Code decides it from the service's name alone (`IntegrationService.named_but_missing`): no
@@ -466,6 +472,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 1.4 | 2026-12-23 | Phase 2, fourth part: the Connect button in chat |
 | 1.5 | 2026-12-23 | Phase 3: Google Calendar, Gmail and Drive with the owner's client. `effect_rules` waits for phase 4, which needs it first |
 | 1.6 | 2026-12-23 | Phase 4, first part: a web search that could carry account data asks first |
+| 1.7 | 2026-12-23 | Phase 4, second part: guests, changing an event, answering an invitation, comments in Notion and Canva; the approval shows the account, what an id means and the whole text. `effect_rules` dropped |
 
 ## 13. References
 

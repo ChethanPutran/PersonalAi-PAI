@@ -1,4 +1,38 @@
 {
+ "notion-create-comment": {
+  "properties": {
+   "discussion_id": {
+    "type": "string"
+   },
+   "markdown": {
+    "type": "string"
+   },
+   "page_id": {
+    "type": "string"
+   },
+   "reply_to_comment_id": {
+    "type": "string"
+   },
+   "rich_text": {
+    "items": {
+     "type": "object"
+    },
+    "maxItems": 100,
+    "type": "array"
+   },
+   "selection_with_ellipsis": {
+    "type": "string"
+   },
+   "workspace": {
+    "minLength": 1,
+    "type": "string"
+   }
+  },
+  "required": [
+   "page_id"
+  ],
+  "type": "object"
+ },
  "notion-create-pages": {
   "properties": {
    "allow_async": {

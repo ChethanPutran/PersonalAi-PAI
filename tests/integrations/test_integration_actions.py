@@ -14,7 +14,7 @@ from pai.agent.sources import OrchestratorCapabilitySource, ToolFailed
 from pai.app_context import PAIAppContext
 from pai.common.enums.integrations import MCP_EXECUTOR, SERVER_TARGET, AuthKind
 from pai.common.enums.permission import Origin
-from pai.integrations.service import IntegrationService
+from pai.integrations.service import SUBJECT_UNKNOWN, IntegrationService
 from pai.orchestration.capability_effects import irreversible_capabilities, unavailable_capabilities
 from pai.orchestration.capability_router import CapabilityNotAvailable
 from pai.orchestration.execution_context import ExecutionContext
@@ -167,6 +167,22 @@ async def test_a_sending_tool_asks_every_time_also_for_an_agent(world: World) ->
     finally:
         call.cancel()
         await asyncio.gather(call, return_exceptions=True)
+
+
+async def test_the_approval_shows_the_account_what_an_id_means_and_the_whole_text(world: World) -> None:
+    text = "All of this will be read by Dana. " * 40
+    asked = await world.run("demo.send", to="dana", text=text, word="Lunch")
+    assert [(f.name, f.value_preview) for f in asked.confirmation.facts] == [
+        ("Account", "Demo (ana-dev)"),
+        ("Answers", "Lunch, [1, 2]"),
+    ]
+    assert text in [p.value_preview for p in asked.confirmation.parameters_summary]
+    await world.ctx.orchestrator.task_manager.cancel(asked.id)
+
+    row = (await world.integrations.connections("ana"))[0]
+    await world.integrations.set_tool_enabled("ana", row.id, "look_up", enabled=False)
+    facts = await world.integrations.approval_facts("ana", "demo.send", {"word": "Lunch"})
+    assert facts[1] == ("Answers", SUBJECT_UNKNOWN), "it still asks, and says that it does not know"
 
 
 async def test_the_admins_ask_each_use_holds_for_a_service(world: World) -> None:

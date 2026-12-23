@@ -52,6 +52,7 @@ from .consent.models import (
     ConsentError,
     ConsentGrant,
     GrantRequest,
+    ParamPreview,
     PreflightDecision,
     PreflightResult,
 )
@@ -150,6 +151,10 @@ class ConnectedServices(Protocol):
 
     async def offers(self, user_id: str, capability: str) -> bool:
         """May this user use this tool now?"""
+        ...
+
+    async def approval_facts(self, user_id: str, capability: str, arguments: dict[str, Any]) -> list[tuple[str, str]]:
+        """What the user has to know before approving a call: (label, text) pairs."""
         ...
 
 
@@ -716,12 +721,16 @@ class SecurityManager(Manager):
             except Exception as exc:  # risk stays at the manifest/registry level
                 logger.debug("confirmation_info dry run failed: {}", exc)
         params = dict(parameters or {})
+        facts: list[tuple[str, str]] = []
+        if self.services is not None and plugin_id in self.services.connectors:
+            facts = await self.services.approval_facts(user_id, capability, params)
         return ConfirmationInfo(
+            facts=[ParamPreview(name=label, value_preview=text) for label, text in facts],
             capability=capability,
             plugin_id=plugin_id or "builtin",
             device_id=device_id,
             risk=risk.value,
-            parameters_summary=preview_parameters(params, capability=capability),
+            parameters_summary=preview_parameters(params, capability=capability, whole=bool(facts)),
             allowed_scopes=limits.allowed_scopes(
                 risk, getattr(cap_spec, "maxGrantScope", None), self._always_approve(cap_spec)
             ),

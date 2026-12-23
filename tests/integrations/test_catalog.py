@@ -53,6 +53,15 @@ CHANGES = {
     "google_calendar.create_event",
     "google_drive.create_file",
 }
+#: Those that can reach other people: they ask every time. Nothing shipped deletes.
+OUTWARD = {
+    "notion.add_comment",
+    "canva.add_comment",
+    "canva.reply_to_comment",
+    "google_calendar.create_event_with_guests",
+    "google_calendar.update_event",
+    "google_calendar.respond_to_event",
+}
 
 
 def test_the_shipped_connectors_load_and_only_the_named_tools_change_anything() -> None:
@@ -66,8 +75,9 @@ def test_the_shipped_connectors_load_and_only_the_named_tools_change_anything() 
     effects = {
         spec.capability_id(name): rule.effect for spec in connectors.values() for name, rule in spec.tools.items()
     }
-    assert {capability for capability, effect in effects.items() if effect is not ToolEffect.READ} == CHANGES
-    assert {effects[capability] for capability in CHANGES} == {ToolEffect.WRITE}
+    assert {capability for capability, effect in effects.items() if effect is ToolEffect.WRITE} == CHANGES
+    assert {capability for capability, effect in effects.items() if effect is ToolEffect.OUTWARD} == OUTWARD
+    assert ToolEffect.DESTRUCTIVE not in effects.values()
 
 
 @pytest.mark.parametrize(
@@ -97,7 +107,7 @@ def test_pai_cannot_wipe_a_notion_page() -> None:
     assert not {"new_str", "allow_deleting_content", "template_id", "is_skill"} & set(rule.parameters)
 
 
-def test_nothing_pai_does_at_google_reaches_other_people() -> None:
+def test_what_reaches_other_people_at_google_is_marked_as_such() -> None:
     connectors = load_connectors(SHIPPED)
     google = {spec.id: spec for spec in connectors.values() if spec.client is SignInClient.GOOGLE}
     assert set(google) == {"gmail", "google_calendar", "google_drive"}
@@ -106,7 +116,14 @@ def test_nothing_pai_does_at_google_reaches_other_people() -> None:
     assert google["gmail"].tools["create_draft"].literal == ("to", "cc", "bcc")
     event = set(google["google_calendar"].tools["create_event"].parameters)
     assert not {"attendees", "attendeeEmails", "calendarId", "visibility"} & event
+    calendar = google["google_calendar"].tools
+    assert calendar["create_event_with_guests"].literal == ("attendees",)
+    assert calendar["update_event"].literal == ("addedAttendees", "removedAttendeeEmails")
+    assert all(calendar[tool].subject for tool in ("update_event", "respond_to_event")), "an id alone says nothing"
     assert "parentId" not in google["google_drive"].tools["create_file"].parameters
+
+
+SUBJECT = {"label": "Page", "tool": "send", "fields": ["title"]}  # not a tool that only reads
 
 
 def test_a_file_that_follows_the_rules_is_read(tmp_path: Path) -> None:
@@ -130,6 +147,7 @@ def test_a_file_that_follows_the_rules_is_read(tmp_path: Path) -> None:
         ({"tools": {"send": {"effect": "read", "description": "Too short."}}}, "description"),
         ({"tools": {"send": {**GOOD["tools"]["send"], "effect": "harmless"}}}, "effect"),
         ({"tools": {"send": {**GOOD["tools"]["send"], "literal": ["cc"]}}}, "cc"),
+        ({"tools": {"send": {**GOOD["tools"]["send"], "subject": SUBJECT}}}, "subject of send"),
         ({"tools": {"send": {**GOOD["tools"]["send"], "parameters": {"to": " "}}}}, "without a description"),
     ],
 )
@@ -160,6 +178,8 @@ def test_every_shipped_tool_can_be_described_to_authorization() -> None:
     for spec in load_connectors(SHIPPED).values():
         capabilities = service_manifest(spec).capabilities
         assert {c.id for c in capabilities} == {spec.capability_id(tool) for tool in spec.tools}
-        assert {c.id for c in capabilities if c.requireConfirmation} == CHANGES & {c.id for c in capabilities}
+        assert {c.id for c in capabilities if c.requireConfirmation} == (CHANGES | OUTWARD) & {
+            c.id for c in capabilities
+        }
         assert not any(c.permissions for c in capabilities)
         assert all(c.sensitiveResult is (spec.auth is not AuthKind.NONE) for c in capabilities)

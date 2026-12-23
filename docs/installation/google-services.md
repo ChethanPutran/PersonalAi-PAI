@@ -69,4 +69,5 @@ Settings, Integrations, **Connect** next to Google Calendar, Gmail and Google Dr
 ## What PAI can do there
 
 Read calendars, mail and files. After asking you: add an event to your own main calendar, write a mail **draft**, add a file to your My Drive.
-It cannot send mail, invite people, share, change or delete.
+After asking you **every time**: invite people to an event, change an event, answer an invitation.
+It cannot send mail, share or delete.

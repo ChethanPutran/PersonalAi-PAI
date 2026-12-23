@@ -29,6 +29,15 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class SubjectSource(_Strict):
+    """Which reading tool says what a call is about, for the approval: an id alone tells a person nothing. It gets the
+    parameters it shares with the call."""
+
+    label: str = Field(min_length=1, max_length=30)
+    tool: str
+    fields: tuple[str, ...] = Field(min_length=1)
+
+
 class ToolRule(_Strict):
     """What PAI allows and says about one tool of a server."""
 
@@ -39,6 +48,7 @@ class ToolRule(_Strict):
     parameters: dict[str, str] = Field(default_factory=dict)
     #: Parameters that name a person or an address: never filled from another step's result.
     literal: tuple[str, ...] = ()
+    subject: SubjectSource | None = None
     timeout_seconds: int = Field(default=30, ge=1, le=120)
 
     @model_validator(mode="after")
@@ -98,6 +108,10 @@ class ConnectorSpec(_Strict):
             raise ValueError("client is only for a service with a sign-in page")
         if self.account and self.account.tool not in self.tools:
             raise ValueError(f"account names a tool that is not offered: {self.account.tool}")
+        for name, rule in self.tools.items():
+            source = self.tools.get(rule.subject.tool) if rule.subject else None
+            if rule.subject and (source is None or source.effect is not ToolEffect.READ):
+                raise ValueError(f"the subject of {name} must come from a reading tool of this file")
         return self
 
     def capability_id(self, tool: str) -> str:

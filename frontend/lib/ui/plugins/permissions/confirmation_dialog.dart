@@ -433,6 +433,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
                 ),
               _row('Action', Text(_r.capability, style: PaiText.mono(size: 13, color: context.pai.strong))),
               _row('Device', Text(device)),
+              for (final f in _r.facts) _row(f.name, Text(f.valuePreview)),
               _row('Risk', Align(alignment: Alignment.centerLeft, child: RiskBadge(_r.risk))),
               _row('Parameters', _paramList()),
               const SizedBox(height: PaiSpacing.xs),

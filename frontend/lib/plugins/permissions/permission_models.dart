@@ -127,6 +127,7 @@ class ConfirmationRequest {
     this.agentTools = const [],
     this.requestedByDevice,
     this.untrustedInputs = const [],
+    this.facts = const [],
   });
 
   final String capability;
@@ -157,6 +158,10 @@ class ConfirmationRequest {
   /// Parameters holding text from content PAI read (a web page, a file, a message). Not empty: the server allows
   /// this run only, and the dialog says so before the user approves.
   final List<String> untrustedInputs;
+
+  /// For a connected service: the account and what an id stands for, looked up by the server. When there are any, every
+  /// parameter is shown as well: other people may get to see them.
+  final List<ParamSummary> facts;
 
   /// Should the device `thisDeviceId` ask the user? Yes when this device made the request, or nobody can tell.
   bool isForDevice(String? thisDeviceId) =>
@@ -206,6 +211,7 @@ class ConfirmationRequest {
       untrustedInputs: [
         for (final t in (json['untrusted_inputs'] is List ? json['untrusted_inputs'] as List : const [])) t.toString(),
       ],
+      facts: json['facts'] is List ? (json['facts'] as List).map(ParamSummary.fromJson).toList() : const [],
     );
   }
 
@@ -229,6 +235,7 @@ class ConfirmationRequest {
     agentTools: agentTools,
     requestedByDevice: requestedByDevice,
     untrustedInputs: untrustedInputs,
+    facts: facts,
   );
 
   ConfirmationRequest withDeviceName(String? name) => ConfirmationRequest(
@@ -246,6 +253,7 @@ class ConfirmationRequest {
     agentTools: agentTools,
     requestedByDevice: requestedByDevice,
     untrustedInputs: untrustedInputs,
+    facts: facts,
   );
 
   /// Builds a request from a bare parameters map (legacy chat events that carry no

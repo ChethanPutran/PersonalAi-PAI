@@ -1,4 +1,26 @@
 {
+ "comment-on-design": {
+  "properties": {
+   "design_id": {
+    "maxLength": 11,
+    "minLength": 11,
+    "type": "string"
+   },
+   "message_plaintext": {
+    "maxLength": 1000,
+    "minLength": 1,
+    "type": "string"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "design_id",
+   "message_plaintext"
+  ],
+  "type": "object"
+ },
  "copy-design": {
   "properties": {
    "design_id": {
@@ -379,6 +401,32 @@
   },
   "required": [
    "design_id"
+  ],
+  "type": "object"
+ },
+ "reply-to-comment": {
+  "properties": {
+   "comment_id": {
+    "type": "string"
+   },
+   "design_id": {
+    "maxLength": 11,
+    "minLength": 11,
+    "type": "string"
+   },
+   "message_plaintext": {
+    "maxLength": 2048,
+    "minLength": 1,
+    "type": "string"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "design_id",
+   "comment_id",
+   "message_plaintext"
   ],
   "type": "object"
  },
