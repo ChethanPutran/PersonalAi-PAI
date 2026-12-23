@@ -19,7 +19,7 @@ from pai.voice import runner as runner_mod
 from pai.voice.audio import sine
 from pai.voice.providers.fake import FakeSTT, FakeTTS
 from pai.voice.service import VoiceService
-from pai.voice.session import TurnOutcome
+from pai.voice.session import TurnOutcome, VoiceSession
 
 RATE = 16000
 
@@ -374,3 +374,15 @@ async def test_a_usage_limit_is_spoken_as_the_limit_not_a_generic_error(monkeypa
     )
     assert out.status == "failed" and "usage limit" in out.reply and "went wrong" not in out.reply
     assert FakeRepoStore.messages[-1] == ("s", "assistant", out.reply, "failed")
+
+
+def test_the_slot_is_free_again_when_the_connection_ends_while_the_session_closes(monkeypatch):
+    async def never_done(self, reason="closed"):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(VoiceSession, "close", never_done)
+    app, svc, _ = make_app()
+    with TestClient(app) as c, c.websocket_connect(url(create_access_token("carol"))) as ws:
+        ws.send_text(start_msg())
+        recv_until(ws, lambda e: e["type"] == "session.ready")
+    assert svc._active == {}

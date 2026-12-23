@@ -404,10 +404,13 @@ async def voice_stream(websocket: WebSocket) -> None:
         logger.exception("voice stream crashed")
         await wire.event(ErrorEvent(code="internal", message="internal error", fatal=True))
     finally:
-        if session is not None:
-            await session.close("disconnected" if wire.alive else "socket_error")
-            svc.unregister(session)
-        svc.release(user_id)
+        try:
+            if session is not None:
+                await session.close("disconnected" if wire.alive else "socket_error")
+        finally:  # also when this handler is stopped while the session closes: a slot that stays taken locks the user out
+            if session is not None:
+                svc.unregister(session)
+            svc.release(user_id)
         with contextlib.suppress(Exception):
             await websocket.close()
 
