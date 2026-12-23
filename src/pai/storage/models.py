@@ -1089,6 +1089,18 @@ class IntegrationSecretModel(Base):
     value: Mapped[str] = mapped_column(Text, nullable=False)
 
 
+class IntegrationOAuthModel(Base):
+    """What a browser sign-in left behind (``pai.storage.repositories.oauth_store``): tokens, PAI's registration at the
+    service, sign-ins on their way. Encrypted; the key says nothing about the user or the service."""
+
+    __tablename__ = "integration_oauth"
+
+    key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(String(128), index=True, nullable=True)  # None: not finished yet
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True, nullable=True)
+
+
 class NotificationModel(Base):
     """One entry of a user's notification feed (``GET /notifications``, pai.notifications.feed). Recorded by the
     server from events it already publishes; only short, already-plain text is kept, never tool output."""

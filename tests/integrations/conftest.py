@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any
@@ -18,7 +17,7 @@ from pai.integrations.catalog import ConnectorSpec
 from pai.integrations.client import ServiceClient
 from pai.security.encryption import configure_encryption_key
 from pai.server.factory import create_application
-from tests.integrations.fake_service import MAX_BYTES, FakeService, build_server
+from tests.integrations.fake_service import MAX_BYTES, FakeService, build_server, running
 from tests.leaks.helpers import isolated_config
 
 
@@ -57,19 +56,8 @@ def spec() -> ConnectorSpec:
 @pytest_asyncio.fixture
 async def service() -> AsyncIterator[FakeService]:
     """The pretend service, running."""
-    app = build_server().streamable_http_app(host="demo.example")
-    started, stop = asyncio.Event(), asyncio.Event()
-
-    async def run() -> None:  # one task opens and closes it, as its task group demands
-        async with app.router.lifespan_context(app):
-            started.set()
-            await stop.wait()
-
-    task = asyncio.create_task(run())
-    await started.wait()
-    yield FakeService(app)
-    stop.set()
-    await task
+    async with running(build_server()) as fake:
+        yield fake
 
 
 @pytest.fixture

@@ -621,6 +621,8 @@ integrations:
   enabled: false
   directory: ./connectors       # one reviewed file per service, read at startup
   max_result_bytes: 65536       # a longer answer of a service is cut
+  public_base_url: null         # where your browser reaches PAI, for services with a sign-in page: https://<name>, or
+                                # http://localhost:<port> (this machine, or an SSH tunnel to it)
 
 # Server backups (admin panel > Backups; design_docs/09_api_and_server/backups.md). Restore: pai-restore-backup, backend stopped.
 backups:

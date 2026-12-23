@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,8 +40,9 @@ class FakeService(httpx2.AsyncBaseTransport):
         return await self._asgi.handle_async_request(request)
 
 
-def build_server() -> MCPServer:
-    server = MCPServer("demo")
+def build_server(**settings: Any) -> MCPServer:
+    """The pretend tools; ``settings`` go to the SDK (a sign-in server in front of them)."""
+    server = MCPServer("demo", **settings)
 
     @server.tool()
     def whoami() -> dict[str, Any]:
@@ -79,3 +82,21 @@ def build_server() -> MCPServer:
         return "hidden"
 
     return server
+
+
+@asynccontextmanager
+async def running(server: MCPServer) -> AsyncIterator[FakeService]:
+    """A pretend service around any server."""
+    app = server.streamable_http_app(host="demo.example")
+    started, stop = asyncio.Event(), asyncio.Event()
+
+    async def run() -> None:  # one task opens and closes it, as its task group demands
+        async with app.router.lifespan_context(app):
+            started.set()
+            await stop.wait()
+
+    task = asyncio.create_task(run())
+    await started.wait()
+    yield FakeService(app)
+    stop.set()
+    await task
