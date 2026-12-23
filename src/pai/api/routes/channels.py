@@ -157,9 +157,12 @@ async def channel_stream(websocket: WebSocket, channel_id: str) -> None:
     except Exception:  # noqa: BLE001 - stream teardown follows; the error is logged
         logger.debug("channel stream ended with an error")
     finally:
+        # Started first and shielded, as in the terminal stream: this handler may itself be cancelled (the viewer
+        # vanished), and a viewer that stays registered would keep the device sending its log.
+        cleanup = asyncio.ensure_future(svc.detach(channel_id, sub))
         for t in tasks:
             t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        await svc.detach(channel_id, sub)
-        with contextlib.suppress(Exception):  # the socket may already be gone
+        with contextlib.suppress(BaseException):  # gather would raise a task's cancellation as if it were ours
+            await asyncio.shield(cleanup)
+            await asyncio.gather(*tasks, return_exceptions=True)
             await websocket.close()

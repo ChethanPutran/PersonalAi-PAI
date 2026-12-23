@@ -85,10 +85,11 @@ Verified on the server side: `tests/channels/` (10 files: roundtrip, security, k
 
 ## 8. Tests
 
-`tests/channels/*`, `device/tests/test_channels.py` (96 passed), `frontend/test` (not run).
+`tests/channels/*`, `tests/server/test_channel_stream_teardown.py`, `device/tests/test_channels.py` (96 passed), `frontend/test` (not run).
 
 ## 9. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audit written from source | Replace the placeholder map |
+| 2026-12-23 | 1.1 | A viewer is taken off the channel even when the stream's handler is cancelled while it closes | ISS-0414 |
