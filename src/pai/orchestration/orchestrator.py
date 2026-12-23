@@ -14,6 +14,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
@@ -65,6 +66,7 @@ from pai.orchestration.resume_flow import OnDone, ResumeFlow
 from pai.orchestration.retry_flow import RetryFlow
 from pai.orchestration.retry_request import (
     RetryOffers,
+    RetryTurn,
 )
 from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
 from pai.orchestration.state_snapshot import capture_state_snapshot
@@ -124,7 +126,6 @@ if TYPE_CHECKING:
 _MAX_CANCEL_REQUESTS = 1000  # remembered cancel flags; the oldest are dropped
 
 
-
 def _clip_clarify(value: Any, limit: int) -> str:
     """Single-line, boundary-escaped, length-clipped text for the clarification block."""
     from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
@@ -145,6 +146,32 @@ def action_idempotency_key(request_id: str, capability: str, params: dict[str, A
 
 
 _RUN_HANDLE: ContextVar[ActiveRun | None] = ContextVar("pai_run_handle", default=None)
+
+
+@dataclass
+class RequestTurn:
+    """What the phases of ``TaskOrchestrator._run`` share about one request."""
+
+    goal: str  # the user's words
+    planning_goal: str  # what is planned: the words, or the earlier request they answer or repeat
+    context: ExecutionContext
+    planning_context: dict[str, Any]
+    strategy: PlanningStrategy
+    retry: RetryTurn | None  # what "try again" became
+    own_steps: bool  # a skill run
+    agent_id: str | None
+    route: TurnRoute = TurnRoute.ACT
+    route_how: str = ""
+    classify_while_planning: bool = False
+
+
+@dataclass
+class PlannedRun:
+    """The first plan, and the outline that goes on after it (hierarchical requests)."""
+
+    plan: Plan
+    hier: HierarchicalRun | None = None
+    nothing_ran: bool = False  # the first step could not even be planned: only the closing reply is left
 
 
 class TaskOrchestrator(Manager):
@@ -728,26 +755,15 @@ class TaskOrchestrator(Manager):
                 source_device_id=source_device_id,
             )
 
-        # ---- Create execution context ----
-        execution_context = await self.context_manager.create_context(
+        execution_context = await self._start_context(
             user_id=user_id,
+            goal=goal,
             session_id=session_id,
             agent_id=agent_id,
             source_device_id=source_device_id,
-            goal=goal,
-            metadata=context or {},
+            request_id=request_id,
+            request_context=context or {},
         )
-        if request_id:
-            execution_context.request_id = request_id
-        await self._apply_user_profile(execution_context)
-        if execution_context.origin is None:
-            # Who started this: a person typing, a person speaking, or an agent acting alone.
-            if agent_id:
-                execution_context.origin = Origin.AGENT_AUTONOMOUS
-            elif (context or {}).get("mode") == "voice":
-                execution_context.origin = Origin.VOICE
-            else:
-                execution_context.origin = Origin.USER_DIRECT
 
         # The previous turn asked a question (chat.ask) and this message answers it: plan the WHOLE original request.
         planning_goal = goal
@@ -784,80 +800,10 @@ class TaskOrchestrator(Manager):
             if pending is not None and pending.request_id and planning_goal != goal:
                 # This message continues an earlier request (its answer, or the correction after it failed): link the
                 # two traces for the admin overview (ids only, PAI-OBS-009).
-                record_follow_up(
-                    FollowUpKind.CORRECTION if pending.failed else FollowUpKind.ANSWER, pending.request_id
-                )
-            # ── Device snapshot at request start ──
-            # Records the exact set of devices visible to this user *before*
-            # any planning happens. If a request fails with "no capabilities",
-            # the diff between this snapshot and what the router later reports
-            # tells you whether devices were lost mid-request.
-            async with tracer.span(
-                "orchestrator.device_snapshot",
-                user_id=user_id,
-            ) as dev_span:
-                try:
-                    devices = await self.device_manager.list_devices(user_id)
-                    dev_span.set_attribute("count", len(devices))
-                    dev_span.set_attribute(
-                        "devices",
-                        [
-                            {
-                                "id": d.id,
-                                "name": getattr(d, "name", "") or "",
-                                "type": getattr(d, "device_type", "unknown"),
-                                "status": (d.status.value if hasattr(d.status, "value") else str(d.status)),
-                                "user_id": getattr(d, "user_id", None),
-                                "connected": d.id in self.device_manager._connections,
-                            }
-                            for d in devices
-                        ],
-                    )
-                except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
-                    dev_span.set_error(str(exc))
-                    logger.warning("Device snapshot failed: {}", exc)
-
-            # ---- Publish goal event ----
-            goal_event = {
-                "request_id": execution_context.request_id,
-                "user_id": user_id,
-                "session_id": execution_context.session_id,
-                "goal": goal,
-                "source_device_id": source_device_id,
-            }
-            async with tracer.span(
-                "orchestrator.publish_goal",
-                event="agent.goal",
-                side_effect=True,
-                goal=goal,
-                **{k: v for k, v in goal_event.items() if k != "goal"},
-            ):
-                await self._publish("agent.goal", goal_event)
-                self._emit(
-                    EventType.CHAT_STATUS,
-                    {
-                        "session_id": execution_context.session_id,
-                        "request_id": execution_context.request_id,
-                        "stage": "planning",
-                        "message": "Understanding your request...",
-                    },
-                )
-
-            # ---- Build planning context ----
-            planning_context = execution_context.to_dict()
-            if context:
-                planning_context.update(context)
-            planning_context["user_id"] = user_id
-            planning_context["source_device_id"] = source_device_id
-            strategy = self._request_strategy()
-            planning_context[OFFER_CONTINUE_CONTEXT_KEY] = strategy.offers_continue  # the planner offers plan.continue
-            planning_context.pop(STRATEGY_OVERRIDE_KEY, None)  # a request knob, not planner input
-            pinned = REQUEST_STRATEGY.get()
-            async with tracer.span("orchestrator.strategy") as strategy_span:
-                strategy_span.set_attribute("strategy", strategy.name.value)
-                if pinned is not None:
-                    strategy_span.set_attribute("chosen_by", pinned[1].chosen_by.value)
-                    strategy_span.set_attribute("reason", pinned[1].reason)
+                record_follow_up(FollowUpKind.CORRECTION if pending.failed else FollowUpKind.ANSWER, pending.request_id)
+            await self._snapshot_devices(user_id)
+            await self._announce_goal(goal, execution_context, source_device_id)
+            strategy, planning_context = await self._planning_inputs(execution_context, context or {}, source_device_id)
 
             # ---- "try again" (PAI-ORCH-035 phase B): rerun the same plan, plan it again, or explain first ----
             retry_turn = None if own_steps else await RetryFlow(self).turn(goal, execution_context)
@@ -866,268 +812,25 @@ class TaskOrchestrator(Manager):
             elif retry_turn is not None and retry_turn.plan is not None:
                 planning_goal = retry_turn.plan.goal  # the request being rerun, not the words "try again"
 
-            # ---- Route: plain conversation skips the planner LLM call ----
-            # When the rules cannot tell and the classifier's model call is needed, a plain first plan is made WHILE it
-            # runs (speculative planning, PAI-ORCH-036) instead of after it; the classifier's answer is then taken in the
-            # planner span below.
-            classify_while_planning = False
-            async with tracer.span("orchestrator.route") as route_span:
-                if retry_turn is not None and retry_turn.planning_goal is None:
-                    route, route_how = TurnRoute.ACT, "retry"  # nothing to classify: a rerun or an explanation
-                elif own_steps:
-                    route, route_how = TurnRoute.ACT, "skill"
-                else:
-                    quick = self.fast_router.quick(planning_goal)
-                    if quick is not None:
-                        route, route_how = quick
-                    elif (
-                        self.speculative_planning
-                        and retry_turn is None
-                        and not isinstance(strategy, HierarchicalStrategy)
-                    ):
-                        route, route_how = TurnRoute.ACT, "llm_while_planning"
-                        classify_while_planning = True
-                    else:
-                        route, route_how = await self.fast_router.classify(planning_goal)
-                route_span.set_attribute("route", route.value)
-                route_span.set_attribute("how", route_how)
-
-            # ---- Planner (span covers full planner work) ----
-            hier: HierarchicalRun | None = None  # the running outline of a hierarchical request
-            nothing_ran = False  # its first step could not even be planned: only the closing reply is left
-            async with tracer.span(
-                "orchestrator.planner",
-                goal=goal[:200],
-            ) as planner_span:
-                planner_span.set_attribute("strategy", strategy.name.value)
-                if retry_turn is not None and retry_turn.plan is not None:
-                    plan = retry_turn.plan  # the same plan again: no planner call
-                    planner_span.set_attribute("retry", retry_turn.choice.decision.value)
-                elif retry_turn is not None and retry_turn.explain:
-                    plan = self.planner.chat_only_plan(goal, planning_context)
-                    plan.tasks[0].parameters["answer"] = retry_turn.explain  # said as written, no model call
-                    plan.metadata["retry_explained"] = retry_turn.parent_plan_id
-                    planner_span.set_attribute("retry", retry_turn.choice.decision.value)
-                elif route is TurnRoute.CHAT:
-                    plan = self.planner.chat_only_plan(planning_goal, planning_context)
-                    planner_span.set_attribute("fast_chat_path", True)
-                elif isinstance(strategy, HierarchicalStrategy):
-                    # an outline, then ONE step at a time; the plan here is the first wave of steps (or the whole goal in
-                    # one shot when the outline is not usable)
-                    started: HierarchicalStart | None = await self._until_superseded(
-                        _RUN_HANDLE.get(None), self._hier.start(strategy, planning_goal, planning_context)
-                    )
-                    plan = cast("Plan", started.plan if started is not None else None)  # None = superseded, handled below
-                    hier = started.run if started is not None else None
-                    nothing_ran = started is not None and started.nothing_ran
-                    if started is not None and started.run is None:
-                        planner_span.set_attribute("hierarchical_fallback", started.fallback_reason or "unknown")
-                elif classify_while_planning:
-                    plan, route, route_how = await self._plan_while_classifying(
-                        strategy, planning_goal, planning_context
-                    )
-                    planner_span.set_attribute("speculative_planning", route.value)
-                    if route is TurnRoute.CHAT:
-                        planner_span.set_attribute("fast_chat_path", True)
-                else:
-                    plan = await self._until_superseded(
-                        _RUN_HANDLE.get(None),
-                        strategy.plan_first(self.planner, planning_goal, planning_context),
-                    )
-                _handle = _RUN_HANDLE.get(None)
-                if _handle is not None and (plan is None or _handle.superseded.is_set()):
-                    planner_span.set_attribute("superseded", True)
-                    self._emit(
-                        EventType.CHAT_STATUS,
-                        {
-                            "session_id": execution_context.session_id,
-                            "request_id": execution_context.request_id,
-                            "stage": "superseded",
-                            "message": "Replaced by your newer message",
-                        },
-                    )
-                    return self._superseded_result(execution_context.request_id)
-                if _handle is not None:
-                    _handle.phase = Phase.ACTING
-                plan_id = plan.id
-                task_specs = plan.tasks
-
-                planner_span.set_attribute("plan_id", plan_id)
-                planner_span.set_attribute("task_count", len(task_specs))
-                set_attribute_once(planner_span, "plan", plan_view(plan))
-
-            logger.info(
-                "Created plan={} with {} tasks",
-                plan_id,
-                len(task_specs),
+            turn = RequestTurn(
+                goal=goal,
+                planning_goal=planning_goal,
+                context=execution_context,
+                planning_context=planning_context,
+                strategy=strategy,
+                retry=retry_turn,
+                own_steps=own_steps,
+                agent_id=agent_id,
             )
-            self._emit(
-                EventType.CHAT_STATUS,
-                {
-                    "session_id": execution_context.session_id,
-                    "request_id": execution_context.request_id,
-                    "stage": "planned",
-                    "message": f"Plan ready: {len(task_specs)} step(s)",
-                    "task_count": len(task_specs),
-                    "task_capabilities": [getattr(t, "capability", "?") for t in task_specs],
-                },
-            )
-
-            if not task_specs:
+            await self._choose_route(turn)
+            planned = await self._make_plan(turn)
+            if planned is None:
+                return self._superseded_result(execution_context.request_id)
+            if not planned.plan.tasks:
                 trace_session.set_status("failed")
-                raise OrchestrationError("Planner returned an empty plan")
-
-            # ---- State at planning time (trace only; see pai.causal) ----
-            async with tracer.span("state.snapshot") as snap_span:
-                snap_span.set_attribute(
-                    "snapshot",
-                    await capture_state_snapshot(
-                        device_manager=self.device_manager,
-                        user_id=user_id,
-                        source_device_id=execution_context.source_device_id,
-                        prompt_registry=getattr(getattr(self.planner, "goal_decomposer", None), "prompts", None),
-                        plugin_manager=self.plugin_manager,
-                        include_plugins=any(
-                            getattr(t, "capability", None) not in CHAT_CAPABILITY_IDS for t in task_specs
-                        ),
-                    ),
-                )
-
-            # ---- Publish plan.created ----
-            plan_event = {
-                "request_id": execution_context.request_id,
-                "session_id": execution_context.session_id,
-                "plan_id": plan_id,
-                "user_id": user_id,
-                "goal": goal,
-                "task_count": len(task_specs),
-            }
-            async with tracer.span(
-                "orchestrator.publish_plan_created", event="plan.created", side_effect=True, **plan_event
-            ):
-                await self._publish("plan.created", plan_event)
-
-            # ---- Execute plan ----
-            async with tracer.span(
-                "orchestrator.execute_plan",
-                plan_id=plan_id,
-                task_count=len(task_specs),
-                tasks=[task_spec_view(t) for t in task_specs],
-            ) as exec_span:
-                rerun = retry_turn is not None and retry_turn.plan is not None
-                if nothing_ran:
-                    result = {}  # `drive` composes the reply that says what did not run and why
-                else:
-                    result = await self._execute_plan(
-                        plan=plan,
-                        task_specs=task_specs,
-                        context=execution_context,
-                        reply_sink=reply_sink,
-                        allow_replan=hier is None,  # an outline re-expands a failed step itself
-                        # a skill that goes on after a checkpoint has earlier steps: 1 and nothing for a new request
-                        stage=hier.wave if hier is not None else 1,
-                        context_outputs=hier.context_outputs() if hier is not None else None,
-                        # a rerun reuses what completed steps already produced: they are never sent again
-                        prior_outputs=retry_turn.prior if rerun and retry_turn is not None else None,
-                    )
-                if rerun and retry_turn is not None:
-                    result = {
-                        **result,
-                        "retry_of": retry_turn.parent_plan_id,
-                        "reused": sorted(retry_turn.prior),
-                        "adopted": sorted(retry_turn.adopted),
-                    }
-                stage = 1
-                if hier is not None:
-                    plan, task_specs, result = await self._hier.drive(
-                        hier, plan, result, context=execution_context, reply_sink=reply_sink
-                    )
-                while hier is None and not self.is_cancel_requested(
-                    execution_context.request_id
-                ) and strategy.wants_next_stage(task_specs, result, stage=stage):
-                    stage += 1
-                    plan, task_specs, result = await self._run_next_stage(
-                        goal=planning_goal,
-                        # the checklist of the request goes with it into the next stage (made once per request)
-                        planning_context={
-                            **planning_context,
-                            **self._carried_requirements(plan),
-                        },
-                        previous=result,
-                        stage=stage,
-                        context=execution_context,
-                        reply_sink=reply_sink,
-                        parent_plan_id=self._get_id(plan),
-                    )
-                exec_span.set_attribute(
-                    "status",
-                    result.get("status", "unknown"),
-                )
-                exec_span.set_attribute(
-                    "completed",
-                    len(result.get("completed", [])),
-                )
-                exec_span.set_attribute(
-                    "failed",
-                    len(result.get("failed", [])),
-                )
-                exec_span.set_attribute(
-                    "results", result_entries_view(result.get("results"), {t.id: t.capability for t in task_specs})
-                )
-
-            if not agent_id and not own_steps:  # a short message after a skill run is a new request, not a correction
-                self._pending().remember_failed_run(
-                    result, user_id, execution_context.session_id, planning_goal, execution_context.request_id
-                )
-
-            # ---- Persist conversation ----
-            async with tracer.span("orchestrator.persist_interaction", side_effect=True):
-                await self.context_manager.record_interaction(
-                    user_id=user_id,
-                    user_message=goal,
-                    response=result,
-                    session_id=execution_context.session_id,
-                )
-
-            # ---- Memory (fire-and-forget, tracked) ----
-            success = result.get("status") == "completed"
-
-            # Snapshot capabilities at write time so the memory entry
-            # records what was true *when it was recorded*. Combined
-            # with `success`, this lets recall filter stale entries
-            # after capabilities change.
-            capabilities: set[str] | None = None
-            if self.capability_router is not None:
-                try:
-                    capabilities = set(
-                        (
-                            await self.capability_router.list_capabilities(
-                                user_id,
-                            )
-                        )
-                        or []
-                    )
-                except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
-                    logger.debug(
-                        "Could not snapshot capabilities for memory: {}",
-                        exc,
-                    )
-
-            self._tracker.spawn(
-                run_memory.store_interaction(
-                    self.memory_manager,
-                    goal=goal,
-                    result=result,
-                    user_id=user_id,
-                    session_id=execution_context.session_id,
-                    request_id=execution_context.request_id,
-                    success=success,
-                    capabilities=capabilities,
-                    # what the plan needed corrected (closed-set codes), kept with the goal's procedure on success
-                    pitfalls=list((plan.metadata or {}).get("corrections") or []) if self.plan_lessons else None,
-                ),
-                name=f"store_interaction:{execution_context.request_id}",
-            )
+            await self._announce_plan(goal, execution_context, planned.plan)
+            plan, result = await self._run_stages(turn, planned, reply_sink)
+            await self._keep_run(turn, plan, result)
 
             # ---- Final status ----
             elapsed_ms = (time.perf_counter() - t_start) * 1000
@@ -1138,17 +841,400 @@ class TaskOrchestrator(Manager):
             )
             trace_session.set_status(result.get("status", "completed"), **outcome_for_trace(result))
 
-            self._emit(
-                EventType.CHAT_STATUS,
-                {
-                    "session_id": execution_context.session_id,
-                    "request_id": execution_context.request_id,
-                    "stage": result.get("status", "done"),
-                    "message": "Done" if result.get("status") == "completed" else "Failed",
-                },
+            self._emit_status(
+                execution_context,
+                result.get("status", "done"),
+                "Done" if result.get("status") == "completed" else "Failed",
             )
 
             return result
+
+    async def _start_context(
+        self,
+        *,
+        user_id: str,
+        goal: str,
+        session_id: str | None,
+        agent_id: str | None,
+        source_device_id: str | None,
+        request_id: str | None,
+        request_context: dict[str, Any],
+    ) -> ExecutionContext:
+        """The execution context of this request: its ids, the user's profile and who started it."""
+        context = await self.context_manager.create_context(
+            user_id=user_id,
+            session_id=session_id,
+            agent_id=agent_id,
+            source_device_id=source_device_id,
+            goal=goal,
+            metadata=request_context,
+        )
+        if request_id:
+            context.request_id = request_id
+        await self._apply_user_profile(context)
+        if context.origin is None:
+            # Who started this: a person typing, a person speaking, or an agent acting alone.
+            if agent_id:
+                context.origin = Origin.AGENT_AUTONOMOUS
+            elif request_context.get("mode") == "voice":
+                context.origin = Origin.VOICE
+            else:
+                context.origin = Origin.USER_DIRECT
+        return context
+
+    async def _snapshot_devices(self, user_id: str) -> None:
+        """Trace the devices this user has before any planning."""
+        tracer = get_tracer()
+        # ── Device snapshot at request start ──
+        # Records the exact set of devices visible to this user *before*
+        # any planning happens. If a request fails with "no capabilities",
+        # the diff between this snapshot and what the router later reports
+        # tells you whether devices were lost mid-request.
+        async with tracer.span(
+            "orchestrator.device_snapshot",
+            user_id=user_id,
+        ) as dev_span:
+            try:
+                devices = await self.device_manager.list_devices(user_id)
+                dev_span.set_attribute("count", len(devices))
+                dev_span.set_attribute(
+                    "devices",
+                    [
+                        {
+                            "id": d.id,
+                            "name": getattr(d, "name", "") or "",
+                            "type": getattr(d, "device_type", "unknown"),
+                            "status": (d.status.value if hasattr(d.status, "value") else str(d.status)),
+                            "user_id": getattr(d, "user_id", None),
+                            "connected": d.id in self.device_manager._connections,
+                        }
+                        for d in devices
+                    ],
+                )
+            except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
+                dev_span.set_error(str(exc))
+                logger.warning("Device snapshot failed: {}", exc)
+
+    async def _announce_goal(self, goal: str, context: ExecutionContext, source_device_id: str | None) -> None:
+        """Tell the event bus and the chat that the request has started."""
+        tracer = get_tracer()
+        goal_event = {
+            "request_id": context.request_id,
+            "user_id": context.user_id,
+            "session_id": context.session_id,
+            "goal": goal,
+            "source_device_id": source_device_id,
+        }
+        async with tracer.span(
+            "orchestrator.publish_goal",
+            event="agent.goal",
+            side_effect=True,
+            goal=goal,
+            **{k: v for k, v in goal_event.items() if k != "goal"},
+        ):
+            await self._publish("agent.goal", goal_event)
+            self._emit_status(context, "planning", "Understanding your request...")
+
+    async def _planning_inputs(
+        self, context: ExecutionContext, request_context: dict[str, Any], source_device_id: str | None
+    ) -> tuple[PlanningStrategy, dict[str, Any]]:
+        """The strategy of this request and what its planner is told."""
+        tracer = get_tracer()
+        planning_context = context.to_dict()
+        planning_context.update(request_context)
+        planning_context["user_id"] = context.user_id
+        planning_context["source_device_id"] = source_device_id
+        strategy = self._request_strategy()
+        planning_context[OFFER_CONTINUE_CONTEXT_KEY] = strategy.offers_continue  # the planner offers plan.continue
+        planning_context.pop(STRATEGY_OVERRIDE_KEY, None)  # a request knob, not planner input
+        pinned = REQUEST_STRATEGY.get()
+        async with tracer.span("orchestrator.strategy") as strategy_span:
+            strategy_span.set_attribute("strategy", strategy.name.value)
+            if pinned is not None:
+                strategy_span.set_attribute("chosen_by", pinned[1].chosen_by.value)
+                strategy_span.set_attribute("reason", pinned[1].reason)
+        return strategy, planning_context
+
+    async def _choose_route(self, turn: RequestTurn) -> None:
+        """Plain conversation skips the planner's model call; everything else is planned."""
+        tracer = get_tracer()
+        # When the rules cannot tell and the classifier's model call is needed, a plain first plan is made WHILE it
+        # runs (speculative planning, PAI-ORCH-036) instead of after it; the classifier's answer is then taken in the
+        # planner span below.
+        async with tracer.span("orchestrator.route") as route_span:
+            if turn.retry is not None and turn.retry.planning_goal is None:
+                turn.route, turn.route_how = TurnRoute.ACT, "retry"  # nothing to classify: a rerun or an explanation
+            elif turn.own_steps:
+                turn.route, turn.route_how = TurnRoute.ACT, "skill"
+            else:
+                quick = self.fast_router.quick(turn.planning_goal)
+                if quick is not None:
+                    turn.route, turn.route_how = quick
+                elif (
+                    self.speculative_planning
+                    and turn.retry is None
+                    and not isinstance(turn.strategy, HierarchicalStrategy)
+                ):
+                    turn.route, turn.route_how = TurnRoute.ACT, "llm_while_planning"
+                    turn.classify_while_planning = True
+                else:
+                    turn.route, turn.route_how = await self.fast_router.classify(turn.planning_goal)
+            route_span.set_attribute("route", turn.route.value)
+            route_span.set_attribute("how", turn.route_how)
+
+    async def _make_plan(self, turn: RequestTurn) -> PlannedRun | None:
+        """The first plan of the request. None: a newer message replaced it meanwhile."""
+        tracer = get_tracer()
+        hier: HierarchicalRun | None = None  # the running outline of a hierarchical request
+        nothing_ran = False  # its first step could not even be planned: only the closing reply is left
+        async with tracer.span(
+            "orchestrator.planner",
+            goal=turn.goal[:200],
+        ) as planner_span:
+            planner_span.set_attribute("strategy", turn.strategy.name.value)
+            if turn.retry is not None and turn.retry.plan is not None:
+                plan = turn.retry.plan  # the same plan again: no planner call
+                planner_span.set_attribute("retry", turn.retry.choice.decision.value)
+            elif turn.retry is not None and turn.retry.explain:
+                plan = self.planner.chat_only_plan(turn.goal, turn.planning_context)
+                plan.tasks[0].parameters["answer"] = turn.retry.explain  # said as written, no model call
+                plan.metadata["retry_explained"] = turn.retry.parent_plan_id
+                planner_span.set_attribute("retry", turn.retry.choice.decision.value)
+            elif turn.route is TurnRoute.CHAT:
+                plan = self.planner.chat_only_plan(turn.planning_goal, turn.planning_context)
+                planner_span.set_attribute("fast_chat_path", True)
+            elif isinstance(turn.strategy, HierarchicalStrategy):
+                # an outline, then ONE step at a time; the plan here is the first wave of steps (or the whole goal in
+                # one shot when the outline is not usable)
+                started: HierarchicalStart | None = await self._until_superseded(
+                    _RUN_HANDLE.get(None), self._hier.start(turn.strategy, turn.planning_goal, turn.planning_context)
+                )
+                plan = cast("Plan", started.plan if started is not None else None)  # None = superseded, handled below
+                hier = started.run if started is not None else None
+                nothing_ran = started is not None and started.nothing_ran
+                if started is not None and started.run is None:
+                    planner_span.set_attribute("hierarchical_fallback", started.fallback_reason or "unknown")
+            elif turn.classify_while_planning:
+                plan, turn.route, turn.route_how = await self._plan_while_classifying(
+                    turn.strategy, turn.planning_goal, turn.planning_context
+                )
+                planner_span.set_attribute("speculative_planning", turn.route.value)
+                if turn.route is TurnRoute.CHAT:
+                    planner_span.set_attribute("fast_chat_path", True)
+            else:
+                plan = await self._until_superseded(
+                    _RUN_HANDLE.get(None),
+                    turn.strategy.plan_first(self.planner, turn.planning_goal, turn.planning_context),
+                )
+            _handle = _RUN_HANDLE.get(None)
+            if _handle is not None and (plan is None or _handle.superseded.is_set()):
+                planner_span.set_attribute("superseded", True)
+                self._emit_status(turn.context, "superseded", "Replaced by your newer message")
+                return None
+            if _handle is not None:
+                _handle.phase = Phase.ACTING
+            planner_span.set_attribute("plan_id", plan.id)
+            planner_span.set_attribute("task_count", len(plan.tasks))
+            set_attribute_once(planner_span, "plan", plan_view(plan))
+        return PlannedRun(plan=plan, hier=hier, nothing_ran=nothing_ran)
+
+    async def _announce_plan(self, goal: str, context: ExecutionContext, plan: Plan) -> None:
+        """Tell the event bus and the chat about the plan. An empty plan is an error."""
+        tracer = get_tracer()
+        task_specs = plan.tasks
+        logger.info(
+            "Created plan={} with {} tasks",
+            plan.id,
+            len(task_specs),
+        )
+        self._emit_status(
+            context,
+            "planned",
+            f"Plan ready: {len(task_specs)} step(s)",
+            task_count=len(task_specs),
+            task_capabilities=[getattr(t, "capability", "?") for t in task_specs],
+        )
+
+        if not task_specs:
+            raise OrchestrationError("Planner returned an empty plan")
+
+        # ---- State at planning time (trace only; see pai.causal) ----
+        async with tracer.span("state.snapshot") as snap_span:
+            snap_span.set_attribute(
+                "snapshot",
+                await capture_state_snapshot(
+                    device_manager=self.device_manager,
+                    user_id=context.user_id,
+                    source_device_id=context.source_device_id,
+                    prompt_registry=getattr(getattr(self.planner, "goal_decomposer", None), "prompts", None),
+                    plugin_manager=self.plugin_manager,
+                    include_plugins=any(getattr(t, "capability", None) not in CHAT_CAPABILITY_IDS for t in task_specs),
+                ),
+            )
+
+        # ---- Publish plan.created ----
+        plan_event = {
+            "request_id": context.request_id,
+            "session_id": context.session_id,
+            "plan_id": plan.id,
+            "user_id": context.user_id,
+            "goal": goal,
+            "task_count": len(task_specs),
+        }
+        async with tracer.span(
+            "orchestrator.publish_plan_created", event="plan.created", side_effect=True, **plan_event
+        ):
+            await self._publish("plan.created", plan_event)
+
+    async def _run_stages(
+        self, turn: RequestTurn, planned: PlannedRun, reply_sink: ReplySink | None
+    ) -> tuple[Plan, dict[str, Any]]:
+        """Run the plan and, when the strategy goes on, the stages after it. Returns the last plan and the whole result."""
+        tracer = get_tracer()
+        retry, context, hier = turn.retry, turn.context, planned.hier
+        plan, task_specs = planned.plan, planned.plan.tasks
+        async with tracer.span(
+            "orchestrator.execute_plan",
+            plan_id=plan.id,
+            task_count=len(task_specs),
+            tasks=[task_spec_view(t) for t in task_specs],
+        ) as exec_span:
+            rerun = retry is not None and retry.plan is not None
+            if planned.nothing_ran:
+                result = {}  # `drive` composes the reply that says what did not run and why
+            else:
+                result = await self._execute_plan(
+                    plan=plan,
+                    task_specs=task_specs,
+                    context=context,
+                    reply_sink=reply_sink,
+                    allow_replan=hier is None,  # an outline re-expands a failed step itself
+                    # a skill that goes on after a checkpoint has earlier steps: 1 and nothing for a new request
+                    stage=hier.wave if hier is not None else 1,
+                    context_outputs=hier.context_outputs() if hier is not None else None,
+                    # a rerun reuses what completed steps already produced: they are never sent again
+                    prior_outputs=retry.prior if rerun and retry is not None else None,
+                )
+            if rerun and retry is not None:
+                result = {
+                    **result,
+                    "retry_of": retry.parent_plan_id,
+                    "reused": sorted(retry.prior),
+                    "adopted": sorted(retry.adopted),
+                }
+            stage = 1
+            if hier is not None:
+                plan, task_specs, result = await self._hier.drive(
+                    hier, plan, result, context=context, reply_sink=reply_sink
+                )
+            while (
+                hier is None
+                and not self.is_cancel_requested(context.request_id)
+                and turn.strategy.wants_next_stage(task_specs, result, stage=stage)
+            ):
+                stage += 1
+                plan, task_specs, result = await self._run_next_stage(
+                    goal=turn.planning_goal,
+                    # the checklist of the request goes with it into the next stage (made once per request)
+                    planning_context={
+                        **turn.planning_context,
+                        **self._carried_requirements(plan),
+                    },
+                    previous=result,
+                    stage=stage,
+                    context=context,
+                    reply_sink=reply_sink,
+                    parent_plan_id=self._get_id(plan),
+                )
+            exec_span.set_attribute(
+                "status",
+                result.get("status", "unknown"),
+            )
+            exec_span.set_attribute(
+                "completed",
+                len(result.get("completed", [])),
+            )
+            exec_span.set_attribute(
+                "failed",
+                len(result.get("failed", [])),
+            )
+            exec_span.set_attribute(
+                "results",
+                result_entries_view(result.get("results"), {t.id: t.capability for t in task_specs if t.capability}),
+            )
+        return plan, result
+
+    async def _keep_run(self, turn: RequestTurn, plan: Plan, result: dict[str, Any]) -> None:
+        """What stays of the request: a failed run to correct, the conversation and the memory."""
+        tracer = get_tracer()
+        context = turn.context
+        if not turn.agent_id and not turn.own_steps:
+            # (a short message after a skill run is a new request, not a correction)
+            self._pending().remember_failed_run(
+                result, context.user_id, context.session_id, turn.planning_goal, context.request_id
+            )
+
+        # ---- Persist conversation ----
+        async with tracer.span("orchestrator.persist_interaction", side_effect=True):
+            await self.context_manager.record_interaction(
+                user_id=context.user_id,
+                user_message=turn.goal,
+                response=result,
+                session_id=context.session_id,
+            )
+
+        # ---- Memory (fire-and-forget, tracked) ----
+        success = result.get("status") == "completed"
+
+        # Snapshot capabilities at write time so the memory entry
+        # records what was true *when it was recorded*. Combined
+        # with `success`, this lets recall filter stale entries
+        # after capabilities change.
+        capabilities: set[str] | None = None
+        if self.capability_router is not None:
+            try:
+                capabilities = set(
+                    (
+                        await self.capability_router.list_capabilities(
+                            context.user_id,
+                        )
+                    )
+                    or []
+                )
+            except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
+                logger.debug(
+                    "Could not snapshot capabilities for memory: {}",
+                    exc,
+                )
+
+        self._tracker.spawn(
+            run_memory.store_interaction(
+                self.memory_manager,
+                goal=turn.goal,
+                result=result,
+                user_id=context.user_id,
+                session_id=context.session_id,
+                request_id=context.request_id,
+                success=success,
+                capabilities=capabilities,
+                # what the plan needed corrected (closed-set codes), kept with the goal's procedure on success
+                pitfalls=list((plan.metadata or {}).get("corrections") or []) if self.plan_lessons else None,
+            ),
+            name=f"store_interaction:{context.request_id}",
+        )
+
+    def _emit_status(self, context: ExecutionContext, stage: str, message: str, **details: Any) -> None:
+        """One progress line of the chat."""
+        self._emit(
+            EventType.CHAT_STATUS,
+            {
+                "session_id": context.session_id,
+                "request_id": context.request_id,
+                "stage": stage,
+                "message": message,
+                **details,
+            },
+        )
 
     # =============================================================
     # PLAN EXECUTION
@@ -1249,7 +1335,6 @@ class TaskOrchestrator(Manager):
 
     async def _record_plan_ended(self, plan: Any, status: str, result: dict[str, Any] | None) -> None:
         await plan_records.record_ended(self.plan_repo, self._get_id(plan), status, result)
-
 
     def apply_goal_check_flags(self, orchestrator_config: Any) -> None:
         """Switch the model-backed goal checks (PAI-ORCH-035) on or off from ``orchestration.*``: the requirement
