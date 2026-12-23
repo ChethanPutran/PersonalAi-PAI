@@ -27,6 +27,8 @@ api:
   trusted_proxies: []
   # Largest request body (bytes) a route accepts; file routes have their own larger caps (ISS-0444). Restart to change.
   max_request_body_bytes: 4194304
+  # Strict-Transport-Security max-age on https responses (0 = not sent). Restart to change (ISS-0441).
+  hsts_max_age_seconds: 31536000
   # Other web origins allowed to call the API from a browser (a separately run dev front end). The admin panel, the
   # user web pages and the apps need none. "*" with allow_credentials is refused at startup. Production: off.
   cors:

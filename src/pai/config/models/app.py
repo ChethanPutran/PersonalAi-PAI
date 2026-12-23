@@ -70,6 +70,9 @@ class APIConfig(BaseModel):
     # memory. Routes that take files set their own larger cap (document uploads 25 MB, transfer chunks 16 MB, admin
     # speech tests 64 MB). Restart to change.
     max_request_body_bytes: int = Field(default=4 * 1024 * 1024, ge=64 * 1024)
+    # Strict-Transport-Security on https responses (https of the connection, or X-Forwarded-Proto from a trusted
+    # proxy): browsers then refuse plain http to this host for that long. 0 = not sent. Restart to change (ISS-0441).
+    hsts_max_age_seconds: int = Field(default=31_536_000, ge=0)
     host: str = Field(default="0.0.0.0")
     port: int = Field(default_factory=lambda: env_port(PortVar.BACKEND))  # PAI_PORT in .env
 

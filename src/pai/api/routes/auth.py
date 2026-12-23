@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.client_address import client_address
 from pai.api.dependencies import get_current_user, get_db
+from pai.api.security_headers import user_page_response
 from pai.appearance import look_of_app, stamp_look
 from pai.common.enums.account import AccountStatus, RegistrationMode
 from pai.plugins.policies import apply_new_account_defaults
@@ -637,7 +638,7 @@ async def login_panel(request: Request) -> HTMLResponse:
             status_code=500,
         )
     page = stamp_look(_LOGIN_HTML.read_text(encoding="utf-8"), look_of_app(request.app))
-    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+    return user_page_response(request, page, cache_control="no-cache")
 
 
 # ============================================================

@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 
+from pai.api.security_headers import user_page_response
 from pai.api.user_pages import SitePage, render_user_page
 
 router = APIRouter()
@@ -21,7 +22,7 @@ async def home_page(request: Request) -> HTMLResponse:
     page = render_user_page(request.app, _PAGE, SitePage.HOME)
     if request.app.docs_url is None:  # api.docs off (production): no link to a page that answers 404
         page = page.replace(_DOCS_LINK, "", 1)
-    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+    return user_page_response(request, page, cache_control="no-cache")
 
 
 _CHAT_PAGE = _PAGE.with_name("chat.html")
@@ -35,6 +36,7 @@ _INTEGRATIONS_JS = _PAGE.with_name("integrations-settings.js")
 _TODO_JS = _PAGE.with_name("todo-settings.js")
 _SKILLS_JS = _PAGE.with_name("skills-settings.js")
 _SKILL_RUN_JS = _PAGE.with_name("skill-run.js")
+_MIC_WORKLET_JS = _PAGE.with_name("mic-worklet.js")
 
 
 @router.get("/chat", response_class=HTMLResponse, include_in_schema=False)
@@ -43,7 +45,7 @@ async def chat_page(request: Request) -> HTMLResponse:
     if not _CHAT_PAGE.is_file():
         return HTMLResponse("<h1>Chat page not installed</h1>", status_code=500)
     page = render_user_page(request.app, _CHAT_PAGE, SitePage.CHAT, signed_in=True)
-    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+    return user_page_response(request, page, cache_control="no-cache")
 
 
 _RESET_PAGE = _PAGE.with_name("reset.html")
@@ -55,7 +57,7 @@ async def reset_password_page(request: Request) -> HTMLResponse:
     if not _RESET_PAGE.is_file():
         return HTMLResponse("<h1>Reset page not installed</h1>", status_code=500)
     page = render_user_page(request.app, _RESET_PAGE)
-    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+    return user_page_response(request, page, cache_control="no-cache")
 
 
 @router.get("/web-device.js", include_in_schema=False)
@@ -128,6 +130,12 @@ async def skills_settings_script() -> Response:
 async def skill_run_script() -> Response:
     """The live checklist of a skill in the web chat. Static, public."""
     return _script(_SKILL_RUN_JS)
+
+
+@router.get("/mic-worklet.js", include_in_schema=False)
+async def mic_worklet_script() -> Response:
+    """The web voice call's microphone worklet (an AudioWorklet module). Static, public."""
+    return _script(_MIC_WORKLET_JS)
 
 
 def _script(file: Path) -> Response:

@@ -11,7 +11,7 @@
 | Implementation status | Implemented. Partly Verified (`tests/server`, `tests/admin`: 297 passed, 1 env failure) |
 | Owner | API / server |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related Documents | [authorization_review.md](authorization_review.md), [app_factory_and_lifespan.md](app_factory_and_lifespan.md), [../03_device_management/device_enrollment_and_credentials.md](../03_device_management/device_enrollment_and_credentials.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/api/routes/*.py`, `src/pai/api/dependencies.py`, `src/pai/api/middleware/{auth,logging}.py`, `src/pai/server/application.py` |
@@ -78,16 +78,29 @@ Auth middleware: `{"detail", "code"}`. Routes mostly `HTTPException(status, deta
 - Cookie auth is accepted for every method; it is set `secure=True`, `SameSite=lax`, `max_age` 1 h (token lifetime is 7 days). There is no CSRF token; SameSite=Lax is the only protection for cookie-bearing POSTs.
 - Mixed 403/404 for foreign resources (ISS-0021; tasks and schedules return 403 for another user's object, chat sessions 404).
 - Routers repeat `device ownership` logic instead of one dependency.
+- Security headers (ISS-0441, `pai/api/security_headers.py`): `SecurityHeadersMiddleware` (outermost, pure ASGI) adds
+  `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a minimal `Permissions-Policy` (microphone on
+  this origin only) and `frame-ancestors 'none'; base-uri 'none'; object-src 'none'` to every response that does not
+  set its own; `Strict-Transport-Security` (`api.hsts_max_age_seconds`, default one year, 0 = off) only over https,
+  where `X-Forwarded-Proto` counts only from `api.trusted_proxies`. The user web pages (`/`, `/chat`, `/reset-password`,
+  the sign-in page, help, settings, the old admin page) are served by `user_page_response`: `script-src 'self'` plus the
+  sha256 of each inline `<script>` of the page as sent, so an injected script does not run. Styles keep
+  `'unsafe-inline'` (the pages use `style=` attributes; a style cannot run code). The web voice's microphone worklet
+  is a file (`/mic-worklet.js`), not a `blob:` script. A page must not use inline `on*=` handlers or `javascript:`
+  links (the CSP blocks them; `tests/server/test_security_headers.py` checks every page).
+- `GET /system/health` answers `{status, system}` to anonymous callers; the exact `version` only with a valid login
+  token (the app's update check sends one) (ISS-0441).
 
 ## 6. Tests
 
-`tests/server/*` (57 test functions), `tests/admin/test_admin_api.py`, `tests/admin/test_admin_server_http.py`, `tests/security/test_device_enrollment.py`.
+`tests/server/*` (57 test functions; `test_security_headers.py` for ISS-0441), `tests/admin/test_admin_api.py`, `tests/admin/test_admin_server_http.py`, `tests/security/test_device_enrollment.py`.
 
 ## 7. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial audit document | Design documentation pass |
+| 2026-12-23 | 1.1 | Security headers on every response, script-hash CSP on the user web pages, version hidden from the public health answer | ISS-0441 |
 
 ## Deep audit 2026-12-11
 

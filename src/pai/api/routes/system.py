@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_admin, get_db
+from pai.api.security_headers import page_response
 from pai.app_context import PAIAppContext, get_app_context
 from pai.appearance import current_look, stamp_look
 from pai.common.enums.account import AccountStatus
@@ -25,7 +26,7 @@ from pai.plugins.manifest_info import PluginInfo
 from pai.plugins.policies import PluginPolicy, PluginPolicyService, apply_new_account_defaults
 from pai.security.audit.models import AuditEventType
 from pai.security.password_reset import password_resets_for
-from pai.security.tokens.auth import ahash_password
+from pai.security.tokens.auth import ahash_password, decode_access_token
 from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now
 from pai.storage.models import (
     DevicePluginModel,
@@ -58,9 +59,25 @@ _ADMIN_LEGACY_HTML = _ADMIN_DIR / "admin_legacy.html"  # the previous single-fil
 # ============================================================
 
 
+_BEARER = "Bearer "
+
+
+def _signed_in(request: Request) -> bool:
+    """True when the request carries a valid login token (signature and expiry; no database read)."""
+    header = request.headers.get("authorization", "")
+    if not header.startswith(_BEARER):
+        return False
+    return decode_access_token(header[len(_BEARER) :].strip()) is not None
+
+
 @router.get("/health", response_model=None)
-async def health_check() -> dict[str, str]:
-    return {"status": "healthy", "system": "Personal AI", "version": RUNTIME_VERSION}
+async def health_check(request: Request) -> dict[str, str]:
+    """Public liveness answer. The exact version is only told to a signed-in caller (the app's update check needs it):
+    an anonymous visitor learning it could look up which known bugs this server has (ISS-0441)."""
+    body = {"status": "healthy", "system": "Personal AI"}
+    if _signed_in(request):
+        body["version"] = RUNTIME_VERSION
+    return body
 
 
 @router.get("/info", response_model=None)
@@ -936,7 +953,7 @@ async def admin_panel(context: PAIAppContext = Depends(get_app_context)) -> HTML
 
     if context.admin is None:
         # admin.enabled=false: the console's assets/API are not mounted, so serve the self-contained legacy page.
-        return await admin_panel_legacy()
+        return _legacy_page(host=None)
     if not _ADMIN_HTML.exists():
         return HTMLResponse(
             f"<h1>Admin panel not installed</h1><p>Expected file: {_ADMIN_HTML}</p>",
@@ -951,11 +968,15 @@ async def admin_panel(context: PAIAppContext = Depends(get_app_context)) -> HTML
 
 
 @router.get("/admin/legacy", response_class=HTMLResponse)
-async def admin_panel_legacy() -> HTMLResponse:
-    """The previous single-file admin page (inline script, no CSP) — a safety net."""
+async def admin_panel_legacy(request: Request) -> HTMLResponse:
+    """The previous single-file admin page — a safety net. Its one inline script is allowed by hash (ISS-0441)."""
+    return _legacy_page(host=request.headers.get("host"))
+
+
+def _legacy_page(*, host: str | None) -> HTMLResponse:
     if not _ADMIN_LEGACY_HTML.exists():
         return HTMLResponse("<h1>Legacy admin page not installed</h1>", status_code=404)
-    return HTMLResponse(_ADMIN_LEGACY_HTML.read_text(encoding="utf-8"))
+    return page_response(_ADMIN_LEGACY_HTML.read_text(encoding="utf-8"), host=host)
 
 
 # ============================================================
