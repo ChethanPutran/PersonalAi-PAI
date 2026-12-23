@@ -179,10 +179,12 @@ def test_server_shuts_down_cleanly_on_sigterm_even_with_a_task_running(server, h
     t0 = time.time()
     proc.send_signal(signal.SIGTERM)
     code = proc.wait(40)
-    assert code == 0, f"exit code {code}\n" + server["log"].read_text()[-3000:]
+    # after a complete shutdown uvicorn (0.29 and later) raises the signal again, so the process ends "by SIGTERM"
+    assert code == -signal.SIGTERM, f"exit code {code}\n" + server["log"].read_text()[-3000:]
     assert time.time() - t0 < 35  # did not hang on the task
     log = re.sub(r"\x1b\[[0-9;]*m", "", server["log"].read_text())
     assert "Shutting down Personal AI System" in log
+    assert "Shutdown complete" in log or "Shutdown finished" in log  # every step ran before the signal was raised
     # No admin background run may outlive shutdown ("Task-1" is uvicorn's own main task).
     leftovers = re.findall(r"still running: ([^\n]*)", log)
     assert not any("admin." in line for line in leftovers), leftovers

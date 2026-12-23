@@ -8,9 +8,9 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Proposed |
-| Implementation status | Not started. Design only (2026-12-22) |
+| Implementation status | Phase 0 started 2026-12-23 (`uvicorn` upgraded). No integration code yet |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 0.3 |
+| Version | 0.4 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | none yet. Expected: `src/pai/integrations/`, `src/pai/executors/mcp.py`, `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
 
@@ -109,8 +109,8 @@ connectors/<id>.yaml (reviewed)      user connects an account (app / web)
 
 **Library:** the official Python SDK, `mcp>=2.4,<3`. It speaks 2026-07-28 and falls back to the older handshake. Its
 `OAuthApp` is made for this case: consent starts in one HTTP request and finishes in another, pending state lives in our
-store, PKCE and issuer checks are done by the SDK. *Prerequisite:* a dry-run install into our environment replaces the
-pinned `uvicorn==0.27.1` with 0.58.0, so the uvicorn upgrade is its own PR first (WebSocket, SSE and shutdown tests).
+store, PKCE and issuer checks are done by the SDK. *Prerequisite, done
+2026-12-23:* `uvicorn` 0.58.0 (the SDK needs 0.31.1 or later), with WebSocket, SSE and shutdown tests on the real server.
 
 ### 5.2 Why tools are per-user capabilities, not built-ins
 `BuiltinCapabilityRegistry` is one global list; MCP tools differ per user and change at run time. The router therefore gets
@@ -355,6 +355,7 @@ behaves when two processes refresh; whether GitHub's server needs a Copilot plan
 | 0.1 | 2026-12-22 | First design. Not implemented |
 | 0.2 | 2026-12-23 | Owner decisions: no Spotify; loopback sign-in until there is a public name; Microsoft over Graph for both account kinds, no Work IQ |
 | 0.3 | 2026-12-23 | Added Hugging Face, Notion and Canva (owner; Todoist was considered and left out); they come before Google, so phases 3 to 6 moved by one |
+| 0.4 | 2026-12-23 | Phase 0, first part: `uvicorn` 0.27.1 to 0.58.0. Checked on the real server with both versions: device WebSocket (refusal code, 3 MiB frame, ping), live SSE, shutdown. One difference: after a complete shutdown the process ends by SIGTERM instead of with exit code 0 |
 
 ## 13. References
 
