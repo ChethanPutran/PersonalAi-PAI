@@ -21,6 +21,11 @@ def test_script_is_served_and_public():
     assert "/approval-dialog.js" in _PUBLIC_PATHS  # the chat page loads it before any token exists
 
 
+def test_the_dialog_shows_what_the_server_looked_up_before_the_parameters():
+    script = (USER_DIR / "approval-dialog.js").read_text(encoding="utf-8")
+    assert "(info.facts || []).concat(info.parameters_summary || [])" in script
+
+
 def test_chat_page_uses_it_and_no_browser_popups():
     html = (USER_DIR / "chat.html").read_text(encoding="utf-8")
     assert '<script src="/approval-dialog.js"></script>' in html
