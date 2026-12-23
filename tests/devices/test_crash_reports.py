@@ -1,5 +1,9 @@
 """Crash reports: redacted and bounded on the way in, kept per device for a while, shown to the owner only."""
 
+import time
+
+import pytest
+
 from pai.devices.crash_reports import MAX_TRACEBACK_CHARS, CrashReportStore, clean_report, redact
 from pai.security.tokens.device_scope import device_path_allowed
 
@@ -15,6 +19,16 @@ def test_redaction_removes_paths_users_tokens_passwords_and_emails():
     assert "eyJhbGci" not in out and "pai_enr_abc" not in out
     assert "~/.pai/agent.py" in out and "RuntimeError" in out and "line 9" in out  # the useful part stays
     assert redact("C:\\Users\\Bob\\x.py /Users/carol/y.py") == "~\\x.py ~/y.py"
+
+
+@pytest.mark.parametrize(
+    "part", ["a", "a.", "eyJ", "token", "token=", "a@", "bearer ", "https://", "password'", "/home/"]
+)
+def test_redaction_of_a_long_text_is_quick(part):
+    """The time grew with the square of the length (ISS-0409): 50 000 characters took minutes."""
+    started = time.perf_counter()
+    redact(part * (50_000 // len(part)))
+    assert time.perf_counter() - started < 5
 
 
 def test_a_report_keeps_only_known_fields_bounded_and_the_end_of_a_long_traceback():
@@ -77,7 +91,11 @@ def test_server_redaction_matches_the_device_for_env_names_url_credentials_and_k
     """ISS-0164: the server repeats the device's redaction, so both must cover the same shapes."""
     from pai.devices.crash_reports import redact
 
-    for line, secret in (("PAI_PASSWORD=hunter2", "hunter2"), ("postgresql://pai:s3cretpw@db/pai", "s3cretpw"),
-                         ("{'password': 'hunter2'}", "hunter2"), ("AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"),
-                         ("OPENAI_API_KEY=sk-abcdefghijklmnopqrstuv", "abcdefghijklmnop")):
+    for line, secret in (
+        ("PAI_PASSWORD=hunter2", "hunter2"),
+        ("postgresql://pai:s3cretpw@db/pai", "s3cretpw"),
+        ("{'password': 'hunter2'}", "hunter2"),
+        ("AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"),
+        ("OPENAI_API_KEY=sk-abcdefghijklmnopqrstuv", "abcdefghijklmnop"),
+    ):
         assert secret not in redact(line), line

@@ -64,3 +64,4 @@ The device-side `crash.redact` was run against 20 strings ([device_agent_deep_au
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-22 | 1.1 | A report file is named `<ms><seq>.json`, the first free name | Two crashes in the same millisecond overwrote each other (ISS-0403) |
 | 2026-12-22 | 1.2 | Redaction (device and server copies) covers `NAME_PASSWORD=`, `*_API_KEY=`, URL credentials, quoted dict keys, AWS/GitHub/Slack/Google/sk- key shapes | ISS-0164 |
+| 2026-12-23 | 1.3 | Redaction time grows with the length, not its square (device and server copies) | ISS-0409 |
