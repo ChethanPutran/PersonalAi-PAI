@@ -167,6 +167,44 @@ class _PaiQuietShellState extends State<PaiQuietShell> {
     );
   }
 
+  /// A screen reached from the More page is the shell's body, not a pushed route, so it has no
+  /// Navigator back button of its own; this row takes the person back to More.
+  Widget _withMoreBack(BuildContext context) {
+    final d = context.design;
+    return Column(
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Semantics(
+            button: true,
+            label: 'Back to More',
+            excludeSemantics: true,
+            child: InkWell(
+              key: const Key('more-back'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => setState(() => _moreOpen = true),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 12, 0),
+                child: SizedBox(
+                  height: 44,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PaiIcon(PaiGlyphs.chevronLeft, size: 22, color: d.accentText, strokeWidth: 2.2),
+                      const SizedBox(width: 2),
+                      Text('More', style: TextStyle(fontSize: 17, color: d.accentText)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: widget.body),
+      ],
+    );
+  }
+
   Widget _phone(BuildContext context) {
     final d = context.design;
     final primary = [
@@ -183,7 +221,9 @@ class _PaiQuietShellState extends State<PaiQuietShell> {
       child: HudBackdropScope(
         child: Scaffold(
           backgroundColor: _moreOpen ? d.grouped : d.canvas,
-          extendBody: true,
+          // The body stops above the tab bar. With extendBody the page ran underneath it and
+          // SafeArea(bottom: false) did not pad for it, so the last rows and bottom inputs were hidden.
+          extendBody: false,
           body: SafeArea(
             bottom: false,
             child: _moreOpen
@@ -196,7 +236,7 @@ class _PaiQuietShellState extends State<PaiQuietShell> {
                     accountName: widget.accountName,
                     onHelp: widget.onHelp,
                   )
-                : widget.body,
+                : (onMore ? _withMoreBack(context) : widget.body),
           ),
           bottomNavigationBar: _TabBar(
             items: [

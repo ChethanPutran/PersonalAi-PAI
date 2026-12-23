@@ -59,6 +59,7 @@ class VoiceController extends ChangeNotifier {
           inputSampleRate: mic.sampleRate,
           vadSensitivity: tuning.sensitivity.name,
           vadPause: tuning.pause.name,
+          spokenStatus: tuning.spokenStatus,
         ),
       ),
       mic: mic,
@@ -282,8 +283,10 @@ class VoiceController extends ChangeNotifier {
   void setTuning(VoiceTuning t) {
     if (t == tuning) return;
     tuning = t;
-    _socket.setTuning(sensitivity: t.sensitivity.name, pause: t.pause.name);
-    _socket.send(SessionUpdateMsg(vadSensitivity: t.sensitivity.name, vadPause: t.pause.name));
+    _socket.setTuning(sensitivity: t.sensitivity.name, pause: t.pause.name, spokenStatus: t.spokenStatus);
+    _socket.send(
+      SessionUpdateMsg(vadSensitivity: t.sensitivity.name, vadPause: t.pause.name, spokenStatus: t.spokenStatus),
+    );
     _notify();
   }
 

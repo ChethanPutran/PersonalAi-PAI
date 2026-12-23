@@ -56,6 +56,7 @@ class SessionStart(_Msg):
     input_sample_rate: int | None = None
     vad_sensitivity: VadSensitivity | None = None  # low | normal | high (this user's choice for the session)
     vad_pause: VadPause | None = None  # quick | normal | relaxed
+    spoken_status: bool | None = None  # say each tool step aloud ("Searching the web"); None = the server's default
     client: ClientInfo = Field(default_factory=ClientInfo)
 
 
@@ -65,6 +66,7 @@ class SessionUpdate(_Msg):
     voice: str | None = None
     vad_sensitivity: VadSensitivity | None = None
     vad_pause: VadPause | None = None
+    spoken_status: bool | None = None
 
 
 class InputText(_Msg):

@@ -324,6 +324,9 @@ class VoiceConfig(BaseModel):
     # Spoken filler when a turn needs tools and takes long ("One moment…"); empty = none.
     thinking_filler: str = ""
     thinking_filler_after_seconds: float = 2.5
+    # Say each tool step aloud while the assistant works ("Searching the web"). Off by default; a client can turn it on
+    # for its own session (`spoken_status` in session.start / session.update). The steps always show as text.
+    spoken_status: bool = False
     # First speakable chunk is released early (low latency) once it has this many characters.
     first_chunk_min_chars: int = Field(default=24, ge=8)
     # Segments synthesized at the same time while an earlier one is playing (playback stays in order).

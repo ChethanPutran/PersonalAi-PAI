@@ -68,6 +68,8 @@ from pai.voice.vad import EnergyVAD, VadEventKind
 from pai.voice.vad_presets import VadPause, VadSensitivity, tuned_vad
 
 _MIN_TRANSCRIPT_CHARS = 2  # a shorter transcript is noise, not a request
+STEP_STAGE = "step"  # `assistant.status` stage for "a tool step started"; its message is the step's title
+_FEED_LAG_WARN_FRAMES = 50  # ~2 s of 40 ms frames waiting for the recognizer
 _MIN_ECHO_WORDS = 2  # fewer heard words cannot be judged as an echo
 _ECHO_OVERLAP_RATIO = 0.8  # share of heard words the assistant just said that marks a transcript as its echo
 
@@ -129,6 +131,10 @@ class _Utterance:
         self.started_at = time.time()  # for the STT span in the turn's trace
         self.ended_at: float | None = None  # end of speech: where the user-felt latency starts
         self.partials_task: asyncio.Task[Any] | None = None
+        # Microphone frames go to the recognizer from here, NOT from the receive loop: a slow engine (a large offline
+        # model on a CPU) used to hold the loop, so audio piled up and the captions arrived all at once at the end.
+        self.feed: asyncio.Queue[bytes | None] = asyncio.Queue()
+        self.feed_task: asyncio.Task[Any] | None = None
 
 
 class _SegAudio:
@@ -186,6 +192,7 @@ class VoiceSession:
         voice: str | None = None,
         vad_sensitivity: VadSensitivity | None = None,
         vad_pause: VadPause | None = None,
+        spoken_status: bool | None = None,
         on_close: Callable[[str], Awaitable[None]] | None = None,
         event_bus: Any = None,
         usage_guard: Any = None,
@@ -202,6 +209,8 @@ class VoiceSession:
         self.voice = voice  # None = each engine uses the voice from its own settings
 
         self.vad_sensitivity, self.vad_pause = vad_sensitivity, vad_pause
+        # Say tool steps aloud: the user's own choice for this session, else the admin's default.
+        self.spoken_status = config.spoken_status if spoken_status is None else spoken_status
         self.vad = EnergyVAD(tuned_vad(config.vad, vad_sensitivity, vad_pause), self.input_rate)
         self.state = VoiceState.IDLE
         self._turn: _Turn | None = None
@@ -311,7 +320,7 @@ class VoiceSession:
 
         utt = self._utt
         if utt is not None and self.vad.is_speaking:
-            await utt.stream.push(pcm)
+            utt.feed.put_nowait(pcm)
             await self._maybe_barge_in(utt)
             if self.vad.speech_duration_ms >= self.config.limits.max_utterance_seconds * 1000:
                 await self._end_utterance(forced=True)
@@ -326,6 +335,8 @@ class VoiceSession:
         elif isinstance(msg, SessionUpdate):
             self.language = msg.language or self.language
             self.voice = msg.voice or self.voice
+            if msg.spoken_status is not None:
+                self.spoken_status = msg.spoken_status
             if msg.vad_sensitivity or msg.vad_pause:  # takes effect from the next audio frame
                 self.vad_sensitivity = msg.vad_sensitivity or self.vad_sensitivity
                 self.vad_pause = msg.vad_pause or self.vad_pause
@@ -349,11 +360,28 @@ class VoiceSession:
         turn_id = uuid.uuid4().hex[:12]
         self._utt = _Utterance(turn_id, stream, started_in=self.state)
         if pre_roll:
-            await stream.push(pre_roll)
+            self._utt.feed.put_nowait(pre_roll)
+        self._utt.feed_task = self._spawn(self._feed_stt(self._utt), "voice.feed")
         self._utt.partials_task = self._spawn(self._forward_partials(self._utt), "voice.partials")
         if self.state in (VoiceState.IDLE, VoiceState.LISTENING):
             await self._set_state(VoiceState.LISTENING, turn_id)
         await self._emit(SpeechStarted(turn_id=turn_id))
+
+    async def _feed_stt(self, utt: _Utterance) -> None:
+        """Push the utterance's audio into the recognizer at the recognizer's own pace (see `_Utterance.feed`)."""
+        try:
+            while (pcm := await utt.feed.get()) is not None:
+                await utt.stream.push(pcm)
+                if utt.feed.qsize() > _FEED_LAG_WARN_FRAMES:
+                    logger.warning(
+                        "voice: speech recognition is {} frames behind the microphone; captions will lag. "
+                        "Use a smaller or faster STT model.",
+                        utt.feed.qsize(),
+                    )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - reported once by finish(); the loop must not die
+            logger.warning("voice: feeding the recognizer failed: {}", exc)
 
     async def _forward_partials(self, utt: _Utterance) -> None:
         last = ""
@@ -392,6 +420,9 @@ class VoiceSession:
     async def _finalize(self, utt: _Utterance) -> None:
         stt_usage: dict[str, Any] = {}
         try:
+            utt.feed.put_nowait(None)  # everything the user said is still queued: let the recognizer take it first
+            if utt.feed_task:
+                await utt.feed_task
             with voice_usage.collect() as used:
                 text = (await utt.stream.finish()).strip()
             stt_usage = voice_usage.summarize(used)
@@ -465,6 +496,8 @@ class VoiceSession:
         utt, self._utt = self._utt, None
         if utt is None:
             return
+        if utt.feed_task:
+            utt.feed_task.cancel()
         if utt.partials_task:
             utt.partials_task.cancel()
         with contextlib.suppress(Exception):
@@ -506,8 +539,24 @@ class VoiceSession:
         speaker = asyncio.create_task(self._speak(turn, segments), name="voice.speak")
         filler = self._spawn(self._filler(turn, segments), "voice.filler") if self.config.thinking_filler else None
 
+        last_spoken_step = ""
+
         async def on_status(stage: str, message: str) -> None:
+            nonlocal last_spoken_step
             await self._emit(AssistantStatus(turn_id=turn.turn_id, stage=stage, message=message))
+            # A step title is spoken only while the reply has not started, so it never cuts into a sentence, and
+            # never twice in a row. It goes through the same speaker, so it also counts as the assistant's own
+            # words for the echo check.
+            if (
+                self.spoken_status
+                and stage == STEP_STAGE
+                and message
+                and message != last_spoken_step
+                and not sink.text
+                and not turn.finished
+            ):
+                last_spoken_step = message
+                segments.put_nowait(message.rstrip(".") + ".")
 
         try:
             outcome = await self.runner.run_turn(

@@ -236,6 +236,7 @@ class SessionStartMsg extends VoiceClientMessage {
   final int? inputSampleRate;
   final String? vadSensitivity; // low | normal | high
   final String? vadPause; // quick | normal | relaxed
+  final bool? spokenStatus; // say tool steps aloud; null = the server's default
   final String clientName;
   final String clientVersion;
   const SessionStartMsg({
@@ -246,21 +247,24 @@ class SessionStartMsg extends VoiceClientMessage {
     this.inputSampleRate,
     this.vadSensitivity,
     this.vadPause,
+    this.spokenStatus,
     this.clientName = 'pai_mobile',
     this.clientVersion = '1.0.0',
   });
 
-  SessionStartMsg copyWith({String? sessionId, String? vadSensitivity, String? vadPause}) => SessionStartMsg(
-    sessionId: sessionId ?? this.sessionId,
-    deviceId: deviceId,
-    language: language,
-    voice: voice,
-    inputSampleRate: inputSampleRate,
-    vadSensitivity: vadSensitivity ?? this.vadSensitivity,
-    vadPause: vadPause ?? this.vadPause,
-    clientName: clientName,
-    clientVersion: clientVersion,
-  );
+  SessionStartMsg copyWith({String? sessionId, String? vadSensitivity, String? vadPause, bool? spokenStatus}) =>
+      SessionStartMsg(
+        sessionId: sessionId ?? this.sessionId,
+        deviceId: deviceId,
+        language: language,
+        voice: voice,
+        inputSampleRate: inputSampleRate,
+        vadSensitivity: vadSensitivity ?? this.vadSensitivity,
+        vadPause: vadPause ?? this.vadPause,
+        spokenStatus: spokenStatus ?? this.spokenStatus,
+        clientName: clientName,
+        clientVersion: clientVersion,
+      );
 
   @override
   Map<String, Object?> toJson() => {
@@ -272,6 +276,7 @@ class SessionStartMsg extends VoiceClientMessage {
     if (inputSampleRate != null) 'input_sample_rate': inputSampleRate,
     if (vadSensitivity != null) 'vad_sensitivity': vadSensitivity,
     if (vadPause != null) 'vad_pause': vadPause,
+    if (spokenStatus != null) 'spoken_status': spokenStatus,
     'client': {'name': clientName, 'version': clientVersion},
   };
 }
@@ -281,7 +286,8 @@ class SessionUpdateMsg extends VoiceClientMessage {
   final String? voice;
   final String? vadSensitivity;
   final String? vadPause;
-  const SessionUpdateMsg({this.language, this.voice, this.vadSensitivity, this.vadPause});
+  final bool? spokenStatus;
+  const SessionUpdateMsg({this.language, this.voice, this.vadSensitivity, this.vadPause, this.spokenStatus});
   @override
   Map<String, Object?> toJson() => {
     'type': 'session.update',
@@ -289,6 +295,7 @@ class SessionUpdateMsg extends VoiceClientMessage {
     if (voice != null) 'voice': voice,
     if (vadSensitivity != null) 'vad_sensitivity': vadSensitivity,
     if (vadPause != null) 'vad_pause': vadPause,
+    if (spokenStatus != null) 'spoken_status': spokenStatus,
   };
 }
 

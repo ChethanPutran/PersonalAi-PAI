@@ -587,6 +587,7 @@ voice:
   barge_in: true
   barge_in_min_speech_ms: 400
   thinking_filler: ""          # e.g. "One moment." — spoken if a turn needs tools and is slow
+  spoken_status: false         # say each tool step aloud ("Searching the web"); a client can turn it on for its own session
   vad:
     end_silence_ms: 700
     min_speech_ms: 120

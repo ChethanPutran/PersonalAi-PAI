@@ -11,7 +11,7 @@ from loguru import logger
 from pai.llm.limits import UsageLimitExceeded
 from pai.orchestration.streaming import ReplySink
 from pai.storage.repositories.chat import ChatRepository
-from pai.voice.session import StatusCallback, TurnOutcome
+from pai.voice.session import STEP_STAGE, StatusCallback, TurnOutcome
 from pai_bus import Event
 
 TURN_TIMEOUT_SECONDS = 120.0
@@ -66,8 +66,16 @@ class OrchestratorTurnRunner:
             if event.data.get("request_id") == turn_id and event.data.get("stage"):
                 await on_status(str(event.data["stage"]), str(event.data.get("message", "")))
 
+        async def _on_step(event: Event) -> None:
+            # A tool step started: its title is an -ing action ("Searching the web"), written for people.
+            title = event.data.get("title")
+            capability = str(event.data.get("capability") or "")
+            if event.data.get("request_id") == turn_id and title and not capability.startswith("chat."):
+                await on_status(STEP_STAGE, str(title))
+
         bus = self.orchestrator.event_bus
         sub_id = await bus.subscribe("chat.status", _on_bus)
+        step_sub_id = await bus.subscribe("dag.task_started", _on_step)
         try:
             result = await asyncio.wait_for(
                 self.orchestrator.run(
@@ -99,8 +107,9 @@ class OrchestratorTurnRunner:
             self._fold_summary(user_id, session_id)
             return TurnOutcome(reply=_ERROR_REPLY, status="failed")
         finally:
-            with contextlib.suppress(Exception):
-                await bus.unsubscribe(sub_id)
+            for sid in (sub_id, step_sub_id):
+                with contextlib.suppress(Exception):
+                    await bus.unsubscribe(sid)
 
         status = str(result.get("status", "completed"))
         replies = [r["reply"] for r in (result.get("results") or []) if isinstance(r, dict) and r.get("reply")]

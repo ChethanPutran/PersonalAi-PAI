@@ -244,6 +244,10 @@ void main() {
       expect(selected, [PaiTab.documents.index]);
       expect(find.text('tab: Documents'), findsOneWidget);
       expect(find.byKey(const Key('more-sheet')), findsNothing);
+      // A tab opened from More is not a pushed route, so the shell gives it its own way back.
+      await t.tap(find.byKey(const Key('more-back')));
+      await t.pump();
+      expect(find.byKey(const Key('more-sheet')), findsOneWidget);
     });
 
     testWidgets('the account card opens Settings', (t) async {
