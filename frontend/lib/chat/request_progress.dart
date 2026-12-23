@@ -85,6 +85,19 @@ class RequestProgress extends ChangeNotifier {
   int get stepCount => _byTask.values.where((e) => e.state != ProgressState.pending).length;
   bool get isEmpty => entries.isEmpty;
 
+  /// Work a skill cannot repeat, or no work at all (the server refuses the same families).
+  static const _notRepeatable = ['chat.', 'plan.', 'agent.', 'schedule.'];
+
+  /// Whether "Save as skill" makes sense: an ordinary request that finished, worked, and did something repeatable.
+  bool get canBecomeSkill {
+    if (!_finished || _failed || _skill != null) return false;
+    final done = _byTask.values.where((e) => !(e.capability ?? '').startsWith('chat.')).toList();
+    return done.isNotEmpty &&
+        done.every(
+          (e) => e.state == ProgressState.ok && e.capability != null && !_notRepeatable.any(e.capability!.startsWith),
+        );
+  }
+
   /// The one device every step with a known device runs on, or null (none known, or several).
   String? get deviceName {
     final names = {

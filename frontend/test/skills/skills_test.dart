@@ -281,7 +281,7 @@ void main() {
             'id': 'sum',
             'say': 'Work it out',
             'do': 'calc.eval',
-            'with': {'expression': '{{ days }} * 24'},
+            'with': {'expression': '{{ days }} * 24', 'note': 'x'},
             'on_failure': 'continue',
           },
           {'id': 'write', 'say': 'Write it'},
@@ -297,13 +297,55 @@ void main() {
         'id': 'sum',
         'say': 'Work it out',
         'do': 'calc.eval',
-        'with': {'expression': '{{ days }} * 24'},
+        'with': {'expression': '{{ days }} * 24', 'note': 'x'},
         'on_failure': 'continue',
       });
       expect((json['parameters']! as List).single, containsPair('default', 7));
       final draft = written().draft..steps.removeAt(0);
       draft.addStep();
       expect(draft.steps.map((s) => s.id), ['write', 'step_2']);
+    });
+
+    test('a fixed value keeps its type, and can be asked for instead', () {
+      final draft = SkillDraft.fromJson(const {
+        'name': 'x',
+        'triggers': ['do x'],
+        'steps': [
+          {
+            'id': 'a',
+            'do': 'files.list',
+            'with': {
+              'path': '/tmp',
+              'limit': 5,
+              'tags': ['q'],
+            },
+          },
+          {
+            'id': 'b',
+            'do': 'notes.create',
+            'with': {
+              'body': {
+                r'$ref': {'task': 'a', 'path': '/text'},
+              },
+            },
+          },
+        ],
+      });
+      final step = draft.steps.first
+        ..setValue('limit', '7')
+        ..setValue('path', '/data');
+      expect(step.canEdit('tags'), isFalse);
+      expect(draft.steps.last.sourceOf('body', draft.steps), 1);
+      draft.askFor(step, 'path');
+      draft.phrases = 'do x \n\n run x now';
+      final json = draft.toJson();
+      expect((json['steps']! as List).first['with'], {
+        'path': '{{ path }}',
+        'limit': 7,
+        'tags': ['q'],
+      });
+      expect((json['parameters']! as List).single, containsPair('default', '/data'));
+      expect(json['triggers'], ['do x', 'run x now']);
     });
 
     Future<void> tapKey(WidgetTester t, String key) async {
@@ -339,6 +381,8 @@ void main() {
         expect(find.text('It is offline.'), findsOneWidget);
         expect(api.sent, isEmpty, reason: 'only Save stores it');
 
+        await tapKey(t, 'ask-sum-note');
+        expect(find.text('Asked for at the start'), findsNWidgets(2));
         await tapKey(t, 'step-down-0');
         await t.enterText(find.widgetWithText(TextFormField, 'Write it'), 'Write one page');
         await tapKey(t, 'skill-save');

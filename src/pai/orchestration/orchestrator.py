@@ -731,6 +731,11 @@ class TaskOrchestrator(Manager):
         if own is None and skills is not None and skills.config.enabled and not kwargs.get("agent_id"):
             # "make me a skill that ..." is the same as typing /skill new: a draft, never stored by itself
             kwargs["goal"] = draft_command(kwargs.get("goal") or "") or kwargs.get("goal")
+            # A phrase that starts a skill is the same as typing /run, unless it answers a question PAI just asked.
+            if not self._pending().is_asking(user_id, kwargs.get("session_id")):
+                phrase = await skills.command_for_phrase(user_id, kwargs.get("goal") or "")
+                if phrase is not None:
+                    return await self._run_skill(user_id, {**kwargs, "goal": phrase})
         token = current_user.set(user_id)
         handle: ActiveRun | None = None
         handle_token = None

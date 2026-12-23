@@ -52,7 +52,11 @@ class ChatScreen extends StatefulWidget {
     this.pickAttachment = browseForDocument,
     this.handoff,
     this.devices,
+    this.skillsAvailable,
   });
+
+  /// Whether this server has skills switched on, for "Save as skill". Null hides it.
+  final Future<bool> Function()? skillsAvailable;
 
   /// The user's devices, for the composer's device chip (quiet look). Null hides the chip.
   final List<DeviceInfo> Function()? devices;
@@ -990,6 +994,7 @@ class _ChatScreenState extends State<ChatScreen> {
           streaming: streaming,
           progress: progress,
           onShowSteps: progress == null ? null : () => _showProgress(progress),
+          footer: _saveAsSkill(m, progress),
         ),
       );
       assistantRow = items.length - 1;
@@ -1011,6 +1016,7 @@ class _ChatScreenState extends State<ChatScreen> {
           progress: row.progress,
           onShowSteps: row.onShowSteps,
           approval: approval,
+          footer: row.footer,
         );
       } else {
         items.add(QuietAssistantMessage(message: null, approval: approval));
@@ -1210,6 +1216,43 @@ class _ChatScreenState extends State<ChatScreen> {
     'Show my recent tasks',
   ];
 
+  /// "Save as skill" under the newest reply, when its request can be repeated and the server has skills. It sends the
+  /// chat command: PAI answers with the draft, and nothing is stored until the user saves it.
+  Widget? _saveAsSkill(ChatMessage message, RequestProgress? done) {
+    if (loading || done == null || !done.canBecomeSkill || message.id != messages.last.id) return null;
+    if (!_skillsAvailable) {
+      unawaited(_lookForSkills());
+      return null;
+    }
+    // What is being written, and its files, would go out with the command.
+    final writing = controller.text.trim().isNotEmpty || !(_attachments?.isEmpty ?? true);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        key: const Key('chat-save-skill'),
+        onPressed: writing
+            ? null
+            : () {
+                controller.text = '/skill from-last';
+                unawaited(_send());
+              },
+        child: const Text('Save as skill'),
+      ),
+    );
+  }
+
+  bool _skillsAvailable = false;
+  bool _skillsAsked = false;
+
+  /// Asks the server once whether skills are on.
+  Future<void> _lookForSkills() async {
+    final ask = widget.skillsAvailable;
+    if (_skillsAsked || ask == null) return;
+    _skillsAsked = true;
+    final available = await ask();
+    if (mounted && available) setState(() => _skillsAvailable = true);
+  }
+
   Widget _buildMessageList(BuildContext context) {
     if (messages.isEmpty && !loading) {
       return _buildEmpty(context);
@@ -1252,6 +1295,7 @@ class _ChatScreenState extends State<ChatScreen> {
             if (done != null) SkillChecklistCard(progress: done),
             if (done != null) _ProgressRows(progress: done, inline: true),
             bubble,
+            ?_saveAsSkill(m, done),
           ],
         );
       },

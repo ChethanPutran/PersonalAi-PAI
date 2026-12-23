@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'skill.dart';
@@ -51,7 +53,31 @@ class DraftStep {
   /// The tool a fixed step always calls; null for a step in words.
   String? get tool => _raw['do'] is String ? _raw['do']! as String : null;
 
-  Map<String, Object?> toJson() => {..._raw, 'say': text.trim()};
+  /// What a fixed step passes to its tool, by name.
+  late final Map<String, Object?> _values = _map(_raw['with']);
+  Iterable<String> get valueNames => _values.keys;
+
+  /// The number of the step whose result fills [name] (counted from 1 in [steps]); null for an ordinary value.
+  int? sourceOf(String name, List<DraftStep> steps) {
+    final value = _values[name], ref = value is Map ? value[r'$ref'] : null;
+    if (ref is! Map) return null;
+    return steps.indexWhere((s) => s.id == ref['task']) + 1;
+  }
+
+  /// Text and plain values can be typed; a list or an object is only shown.
+  bool canEdit(String name) => _values[name] is! Map && _values[name] is! List;
+  String valueText(String name) => canEdit(name) ? '${_values[name] ?? ''}' : jsonEncode(_values[name]);
+
+  /// Stores what was typed. A number or a yes/no stays one while the text still reads as one.
+  void setValue(String name, String text) {
+    _values[name] = switch (_values[name]) {
+      num() => num.tryParse(text.trim()) ?? text,
+      bool() => bool.tryParse(text.trim()) ?? text,
+      _ => text,
+    };
+  }
+
+  Map<String, Object?> toJson() => {..._raw, 'say': text.trim(), if (_values.isNotEmpty) 'with': _values};
 }
 
 /// A parameter being edited.
@@ -86,7 +112,7 @@ class DraftParameter {
 
 /// A skill being written or changed: what `POST /skills`, `PUT /skills/{id}` and `POST /skills/draft` take.
 class SkillDraft {
-  SkillDraft({this.name = '', this.description = '', this.guidance = ''})
+  SkillDraft({this.name = '', this.description = '', this.guidance = '', this.phrases = ''})
     : _kept = const {},
       parameters = [],
       steps = [];
@@ -95,6 +121,7 @@ class SkillDraft {
     : name = raw['name']?.toString() ?? '',
       description = raw['description']?.toString() ?? '',
       guidance = raw['body']?.toString() ?? '',
+      phrases = raw['triggers'] is List ? (raw['triggers']! as List).join('\n') : '',
       parameters = [
         if (raw['parameters'] is List)
           for (final p in raw['parameters']! as List) DraftParameter.fromJson(p),
@@ -104,13 +131,16 @@ class SkillDraft {
           for (final s in raw['steps']! as List) DraftStep.fromJson(s),
       ],
       _kept = {
-        for (final key in const ['kind', 'triggers', 'requires'])
+        for (final key in const ['kind', 'requires'])
           if (raw[key] != null) key: raw[key],
       };
 
   String name;
   String description;
   String guidance;
+
+  /// What starts the skill when it is the whole message, one phrase a line.
+  String phrases;
   final List<DraftParameter> parameters;
   final List<DraftStep> steps;
   final Map<String, Object?> _kept;
@@ -125,8 +155,25 @@ class SkillDraft {
     steps.add(DraftStep.words('step_$n'));
   }
 
+  /// Asks for the value [name] of [step] at every run; what it was becomes the default.
+  void askFor(DraftStep step, String name) {
+    final clean = name.toLowerCase().replaceAll(RegExp('[^a-z0-9_]+'), '_').replaceAll(RegExp('^[^a-z]+'), '');
+    final base = clean.isEmpty ? 'value' : clean;
+    final used = {for (final p in parameters) p.name, 'today', 'now'};
+    var free = base;
+    for (var n = 2; used.contains(free); n++) {
+      free = '${base}_$n';
+    }
+    parameters.add(DraftParameter(name: free, defaultValue: step.valueText(name)));
+    step._values[name] = '{{ $free }}';
+  }
+
   Map<String, Object?> toJson() => {
     ..._kept,
+    'triggers': [
+      for (final line in phrases.split('\n'))
+        if (line.trim().isNotEmpty) line.trim(),
+    ],
     'name': name.trim(),
     'description': description.trim(),
     'body': guidance.trim(),

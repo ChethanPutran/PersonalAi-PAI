@@ -11,6 +11,8 @@ request. Off by default (`skills.enabled`, reloadable). Design: `design_docs/01_
 | `lint.py` | Errors that refuse a save, warnings that come back with it |
 | `draft.py` | `SkillDrafter`: PAI writes or changes a skill (route `skill_draft`, prompt `skills.draft`); the answer is a draft, checked by `lint.py` |
 | `commands.py` drafts | "make me a skill that ..." = `/skill new`; then `/skill change`, `save`, `discard` |
+| `from_plan.py` | "Save as skill": the last finished request as a draft, by code. Values chosen from earlier results become parameters |
+| `phrases.py` | A whole message that is a skill's phrase starts it |
 | `run.py` | `SkillLaunch` (one run, fixed when it starts), `SkillRun` (the outline engine with these steps), `SkillStrategy` (pins it for the request) |
 | `service.py` | `SkillService`: owner-only storage, `/run`, run records, the live checklist events |
 | `commands.py` | `/skills`, `/skill show|on|off <name>`, `/run <name> [value ...]` |

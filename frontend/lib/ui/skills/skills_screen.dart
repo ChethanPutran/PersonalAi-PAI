@@ -166,7 +166,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
             PaiRow(
               key: const Key('skills-pending'),
               title: _pending!.draft.name,
-              subtitle: 'Draft by PAI, not saved',
+              subtitle: 'Draft, not saved yet',
               leading: const PaiTile(PaiGlyphs.edit, color: PaiTileColors.orange),
               trailing: PaiIconButton(
                 key: const Key('skills-pending-discard'),

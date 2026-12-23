@@ -27,6 +27,23 @@ unrelated code, do not reformat files you only touch, and never suppress a findi
 - If a request conflicts with these rules, say so before proceeding. If a rule cannot reasonably be followed, say why in
   the code or the PR.
 
+**Design standards** (owner, 2026-12-23). They apply to new and changed code; the ratchet rule of section 1 still holds.
+
+1. **Modularity, separation of concerns.** One module, one responsibility. Domain rules stay pure (no I/O, no framework);
+   storage, network and UI sit at the edges; routes and widgets hold no business logic.
+2. **SOLID.** Depend on a small `Protocol`, passed in through the constructor. Extend through the existing seams (executor,
+   planning strategy, provider, `BuiltinPlugin`), not with another branch in a large class.
+3. **DRY and KISS.** One place for each rule or fact, and the simplest code that is correct. Similar lines that change for
+   different reasons are not duplication.
+4. **Patterns and standard solutions.** Use the known pattern, algorithm, protocol or maintained library before inventing
+   one; name the pattern only when it helps the reader.
+5. **Testable, extensible, consistent.** A component can be tested without the whole app. Follow the names, interfaces and
+   layout of its neighbours.
+6. **No overengineering.** An abstraction needs a second real use, or a boundary to protect.
+
+`orchestrator.py`, `goal_decomposer.py`, `tasks/manager.py` and `app_context.py` are already too large: put new behaviour in
+its own module and leave only the call there.
+
 ## 3. Python (backend `src/pai`, device agent `device/src`, `scripts`, `tests`)
 
 Target Python 3.12. Every item applies to new and changed code.

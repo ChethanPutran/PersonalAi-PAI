@@ -200,9 +200,56 @@ class _SkillEditorState extends State<SkillEditor> {
               maxLines: 4,
             ),
           ),
+          for (final name in step.valueNames) _value(step, name),
           ..._issueLines(step.id),
         ],
       ),
+    );
+  }
+
+  /// One value a fixed step passes to its tool: typed here, taken from an earlier step, or asked for at every run.
+  Widget _value(DraftStep step, String name) {
+    final source = step.sourceOf(name, _draft.steps);
+    if (source != null || !step.canEdit(name)) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: PaiSpacing.md, right: 8),
+        child: Text(
+          switch (source) {
+            null => '$name: ${step.valueText(name)}',
+            0 => '$name: the result of a step that was removed',
+            _ => '$name: the result of step $source',
+          },
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 13, color: context.pai.muted),
+        ),
+      );
+    }
+    final askable = !step.valueText(name).contains('{{') && _draft.parameters.length < _maxParameters;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(right: askable ? 0 : 8),
+            child: _field(
+              'value-${step.id}-$name',
+              name,
+              step.valueText(name),
+              (v) => step.setValue(name, v),
+              maxLength: 4000,
+              maxLines: 4,
+            ),
+          ),
+        ),
+        if (askable)
+          _icon('ask-${step.id}-$name', Icons.help_outline, 'Ask for this at every run', () {
+            _edit(() {
+              _draft.askFor(step, name);
+              _version++; // the field shows the new text
+            });
+          }),
+      ],
     );
   }
 
@@ -300,6 +347,15 @@ class _SkillEditorState extends State<SkillEditor> {
           _draft.description,
           (v) => _draft.description = v,
           maxLines: 3,
+        ),
+        _field(
+          'phrases',
+          'Starts when I say (one phrase a line)',
+          _draft.phrases,
+          (v) => _draft.phrases = v,
+          hint: 'e.g. weekly report',
+          maxLength: 1200,
+          maxLines: 5,
         ),
         ..._issueLines(null),
         const PaiSectionHeader('Steps'),

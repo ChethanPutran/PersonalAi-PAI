@@ -1,8 +1,9 @@
-"""Chat commands for skills: ``/skills``, ``/skill show|on|off <name>``, ``/skill new|change|save|discard`` and
+"""Chat commands for skills: ``/skills``, ``/skill show|on|off <name>``, ``/skill new|from-last|change|save|discard`` and
 ``/run <name>``."""
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from typing import Any
 
@@ -14,7 +15,16 @@ from pai.skills.models import Skill, SkillDraft
 from pai.skills.service import RUN_COMMAND, PendingDraft, SkillError, SkillService
 
 SKILL_COMMAND = "skill"
-_SHOW_USAGE = "/skill show|on|off <name>, or /skill new <what it should do>"
+_SHOW_USAGE = "/skill show|on|off <name>, /skill new <what it should do>, or /skill from-last"
+
+
+#: "save this as a skill", "turn that into a skill called Disk check" (matched on a message with single spaces)
+_KEEPS_LAST = re.compile(
+    r"(?:please |can you |could you )?(?:save|keep|turn|make) (?:this|that|it|the last request) "
+    r"(?:as|into) a (?:new )?skill(?: (?:called|named) (?P<name>.+))?",
+    re.I,
+)
+_MAX_KEEP_CHARS = 160
 
 
 class SkillAction(StrEnum):
@@ -24,6 +34,7 @@ class SkillAction(StrEnum):
     ON = "on"
     OFF = "off"
     NEW = "new"
+    FROM_LAST = "from-last"
     CHANGE = "change"
     SAVE = "save"
     DISCARD = "discard"
@@ -51,6 +62,8 @@ def _details(skill: SkillDraft, *, off: bool = False) -> str:
         for p in skill.parameters:
             hint = "required" if p.required else f"default {p.default}" if p.default is not None else "optional"
             lines.append(f"- `{p.name}` ({hint}): {p.description}")
+    if skill.triggers:
+        lines += ["", f"Starts when you say: {', '.join(skill.triggers)}"]
     if skill.body:
         lines += ["", f"Guidance: {skill.body}"]
     return "\n".join(lines)
@@ -58,6 +71,11 @@ def _details(skill: SkillDraft, *, off: bool = False) -> str:
 
 def draft_command(message: str) -> str | None:
     """The command a chat message that asks for a skill ("make me a skill that ...") stands for, else None."""
+    # Spaces are collapsed and the length is capped first: this reads every chat message, so it must stay fast.
+    words = " ".join(message[: _MAX_KEEP_CHARS + 1].split()).rstrip(" .!?")
+    keep = _KEEPS_LAST.fullmatch(words) if len(message) <= _MAX_KEEP_CHARS else None
+    if keep is not None:
+        return " ".join([f"/{SKILL_COMMAND} {SkillAction.FROM_LAST}", *([keep["name"]] if keep["name"] else [])])
     wanted = asked_skill(message)
     return f"/{SKILL_COMMAND} {SkillAction.NEW} {wanted}" if wanted is not None else None
 
@@ -118,6 +136,9 @@ class SkillCommand(ChatCommand):
         try:
             if action in _ON_A_SKILL:
                 return CommandResult(message=await self._on_a_skill(user_id, action, rest))
+            if action is SkillAction.FROM_LAST:
+                pending = await self._service.draft_from_last(user_id, context.session_id, name=rest)
+                return CommandResult(message=draft_message(pending))
             return CommandResult(message=await self._on_the_draft(user_id, action, rest))
         except SkillError as exc:
             return CommandResult(message=str(exc))

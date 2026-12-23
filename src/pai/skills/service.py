@@ -19,7 +19,7 @@ from uuid import uuid4
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pai.common.enums.skills import OnFailure, SkillRunStatus, SkillSource
+from pai.common.enums.skills import LintLevel, OnFailure, SkillRunStatus, SkillSource
 from pai.config.models.skills import SkillsConfig
 from pai.core.lifecycle import Lifecycle
 from pai.event_bus.events import EventType
@@ -31,6 +31,7 @@ from pai.security.audit.logger import AuditLogger
 from pai.security.audit.models import AuditEventType
 from pai.skills.draft import MAX_DESCRIPTION_CHARS, MIN_DESCRIPTION_CHARS, DraftError, SkillDrafter
 from pai.skills.files import BUILTIN_ID_PREFIX, load_builtin_skills
+from pai.skills.from_plan import NotASkillError, acts, draft_from_plans
 from pai.skills.lint import LintContext, errors, lint
 from pai.skills.models import (
     MAX_PARAMETER_VALUE_CHARS,
@@ -41,6 +42,7 @@ from pai.skills.models import (
     SkillRunInfo,
     slugify,
 )
+from pai.skills.phrases import normalise, skill_for
 from pai.skills.placeholders import PlaceholderError
 from pai.skills.run import LAUNCH_RECORD_KEY, SkillLaunch, SkillStrategy, build_launch, skill_limits
 from pai.storage.models import SkillModel, SkillRunModel
@@ -76,6 +78,14 @@ class CapabilitySource(Protocol):
     """What the service asks about capabilities (``CapabilityRouter`` implements it)."""
 
     async def describe_capabilities_with_schema(self, user_id: str) -> dict[str, dict[str, Any]]: ...
+
+
+class PlanSource(Protocol):
+    """Where finished requests are kept (``PlanRepository`` implements it)."""
+
+    async def list_recent(self, user_id: str, *, limit: int = 50) -> list[dict[str, Any]]: ...
+
+    async def list_for_goal(self, goal_id: str, *, user_id: str | None = None) -> list[dict[str, Any]]: ...
 
 
 def skill_from_row(row: SkillModel) -> Skill:
@@ -198,6 +208,7 @@ class SkillService(Lifecycle):
         references_enabled: bool,
         timezone_of: Callable[[str], Awaitable[str | None]] | None = None,
         drafter: SkillDrafter | None = None,
+        plans: PlanSource | None = None,
     ) -> None:
         self.config = config
         self._sessions = session_factory
@@ -209,6 +220,7 @@ class SkillService(Lifecycle):
         self._references = references_enabled
         self._timezone_of = timezone_of
         self._drafter = drafter
+        self._plans = plans
         #: user id -> the last draft PAI wrote for them. In memory on purpose: only a save stores a skill.
         self._pending: OrderedDict[str, PendingDraft] = OrderedDict()
         self._builtin: dict[str, Skill] = {}
@@ -343,7 +355,24 @@ class SkillService(Lifecycle):
             ) from err
         finally:
             current_user.reset(token)
-        pending = PendingDraft(draft=draft, issues=issues)
+        return self._hold(user_id, PendingDraft(draft=draft, issues=issues))
+
+    async def draft_from_last(self, user_id: str, session_id: str | None, *, name: str = "") -> PendingDraft:
+        """The last request of this chat that did something, as an unsaved draft ("Save as skill"). No model."""
+        recent = await self._plans.list_recent(user_id) if self._plans is not None else []
+        last = next((r for r in recent if r["session_id"] == session_id and acts(r)), None)
+        if self._plans is None or last is None:
+            raise SkillError("nothing_to_save", "There is no finished request in this chat to save.", status=404)
+        rows = await self._plans.list_for_goal(last["goal_id"], user_id=user_id)
+        if any(LAUNCH_RECORD_KEY in (r["extra"] or {}) for r in rows):
+            raise SkillError("already_a_skill", "That was a skill already. /skills lists yours.")
+        try:
+            draft, notes = draft_from_plans(rows, name=name)
+        except NotASkillError as err:
+            raise SkillError("not_a_skill", str(err)) from err
+        return self._hold(user_id, PendingDraft(draft=draft, issues=[*await self.check(user_id, draft), *notes]))
+
+    def _hold(self, user_id: str, pending: PendingDraft) -> PendingDraft:
         self._pending[user_id] = pending
         self._pending.move_to_end(user_id)
         while len(self._pending) > MAX_PENDING_DRAFTS:
@@ -366,8 +395,21 @@ class SkillService(Lifecycle):
         skill, _issues = await self.create(user_id, pending.draft)
         return skill
 
-    async def _checked(self, user_id: str, draft: SkillDraft) -> list[LintIssue]:
+    async def _taken_phrases(self, user_id: str, draft: SkillDraft, skill_id: str | None) -> list[LintIssue]:
+        """A phrase must start one skill."""
+        wanted = {normalise(phrase): phrase for phrase in draft.triggers}
+        if not wanted:
+            return []
+        return [
+            LintIssue(level=LintLevel.ERROR, message=f"The phrase {wanted[said]!r} already starts {other.name}.")
+            for other in await self.list_all(user_id)
+            if other.id != skill_id
+            for said in wanted.keys() & {normalise(t) for t in other.triggers}
+        ]
+
+    async def _checked(self, user_id: str, draft: SkillDraft, skill_id: str | None = None) -> list[LintIssue]:
         issues = await self.check(user_id, draft)
+        issues += await self._taken_phrases(user_id, draft, skill_id)
         bad = errors(issues)
         if bad:
             raise SkillError("skill_invalid", bad[0].message, status=422, issues=issues)
@@ -395,7 +437,7 @@ class SkillService(Lifecycle):
         """Replace the content of one of the user's skills. A run already going keeps the version it started with."""
         self._refuse_builtin(skill_id)
         self._refuse_builtin_name(draft)
-        issues = await self._checked(user_id, draft)
+        issues = await self._checked(user_id, draft, skill_id)
         try:
             async with self._sessions.begin() as session:
                 repo = SkillRepository(session)
@@ -498,6 +540,13 @@ class SkillService(Lifecycle):
             except ValueError:
                 logger.debug("Skills: the profile time zone {!r} is unknown", zone)
         return datetime.now(get_tz())
+
+    async def command_for_phrase(self, user_id: str, message: str) -> str | None:
+        """``/run <skill>`` when the whole message is a phrase that starts one of the user's skills, else None."""
+        if not self.config.enabled or len(message) > MAX_PARAMETER_VALUE_CHARS:
+            return None
+        skill = skill_for(message, await self.list_all(user_id))
+        return run_command(skill, {}) if skill is not None else None
 
     async def launch(self, user_id: str, message: str, *, request_id: str) -> SkillStrategy:
         """The run a ``/run`` message asks for, recorded as started. ``SkillError`` says why it cannot run."""

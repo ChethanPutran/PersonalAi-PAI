@@ -70,6 +70,11 @@ class PendingQuestions:
         while len(self._items) > self.max_entries:
             self._items.popitem(last=False)
 
+    def is_asking(self, user_id: str | None, session_id: str | None) -> bool:
+        """Whether this session waits for the answer to a question. Looks only: nothing is consumed."""
+        item = self._items.get((user_id or "", session_id or ""))
+        return item is not None and bool(item.question) and time.monotonic() - item.at <= self.ttl
+
     def take(self, user_id: str | None, session_id: str | None) -> Pending | None:
         """The open question of this session, once: it is consumed, so a later message is not read as its answer."""
         item = self._items.pop((user_id or "", session_id or ""), None)

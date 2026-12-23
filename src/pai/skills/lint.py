@@ -14,6 +14,7 @@ from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.security.guards.llm_guard import SECRET_PATTERNS
 from pai.skills import placeholders
 from pai.skills.models import LintIssue, SkillDraft, SkillStep
+from pai.skills.phrases import phrase_problem
 
 #: families a step may not call: they start more work of their own, or talk to the user in the middle of the run
 FORBIDDEN_PREFIXES = ("agent.", "schedule.", "chat.", "plan.")
@@ -92,6 +93,10 @@ class _Linter:
         reserved = self.declared & placeholders.DATES
         if reserved:
             self.error(f"{', '.join(sorted(reserved))} cannot be a parameter name: it already means a date.")
+        for phrase in draft.triggers:
+            problem = phrase_problem(phrase)
+            if problem:
+                self.error(problem)
         text = draft.model_dump_json(by_alias=True)
         if any(pattern.search(text) for pattern, _tag in SECRET_PATTERNS):
             self.error("This looks like it holds a password, key or token. A skill must not contain secrets.")

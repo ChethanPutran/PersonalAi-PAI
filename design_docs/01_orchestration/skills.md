@@ -8,9 +8,9 @@
 | Title | Skills: step-by-step processes PAI runs in order, and guidance the planner is offered |
 | Module | [01 Orchestration](README.md) |
 | Status | Accepted |
-| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 in part: PAI writes a skill on request, and the app editor. Section 9 has the rest |
+| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 in part: PAI writes a skill on request, the app editor, "Save as skill" and start phrases. Section 9 has the rest |
 | Created / Updated | 2026-12-13 / 2026-12-22 |
-| Version | 0.4 |
+| Version | 0.5 |
 | Related | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) (PAI-ORCH-018), [dag_planner/plan_checks.md](dag_planner/plan_checks.md) (PAI-ORCH-017), [dag_planner/task_references_design.md](dag_planner/task_references_design.md) (taint), [capability_routing.md](capability_routing.md) (capability retrieval is the model for skill selection), [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) (the `hierarchical` run executes a procedure), [integrations_mcp.md](../02_plugin_system/integrations_mcp.md) (PAI-PLG-019: the services skills use), [routines plan](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part A, replaced by procedures) |
 | Implementation references | `src/pai/skills/` (README there), `src/pai/api/routes/skills.py`, `src/pai/storage/repositories/skill.py`, `src/pai/config/models/skills.py`, `skills/` (built-in skills), `src/pai/planning/strategies/hierarchical.py` (the engine and its hooks), `tests/skills/`. `frontend/lib/skills/`, `frontend/lib/ui/skills/`, `frontend/test/skills/` |
 
@@ -219,7 +219,7 @@ Phase 1 is built. Order (each line is one PR unless noted):
 | Phase | Backend | Frontend |
 |---|---|---|
 | 1 (built) | Loader, tables, store, linter, `SkillRunner` over `HierarchicalRun` (worded and fixed steps, parameters), `/skills` API and run routes, `/run`, events, `skills.enabled` (off), no-authority test | Skills list, run form, live checklist |
-| 2 (drafting and editor built) | PAI drafts a skill from a description, checkpoints and waiting runs, "Save as skill" from a finished plan, trigger phrases | Editor with "Describe it", draft review in chat, checkpoint card, Save as skill, notification |
+| 2 (all but checkpoints built) | PAI drafts a skill from a description, checkpoints and waiting runs, "Save as skill" from a finished plan, trigger phrases | Editor with "Describe it", draft review in chat, checkpoint card, Save as skill, notification |
 | 3 | Guides: selector, SKILLS block in a new `goal_decomposition` version and in the agent prompt, dry run, forks and update diff | Guide editing, "which skill matches?" |
 | 4 | Schedules for fixed skills, stats | Admin page, web Skills list |
 | Later | Admin-shared skills, import from a file, scheduled worded steps | |
@@ -252,8 +252,21 @@ What phase 2a built (PAI writes a skill, and the editor):
 - **Nothing is stored before the user's own save** (`/skill save`, or Save in the editor). The unsaved draft is held in memory, one per user, and is lost on a
   restart. `GET /skills` returns it as `pending`, so a draft made in chat opens in the app.
 - `POST /skills/draft` (429 at the usage limit), `DELETE /skills/draft`. The call counts as the user's usage.
-- The editor edits words, order, values and guidance. A fixed call is shown and kept, but its values cannot be edited there yet.
-- Still open in phase 2: checkpoints, "Save as skill" on a finished request, trigger phrases, the form for a fixed call, the notification.
+
+What phase 2b built (Save as skill, start phrases, the form for a fixed call):
+
+- `skills/from_plan.py` (pure, no model): the newest request of the chat that did something becomes a draft. Each action is a fixed step, each `$ref` points
+  at the matching step. Only a request whose every plan completed and met its goal qualifies; one that used `agent.*` / `schedule.*` does not.
+- **Untrusted text is not copied.** A value of a second or later stage was chosen after reading results, so unless it is a number, a yes/no or the user's own
+  words it becomes a required parameter, and that step's title is dropped.
+- A call that cannot be repeated as it is (once per item, or a value that would read as a placeholder) becomes a step in words, as does what reads it.
+- The device an action ran on is not kept; the draft says so on that step.
+- Chat: "save this as a skill [called X]" is `/skill from-last [X]`. The app shows **Save as skill** under the newest reply; it sends the same command.
+- `skills/phrases.py`: a message starts a skill only when the whole message is one of its phrases (case and punctuation aside), and never while PAI waits for
+  the answer to a question. A phrase needs two words, may not be a retry or a yes, and may start one skill only. Section 5.3's softer offer
+  ("Run *Weekly report*?") is not built.
+- Editor: start phrases, and each value of a fixed call as a field, with "Ask for this at every run" to turn it into a parameter.
+- Still open in phase 2: checkpoints and the notification of a waiting run.
 
 Also in phase 1:
 
@@ -283,6 +296,7 @@ Guides and storage: header parsing and lint cases (unknown capability, oversize,
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-13 | First design (proposal), written from the design discussion. Not implemented |
+| 0.5 | 2026-12-23 | "Save as skill", start phrases, values of a fixed call in the editor (phase 2b) |
 | 0.4 | 2026-12-22 | PAI writes a skill on request, and the app editor (phase 2a) |
 | 0.3 | 2026-12-22 | Phase 1 built; "PAI writes the skill" moved from phase 4 to phase 2 at the owner's request |
 | 0.2 | 2026-12-22 | Procedures added (ordered steps run through `HierarchicalRun`, fixed steps, checkpoints, run records), frontend designed, integrations used by steps; replaces routines (PAI-AGT-006 Part A); open decisions settled |

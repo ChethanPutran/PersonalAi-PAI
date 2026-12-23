@@ -59,6 +59,16 @@ class HttpSkillsApi implements SkillsApi {
     }
   }
 
+  /// Whether the server has skills on. An error reads as no: the caller only hides a button.
+  Future<bool> available() async {
+    try {
+      await list();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   @override
   Future<List<SkillRun>> runs(String skillId) async {
     final query = Uri(queryParameters: {'skill_id': skillId, 'limit': '$_runsShown'}).query;
