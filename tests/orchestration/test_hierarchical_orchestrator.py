@@ -16,7 +16,8 @@ from pai.common.enums.planning import PlanningStrategyName
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.llm.limits import UsageLimitExceeded
 from pai.orchestration.execution_context import ExecutionContext
-from pai.orchestration.orchestrator import _REQUEST_STRATEGY, TaskOrchestrator
+from pai.orchestration.orchestrator import REQUEST_STRATEGY, TaskOrchestrator
+from pai.orchestration.resume_flow import ResumeFlow
 from pai.planning.dag_models import DagResult, DagStatus, SkippedTask
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.staging import EXPAND_CONTEXT_KEY
@@ -356,10 +357,10 @@ def test_an_outline_interrupted_in_a_wave_continues_from_that_wave_after_a_resta
     assert ctx[EXPAND_CONTEXT_KEY] == "remind me" and set(ctx["prior_tasks"]) == {"s1_task_1", "s2_task_1"}
     assert after_dag.runs[0]["context_outputs"]["s1_task_1"]["output"] == {"ok": "h1_task_1"}  # restored from storage
     assert len(after.replies) == 1  # one reply for the whole outline
-    assert _REQUEST_STRATEGY.get() is None  # the strategy pinned for the resume does not leak
+    assert REQUEST_STRATEGY.get() is None  # the strategy pinned for the resume does not leak
 
 
 def test_a_plan_that_is_not_part_of_an_outline_resumes_exactly_as_before():
     o = make(Planner(plans=[]), Dag())
     job = type("Job", (), {"row": {"extra": {}}})()
-    assert run(o._resume_outline(job)) is None
+    assert run(ResumeFlow(o)._run_outline(job)) is None

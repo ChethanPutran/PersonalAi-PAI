@@ -13,7 +13,7 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -40,6 +40,8 @@ from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.notifications.push_service import PushService
 from pai.observability.chain import FollowUpKind, record_follow_up
 from pai.observability.views import error_view, plan_view, result_entries_view, task_spec_view
+from pai.orchestration.auto_resume import AutoResume
+from pai.orchestration.capability_effects import repeat_needs_user
 from pai.orchestration.capability_resolver import CapabilityResolver
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.orchestration.commands import (
@@ -67,7 +69,9 @@ from pai.orchestration.outcome_check import (
 from pai.orchestration.outcome_check import trace_view as outcome_trace_view
 from pai.orchestration.outcome_judge import JudgeSkip, OutcomeJudge, apply_judgements, judgeable
 from pai.orchestration.pending_question import Pending, PendingQuestions, resume_goal
+from pai.orchestration.request_strategy import REQUEST_STRATEGY, choose_strategy, legacy_strategy, own_steps
 from pai.orchestration.result_block import fit_json
+from pai.orchestration.resume_flow import OnDone, ResumeFlow, carried_state
 from pai.orchestration.retry_request import (
     RETRY_KIND,
     RetryChoice,
@@ -119,23 +123,17 @@ from pai.planning.staging import (
 from pai.planning.strategies import (
     STRATEGY_OVERRIDE_KEY,
     PlanningStrategy,
-    StagedStrategy,
-    StrategyChoice,
-    StrategyChosenBy,
     StrategyRegistry,
     build_registry,
 )
 from pai.planning.strategies.hierarchical import HierarchicalRun, HierarchicalStrategy
-from pai.planning.strategies.single_shot import SingleShotStrategy
-from pai.plans.auto_resume import ineligible_reason
 from pai.plans.record import plan_row, spec_from_record
-from pai.plans.resume import PlanResumeError, ResumeJob, request_id_of, request_ids_of
+from pai.plans.resume import ResumeJob, request_id_of
 from pai.plugins.manager import PluginManager
 from pai.plugins.store import PluginArtifactStore
 from pai.prompts.shrink import reply_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.scheduler.scheduler_service import SchedulerService
-from pai.security.audit.models import AuditEventType
 from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import DecisionEffect
 from pai.security.guards.llm_guard import PromptGuard
@@ -143,7 +141,7 @@ from pai.security.guards.plugin_guard import PluginGuard
 from pai.security.guards.stream_guard import StreamingSanitizer
 from pai.security.manager import SecurityManager
 from pai.skills import entry as skill_entry
-from pai.skills.run import LAUNCH_RECORD_KEY, SkillStrategy
+from pai.skills.run import SkillStrategy
 from pai.skills.service import RUN_COMMAND, SkillError, SkillService, status_of
 from pai.storage.repositories.chat import ChatRepository
 from pai.tasks.manager import TaskManager
@@ -226,45 +224,6 @@ def action_idempotency_key(request_id: str, capability: str, params: dict[str, A
 
 
 _RUN_HANDLE: ContextVar[ActiveRun | None] = ContextVar("pai_run_handle", default=None)
-# The planning strategy this request started with (PAI-ORCH-031). A settings reload swaps `TaskOrchestrator.strategies`
-# for new requests only: everything this request spawns (stages, replans) reads its own pinned choice from here.
-_REQUEST_STRATEGY: ContextVar[tuple[PlanningStrategy, StrategyChoice] | None] = ContextVar(
-    "pai_request_strategy", default=None
-)
-
-
-def _legacy_strategy(orchestrator: Any) -> PlanningStrategy:
-    """The strategy the ``staged_planning`` / ``staged_max_stages`` attributes describe (an orchestrator without a
-    registry: bare unit tests). ``orchestrator`` is untyped on purpose: those tests pass stand-ins."""
-    if getattr(orchestrator, "staged_planning", False):
-        return StagedStrategy(max_stages=getattr(orchestrator, "staged_max_stages", 2))
-    return SingleShotStrategy()
-
-
-async def _choose_strategy(
-    orchestrator: Any, user_id: str, context: Mapping[str, Any] | None
-) -> tuple[PlanningStrategy, StrategyChoice]:
-    """The planning strategy of one request, taken from the live registry now and kept for the whole request.
-
-    The configured one, unless the context asks for another AND the caller may: dev tools on, a development
-    environment and an admin account (the same gate as the Plugin Lab). Anyone else asking is ignored with a warning.
-    A module function (not a method) because ``run`` is also called on stand-ins in unit tests."""
-    registry: StrategyRegistry | None = getattr(orchestrator, "strategies", None)
-    if registry is None:
-        legacy = _legacy_strategy(orchestrator)
-        return legacy, StrategyChoice(strategy=legacy.name, chosen_by=StrategyChosenBy.CONFIG, reason="legacy flags")
-    requested = (context or {}).get(STRATEGY_OVERRIDE_KEY)
-    allowed = False
-    if requested is not None and orchestrator.dev_tools_enabled() and orchestrator.is_admin_user is not None:
-        allowed = await orchestrator.is_admin_user(user_id)
-    return registry.choose(requested, override_allowed=allowed)
-
-
-def _own_steps(strategy: HierarchicalStrategy) -> tuple[PlanningStrategy, StrategyChoice]:
-    """The pin of a run whose steps are given (a skill)."""
-    return strategy, StrategyChoice(
-        strategy=strategy.name, chosen_by=StrategyChosenBy.SKILL, reason="the steps of a skill"
-    )
 
 
 class TaskOrchestrator(Manager):
@@ -468,7 +427,7 @@ class TaskOrchestrator(Manager):
 
         interrupted = await self._sweep_interrupted_plans()
         if self.auto_resume_interrupted and interrupted:
-            await self._auto_resume_pass(interrupted)
+            await AutoResume(self).resume(interrupted)
         self._initialized = True
         logger.info(
             "TaskOrchestrator initialized ({} components ready)",
@@ -736,8 +695,8 @@ class TaskOrchestrator(Manager):
         handle_token = None
         strategy_token = None
         try:
-            strategy_token = _REQUEST_STRATEGY.set(
-                _own_steps(own) if own is not None else await _choose_strategy(self, user_id, kwargs.get("context"))
+            strategy_token = REQUEST_STRATEGY.set(
+                own_steps(own) if own is not None else await choose_strategy(self, user_id, kwargs.get("context"))
             )
             goal = kwargs.get("goal") or ""
             if (
@@ -782,19 +741,19 @@ class TaskOrchestrator(Manager):
             if handle_token is not None:
                 _RUN_HANDLE.reset(handle_token)
             if strategy_token is not None:
-                _REQUEST_STRATEGY.reset(strategy_token)
+                REQUEST_STRATEGY.reset(strategy_token)
             current_user.reset(token)
 
     def _request_strategy(self) -> PlanningStrategy:
         """The strategy pinned to the running request. Outside a request (a resume, a direct call) the live default;
         an orchestrator built without a registry (bare unit tests) behaves from its ``staged_planning`` flags."""
-        pinned = _REQUEST_STRATEGY.get()
+        pinned = REQUEST_STRATEGY.get()
         if pinned is not None:
             return pinned[0]
         registry: StrategyRegistry | None = getattr(self, "strategies", None)
         if registry is not None:
             return registry.get(registry.default)
-        return _legacy_strategy(self)
+        return legacy_strategy(self)
 
     async def _wait_behind(self, handle: ActiveRun) -> bool:
         """Wait for the acting run this one is queued behind. False = a newer message replaced this one meanwhile."""
@@ -972,7 +931,7 @@ class TaskOrchestrator(Manager):
             strategy = self._request_strategy()
             planning_context[OFFER_CONTINUE_CONTEXT_KEY] = strategy.offers_continue  # the planner offers plan.continue
             planning_context.pop(STRATEGY_OVERRIDE_KEY, None)  # a request knob, not planner input
-            pinned = _REQUEST_STRATEGY.get()
+            pinned = REQUEST_STRATEGY.get()
             async with tracer.span("orchestrator.strategy") as strategy_span:
                 strategy_span.set_attribute("strategy", strategy.name.value)
                 if pinned is not None:
@@ -1340,80 +1299,10 @@ class TaskOrchestrator(Manager):
     async def prepare_resume(
         self, *, plan_id: str, user_id: str, source_device_id: str | None = None, auto: bool = False
     ) -> ResumeJob:
-        """Validate a resume and claim the plan. Raises ``PlanResumeError`` (stable code + HTTP status) when it cannot.
-
-        Only a plan that is ``interrupted`` (the server stopped while it ran) can be resumed. The claim moves it to
-        ``superseded`` atomically, so two resumes cannot both run it. What is carried over: the stored output of every
-        step that completed. What is not: any approval (every remaining step goes through authorization and the
-        confirmation dialog as for a new request)."""
-        repo = self.plan_repo
-        attempts = getattr(self.task_manager, "attempt_repo", None)
-        if repo is None or attempts is None:
-            raise PlanResumeError("not_recorded", "Plans are not recorded on this server.", 503)
-        row = await repo.get(plan_id, user_id=user_id)
-        if row is None:
-            raise PlanResumeError("not_found", "Plan not found.", 404)
-        if row["status"] != "interrupted":
-            raise PlanResumeError(
-                "not_interrupted", f"Only an interrupted plan can be resumed (this one is {row['status']})."
-            )
-        if not row["tasks"]:
-            raise PlanResumeError("not_resumable", "The steps of this plan were not kept, so it cannot be resumed.")
-        specs = [spec_from_record(t) for t in row["tasks"]]
-        rows = await repo.list_for_goal(row["goal_id"], user_id=user_id)
-        prior, adopted = await self._carried_state(row, rows, specs, attempts=attempts, user_id=user_id)
-        if not await repo.set_status(plan_id, "superseded", {"resumed": True}):
-            raise PlanResumeError("already_taken", "This plan was just resumed or changed by another request.")
-        plan = Plan(
-            goal=row["goal"],
-            tasks=specs,
-            metadata={
-                "goal_id": row["goal_id"],
-                "parent_plan_id": row["id"],
-                "kind": "resume",
-                "version": row["version"] + 1,
-                **({"auto_resume": True} if auto else {}),
-                # a wave of a hierarchical outline keeps what the rest of the outline needs (no approval is carried)
-                **{k: v for k, v in (row.get("extra") or {}).items() if k.startswith("outline")},
-            },
+        """Claim an interrupted plan (``ResumeFlow.prepare``)."""
+        return await ResumeFlow(self).prepare(
+            plan_id=plan_id, user_id=user_id, source_device_id=source_device_id, auto=auto
         )
-        context = ExecutionContext(
-            user_id=user_id,
-            session_id=row["session_id"],
-            origin=Origin.USER_DIRECT,
-            source_device_id=source_device_id,
-            goal=row["goal"],
-            adopted_tasks=dict(adopted),
-        )
-        return ResumeJob(row=row, plan=plan, specs=specs, prior=prior, context=context, adopted=adopted)
-
-    async def _carried_state(
-        self,
-        row: dict[str, Any],
-        rows: list[dict[str, Any]],
-        specs: list[TaskSpec],
-        *,
-        attempts: Any,
-        user_id: str,
-    ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
-        """What a resume or a retry carries over from earlier runs of the goal: the stored output of every step that
-        completed (``prior``), and the runtime task of every other step an earlier run still owns (``adopted``: recovery
-        re-queued it after a restart, it finished, or recovery refused to re-send it), which is joined, never sent again
-        under the new run's idempotency key (ISS-0269). ``attempts`` is the task-attempt repository."""
-        request_ids = request_ids_of(rows, row["goal_id"])
-        found = await attempts.latest_completed_outputs(request_ids, user_id=user_id, stage=row["stage"])
-        prior = {sid: v for sid, v in found.items() if sid in {s.id for s in specs}}
-        adopted: dict[str, str] = {}
-        adopt = getattr(self.task_manager, "adoptable_tasks", None)
-        if callable(adopt):
-            adopted = await adopt(
-                request_ids,
-                [s.id for s in specs if s.id not in prior],
-                stage=row["stage"],
-                user_id=user_id,
-                session_id=row["session_id"],
-            )
-        return prior, adopted
 
     # =============================================================
     # "TRY AGAIN" (PAI-ORCH-035 phase B)
@@ -1479,7 +1368,7 @@ class TaskOrchestrator(Manager):
         outcome = row.get("outcome") or {}
         classes = outcome.get("failure_classes") or {}
         unsafe = unsafe_timeouts(
-            classes, row.get("tasks") or [], self._irreversible_capabilities() | self._builtin_manual_capabilities()
+            classes, row.get("tasks") or [], repeat_needs_user(self)
         )
         choice = decide(classes, not_done=outcome.get("not_done") or [], unsafe_steps=unsafe)
         if choice is None:  # failed, but no class was recorded (an older record): the plan is not trusted
@@ -1522,7 +1411,9 @@ class TaskOrchestrator(Manager):
         if attempts is None or not rerunnable(goal_rows):
             return self._replan_turn(goal, row, RetryChoice(RetryDecision.REPLAN, RetryReason.NOT_RERUNNABLE))
         specs = [spec_from_record(t) for t in row["tasks"]]
-        prior, adopted = await self._carried_state(row, goal_rows, specs, attempts=attempts, user_id=context.user_id)
+        prior, adopted = await carried_state(
+            self.task_manager, row, goal_rows, specs, user_id=context.user_id
+        )
         if not await repo.claim_failed(row["id"]):
             return None
         plan = Plan(
@@ -1549,61 +1440,8 @@ class TaskOrchestrator(Manager):
         )
 
     async def run_resume(self, job: ResumeJob) -> dict[str, Any]:
-        """Run a claimed resume: the steps that did not complete run through the normal path; the others are reused.
-        A plan that was one wave of a hierarchical outline then carries on with the steps that had not started.
-
-        Traced under the resume's own request id (`orchestrator.resume`), linked to the interrupted request's trace."""
-        ctx = job.context
-        with get_tracer().start_trace(
-            "orchestrator.resume",
-            trace_id=ctx.request_id,
-            attributes={
-                "user_id": ctx.user_id,
-                "session_id": ctx.session_id,
-                "source_device_id": ctx.source_device_id,
-                "goal": str(job.row.get("goal") or "")[:500],
-                "request_id": ctx.request_id,
-                "plan_id": job.plan.id,
-                "resumed_from": job.row["id"],
-                "auto_resume": bool((job.plan.metadata or {}).get("auto_resume")),
-            },
-        ) as trace_session:
-            record_follow_up(FollowUpKind.RESUME, request_id_of(job.row), plan_id=job.row["id"])
-            result = await self._run_resume_body(job)
-            trace_session.set_status(result.get("status", "completed"), **self._outcome_for_trace(result))
-            return result
-
-    async def _run_resume_body(self, job: ResumeJob) -> dict[str, Any]:
-        outline_result = await self._resume_outline(job)
-        if outline_result is not None:
-            return outline_result
-        result = await self._execute_plan(
-            plan=job.plan, task_specs=job.specs, context=job.context, stage=job.row["stage"], prior_outputs=job.prior
-        )
-        return {**result, "resumed_from": job.row["id"], "reused": sorted(job.prior), "adopted": sorted(job.adopted)}
-
-    async def _resume_outline(self, job: ResumeJob) -> dict[str, Any] | None:
-        """``run_resume`` for a wave of a hierarchical outline (None: not one). The strategy is pinned for the run, since
-        a resume has no request of its own to choose it."""
-        registry: StrategyRegistry | None = getattr(self, "strategies", None)
-        extra = job.row.get("extra") or {}
-        if registry is None or not extra.get("outline"):
-            return None
-        if extra.get(LAUNCH_RECORD_KEY) and self.skills is not None:
-            skill = await self.skills.relaunch(extra)
-            token = _REQUEST_STRATEGY.set(_own_steps(skill))
-            try:
-                return await self._following_skill(job.context.user_id, skill, self._hier.resume(job, skill))
-            finally:
-                _REQUEST_STRATEGY.reset(token)
-        strategy = registry.strategies.get(PlanningStrategyName.HIERARCHICAL)
-        if not isinstance(strategy, HierarchicalStrategy):
-            return None
-        token = _REQUEST_STRATEGY.set((strategy, StrategyChoice(strategy=strategy.name, chosen_by=StrategyChosenBy.CONFIG, reason="resume of an outline")))
-        try:
-            return await self._hier.resume(job, strategy)
-        finally:
-            _REQUEST_STRATEGY.reset(token)
+        """Run what is left of a claimed plan (``ResumeFlow.run``)."""
+        return await ResumeFlow(self).run(job)
 
     @property
     def _hier(self) -> HierarchicalFlow:
@@ -1615,21 +1453,9 @@ class TaskOrchestrator(Manager):
         job = await self.prepare_resume(plan_id=plan_id, user_id=user_id, source_device_id=source_device_id)
         return await self.run_resume(job)
 
-    def spawn_resume(self, job: ResumeJob, on_done: Any) -> None:
-        """Run a claimed resume in the background (tracked: shutdown cancels it and its plan closes as ``interrupted``)
-        and hand the outcome to ``on_done(job, result_or_exception)``."""
-
-        async def _go() -> None:
-            try:
-                outcome: Any = await self.run_resume(job)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                logger.exception("Resumed plan {} failed: {}", job.plan.id, exc)
-                outcome = exc
-            await on_done(job, outcome)
-
-        self._tracker.spawn(_go(), name=f"resume:{job.plan.id}")
+    def spawn_resume(self, job: ResumeJob, on_done: OnDone) -> None:
+        """Run a claimed plan in the background (``ResumeFlow.spawn``)."""
+        ResumeFlow(self).spawn(job, on_done)
 
     async def _record_plan_started(self, plan: Any, context: ExecutionContext, stage: int) -> None:
         if self.plan_repo is None or not isinstance(plan, Plan):
@@ -1693,190 +1519,6 @@ class TaskOrchestrator(Manager):
             logger.warning("Could not sweep interrupted plans: {}", exc)
             return []
 
-    def _irreversible_capabilities(self) -> set[str]:
-        """Capability ids any known manifest declares ``sideEffects: irreversible`` (a send, a delete, a purchase)."""
-        out: set[str] = set()
-        pm = self.plugin_manager
-        for info in pm.get_catalog() if pm is not None else []:
-            try:
-                manifest = pm.get_manifest(info.id)
-                for cap in getattr(manifest, "capabilities", None) or []:
-                    if getattr(cap, "sideEffects", None) == "irreversible":
-                        out.add(cap.id)
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("auto-resume: manifest of {} unreadable: {}", getattr(info, "id", "?"), exc)
-        return out
-
-    def _builtin_manual_capabilities(self) -> set[str]:
-        """Built-in capabilities that ask the user first (`requires_confirmation`: they reach an outside service, move a
-        file, spend money). A built-in declares no `sideEffects`, so these are treated like irreversible ones."""
-        reg = getattr(self, "builtin_registry", None) or getattr(
-            getattr(self, "capability_router", None), "builtin_registry", None
-        )
-        try:
-            return {c.id for c in reg.list_all() if c.requires_confirmation} if reg is not None else set()
-        except Exception:  # noqa: BLE001
-            return set()
-
-    async def _unavailable_capabilities(self, user_id: str, capabilities: list[str]) -> set[str]:
-        """Capabilities of a plan that can no longer be offered to this user: known to nothing (the plugin was removed)
-        or a built-in plugin the user switched off. A DEVICE having the plugin enabled is not checked here (devices
-        are still reconnecting at startup): such a step fails through the normal path."""
-        router = getattr(self, "capability_router", None)
-        reg = getattr(router, "builtin_registry", None)
-        gone: set[str] = set()
-        try:
-            builtin = reg.describe_with_schema() if reg is not None else {}
-            enabled = await router._user_enabled_plugin_ids(user_id) if router is not None else set()
-            in_manifests = {
-                c.id
-                for info in self.plugin_manager.get_catalog()
-                for c in (getattr(self.plugin_manager.get_manifest(info.id), "capabilities", None) or [])
-            }
-            for cap in capabilities:
-                entry = builtin.get(cap)
-                if entry is not None:
-                    if entry.get("requires_user_enable") and not any(
-                        t.get("plugin_id") in enabled for t in entry.get("targets", [])
-                    ):
-                        gone.add(cap)
-                elif cap not in in_manifests:
-                    gone.add(cap)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("auto-resume: capability check failed ({}), treating the plan as manual", exc)
-            return set(capabilities)
-        return gone
-
-    async def _auto_resume_pass(self, plan_ids: list[str]) -> int:
-        """Resume the plans THIS restart interrupted that are safe to resume (``pai.plans.auto_resume``), through the
-        same ``prepare_resume`` / ``spawn_resume`` path as the route: a step recovery still owns is joined, nothing
-        approved before the restart carries over, every step asks as for a new request. Never raises; returns how many
-        plans were resumed. A plan that is not eligible stays ``interrupted`` for the user's manual resume."""
-        repo = self.plan_repo
-        attempts = getattr(self.task_manager, "attempt_repo", None)
-        if repo is None or attempts is None:
-            return 0
-        resumed = 0
-        try:
-            irreversible = self._irreversible_capabilities() | self._builtin_manual_capabilities()
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("auto-resume skipped: cannot tell which steps are irreversible: {}", exc)
-            return 0
-        now = datetime.now(UTC)
-        for plan_id in plan_ids:
-            if resumed >= self.auto_resume_max_per_start:
-                logger.info("auto-resume: limit of {} plans per start reached", self.auto_resume_max_per_start)
-                break
-            try:
-                row = await repo.get(plan_id)
-                if row is None:
-                    continue
-                rows = await repo.list_for_goal(row["goal_id"], user_id=row["user_id"])
-                done = await attempts.latest_completed_outputs(
-                    request_ids_of(rows, row["goal_id"]), user_id=row["user_id"], stage=row["stage"]
-                )
-                last = None
-                for rid in request_ids_of(rows, row["goal_id"]):
-                    for att in await attempts.for_request(rid, user_id=row["user_id"]):
-                        last = max(filter(None, [last, att.get("ended_at")]), default=last)
-                gone = await self._unavailable_capabilities(
-                    row["user_id"], [t.get("capability") for t in row["tasks"] if t.get("capability")]
-                )
-                reason = ineligible_reason(
-                    row,
-                    now=now,
-                    max_age_minutes=self.auto_resume_max_age_minutes,
-                    completed=done.keys(),
-                    irreversible=irreversible,
-                    unavailable=gone,
-                    last_activity=last,
-                )
-                if reason is None and self.usage_guard is not None:
-                    try:
-                        await self.usage_guard.check(row["user_id"])
-                    except Exception:  # noqa: BLE001  (limit reached)
-                        reason = "usage_limit"
-                if reason is not None:
-                    logger.info("auto-resume: plan {} stays interrupted ({})", plan_id, reason)
-                    continue
-                job = await self.prepare_resume(plan_id=plan_id, user_id=row["user_id"], auto=True)
-                logger.info(
-                    "auto-resume: resuming plan {} (origin=auto_resume, request {})", plan_id, job.context.request_id
-                )
-                self.spawn_resume(job, self._auto_resume_done)
-                resumed += 1
-                try:
-                    self.security_manager.audit_logger.record(
-                        AuditEventType.PLAN_AUTO_RESUMED,
-                        user_id=row["user_id"],
-                        allowed=True,
-                        reason="plan resumed automatically after a restart",
-                        metadata={
-                            "origin": "auto_resume",
-                            "plan_id": plan_id,
-                            "new_plan_id": job.plan.id,
-                            "request_id": job.context.request_id,
-                        },
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    logger.debug("auto-resume audit not written: {}", exc)
-                await self._notify_auto_resume(row)
-            except PlanResumeError as exc:
-                logger.info("auto-resume: plan {} not resumed ({})", plan_id, exc.code)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("auto-resume of plan {} failed: {}", plan_id, exc)
-        return resumed
-
-    async def _notify_auto_resume(self, row: dict[str, Any]) -> None:
-        """Tell the owner (push) that their request was picked up again. Best effort."""
-        push = getattr(self, "push_service", None)
-        if push is None or not getattr(push, "enabled", False) or self.plan_repo is None:
-            return
-        try:
-            from pai.notifications.push_service import PushTokenRepository
-
-            async with self.plan_repo.session_factory() as db:
-                tokens = await PushTokenRepository(db).get_for_user(row["user_id"])
-            if tokens:
-                await push.send(
-                    tokens=tokens,
-                    title="Resumed after a restart",
-                    body=(row["goal"] or "")[:120],
-                    data={"type": "plan_auto_resumed", "plan_id": row["id"]},
-                )
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("auto-resume notification not sent: {}", exc)
-
-    async def _auto_resume_done(self, job: ResumeJob, outcome: Any) -> None:
-        """Put the outcome of an automatic resume in the plan's chat session (what the resume route does)."""
-        if self.plan_repo is None or not job.row.get("session_id"):
-            return
-        try:
-            from pai.api.routes.chat import _format_chat_message
-            from pai.storage.repositories.chat import ChatRepository
-
-            if isinstance(outcome, BaseException):
-                status, message = "failed", f"Resuming the plan after the restart failed: {outcome}"
-            else:
-                status = outcome.get("status", "unknown")
-                message = _format_chat_message(
-                    goal=job.row["goal"],
-                    status=status,
-                    results=list(outcome.get("results") or []),
-                    failed=list(outcome.get("failed") or []),
-                )
-            async with self.plan_repo.session_factory() as db:
-                await ChatRepository(db).append_message(
-                    job.row["session_id"],
-                    "assistant",
-                    message,
-                    plan_id=job.plan.id,
-                    status=status,
-                    metadata={"resumed_from": job.row["id"], "reused": sorted(job.prior), "origin": "auto_resume"},
-                )
-                await db.commit()
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Could not store the reply of auto-resumed plan {}: {}", job.plan.id, exc)
 
     async def _output_contracts(self, user_id: str, capabilities: set[str]) -> dict[str, OutputContract]:
         """What each capability declares about its result (shape, and side effects where a manifest says), for the

@@ -137,7 +137,7 @@ Not done by design: resuming plans interrupted by anything but a server stop; re
 
 - 5.2 Persisted artifacts: **built** 2026-12-13 (`transfer/artifacts.py`, sidecar files, ISS-0268).
 - 5.1 Event log reachability: not started (only matters where NATS is run).
-- 5.3 Auto-resume: **built** 2026-12-13, flag off (`pai/plans/auto_resume.py`, `TaskOrchestrator._auto_resume_pass`, ISS-0270). Differences from the text above: see 5.3 "As built".
+- 5.3 Auto-resume: **built** 2026-12-13, flag off (`pai/plans/auto_resume.py`, `pai/orchestration/auto_resume.py`, ISS-0270). Differences from the text above: see 5.3 "As built".
 
 ## 9. Testing and Validation
 
