@@ -76,6 +76,7 @@ DevicePlugin _plugin(String id, String module) => DevicePlugin(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized(); // the runtime test mocks the plugin method channel
   late Directory support;
 
   setUp(() async {
