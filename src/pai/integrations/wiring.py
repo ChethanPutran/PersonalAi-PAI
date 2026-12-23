@@ -42,8 +42,8 @@ def register_connector(spec: ConnectorSpec, plugins: PluginManager) -> None:
 
 def _client_keys(secrets: SecretSettings) -> dict[SignInClient, ClientKeys]:
     """The companies where the owner registered PAI."""
-    google = (secrets.integrations_google_client_id, secrets.integrations_google_client_secret)
-    return {SignInClient.GOOGLE: ClientKeys(*google)} if google[0] and google[1] else {}
+    client_id, client_secret = secrets.integrations_google_client_id, secrets.integrations_google_client_secret
+    return {SignInClient.GOOGLE: ClientKeys(client_id, client_secret)} if client_id and client_secret else {}
 
 
 def _usable(
