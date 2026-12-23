@@ -8,9 +8,9 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; the connector files of Notion, Canva and Hugging Face with an account wait for their recorded tool lists. After that: the Connect button in chat |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. Left: a check with real accounts and the Connect button in chat |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/` |
 
@@ -107,7 +107,8 @@ What follows from it:
 
 None shows its real tools without a sign-in, and connector files are written from the real list only. So the owner signs in once per
 service with `scripts/record_connector_tools.py`, which asks for the tool list and nothing else, keeps the sign-in in memory and gives it
-back. Not known yet: whether Canva accepts a `localhost` callback address.
+back. The owner did so on
+2026-12-23: 66, 41 and 6 tools. Canva accepts a `localhost` callback address.
 
 ## 5. Proposed Design
 
@@ -164,7 +165,8 @@ connector ids apart from every plugin and built-in family.
 - Catalog connectors: `<connector>.<tool>`: `gmail.search_threads`, `calendar.list_events`, `drive.read_file_content`,
   `github.*`, `youtube.*`. The part before the dot is the family, so capability retrieval works unchanged.
 - Custom servers: `x_<slug>.<tool>`. The `x_` prefix is reserved, so a custom server can never shadow a real family.
-- Characters other than `A-Za-z0-9_` become `_`; two tools that collide are both refused.
+- A tool id has only `a-z0-9_` (planning reads ids of that form). A server that uses others gets PAI's name in the connector file and its
+  own in `on_server` (`notion.search` is `notion-search` there).
 
 ### 5.4 The connector file: PAI's rules, not the server's
 
@@ -194,6 +196,12 @@ tools:                                   # allow-list: a tool not named here is 
 - The table is `capabilities.EFFECT_POLICIES`, the one place that turns an effect into safety rules. At startup `wiring.py` hands
   each tool's risk, `literal` parameters and "only reads" to the static registries that planning and authorization already use.
 - If the catalogue cannot be loaded, PAI does not start; a tool without a rule is never offered or authorized. `x_` tools (phase 5) will be HIGH.
+- `tests/integrations/recorded/` holds the parameter types the real servers gave (none of their texts). A test lays every connector file
+  over them, so a misspelled tool or parameter fails there and not at the user. New recording: the script, then keep types only.
+- A page or design other people can see is still `write`: PAI asks and the approval shows what is added. Reaching someone (a comment, a
+  share) is `outward`. Canva's `user_intent`, a sentence about what the user is up to, is never sent.
+- Many servers put their data only into the text of a result. When that text is a JSON object it becomes the result, so later steps can
+  use its fields.
 - Server annotations (`readOnlyHint`...) are shown to the user as a hint and never used in a decision. The MCP spec says the
   same: they are untrusted.
 
@@ -205,7 +213,10 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 | calendar | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event`, `update_event` (no attendees) | with attendees, `respond_to_event`, `delete_event` |
 | drive | `search_files`, `list_recent_files`, `get_file_metadata`, `read_file_content`, `download_file_content` | `create_file`, `copy_file` | `share_file`, `update_file`, `trash_file` |
 | github | toolsets `repos`, `issues`, `pull_requests` on the `/readonly` URL | none in phase 1 | issue and PR writes, merge; exact names taken from a recorded `tools/list` |
-| huggingface, notion, canva | to be written from a recorded `tools/list` when the phase starts | reading, and private writes such as adding a page (asks) | sharing, inviting, publishing, deleting |
+| notion | `search`, `list_pages`, `fetch`, `query_database`, `get_comments` | `create_pages`, `update_page` (add text, replace words, properties; never a whole page) | comments, moving, deleting, sharing |
+| canva | `search_designs`, `read_design`, `list_comments`, folders, `list_brand_kits`, `get_export_formats`, `export_design`, `get_new_design` | `copy_design`, `create_design`, `create_folder`, `move_to_folder` | comments, editing inside a design, brand templates, uploads |
+| huggingface | `hf_fs`, `hub_repo_details` (public, no account) | none | none planned |
+| huggingface_account | `whoami`, `browse`, `repo_details` (the user's own, private too) | none | running Spaces, images |
 | youtube (ours) | `search`, `get_video`, `list_my_playlists`, `list_playlist_items`, `list_subscriptions` | `create_playlist`, `add_to_playlist` | none |
 
 `gmail.compose` technically also allows sending. What stops a send in phase 3 is the `v1self` endpoint and our allow-list.
@@ -440,6 +451,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 1.0 | 2026-12-23 | Phase 1, fifth part: the screens in the app and the section on the web Settings page |
 | 1.1 | 2026-12-23 | Phase 2, first part: signing in at a service in the browser (4.3, 5.5, 5.10), tested against a real sign-in server inside the test. Disconnecting voids remembered approvals, for token services too |
 | 1.2 | 2026-12-23 | Phase 2, second part: signing in from the app and the web Settings page, and a notification when a service has to be connected again. No `integration.changed` event |
+| 1.3 | 2026-12-23 | Phase 2, third part: Notion, Canva and Hugging Face with an account, from their recorded tool lists (4.3, 5.3, 5.4). Results sent as JSON text are read as data; the account name may be inside another field |
 
 ## 13. References
 

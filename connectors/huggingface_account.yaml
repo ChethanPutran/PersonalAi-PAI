@@ -1,0 +1,40 @@
+# Hugging Face signed in, for what is the user's own. Public things need no account: that is huggingface.yaml. Tools
+# recorded from the server on 2026-12-23 (scripts/record_connector_tools.py). Left out: running Spaces and making images.
+id: huggingface_account
+name: Hugging Face account
+description: Read your own Hugging Face models, datasets and Spaces, private ones too. It cannot change anything.
+auth: oauth
+scopes: [openid, profile, read-mcp, read-repos]
+url: https://huggingface.co/mcp?login
+keywords: "my hugging face huggingface hf private own models datasets spaces"
+tools:
+  whoami:
+    on_server: hf_whoami
+    effect: read
+    description: >-
+      The user's Hugging Face name and organizations. Use it first for "my models" or "my datasets": the name is needed
+      to list them.
+  browse:
+    on_server: hf_fs
+    effect: read
+    description: >-
+      List and read the user's own Hugging Face things, private ones too; for public ones use huggingface.hf_fs when it is
+      there. It takes one or more commands. A user's models: {"cmd": "search", "args": ["hf://models/NAME"]}; the same
+      with hf://datasets/NAME and hf://spaces/NAME. The files of a model: {"cmd": "ls", "args":
+      ["hf://models/NAME/MODEL"]}. Read a file: {"cmd": "cat", "args": ["hf://models/NAME/MODEL/README.md"]}. NAME comes
+      from huggingface_account.whoami. It only reads.
+    parameters:
+      operations: 'The commands to run, usually one: a list of {"cmd": "search" | "ls" | "cat", "args": [texts]}.'
+  repo_details:
+    on_server: hub_repo_details
+    effect: read
+    description: >-
+      Details of the user's own models, datasets or Spaces whose names are known: downloads, license and files, and for a
+      dataset its columns and first rows.
+    parameters:
+      repo_ids: 'Names in OWNER/NAME form, at most 10.'
+      repo_type: What the names are (model, dataset or space); leave out when unsure.
+      operations: 'What to return: overview (default), dataset_structure or dataset_preview.'
+      config: Dataset configuration, for dataset_preview of a dataset with several.
+      split: Dataset split such as train, for dataset_preview of a dataset with several.
+      limit: Rows for dataset_preview, 1 to 100 (default 5).

@@ -24,6 +24,14 @@ async def test_a_long_result_is_cut_and_says_so(client: ServiceClient, spec: Con
     assert cut["truncated"] is True and len(cut["text"].encode()) <= MAX_BYTES and set(cut["text"]) == {"é"}
 
 
+async def test_data_sent_as_text_is_read_under_the_services_own_tool_name(
+    client: ServiceClient, spec: ConnectorSpec
+) -> None:
+    assert await client.call(spec, "look_up", {"word": "milk"}, GOOD_TOKEN) == {"word": "milk", "pages": [1, 2]}
+    for text in ("{not json", "[1, 2]", "{" * 1500):
+        assert await client.call(spec, "look_up", {"word": text}, GOOD_TOKEN) == {"text": text}
+
+
 def _status(code: int) -> Callable[[FakeService], None]:
     return lambda service: setattr(service, "status", code)
 
@@ -72,7 +80,7 @@ async def test_only_the_files_tools_and_texts_are_offered(client: ServiceClient,
     assert {"not_in_the_file", "needs_more"} <= set(server)
     offered = offered_tools(spec, server)
     # gone: not on the server. needs_more: a required parameter the file does not describe. Both would only fail.
-    assert set(offered) == {"whoami", "search", "page", "fail", "slow"}
+    assert set(offered) == {"whoami", "search", "look_up", "page", "fail", "slow"}
     search = offered["search"]
     assert search["required"] == ["query"] and set(search["properties"]) == {"query"}  # not colour, not limit
     assert search["properties"]["query"] == {"type": "string", "description": "Words to look for."}

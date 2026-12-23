@@ -97,6 +97,15 @@ def _problem_of_status(status: int) -> CallProblem:
             return CallProblem.BAD_REPLY
 
 
+def _json_object(text: str) -> dict[str, Any] | None:
+    """The object a text spells out: many servers send their data only this way, and a later step needs its fields."""
+    try:
+        value = json.loads(text) if text.lstrip().startswith("{") else None
+    except (ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
 def _leaves(error: BaseException) -> list[BaseException]:
     """The errors inside a group (the SDK wraps what it raises), or the error itself."""
     if isinstance(error, BaseExceptionGroup):
@@ -155,7 +164,7 @@ class ServiceClient:
     ) -> dict[str, Any]:
         """The result of one tool, at most ``max_result_bytes`` long. It is untrusted data."""
         async with self._connect(spec, credential, spec.tools[tool].timeout_seconds, tool) as client:
-            result = await client.call_tool(tool, arguments)
+            result = await client.call_tool(spec.server_name(tool), arguments)
         text = "\n".join(block.text for block in result.content if isinstance(block, TextContent))
         if result.is_error:
             raise ServiceCallError(
@@ -169,7 +178,7 @@ class ServiceClient:
             return structured
         raw = text.encode()
         if len(raw) <= self._max_result_bytes:
-            return {"text": text}
+            return _json_object(text) or {"text": text}
         return {"text": raw[: self._max_result_bytes].decode(errors="ignore"), "truncated": True}
 
     @asynccontextmanager

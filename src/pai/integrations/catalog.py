@@ -8,14 +8,16 @@ rule out silently could offer a tool without its limits.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 
 from pai.common.enums.integrations import AuthKind, ToolEffect
 from pai.config.settings_admin import SettingsError, parse_yaml_dict
 
 _ID = r"^[a-z][a-z0-9_]{1,40}$"
+_TOOL_ID = r"^[a-z][a-z0-9_]{1,60}$"  # planning reads ids of this form; a server may use others
 CUSTOM_PREFIX = "x_"  # reserved for servers a user adds, so they can never pass for a reviewed one
 
 
@@ -31,6 +33,7 @@ class ToolRule(_Strict):
     """What PAI allows and says about one tool of a server."""
 
     effect: ToolEffect
+    on_server: str = ""  # what the server calls it, when that is not PAI's name for it
     description: str = Field(min_length=60, max_length=1500)
     #: The parameters offered, each in PAI's words. One the server has but this map lacks is never sent.
     parameters: dict[str, str] = Field(default_factory=dict)
@@ -48,7 +51,8 @@ class ToolRule(_Strict):
 
 
 class AccountSource(_Strict):
-    """Which tool says whose account a token belongs to, and in which field of its result."""
+    """Which tool says whose account a connection belongs to, and in which field of its result (``user.name`` is the
+    ``name`` inside ``user``)."""
 
     tool: str
     field: str
@@ -66,7 +70,7 @@ class ConnectorSpec(_Strict):
     account: AccountSource | None = None  # shown to the user as "connected as ..."
     url: str
     keywords: str = ""  # words that make the planner consider this service
-    tools: dict[str, ToolRule] = Field(min_length=1)
+    tools: dict[Annotated[str, StringConstraints(pattern=_TOOL_ID)], ToolRule] = Field(min_length=1)
 
     @field_validator("id")
     @classmethod
@@ -96,6 +100,10 @@ class ConnectorSpec(_Strict):
     def capability_id(self, tool: str) -> str:
         """The id the planner uses for one of this service's tools."""
         return f"{self.id}.{tool}"
+
+    def server_name(self, tool: str) -> str:
+        """What the server calls one of the tools."""
+        return self.tools[tool].on_server or tool
 
 
 def load_connectors(directory: Path) -> dict[str, ConnectorSpec]:

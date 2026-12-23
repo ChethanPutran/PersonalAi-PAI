@@ -1,0 +1,130 @@
+# Canva. Tools recorded from the server on 2026-12-23 (scripts/record_connector_tools.py). Reading, copying, making new
+# designs and tidying folders. Left out on purpose: comments (others see them), editing the inside of a design, brand
+# templates, uploads from an address, image generation, and what only Canva's own screens use. Every tool also takes
+# `user_intent`, a sentence about what the user is up to: PAI does not send it.
+id: canva
+name: Canva
+description: Find, read and download your designs, and copy or make new ones after asking you. It cannot delete or share.
+auth: oauth
+scopes: ["profile:read", "design:meta:read", "design:content:read", "design:content:write", "folder:read", "folder:write",
+  "comment:read", "asset:read", "brandkit:read"]
+account: {tool: get_account, field: name}
+url: https://mcp.canva.com/mcp
+keywords: "canva design designs poster flyer presentation slides slide deck banner logo social post brand"
+tools:
+  get_account:
+    on_server: get-logged-in-account-details
+    effect: read
+    description: The Canva account and team that are connected. Only needed when the user asks which account it is.
+  search_designs:
+    on_server: search-designs
+    effect: read
+    description: >-
+      Find the user's own Canva designs, or those shared with them, by words in the title or content. Results carry the
+      design id that the other Canva tools need and an address to open the design.
+    parameters:
+      query: Words to look for; leave out to list designs.
+      ownership: any (default), owned or shared.
+      sort_by: 'With a query only relevance. Without one: modified_descending for the newest first, or title_ascending.'
+      limit: Designs to return.
+  read_design:
+    on_server: read-design
+    effect: read
+    description: >-
+      Read one Canva design: its title, the text on its pages, and speaker notes when asked for. Use it to summarize a
+      presentation or to find a wording.
+    parameters:
+      design_id: Id of the design from canva.search_designs, or its full address.
+      filter: >-
+        Optional, e.g. {"fields": ["design_content", "presenter_notes"], "page_indices": [1, 2]}. Fields are
+        design_metadata, page_metadata, design_content, thumbnails and presenter_notes.
+  list_comments:
+    on_server: list-comments
+    effect: read
+    description: The comments on one Canva design with their replies, e.g. to sum up the feedback on a poster.
+    parameters:
+      design_id: Id of the design; it starts with D.
+      limit: Comments to return, 1 to 100.
+  search_folders:
+    on_server: search-folders
+    effect: read
+    description: Find the user's Canva folders by name, e.g. before listing one or moving a design into it.
+    parameters:
+      query: Words of the folder's name; leave out to list folders.
+      limit: Folders to return, 1 to 100.
+  list_folder_items:
+    on_server: list-folder-items
+    effect: read
+    description: What is in one Canva folder, designs, folders and images, or at the top level of the user's Canva.
+    parameters:
+      folder_id: Id of the folder; root for the top level.
+      item_types: 'Only these kinds, a list of design, folder and image.'
+      sort_by: 'e.g. modified_descending (newest first) or title_ascending.'
+  list_brand_kits:
+    on_server: list-brand-kits
+    effect: read
+    description: The user's Canva brand kits (colours, fonts, logo). Needed for its id when a new design must follow the brand.
+    parameters:
+      limit: Brand kits to return.
+  get_export_formats:
+    on_server: get-export-formats
+    effect: read
+    description: Which file types one Canva design can be downloaded as. Use it before canva.export_design.
+    parameters:
+      design_id: Id of the design; it starts with D.
+  export_design:
+    on_server: export-design
+    effect: read
+    description: >-
+      Make a file of one Canva design and return a link to download it. Whoever has the link can download the file, so
+      give it only to the user. It changes nothing in Canva.
+    parameters:
+      design_id: Id of the design; it starts with D.
+      format: >-
+        {"type": "pdf"}; type is pdf, png, jpg, gif, pptx, mp4 or csv, one that canva.get_export_formats named. Add "pages":
+        [1, 3] for some pages only. mp4 also needs "quality", e.g. "horizontal_1080p".
+    timeout_seconds: 90
+  copy_design:
+    on_server: copy-design
+    effect: write
+    description: Make a copy of one Canva design, or of some of its pages, as a new design. The original stays as it is.
+    parameters:
+      design_id: Id of the design to copy.
+      page_numbers: 'Only these pages, e.g. [1, 3]; leave out for all.'
+    timeout_seconds: 60
+  create_design:
+    on_server: create-design
+    effect: write
+    description: >-
+      Let Canva make a new design from a description: a poster, presentation, flyer, social post and so on. It is not
+      ready at once: the result has a job_id and a continuation_token, and canva.get_new_design tells when it is done
+      and where. Not for changing a design that exists.
+    parameters:
+      brief: What to make, in the user's words, with the subject, purpose, wording, tone and colours they gave.
+      format: 'A Canva format with its orientation, e.g. "Presentation" or "Flyer (Landscape A4)"; usually left out.'
+      brand_kit_id: Id of a brand kit from canva.list_brand_kits, when the user wants their brand.
+    timeout_seconds: 60
+  get_new_design:
+    on_server: get-create-design-async-job
+    effect: read
+    description: >-
+      Whether a design started with canva.create_design is ready, and its address when it is. While it is not, the result
+      says how many seconds to wait before asking again.
+    parameters:
+      job_id: The job_id from canva.create_design.
+      continuation_token: The continuation_token from the latest answer about this job.
+    timeout_seconds: 60
+  create_folder:
+    on_server: create-folder
+    effect: write
+    description: Make a new folder in the user's Canva, at the top level or inside another folder.
+    parameters:
+      name: Name of the new folder.
+      parent_folder_id: Id of the folder it goes into; root for the top level.
+  move_to_folder:
+    on_server: move-item-to-folder
+    effect: write
+    description: Move one Canva design, folder or image into a folder. It can be moved back the same way.
+    parameters:
+      item_id: Id of the design, folder or image.
+      to_folder_id: Id of the folder it goes into; root for the top level.

@@ -306,8 +306,10 @@ class IntegrationService:
         """Whose account it is, as the service says; empty for a service without accounts."""
         if spec.account is None:
             return ""
-        result = await self._client.call(spec, spec.account.tool, {}, credential)
-        return str(result.get(spec.account.field) or "")[:MAX_ACCOUNT_CHARS]
+        found: Any = await self._client.call(spec, spec.account.tool, {}, credential)
+        for part in spec.account.field.split("."):
+            found = found.get(part) if isinstance(found, dict) else None
+        return str(found or "")[:MAX_ACCOUNT_CHARS]
 
     async def _refused(self, user_id: str, row: IntegrationConnectionModel) -> None:
         """The service refused the user: its tools are not offered until they connect again, and they are told once."""

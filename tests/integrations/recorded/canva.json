@@ -1,0 +1,457 @@
+{
+ "copy-design": {
+  "properties": {
+   "design_id": {
+    "type": "string"
+   },
+   "page_numbers": {
+    "items": {
+     "type": "integer"
+    },
+    "minItems": 1,
+    "type": "array"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "design_id"
+  ],
+  "type": "object"
+ },
+ "create-design": {
+  "properties": {
+   "brand_kit_id": {
+    "type": "string"
+   },
+   "brief": {
+    "type": "string"
+   },
+   "format": {
+    "type": "string"
+   },
+   "outline": {
+    "properties": {
+     "sections": {
+      "items": {
+       "properties": {
+        "description": {
+         "type": "string"
+        },
+        "points": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "title"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "sections"
+    ],
+    "type": "object"
+   },
+   "references": {
+    "items": {
+     "type": "string"
+    },
+    "maxItems": 10,
+    "type": "array"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "brief"
+  ],
+  "type": "object"
+ },
+ "create-folder": {
+  "properties": {
+   "name": {
+    "type": "string"
+   },
+   "parent_folder_id": {
+    "type": "string"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "name",
+   "parent_folder_id"
+  ],
+  "type": "object"
+ },
+ "export-design": {
+  "properties": {
+   "design_id": {
+    "maxLength": 11,
+    "type": "string"
+   },
+   "format": {
+    "properties": {
+     "as_single_image": {
+      "type": "boolean"
+     },
+     "export_quality": {
+      "enum": [
+       "regular",
+       "pro"
+      ],
+      "type": "string"
+     },
+     "height": {
+      "maximum": 25000,
+      "minimum": 40,
+      "type": "number"
+     },
+     "lossless": {
+      "type": "boolean"
+     },
+     "pages": {
+      "items": {
+       "minimum": 1,
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "quality": {
+      "anyOf": [
+       {
+        "maximum": 100,
+        "minimum": 1,
+        "type": "number"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "size": {
+      "enum": [
+       "a4",
+       "a3",
+       "letter",
+       "legal"
+      ],
+      "type": "string"
+     },
+     "transparent_background": {
+      "type": "boolean"
+     },
+     "type": {
+      "enum": [
+       "pdf",
+       "png",
+       "jpg",
+       "gif",
+       "pptx",
+       "mp4",
+       "csv"
+      ],
+      "type": "string"
+     },
+     "width": {
+      "maximum": 25000,
+      "minimum": 40,
+      "type": "number"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "type": "object"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "design_id",
+   "format"
+  ],
+  "type": "object"
+ },
+ "get-create-design-async-job": {
+  "properties": {
+   "continuation_token": {
+    "type": "string"
+   },
+   "job_id": {
+    "type": "string"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "job_id",
+   "continuation_token"
+  ],
+  "type": "object"
+ },
+ "get-export-formats": {
+  "properties": {
+   "design_id": {
+    "maxLength": 11,
+    "type": "string"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "design_id"
+  ],
+  "type": "object"
+ },
+ "get-logged-in-account-details": {
+  "properties": {
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "list-brand-kits": {
+  "properties": {
+   "continuation": {
+    "type": "string"
+   },
+   "limit": {
+    "type": "integer"
+   },
+   "resolve_icon_thumbnails": {
+    "type": "boolean"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "list-comments": {
+  "properties": {
+   "continuation": {
+    "type": "string"
+   },
+   "design_id": {
+    "maxLength": 11,
+    "type": "string"
+   },
+   "limit": {
+    "maximum": 100,
+    "minimum": 1,
+    "type": "integer"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "design_id"
+  ],
+  "type": "object"
+ },
+ "list-folder-items": {
+  "properties": {
+   "continuation": {
+    "type": "string"
+   },
+   "folder_id": {
+    "type": "string"
+   },
+   "item_types": {
+    "items": {
+     "enum": [
+      "design",
+      "folder",
+      "image"
+     ],
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "sort_by": {
+    "enum": [
+     "created_ascending",
+     "created_descending",
+     "modified_ascending",
+     "modified_descending",
+     "title_ascending",
+     "title_descending"
+    ],
+    "type": "string"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "folder_id"
+  ],
+  "type": "object"
+ },
+ "move-item-to-folder": {
+  "properties": {
+   "item_id": {
+    "type": "string"
+   },
+   "to_folder_id": {
+    "type": "string"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "item_id",
+   "to_folder_id"
+  ],
+  "type": "object"
+ },
+ "read-design": {
+  "properties": {
+   "design_id": {
+    "type": "string"
+   },
+   "filter": {
+    "properties": {
+     "element_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "fields": {
+      "items": {
+       "enum": [
+        "design_metadata",
+        "page_metadata",
+        "design_content",
+        "thumbnails",
+        "presenter_notes"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "page_indices": {
+      "items": {
+       "minimum": 1,
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "thumbnail_pages": {
+      "items": {
+       "minimum": 1,
+       "type": "integer"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "open_transaction": {
+    "type": "boolean"
+   },
+   "transaction_id": {
+    "type": "string"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "design_id"
+  ],
+  "type": "object"
+ },
+ "search-designs": {
+  "properties": {
+   "continuation": {
+    "type": "string"
+   },
+   "design_types": {
+    "items": {
+     "enum": [
+      "presentation"
+     ],
+     "type": "string"
+    },
+    "minItems": 1,
+    "type": "array"
+   },
+   "limit": {
+    "type": "integer"
+   },
+   "ownership": {
+    "enum": [
+     "any",
+     "owned",
+     "shared"
+    ],
+    "type": "string"
+   },
+   "query": {
+    "type": "string"
+   },
+   "sort_by": {
+    "enum": [
+     "relevance",
+     "modified_descending",
+     "modified_ascending",
+     "title_descending",
+     "title_ascending"
+    ],
+    "type": "string"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "search-folders": {
+  "properties": {
+   "continuation": {
+    "type": "string"
+   },
+   "limit": {
+    "maximum": 100,
+    "minimum": 1,
+    "type": "integer"
+   },
+   "ownership": {
+    "enum": [
+     "any",
+     "owned",
+     "shared"
+    ],
+    "type": "string"
+   },
+   "query": {
+    "type": "string"
+   },
+   "user_intent": {
+    "type": "string"
+   }
+  },
+  "type": "object"
+ }
+}

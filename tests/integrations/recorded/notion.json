@@ -1,0 +1,798 @@
+{
+ "notion-create-pages": {
+  "properties": {
+   "allow_async": {
+    "type": "boolean"
+   },
+   "creation_mode": {
+    "enum": [
+     "draft"
+    ],
+    "type": "string"
+   },
+   "pages": {
+    "items": {
+     "properties": {
+      "as_template": {
+       "type": "boolean"
+      },
+      "content": {
+       "type": "string"
+      },
+      "cover": {
+       "type": "string"
+      },
+      "full_width": {
+       "type": "boolean"
+      },
+      "icon": {
+       "type": "string"
+      },
+      "is_skill": {
+       "type": "boolean"
+      },
+      "preserve_internal_links": {
+       "type": "boolean"
+      },
+      "properties": {
+       "type": "object"
+      },
+      "template_id": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "maxItems": 100,
+    "type": "array"
+   },
+   "parent": {
+    "anyOf": [
+     {
+      "enum": [
+       "memory"
+      ],
+      "type": "string"
+     },
+     {
+      "properties": {
+       "page_id": {
+        "type": "string"
+       },
+       "type": {
+        "enum": [
+         "page_id"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "page_id"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "database_id": {
+        "type": "string"
+       },
+       "type": {
+        "enum": [
+         "database_id"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "database_id"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "data_source_id": {
+        "type": "string"
+       },
+       "type": {
+        "enum": [
+         "data_source_id"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "data_source_id"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "teamspace_id": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "teamspace_id"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "position": {
+    "anyOf": [
+     {
+      "properties": {
+       "type": {
+        "enum": [
+         "start"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "type": {
+        "enum": [
+         "end"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "anchor": {
+        "type": "string"
+       },
+       "type": {
+        "enum": [
+         "after_content"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "type",
+       "anchor"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "anchor": {
+        "type": "string"
+       },
+       "type": {
+        "enum": [
+         "before_content"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "type",
+       "anchor"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "workspace": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "pages"
+  ],
+  "type": "object"
+ },
+ "notion-fetch": {
+  "properties": {
+   "id": {
+    "type": "string"
+   },
+   "include_discussions": {
+    "type": "boolean"
+   },
+   "include_file_urls": {
+    "type": "boolean"
+   },
+   "include_transcript": {
+    "type": "boolean"
+   },
+   "workspace": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "id"
+  ],
+  "type": "object"
+ },
+ "notion-get-comments": {
+  "properties": {
+   "cursor": {
+    "type": "string"
+   },
+   "discussion_id": {
+    "type": "string"
+   },
+   "include_resolved": {
+    "type": "boolean"
+   },
+   "page_id": {
+    "type": "string"
+   },
+   "workspace": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "page_id"
+  ],
+  "type": "object"
+ },
+ "notion-get-self": {
+  "properties": {
+   "workspace": {
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "notion-list-pages": {
+  "properties": {
+   "cursor": {
+    "type": "string"
+   },
+   "limit": {
+    "type": "number"
+   },
+   "source": {
+    "enum": [
+     "recent",
+     "favorites",
+     "shared",
+     "private"
+    ],
+    "type": "string"
+   },
+   "workspace": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "source"
+  ],
+  "type": "object"
+ },
+ "notion-query-data-sources": {
+  "properties": {
+   "data": {
+    "anyOf": [
+     {
+      "properties": {
+       "data_source_urls": {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 10,
+        "type": "array"
+       },
+       "mode": {
+        "enum": [
+         "sql"
+        ],
+        "type": "string"
+       },
+       "params": {
+        "items": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "number"
+          },
+          {
+           "type": "boolean"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "maxItems": 100,
+        "type": "array"
+       },
+       "query": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "data_source_urls",
+       "query"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "archive_status": {
+        "enum": [
+         "active",
+         "archived",
+         "all"
+        ],
+        "type": "string"
+       },
+       "filter_properties": {
+        "anyOf": [
+         {
+          "enum": [
+           "all",
+           "visible"
+          ],
+          "type": "string"
+         },
+         {
+          "items": {
+           "type": "string"
+          },
+          "maxItems": 100,
+          "type": "array"
+         }
+        ]
+       },
+       "mode": {
+        "enum": [
+         "view"
+        ],
+        "type": "string"
+       },
+       "page_size": {
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+       },
+       "start_cursor": {
+        "maxLength": 200,
+        "type": "string"
+       },
+       "view_url": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "mode",
+       "view_url"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "data_source_url": {
+        "type": "string"
+       },
+       "filter": {
+        "properties": {
+         "filters": {
+          "items": {
+           "properties": {
+            "filters": {
+             "items": {
+              "type": "object"
+             },
+             "type": "array"
+            },
+            "operator": {
+             "enum": [
+              "is_empty",
+              "is_not_empty",
+              "string_is",
+              "string_is_not",
+              "string_contains",
+              "string_does_not_contain",
+              "string_starts_with",
+              "string_ends_with",
+              "number_equals",
+              "number_does_not_equal",
+              "number_greater_than",
+              "number_less_than",
+              "number_greater_than_or_equal_to",
+              "number_less_than_or_equal_to",
+              "date_is",
+              "date_is_before",
+              "date_is_after",
+              "date_is_on_or_before",
+              "date_is_on_or_after",
+              "date_is_within",
+              "date_is_relative_to",
+              "enum_is",
+              "enum_is_not",
+              "enum_contains",
+              "enum_does_not_contain",
+              "checkbox_is",
+              "checkbox_is_not",
+              "relation_contains",
+              "relation_does_not_contain",
+              "status_is",
+              "status_is_not",
+              "person_contains",
+              "person_does_not_contain",
+              "verification_is",
+              "verification_is_not",
+              "any",
+              "none",
+              "every",
+              "and",
+              "or"
+             ],
+             "type": "string"
+            },
+            "property": {
+             "type": "string"
+            },
+            "propertyType": {
+             "type": "string"
+            },
+            "resultFilter": {
+             "type": "object"
+            },
+            "type": {
+             "enum": [
+              "property",
+              "group"
+             ],
+             "type": "string"
+            },
+            "use_end": {
+             "type": "boolean"
+            },
+            "value": {}
+           },
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "operator": {
+          "enum": [
+           "and",
+           "or"
+          ],
+          "type": "string"
+         },
+         "type": {
+          "enum": [
+           "group"
+          ],
+          "type": "string"
+         }
+        },
+        "required": [
+         "type",
+         "operator",
+         "filters"
+        ],
+        "type": "object"
+       },
+       "filter_properties": {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 100,
+        "type": "array"
+       },
+       "limit": {
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+       },
+       "mode": {
+        "enum": [
+         "rows"
+        ],
+        "type": "string"
+       },
+       "sort": {
+        "items": {
+         "properties": {
+          "direction": {
+           "enum": [
+            "ascending",
+            "descending"
+           ],
+           "type": "string"
+          },
+          "property": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "property",
+          "direction"
+         ],
+         "type": "object"
+        },
+        "maxItems": 100,
+        "type": "array"
+       },
+       "start_cursor": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "mode",
+       "data_source_url"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "workspace": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "data"
+  ],
+  "type": "object"
+ },
+ "notion-search": {
+  "properties": {
+   "data_source_url": {
+    "type": "string"
+   },
+   "filters": {
+    "properties": {
+     "content_status": {
+      "enum": [
+       "all_with_archived",
+       "all_without_archived",
+       "verified_only",
+       "archived_only"
+      ],
+      "type": "string"
+     },
+     "created_by_user_ids": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+     },
+     "created_date_range": {},
+     "edited_by_user_ids": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+     },
+     "last_edited_date_range": {},
+     "teamspace_ids": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 100,
+      "type": "array"
+     },
+     "title_only": {
+      "type": "boolean"
+     }
+    },
+    "type": "object"
+   },
+   "max_highlight_length": {
+    "maximum": 500,
+    "minimum": 0,
+    "type": "integer"
+   },
+   "page_size": {
+    "maximum": 50,
+    "minimum": 1,
+    "type": "integer"
+   },
+   "page_url": {
+    "type": "string"
+   },
+   "query": {
+    "type": "string"
+   },
+   "query_type": {
+    "enum": [
+     "internal",
+     "user"
+    ],
+    "type": "string"
+   },
+   "sort": {
+    "enum": [
+     "relevance",
+     "last_edited",
+     "created"
+    ],
+    "type": "string"
+   },
+   "teamspace_id": {
+    "type": "string"
+   },
+   "workspace": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "query"
+  ],
+  "type": "object"
+ },
+ "notion-update-page": {
+  "properties": {
+   "allow_async": {
+    "type": "boolean"
+   },
+   "allow_deleting_content": {
+    "type": "boolean"
+   },
+   "command": {
+    "enum": [
+     "update_properties",
+     "update_content",
+     "replace_content",
+     "insert_content",
+     "apply_template",
+     "update_verification"
+    ],
+    "type": "string"
+   },
+   "content": {
+    "type": "string"
+   },
+   "content_updates": {
+    "items": {
+     "properties": {
+      "new_str": {
+       "type": "string"
+      },
+      "old_str": {
+       "type": "string"
+      },
+      "replace_all_matches": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "old_str",
+      "new_str"
+     ],
+     "type": "object"
+    },
+    "maxItems": 100,
+    "type": "array"
+   },
+   "cover": {
+    "type": "string"
+   },
+   "full_width": {
+    "type": "boolean"
+   },
+   "icon": {
+    "type": "string"
+   },
+   "is_skill": {
+    "type": "boolean"
+   },
+   "new_str": {
+    "type": "string"
+   },
+   "page_id": {
+    "type": "string"
+   },
+   "position": {
+    "anyOf": [
+     {
+      "properties": {
+       "type": {
+        "enum": [
+         "start"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "type": {
+        "enum": [
+         "end"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "type"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "anchor": {
+        "type": "string"
+       },
+       "type": {
+        "enum": [
+         "after_content"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "type",
+       "anchor"
+      ],
+      "type": "object"
+     },
+     {
+      "properties": {
+       "anchor": {
+        "type": "string"
+       },
+       "type": {
+        "enum": [
+         "before_content"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "type",
+       "anchor"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "properties": {
+    "type": "object"
+   },
+   "small_text": {
+    "type": "boolean"
+   },
+   "template_id": {
+    "type": "string"
+   },
+   "verification_expiry_days": {
+    "maximum": 9007199254740991,
+    "minimum": 1,
+    "type": "integer"
+   },
+   "verification_status": {
+    "enum": [
+     "verified",
+     "unverified"
+    ],
+    "type": "string"
+   },
+   "workspace": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "page_id",
+   "command"
+  ],
+  "type": "object"
+ }
+}
