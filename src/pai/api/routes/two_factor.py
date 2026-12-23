@@ -36,6 +36,7 @@ from pai.security.two_factor import (
     new_recovery_codes,
     new_secret,
     otpauth_uri,
+    qr_image,
     two_factor_for,
 )
 from pai.storage.models import UserModel
@@ -71,6 +72,8 @@ class TwoFactorSetup(BaseModel):
 
     secret: str  # base32, in groups of four
     otpauth_uri: str
+    # The same link as a QR code picture (``data:image/svg+xml`` URI) for the web Settings page (the app draws its own).
+    qr_image: str
     issuer: str = ISSUER
     account: str
     digits: int = DIGITS
@@ -160,7 +163,8 @@ async def two_factor_setup(
     user.two_factor_secret = encrypt_secret(secret)
     user.two_factor_last_step = None
     await session.commit()
-    return TwoFactorSetup(secret=grouped(secret), otpauth_uri=otpauth_uri(secret, user.email), account=user.email)
+    link = otpauth_uri(secret, user.email)
+    return TwoFactorSetup(secret=grouped(secret), otpauth_uri=link, qr_image=qr_image(link), account=user.email)
 
 
 @router.post("/confirm", response_model=RecoveryCodes)

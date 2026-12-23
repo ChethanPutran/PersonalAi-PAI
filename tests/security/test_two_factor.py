@@ -87,6 +87,19 @@ def test_otpauth_uri_carries_issuer_account_and_secret():
     assert "secret=JBSWY3DPEHPK3PXP" in uri and "issuer=PAI" in uri and "period=30" in uri and "digits=6" in uri
 
 
+def test_the_setup_link_is_drawn_as_a_qr_picture_here_and_not_by_an_outside_service():
+    import segno
+
+    uri = tf.otpauth_uri("JBSWY3DPEHPK3PXP", "bob@example.com")
+    picture = tf.qr_image(uri)
+    assert picture.startswith("data:image/svg+xml") and "%3Csvg" in picture
+    assert "http" not in picture.split("xmlns", 1)[-1].split("%3E", 1)[-1]  # no outside image or link inside the SVG
+    # The picture is exactly the QR code of the link (same matrix segno makes for it), small enough to scan.
+    assert picture == segno.make(uri, error="m").svg_data_uri(scale=1, border=4, dark="#000", light="#fff")
+    assert segno.make(uri, error="m").version <= 10
+    assert tf.qr_image(tf.otpauth_uri("JBSWY3DPEHPK3PXQ", "bob@example.com")) != picture
+
+
 def test_a_challenge_is_never_a_login_token():
     token = tf.create_challenge_token("u1")
     assert tf.decode_challenge_token(token)[0] == "u1"
@@ -167,6 +180,7 @@ def test_setup_needs_the_password_and_a_first_code(world):
     setup = client.post("/api/v1/account/two-factor/setup", json={"password": PASSWORD}, headers=h).json()
     secret = setup["secret"].replace(" ", "")
     assert setup["otpauth_uri"].startswith("otpauth://totp/") and setup["account"] == "set@example.com"
+    assert setup["qr_image"] == tf.qr_image(setup["otpauth_uri"])  # the web Settings page shows it as a picture
     assert client.get("/api/v1/account/two-factor", headers=h).json()["setup_pending"] is True
     bad = client.post("/api/v1/account/two-factor/confirm", json={"code": "000000"}, headers=h)
     assert bad.status_code == 400 and bad.json()["detail"] == "invalid_code"
