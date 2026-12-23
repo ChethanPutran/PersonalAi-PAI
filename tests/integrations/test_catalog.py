@@ -54,6 +54,7 @@ def test_a_file_that_follows_the_rules_is_read(tmp_path: Path) -> None:
         ({"url": "https://user:pw@demo.example/mcp"}, "https"),
         ({"id": "x_demo"}, "reserved"),
         ({"auth": "token"}, "token_help"),
+        ({"account": {"tool": "whoami", "field": "login"}}, "whoami"),
         ({"surprise": 1}, "surprise"),
         ({"tools": {}}, "tools"),
         ({"tools": {"send": {"effect": "read", "description": "Too short."}}}, "description"),

@@ -56,6 +56,7 @@ dependencies = [
     "pyjwt>=2.15.1",
     "cryptography>=42",           # encrypts two-step verification secrets at rest (pai.security.two_factor)
     "firebase-admin==6.5.0",
+    "mcp>=2.4,<3",                # outside services over the Model Context Protocol (pai.integrations)
 
     # Utilities
     "loguru>=0.7.3",
