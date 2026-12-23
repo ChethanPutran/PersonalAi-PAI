@@ -1966,6 +1966,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         tab = PaiTab.agents;
       case PaiNotificationKind.transfer:
         tab = PaiTab.transfers;
+      case PaiNotificationKind.schedule:
+        tab = PaiTab.reminders;
       case PaiNotificationKind.plugin:
         tab = PaiTab.plugins;
     }

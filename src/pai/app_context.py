@@ -487,6 +487,8 @@ def create_app_context(config: Config) -> PAIAppContext:
             feed=notification_feed,
         )
 
+    scheduler_service.notifier = _notifier()  # a scheduled skill ended
+
     agent_runtime = AgentRuntime(
         event_bus=event_bus,
         capability_source=OrchestratorCapabilitySource(orchestrator),

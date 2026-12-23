@@ -8,7 +8,18 @@ import '../../tasks/task.dart';
 import '../theme/pai_clock.dart';
 
 /// What a notification is about; it decides the tile and the action.
-enum PaiNotificationKind { approval, finished, failed, deviceOffline, deviceOnline, watch, agent, transfer, plugin }
+enum PaiNotificationKind {
+  approval,
+  finished,
+  failed,
+  deviceOffline,
+  deviceOnline,
+  watch,
+  agent,
+  transfer,
+  schedule,
+  plugin,
+}
 
 /// One entry of the notifications list.
 class PaiNotification {
@@ -57,6 +68,7 @@ class PaiNotification {
     PaiNotificationKind.watch => 'Watches',
     PaiNotificationKind.agent => 'Agents',
     PaiNotificationKind.transfer => 'Transfers',
+    PaiNotificationKind.schedule => 'Automations',
     PaiNotificationKind.plugin => 'Capabilities',
   };
 
@@ -86,6 +98,7 @@ class PaiNotification {
       'watch' => PaiNotificationKind.watch,
       'agent' => PaiNotificationKind.agent,
       'transfer' => PaiNotificationKind.transfer,
+      'schedule' => PaiNotificationKind.schedule,
       'plugin_failed' => PaiNotificationKind.plugin,
       'integration' => PaiNotificationKind.plugin, // both open Capabilities, where Integrations is
       _ => e.level == 'error' ? PaiNotificationKind.failed : PaiNotificationKind.finished,

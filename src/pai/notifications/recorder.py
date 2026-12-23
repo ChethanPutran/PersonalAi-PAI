@@ -369,6 +369,7 @@ _NOTIFY_KINDS: dict[str, tuple[NotificationKind, SubjectType, str]] = {
     "watch": (NotificationKind.WATCH, SubjectType.WATCH, "watch_id"),
     "agent": (NotificationKind.AGENT, SubjectType.AGENT, "agent_id"),
     "transfer": (NotificationKind.TRANSFER, SubjectType.TRANSFER, "transfer_id"),
+    "schedule": (NotificationKind.SCHEDULE, SubjectType.SCHEDULE, "schedule_id"),
 }
 _BAD_EVENTS = {"failed", "stalled", "stuck", "lost", "error", "cancelled", "state"}  # agent "state" = it stopped
 _ASKING_EVENTS = {"question"}
@@ -377,7 +378,7 @@ _FIXED_BODY = {NotificationKind.AGENT: "Open the agent to see it"}
 
 
 class RecordingNotifier:
-    """The push notifier watches, agents and transfers call, plus a feed entry for each notification.
+    """The push notifier watches, agents, transfers and schedules call, plus a feed entry for each notification.
 
     Titles and bodies here are written by those services (fixed phrases with names), never by a model."""
 

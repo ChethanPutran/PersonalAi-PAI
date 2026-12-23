@@ -47,6 +47,7 @@ desktop, a watch that failed while the app was closed left no entry, and a reque
 | `device.connected` after an offline row | `device_online` | |
 | `plugin.operation` with status failed | `plugin_failed` (error) | Body is the operation's stable plain message, never raw device text. |
 | A connected service refused the user (written by `integrations/wiring.py`, not from an event) | `integration` (attention) | "Connect <service> again"; once per ended sign-in or token (PAI-PLG-019). Opens Capabilities. |
+| `PushNotifier.notify` from the scheduler when a scheduled skill ended (PAI-ORCH-023) | `schedule` (info / error) | Title is the schedule's; the text is fixed, a step's own error stays in the history. Not repeated when it ends the same way within 30 minutes. Opens Automations. |
 | `PushNotifier.notify` from watches, agents, transfers | `watch`, `agent`, `transfer` | `RecordingNotifier` wraps the notifier: it records, then forwards to FCM. An agent's body is replaced by "Open the agent to see it" (its text is model output). |
 
 **Storage**: table `notifications` (`NotificationModel`): id, user_id, kind, level, title (<= 200), body (<= 400), subject
@@ -92,3 +93,4 @@ frames, read posts, 404 fallback, goldens `quiet_notifications_feed_*`, deep lin
 |---|---|---|---|
 | 2026-12-16 | 1.0 | Feed, recorder, routes, frame, app reading it, deep links | App gaps after phase 7a (ISS-0365) |
 | 2026-12-23 | 1.1 | Kind `integration` | A sign-in at a connected service can end while nobody looks (PAI-PLG-019) |
+| 2026-12-23 | 1.2 | Kind `schedule` | Nobody watches a scheduled skill (PAI-ORCH-023) |

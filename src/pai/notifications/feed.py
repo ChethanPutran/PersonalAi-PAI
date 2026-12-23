@@ -43,6 +43,7 @@ class NotificationKind(StrEnum):
     WATCH = "watch"
     AGENT = "agent"
     TRANSFER = "transfer"
+    SCHEDULE = "schedule"  # a scheduled skill ended
     PLUGIN_FAILED = "plugin_failed"
     INTEGRATION = "integration"  # a connected service needs the user to connect it again
     ALERT = "alert"  # an admin alert fired or cleared (admins only; pai.alerts)
@@ -68,6 +69,7 @@ class SubjectType(StrEnum):
     WATCH = "watch"
     AGENT = "agent"
     TRANSFER = "transfer"
+    SCHEDULE = "schedule"
     PLUGIN_OPERATION = "plugin_operation"
     INTEGRATION = "integration"
     ALERT = "alert"

@@ -196,9 +196,19 @@ async def test_failed_plugin_installs_and_service_pushes_land_in_the_feed(sessio
     await notifier.notify(
         "u1", "Helper needs you", "model question text", {"type": "agent", "agent_id": "a1", "event": "question"}
     )
+    await notifier.notify(
+        "u1", "Morning check", "It did not finish.", {"type": "schedule", "schedule_id": "s1", "event": "failed"}
+    )
     await notifier.notify("u1", "Something else", "x", {"type": "other"})
     items = {i.kind: i for i in (await feed.page("u1")).items}
-    assert set(items) == {NotificationKind.PLUGIN_FAILED, NotificationKind.WATCH, NotificationKind.AGENT}
+    assert set(items) == {
+        NotificationKind.PLUGIN_FAILED,
+        NotificationKind.WATCH,
+        NotificationKind.AGENT,
+        NotificationKind.SCHEDULE,
+    }
+    scheduled = items[NotificationKind.SCHEDULE]
+    assert (scheduled.subject_id, scheduled.level) == ("s1", NotificationLevel.ERROR)
     assert items[NotificationKind.PLUGIN_FAILED].title == "files could not be installed"
     assert items[NotificationKind.PLUGIN_FAILED].body == "No space left"
     assert (
@@ -207,7 +217,7 @@ async def test_failed_plugin_installs_and_service_pushes_land_in_the_feed(sessio
     )
     assert items[NotificationKind.AGENT].body == "Open the agent to see it", "model text is never stored"
     assert items[NotificationKind.AGENT].level is NotificationLevel.ATTENTION
-    assert pushed == ["Training finished", "Helper needs you", "Something else"], "pushes still go out"
+    assert pushed == ["Training finished", "Helper needs you", "Morning check", "Something else"], "pushes still go out"
     await rec.stop()
 
 
