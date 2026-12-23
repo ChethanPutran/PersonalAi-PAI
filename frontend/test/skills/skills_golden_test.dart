@@ -51,6 +51,14 @@ class _Api implements SkillsApi {
   Future<void> save(SkillDraft draft, {String? skillId}) async {}
   @override
   Future<void> discardDraft() async {}
+  @override
+  Future<SkillMatch> match(String message) => throw UnimplementedError();
+  @override
+  Future<Skill> copy(String skillId) => throw UnimplementedError();
+  @override
+  Future<List<String>> originalChanges(String skillId) => throw UnimplementedError();
+  @override
+  Future<void> settleOriginal(String skillId, {required bool take}) async {}
 }
 
 void main() {

@@ -7,7 +7,7 @@ import re
 from enum import StrEnum
 from typing import Any
 
-from pai.common.enums.skills import SkillSource
+from pai.common.enums.skills import SkillKind, SkillSource
 from pai.orchestration.commands import ChatCommand, CommandRegistry, CommandResult
 from pai.skills.draft import asked_skill
 from pai.skills.lint import errors
@@ -51,8 +51,9 @@ _ON_A_SKILL = frozenset({SkillAction.SHOW, SkillAction.ON, SkillAction.OFF})
 def _line(skill: Skill, needs: list[str]) -> str:
     state = "" if skill.enabled else " (off)"
     missing = f" - needs {', '.join(needs)}" if needs else ""
+    how = "guide" if skill.kind is SkillKind.GUIDE else f"`/{RUN_COMMAND} {skill.slug}`"
     return (
-        f"- **{skill.name}** (`/{RUN_COMMAND} {skill.slug}`){state}: {skill.description or 'no description'}{missing}"
+        f"- **{skill.name}** ({how}){state}: {skill.description or 'no description'}{missing}"
     )
 
 
@@ -70,7 +71,8 @@ def _details(skill: SkillDraft, *, off: bool = False) -> str:
             hint = "required" if p.required else f"default {p.default}" if p.default is not None else "optional"
             lines.append(f"- `{p.name}` ({hint}): {p.description}")
     if skill.triggers:
-        lines += ["", f"Starts when you say: {', '.join(skill.triggers)}"]
+        used = "Used" if skill.kind is SkillKind.GUIDE else "Starts"
+        lines += ["", f"{used} when you say: {', '.join(skill.triggers)}"]
     if skill.body:
         lines += ["", f"Guidance: {skill.body}"]
     return "\n".join(lines)
@@ -174,6 +176,8 @@ class SkillCommand(ChatCommand):
             self._service.discard_draft(user_id)
             return "The draft is gone."
         skill = await self._service.save_draft(user_id)
+        if skill.kind is SkillKind.GUIDE:
+            return "Saved. PAI reads it when it fits a request."
         return f"Saved. Run it with `/{RUN_COMMAND} {skill.slug}`."
 
 

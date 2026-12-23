@@ -1020,8 +1020,19 @@ class SkillModel(Base):
     steps: Mapped[list[Any]] = mapped_column(JSON, default=list)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    forked_from: Mapped[str | None] = mapped_column(String(80), nullable=True)  # builtin.<slug> this is a copy of
+    forked_from_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class SkillOffModel(Base):
+    """A built-in skill one user switched off. Their own skills have ``enabled`` instead."""
+
+    __tablename__ = "skills_off"
+
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    skill_id: Mapped[str] = mapped_column(String(80), primary_key=True)
 
 
 class SkillRunModel(Base):

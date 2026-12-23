@@ -37,7 +37,7 @@ def _get(version=None):
 
 
 def test_current_is_v1321_and_the_earlier_ones_are_kept():
-    assert _get().version == "v1.3.22"
+    assert _get().version == "v1.3.23"
     assert "## RETRY" in _get("v1.3.20").render(**{**BASE, "is_retry": True})
     assert "## RETRY" not in _get("v1.3.19").render(**{**BASE, "is_retry": True})
     assert "Mistakes seen in real plans" in _get("v1.3.15").render(task_references=True, **BASE)

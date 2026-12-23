@@ -22,7 +22,7 @@ It does **not** decide authorization or confirmation (security module: the agent
 | `src/pai/watch/` (+ `README.md`) | `WatchService`, spec models, built-ins, store, push notifier |
 | `device/src/pai_device/watch/` | device-side `WatchRunner`, checks, folder policy, failure-context capture |
 | `src/pai/api/routes/agents.py`, `watches.py` | REST, SSE and WebSocket surface |
-| `prompts/agent/react/` | agent system prompt (current v1.2.0) |
+| `prompts/agent/react/` | agent system prompt (current v1.3.0) |
 
 ## Documents
 
@@ -50,7 +50,7 @@ None for this module yet. Candidates: delete `pai/agents`; whether built-in ask-
 | `watch.*` is never an agent tool | Confirmed in code (`tools.py:21`); no test | [PAI-AGT-002](agent_tools_and_safety.md) |
 | Agent plugin is built in, off until enabled, `POST /agents` returns 403 `agent_plugin_disabled`, capabilities `requires_user_enable` | Confirmed | `api/routes/agents.py:67-70`, `agent/plugin.py` PLUGIN, `agent/handlers.py`, `tests/agent/test_agent_builtin_plugin.py` |
 | Agents use `Origin.AGENT_AUTONOMOUS` (sensitive actions need on-screen approval) | Confirmed for plugin capabilities; **built-in ask-first capabilities skip the gate on this path** (needs verification) | `orchestrator.py:1399-1427`, `tasks/manager.py:697` |
-| Prompt `prompts/agent/react` v1.1.0 carries the COMPUTER CONTROL rules | Stale: current is v1.2.0 | `prompts/agent/react/_meta.yaml` |
+| Prompt `prompts/agent/react` v1.1.0 carries the COMPUTER CONTROL rules | Stale: current is v1.3.0 | `prompts/agent/react/_meta.yaml` |
 | `agents/` are older stubs | Confirmed: initialized, never started, never called | [PAI-AGT-005](legacy_agents.md) |
 | Watch: device checks locally, remote creation needs the remote-use switch, failure context is opt-in and never reaches a model, 48 h retention | Confirmed | [PAI-AGT-004](watchers.md) |
 

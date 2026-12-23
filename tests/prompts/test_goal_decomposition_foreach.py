@@ -26,7 +26,7 @@ def _get(version=None):
 
 def test_the_current_version_carries_the_rule():
     # v1.3.18 = the core rewrite; then the requirement checklist (v1.3.19), layout (v1.3.20), step names (v1.3.21)
-    assert _get().version == "v1.3.22"
+    assert _get().version == "v1.3.23"
 
 
 def test_the_rule_shows_only_when_foreach_is_on():

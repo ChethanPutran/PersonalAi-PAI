@@ -9,7 +9,7 @@ import '../widgets/confirm_dialog.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
 
-/// Writes or changes a skill: say what it should do and PAI fills the form in, or fill it in by hand. Only Save stores
+/// Writes or changes a skill (a process with steps, or a guide): say what it should do and PAI fills the form in, or fill it in by hand. Only Save stores
 /// it. What the server's check finds is shown on the step it is about. Pops `true` when saved.
 class SkillEditor extends StatefulWidget {
   const SkillEditor({super.key, required this.api, this.start, this.skillId});
@@ -41,6 +41,7 @@ class _SkillEditorState extends State<SkillEditor> {
 
   bool get _busy => _writing || _saving;
   bool get _isNew => widget.skillId == null;
+  bool get _guide => _draft.isGuide;
 
   /// A form nobody typed in yet: PAI starts from the description alone.
   bool get _blank => _draft.name.trim().isEmpty && _draft.steps.every((s) => s.text.trim().isEmpty && s.tool == null);
@@ -350,17 +351,81 @@ class _SkillEditorState extends State<SkillEditor> {
     ),
   );
 
+  /// Steps to run, or advice to read: decided once, when the skill is new.
+  Widget _kindChoice() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SegmentedButton<bool>(
+        key: const Key('skill-kind'),
+        segments: const [
+          ButtonSegment(value: false, label: Text('Process')),
+          ButtonSegment(value: true, label: Text('Guide')),
+        ],
+        selected: {_guide},
+        showSelectedIcon: false,
+        onSelectionChanged: _busy ? null : (picked) => _edit(() => _draft.isGuide = picked.single),
+      ),
+      const SizedBox(height: PaiSpacing.sm),
+      Text(
+        _guide
+            ? 'Advice PAI reads when a request fits it. It has no steps and is never run.'
+            : 'Steps PAI does in order when you start it.',
+        style: TextStyle(fontSize: 12.5, height: 1.4, color: context.pai.muted),
+      ),
+    ],
+  );
+
+  List<Widget> _stepsAndValues() => [
+    const PaiSectionHeader('Steps'),
+    const SizedBox(height: PaiSpacing.sm),
+    for (var i = 0; i < _draft.steps.length; i++) _step(i),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        key: const Key('skill-add-step'),
+        onPressed: _busy || _draft.steps.length >= _maxSteps ? null : () => _edit(_draft.addStep),
+        child: const Text('Add a step'),
+      ),
+    ),
+    const SizedBox(height: PaiSpacing.lg),
+    const PaiSectionHeader('Values'),
+    const SizedBox(height: PaiSpacing.sm),
+    for (var i = 0; i < _draft.parameters.length; i++) _parameter(i),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        key: const Key('skill-add-param'),
+        onPressed: _busy || _draft.parameters.length >= _maxParameters
+            ? null
+            : () => _edit(() => _draft.parameters.add(DraftParameter())),
+        child: const Text('Add a value to ask for'),
+      ),
+    ),
+    const SizedBox(height: PaiSpacing.lg),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final d = context.design;
-    final title = _isNew ? 'New skill' : 'Edit skill';
-    final canSave = !_busy && _draft.name.trim().isNotEmpty && _draft.steps.isNotEmpty;
+    final what = _guide ? 'guide' : 'skill';
+    final title = _isNew ? 'New $what' : 'Edit $what';
+    final canSave =
+        !_busy &&
+        _draft.name.trim().isNotEmpty &&
+        (_guide ? _draft.guidance.trim().isNotEmpty : _draft.steps.isNotEmpty);
     final body = ListView(
       padding: EdgeInsets.all(paiIsPhone(context) ? PaiSpacing.lg : 28),
       children: [
-        _describe(),
-        const SizedBox(height: PaiSpacing.sm),
-        _field('name', 'Name', _draft.name, (v) => _draft.name = v, hint: 'e.g. Weekly report', maxLength: 80),
+        if (_isNew) ...[_kindChoice(), const SizedBox(height: PaiSpacing.lg)],
+        if (!_guide) ...[_describe(), const SizedBox(height: PaiSpacing.sm)],
+        _field(
+          'name',
+          'Name',
+          _draft.name,
+          (v) => _draft.name = v,
+          hint: _guide ? 'e.g. Email tone' : 'e.g. Weekly report',
+          maxLength: 80,
+        ),
         _field(
           'about',
           'What it does and when to use it',
@@ -370,46 +435,23 @@ class _SkillEditorState extends State<SkillEditor> {
         ),
         _field(
           'phrases',
-          'Starts when I say (one phrase a line)',
+          _guide ? 'Always fits when I say (one phrase a line)' : 'Starts when I say (one phrase a line)',
           _draft.phrases,
           (v) => _draft.phrases = v,
-          hint: 'e.g. weekly report',
+          hint: _guide ? 'e.g. write an email' : 'e.g. weekly report',
           maxLength: 1200,
           maxLines: 5,
         ),
         ..._issueLines(null),
-        const PaiSectionHeader('Steps'),
-        const SizedBox(height: PaiSpacing.sm),
-        for (var i = 0; i < _draft.steps.length; i++) _step(i),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            key: const Key('skill-add-step'),
-            onPressed: _busy || _draft.steps.length >= _maxSteps ? null : () => _edit(_draft.addStep),
-            child: const Text('Add a step'),
-          ),
-        ),
-        const SizedBox(height: PaiSpacing.lg),
-        const PaiSectionHeader('Values'),
-        const SizedBox(height: PaiSpacing.sm),
-        for (var i = 0; i < _draft.parameters.length; i++) _parameter(i),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            key: const Key('skill-add-param'),
-            onPressed: _busy || _draft.parameters.length >= _maxParameters
-                ? null
-                : () => _edit(() => _draft.parameters.add(DraftParameter())),
-            child: const Text('Add a value to ask for'),
-          ),
-        ),
-        const SizedBox(height: PaiSpacing.lg),
+        if (!_guide) ..._stepsAndValues(),
         _field(
           'guidance',
-          'Guidance for the whole skill',
+          _guide ? 'What PAI should keep in mind' : 'Guidance for the whole skill',
           _draft.guidance,
           (v) => _draft.guidance = v,
-          hint: 'e.g. Keep it under one page',
+          hint: _guide
+              ? 'e.g. Short sentences. No exclamation marks. Sign with my first name.'
+              : 'e.g. Keep it under one page',
           maxLength: 3000,
           maxLines: 8,
         ),

@@ -33,6 +33,18 @@ abstract class SkillsApi {
 
   /// Forgets the draft PAI wrote last.
   Future<void> discardDraft();
+
+  /// What [message] would do with the user's skills. Nothing runs.
+  Future<SkillMatch> match(String message);
+
+  /// The user's own copy of a skill that comes with PAI. Throws [SkillRefusedException].
+  Future<Skill> copy(String skillId);
+
+  /// What PAI's newer version would change in a copy: lines starting with "- " go, lines with "+ " come.
+  Future<List<String>> originalChanges(String skillId);
+
+  /// Takes PAI's newer version, or keeps the copy and stops mentioning that version.
+  Future<void> settleOriginal(String skillId, {required bool take});
 }
 
 class HttpSkillsApi implements SkillsApi {
@@ -116,5 +128,27 @@ class HttpSkillsApi implements SkillsApi {
   @override
   Future<void> discardDraft() async {
     await api.delete('/skills/draft');
+  }
+
+  @override
+  Future<SkillMatch> match(String message) async =>
+      SkillMatch.parse(await api.post('/skills/dry-run', {'text': message.trim()}));
+
+  @override
+  Future<Skill> copy(String skillId) => _explained(
+    () async =>
+        Skill.tryParse(await api.post('/skills/${Uri.encodeComponent(skillId)}/copy', const {})) ??
+        (throw const FormatException('unexpected copy response')),
+  );
+
+  @override
+  Future<List<String>> originalChanges(String skillId) async {
+    final raw = await api.get('/skills/${Uri.encodeComponent(skillId)}/original');
+    return raw is Map && raw['changes'] is List ? (raw['changes'] as List).whereType<String>().toList() : const [];
+  }
+
+  @override
+  Future<void> settleOriginal(String skillId, {required bool take}) async {
+    await api.post('/skills/${Uri.encodeComponent(skillId)}/original', {'take': take});
   }
 }

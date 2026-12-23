@@ -54,6 +54,7 @@ class PromptTemplate(Protocol):
 
 
 Filter = Callable[[str], str]
+Guides = Callable[[str, str], Awaitable[str]]  # (user id, goal) -> the guides that fit, as text
 
 
 @dataclass
@@ -71,6 +72,10 @@ def _identity(text: str) -> str:
     return text
 
 
+async def _no_guides(user_id: str, goal: str) -> str:
+    return ""
+
+
 class ReactLoop:
     def __init__(
         self,
@@ -85,6 +90,7 @@ class ReactLoop:
         self._prompt = prompt
         self._obs_filter = observation_filter
         self._resp_filter = response_filter
+        self.guides: Guides = _no_guides  # set once the skills exist (AgentRuntime.use_guides)
         self._sleep = sleep
 
     # ── public ───────────────────────────────────────────────────────────
@@ -97,6 +103,7 @@ class ReactLoop:
             goal=escape_boundaries(run.spec.goal),
             tools_block=run.tools.render_catalog(),
             max_steps=lim.max_steps,
+            guides_block=await self.guides(run.user_id, run.spec.goal),
         )
         history: list[_Turn] = self._history_from_events(run) if resume else []
         format_errors = 0

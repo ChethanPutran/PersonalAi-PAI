@@ -6,6 +6,7 @@ runs like any other request, with every gate.
 
 from __future__ import annotations
 
+import difflib
 import itertools
 import shlex
 from collections import OrderedDict
@@ -19,8 +20,9 @@ from uuid import uuid4
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pai.common.enums.skills import LintLevel, OnFailure, SkillRunStatus, SkillSource
+from pai.common.enums.skills import LintLevel, OnFailure, SkillKind, SkillRunStatus, SkillSource
 from pai.config.models.skills import SkillsConfig
+from pai.config.settings_admin import dump_yaml
 from pai.core.lifecycle import Lifecycle
 from pai.event_bus.events import EventType
 from pai.llm.cost import current_user
@@ -32,6 +34,7 @@ from pai.security.audit.models import AuditEventType
 from pai.skills.draft import MAX_DESCRIPTION_CHARS, MIN_DESCRIPTION_CHARS, DraftError, SkillDrafter
 from pai.skills.files import BUILTIN_ID_PREFIX, load_builtin_skills
 from pai.skills.from_plan import NotASkillError, acts, draft_from_plans
+from pai.skills.guides import GuideChoice, GuideSelector
 from pai.skills.lint import LintContext, errors, lint
 from pai.skills.models import (
     MAX_PARAMETER_VALUE_CHARS,
@@ -107,6 +110,17 @@ def skill_from_row(row: SkillModel) -> Skill:
 def run_from_row(row: SkillRunModel) -> SkillRunInfo:
     """A stored run record."""
     return SkillRunInfo.model_validate(row, from_attributes=True)
+
+
+def changed_lines(mine: SkillDraft, theirs: SkillDraft) -> list[str]:
+    """What is different between two skills, line by line, as a person can read it."""
+
+    def lines(draft: SkillDraft) -> list[str]:
+        data = draft.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+        body = data.pop("body", "")
+        return [*dump_yaml(data).splitlines(), *body.splitlines()]
+
+    return [line for line in difflib.ndiff(lines(mine), lines(theirs)) if line.startswith(("- ", "+ "))]
 
 
 def run_command(skill: Skill, values: Mapping[str, ParameterValue]) -> str:
@@ -243,6 +257,7 @@ class SkillService(Lifecycle):
         self._timezone_of = timezone_of
         self._drafter = drafter
         self._plans = plans
+        self.guides = GuideSelector(lambda: self.config, self.list_all, self.needs)
         self._pauses = SkillPauses(session_factory, plans, outputs)
         #: user id -> the last draft PAI wrote for them. In memory on purpose: only a save stores a skill.
         self._pending: OrderedDict[str, PendingDraft] = OrderedDict()
@@ -274,15 +289,29 @@ class SkillService(Lifecycle):
     # ------------------------------------------------------------------ reading
 
     async def list_all(self, user_id: str) -> list[Skill]:
-        """The user's skills by name, then the built-in ones."""
+        """The user's skills by name, then the built-in ones they have no copy of."""
         async with self._sessions() as session:
-            rows = await SkillRepository(session).list_for_user(user_id)
-        return [skill_from_row(r) for r in rows] + list(self._builtin.values())
+            repo = SkillRepository(session)
+            mine = [skill_from_row(r) for r in await repo.list_for_user(user_id)]
+            off = await repo.switched_off(user_id)
+        copied = {s.forked_from for s in mine}
+        return mine + [
+            s.model_copy(update={"enabled": s.id not in off}) for s in self._builtin.values() if s.id not in copied
+        ]
+
+    async def _builtin_for(self, user_id: str, slug: str) -> Skill | None:
+        """A built-in skill, off when this user switched it off."""
+        skill = self._builtin.get(slug)
+        if skill is None:
+            return None
+        async with self._sessions() as session:
+            off = await SkillRepository(session).switched_off(user_id)
+        return skill.model_copy(update={"enabled": skill.id not in off})
 
     async def get(self, user_id: str, skill_id: str) -> Skill:
         """One skill by id. Someone else's reads as not found."""
         if skill_id.startswith(BUILTIN_ID_PREFIX):
-            builtin = self._builtin.get(skill_id.removeprefix(BUILTIN_ID_PREFIX))
+            builtin = await self._builtin_for(user_id, skill_id.removeprefix(BUILTIN_ID_PREFIX))
             if builtin is not None:
                 return builtin
         else:
@@ -311,8 +340,9 @@ class SkillService(Lifecycle):
             row = await SkillRepository(session).get_by_slug(user_id, slug)
         if row is not None:
             return skill_from_row(row)
-        if slug in self._builtin:
-            return self._builtin[slug]
+        builtin = await self._builtin_for(user_id, slug)
+        if builtin is not None:
+            return builtin
         raise SkillError("skill_not_found", f"You have no skill called {name!r}. /skills lists them.", status=404)
 
     async def last_runs(self, user_id: str) -> dict[str, SkillRunInfo]:
@@ -420,14 +450,14 @@ class SkillService(Lifecycle):
         return skill
 
     async def _taken_phrases(self, user_id: str, draft: SkillDraft, skill_id: str | None) -> list[LintIssue]:
-        """A phrase must start one skill."""
+        """A phrase must start one process. A guide's phrases start nothing, so they may be shared."""
         wanted = {normalise(phrase): phrase for phrase in draft.triggers}
-        if not wanted:
+        if not wanted or draft.kind is SkillKind.GUIDE:
             return []
         return [
             LintIssue(level=LintLevel.ERROR, message=f"The phrase {wanted[said]!r} already starts {other.name}.")
             for other in await self.list_all(user_id)
-            if other.id != skill_id
+            if other.id != skill_id and other.kind is SkillKind.PROCEDURE
             for said in wanted.keys() & {normalise(t) for t in other.triggers}
         ]
 
@@ -460,7 +490,7 @@ class SkillService(Lifecycle):
     async def update(self, user_id: str, skill_id: str, draft: SkillDraft) -> tuple[Skill, list[LintIssue]]:
         """Replace the content of one of the user's skills. A run already going keeps the version it started with."""
         self._refuse_builtin(skill_id)
-        self._refuse_builtin_name(draft)
+        self._refuse_builtin_name(draft, (await self.get(user_id, skill_id)).forked_from)
         issues = await self._checked(user_id, draft, skill_id)
         try:
             async with self._sessions.begin() as session:
@@ -475,8 +505,13 @@ class SkillService(Lifecycle):
         return skill, issues
 
     async def set_enabled(self, user_id: str, skill_id: str, enabled: bool) -> Skill:
-        """Switch one of the user's skills on or off."""
-        self._refuse_builtin(skill_id)
+        """Switch a skill on or off for this user."""
+        if skill_id.startswith(BUILTIN_ID_PREFIX):
+            builtin = await self.get(user_id, skill_id)
+            async with self._sessions.begin() as session:
+                await SkillRepository(session).switch_builtin(user_id, skill_id, enabled)
+            self._record(AuditEventType.SKILL_CHANGED, user_id, skill_id, "enabled" if enabled else "disabled")
+            return builtin.model_copy(update={"enabled": enabled})
         async with self._sessions.begin() as session:
             row = await SkillRepository(session).get(user_id, skill_id)
             if row is None:
@@ -498,10 +533,70 @@ class SkillService(Lifecycle):
         if skill_id.startswith(BUILTIN_ID_PREFIX):
             raise SkillError("skill_read_only", "This skill comes with PAI and cannot be changed.", status=403)
 
-    def _refuse_builtin_name(self, draft: SkillDraft) -> None:
-        """``/run <name>`` must mean one skill."""
-        if slugify(draft.name) in self._builtin:
+    def _refuse_builtin_name(self, draft: SkillDraft, copied_from: str | None = None) -> None:
+        """``/run <name>`` must mean one skill; a copy stands in for the skill it was made from."""
+        builtin = self._builtin.get(slugify(draft.name))
+        if builtin is not None and builtin.id != copied_from:
             raise SkillError("skill_name_taken", f"{draft.name} is the name of a skill that comes with PAI.")
+
+    # ------------------------------------------------------------------ the user's own copy of a built-in skill
+
+    async def copy(self, user_id: str, skill_id: str) -> Skill:
+        """A copy of a built-in skill the user can change. It takes the place of the built-in one until it is deleted."""
+        if not skill_id.startswith(BUILTIN_ID_PREFIX):
+            raise SkillError("not_builtin", "Only a skill that comes with PAI can be copied.")
+        builtin = await self.get(user_id, skill_id)
+        try:
+            async with self._sessions.begin() as session:
+                row = await SkillRepository(session).create(
+                    user_id,
+                    builtin.slug,
+                    builtin.draft(),
+                    limit=self.config.max_per_user,
+                    copy_of=(builtin.id, builtin.version),
+                )
+                skill = skill_from_row(row)
+        except SkillLimitError as err:
+            raise SkillError("skill_limit", f"You can keep up to {self.config.max_per_user} skills.") from err
+        except SkillNameTakenError as err:
+            raise SkillError("already_copied", f"You already have your own {builtin.name}.") from err
+        self._record(AuditEventType.SKILL_CHANGED, user_id, skill.id, "copied", copied_from=builtin.id)
+        return skill
+
+    def newer_original(self, skill: Skill) -> Skill | None:
+        """The built-in skill a copy was made from, when PAI brought a newer version of it since."""
+        original = self._builtin.get((skill.forked_from or "").removeprefix(BUILTIN_ID_PREFIX))
+        return original if original is not None and original.version > (skill.forked_from_version or 0) else None
+
+    async def original_changes(self, user_id: str, skill_id: str) -> tuple[Skill, list[str]]:
+        """The newer original of a copy, and the lines that taking it would remove (``-``) and add (``+``)."""
+        skill = await self.get(user_id, skill_id)
+        original = self._newer_or_refuse(skill)
+        return original, changed_lines(skill.draft(), original.draft())
+
+    async def settle_original(self, user_id: str, skill_id: str, *, take: bool) -> Skill:
+        """Replace a copy by the newer original, or keep it and stop mentioning that version."""
+        async with self._sessions.begin() as session:
+            repo = SkillRepository(session)
+            row = await repo.get(user_id, skill_id)
+            if row is None:
+                raise SkillError("skill_not_found", "skill not found", status=404)
+            original = self._newer_or_refuse(skill_from_row(row))
+            row.forked_from_version = original.version
+            if take:
+                try:
+                    await repo.update(row, original.slug, original.draft())
+                except SkillNameTakenError as err:
+                    raise SkillError("skill_name_taken", f"You already have a skill called {err}.") from err
+            skill = skill_from_row(row)
+        self._record(AuditEventType.SKILL_CHANGED, user_id, skill_id, "updated from PAI" if take else "kept")
+        return skill
+
+    def _newer_or_refuse(self, skill: Skill) -> Skill:
+        original = self.newer_original(skill)
+        if original is None:
+            raise SkillError("nothing_newer", f"PAI has no newer version of {skill.name}.")
+        return original
 
     # ------------------------------------------------------------------ running
 
@@ -509,6 +604,10 @@ class SkillService(Lifecycle):
         """Check that ``skill`` can run with these values and fix them. Nothing runs when this raises ``SkillError``."""
         if not self.config.enabled:
             raise SkillError("skills_disabled", "Skills are switched off on this server.", status=403)
+        if skill.kind is SkillKind.GUIDE:
+            raise SkillError(
+                "not_runnable", f"{skill.name} is a guide. There is nothing to run: PAI reads it when it fits a request."
+            )
         if not skill.enabled:
             raise SkillError("skill_off", f"{skill.name} is switched off. Turn it on with /skill on {skill.slug}.")
         known = {p.name for p in skill.parameters}
@@ -564,6 +663,13 @@ class SkillService(Lifecycle):
             except ValueError:
                 logger.debug("Skills: the profile time zone {!r} is unknown", zone)
         return datetime.now(get_tz())
+
+    async def dry_run(self, user_id: str, text: str) -> tuple[Skill | None, GuideChoice]:
+        """What a message would do with this user's skills: the process it starts, else the guides it gets."""
+        started = skill_for(text, await self.list_all(user_id))
+        if started is not None:
+            return started, GuideChoice()
+        return None, await self.guides.choose(user_id, text)
 
     async def command_for_phrase(self, user_id: str, message: str) -> str | None:
         """``/run <skill>`` when the whole message is a phrase that starts one of the user's skills, else None."""

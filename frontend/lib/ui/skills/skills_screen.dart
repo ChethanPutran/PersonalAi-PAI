@@ -9,6 +9,7 @@ import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
 import 'skill_editor.dart';
+import 'skill_match_dialog.dart';
 import 'skill_page.dart';
 import 'skill_run_dialog.dart';
 
@@ -111,6 +112,8 @@ class _SkillsScreenState extends State<SkillsScreen> {
   String _subtitle(Skill s) {
     if (!s.enabled) return 'Switched off';
     if (s.needs.isNotEmpty) return 'Needs ${s.needs.join(', ')}';
+    if (s.updateAvailable) return 'PAI has a newer version of this';
+    if (s.isGuide) return 'Guide · PAI reads it when it fits';
     final last = s.lastRun;
     final steps = '${s.steps.length} step${s.steps.length == 1 ? '' : 's'}';
     if (s.isWaiting) return '$steps · waiting for you';
@@ -130,7 +133,9 @@ class _SkillsScreenState extends State<SkillsScreen> {
               title: s.name,
               subtitle: _subtitle(s),
               subtitleColor: s.enabled && s.needs.isNotEmpty ? context.pai.amber : null,
-              leading: const PaiTile(PaiGlyphs.play, color: PaiTileColors.green),
+              leading: s.isGuide
+                  ? const PaiTile(PaiGlyphs.note, color: PaiTileColors.blue)
+                  : const PaiTile(PaiGlyphs.play, color: PaiTileColors.green),
               // No button on a skill that cannot run: its page says what is missing.
               trailing: s.canRun
                   ? PaiPillButton(
@@ -187,6 +192,15 @@ class _SkillsScreenState extends State<SkillsScreen> {
       ],
       if (mine.isNotEmpty) _group('Mine', mine),
       if (shipped.isNotEmpty) _group('From PAI', shipped),
+      if (_skills.isNotEmpty)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            key: const Key('skills-match'),
+            onPressed: () => unawaited(showSkillMatchDialog(context, widget.api)),
+            child: const Text('Which skill fits a message?'),
+          ),
+        ),
       if (_skills.isEmpty && _error == null) Text('No skills yet.', key: const Key('skills-empty'), style: muted),
     ];
   }
@@ -209,7 +223,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
               padding: const EdgeInsets.only(bottom: 18),
               child: PaiLargeTitle(
                 'Skills',
-                subtitle: 'Processes PAI does step by step, the same way every time.',
+                subtitle: 'Processes PAI does step by step, and guides it reads when they fit.',
                 trailing: phone ? _newButton : null,
               ),
             ),

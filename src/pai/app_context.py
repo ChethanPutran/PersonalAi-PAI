@@ -771,7 +771,7 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     orchestrator.is_admin_user = _is_admin_user
 
-    skills = _build_skills(config, database, orchestrator, builtin_registry, event_bus)
+    skills = _build_skills(config, database, orchestrator, builtin_registry, event_bus, agent_runtime)
 
     return PAIAppContext(
         orchestrator=orchestrator,
@@ -815,6 +815,7 @@ def _build_skills(
     orchestrator: TaskOrchestrator,
     builtin_registry: BuiltinCapabilityRegistry,
     event_bus: EventBus,
+    agent_runtime: AgentRuntime,
 ) -> SkillService:
     """The skills service (PAI-ORCH-023), wired into the orchestrator's ``/run`` and the chat commands."""
     from pai.common.enums.planning import PlanningStrategyName
@@ -849,6 +850,8 @@ def _build_skills(
         outputs=getattr(orchestrator.task_manager, "attempt_repo", None),
     )
     orchestrator.skills = service
+    orchestrator.planner.goal_decomposer.guides = service.guides
+    agent_runtime.use_guides(service.guides.block_for)
     register_skill_commands(orchestrator.command_registry, service)
     return service
 

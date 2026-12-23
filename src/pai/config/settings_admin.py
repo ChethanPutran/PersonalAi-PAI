@@ -178,6 +178,12 @@ def parse_yaml_dict(text: str, source: str) -> dict[str, Any]:
     return data
 
 
+def dump_yaml(data: Mapping[str, Any]) -> str:
+    """``data`` as YAML for a person to read, in the given order."""
+    text: str = yaml.safe_dump(dict(data), sort_keys=False, allow_unicode=True, width=100)
+    return text
+
+
 def load_yaml_dict(path: str | Path) -> dict[str, Any]:
     p = Path(path)
     if not p.is_file():

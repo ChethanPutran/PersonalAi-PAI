@@ -11,7 +11,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.common.enums.skills import SkillRunStatus
-from pai.storage.models import SkillModel, SkillRunModel
+from pai.storage.models import SkillModel, SkillOffModel, SkillRunModel
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
@@ -54,8 +54,25 @@ class SkillRepository:
         stmt = select(SkillModel).where(SkillModel.slug == slug, SkillModel.user_id == user_id)
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
-    async def create(self, user_id: str, slug: str, draft: SkillDraft, *, limit: int) -> SkillModel:
-        """Store a new skill. ``SkillLimitError`` at ``limit``, ``SkillNameTakenError`` when the short name is used."""
+    async def switched_off(self, user_id: str) -> set[str]:
+        """The built-in skills this user switched off."""
+        stmt = select(SkillOffModel.skill_id).where(SkillOffModel.user_id == user_id)
+        return set((await self._session.execute(stmt)).scalars().all())
+
+    async def switch_builtin(self, user_id: str, skill_id: str, enabled: bool) -> None:
+        """Switch a built-in skill on or off for one user."""
+        off = SkillOffModel(user_id=user_id, skill_id=skill_id)
+        if not enabled:
+            await self._session.merge(off)
+            return
+        await self._session.execute(
+            delete(SkillOffModel).where(SkillOffModel.user_id == user_id, SkillOffModel.skill_id == skill_id)
+        )
+
+    async def create(
+        self, user_id: str, slug: str, draft: SkillDraft, *, limit: int, copy_of: tuple[str, int] | None = None
+    ) -> SkillModel:
+        """Store a new skill; ``copy_of``: the built-in skill and version it was copied from. ``SkillLimitError`` at ``limit``, ``SkillNameTakenError`` when the short name is used."""
         count = await self._session.execute(
             select(func.count()).select_from(SkillModel).where(SkillModel.user_id == user_id)
         )
@@ -67,6 +84,7 @@ class SkillRepository:
         row = SkillModel(
             id=uuid4().hex, user_id=user_id, slug=slug, version=1, created_at=now, updated_at=now, **_columns(draft)
         )
+        row.forked_from, row.forked_from_version = copy_of or (None, None)
         self._session.add(row)
         await self._session.flush()
         return row

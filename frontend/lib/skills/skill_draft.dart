@@ -124,7 +124,8 @@ class SkillDraft {
   SkillDraft({this.name = '', this.description = '', this.guidance = '', this.phrases = ''})
     : _kept = const {},
       parameters = [],
-      steps = [];
+      steps = [],
+      isGuide = false;
 
   SkillDraft.fromJson(Map<String, Object?> raw)
     : name = raw['name']?.toString() ?? '',
@@ -139,14 +140,17 @@ class SkillDraft {
         if (raw['steps'] is List)
           for (final s in raw['steps']! as List) DraftStep.fromJson(s),
       ],
-      _kept = {
-        for (final key in const ['kind', 'requires'])
-          if (raw[key] != null) key: raw[key],
-      };
+      _kept = {if (raw['requires'] != null) 'requires': raw['requires']},
+      isGuide = raw['kind'] == guideKind;
+
+  static const guideKind = 'guide';
 
   String name;
   String description;
   String guidance;
+
+  /// Advice PAI reads when it fits, instead of steps it runs.
+  bool isGuide;
 
   /// What starts the skill when it is the whole message, one phrase a line.
   String phrases;
@@ -179,6 +183,7 @@ class SkillDraft {
 
   Map<String, Object?> toJson() => {
     ..._kept,
+    if (isGuide) 'kind': guideKind,
     'triggers': [
       for (final line in phrases.split('\n'))
         if (line.trim().isNotEmpty) line.trim(),
@@ -186,8 +191,9 @@ class SkillDraft {
     'name': name.trim(),
     'description': description.trim(),
     'body': guidance.trim(),
-    'parameters': [for (final p in parameters) p.toJson()],
-    'steps': [for (final s in steps) s.toJson()],
+    // A guide has neither; what was typed before the switch stays in the form.
+    if (!isGuide) 'parameters': [for (final p in parameters) p.toJson()],
+    if (!isGuide) 'steps': [for (final s in steps) s.toJson()],
   };
 }
 

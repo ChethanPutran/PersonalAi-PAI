@@ -20,7 +20,7 @@ from loguru import logger
 
 from pai.agent.errors import AgentLimitError, AgentNotFound
 from pai.agent.events import EventLog
-from pai.agent.loop import Filter, LLMClient, PromptTemplate, ReactLoop
+from pai.agent.loop import Filter, Guides, LLMClient, PromptTemplate, ReactLoop
 from pai.agent.models import AgentEvent, AgentEventKind, AgentInfo, AgentSpec, AgentState
 from pai.agent.run import AgentRun
 from pai.agent.store import AgentStore
@@ -86,6 +86,10 @@ class AgentRuntime(Manager):
         self._loop = ReactLoop(llm=llm, prompt=prompt, sleep=sleep, **extra)
         self._runs: dict[str, AgentRun] = {}
         self._last_prune = 0.0
+
+    def use_guides(self, guides: Guides) -> None:
+        """Where an agent gets the user's guides for its goal (the skills are built after this runtime)."""
+        self._loop.guides = guides
 
     # ── lifecycle ────────────────────────────────────────────────────────
     async def _on_initialize(self) -> None:

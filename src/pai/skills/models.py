@@ -1,4 +1,4 @@
-"""What a skill is: a header, guidance text and ordered steps.
+"""What a skill is: a header, guidance text and, for a procedure, ordered steps.
 
 The same models read a built-in skill's files, a request body and a database row, so a skill has one shape everywhere.
 A skill holds instructions only. It carries no authority: every action a run proposes is authorized, confirmed and
@@ -90,7 +90,7 @@ class SkillDraft(BaseModel):
     )
     parameters: list[SkillParameter] = Field(default_factory=list, max_length=MAX_PARAMETERS)
     body: str = Field(default="", max_length=MAX_BODY_CHARS)
-    steps: list[SkillStep] = Field(min_length=1, max_length=MAX_STEPS)
+    steps: list[SkillStep] = Field(default_factory=list, max_length=MAX_STEPS)  # none in a guide
 
     @field_validator("name")
     @classmethod
@@ -109,6 +109,8 @@ class Skill(SkillDraft):
     source: SkillSource
     version: int = Field(default=1, ge=1)
     enabled: bool = True
+    forked_from: str | None = None  # the built-in skill this one is a copy of
+    forked_from_version: int | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
 

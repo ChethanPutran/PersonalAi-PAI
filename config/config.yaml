@@ -622,6 +622,8 @@ skills:
   directory: ./skills           # built-in skills, read at startup
   max_per_user: 100
   max_body_chars: 3000          # the guidance text of one skill
+  max_offered: 3                # guides shown to the planner for one request, 0 = none
+  max_offered_chars: 3000       # their texts together
   run_retention_days: 30
 
 # Integrations: outside services a user connects over MCP (design_docs/02_plugin_system/integrations_mcp.md).

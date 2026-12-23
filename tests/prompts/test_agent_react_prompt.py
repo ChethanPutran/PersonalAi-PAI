@@ -25,10 +25,10 @@ def test_declares_and_uses_exactly_its_variables():
     from jinja2 import Environment, meta
 
     t = _template()
-    assert t.id == "agent.react" and t.version == "v1.2.0"
+    assert t.id == "agent.react" and t.version == "v1.3.0"
     declared = set(_registry()._load_meta("agent.react")["variables"])  # same source GoalDecomposer checks
     used = meta.find_undeclared_variables(Environment().parse(t.source))
-    assert declared == used == set(VARS)
+    assert declared == used == {*VARS, "guides_block"}  # optional: shown only when a guide fits
     out = t.render(**VARS)
     for value in ("Playlist finder", "find the Lofi playlist", "browser.open", "at most 25 steps"):
         assert value in out

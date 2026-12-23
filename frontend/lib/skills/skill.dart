@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'skill_draft.dart';
+
 /// Who wrote a skill.
 enum SkillSource {
   user('user'),
@@ -114,7 +116,35 @@ class SkillRun {
       status == SkillRunStatus.failed && currentStep != null ? 'Failed at step $currentStep' : status.label;
 }
 
-/// A step-by-step process the user can start by name (design PAI-ORCH-023).
+/// What a message would do with the user's skills.
+@immutable
+class SkillMatch {
+  const SkillMatch({this.starts, this.guides = const [], this.unavailable = const {}});
+
+  /// The process it starts, by name.
+  final String? starts;
+
+  /// The guides PAI would read for it, best first.
+  final List<String> guides;
+
+  /// Guides that fit but need something the user does not have: name -> what.
+  final Map<String, List<String>> unavailable;
+
+  static SkillMatch parse(Object? raw) {
+    if (raw is! Map) throw const FormatException('unexpected dry run response');
+    final missing = raw['unavailable'];
+    return SkillMatch(
+      starts: _str(raw['starts']).isEmpty ? null : _str(raw['starts']),
+      guides: _list(raw['guides']).whereType<String>().toList(),
+      unavailable: {
+        if (missing is Map)
+          for (final e in missing.entries) e.key.toString(): _list(e.value).whereType<String>().toList(),
+      },
+    );
+  }
+}
+
+/// A step-by-step process the user can start by name, or a guide PAI reads when it fits (design PAI-ORCH-023).
 @immutable
 class Skill {
   const Skill({
@@ -125,6 +155,9 @@ class Skill {
     this.description = '',
     this.guidance = '',
     this.enabled = true,
+    this.isGuide = false,
+    this.isCopy = false,
+    this.updateAvailable = false,
     this.parameters = const [],
     this.steps = const [],
     this.needs = const [],
@@ -144,6 +177,15 @@ class Skill {
   final String description;
   final String guidance;
   final bool enabled;
+
+  /// Advice without steps: there is nothing to run.
+  final bool isGuide;
+
+  /// The user's own copy of a skill that comes with PAI; deleting it brings PAI's back.
+  final bool isCopy;
+
+  /// PAI has a newer version of the skill this one was copied from.
+  final bool updateAvailable;
   final List<SkillParameter> parameters;
   final List<SkillStep> steps;
 
@@ -152,7 +194,7 @@ class Skill {
   final SkillRun? lastRun;
 
   bool get isMine => source == SkillSource.user;
-  bool get canRun => enabled && needs.isEmpty;
+  bool get canRun => !isGuide && enabled && needs.isEmpty;
 
   /// Its last run stopped at a checkpoint and goes on when the user says so.
   bool get isWaiting => lastRun?.status == SkillRunStatus.waiting;
@@ -173,6 +215,9 @@ class Skill {
       description: _str(raw['description']),
       guidance: _str(raw['body']),
       enabled: raw['enabled'] != false,
+      isGuide: raw['kind'] == SkillDraft.guideKind,
+      isCopy: _str(raw['forked_from']).isNotEmpty,
+      updateAvailable: raw['update_available'] == true,
       parameters: [for (final p in _list(raw['parameters'])) ?SkillParameter.tryParse(p)],
       steps: [for (final s in _list(raw['steps'])) ?SkillStep.tryParse(s)],
       needs: [

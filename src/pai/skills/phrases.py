@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
+from pai.common.enums.skills import SkillKind
 from pai.orchestration.retry_request import is_retry_message, is_retry_yes
 from pai.skills.models import Skill
 
@@ -29,8 +30,9 @@ def phrase_problem(phrase: str) -> str | None:
 
 
 def skill_for(message: str, skills: Iterable[Skill]) -> Skill | None:
-    """The switched-on skill whose phrase is exactly this message (the first one: the user's own come first)."""
+    """The switched-on process whose phrase is exactly this message (the first one: the user's own come first)."""
     if not message.strip() or len(message) > MAX_PHRASE_CHARS + 20 or message.lstrip().startswith("/"):
         return None
     said = normalise(message)
-    return next((s for s in skills if s.enabled and said in {normalise(t) for t in s.triggers}), None)
+    runnable = (s for s in skills if s.enabled and s.kind is SkillKind.PROCEDURE)
+    return next((s for s in runnable if said in {normalise(t) for t in s.triggers}), None)

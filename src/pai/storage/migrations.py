@@ -46,6 +46,9 @@ MIGRATIONS: list[AddColumn] = [
     # skill runs that stop at a checkpoint: the chat that answers, and since when they wait
     AddColumn("skill_runs", "session_id", "VARCHAR(128)"),
     AddColumn("skill_runs", "waiting_since", "DATETIME"),
+    # a user's copy of a built-in skill
+    AddColumn("skills", "forked_from", "VARCHAR(80)"),
+    AddColumn("skills", "forked_from_version", "INTEGER"),
     # user profile
     AddColumn("users", "display_name", "VARCHAR(80)"),
     AddColumn("users", "timezone", "VARCHAR(64)"),
