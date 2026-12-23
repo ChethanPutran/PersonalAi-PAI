@@ -37,11 +37,24 @@ extension _QuietLogin on _LoginScreenState {
     });
   }
 
-  void _toggleRegistering() => _set(() {
-    _isRegistering = !_isRegistering;
-    _error = null;
-    _resetNotice = null;
-  });
+  void _toggleRegistering() {
+    _set(() {
+      _isRegistering = !_isRegistering;
+      _error = null;
+      _resetNotice = null;
+      _approvalNotice = null;
+    });
+    if (_isRegistering && !_modeAsked) {
+      _modeAsked = true;
+      // Only labels the invite field; the form never waits for it, and a failure keeps the field optional.
+      widget.auth.registrationMode().then((mode) {
+        if (mounted && mode != null) _set(() => _registrationMode = mode);
+      });
+    }
+  }
+
+  /// "Invite code" when the server needs one, else "Invite code (optional)".
+  String get _inviteLabel => (_registrationMode?.requiresInvite ?? false) ? 'Invite code' : 'Invite code (optional)';
 
   Widget _quietBuild(BuildContext context) {
     final phone = paiIsPhone(context);
@@ -119,7 +132,25 @@ extension _QuietLogin on _LoginScreenState {
       ),
     );
 
-    final fields = QuietAuthFields(fields: [if (registering) ('Name', name), ('Email', email), ('Password', password)]);
+    final invite = TextField(
+      key: const Key('login-invite'),
+      controller: _invite,
+      textInputAction: TextInputAction.done,
+      autocorrect: false,
+      enableSuggestions: false,
+      onSubmitted: (_) => _submit(),
+      style: TextStyle(fontSize: 15.5, color: p.strong),
+      decoration: quietAuthFieldDecoration(context, hint: 'XXXX-XXXX', boxed: !phone),
+    );
+
+    final fields = QuietAuthFields(
+      fields: [
+        if (registering) ('Name', name),
+        ('Email', email),
+        ('Password', password),
+        if (registering) (_inviteLabel, invite),
+      ],
+    );
 
     final submit = KeyedSubtree(
       key: const Key('login-submit'),
@@ -179,6 +210,10 @@ extension _QuietLogin on _LoginScreenState {
           const SizedBox(height: 16),
           QuietAuthNotice(key: const Key('login-reset-notice'), message: _resetNotice!, positive: true),
         ],
+        if (_approvalNotice != null) ...[
+          const SizedBox(height: 16),
+          QuietAuthNotice(key: const Key('login-approval-notice'), message: _approvalNotice!, positive: true),
+        ],
         SizedBox(height: phone ? 20 : 18),
         server,
         if (_serverOpen && widget.serverSection != null)
@@ -194,6 +229,15 @@ extension _QuietLogin on _LoginScreenState {
               style: TextStyle(fontSize: phone ? 12.5 : 13, color: p.muted),
             ),
           ),
+          if (_registrationMode?.needsApproval ?? false)
+            Padding(
+              padding: EdgeInsets.only(left: phone ? 4 : 0, top: 4),
+              child: Text(
+                _approvalHint,
+                key: const Key('login-approval-hint'),
+                style: TextStyle(fontSize: phone ? 12.5 : 13, color: p.muted),
+              ),
+            ),
         ] else if (!phone) ...[
           const SizedBox(height: 14),
           remember,

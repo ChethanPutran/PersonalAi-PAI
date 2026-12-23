@@ -85,6 +85,9 @@ Copy backups off the VM. The data volume holds the database and anything PAI sto
 
 ## Security checklist
 - Registration stays blocked until you remove the two `@register` lines in `Caddyfile` and `docker compose restart caddy`.
+  Before you open it, decide who may join in `security.authentication`: `registration_approval: true` makes every new
+  account wait for you (admin panel, Registrations), `allow_registration: false` takes only people you gave an invite
+  code (Registrations, Create invite). Set `llm_cost.default_user_limit_usd` too, so no account can run up your model bill.
 - Only 80/443 are open. Restrict SSH to your own IP in the VPC firewall if you can.
 - The admin console is served on the same address and protected by admin login. Use a strong password.
 - Per-device "remote access" switches in PAI stay off by default; turn them on only for devices you want controlled

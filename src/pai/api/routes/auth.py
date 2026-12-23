@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -27,9 +28,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pai.api.client_address import client_address
 from pai.api.dependencies import get_current_user, get_db
 from pai.appearance import look_of_app, stamp_look
+from pai.common.enums.account import AccountStatus, RegistrationMode
 from pai.plugins.policies import apply_new_account_defaults
 from pai.security.login_throttle import LoginThrottle
-from pai.security.password_reset import ResetRefusal, code_matches, password_resets_for
+from pai.security.password_reset import ResetAttempts, ResetRefusal, code_matches, password_resets_for
+from pai.security.registration.models import MAX_INVITE_CODE_INPUT_CHARS, RegistrationInfo, RegistrationPending
+from pai.security.registration.rules import (
+    REGISTER_ATTEMPTS_PER_ADDRESS,
+    REGISTER_WINDOW_SECONDS,
+    RegistrationRefusal,
+    mode_from_settings,
+)
+from pai.security.registration.service import RegistrationRefusedError, RegistrationService
 from pai.security.tokens.auth import (
     ahash_password,
     averify_password,
@@ -61,6 +71,8 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=72)
+    # An admin-issued invite code (PAI-SEC-016): the account works at once, even while registration is closed.
+    invite_code: str | None = Field(default=None, max_length=MAX_INVITE_CODE_INPUT_CHARS)
 
 
 class LoginRequest(BaseModel):
@@ -162,14 +174,37 @@ async def _announce(request: Request, name: str, **data: Any) -> None:
         logger.debug("user event {} not published: {}", name, exc)
 
 
-def registration_open(context: object) -> bool:
-    """``security.authentication.allow_registration`` from the running settings (default True when unreadable, so a
-    missing setting never locks people out)."""
-    settings = getattr(context, "running_settings", None)
-    security = settings.get("security") if isinstance(settings, dict) else None
-    authentication = security.get("authentication") if isinstance(security, dict) else None
-    value = authentication.get("allow_registration", True) if isinstance(authentication, dict) else True
-    return bool(value)
+def _registration_mode(request: Request) -> RegistrationMode:
+    """The registration mode from the running settings (open, approval or invite only; PAI-SEC-016)."""
+    return mode_from_settings(getattr(getattr(request.app.state, "context", None), "running_settings", None))
+
+
+def _register_attempts(request: Request) -> ResetAttempts:
+    """Refused or waiting registrations per client address (one per app, created on first use): what stops a script
+    from filling the approval queue or trying invite codes. An account that works at once (open registration, a valid
+    invite) is not counted, so open registration keeps its old behaviour."""
+    state = request.app.state
+    attempts: ResetAttempts | None = getattr(state, "register_attempts", None)
+    if attempts is None:
+        attempts = state.register_attempts = ResetAttempts(
+            limit=REGISTER_ATTEMPTS_PER_ADDRESS, window_s=REGISTER_WINDOW_SECONDS
+        )
+    return attempts
+
+
+#: HTTP status of each refusal at ``POST /auth/register``.
+_REFUSAL_STATUS: dict[RegistrationRefusal, int] = {
+    RegistrationRefusal.CLOSED: 403,
+    RegistrationRefusal.INVALID_INVITE: 400,
+    RegistrationRefusal.TOO_MANY_ATTEMPTS: 429,
+}
+
+
+@router.get("/registration", response_model=RegistrationInfo)
+async def registration_info(request: Request) -> RegistrationInfo:
+    """Public: how this server takes new accounts, so the sign-up form can ask for an invite code or say that an
+    admin approves new accounts."""
+    return RegistrationInfo(mode=_registration_mode(request))
 
 
 # Registrations run one at a time, commit included: "is this the first account?" is a count read, so two
@@ -177,21 +212,53 @@ def registration_open(context: object) -> bool:
 _REGISTER_LOCK = asyncio.Lock()
 
 
-@router.post("/register", response_model=TokenResponse)
+@router.post("/register", response_model=TokenResponse | RegistrationPending)
 async def register(
     request: Request,
     payload: RegisterRequest,
+    response: Response,
     session: AsyncSession = Depends(get_db),
-) -> TokenResponse:
-    """Create an account; the first one ever becomes admin."""
-    async with _REGISTER_LOCK:
-        response = await _register_locked(request, payload, session)
-        # Commit before the lock is released, or the next registration still counts zero users.
-        await session.commit()
-    return response
+) -> TokenResponse | RegistrationPending:
+    """Create an account; the first one ever becomes admin.
+
+    200 + token = the account works now (open registration, a valid invite code, or the first account). 202
+    :class:`RegistrationPending` = it waits for an admin (no token). 400 ``invalid_invite_code``, 403 registration
+    closed, 429 ``too_many_attempts`` (too many tries from this address, or too many accounts already waiting).
+    """
+    attempts = _register_attempts(request)
+    address = client_address(request)  # the real caller behind a trusted proxy (api.trusted_proxies)
+    if attempts.locked(address):
+        raise HTTPException(429, RegistrationRefusal.TOO_MANY_ATTEMPTS.value)
+    try:
+        async with _REGISTER_LOCK:
+            result = await _register_locked(request, payload, session)
+            # Commit before the lock is released, or the next registration still counts zero users.
+            await session.commit()
+    except HTTPException:
+        attempts.failed(address)  # a refusal (bad code, closed, duplicate, queue full) costs a try
+        raise
+    if not isinstance(result, _PendingCreated):
+        return result
+    attempts.failed(address)  # a waiting account costs a try too: it is what a script would fill the queue with
+    response.status_code = 202
+    context = getattr(request.app.state, "context", None)
+    user = await session.get(UserModel, result.user_id)
+    if user is not None:
+        await RegistrationService(session).tell_admins(getattr(context, "notification_feed", None), user)
+    return RegistrationPending(email=result.email)
 
 
-async def _register_locked(request: Request, payload: RegisterRequest, session: AsyncSession) -> TokenResponse:
+@dataclass(frozen=True)
+class _PendingCreated:
+    """Internal: an account was stored as pending (the route answers 202 and tells the admins)."""
+
+    user_id: str
+    email: str
+
+
+async def _register_locked(
+    request: Request, payload: RegisterRequest, session: AsyncSession
+) -> TokenResponse | _PendingCreated:
     """The registration steps; call only while holding ``_REGISTER_LOCK``."""
     tracer = get_tracer()
     email = normalize_email(payload.email)
@@ -207,12 +274,24 @@ async def _register_locked(request: Request, payload: RegisterRequest, session: 
         #    (ISS-0433). Only the bootstrap account is exempt (ISS-0098).
         count_result = await session.execute(select(func.count()).select_from(UserModel))
         is_first_user = count_result.scalar_one() == 0
-        if not is_first_user and not registration_open(request.app.state.context):
-            span.set_attribute("outcome", "registration_closed")
-            raise HTTPException(403, "Registration is closed on this server")
         span.set_attribute("is_first_user", is_first_user)
+        # Who may register and how the account starts (PAI-SEC-016). Also before the e-mail lookup, for the same reason:
+        # a closed server or a bad invite code answers the same for every e-mail. An invite code always works and is
+        # used up in this transaction; the bootstrap account is always active.
+        registrations = RegistrationService(session)
+        mode = _registration_mode(request)
+        span.set_attribute("registration_mode", mode.value)
+        span.set_attribute("with_invite", bool(payload.invite_code))
+        try:
+            admission = await registrations.admit(
+                mode=mode, email=email, invite_code=payload.invite_code, is_first_user=is_first_user
+            )
+        except RegistrationRefusedError as refused:
+            span.set_attribute("outcome", f"refused:{refused.refusal.name.lower()}")
+            raise HTTPException(_REFUSAL_STATUS[refused.refusal], refused.refusal.value) from refused
+        span.set_attribute("account_status", admission.status.value)
 
-        # 2. Existing-user check (registration is open, so a 409 tells nothing an attacker could not learn by signing up)
+        # 2. Existing-user check (the caller may register here, so a 409 tells nothing it could not learn by signing up)
         existing = await session.execute(select(UserModel.id).where(func.lower(UserModel.email) == email))
         if existing.scalars().first() is not None:
             span.set_attribute("outcome", "duplicate_email")
@@ -232,6 +311,7 @@ async def _register_locked(request: Request, payload: RegisterRequest, session: 
             email=email,
             hashed_password=hashed,
             is_admin=_should_be_admin(email, is_first_user),
+            status=admission.status.value,
         )
         session.add(user)
         try:
@@ -239,6 +319,8 @@ async def _register_locked(request: Request, payload: RegisterRequest, session: 
         except IntegrityError as exc:
             span.set_attribute("outcome", "duplicate_email")
             raise HTTPException(409, "Email already registered") from exc
+        if admission.invite is not None:
+            await registrations.use_invite(admission.invite, user.id)
 
         # Built-in plugins an admin marked "Enabled for new users" (pai.plugins.policies), same transaction.
         defaults = await apply_new_account_defaults(getattr(request.app.state, "context", None), session, user.id)
@@ -252,7 +334,10 @@ async def _register_locked(request: Request, payload: RegisterRequest, session: 
             user_id=user.id,
             is_admin=user.is_admin,
             email_domain=payload.email.split("@")[-1],
+            status=admission.status.value,
         )
+        if admission.status is AccountStatus.PENDING:
+            return _PendingCreated(user_id=user.id, email=user.email)
 
         # 5. Issue token
         token = create_access_token(user.id)
@@ -379,6 +464,11 @@ async def login(
 
         span.set_attribute("is_admin", user.is_admin)
         throttle.succeeded(address, email)
+
+        if user.status == AccountStatus.PENDING:
+            # Right password, but an admin has not approved the account yet (PAI-SEC-016): no token, no challenge.
+            span.set_attribute("outcome", "account_pending")
+            raise HTTPException(403, RegistrationRefusal.ACCOUNT_PENDING.value)
 
         if is_enabled(user):
             # The password alone is not enough: hand back a short-lived challenge, never a login token (PAI-SEC-014).

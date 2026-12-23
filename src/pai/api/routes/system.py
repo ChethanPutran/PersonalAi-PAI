@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pai.api.dependencies import get_current_admin, get_db
 from pai.app_context import PAIAppContext, get_app_context
 from pai.appearance import current_look, stamp_look
+from pai.common.enums.account import AccountStatus
 from pai.plugins.manifest_info import PluginInfo
 from pai.plugins.policies import PluginPolicy, PluginPolicyService, apply_new_account_defaults
 from pai.security.audit.models import AuditEventType
@@ -988,6 +989,7 @@ async def admin_data(
             "plugins_catalog": len(plugins),
             "plugin_installations": sum(p["installations"] for p in plugins),
             "users_total": len(users),
+            "users_pending": sum(1 for u in users if getattr(u, "status", None) == AccountStatus.PENDING),  # PAI-SEC-016
         },
         "devices": devices,
         "plugins": plugins,
@@ -1514,6 +1516,7 @@ def _collect_users(users: list[Any], plugin_records: list[Any]) -> list[dict[str
                 "email": getattr(u, "email", None),
                 "is_admin": getattr(u, "is_admin", False),
                 "two_factor": bool(getattr(u, "two_factor_enabled_at", None)),  # PAI-SEC-014
+                "status": getattr(u, "status", None) or AccountStatus.ACTIVE.value,  # pending = waits for approval (PAI-SEC-016)
                 "created_at": _iso(getattr(u, "created_at", None)),
                 "plugins_total": len(user_plugins),
                 "plugins_enabled": sum(1 for p in user_plugins if p.is_enabled),

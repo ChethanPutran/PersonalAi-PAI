@@ -147,6 +147,7 @@ void main() {
       final calls = <String>[];
       final client = MockClient((req) async {
         calls.add(req.url.path);
+        if (req.method == 'GET') return http.Response(jsonEncode({'mode': 'open'}), 200);
         expect(jsonDecode(req.body), {'email': 'ann@example.com', 'password': 'long enough'});
         return http.Response(
           jsonEncode({'access_token': 't', 'user_id': 'u1', 'email': 'ann@example.com'}),
@@ -175,7 +176,7 @@ void main() {
         await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
         await settle(t);
       }, () => client);
-      expect(calls, ['/api/v1/auth/register']);
+      expect(calls, ['/api/v1/auth/registration', '/api/v1/auth/register']);
       expect(named, 'Ann');
       expect(signedIn, isTrue);
     });

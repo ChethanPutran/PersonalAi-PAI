@@ -64,6 +64,11 @@
             <a class="qlink" id="forgot" href="/reset-password">Forgot password?</a>
         </div>
         <input class="qfield" type="password" id="password" name="password" autocomplete="current-password" required>
+        <div id="invite-row" hidden>
+            <label class="qlabel" for="invite" id="invite-label">Invite code (optional)</label>
+            <input class="qfield" id="invite" name="invite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" placeholder="XXXX-XXXX-XXXX">
+            <p class="qhint" id="invite-hint">If an admin gave you a code, enter it here.</p>
+        </div>
         <button class="qbtn primary wide" type="submit" id="submit">Sign in</button>
         <p class="qmsg bad" id="message" role="alert"></p>
         <p class="qfoot" id="switch-login">New here? <a class="qlink" href="#register">Create an account</a></p>
@@ -97,6 +102,8 @@ function setMode(m) {
     document.title = reg ? "PAI — Create account" : "PAI — Sign in";
     $("heading").textContent = reg ? "Create your account" : "Sign in to PAI";
     $("name-row").hidden = !reg;
+    $("invite-row").hidden = !reg;
+    if (reg) loadRegistrationMode();
     $("password").placeholder = reg ? "At least 8 characters" : "";
     $("forgot").hidden = reg;
     $("switch-login").hidden = reg;
@@ -104,7 +111,32 @@ function setMode(m) {
     $("submit").textContent = reg ? "Create account" : "Sign in";
     $("password").autocomplete = reg ? "new-password" : "current-password";
     $("message").textContent = "";
+    $("message").className = "qmsg bad";
 }
+
+// How this server takes new accounts (PAI-SEC-016): an invite code is optional, required, or skips admin approval.
+const INVITE_TEXT = {
+    open: ["Invite code (optional)", "If an admin gave you a code, enter it here."],
+    approval: ["Invite code (optional)", "New accounts are approved by an admin before they can sign in. With an invite code you can start at once."],
+    invite_only: ["Invite code", "This server takes new accounts by invitation only: enter the code an admin gave you."],
+};
+let registrationMode = null;
+async function loadRegistrationMode() {
+    if (registrationMode) return;
+    try {
+        const r = await fetch("/api/v1/auth/registration");
+        registrationMode = r.ok ? (await r.json()).mode : null;
+    } catch (e) { registrationMode = null; }   // unknown: keep the optional field
+    const [label, hint] = INVITE_TEXT[registrationMode] || INVITE_TEXT.open;
+    $("invite-label").textContent = label;
+    $("invite-hint").textContent = hint;
+}
+const REGISTER_MESSAGES = {
+    invalid_invite_code: "That invite code is not valid, was already used or has expired.",
+    too_many_attempts: "Too many sign-up attempts. Try again later.",
+    "Registration is closed on this server": "This server takes new accounts by invitation only. Ask an admin for an invite code.",
+    account_pending: "Your account is waiting for an admin to approve it. You can sign in once it is approved.",
+};
 function fromHash() { setMode(location.hash === "#register" ? "register" : "login"); }
 window.addEventListener("hashchange", fromHash);
 fromHash();
@@ -119,23 +151,36 @@ function detailText(d) {
 $("auth-form").addEventListener("submit", async event => {
     event.preventDefault();
     const email = $("email").value.trim(), pw = $("password").value, name = $("name").value.trim();
+    const invite = $("invite").value.trim();
     const message = $("message"), btn = $("submit");
-    message.textContent = "";
+    message.textContent = ""; message.className = "qmsg bad";
     if (!email || !pw) { message.textContent = "Enter your email and password."; return; }
     if (mode === "register" && (pw.length < 8 || pw.length > 72)) { message.textContent = "Password must be 8 to 72 characters."; return; }
+    if (mode === "register" && registrationMode === "invite_only" && !invite) { message.textContent = REGISTER_MESSAGES["Registration is closed on this server"]; return; }
     btn.disabled = true;
     try {
+        const body = { email, password: pw };
+        if (mode === "register" && invite) body.invite_code = invite;
         const r = await fetch("/api/v1/auth/" + (mode === "login" ? "login" : "register"), {
-            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: pw }),
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) {
             if (r.status === 409) throw new Error("That email is already registered. Try signing in.");
             if (r.status === 401) throw new Error("Wrong email or password.");
+            if (typeof d.detail === "string" && REGISTER_MESSAGES[d.detail]) throw new Error(REGISTER_MESSAGES[d.detail]);
             if (r.status === 429) throw new Error("Too many tries. Wait a few minutes and try again.");
             throw new Error(detailText(d));
         }
         $("password").value = "";
+        if (d.pending_approval) {   // created, but an admin approves it first: no token (PAI-SEC-016)
+            $("invite").value = "";
+            history.replaceState(null, "", "#login");   // no hashchange: it would clear the message below
+            setMode("login");
+            message.className = "qmsg ok";
+            message.textContent = "Your account was created and is waiting for an admin to approve it. You can sign in once it is approved.";
+            return;
+        }
         if (d.two_factor_required) { askCode(d.challenge_token); return; }   // two-step verification (PAI-SEC-014)
         try { sessionStorage.setItem(TOKEN_KEY, d.access_token); } catch (e) { /* storage blocked: the chat page asks again */ }
         if (mode === "register" && name) {

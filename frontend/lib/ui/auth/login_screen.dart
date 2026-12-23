@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../auth/auth_service.dart';
+import '../../auth/registration.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
@@ -10,6 +11,9 @@ import 'server_picker_screen.dart';
 import 'two_factor_code_screen.dart';
 
 part 'login_quiet.dart';
+
+/// Under the sign-up form while the server holds new accounts for an administrator.
+const _approvalHint = 'New accounts are approved by an administrator.';
 
 class LoginScreen extends StatefulWidget {
   final AuthService auth;
@@ -54,6 +58,9 @@ class _LoginScreenState extends State<LoginScreen> {
   /// Quiet sign-up's "Name" (optional; saved as the display name after the account exists).
   final _name = TextEditingController();
 
+  /// Sign-up's invite code (optional unless the server is invite-only).
+  final _invite = TextEditingController();
+
   bool _busy = false;
   bool _isRegistering = false;
   String? _error;
@@ -66,6 +73,14 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _remember = true;
   String? _resetNotice;
 
+  /// How the server lets new accounts in, read once when the sign-up form first opens (null = unknown: the invite
+  /// field stays optional). [_modeAsked] keeps it to one request.
+  RegistrationMode? _registrationMode;
+  bool _modeAsked = false;
+
+  /// Shown after a sign-up the server holds for an administrator (the form is back in sign-in mode).
+  String? _approvalNotice;
+
   void _set(VoidCallback change) => setState(change);
 
   @override
@@ -73,6 +88,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _email.dispose();
     _password.dispose();
     _name.dispose();
+    _invite.dispose();
     super.dispose();
   }
 
@@ -87,14 +103,32 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _error = 'Use at least ${ForgotPasswordScreen.minPasswordLength} characters for your password.');
       return;
     }
+    final invite = normalizeInviteCode(_invite.text);
+    if (_isRegistering && invite == null && (_registrationMode?.requiresInvite ?? false)) {
+      setState(() => _error = AuthService.inviteCodeNeeded);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
+      _approvalNotice = null;
     });
 
     try {
       if (_isRegistering) {
-        await widget.auth.register(email, password);
+        final pending = await widget.auth.register(email, password, inviteCode: invite);
+        if (pending != null) {
+          // Created but not signed in: back to sign-in with the e-mail kept, until an administrator approves it.
+          if (!mounted) return;
+          setState(() {
+            _isRegistering = false;
+            if (pending.email.isNotEmpty) _email.text = pending.email;
+            _password.clear();
+            _invite.clear();
+            _approvalNotice = AuthService.accountCreatedPending;
+          });
+          return;
+        }
         widget.onRegistered?.call(_name.text.trim());
       } else {
         final challenge = await widget.auth.login(email, password, remember: _remember);
@@ -163,6 +197,21 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Text(widget.notice!, style: text.bodySmall),
                     ),
                   ],
+                  if (_approvalNotice != null) ...[
+                    const SizedBox(height: PaiSpacing.lg),
+                    Semantics(
+                      liveRegion: true,
+                      child: Container(
+                        key: const Key('login-approval-notice'),
+                        padding: const EdgeInsets.all(PaiSpacing.md),
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(PaiRadii.sm),
+                        ),
+                        child: Text(_approvalNotice!, style: text.bodySmall),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: PaiSpacing.xl),
                   HudPanel(
                     blur: true,
@@ -191,6 +240,25 @@ class _LoginScreenState extends State<LoginScreen> {
                           autofillHints: const [AutofillHints.password],
                           onSubmitted: (_) => _submit(),
                         ),
+                        if (_isRegistering) ...[
+                          const SizedBox(height: PaiSpacing.md),
+                          HudTextField(
+                            key: const Key('login-invite'),
+                            controller: _invite,
+                            label: _inviteLabel,
+                            icon: Icons.confirmation_number_outlined,
+                            textInputAction: TextInputAction.done,
+                            onSubmitted: (_) => _submit(),
+                          ),
+                          if (_registrationMode?.needsApproval ?? false) ...[
+                            const SizedBox(height: PaiSpacing.sm),
+                            Text(
+                              _approvalHint,
+                              key: const Key('login-approval-hint'),
+                              style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ],
                         if (_error != null) ...[
                           const SizedBox(height: PaiSpacing.md),
                           Semantics(
@@ -228,7 +296,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: PaiSpacing.md),
                   TextButton(
-                    onPressed: _busy ? null : () => setState(() => _isRegistering = !_isRegistering),
+                    onPressed: _busy ? null : _toggleRegistering,
                     child: Text(
                       _isRegistering ? 'Already have an account? Sign in' : "Don't have an account? Register",
                       textAlign: TextAlign.center,

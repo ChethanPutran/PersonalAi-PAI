@@ -42,6 +42,7 @@ _PUBLIC_PATHS: set[str] = {
     f"{API_PREFIX}/devices/enroll",  # a managed container trades its single-use secret for a device token
     f"{API_PREFIX}/appearance",  # which look the app uses (no data; the sign-in screen needs it)
     f"{API_PREFIX}/auth/register",
+    f"{API_PREFIX}/auth/registration",  # how new accounts are taken (mode only, PAI-SEC-016)
     f"{API_PREFIX}/auth/login",
     f"{API_PREFIX}/auth/login/two-factor",  # second sign-in step: the challenge in the body is the credential
     f"{API_PREFIX}/auth/reset-password",

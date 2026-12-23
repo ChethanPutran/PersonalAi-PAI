@@ -3,7 +3,9 @@
 A login token is a signed JWT (7 days by default): nothing in it says the password changed or the account was deleted
 since. Two facts decide whether it still counts, both read from the ``users`` table:
 
-* the user must still exist (a deleted account's token used to keep creating rows and reading list routes);
+* the user must still exist (a deleted account's token used to keep creating rows and reading list routes), and must
+  not be waiting for admin approval (PAI-SEC-016: such an account is never handed a token, so one that shows up is
+  refused like a deleted account's);
 * the token must not have been issued before the user's ``tokens_valid_after`` (epoch seconds), which a password
   change or an admin password reset sets to "now". Every token issued before that second is dead; one issued in the same
   second or later (the fresh token a password change hands back, a new login) works. An old token minted in the very
@@ -64,12 +66,13 @@ class LoginTokenGuard:
 
 def make_state_of(session_factory: Any) -> StateOf:
     """The guard's lookup against the ``users`` table."""
+    from pai.common.enums.account import AccountStatus
     from pai.storage.models import UserModel
 
     async def state_of(user_id: str) -> tuple[bool, int]:
         async with session_factory() as session:
             row = await session.get(UserModel, user_id)
-            if row is None:
+            if row is None or row.status == AccountStatus.PENDING:
                 return False, 0
             return True, int(getattr(row, "tokens_valid_after", 0) or 0)
 
