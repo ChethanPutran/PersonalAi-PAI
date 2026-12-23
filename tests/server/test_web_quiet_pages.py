@@ -121,3 +121,19 @@ def test_the_home_page_sign_in_asks_for_the_two_step_code():
     assert "if(!token)throw" in page, "a missing token must never be stored"
     assert "localStorage.setItem(TOKEN_KEY,d.access_token)" not in page
     assert "tok==='undefined'" in page, "a token stored as 'undefined' by the old form is dropped"
+
+
+def test_the_chat_page_leaves_before_it_is_painted_when_signed_out():
+    """Opening /chat signed out showed the chat for a moment, then went to the sign-in card (ISS-0448)."""
+    page = (USER_DIR / "chat.html").read_text(encoding="utf-8")
+    head = page.split("</head>", 1)[0]
+    assert 'location.replace("/#account")' in head, "the signed-out redirect must run in <head>, before the body paints"
+    assert "html.auth-check body{visibility:hidden}" in head and 'classList.add("auth-check")' in head
+    assert page.count('classList.remove("auth-check")') == 2, "shown once signed in, or when the server is unreachable"
+
+
+@pytest.mark.parametrize("name", ("home.html", "chat.html", "settings.html", "help.html"))
+def test_a_token_stored_as_undefined_is_no_sign_in(name):
+    """The old home-page form stored "undefined" as the token (ISS-0447): every page that reads it drops it."""
+    page = (USER_DIR / name).read_text(encoding="utf-8")
+    assert '"undefined"' in page or "'undefined'" in page
