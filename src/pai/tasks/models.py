@@ -218,6 +218,10 @@ class TaskSource(StrEnum):
     SCHEDULED = "scheduled"
 
 
+#: the error of a task the user stopped; plans show such a step as cancelled, not failed
+TASK_CANCELLED = "Task cancelled"
+
+
 class TaskResult(BaseModel):
     """
     Result produced by an executor.
