@@ -33,6 +33,7 @@ from pai.memory.manager import MemoryManager
 from pai.notifications.push_service import PushService
 from pai.observability.chain import FollowUpKind, record_follow_up
 from pai.observability.views import error_view, plan_view, result_entries_view, task_spec_view
+from pai.orchestration import plan_records, run_memory
 from pai.orchestration.auto_resume import AutoResume
 from pai.orchestration.capability_resolver import CapabilityResolver
 from pai.orchestration.capability_router import CapabilityRouter
@@ -52,7 +53,6 @@ from pai.orchestration.hierarchical_flow import HierarchicalFlow, HierarchicalSt
 from pai.orchestration.idempotency import IdempotencyPolicy, IdempotencyRegistry
 from pai.orchestration.outcome_check import (
     OutcomeReport,
-    failure_classes_of,
     render_outcome_block,
 )
 from pai.orchestration.outcome_flow import OutcomeFlow
@@ -98,7 +98,6 @@ from pai.planning.strategies import (
     build_registry,
 )
 from pai.planning.strategies.hierarchical import HierarchicalRun, HierarchicalStrategy
-from pai.plans.record import plan_row
 from pai.plans.resume import ResumeJob
 from pai.plugins.manager import PluginManager
 from pai.plugins.store import PluginArtifactStore
@@ -347,7 +346,7 @@ class TaskOrchestrator(Manager):
                 )
                 raise
 
-        interrupted = await self._sweep_interrupted_plans()
+        interrupted = await plan_records.interrupt_running(self.plan_repo)
         if self.auto_resume_interrupted and interrupted:
             await AutoResume(self).resume(interrupted)
         self._initialized = True
@@ -1077,7 +1076,7 @@ class TaskOrchestrator(Manager):
                 )
 
             if not agent_id and not own_steps:  # a short message after a skill run is a new request, not a correction
-                self._remember_failed_run(
+                self._pending().remember_failed_run(
                     result, user_id, execution_context.session_id, planning_goal, execution_context.request_id
                 )
 
@@ -1115,7 +1114,8 @@ class TaskOrchestrator(Manager):
                     )
 
             self._tracker.spawn(
-                self._store_interaction(
+                run_memory.store_interaction(
+                    self.memory_manager,
                     goal=goal,
                     result=result,
                     user_id=user_id,
@@ -1245,66 +1245,10 @@ class TaskOrchestrator(Manager):
         ResumeFlow(self).spawn(job, on_done)
 
     async def _record_plan_started(self, plan: Any, context: ExecutionContext, stage: int) -> None:
-        if self.plan_repo is None or not isinstance(plan, Plan):
-            return
-        try:
-            meta = plan.metadata or {}
-            await self.plan_repo.create(
-                plan_row(
-                    plan,
-                    goal_id=meta.get("goal_id") or context.request_id,
-                    user_id=context.user_id,
-                    session_id=context.session_id,
-                    stage=stage,
-                    parent_plan_id=meta.get("parent_plan_id"),
-                    version=int(meta.get("version") or 1),
-                    kind=meta.get("kind") or ("initial" if stage <= 1 else "stage"),
-                    request_id=context.request_id,
-                    origin=getattr(context.origin, "value", context.origin),
-                )
-            )
-        except Exception as exc:  # noqa: BLE001 - bookkeeping must never fail the request
-            logger.warning("Could not record plan {}: {}", self._get_id(plan), exc)
+        await plan_records.record_started(self.plan_repo, plan, context, stage)
 
     async def _record_plan_ended(self, plan: Any, status: str, result: dict[str, Any] | None) -> None:
-        if self.plan_repo is None:
-            return
-        try:
-            outcome: dict[str, Any] | None = (
-                None
-                if result is None
-                else {"completed": list(result.get("completed") or []), "failed": list(result.get("failed") or [])}
-            )
-            if outcome is not None and result is not None:
-                # What "try again" decides from (PAI-ORCH-035 4.3): the class of each failed step, and the outcome check.
-                classes = failure_classes_of(result.get("results") or [])
-                if classes:
-                    outcome["failure_classes"] = classes
-                if result.get("goal_met"):
-                    outcome["goal_met"] = result["goal_met"]
-                    not_done = [
-                        v.get("reason")
-                        for v in (result.get("outcome_check") or {}).get("verdicts") or []
-                        if isinstance(v, dict) and v.get("verdict") == "not_done"
-                    ]
-                    if not_done:
-                        outcome["not_done"] = not_done
-            await self.plan_repo.set_status(self._get_id(plan), status, outcome)
-        except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
-            logger.warning("Could not close the record of plan {}: {}", self._get_id(plan), exc)
-
-    async def _sweep_interrupted_plans(self) -> list[str]:
-        """At startup a plan still marked running belongs to a process that no longer exists. Returns their ids."""
-        if self.plan_repo is None:
-            return []
-        try:
-            ids = await self.plan_repo.interrupt_live()
-            if ids:
-                logger.warning("{} plan(s) were running when the server stopped: marked interrupted", len(ids))
-            return ids
-        except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
-            logger.warning("Could not sweep interrupted plans: {}", exc)
-            return []
+        await plan_records.record_ended(self.plan_repo, self._get_id(plan), status, result)
 
 
     def apply_goal_check_flags(self, orchestrator_config: Any) -> None:
@@ -1697,27 +1641,6 @@ class TaskOrchestrator(Manager):
         if block:
             ctx.user_preferences["profile_block"] = block
 
-    def _remember_failed_run(
-        self, result: dict[str, Any], user_id: str, session_id: str | None, goal: str, request_id: str | None = None
-    ) -> None:
-        """A run that ended with a failed step and no question is remembered, so a short correction continues it.
-
-        Only capability and status go in (never output values). Bookkeeping: it can never fail the request."""
-        try:
-            rows = [r for r in (result.get("results") or []) if isinstance(r, dict)]
-            if not result.get("failed") or any(r.get("awaiting_user") for r in rows):
-                return
-            steps = "; ".join(
-                f"{r.get('capability')} {r.get('status')}"
-                + (f" ({r.get('error_kind')})" if r.get("error_kind") else "")
-                for r in rows
-                if r.get("capability") and r.get("capability") not in CHAT_CAPABILITY_IDS
-            )
-            if steps:
-                self._pending().remember_failure(user_id, session_id, goal, steps, request_id=request_id)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("could not remember the failed run: {}", exc)
-
     def _pending(self) -> PendingQuestions:
         """The open-question store (created on first use, so an orchestrator built without __init__ still works)."""
         store = getattr(self, "pending_questions", None)
@@ -1983,125 +1906,9 @@ class TaskOrchestrator(Manager):
     # MEMORY
     # =============================================================
 
-    async def _store_interaction(
-        self,
-        *,
-        goal: str,
-        result: dict[str, Any],
-        user_id: str,
-        session_id: str | None = None,
-        request_id: str | None = None,
-        success: bool = True,
-        capabilities: set[str] | None = None,
-        pitfalls: list[str] | None = None,
-    ) -> None:
-        if self.memory_manager is None:
-            raise RuntimeError("Memory manager is not configured")
-
-        tracer = get_tracer()
-        async with tracer.span(
-            "orchestrator.store_interaction",
-            side_effect=True,
-            user_id=user_id,
-            success=success,
-        ):
-            try:
-                await self.memory_manager.store_interaction(
-                    goal,
-                    result,
-                    user_id=user_id,
-                    session_id=session_id,
-                    request_id=request_id,
-                    success=success,
-                    capabilities=capabilities,
-                    pitfalls=pitfalls,
-                )
-            except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
-                logger.warning("Failed to store interaction: {}", exc)
-
-    async def sweep_stale_capability_memories(
-        self,
-        user_id: str | None = None,
-    ) -> int:
-        """
-        Remove memories that made negative claims about capabilities
-        that are now available.
-
-        Called after `CapabilityRouter.invalidate()` — i.e. any time
-        a plugin is enabled/disabled, installed, or a device comes
-        online. The read-time filter in `_chat_reply` already handles
-        correctness; this is housekeeping so the vector store doesn't
-        accumulate dead entries over time.
-
-        Returns the total number of stale documents deleted.
-        """
-        memory_manager: MemoryManager | None = self.memory_manager
-        capability_router: CapabilityRouter | None = self.capability_router
-        if memory_manager is None or capability_router is None:
-            return 0
-
-        sweep = getattr(
-            memory_manager,
-            "sweep_stale_capability_memories",
-            None,
-        )
-        if sweep is None:
-            return 0
-
-        # Resolve which users to sweep.
-        target_user = user_id or self._default_sweep_user_id()
-        if target_user is None:
-            logger.debug("sweep_stale: no user_id and no default — skipping")
-            return 0
-
-        try:
-            capabilities = set(await capability_router.list_capabilities(target_user))
-        except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
-            logger.warning(
-                "sweep_stale: could not list capabilities for {}: {}",
-                target_user,
-                exc,
-            )
-            return 0
-
-        if not capabilities:
-            return 0
-
-        total = 0
-        for cap_id in capabilities:
-            try:
-                removed = await sweep(cap_id, user_id=target_user)
-                total += removed or 0
-            except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
-                logger.debug(
-                    "sweep_stale for {} failed: {}",
-                    cap_id,
-                    exc,
-                )
-
-        if total:
-            logger.info(
-                "sweep_stale: removed {} stale memory doc(s) for user={} (now-available capabilities={})",
-                total,
-                target_user,
-                sorted(capabilities),
-            )
-        return total
-
-    def _default_sweep_user_id(self) -> str | None:
-        """
-        When `invalidate()` was called without a user_id, there is no
-        single user to sweep. Sweeping every user in the cache is the
-        most thorough option, but `CapabilityRouter` doesn't expose the
-        cache keys — and sweeping every user on every global invalidation
-        (which fires on every plugin install across all users) would be
-        wasteful.
-
-        Practical answer: skip. The read-time filter covers those cases;
-        the sweep catches the common case where a user enabled their own
-        plugin.
-        """
-        return None
+    async def sweep_stale_capability_memories(self, user_id: str | None = None) -> int:
+        """Called when a user's capabilities change (``CapabilityRouter`` change listener)."""
+        return await run_memory.sweep_stale_capability_memories(self.memory_manager, self.capability_router, user_id)
 
     async def get_status(self, *, user_id: str | None = None) -> dict[str, Any]:
         return {

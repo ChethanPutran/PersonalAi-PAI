@@ -812,7 +812,7 @@ class MemoryManager(Manager):
             return episode_id
 
     # ------------------------------------------------------------------
-    # Alias used by TaskOrchestrator._store_interaction
+    # Alias used by run_memory.store_interaction
     # ------------------------------------------------------------------
 
     async def store_interaction(

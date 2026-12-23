@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-12 / 2026-12-12 |
 | Version | 1.1 |
 | Related | [task_lifecycle.md](task_lifecycle.md) (PAI-ORCH-007), [execution_records_and_provenance.md](execution_records_and_provenance.md), [../dag_planner/staged_planning.md](../dag_planner/staged_planning.md) (PAI-ORCH-018) |
-| Implementation references | `storage/models.py` (`PlanModel`), `storage/repositories/plan.py` (`PlanRepository`), `plans/record.py` (`plan_row`, `spec_record`, `spec_from_record`), `orchestration/orchestrator.py` (`_execute_plan` wrapper, `_record_plan_started/_ended`, `_sweep_interrupted_plans`, `_run_next_stage(parent_plan_id=)`), `api/routes/plans.py`, `app_context.py` |
+| Implementation references | `storage/models.py` (`PlanModel`), `storage/repositories/plan.py` (`PlanRepository`), `plans/record.py` (`plan_row`, `spec_record`, `spec_from_record`), `orchestration/orchestrator.py` (`_execute_plan` wrapper, `orchestration/plan_records.py`, `_run_next_stage(parent_plan_id=)`), `api/routes/plans.py`, `app_context.py` |
 
 ## 2. Problem Statement
 

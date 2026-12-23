@@ -234,7 +234,7 @@ def orchestrator(plans, attempts, *, enabled=True):
     o = TaskOrchestrator.__new__(TaskOrchestrator)
     o._initialized = True
     o.command_registry = SimpleNamespace(is_command=lambda goal: False)
-    o.context_manager, o.user_profiles = ContextManagerStub(), None
+    o.context_manager, o.user_profiles, o.memory_manager = ContextManagerStub(), None, None
 
     async def no_devices(user_id):
         return []
@@ -467,13 +467,13 @@ async def test_an_answer_and_a_correction_link_to_the_request_that_asked_or_fail
     assert follow_ups(tracer, "req-answer") == [("answer", "req-asked")]
     assert [link.trace_id for link in build_chain(tracer.store, "req-asked").linked] == ["req-answer"]
 
-    o._remember_failed_run(
+    o._pending().remember_failed_run(
         {"failed": ["t"], "results": [{"capability": "files.write", "status": "failed"}]}, "u1", "sess-1", "save it", "req-f"
     )
     await o.run(user_id="u1", goal="the folder is received", session_id="sess-1", request_id="req-fix")
     assert follow_ups(tracer, "req-fix") == [("correction", "req-f")]
 
-    o._remember_failed_run(
+    o._pending().remember_failed_run(
         {"failed": ["t"], "results": [{"capability": "files.write", "status": "failed"}]}, "u1", "sess-1", "save it", "req-f"
     )
     long_message = " ".join(["something"] * 40)  # a long message after a failure is a new request: no link

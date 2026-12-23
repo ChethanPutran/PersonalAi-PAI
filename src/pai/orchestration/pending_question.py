@@ -14,6 +14,11 @@ from __future__ import annotations
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
+from typing import Any
+
+from loguru import logger
+
+from pai.planning.goal_decomposer import CHAT_CAPABILITY_IDS
 
 MAX_GOAL = 1500
 MAX_QUESTION = 300
@@ -69,6 +74,27 @@ class PendingQuestions:
         )
         while len(self._items) > self.max_entries:
             self._items.popitem(last=False)
+
+    def remember_failed_run(
+        self, result: dict[str, Any], user_id: str, session_id: str | None, goal: str, request_id: str | None = None
+    ) -> None:
+        """A run that ended with a failed step and no question is remembered, so a short correction continues it.
+
+        Only capability and status go in (never output values). Bookkeeping: it can never fail the request."""
+        try:
+            rows = [r for r in (result.get("results") or []) if isinstance(r, dict)]
+            if not result.get("failed") or any(r.get("awaiting_user") for r in rows):
+                return
+            steps = "; ".join(
+                f"{r.get('capability')} {r.get('status')}"
+                + (f" ({r.get('error_kind')})" if r.get("error_kind") else "")
+                for r in rows
+                if r.get("capability") and r.get("capability") not in CHAT_CAPABILITY_IDS
+            )
+            if steps:
+                self.remember_failure(user_id, session_id, goal, steps, request_id=request_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("could not remember the failed run: {}", exc)
 
     def is_asking(self, user_id: str | None, session_id: str | None) -> bool:
         """Whether this session waits for the answer to a question. Looks only: nothing is consumed."""

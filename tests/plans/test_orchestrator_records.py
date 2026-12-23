@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from pai.orchestration.orchestrator import TaskOrchestrator
+from pai.orchestration.plan_records import interrupt_running
 from pai.planning.models import Plan, TaskSpec
 
 
@@ -117,7 +118,7 @@ def test_without_a_repository_nothing_is_recorded_and_nothing_breaks():
 
 def test_startup_marks_plans_that_were_running_as_interrupted_and_survives_a_broken_database():
     repo = Repo()
-    asyncio.run(make(repo, None)._sweep_interrupted_plans())
+    asyncio.run(interrupt_running(repo))
     assert repo.swept == 1
-    asyncio.run(make(Repo(fail=True), None)._sweep_interrupted_plans())  # must not raise
-    asyncio.run(make(None, None)._sweep_interrupted_plans())
+    asyncio.run(interrupt_running(Repo(fail=True)))  # must not raise
+    asyncio.run(interrupt_running(None))

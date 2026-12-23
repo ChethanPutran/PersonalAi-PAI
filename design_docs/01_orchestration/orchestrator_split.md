@@ -11,7 +11,7 @@
 | Owner | Chethan |
 | Created | 2026-12-23 |
 | Last Updated | 2026-12-23 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Related Documents | [request pipeline](request_pipeline.md), [durable state](execution_engine/durable_state.md), [goal checks](dag_planner/goal_checks.md) |
 | Related ADRs | none |
 | Implementation References | `src/pai/orchestration/orchestrator.py`, `resume_flow.py`, `auto_resume.py`, `capability_effects.py`, `request_strategy.py`, `hierarchical_flow.py` |
@@ -47,7 +47,7 @@ audit stay the ones every plan passes. Pure decisions become plain functions, wi
 | 2 | "Try again" (`_retry_turn` and what it calls) | `retry_flow.py` | Done 2026-12-23 |
 | 3 | Composing the reply (`_chat_reply`, `_ask_user`, `_say_directly`, `_deliver_text`) | `reply_composer.py` | Done 2026-12-23 |
 | 4 | Outcome check, replanning a failed part, and what a failure means to the user and the trace | `outcome_flow.py`, `recovery_flow.py`, `failure_report.py` | Done 2026-12-23 |
-| 5 | Plan records, memory storage and the memory sweep | their own modules | Planned |
+| 5 | Plan records, memory storage, the memory sweep and remembering a failed run | `plan_records.py`, `run_memory.py`, `pending_question.py` | Done 2026-12-23 |
 | 6 | `_run` itself, cut into named phases | stays in `orchestrator.py` | Planned |
 
 ## 6. Design Alternatives
@@ -73,6 +73,9 @@ the tests reach the reply through them.
 Step 4 done: `OutcomeFlow.check` and `RecoveryFlow.replan`; the user messages, undo hints and trace summary of a failed run are plain
 functions in `failure_report.py`. `orchestrator.py` has 2202 lines. `apply_goal_check_flags` stays, because the settings reload calls it.
 
+Step 5 done: plain functions that take the store they write to; a failed run is remembered by `PendingQuestions` itself. `orchestrator.py`
+has 2009 lines.
+
 ## 9. Testing and Validation
 
 The existing suites are the proof: a moved piece keeps its tests, and only the name they reach it by may change. Step 1:
@@ -91,3 +94,4 @@ The existing suites are the proof: a moved piece keeps its tests, and only the n
 | 1.1 | 2026-12-23 | Step 2 |
 | 1.2 | 2026-12-23 | Step 3 |
 | 1.3 | 2026-12-23 | Step 4 |
+| 1.4 | 2026-12-23 | Step 5 |
