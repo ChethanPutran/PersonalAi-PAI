@@ -66,7 +66,7 @@ Registering marks the device ONLINE even though no WebSocket exists yet; real co
 
 - Identity is by shared state files and by the heuristic twin match; a cloned `device_id` file on two machines makes them one device (they will fight over the connection: the newest WebSocket replaces the older).
 - The twin heuristic is by name, so two offline devices with the same name and hostname are never merged and one reinstall adds a record.
-- Registry restore after a restart relies on the DB row; list calls reload from DB when a user's registry slice is empty (`list_devices`), which is a drift workaround, not a proof of consistency.
+- Registry restore after a restart relies on the DB row; list calls reload from DB when a user's registry slice is empty (`list_devices`), which is a drift workaround, not a proof of consistency. That reload only adds devices the registry lacks; it never changes who is online (ISS-0408).
 - Inconsistent ownership errors: `disconnect` and `DELETE` answer 403 "Not your device" and `invoke` 403 "Device belongs to a different user", while `remote-access`, `rename`, `heartbeat` and `trust` answer 404. This leaks that the id exists, contrary to the "someone else's device = not found" rule stated in CLAUDE.md for remote access.
 
 ## 6. Implementation Tasks / Acceptance (for follow-up)
@@ -83,3 +83,4 @@ Implemented. `tests/devices/test_reinstall_dedupe.py` (offline twin reused, onli
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-23 | 1.1 | The list reload no longer puts other devices offline | ISS-0408 |

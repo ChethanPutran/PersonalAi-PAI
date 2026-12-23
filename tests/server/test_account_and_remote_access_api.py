@@ -318,6 +318,29 @@ def test_the_capabilities_help_page_is_public_static_and_has_no_user_data(world)
     assert "What you can ask PAI" in page.text and "alice@example.com" not in page.text
 
 
+def test_a_user_without_devices_does_not_put_other_peoples_devices_offline(world):
+    """ISS-0408: their empty list reloads the stored devices; who is online now must survive that."""
+    client, alice, _mallory, dev = world
+
+    def presence():
+        row = next(d for d in client.get("/api/v1/account/devices", headers=alice).json()["devices"] if d["id"] == dev)
+        return row["status"]
+
+    client.post(f"/api/v1/devices/{dev}/heartbeat", headers={**alice, "X-PAI-Device-Id": dev})
+    assert presence() == "online"
+    newcomer = signup(client, "newcomer@example.com")
+    assert client.get("/api/v1/account/devices", headers=newcomer).json()["devices"] == []
+    assert presence() == "online"
+
+    async def stored() -> str:
+        from pai.storage.models import DeviceModel
+
+        async with client.app.state.context.database.session() as session:
+            return (await session.get(DeviceModel, dev)).status
+
+    assert client.portal.call(stored) == "online"
+
+
 def test_device_plugins_lists_ids_from_online_devices_only(world):
     """ISS-0282: the web chat starters need what the caller's online devices have; others' devices never leak."""
     client, alice, mallory, dev = world
