@@ -40,7 +40,7 @@ from pai.orchestration.orchestrator import (
 from pai.orchestration.streaming import ReplySink
 from pai.planning.dag_models import DagStartedEvent
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
-from pai.security.tokens.login_revocation import authenticate_login_token
+from pai.security.tokens.stream_ticket import authenticate_stream
 from pai.storage.models import ChatSessionModel
 from pai.storage.repositories.chat import ChatRepository
 from pai_bus import Event
@@ -847,8 +847,8 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
     open produces a stream of `chat.status` events on the event bus;
     this route filters them by session_id and forwards the payload.
 
-    Auth: `?token=<jwt>` on the query string (same pattern as the
-    device WS at `/devices/{id}/ws`).
+    Auth: ``Authorization: Bearer`` header, or a single-use ``?ticket=`` from ``POST /auth/stream-ticket``
+    (ISS-0442); ``?token=<jwt>`` only while the deprecated ``allow_token_in_url`` is on.
 
     Ownership: a not-yet-existing session is allowed — the first POST
     creates it under the caller. An existing session owned by another
@@ -856,7 +856,7 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
     """
     # ── 1. Auth ──
     # Signature, expiry AND revocation (password changed or account deleted since: F-SEC-A7, ISS-0429).
-    user_id = await authenticate_login_token(websocket.app.state.context, websocket.query_params.get("token"))
+    user_id = await authenticate_stream(websocket.app.state.context, websocket.headers, websocket.query_params)
     if user_id is None:
         await websocket.close(code=4401)
         return

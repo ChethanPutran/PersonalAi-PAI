@@ -39,8 +39,8 @@ start a log channel, push a switch change) and everything the device reports (re
 
 | Endpoint | File | Auth | Purpose |
 |---|---|---|---|
-| `WS /api/v1/devices/{id}/ws?token=<jwt>` | `api/routes/devices.py:684` | login JWT, or a device-scoped JWT whose `dev` equals `{id}` | the device socket (this document) |
-| `WS /tasks/{session_id}/stream?token=<jwt>` | `api/routes/tasks.py:391` | login JWT in the query string | chat-session status and confirmation requests ([sse_streaming.md](sse_streaming.md)) |
+| `WS /api/v1/devices/{id}/ws` (header, `?ticket=`, deprecated `?token=`: ISS-0442) | `api/routes/devices.py:684` | login JWT, or a device-scoped JWT whose `dev` equals `{id}` | the device socket (this document) |
+| `WS /tasks/{session_id}/stream` | `api/routes/tasks.py:391` | login JWT as `Authorization: Bearer`, single-use `?ticket=`, or the deprecated `?token=` (ISS-0442) | chat-session status and confirmation requests ([sse_streaming.md](sse_streaming.md)) |
 | `WS /channels/{id}/stream?ticket=&from_seq=` | `api/routes/channels.py:103` | single-use 60 s ticket | log viewer ([channels_log_tail.md](channels_log_tail.md)) |
 | `WS /terminal/{id}/stream?ticket=&cols=&rows=` | `api/routes/terminal.py:108` | single-use 60 s ticket | shell viewer ([live_terminal.md](live_terminal.md)) |
 | `WS /agents/{id}/ws`, `WS /voice/stream` | `api/routes/agents.py`, `voice.py` | login JWT | out of scope here (modules 11 and voice) |

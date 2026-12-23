@@ -172,20 +172,49 @@ async def authed_client():
         yield c
 
 
-async def test_query_token_accepted_only_on_the_sse_path(authed_client):
+async def test_the_login_token_is_never_taken_from_the_sse_url(authed_client):
+    """ISS-0442: the SSE stream used to take ``?token=<jwt>``; the login token in a URL ends up in logs."""
     tok = create_access_token("u1")
     ev = f"{API_PREFIX}/tasks/s1/events"
     assert (await authed_client.get(ev)).status_code == 401  # no token
-    r = await authed_client.get(ev, params={"token": tok})
-    assert r.status_code == 200 and r.json() == {"user": "u1"}
+    assert (await authed_client.get(ev, params={"token": tok})).status_code == 401  # never from the URL any more
     r = await authed_client.get(ev, headers={"Authorization": f"Bearer {tok}"})
-    assert r.status_code == 200
-    assert (await authed_client.get(ev, params={"token": "garbage"})).status_code == 401
-    # a query token must NOT work anywhere else
+    assert r.status_code == 200 and r.json() == {"user": "u1"}
     assert (await authed_client.get(f"{API_PREFIX}/tasks", params={"token": tok})).status_code == 401
     assert (
         await authed_client.get(f"{API_PREFIX}/tasks", headers={"Authorization": f"Bearer {tok}"})
     ).status_code == 200
+
+
+class _AlwaysCurrent:
+    async def is_current(self, user_id, issued_at):
+        return True
+
+
+async def test_a_stream_ticket_opens_the_sse_stream_once_and_only_there():
+    from pai.security.tokens.stream_ticket import issue_stream_ticket
+
+    app = FastAPI()
+    app.add_middleware(AuthMiddleware)
+    app.state.context = SimpleNamespace(login_guard=_AlwaysCurrent())
+
+    @app.get(f"{API_PREFIX}/tasks/{{sid}}/events")
+    async def events(sid: str, request: Request):
+        return {"user": request.state.user_id}
+
+    @app.get(f"{API_PREFIX}/tasks")
+    async def listing(request: Request):
+        return {"user": request.state.user_id}
+
+    ev = f"{API_PREFIX}/tasks/s1/events"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        ticket = issue_stream_ticket(app.state.context, "u1", create_access_token("u1"))
+        r = await c.get(ev, params={"ticket": ticket})
+        assert r.status_code == 200 and r.json() == {"user": "u1"}
+        used = await c.get(ev, params={"ticket": ticket})  # single use
+        assert used.status_code == 401 and used.json()["code"] == "invalid_ticket"
+        other = issue_stream_ticket(app.state.context, "u1", create_access_token("u1"))
+        assert (await c.get(f"{API_PREFIX}/tasks", params={"ticket": other})).status_code == 401  # SSE path only
 
 
 # ───────────────────────── one user never sees another's events (ISS-0435) ─────────────────────────

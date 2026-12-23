@@ -34,7 +34,7 @@ The agent is a long-running process that:
 
 1. **Authenticates** with the backend using email + password (`POST /auth/login`), caching the JWT and refreshing it automatically on expiry or `401`.
 2. **Registers** itself as a device (`POST /devices/register`), persisting the assigned `device_id` in `~/.pai/state/device_id` so restarts are idempotent.
-3. **Maintains a WebSocket** to `/devices/{id}/ws?token=<jwt>` — the channel the backend uses to push installs, uninstalls, and capability invocations.
+3. **Maintains a WebSocket** to `/devices/{id}/ws` (credential in an `Authorization: Bearer` header, never in the URL: ISS-0442) — the channel the backend uses to push installs, uninstalls, and capability invocations.
 4. **Reconciles** state every 60 seconds by comparing:
    - the backend's `device_plugins` table (desired state)
    - what's actually on disk in `~/.pai/plugins/` (installed state)

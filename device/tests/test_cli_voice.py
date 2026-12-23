@@ -379,3 +379,22 @@ async def test_voice_runs_a_session_through_the_command(tmp_path):
     ctx = make_ctx(make_client(r), tmp_path)
     code = await voicecli.cmd_voice(vargs(text_only=True), ctx, audio=FakeAudio(), connect=lambda url, **k: ws)
     assert code == 0 and ws.json_sent()[0]["type"] == "session.start"
+
+
+@pytest.mark.asyncio
+async def test_the_login_token_goes_in_a_header_not_the_url(tmp_path):
+    """ISS-0442: a token in a WebSocket URL ends up in proxy and access logs."""
+    r = Routes()
+    r.add("GET", "/voice/capabilities", json_body={"available": True, "stt": "x", "tts": "y"})
+    ws = FakeWS([READY, {"type": "session.ended", "reason": "bye"}])
+    ctx = make_ctx(make_client(r), tmp_path)
+    seen = {}
+
+    def connect(url, **k):
+        seen["url"], seen["kw"] = url, k
+        return ws
+
+    assert await voicecli.cmd_voice(vargs(text_only=True), ctx, audio=FakeAudio(), connect=connect) == 0
+    token = await ctx.client.ensure_token()
+    assert "token=" not in seen["url"] and token not in seen["url"]
+    assert seen["kw"]["additional_headers"] == {"Authorization": f"Bearer {token}"}

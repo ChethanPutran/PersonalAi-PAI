@@ -110,14 +110,10 @@ class ChatStatusService extends ChangeNotifier {
     try {
       final wsBase = api.baseUrl.replaceFirst('http://', 'ws://').replaceFirst('https://', 'wss://');
 
-      // URL-encode the token. JWTs are base64url so they're normally
-      // URL-safe, but explicit encoding costs nothing and prevents a
-      // future scheme (opaque tokens, refresh tokens with '+' or '=')
-      // from silently producing a malformed URL.
-      final url = Uri.parse(
-        '$wsBase/api/v1/chat/$sessionId/stream'
-        '?token=${Uri.encodeComponent(token)}',
-      );
+      // A single-use ticket, not the login token, authenticates the URL (ISS-0442). Uri encodes the value.
+      final auth = await api.streamAuthQuery();
+      if (_disposed) return;
+      final url = Uri.parse('$wsBase/api/v1/chat/$sessionId/stream').replace(queryParameters: auth.isEmpty ? null : auth);
       debugPrint('[ChatStatus] connecting to ${redactUrl(url)}');
 
       final ws = WebSocketChannel.connect(url);

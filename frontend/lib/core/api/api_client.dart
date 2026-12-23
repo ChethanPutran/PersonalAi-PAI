@@ -126,6 +126,24 @@ class ApiClient {
     return _run('POST', uri, () => http.post(uri, headers: {..._headers, ...?headers}, body: jsonEncode(body)));
   }
 
+  /// The query parameter that authenticates ONE stream URL (WebSocket / SSE), so the login token never goes in a
+  /// URL, where proxies and access logs keep it (ISS-0442): `{'ticket': <single-use, 60 s>}` from
+  /// `POST /auth/stream-ticket`. From a server that has no such route yet (or when the call fails) it is
+  /// `{'token': <login token>}`, the old way, so the app still connects. Empty when signed out.
+  /// Call it once per connection attempt: a ticket works once.
+  Future<Map<String, String>> streamAuthQuery() async {
+    final token = authToken;
+    if (token == null || token.isEmpty) return const {};
+    try {
+      final r = await post('/auth/stream-ticket', const <String, dynamic>{});
+      final ticket = r is Map ? r['ticket'] : null;
+      if (ticket is String && ticket.isNotEmpty) return {'ticket': ticket};
+    } catch (e) {
+      debugPrint('[ApiClient] no stream ticket ($e); using the login token in the URL');
+    }
+    return {'token': token};
+  }
+
   /// Full URL for [path] (after the `/api/v1` prefix) — for callers that stream
   /// (SSE) and so can't go through [get]/[post].
   Uri urlFor(String path) => _uri(path);

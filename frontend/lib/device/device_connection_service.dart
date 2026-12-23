@@ -42,9 +42,13 @@ class DeviceConnectionService {
 
   StreamSubscription? _streamSub;
 
-  /// JWT sent as `?token=` on the WebSocket URL.
-  /// The WS endpoint validates it before accepting the connection.
+  /// The login token. It goes in the URL as `?token=` only when [streamAuth] is not given (or gives nothing), the
+  /// old way; the WS endpoint validates it before accepting the connection.
   final String? token;
+
+  /// The query parameter that authenticates one connection attempt: a single-use `{'ticket': ...}` from the server
+  /// (`ApiClient.streamAuthQuery`), so the login token stays out of the URL (ISS-0442). Asked again on every attempt.
+  final Future<Map<String, String>> Function()? streamAuth;
 
   WebSocketChannel? _channel;
 
@@ -83,6 +87,7 @@ class DeviceConnectionService {
     required this.baseUrl,
     required this.deviceId,
     this.token,
+    this.streamAuth,
     RemoteAccessController? remoteAccess,
     ResourceReporter? resources,
   }) : remoteAccess = remoteAccess ?? RemoteAccessController(),
@@ -136,14 +141,9 @@ class DeviceConnectionService {
   // URL
   // -----------------------------------------------------------------
 
-  String get _webSocketUrl {
+  String _webSocketUrl(Map<String, String> params) {
     final uri = Uri.parse(baseUrl);
     final scheme = uri.scheme == 'https' ? 'wss' : 'ws';
-
-    final params = <String, String>{};
-    if (token != null && token!.isNotEmpty) {
-      params['token'] = token!;
-    }
 
     // baseUrl is the bare host (e.g. http://10.217.53.74:8000).
     // The backend mounts devices under /api/v1, so the WS path must
@@ -166,11 +166,13 @@ class DeviceConnectionService {
 
   String _safeLogUri(Uri uri) {
     final qp = Map<String, String>.from(uri.queryParameters);
-    final t = qp['token'];
-    if (t != null && t.length > 16) {
-      qp['token'] =
-          '${t.substring(0, 6)}…${t.substring(t.length - 4)} '
-          '(${t.length} chars)';
+    for (final key in const ['token', 'ticket']) {
+      final t = qp[key];
+      if (t != null && t.length > 16) {
+        qp[key] =
+            '${t.substring(0, 6)}…${t.substring(t.length - 4)} '
+            '(${t.length} chars)';
+      }
     }
     return uri.replace(queryParameters: qp).toString();
   }
@@ -199,7 +201,15 @@ class DeviceConnectionService {
     _channel = null;
 
     try {
-      final uri = Uri.parse(_webSocketUrl);
+      final fromServer = streamAuth == null ? const <String, String>{} : await streamAuth!();
+      final params = fromServer.isNotEmpty
+          ? fromServer
+          : (token != null && token!.isNotEmpty ? {'token': token!} : const <String, String>{});
+      if (_disposed || _manualDisconnect) {
+        _setState(DeviceConnectionState.disconnected);
+        return;
+      }
+      final uri = Uri.parse(_webSocketUrl(params));
       debugPrint('[DeviceConnection] Connecting to ${_safeLogUri(uri)}');
 
       final channel = WebSocketChannel.connect(uri);

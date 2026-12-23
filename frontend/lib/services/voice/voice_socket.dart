@@ -43,7 +43,8 @@ class WebSocketVoiceTransport implements VoiceTransport {
   }
 }
 
-/// `ws(s)://<host>/api/v1/voice/stream?token=<jwt>` from the API client.
+/// `ws(s)://<host>/api/v1/voice/stream?ticket=<single use>` from the API client (ISS-0442: the login token stays out
+/// of the URL; `?token=<jwt>` only from a server without tickets).
 VoiceTransportFactory voiceTransportFor(ApiClient api) {
   return () async {
     final token = api.authToken;
@@ -51,7 +52,8 @@ VoiceTransportFactory voiceTransportFor(ApiClient api) {
       throw StateError('Not signed in: no auth token for the voice stream');
     }
     final wsBase = api.baseUrl.replaceFirst('http://', 'ws://').replaceFirst('https://', 'wss://');
-    final url = Uri.parse('$wsBase${api.apiPrefix}/voice/stream?token=${Uri.encodeComponent(token)}');
+    final auth = await api.streamAuthQuery();
+    final url = Uri.parse('$wsBase${api.apiPrefix}/voice/stream').replace(queryParameters: auth.isEmpty ? null : auth);
     return WebSocketVoiceTransport.connect(url);
   };
 }

@@ -10,6 +10,7 @@ from typing import Any
 
 from loguru import logger
 
+from pai_trace.access_redact import redact_query_secrets
 from pai_trace.logging_config import (
     LogFileConfig,
     LoggingConfig,
@@ -51,7 +52,8 @@ class InterceptHandler(logging.Handler):
                 exception=record.exc_info,
             ).log(
                 level,
-                record.getMessage(),
+                # A stream URL's ?token= / ?ticket= never reaches a log file, whichever library logged it (ISS-0442).
+                redact_query_secrets(record.getMessage()),
             )
 
         finally:

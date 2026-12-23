@@ -596,6 +596,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         baseUrl: api.baseUrl,
         deviceId: id,
         token: auth.token,
+        streamAuth: api.streamAuthQuery,
         remoteAccess: remoteAccess,
         resources: resourceReporter,
       );

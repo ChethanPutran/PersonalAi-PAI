@@ -58,6 +58,16 @@ class TicketStore:
             return None
         return entry.user_id
 
+    def redeem_any(self, ticket: str) -> tuple[str, str] | None:
+        """``(user_id, channel_id)`` of a valid, unused ticket (now used up), whatever its channel, else None."""
+        if not isinstance(ticket, str) or not ticket or len(ticket) > MAX_TICKET_LEN:
+            return None
+        with self._lock:
+            entry = self._by_hash.pop(self._hash(ticket), None)
+        if entry is None or entry.expires < self._clock():
+            return None
+        return entry.user_id, entry.channel_id
+
     def revoke_channel(self, channel_id: str) -> None:
         with self._lock:
             for h in [h for h, e in self._by_hash.items() if e.channel_id == channel_id]:

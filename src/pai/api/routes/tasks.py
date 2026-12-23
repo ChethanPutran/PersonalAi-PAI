@@ -28,7 +28,7 @@ from pai.common.enums.permission import ConsentScope
 from pai.orchestration.orchestrator import TaskOrchestrator
 from pai.planning.dag_models import CancelOutcome
 from pai.security.consent.models import ConsentError, GrantRequest
-from pai.security.tokens.login_revocation import authenticate_login_token
+from pai.security.tokens.stream_ticket import authenticate_stream
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError
 from pai.tasks.models import Task, TaskStatus
 from pai.tasks.store import TaskNotFoundError
@@ -466,8 +466,8 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
     open produces a stream of `chat.status` events on the event bus;
     this route filters them by session_id and forwards the payload.
 
-    Auth: `?token=<jwt>` on the query string (same pattern as the
-    device WS at `/devices/{id}/ws`).
+    Auth: ``Authorization: Bearer`` header, or a single-use ``?ticket=`` from ``POST /auth/stream-ticket``
+    (ISS-0442); ``?token=<jwt>`` only while the deprecated ``allow_token_in_url`` is on.
 
     Ownership: a not-yet-existing session is allowed — the first POST
     creates it under the caller. An existing session owned by another
@@ -476,7 +476,7 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
     # ── 1. Auth ──
     context = websocket.app.state.context
     # Signature, expiry AND revocation: a token from before a password change is refused here too (ISS-0429).
-    user_id = await authenticate_login_token(context, websocket.query_params.get("token"))
+    user_id = await authenticate_stream(context, websocket.headers, websocket.query_params)
     if user_id is None:
         await websocket.close(code=4401)
         return
@@ -567,8 +567,8 @@ async def task_events_sse(
 ) -> StreamingResponse:
     """Live ``task.*`` / ``dag.*`` events for a chat session as ``text/event-stream``.
 
-    Auth: ``Authorization: Bearer`` / cookie, or ``?token=`` (for ``EventSource``, which
-    cannot set headers; tokens in URLs end up in logs, so prefer the header).
+    Auth: ``Authorization: Bearer`` / cookie, or a single-use ``?ticket=`` from ``POST /auth/stream-ticket`` (for
+    ``EventSource``, which cannot set headers). The login token is never taken from this URL (ISS-0442).
     """
     access = await check_stream_access(context, session_id, user_id)
     if access == StreamAccess.FORBIDDEN:

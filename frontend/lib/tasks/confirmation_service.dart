@@ -31,17 +31,19 @@ class PendingConfirmation {
 }
 
 /// The WebSocket that carries `task.*` events (incl. `task.confirmation_requested`) for one chat session:
-/// `WS /tasks/{session_id}/stream?token=<jwt>`. (`/tasks/stream` is NOT a WebSocket route — it only matches
-/// `GET /tasks/{task_id}` — so a socket opened there is closed at once and no approval prompt would ever reach the user.)
+/// `WS /tasks/{session_id}/stream?ticket=<single use>` (ISS-0442; `?token=<jwt>` only from a server without tickets).
+/// (`/tasks/stream` is NOT a WebSocket route — it only matches `GET /tasks/{task_id}` — so a socket opened there is
+/// closed at once and no approval prompt would ever reach the user.)
 @visibleForTesting
 Uri confirmationSocketUri({
   required String wsBase,
   required String apiPrefix,
   required String sessionId,
-  required String token,
+  String? token,
+  String? ticket,
 }) => Uri.parse(
   '$wsBase$apiPrefix/tasks/${Uri.encodeComponent(sessionId)}/stream'
-  '?token=${Uri.encodeComponent(token)}',
+  '${ticket != null ? '?ticket=${Uri.encodeComponent(ticket)}' : token != null ? '?token=${Uri.encodeComponent(token)}' : ''}',
 );
 
 class ConfirmationService extends ChangeNotifier {
@@ -85,11 +87,14 @@ class ConfirmationService extends ChangeNotifier {
       // Remove trailing slash if present to avoid double slashes
       final cleanBase = base.endsWith('/') ? base.substring(0, base.length - 1) : base;
 
+      final auth = await api.streamAuthQuery();
+      if (_disposed) return;
       final url = confirmationSocketUri(
         wsBase: cleanBase,
         apiPrefix: api.apiPrefix,
         sessionId: sessionId,
-        token: token,
+        token: auth['token'],
+        ticket: auth['ticket'],
       );
 
       debugPrint('[ConfirmationService] Connecting to WebSocket: ${redactUrl(url)}');

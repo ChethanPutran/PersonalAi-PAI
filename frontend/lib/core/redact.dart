@@ -1,3 +1,4 @@
-/// Log-safe form of a URL: the `token` query value (a JWT) is replaced, nothing else changes.
+/// Log-safe form of a URL: the `token` (a JWT) and `ticket` (single use, ISS-0442) query values are replaced,
+/// nothing else changes.
 String redactUrl(Object url) =>
-    url.toString().replaceAllMapped(RegExp(r'([?&]token=)[^&#\s]+'), (m) => '${m[1]}<redacted>');
+    url.toString().replaceAllMapped(RegExp(r'([?&](?:token|ticket)=)[^&#\s]+'), (m) => '${m[1]}<redacted>');

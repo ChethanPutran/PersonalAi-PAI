@@ -13,6 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from pai.agent.runtime import RuntimeLimits
 from pai.api.routes import agents as agents_routes
+from pai.security.tokens import stream_ticket
 
 
 def build(llm, source=None, limits=None):
@@ -43,7 +44,7 @@ def ws_token_is_the_user(monkeypatch):
     async def _authenticate(context, token):
         return token if token and token != "bad" else None
 
-    monkeypatch.setattr(agents_routes, "authenticate_login_token", _authenticate)
+    monkeypatch.setattr(stream_ticket, "authenticate_login_token", _authenticate)  # behind authenticate_stream
 
 
 def H(user="alice"):

@@ -46,8 +46,10 @@ from pai.security.tokens.auth import (
     ahash_password,
     averify_password,
     create_access_token,
+    decode_access_token,
 )
 from pai.security.tokens.login_revocation import login_guard_for, revoke_before_now, revoke_login_token
+from pai.security.tokens.stream_ticket import STREAM_TICKET_TTL_S, issue_stream_ticket
 from pai.security.two_factor import (
     CHALLENGE_TTL,
     CodeKind,
@@ -740,3 +742,28 @@ async def me(
             timezone=user.timezone,
             locale=user.locale,
         )
+
+
+# ============================================================
+# Stream tickets (ISS-0442)
+# ============================================================
+
+
+class StreamTicketResponse(BaseModel):
+    """A single-use ticket that opens ONE stream (WebSocket or SSE) as ``?ticket=``."""
+
+    ticket: str
+    expires_in: int
+
+
+@router.post("/stream-ticket", response_model=StreamTicketResponse)
+async def stream_ticket(request: Request, user_id: str = Depends(get_current_user)) -> StreamTicketResponse:
+    """Trade the login token (header or cookie) for a 60-second, single-use stream ticket, so a browser's
+    ``new WebSocket()`` / ``new EventSource()`` never carries the login token in its URL. A device credential cannot ask
+    for one (``device_path_allowed`` refuses this path), and a ticket dies with its login (password change, deletion).
+    """
+    token = getattr(request.state, "token", None)
+    if not token or getattr(request.state, "device_scope", None) or decode_access_token(token) != user_id:
+        raise HTTPException(403, "A stream ticket needs a signed-in login")
+    ticket = issue_stream_ticket(request.app.state.context, user_id, token)
+    return StreamTicketResponse(ticket=ticket, expires_in=int(STREAM_TICKET_TTL_S))

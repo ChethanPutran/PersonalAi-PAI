@@ -35,6 +35,18 @@ void main() {
     expect(u.path.endsWith('/tasks/stream'), isFalse); // not a WebSocket route
   });
 
+  test('a single-use ticket replaces the login token in the socket URL (ISS-0442)', () {
+    final u = confirmationSocketUri(
+      wsBase: 'ws://h:8000',
+      apiPrefix: '/api/v1',
+      sessionId: 's1',
+      token: 'jwt',
+      ticket: 't+1',
+    );
+    expect(u.toString(), 'ws://h:8000/api/v1/tasks/s1/stream?ticket=t%2B1');
+    expect(u.toString().contains('jwt'), isFalse);
+  });
+
   test('an event with a confirmation block yields the server-provided scopes', () {
     final svc = make(FakeApi())
       ..handleMessage(jsonEncode(event(confirmation: confirmationJson(scopes: const ['once', 'session']))));

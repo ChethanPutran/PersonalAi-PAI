@@ -57,7 +57,7 @@ task was authorized. They must not be interchangeable.
 ### `AuthMiddleware` (`api/middleware/auth.py`)
 - Public: a fixed set of exact paths (18-40, including `/auth/login`, `/auth/register`, `/auth/refresh`, `/devices/enroll`) and the prefixes
   `/admin/static/`, `/theme/` (50).
-- Token from `Authorization: Bearer`, else the `access_token` cookie, else `?token=` only for `GET /tasks/{session}/events` (70-84).
+- Token from `Authorization: Bearer`, else the `access_token` cookie; `GET /tasks/{session}/events` (SSE) also takes a single-use `?ticket=` and never `?token=` any more (ISS-0442, see section 10).
 - Order: `decode_access_token`; if `None`, `decode_device_token`; a device token on a path not in the allow-list gets 403 `device_scope`
   (98-109). State carries `user_id` and `device_scope` (135).
 
@@ -115,7 +115,7 @@ the combined run on 2026-12-11.
 ## 9. Testing and Validation
 
 Acceptance: a token minted with another secret, with `typ=device`, or expired decodes to `None`; a device token on `/chat` or another device's
-path is refused. Not covered by a test found: the `?token=` query path is limited to the SSE route.
+path is refused. Stream tickets and header auth on sockets: `tests/security/test_stream_tickets.py`, `tests/task_events/test_task_sse.py` (ISS-0442).
 
 ## 10. Known Limitations and Future Work
 
@@ -139,6 +139,8 @@ cached 30 s; deletion forgets it at once. **Login tokens now die with the accoun
   or it gets 403 `cross_site_request` (`pai/api/csrf.py`, `AuthMiddleware`). Sibling sub-domains are the same "site" for
   SameSite, so the cookie alone was not enough. Bearer-header requests are unaffected.
 
+**Tokens out of URLs (ISS-0442, 2026-12-23).** The 7-day login token used to travel as `?token=` on every WebSocket and on the SSE task stream, where proxies, Cloudflare and uvicorn's logs keep it (uvicorn logs WebSocket request lines on `uvicorn.error`, which the ISS-0097 filter did not cover). Now `pai.security.tokens.stream_ticket.authenticate_stream` is the one way a login socket (chat, agents, tasks, voice) authenticates: an `Authorization: Bearer` header first (native clients, the device agent), else a single-use `?ticket=` from `POST /auth/stream-ticket` (called with the header or cookie; 60 s, stored only as a hash in a `TicketStore`, bound to the user and to the issuing token's `iat`, so a password change or deletion in between refuses it; a device credential cannot ask for one), else the DEPRECATED `?token=` while `security.authentication.allow_token_in_url` is on (default on, for apps and device agents installed before this change). The device socket takes the same three (header for device credentials too). The SSE task stream takes the header, the cookie or a ticket, never `?token=`. Clients: the app asks a ticket per connection attempt (`ApiClient.streamAuthQuery`, falls back to `?token=` from a server without the route), the web chat's voice socket uses a ticket, the device agent and `pai-device voice` send the header. Logs: `RedactTokenFilter` is on `uvicorn.access`, `uvicorn.error` and the `websockets` loggers, and the loguru bridge redacts `token=` / `ticket=` / `access_token=` in every forwarded message. Remaining: turn `allow_token_in_url` off once every installed app and agent is updated; tickets live in one process's memory (several server processes would need a shared store, like the terminal's).
+
 ## 11. Change History
 
 | Date | Version | Change | Reason |
@@ -150,6 +152,7 @@ cached 30 s; deletion forgets it at once. **Login tokens now die with the accoun
 | 2026-12-23 | 1.4 | Every `?token=` WebSocket (chat, agents, tasks, voice) authenticates through `authenticate_login_token` (revocation included); voice keeps only an owned source device | ISS-0434 |
 | 2026-12-23 | 1.5 | Throttle keyed on the real client behind a trusted proxy (`api.trusted_proxies`); per-account failure limit with known-address exemption | ISS-0436 |
 | 2026-12-23 | 1.6 | Sign out (`/auth/logout` per token by `jti`, `/auth/logout-all`); cookie `SameSite=Strict` and origin check on cookie-signed writes | ISS-0443 |
+| 2026-12-23 | 1.7 | Login token out of stream URLs: header or single-use `?ticket=` (`POST /auth/stream-ticket`), deprecated `?token=` behind `allow_token_in_url`; `uvicorn.error` and the loguru bridge redact URL secrets | ISS-0442 |
 
 ## 12. References
 

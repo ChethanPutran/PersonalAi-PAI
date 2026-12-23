@@ -39,7 +39,7 @@ Runs the orchestrator with an `_SseHub` as `ReplySink` (lossless, unbounded queu
 
 ### 4.2 Session task stream (`task_stream.py`, `tasks.py:391-530`)
 
-`WS /tasks/{session_id}/stream?token=` (also carries confirmation requests) and `GET /tasks/{session_id}/events` (SSE) share `SessionEventStream`: it subscribes to `task.*` and `dag.*` on the event bus and keeps events whose payload `session_id` matches, in a bounded drop-oldest queue (100). Access rule (`check_stream_access`): an existing session of another user is refused (4403 / 403); a session that does not exist yet is allowed (the first POST creates it under the caller). SSE frames carry a per-connection `id:` that cannot be resumed; heartbeat comment every 15 s; the generator checks `should_stop` every second so shutdown ends streams promptly.
+`WS /tasks/{session_id}/stream` (header or single-use `?ticket=`; the deprecated `?token=` only behind `allow_token_in_url`, ISS-0442; also carries confirmation requests) and `GET /tasks/{session_id}/events` (SSE) share `SessionEventStream`: it subscribes to `task.*` and `dag.*` on the event bus and keeps events whose payload `session_id` matches, in a bounded drop-oldest queue (100). Access rule (`check_stream_access`): an existing session of another user is refused (4403 / 403); a session that does not exist yet is allowed (the first POST creates it under the caller). SSE frames carry a per-connection `id:` that cannot be resumed; heartbeat comment every 15 s; the generator checks `should_stop` every second so shutdown ends streams promptly.
 
 ### 4.3 Per-user task event log (`GET /tasks/events`, `tasks.py:134`)
 
