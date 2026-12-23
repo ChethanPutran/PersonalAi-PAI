@@ -35,6 +35,7 @@ dependencies = [
     "uvicorn==0.58.0",
     "httpx>=0.27.0",
     "nats-py==2.8.0",
+    "segno>=1.6",                 # QR code of the two-step setup link for the web Settings page (pure Python)
 
     # AI and machine learning
     "google-genai>=1.2.0",

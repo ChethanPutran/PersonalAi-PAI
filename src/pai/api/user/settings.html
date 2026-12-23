@@ -90,6 +90,8 @@ section.panel[hidden] { display: none; }
 .actions { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
 .tf-title { margin: 22px 0 10px; font-size: 15px; }
 .tf-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.tf-qr { display: block; width: 200px; height: 200px; margin: 0 0 12px; border-radius: var(--radius-sm); background: #fff;
+         image-rendering: pixelated; }
 .tf-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; letter-spacing: .06em; word-break: break-all;
           padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg); border: 1px solid var(--line); }
 .tf-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; margin: 10px 0;
@@ -1372,8 +1374,12 @@ function startSetup() {
     "Continue", async () => {
       const setup = await api("/account/two-factor/setup", { method: "POST", body: { password: $("#tf-pw").value } });
       const open = h("a", { class: "btn", href: setup.otpauth_uri }, "Open in an authenticator app");
-      tfForm("In your authenticator app, add an account and type this key (or open the link on your phone). Then enter the 6-digit code it shows.",
-        [h("div", { class: "tf-key", id: "tf-key" }, setup.secret), h("p", { class: "hint" }, "Account: " + setup.account + " · Time-based, 6 digits, 30 seconds."),
+      const qr = setup.qr_image && setup.qr_image.startsWith("data:image/svg+xml")
+        ? h("img", { class: "tf-qr", id: "tf-qr", src: setup.qr_image, width: "200", height: "200", alt: "QR code: scan it with your authenticator app" })
+        : null;
+      tfForm(qr ? "Scan this QR code with your authenticator app (or type the key under it, or open the link on your phone). Then enter the 6-digit code it shows."
+                : "In your authenticator app, add an account and type this key (or open the link on your phone). Then enter the 6-digit code it shows.",
+        [qr, h("div", { class: "tf-key", id: "tf-key" }, setup.secret), h("p", { class: "hint" }, "Account: " + setup.account + " · Time-based, 6 digits, 30 seconds."),
          h("div", { class: "actions" }, open), codeField("6-digit code")],
         "Turn on", async () => {
           const done = await api("/account/two-factor/confirm", { method: "POST", body: { code: $("#tf-code").value.trim() } });

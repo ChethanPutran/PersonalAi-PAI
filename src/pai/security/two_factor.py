@@ -144,6 +144,19 @@ def otpauth_uri(secret_b32: str, account: str, issuer: str = ISSUER) -> str:
     return f"otpauth://totp/{label}?{query}"
 
 
+#: QR drawing: one unit per module (the page scales the picture), the four-module quiet zone the QR standard asks for,
+#: black on white whatever the page's look, so every phone camera reads it.
+QR_BORDER_MODULES = 4
+
+
+def qr_image(link: str) -> str:
+    """The setup ``link`` as a QR code: a ``data:image/svg+xml`` URI, drawn here so the secret never goes to an outside
+    QR service. Error correction M (15 %) keeps the code small enough to scan from a screen."""
+    import segno  # imported on use: only the setup route needs it
+
+    return str(segno.make(link, error="m").svg_data_uri(scale=1, border=QR_BORDER_MODULES, dark="#000", light="#fff"))
+
+
 def grouped(secret_b32: str) -> str:
     """The secret in groups of four for typing by hand."""
     return " ".join(secret_b32[i : i + 4] for i in range(0, len(secret_b32), 4))

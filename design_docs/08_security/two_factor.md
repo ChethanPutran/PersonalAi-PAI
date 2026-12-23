@@ -71,13 +71,14 @@ owner's devices and (for an admin) change every setting. The quiet admin boards 
   Audit log screen lists the four events under Users.
 - **Clients**: admin sign-in has the AdminTwoFactor code step (six boxes in quiet, one field in HUD, recovery code
   link) and a "set it up first" page; the user web sign-in and the Settings page sign-in have a code step and the
-  Settings Security panel turns it on/off (key + link, no QR); the Flutter app shows `TwoFactorCodeScreen` after the
+  Settings Security panel turns it on/off (QR code, key and link: the setup answer carries `qr_image`, a
+  `data:image/svg+xml` QR of the `otpauth://` link drawn on the server with `segno`, so the secret never goes to an
+  outside QR service); the Flutter app shows `TwoFactorCodeScreen` after the
   password and Settings › Security › Two-step verification (QR via `qr_flutter`, key, recovery codes, disable).
 
 ### Limitations and known issues
 - `pai-device` signs in with e-mail and password; with two-step on it cannot (it stops with a clear message).
   Devices for such an account must be added from the app (enrollment token). ISS-0377.
-- The web and admin pages show the key and the `otpauth://` link but no QR code (no QR library there). ISS-0377.
 - The wrong-code counter is per process and lost on restart, like the terminal and reset-code counters.
 
 ## 5. Proposed Design
@@ -112,7 +113,7 @@ Implemented 2026-12-17.
 
 ## 10. Known Limitations and Future Work
 
-See ISS-0377 (device password sign-in, no QR on the web pages). Passkeys.
+See ISS-0377 (device password sign-in). Passkeys.
 
 **Wrong-code back-off kept on the account (ISS-0443, 2026-12-23).** Besides the in-memory 5-per-5-minutes counter, the
 sign-in code step counts wrong codes on the user row (`users.two_factor_failures`, `two_factor_locked_until`): every 5th
@@ -129,6 +130,7 @@ keep the real user's code step locked; that needs the password, so the owner cha
 |---|---|---|
 | 2026-12-17 | 1.0 | First version, implemented |
 | 2026-12-23 | 1.1 | Persistent wrong-code back-off at sign-in (doubling locks up to 24 h, audited), ISS-0443 |
+| 2026-12-23 | 1.2 | QR code on the web Settings page: `qr_image` in the setup answer (`two_factor.qr_image`, `segno`, error correction M, 4-module border, black on white). Test: `tests/security/test_two_factor.py` (picture = the link's QR, shown in the setup answer). ISS-0377 narrowed to device sign-in |
 
 ## 12. References
 
