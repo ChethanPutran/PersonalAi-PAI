@@ -204,6 +204,13 @@ void main() {
     expect((n.kind, n.bad), (PaiNotificationKind.plugin, false));
   });
 
+  test('a scheduled skill that ended leads to the automations', () {
+    final n = PaiNotification.fromFeed(
+      _entry('s1', 'schedule', 'Morning check', 'It did not finish.', Duration.zero, level: 'error'),
+    );
+    expect((n.kind, n.action, n.bad), (PaiNotificationKind.schedule, 'Automations', true));
+  });
+
   setUpAll(loadPaiFonts);
 
   group('PaiNotifications', () {

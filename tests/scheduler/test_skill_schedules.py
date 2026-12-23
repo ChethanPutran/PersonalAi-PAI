@@ -224,3 +224,58 @@ async def test_an_action_whose_device_is_away_waits_for_it(
     devices.online.add(DEV)
     await tick(scheduler)
     assert [spec.capability for spec, _ in tm.runs] == ["lights.on"], "it ran when the device came back"
+
+
+async def test_the_user_is_told_how_a_scheduled_skill_ended(api, skills, scheduler, tm, session_factory) -> None:
+    told: list[tuple[str, str, str, dict[str, Any]]] = []
+    failing = False
+
+    class Notifier:
+        async def notify(self, user_id: str, title: str, text: str, data: dict[str, Any]) -> None:
+            told.append((user_id, title, text, data))
+
+    async def run(spec: Any, context: Any, wait: bool = True) -> TaskResult:
+        return TaskResult(task_id="t", success=not failing, error="secret page text" if failing else None)
+
+    scheduler.notifier, tm.run = Notifier(), run
+    schedule_id = (await api.post(URL, json=body(await store(skills, LIGHTS)))).json()["id"]
+
+    async def fire() -> None:
+        await due(session_factory, schedule_id)
+        await tick(scheduler)
+
+    await fire()
+    await fire()
+    assert [(user, title, data["event"]) for user, title, _, data in told] == [(USER, "Evening", "finished")], (
+        "the same end again within minutes is not announced"
+    )
+    failing = True
+    await fire()
+    assert told[-1][3] == {"type": "schedule", "schedule_id": schedule_id, "event": "failed"}
+    assert "secret" not in told[-1][2], "a step's own error stays in the history"
+    async with session_factory() as s:
+        row = await s.get(type(await load(session_factory, schedule_id)), schedule_id)
+        row.last_run_at = datetime.now(UTC) - timedelta(hours=1)
+        await s.commit()
+    await fire()
+    assert len(told) == 3, "an hour later it is news again"
+
+
+async def test_a_plain_action_is_not_announced_and_a_broken_notifier_changes_nothing(
+    api, skills, scheduler, session_factory
+) -> None:
+    calls: list[str] = []
+
+    class Broken:
+        async def notify(self, user_id: str, title: str, text: str, data: dict[str, Any]) -> None:
+            calls.append(title)
+            raise RuntimeError("push is down")
+
+    scheduler.notifier = Broken()
+    plain = await make_row(session_factory, capability="lights.on", parameters={"level": 7}, title="Plain")
+    await tick(scheduler)
+    assert (await load(session_factory, plain)).last_run_status == "ok" and calls == []
+    skill = (await api.post(URL, json=body(await store(skills, LIGHTS)))).json()["id"]
+    await due(session_factory, skill)
+    await tick(scheduler)
+    assert (await load(session_factory, skill)).last_run_status == "ok" and calls == ["Evening"]

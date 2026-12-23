@@ -10,7 +10,7 @@
 | Status | Accepted |
 | Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 built (2026-12-23): PAI writes a skill on request, the app editor, "Save as skill", start phrases, checkpoints. Section 9 has the rest. Phase 3 built (2026-12-23): guides in the planner and agent prompts, "which skill fits?", own copies of built-in skills. Phase 4 built (2026-12-23): skills on a schedule, use and failure counts, the admin page, the web Skills list and checklist |
 | Created / Updated | 2026-12-13 / 2026-12-23 |
-| Version | 0.9 |
+| Version | 0.10 |
 | Related | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) (PAI-ORCH-018), [dag_planner/plan_checks.md](dag_planner/plan_checks.md) (PAI-ORCH-017), [dag_planner/task_references_design.md](dag_planner/task_references_design.md) (taint), [capability_routing.md](capability_routing.md) (capability retrieval is the model for skill selection), [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) (the `hierarchical` run executes a procedure), [integrations_mcp.md](../02_plugin_system/integrations_mcp.md) (PAI-PLG-019: the services skills use), [routines plan](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part A, replaced by procedures) |
 | Implementation references | `src/pai/skills/` (README there), `src/pai/api/routes/skills.py`, `src/pai/storage/repositories/skill.py`, `src/pai/config/models/skills.py`, `skills/` (built-in skills), `src/pai/planning/strategies/hierarchical.py` (the engine and its hooks), `tests/skills/`. `frontend/lib/skills/`, `frontend/lib/ui/skills/`, `frontend/test/skills/` |
 
@@ -311,6 +311,9 @@ What phase 4a built (`src/pai/skills/scheduled.py`):
 - The scheduler runs the steps one after another, each as its own task with every gate. No model takes part, and no reply is written: the results are in the schedule's history.
 - The steps, as written, are stored with the schedule (`_steps`) and are part of what the user approves. When the skill's calls change, an approval given for
   the old ones ends and the schedule is skipped until it is approved again. A new label or description changes nothing.
+- When it ends, the user gets a notification (feed, and a push where that is set up): the schedule's title and whether it finished. The same end within 30 minutes of the last run is not
+  announced again, so a skill that runs every few minutes is heard of only when something changes. A run that could not start (a missing device, a changed skill) is in the history only,
+  except that a missing approval is announced as before.
 - A run is in `skill_runs` like any other. A skill that is deleted, switched off or lacks a value runs nothing and the schedule says why.
 
 What phase 4b built, and where it differs from 5.6:
@@ -354,7 +357,7 @@ Guides and storage: header parsing and lint cases (unknown capability, oversize,
 - "Make me a skill that ..." writes processes only; a guide is written by hand.
 - The `hierarchical` strategy has been verified with fakes and tier runs, not as the default path; phase 1 is its first everyday use.
 - Description quality decides selection. The dry run and failure counts are the feedback loop; embedding-based ranking is a later option if keywords miss.
-- On a schedule, a step cannot use an earlier step's result, so *Research a topic* cannot be scheduled. Nothing is sent to the user when a scheduled skill ends.
+- On a schedule, a step cannot use an earlier step's result, so *Research a topic* cannot be scheduled.
 - PAI cannot schedule a skill from chat yet; it is done in the app.
 - Decided in 0.2 (proposed to the owner): no admin-shared skills in the first version; built-ins are repository files only; a missing required parameter is asked before the run starts.
 
@@ -363,6 +366,7 @@ Guides and storage: header parsing and lint cases (unknown capability, oversize,
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-13 | First design (proposal), written from the design discussion. Not implemented |
+| 0.10 | 2026-12-23 | A notification when a scheduled skill ends |
 | 0.9 | 2026-12-23 | Failure counts, admin page, web Skills list and web checklist (phase 4b); `skill_stats` not built |
 | 0.8 | 2026-12-23 | Skills on a schedule (phase 4a); phase 4 split in two |
 | 0.7 | 2026-12-23 | Guides, the dry run and own copies of built-in skills (phase 3) |

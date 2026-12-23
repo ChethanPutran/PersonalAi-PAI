@@ -39,6 +39,7 @@ class QuietNotificationsPage extends StatelessWidget {
       PaiNotificationKind.watch => (PaiGlyphs.eye, PaiTileColors.teal),
       PaiNotificationKind.agent => (PaiGlyphs.agents, PaiTileColors.purple),
       PaiNotificationKind.transfer => (PaiGlyphs.transfers, PaiTileColors.blue),
+      PaiNotificationKind.schedule => (PaiGlyphs.clock, PaiTileColors.green),
       PaiNotificationKind.plugin => (PaiGlyphs.capabilities, PaiTileColors.red),
     };
     return (glyph, n.bad ? PaiTileColors.red : color);

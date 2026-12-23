@@ -22,6 +22,7 @@ from pai.common.enums.task import TaskType
 from pai.devices.manager import DeviceManager
 from pai.executors.manager import ExecutorManager
 from pai.notifications.push_service import PushService, PushTokenRepository
+from pai.notifications.recorder import Notifier
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.models import TaskSpec
 from pai.scheduler import consent as consent_mod
@@ -47,6 +48,8 @@ _RUN_GRACE_SECONDS = 120.0
 # catch_up="all": most missed runs replayed per tick (the rest stay due and go on the next tick), and
 # most occurrences enumerated while counting the stale ones (bounds the work after a long outage).
 MAX_REPLAY_PER_TICK = 50
+# A skill that ends the same way again within this time is not announced again (one that runs every few minutes).
+QUIET_REPEAT = timedelta(minutes=30)
 _MAX_SCAN = 10_000
 
 
@@ -161,6 +164,7 @@ class SchedulerService:
         self._stop = asyncio.Event()
         self._last_undeliverable: dict[str, str] = {}
         self.skill_runner: SkillRunner | None = None  # wired in app_context
+        self.notifier: Notifier | None = None  # wired in app_context: tells the user how a scheduled skill ended
         self._manual_running: set[str] = set()  # schedule ids with a "Run now" in flight
 
     # ------------------------------------------------------------------
@@ -590,12 +594,16 @@ class SchedulerService:
             task_id = existing.id if existing else None
         except Exception:  # noqa: BLE001 - no matching task is treated as none
             task_id = None
+        now, before = datetime.now(UTC), None
         try:
             async with self.session_factory() as session:
-                await ScheduleRepository(session).record_run(
-                    job.schedule_id, status=status, at=datetime.now(UTC), error=error, task_id=task_id
-                )
+                repo = ScheduleRepository(session)
+                before = await repo.get(job.schedule_id)
+                last = (before.last_run_status, before.last_run_at) if before is not None else (None, None)
+                await repo.record_run(job.schedule_id, status=status, at=now, error=error, task_id=task_id)
                 await session.commit()
+            if job.skill is not None and before is not None:
+                await self._tell_skill_ended(job, status, now, *last)
         except Exception:
             logger.exception("Could not record outcome of schedule %s", job.schedule_id)
         self._last_undeliverable.pop(job.schedule_id, None)  # ISS-0153: the run got through
@@ -657,6 +665,23 @@ class SchedulerService:
         return await self.skill_runner.run(
             job.user_id, job.skill, request_id=job.request_id, session_id=ctx.session_id or "", call=call
         )
+
+    async def _tell_skill_ended(
+        self, job: FireJob, status: LastRunStatus, now: datetime, last_status: str | None, last_at: datetime | None
+    ) -> None:
+        """Tell the user how a scheduled skill ended: nobody watched it. The text is fixed, a step's own error (which
+        can quote a device or a page) stays in the history. Never raises."""
+        if self.notifier is None:
+            return
+        if status == last_status and last_at is not None and now - _utc(last_at) < QUIET_REPEAT:
+            return
+        done = status == "ok"
+        body = "Finished. The results are in its history." if done else "It did not finish. Its history says why."
+        data = {"type": "schedule", "schedule_id": job.schedule_id, "event": "finished" if done else "failed"}
+        try:
+            await self.notifier.notify(job.user_id, job.title, body, data)
+        except Exception:
+            logger.exception("Schedule %s: could not tell the user how it ended", job.schedule_id)
 
     async def _device_connected(self, device_id: str) -> bool:
         try:

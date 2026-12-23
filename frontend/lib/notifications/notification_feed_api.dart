@@ -24,7 +24,7 @@ class FeedEntry {
   final String id;
 
   /// approval_needed | request_finished | request_failed | device_offline | device_online | watch | agent | transfer
-  /// | plugin_failed | integration (an unknown kind is still listed).
+  /// | schedule | plugin_failed | integration (an unknown kind is still listed).
   final String kind;
 
   /// info | attention | error
