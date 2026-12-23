@@ -20,6 +20,8 @@ import 'plugin_settings_screen.dart';
 import 'widgets/all_files_access_notice.dart';
 import 'widgets/document_search_section.dart';
 import '../../documents/document_index_service.dart';
+import '../../integrations/integrations_api.dart';
+import '../integrations/integrations_screen.dart';
 import 'widgets/plugin_install_dialog.dart';
 import '../../plugins/plugin_settings.dart';
 import 'plugin_test_screen.dart';
@@ -43,6 +45,9 @@ class PluginsScreen extends StatefulWidget {
   /// loaded when THIS device connects, so a device that came online later would show as offline here.
   final Future<void> Function()? onRefreshDevices;
 
+  /// Outside services (GitHub, ...). Null = no way in to them (tests).
+  final IntegrationsApi? integrations;
+
   const PluginsScreen({
     super.key,
     required this.manager,
@@ -50,6 +55,7 @@ class PluginsScreen extends StatefulWidget {
     required this.thisDevice,
     this.builtinPlugins,
     this.onRefreshDevices,
+    this.integrations,
   });
 
   @override
@@ -174,6 +180,10 @@ class _PluginRow extends StatelessWidget {
 }
 
 class _PluginsScreenState extends State<PluginsScreen> {
+  void _openIntegrations() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => IntegrationsScreen(api: widget.integrations!)));
+
   final Set<String> _installing = {};
 
   // Quiet look: Installed / Available, the search, the selected plugin (device id / plugin id) and the
@@ -376,6 +386,13 @@ class _PluginsScreenState extends State<PluginsScreen> {
         title: 'Capabilities',
         automaticallyImplyLeading: false,
         actions: [
+          if (widget.integrations != null)
+            IconButton(
+              key: const Key('open-integrations'),
+              tooltip: 'Integrations',
+              icon: const Icon(Icons.cloud_outlined),
+              onPressed: _openIntegrations,
+            ),
           IconButton(
             key: const Key('open-permissions'),
             tooltip: 'Permissions',

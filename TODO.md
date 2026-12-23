@@ -241,8 +241,8 @@ Design: `design_docs/01_orchestration/skills.md` (0.6, phases 1 and 2 built). Pr
 
 Design: `design_docs/02_plugin_system/integrations_mcp.md` (phases in section 9).
 - [x] **Phase 0:** uvicorn upgrade and the MCP library tried on its own.
-- [ ] **Phase 1:** GitHub by token (read-only), Hugging Face, Microsoft Learn. Done: catalogue, storage, client, chat and agents, the API.
-  Left: the app's Integrations screen, the web section, a real GitHub token to confirm the tool names.
+- [ ] **Phase 1:** GitHub by token (read-only), Hugging Face, Microsoft Learn. Done: catalogue, storage, client, chat and agents, the API, the app and web screens.
+  Left: a real GitHub token to confirm the tool names.
 - [ ] **Phase 2:** OAuth for Notion, Canva and a Hugging Face account. **Phase 3:** Google Calendar, Gmail (drafts), Drive.
 - [ ] **Phase 4:** sending and deleting, with the approval dialog showing untrusted parts.
 - [ ] **Phase 5:** PAI's own YouTube server; custom servers. **Phase 6:** Microsoft (personal and work).

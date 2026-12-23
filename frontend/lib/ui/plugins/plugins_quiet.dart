@@ -229,6 +229,16 @@ extension _QuietPlugins on _PluginsScreenState {
               PaiPageHeader(
                 title: 'Capabilities',
                 actions: [
+                  if (widget.integrations != null) ...[
+                    PaiPillButton(
+                      key: const Key('open-integrations'),
+                      label: 'Integrations',
+                      glyph: PaiGlyphs.cloud,
+                      outlined: true,
+                      onPressed: _openIntegrations,
+                    ),
+                    const SizedBox(width: 10),
+                  ],
                   _quietTabs(),
                   const SizedBox(width: 10),
                   SizedBox(width: 200, child: _quietSearchField(context)),
@@ -620,6 +630,15 @@ extension _QuietPlugins on _PluginsScreenState {
           PaiGroup(
             dividerIndent: 58,
             children: [
+              if (widget.integrations != null)
+                PaiRow(
+                  key: const Key('open-integrations'),
+                  leading: const PaiTile(PaiGlyphs.cloud, color: PaiTileColors.indigo, size: 30),
+                  title: 'Integrations',
+                  subtitle: 'GitHub and other services PAI can use',
+                  chevron: true,
+                  onTap: _openIntegrations,
+                ),
               PaiRow(
                 key: const Key('open-permissions'),
                 leading: const PaiTile(PaiGlyphs.shield, color: PaiTileColors.amber, size: 30),

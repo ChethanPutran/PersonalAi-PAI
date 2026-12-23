@@ -30,6 +30,7 @@ _PUBLIC_PATHS: set[str] = {
     "/voice-prefs.js",
     "/voice-captions.js",  # the web voice call's live captions (no data)
     "/prompt-tools.js",
+    "/integrations-settings.js",
     "/approval-dialog.js",
     "/site-header.js",  # the site header's account menu (no data)
     "/site.css",  # shared theme of the web pages (no data)

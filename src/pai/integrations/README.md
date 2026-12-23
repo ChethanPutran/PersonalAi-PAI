@@ -2,7 +2,7 @@
 
 Outside services a user connects to their account over the Model Context Protocol (MCP). Design:
 `design_docs/02_plugin_system/integrations_mcp.md` (PAI-PLG-019). **In progress:** the tools of a connected service work in chat, for agents and in schedules; a service is
-connected through the API; there are no screens yet. Off by default: `integrations.enabled` (config.yaml, read at startup).
+connected in the app (Capabilities, Integrations) or on the web Settings page. Off by default: `integrations.enabled` (config.yaml, read at startup).
 
 | Part | Does |
 |---|---|
@@ -14,6 +14,7 @@ connected through the API; there are no screens yet. Off by default: `integratio
 | `capabilities.py` | A service's tools as PAI sees them: `EFFECT_POLICIES` (effect -> risk, asks, how long an approval lasts), the manifest for authorization, the entry for the planner |
 | `wiring.py` | The one place that connects the feature to the router, authorization, risk levels, planning and executors at startup |
 | `pai/api/routes/integrations.py` | `/integrations`: list, connect, new token, switch a tool, disconnect. Owner only |
+| `pai/api/user/integrations-settings.js`, `frontend/lib/{integrations,ui/integrations}/` | The web section and the app screens |
 | `pai/executors/mcp.py` `McpExecutor` | Runs a task through `IntegrationService.call` |
 | `pai/storage/repositories/integration.py` | Connections, their tools and their encrypted tokens, always per user |
 | `pai/security/encryption.py` | One key per purpose from `SECURITY__ENCRYPTION_KEY` |

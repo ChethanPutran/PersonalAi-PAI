@@ -144,6 +144,7 @@ row marked Covered means "a document discusses this path", not "the design is co
 | `frontend/lib/device` | [PAI-EXE-002](06_executors/device_executor_protocol.md), [PAI-COM-001](04_communication/websocket_architecture.md), [PAI-FE-002](13_frontend/api_client_and_realtime.md) | [PAI-FE-000](13_frontend/README.md), [PAI-FE-003](13_frontend/device_plugin_runtime.md) | Covered |
 | `frontend/lib/documents` | - | [PAI-FE-007](13_frontend/client_security_review.md) | Mentioned only |
 | `frontend/lib/help` | - | [PAI-API-000](09_api_and_server/README.md), [PAI-API-002](09_api_and_server/api_routes_and_middleware.md), [PAI-API-005](09_api_and_server/user_accounts_and_settings.md), [PAI-COM-010](04_communication/channels_todo.md), [PAI-FE-000](13_frontend/README.md) | Name match only (verify) |
+| `frontend/lib/integrations` | [PAI-PLG-019](02_plugin_system/integrations_mcp.md) | - | Covered |
 | `frontend/lib/main.dart` | [PAI-FE-001](13_frontend/app_architecture.md) | [PAI-FE-007](13_frontend/client_security_review.md) | Covered |
 | `frontend/lib/models` | - | [PAI-FE-004](13_frontend/feature_screens.md), [PAI-FE-007](13_frontend/client_security_review.md) | Mentioned only |
 | `frontend/lib/notes` | - | [PAI-API-001](09_api_and_server/app_factory_and_lifespan.md), [PAI-API-002](09_api_and_server/api_routes_and_middleware.md), [PAI-API-004](09_api_and_server/storage_and_migrations.md), [PAI-API-005](09_api_and_server/user_accounts_and_settings.md), [PAI-API-006](09_api_and_server/authorization_review.md) | Name match only (verify) |
