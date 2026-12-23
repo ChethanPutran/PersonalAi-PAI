@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import secrets
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -200,20 +201,21 @@ async def _register_locked(request: Request, payload: RegisterRequest, session: 
         # debugging without leaking PII to the trace store.
         email_domain=payload.email.split("@")[-1],
     ) as span:
-        # 1. Existing-user check
+        # 1. First-user check → drives admin auto-promotion. It runs BEFORE the e-mail lookup: while registration is
+        #    closed every e-mail gets the same 403, so the endpoint cannot be used to learn which accounts exist
+        #    (ISS-0433). Only the bootstrap account is exempt (ISS-0098).
+        count_result = await session.execute(select(func.count()).select_from(UserModel))
+        is_first_user = count_result.scalar_one() == 0
+        if not is_first_user and not registration_open(request.app.state.context):
+            span.set_attribute("outcome", "registration_closed")
+            raise HTTPException(403, "Registration is closed on this server")
+        span.set_attribute("is_first_user", is_first_user)
+
+        # 2. Existing-user check (registration is open, so a 409 tells nothing an attacker could not learn by signing up)
         existing = await session.execute(select(UserModel.id).where(func.lower(UserModel.email) == email))
         if existing.scalars().first() is not None:
             span.set_attribute("outcome", "duplicate_email")
             raise HTTPException(409, "Email already registered")
-
-        # 2. First-user check → drives admin auto-promotion
-        count_result = await session.execute(select(func.count()).select_from(UserModel))
-        is_first_user = count_result.scalar_one() == 0
-        if not is_first_user and not registration_open(request.app.state.context):
-            # security.authentication.allow_registration: false (ISS-0098). Only the bootstrap account is exempt.
-            span.set_attribute("outcome", "registration_closed")
-            raise HTTPException(403, "Registration is closed on this server")
-        span.set_attribute("is_first_user", is_first_user)
 
         # 3. Hash password (async — doesn't block the event loop)
         try:
@@ -297,6 +299,18 @@ def _issue_login(request: Request, response: Response, user: UserModel) -> Token
     )
 
 
+_DUMMY_HASH: str | None = None
+
+
+async def _dummy_password_hash() -> str:
+    """A bcrypt hash of a random password, made once (same cost as real hashes): what an unknown e-mail is checked
+    against so its login takes as long as a wrong password. A race only makes two equivalent hashes."""
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        _DUMMY_HASH = await ahash_password(secrets.token_urlsafe(24))
+    return _DUMMY_HASH
+
+
 @router.post("/login", response_model=TokenResponse | TwoFactorChallenge)
 async def login(
     request: Request,
@@ -332,6 +346,9 @@ async def login(
             # same 401 as wrong-password — but DO record it in the
             # trace so operators can debug.
             span.set_attribute("outcome", "user_not_found")
+            # Spend the same bcrypt time as a wrong password, so the answer's timing does not say which e-mails
+            # have an account (ISS-0433). The result is ignored.
+            await averify_password(payload.password, await _dummy_password_hash())
             throttle.failed(address, email)
             await _announce(
                 request, "user.login_failed", reason="unknown account", email_domain=payload.email.split("@")[-1]
