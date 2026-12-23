@@ -316,3 +316,52 @@ def test_admins_can_be_required_to_use_it(world):
         assert blocked.status_code == 403 and blocked.json()["detail"] == "two_factor_required_for_admins"
     finally:
         settings["security"]["authentication"]["require_two_factor_for_admins"] = False
+
+
+# ---- ISS-0443: the wrong-code back-off is kept on the account ------------------------------------------------
+
+
+def test_the_sign_in_back_off_doubles_up_to_a_day_and_a_right_code_clears_it():
+    class Row:
+        two_factor_failures = None
+        two_factor_locked_until = None
+
+    row, now = Row(), 1_000.0
+    locks = [tf.record_wrong_sign_in_code(row, now) for _ in range(15)]
+    assert locks[:4] == [0, 0, 0, 0] and locks[4] == tf.BASE_LOCK_SECONDS
+    assert locks[9] == 2 * tf.BASE_LOCK_SECONDS and locks[14] == 4 * tf.BASE_LOCK_SECONDS
+    assert tf.sign_in_locked_for(row, now) == 4 * tf.BASE_LOCK_SECONDS
+    row.two_factor_failures = 500
+    assert tf.record_wrong_sign_in_code(row, now) == 0
+    for _ in range(4):
+        tf.record_wrong_sign_in_code(row, now)
+    assert tf.sign_in_locked_for(row, now) == tf.MAX_LOCK_SECONDS
+    tf.clear_sign_in_failures(row)
+    assert row.two_factor_failures == 0 and tf.sign_in_locked_for(row, now) == 0
+
+
+def test_the_lock_survives_a_restart_ends_with_its_time_and_is_audited(world):
+    import asyncio
+
+    client, app, clock, _admin, _aid = world
+    token, uid = signup(client, "backoff@example.com")
+    secret, _codes = enable(client, clock, bearer(token))
+    challenge = login(client, "backoff@example.com").json()["challenge_token"]
+    answers = [second_step(client, challenge, "000000").status_code for _ in range(5)]
+    assert answers == [401, 401, 401, 401, 429]
+    # A restart forgets the in-memory counter; the account's own lock still holds.
+    app.state.context.two_factor.attempts.succeeded(uid)
+    held = second_step(client, challenge, tf.totp(secret, clock.now))
+    assert held.status_code == 429 and held.json()["detail"] == "too_many_attempts"
+    row = asyncio.run(_row(app, uid))
+    assert row.two_factor_failures == 5 and row.two_factor_locked_until == int(clock.now) + tf.BASE_LOCK_SECONDS
+    events = app.state.context.orchestrator.security_manager.audit_logger.repository.query(limit=10_000)
+    assert any(e.event_type == AuditEventType.TWO_FACTOR_LOCKED and e.user_id == uid for e in events)
+
+    clock.now += tf.BASE_LOCK_SECONDS + tf.STEP_SECONDS
+    challenge = login(client, "backoff@example.com").json()["challenge_token"]
+    ok = second_step(client, challenge, tf.totp(secret, clock.now))
+    assert ok.status_code == 200, ok.text
+    row = asyncio.run(_row(app, uid))
+    assert row.two_factor_failures == 0 and row.two_factor_locked_until is None
+    clock.tick()

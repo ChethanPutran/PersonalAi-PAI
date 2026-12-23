@@ -1441,6 +1441,8 @@ switchView = function(name) {
   }
 
   function doLogout() {
+    // End the token on the server too (ISS-0443); best effort, the page signs out locally either way.
+    if (token) fetch('/api/v1/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, keepalive: true }).catch(() => {});
     token = ''; adminEmail = '';
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(EMAIL_KEY);

@@ -131,6 +131,18 @@ function finishLogin(body, email) {
   return body;
 }
 
+/** Sign out on the server: the stored token stops working at once (ISS-0443), then the local session is cleared.
+ *  Best effort: a network failure still clears the local session. */
+export async function logout() {
+  const token = session.token;
+  if (token) {
+    try {
+      await fetch(`${BASE}/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, keepalive: true });
+    } catch { /* offline: the token still expires on its own */ }
+  }
+  session.clear();
+}
+
 /** Validate a stored token (same as the legacy boot()). Resolves to the user or throws. */
 export async function whoAmI() {
   const me = await get('/auth/me');
