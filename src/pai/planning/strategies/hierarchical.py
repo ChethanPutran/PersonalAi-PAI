@@ -91,6 +91,7 @@ class StopReason(StrEnum):
     PLANNER_ERROR = "planner_error"
     CANCELLED = "cancelled"
     ASKED = "asked"  # the planner needs a value from the user: the run ends with the question
+    CHECKPOINT = "checkpoint"  # the user wants to look before the next steps run (a skill)
 
 
 #: What the reply says for a stop; plain words, never raw model or tool text.
@@ -104,6 +105,7 @@ STOP_TEXT: dict[StopReason, str] = {
     StopReason.PLANNER_ERROR: "the planner failed, so the remaining steps were not run",
     StopReason.CANCELLED: "the request was cancelled",
     StopReason.ASKED: "a question to you is needed before going on",
+    StopReason.CHECKPOINT: "it waits for your go-ahead before the next steps",
 }
 
 
@@ -286,6 +288,10 @@ class HierarchicalRun:
         assert self.outline is not None
         return self.outline.ready()
 
+    def _pauses(self) -> bool:
+        """Whether the run stops here until the user has looked (it sets ``stop`` then)."""
+        return False
+
     def _step_failed(self, step: OutlineStep, reason: StopReason, detail: str) -> None:
         """A step failed for good. By default nothing after it is run."""
         self._halt(reason, detail)
@@ -337,7 +343,7 @@ class HierarchicalRun:
         """Take what the last plan did; return the next plan to run, or None when the run is over (``stop`` says why)."""
         assert self.outline is not None  # start() came first
         self._absorb(result)
-        if self.stop is not None:
+        if self.stop is not None or self._pauses():
             return None
         await self._maybe_revise()
         if self._halted():
@@ -394,7 +400,7 @@ class HierarchicalRun:
             if not _is_failed(r) and r.get("status") != "skipped" and r.get("capability") not in notes
         ]
         failed = [_entry_key(r) for r in results if _is_failed(r) or r.get("status") == "skipped"]
-        if self.stop not in (None, StopReason.COMPLETED, StopReason.ASKED) and OUTLINE_NOTE_ID not in failed:
+        if self.stop not in (None, StopReason.COMPLETED, StopReason.ASKED, StopReason.CHECKPOINT) and OUTLINE_NOTE_ID not in failed:
             failed.append(OUTLINE_NOTE_ID)  # steps that did not run make the request a failure, whatever else succeeded
         return {"results": results, "completed": done, "failed": failed}
 

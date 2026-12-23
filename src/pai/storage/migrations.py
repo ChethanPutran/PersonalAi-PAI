@@ -43,6 +43,9 @@ MIGRATIONS: list[AddColumn] = [
     AddColumn("device_plugins", "config", "JSON"),
     # notes: ids of linked notes
     AddColumn("notes", "links", "JSON"),
+    # skill runs that stop at a checkpoint: the chat that answers, and since when they wait
+    AddColumn("skill_runs", "session_id", "VARCHAR(128)"),
+    AddColumn("skill_runs", "waiting_since", "DATETIME"),
     # user profile
     AddColumn("users", "display_name", "VARCHAR(80)"),
     AddColumn("users", "timezone", "VARCHAR(64)"),

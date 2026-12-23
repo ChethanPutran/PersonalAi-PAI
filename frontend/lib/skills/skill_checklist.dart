@@ -41,12 +41,24 @@ class SkillChecklistStep {
   }
 }
 
+/// A skill stopped after a step so the user can look at the result (`skill.waiting`).
+class SkillCheckpoint {
+  const SkillCheckpoint({required this.question, this.canChange = false});
+  final String question;
+
+  /// The step can be done again another way (a fixed step always gives the same result).
+  final bool canChange;
+}
+
 /// The steps of the skill a request runs, live (`skill.run` and `skill.step` frames of `POST /chat/stream`).
 class SkillChecklist {
   SkillChecklist({required this.name, required this.steps});
 
   final String name;
   final List<SkillChecklistStep> steps;
+
+  /// What the run waits for the user to answer; null while it does not wait.
+  SkillCheckpoint? checkpoint;
 
   int get finishedCount => steps.where((s) => s.state == SkillStepState.done).length;
 

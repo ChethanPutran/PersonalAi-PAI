@@ -12,6 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from pai.planning.strategies.outline import Outline, OutlineStepStatus
+
 
 class PlanResumeError(Exception):
     """A plan cannot be resumed. ``code`` is stable (clients show their own text), ``status`` is the HTTP status."""
@@ -35,6 +37,37 @@ def request_ids_of(rows: list[dict[str, Any]], goal_id: str) -> list[str]:
         if rid and rid not in ids:
             ids.append(rid)
     return ids
+
+
+async def restore_step_results(
+    rows: list[dict[str, Any]], outputs: Any, *, goal_id: str, user_id: str, outline: Outline
+) -> list[dict[str, Any]]:
+    """The results of an outline's finished steps, rebuilt from the stored outputs of their tasks, so later steps can
+    still read them (``$ref``) and the reply can still report them. ``rows``: the plan records of the goal;
+    ``outputs``: the task-attempt repository."""
+    request_ids = request_ids_of(rows, goal_id)
+    restored: list[dict[str, Any]] = []
+    for step in outline.with_status(OutlineStepStatus.DONE):
+        if step.wave is None:
+            continue
+        found = await outputs.latest_completed_outputs(request_ids, user_id=user_id, stage=step.wave)
+        for t in step.tasks:
+            hit = found.get(t.wave_task)
+            if hit is None:
+                continue
+            restored.append(
+                {
+                    "task_id": hit.get("task_id"),
+                    "spec_id": t.task,
+                    "stage": step.id,
+                    "capability": t.capability,
+                    "success": True,
+                    "status": "completed",
+                    "output": hit["output"],
+                    "device_id": hit.get("device_id"),
+                }
+            )
+    return restored
 
 
 @dataclass

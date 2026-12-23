@@ -73,6 +73,7 @@ class NotificationRecorder:
         EventType.DAG_STARTED.value,
         EventType.DAG_TASK_STARTED.value,
         EventType.DAG_TASK_FINISHED.value,
+        EventType.SKILL_WAITING.value,
         EventType.DAG_COMPLETED.value,
         EventType.DAG_FAILED.value,
         EventType.DEVICE_CONNECTED.value,
@@ -135,6 +136,7 @@ class NotificationRecorder:
             EventType.DAG_STARTED.value: self._on_dag_started,
             EventType.DAG_TASK_STARTED.value: self._on_step_started,
             EventType.DAG_TASK_FINISHED.value: self._on_step_finished,
+            EventType.SKILL_WAITING.value: self._on_skill_waiting,
             EventType.DAG_COMPLETED.value: self._on_dag_finished,
             EventType.DAG_FAILED.value: self._on_dag_finished,
             EventType.DEVICE_CONNECTED.value: self._on_connected,
@@ -216,6 +218,26 @@ class NotificationRecorder:
         req.total += 1
         if data.get("status") in ("failed", "skipped"):
             req.failed += 1
+
+    async def _on_skill_waiting(self, data: dict[str, Any]) -> None:
+        """A skill stopped at a checkpoint: this replaces the "finished" entry of the steps before it."""
+        rid, uid = data.get("request_id"), data.get("user_id")
+        if not rid or not uid:
+            self._skip("no_owner")
+            return
+        await self._record(
+            NewNotification(
+                user_id=str(uid),
+                kind=NotificationKind.REQUEST_FINISHED,
+                level=NotificationLevel.ATTENTION,
+                title=f"{data.get('name') or 'Your skill'} is waiting for you",
+                body=str(data.get("question") or ""),
+                subject_type=SubjectType.REQUEST,
+                subject_id=str(rid),
+                request_id=str(rid),
+            ),
+            replace_request=True,
+        )
 
     async def _on_dag_finished(self, data: dict[str, Any]) -> None:
         rid = data.get("request_id")

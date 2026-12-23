@@ -113,6 +113,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
     if (s.needs.isNotEmpty) return 'Needs ${s.needs.join(', ')}';
     final last = s.lastRun;
     final steps = '${s.steps.length} step${s.steps.length == 1 ? '' : 's'}';
+    if (s.isWaiting) return '$steps · waiting for you';
     return last == null ? steps : '$steps · last run: ${last.outcome.toLowerCase()}';
   }
 
@@ -132,7 +133,11 @@ class _SkillsScreenState extends State<SkillsScreen> {
               leading: const PaiTile(PaiGlyphs.play, color: PaiTileColors.green),
               // No button on a skill that cannot run: its page says what is missing.
               trailing: s.canRun
-                  ? PaiPillButton(key: Key('skill-run-${s.slug}'), label: 'Run', onPressed: () => unawaited(_run(s)))
+                  ? PaiPillButton(
+                      key: Key('skill-run-${s.slug}'),
+                      label: s.isWaiting ? 'Continue' : 'Run',
+                      onPressed: () => s.isWaiting ? widget.onRun(s.continueMessage) : unawaited(_run(s)),
+                    )
                   : null,
               onTap: () => unawaited(_open(s)),
             ),

@@ -1,5 +1,5 @@
 id: skills.draft
-current: v1.0.0
+current: v1.1.0
 description: >
   Writes a skill (PAI-ORCH-023 phase 2): turns what a user says a process should do into a named list of steps, or
   changes a draft as they ask. Output is one JSON object in the shape of pai.skills.models.SkillDraft, checked by the
@@ -17,3 +17,6 @@ versions:
   v1.0.0:
     created_at: "2026-12-22"
     notes: "Initial version."
+  v1.1.0:
+    created_at: "2026-12-23"
+    notes: "A step may carry a checkpoint: the run stops after it and waits for the user (phase 2c)."

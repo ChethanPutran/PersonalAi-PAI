@@ -39,14 +39,17 @@ Map<String, Object?> _map(Object? raw) => {
 
 /// A step being edited. What the editor has no field for (a fixed call's values, order, expectations) is kept as it came.
 class DraftStep {
-  DraftStep._(this._raw) : text = _raw['say']?.toString() ?? '';
-  DraftStep.words(String id, [this.text = '']) : _raw = {'id': id};
+  DraftStep._(this._raw) : text = _raw['say']?.toString() ?? '', checkpoint = _raw['checkpoint']?.toString() ?? '';
+  DraftStep.words(String id, [this.text = '']) : _raw = {'id': id}, checkpoint = '';
   factory DraftStep.fromJson(Object? raw) => DraftStep._(_map(raw));
 
   final Map<String, Object?> _raw;
 
   /// The step in words; on a fixed step, only its label.
   String text;
+
+  /// The question the run stops with after this step; empty = it goes straight on.
+  String checkpoint;
 
   String get id => _raw['id']?.toString() ?? '';
 
@@ -77,7 +80,13 @@ class DraftStep {
     };
   }
 
-  Map<String, Object?> toJson() => {..._raw, 'say': text.trim(), if (_values.isNotEmpty) 'with': _values};
+  Map<String, Object?> toJson() => {
+    ..._raw,
+    'say': text.trim(),
+    if (_values.isNotEmpty) 'with': _values,
+    // An empty one clears what was there.
+    if (checkpoint.trim().isNotEmpty || _raw.containsKey('checkpoint')) 'checkpoint': checkpoint.trim(),
+  };
 }
 
 /// A parameter being edited.

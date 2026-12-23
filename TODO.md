@@ -229,11 +229,11 @@ Three larger pieces of work. Ideas 1 and 3 share the event log: every memory/fac
 
 ## Skills (PAI-ORCH-023)
 
-Design: `design_docs/01_orchestration/skills.md` (0.3, phase 1 built). Procedures run the user's steps in order; guides advise the planner. A skill never grants authority.
+Design: `design_docs/01_orchestration/skills.md` (0.6, phases 1 and 2 built). Procedures run the user's steps in order; guides advise the planner. A skill never grants authority.
 - [x] **Phase 1:** loader, tables, linter, `SkillRun` over `HierarchicalRun`, `/skills` API, `/run`; app list, run form and live checklist.
 - [x] **Phase 2a:** PAI drafts a skill from a description (the user reviews and saves); app editor.
 - [x] **Phase 2b:** "Save as skill", start phrases, a form for fixed calls.
-- [ ] **Phase 2c:** checkpoints and waiting runs, with a notification.
+- [x] **Phase 2c:** checkpoints and waiting runs, with a notification.
 - [ ] **Phase 3:** guides (selector, prompt block), forks, dry run.
 - [ ] **Phase 4:** schedules for fixed-step skills, stats, admin page, web list.
 

@@ -142,9 +142,9 @@ from pai.security.guards.llm_guard import PromptGuard
 from pai.security.guards.plugin_guard import PluginGuard
 from pai.security.guards.stream_guard import StreamingSanitizer
 from pai.security.manager import SecurityManager
-from pai.skills.commands import draft_command
+from pai.skills import entry as skill_entry
 from pai.skills.run import LAUNCH_RECORD_KEY, SkillStrategy
-from pai.skills.service import RUN_COMMAND, SkillError, SkillService, parse_run_command, status_of
+from pai.skills.service import RUN_COMMAND, SkillError, SkillService, status_of
 from pai.storage.repositories.chat import ChatRepository
 from pai.tasks.manager import TaskManager
 from pai.tasks.task_tracker import TaskTracker
@@ -678,7 +678,9 @@ class TaskOrchestrator(Manager):
         assert skills is not None  # the caller checked
         request_id = kwargs.get("request_id") or uuid.uuid4().hex
         try:
-            strategy = await skills.launch(user_id, kwargs["goal"], request_id=request_id)
+            strategy = await skill_entry.open_run(
+                skills, user_id, kwargs["goal"], request_id=request_id, session_id=kwargs.get("session_id")
+            )
         except SkillError as exc:
             return self._command_response(
                 status="completed",
@@ -688,7 +690,7 @@ class TaskOrchestrator(Manager):
                 session_id=kwargs.get("session_id"),
                 request_id=request_id,
             )
-        return await self._following_skill(
+        result = await self._following_skill(
             user_id,
             strategy,
             self.run(
@@ -696,6 +698,7 @@ class TaskOrchestrator(Manager):
                 **{**kwargs, "goal": strategy.launch.goal, "request_id": request_id, "strategy": strategy},
             ),
         )
+        return skill_entry.with_question(result, strategy)
 
     async def _following_skill[ResultT: dict[str, Any] | None](
         self, user_id: str, strategy: SkillStrategy, running: Awaitable[ResultT]
@@ -705,7 +708,7 @@ class TaskOrchestrator(Manager):
         try:
             result = await running
             if result is not None:
-                status = status_of(result)
+                status = status_of(result, waiting=strategy.waiting_question is not None)
             return result
         except asyncio.CancelledError:
             status = SkillRunStatus.STOPPED
@@ -720,22 +723,14 @@ class TaskOrchestrator(Manager):
 
         ``strategy``: a planning strategy with its own steps (a skill run), pinned instead of the configured one."""
         own: HierarchicalStrategy | None = kwargs.pop("strategy", None)
-        if (
-            own is None
-            and getattr(self, "skills", None) is not None
-            and not kwargs.get("agent_id")
-            and parse_run_command(kwargs.get("goal") or "") is not None
-        ):
-            return await self._run_skill(user_id, kwargs)
         skills = getattr(self, "skills", None)
-        if own is None and skills is not None and skills.config.enabled and not kwargs.get("agent_id"):
-            # "make me a skill that ..." is the same as typing /skill new: a draft, never stored by itself
-            kwargs["goal"] = draft_command(kwargs.get("goal") or "") or kwargs.get("goal")
-            # A phrase that starts a skill is the same as typing /run, unless it answers a question PAI just asked.
-            if not self._pending().is_asking(user_id, kwargs.get("session_id")):
-                phrase = await skills.command_for_phrase(user_id, kwargs.get("goal") or "")
-                if phrase is not None:
-                    return await self._run_skill(user_id, {**kwargs, "goal": phrase})
+        if own is None and skills is not None and not kwargs.get("agent_id"):
+            answering = self._pending().is_asking(user_id, kwargs.get("session_id"))
+            kwargs["goal"] = await skill_entry.as_command(
+                skills, user_id, kwargs.get("session_id"), kwargs.get("goal") or "", answering=answering
+            )
+            if skill_entry.starts_run(kwargs["goal"]):
+                return await self._run_skill(user_id, kwargs)
         token = current_user.set(user_id)
         handle: ActiveRun | None = None
         handle_token = None
@@ -1149,6 +1144,9 @@ class TaskOrchestrator(Manager):
                         context=execution_context,
                         reply_sink=reply_sink,
                         allow_replan=hier is None,  # an outline re-expands a failed step itself
+                        # a skill that goes on after a checkpoint has earlier steps: 1 and nothing for a new request
+                        stage=hier.wave if hier is not None else 1,
+                        context_outputs=hier.context_outputs() if hier is not None else None,
                         # a rerun reuses what completed steps already produced: they are never sent again
                         prior_outputs=retry_turn.prior if rerun and retry_turn is not None else None,
                     )

@@ -113,7 +113,9 @@ class SkillRepository:
         """Change what is given of a run (a run going on again has no end, so ``running`` clears ``finished_at``)."""
         values: dict[str, Any] = {}
         if status is not None:
-            values |= {"status": status.value, "finished_at": finished_at}
+            waiting = status is SkillRunStatus.WAITING
+            since = datetime.now(UTC) if waiting else None
+            values |= {"status": status.value, "finished_at": finished_at, "waiting_since": since}
         if current_step is not None:
             values["current_step"] = current_step
         if values:
@@ -141,6 +143,39 @@ class SkillRepository:
             .where(SkillRunModel.user_id == user_id)
         )
         return {row.skill_id: row for row in (await self._session.execute(stmt)).scalars().all()}
+
+    async def waiting_run(
+        self, user_id: str, *, session_id: str | None = None, skill_id: str | None = None
+    ) -> SkillRunModel | None:
+        """The newest run that waits for its user: of ``skill_id`` in any chat, or else of the chat ``session_id``."""
+        stmt = select(SkillRunModel).where(
+            SkillRunModel.user_id == user_id,
+            SkillRunModel.status == SkillRunStatus.WAITING.value,
+            SkillRunModel.skill_id == skill_id if skill_id is not None else SkillRunModel.session_id == session_id,
+        )
+        return (await self._session.execute(stmt.order_by(SkillRunModel.waiting_since.desc()).limit(1))).scalar()
+
+    async def claim_waiting(self, run_id: str, status: SkillRunStatus, *, session_id: str | None = None) -> bool:
+        """Move a run from waiting to ``status``, once: of two answers only the first gets True. ``session_id``: the chat
+        it goes on in, where a later checkpoint is answered."""
+        ended = datetime.now(UTC) if status is not SkillRunStatus.RUNNING else None
+        values: dict[str, Any] = {"status": status.value, "waiting_since": None, "finished_at": ended}
+        if session_id is not None:
+            values["session_id"] = session_id
+        moved = await self._session.execute(
+            update(SkillRunModel)
+            .where(SkillRunModel.id == run_id, SkillRunModel.status == SkillRunStatus.WAITING.value)
+            .values(**values)
+        )
+        return bool(cast("CursorResult[Any]", moved).rowcount)
+
+    async def stop_waiting_since(self, before: datetime) -> None:
+        """End the runs that have waited since before ``before``."""
+        await self._session.execute(
+            update(SkillRunModel)
+            .where(SkillRunModel.status == SkillRunStatus.WAITING.value, SkillRunModel.waiting_since < before)
+            .values(status=SkillRunStatus.STOPPED.value, waiting_since=None, finished_at=datetime.now(UTC))
+        )
 
     async def prune_runs(self, before: datetime) -> None:
         """Delete the records of runs that started before ``before``."""

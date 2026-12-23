@@ -10,7 +10,7 @@ import itertools
 import shlex
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
@@ -26,7 +26,7 @@ from pai.event_bus.events import EventType
 from pai.llm.cost import current_user
 from pai.planning.references import find_refs
 from pai.planning.strategies.hierarchical import HierarchicalLimits, HierarchicalRun
-from pai.planning.strategies.outline import OutlineStepStatus
+from pai.planning.strategies.outline import OutlineStepStatus, clip
 from pai.security.audit.logger import AuditLogger
 from pai.security.audit.models import AuditEventType
 from pai.skills.draft import MAX_DESCRIPTION_CHARS, MIN_DESCRIPTION_CHARS, DraftError, SkillDrafter
@@ -42,9 +42,18 @@ from pai.skills.models import (
     SkillRunInfo,
     slugify,
 )
+from pai.skills.pause import PauseError, SkillPauses, StepOutputs
 from pai.skills.phrases import normalise, skill_for
 from pai.skills.placeholders import PlaceholderError
-from pai.skills.run import LAUNCH_RECORD_KEY, SkillLaunch, SkillStrategy, build_launch, skill_limits
+from pai.skills.run import (
+    LAUNCH_RECORD_KEY,
+    PausedRun,
+    SkillLaunch,
+    SkillRun,
+    SkillStrategy,
+    build_launch,
+    skill_limits,
+)
 from pai.storage.models import SkillModel, SkillRunModel
 from pai.storage.repositories.skill import SkillLimitError, SkillNameTakenError, SkillRepository
 from pai.utils.timezone import get_tz, validate_timezone
@@ -53,6 +62,7 @@ from pai_bus import EventBus
 RUN_COMMAND = "run"
 MAX_RUNS_LISTED = 100
 MAX_PENDING_DRAFTS = 500  # users with an unsaved draft; the oldest is dropped
+MAX_NOTE_CHARS = 500  # what the user wants changed at a checkpoint
 MAX_NAME_WORDS = 8  # how much of a /run message may be the skill's name
 
 
@@ -187,6 +197,17 @@ class _RunTracker:
                     {**ids, "step": step.id, "title": step.goal, "status": step.status.value, "note": step.note},
                 )
         self._seen = {s.id: s.status for s in steps}
+        if isinstance(run, SkillRun) and run.question is not None:
+            await self._service.publish(
+                EventType.SKILL_WAITING,
+                {
+                    **ids,
+                    "name": self._launch.name,
+                    "step": run.waiting,
+                    "question": run.question,
+                    "can_change": run.can_change,
+                },
+            )
         started = [s.id for s in changed if s.status in (OutlineStepStatus.RUNNING, OutlineStepStatus.FAILED)]
         if started:
             await self._service.set_current_step(self._launch.run_id, max(started))
@@ -209,6 +230,7 @@ class SkillService(Lifecycle):
         timezone_of: Callable[[str], Awaitable[str | None]] | None = None,
         drafter: SkillDrafter | None = None,
         plans: PlanSource | None = None,
+        outputs: StepOutputs | None = None,
     ) -> None:
         self.config = config
         self._sessions = session_factory
@@ -221,6 +243,7 @@ class SkillService(Lifecycle):
         self._timezone_of = timezone_of
         self._drafter = drafter
         self._plans = plans
+        self._pauses = SkillPauses(session_factory, plans, outputs)
         #: user id -> the last draft PAI wrote for them. In memory on purpose: only a save stores a skill.
         self._pending: OrderedDict[str, PendingDraft] = OrderedDict()
         self._builtin: dict[str, Skill] = {}
@@ -233,6 +256,7 @@ class SkillService(Lifecycle):
         self._builtin = load_builtin_skills(Path(self.config.directory))
         async with self._sessions.begin() as session:
             await SkillRepository(session).stop_running()
+        await self._pauses.expire(self.config.checkpoint_timeout_hours)
         self._initialized = True
 
     async def shutdown(self) -> None:
@@ -548,13 +572,16 @@ class SkillService(Lifecycle):
         skill = skill_for(message, await self.list_all(user_id))
         return run_command(skill, {}) if skill is not None else None
 
-    async def launch(self, user_id: str, message: str, *, request_id: str) -> SkillStrategy:
+    async def launch(
+        self, user_id: str, message: str, *, request_id: str, session_id: str | None = None
+    ) -> SkillStrategy:
         """The run a ``/run`` message asks for, recorded as started. ``SkillError`` says why it cannot run."""
         words = parse_run_command(message)
         if not words:
             raise SkillError("skill_not_named", "Say which skill: /run <name>. /skills lists them.", status=422)
         skill, arguments = await self._find_named(user_id, words)
         launch = await self.prepare(user_id, skill, read_values(skill, arguments))
+        launch = launch.model_copy(update={"goal_id": request_id})
         now = datetime.now(UTC)
         async with self._sessions.begin() as session:
             repo = SkillRepository(session)
@@ -566,6 +593,7 @@ class SkillService(Lifecycle):
                     skill_id=skill.id,
                     skill_version=skill.version,
                     request_id=request_id,
+                    session_id=session_id,
                     parameters=launch.parameters,
                     status=SkillRunStatus.RUNNING.value,
                     started_at=now,
@@ -574,8 +602,51 @@ class SkillService(Lifecycle):
         self._record(AuditEventType.SKILL_RUN, user_id, skill.id, "started", run_id=launch.run_id)
         return self._strategy(launch)
 
-    def _strategy(self, launch: SkillLaunch) -> SkillStrategy:
-        return SkillStrategy(launch, skill_limits(launch, self._limits()), _RunTracker(self, launch))
+    def _strategy(self, launch: SkillLaunch, paused: PausedRun | None = None) -> SkillStrategy:
+        return SkillStrategy(launch, skill_limits(launch, self._limits()), _RunTracker(self, launch), paused)
+
+    # ------------------------------------------------------------------ checkpoints
+
+    async def is_waiting(self, user_id: str, session_id: str | None) -> bool:
+        """Whether a run of this chat waits for the user."""
+        await self._pauses.expire(self.config.checkpoint_timeout_hours)
+        return await self._pauses.find(user_id, session_id) is not None
+
+    async def _waiting(self, user_id: str, session_id: str | None, name: str) -> SkillRunModel:
+        await self._pauses.expire(self.config.checkpoint_timeout_hours)
+        skill = await self.find(user_id, name) if name else None
+        run = await self._pauses.find(user_id, session_id, skill.id if skill else None)
+        if run is None:
+            raise SkillError("nothing_waiting", "No skill is waiting for you here.", status=404)
+        return run
+
+    async def go_on(self, user_id: str, session_id: str | None, *, name: str = "", note: str = "") -> SkillStrategy:
+        """The rest of a run that stopped at a checkpoint; with ``note``, that step once more first."""
+        if not self.config.enabled:
+            raise SkillError("skills_disabled", "Skills are switched off on this server.", status=403)
+        run = await self._waiting(user_id, session_id, name)
+        try:
+            paused = await self._pauses.load(run)
+        except PauseError as err:
+            raise SkillError("run_not_kept", str(err)) from err
+        step = paused.launch.steps[paused.step - 1]
+        if note and step.do is not None:
+            raise SkillError(
+                "fixed_step",
+                f"Step {paused.step} always does the same thing, so it cannot be changed here. "
+                "Say continue or stop, or edit the skill.",
+            )
+        if not await self._pauses.claim(run.id, SkillRunStatus.RUNNING, session_id=session_id):
+            raise SkillError("already_answered", "That was answered already.")
+        self._record(AuditEventType.SKILL_RUN, user_id, run.skill_id, "continued", run_id=run.id)
+        return self._strategy(paused.launch, replace(paused, note=clip(note, MAX_NOTE_CHARS)))
+
+    async def stop_waiting(self, user_id: str, session_id: str | None, *, name: str = "") -> None:
+        """End a run that waits: its remaining steps are not run."""
+        run = await self._waiting(user_id, session_id, name)
+        if not await self._pauses.claim(run.id, SkillRunStatus.STOPPED):
+            raise SkillError("already_answered", "That was answered already.")
+        self._record(AuditEventType.SKILL_RUN, user_id, run.skill_id, SkillRunStatus.STOPPED.value, run_id=run.id)
 
     async def relaunch(self, record: Mapping[str, Any]) -> SkillStrategy:
         """The strategy of a run a restart interrupted, from its plan record: the steps it started with."""
@@ -588,7 +659,8 @@ class SkillService(Lifecycle):
         """Record how a run ended. Bookkeeping: it never fails the request."""
         try:
             async with self._sessions.begin() as session:
-                await SkillRepository(session).set_run(launch.run_id, status=status, finished_at=datetime.now(UTC))
+                ended = None if status is SkillRunStatus.WAITING else datetime.now(UTC)
+                await SkillRepository(session).set_run(launch.run_id, status=status, finished_at=ended)
         except Exception as exc:  # noqa: BLE001 - boundary: the request itself already has its answer
             logger.warning("Skills: the end of run {} was not recorded: {}", launch.run_id, exc)
         self._record(AuditEventType.SKILL_RUN, user_id, launch.skill_id, status.value, run_id=launch.run_id)
@@ -612,8 +684,10 @@ class SkillService(Lifecycle):
         )
 
 
-def status_of(result: Mapping[str, Any]) -> SkillRunStatus:
+def status_of(result: Mapping[str, Any], *, waiting: bool = False) -> SkillRunStatus:
     """How the run ended, from the orchestrator's final result."""
     if result.get("cancelled"):
         return SkillRunStatus.STOPPED
+    if waiting:
+        return SkillRunStatus.WAITING
     return SkillRunStatus.COMPLETED if result.get("status") == "completed" else SkillRunStatus.FAILED

@@ -138,7 +138,10 @@ class _SkillPageState extends State<SkillPage> {
               PaiRow(
                 key: Key('skill-page-step-${i + 1}'),
                 title: '${i + 1}. ${s.label}',
-                subtitle: s.tool == null ? 'PAI works out how' : 'Always ${s.tool}',
+                subtitle: [
+                  s.tool == null ? 'PAI works out how' : 'Always ${s.tool}',
+                  if (s.checkpoint.isNotEmpty) 'then waits: ${s.checkpoint}',
+                ].join(' · '),
               ),
           ],
         ),

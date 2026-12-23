@@ -15,6 +15,7 @@ enum SkillSource {
 /// How a run of a skill stands.
 enum SkillRunStatus {
   running('running', 'Running'),
+  waiting('waiting', 'Waiting for you'),
   completed('completed', 'Done'),
   failed('failed', 'Failed'),
   stopped('stopped', 'Stopped'),
@@ -60,13 +61,16 @@ class SkillParameter {
 /// One step, in the user's words or as one fixed tool call.
 @immutable
 class SkillStep {
-  const SkillStep({required this.id, required this.label, this.tool});
+  const SkillStep({required this.id, required this.label, this.tool, this.checkpoint = ''});
 
   final String id;
   final String label;
 
   /// The capability a fixed step calls; null when PAI plans the step from its words.
   final String? tool;
+
+  /// The question the run stops with after this step; empty = it goes straight on.
+  final String checkpoint;
 
   static SkillStep? tryParse(Object? raw) {
     if (raw is! Map) return null;
@@ -76,6 +80,7 @@ class SkillStep {
       id: id,
       label: say.isNotEmpty ? say : (tool.isNotEmpty ? tool : id),
       tool: tool.isEmpty ? null : tool,
+      checkpoint: _str(raw['checkpoint']),
     );
   }
 }
@@ -148,6 +153,12 @@ class Skill {
 
   bool get isMine => source == SkillSource.user;
   bool get canRun => enabled && needs.isEmpty;
+
+  /// Its last run stopped at a checkpoint and goes on when the user says so.
+  bool get isWaiting => lastRun?.status == SkillRunStatus.waiting;
+
+  /// The chat message that lets the waiting run go on.
+  String get continueMessage => '/skill continue $slug';
 
   /// Null when [raw] is not a usable skill: such a row is dropped, never guessed at.
   static Skill? tryParse(Object? raw) {

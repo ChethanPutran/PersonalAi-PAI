@@ -114,3 +114,43 @@ class _StepLine extends StatelessWidget {
     );
   }
 }
+
+/// How to answer a skill that stopped at a checkpoint, under the reply that shows the result.
+class SkillCheckpointBar extends StatelessWidget {
+  const SkillCheckpointBar({
+    super.key,
+    required this.onContinue,
+    required this.onStop,
+    this.onChange,
+    this.enabled = true,
+  });
+  final VoidCallback onContinue;
+  final VoidCallback onStop;
+
+  /// Null when the step always gives the same result.
+  final VoidCallback? onChange;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: PaiSpacing.sm),
+    child: Wrap(
+      spacing: PaiSpacing.sm,
+      runSpacing: PaiSpacing.xs,
+      children: [
+        FilledButton(
+          key: const Key('skill-continue'),
+          onPressed: enabled ? onContinue : null,
+          child: const Text('Continue'),
+        ),
+        if (onChange != null)
+          TextButton(
+            key: const Key('skill-change'),
+            onPressed: enabled ? onChange : null,
+            child: const Text('Change it…'),
+          ),
+        TextButton(key: const Key('skill-stop'), onPressed: enabled ? onStop : null, child: const Text('Stop here')),
+      ],
+    ),
+  );
+}

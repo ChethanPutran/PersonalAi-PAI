@@ -8,7 +8,9 @@ import 'package:pai_mobile/chat/chat_stream.dart';
 import 'package:pai_mobile/chat/request_progress.dart';
 import 'package:pai_mobile/core/api/api_client.dart';
 import 'package:pai_mobile/models/chat.dart';
+import 'package:pai_mobile/skills/skill_checklist.dart';
 import 'package:pai_mobile/ui/chat/chat_screen.dart';
+import 'package:pai_mobile/ui/skills/skill_checklist_card.dart';
 import 'package:pai_mobile/ui/widgets/hud/hud.dart';
 
 import '../ui/fakes.dart';
@@ -70,6 +72,59 @@ void main() {
   });
 
   for (final look in [AppLook.quiet, AppLook.hud]) {
+    testWidgets('a skill that waits is answered with a button, ${look.name}', (t) async {
+      final chat = _Chat();
+      await pumpHud(
+        t,
+        ChatScreen(service: chat, deviceId: 'dev', statusServiceFactory: _Status.new),
+        size: const Size(420, 900),
+        look: look,
+      );
+      await _pumpFor(t);
+      Future<void> pauses({required bool canChange}) async {
+        chat.turn
+          ..add(
+            ChatStreamSkillRun(
+              SkillChecklist(
+                name: 'Report',
+                steps: [SkillChecklistStep(number: 1, title: 'Write it', state: SkillStepState.done)],
+              ),
+            ),
+          )
+          ..add(ChatStreamSkillWaiting(SkillCheckpoint(question: 'Is it right?', canChange: canChange)))
+          ..add(
+            ChatStreamDone(ChatResponse(message: 'The text.', status: 'completed', sessionId: 's1', tasks: const [])),
+          );
+        unawaited(chat.turn.close());
+        await _pumpFor(t);
+      }
+
+      await t.enterText(find.byType(TextField).last, '/run report');
+      await t.tap(find.byTooltip('Send'));
+      await _pumpFor(t);
+      expect(find.byType(SkillCheckpointBar), findsNothing);
+      await pauses(canChange: true);
+      await t.tap(find.byKey(const Key('skill-change')));
+      await _pumpFor(t);
+      final field = t.widget<TextField>(find.byType(TextField).last);
+      expect(field.controller!.text, 'change it: ');
+      expect(field.focusNode!.hasFocus, isTrue);
+      expect(chat.sent, ['/run report'], reason: 'the user still has to say what');
+      await t.enterText(find.byType(TextField).last, '');
+      await _pumpFor(t);
+
+      await t.tap(find.byKey(const Key('skill-continue')));
+      await _pumpFor(t);
+      expect(chat.sent.last, '/skill continue');
+      expect(find.byType(SkillCheckpointBar), findsNothing, reason: 'it was answered');
+      await pauses(canChange: false);
+      expect(find.byKey(const Key('skill-change')), findsNothing);
+      await t.tap(find.byKey(const Key('skill-stop')));
+      await _pumpFor(t);
+      expect(chat.sent.last, '/skill stop');
+      expect(t.takeException(), isNull);
+    });
+
     for (final on in [true, false]) {
       testWidgets('Save as skill, ${look.name}, skills ${on ? 'on' : 'off'}', (t) async {
         final chat = _Chat();

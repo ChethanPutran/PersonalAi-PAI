@@ -28,6 +28,8 @@ class SkillEditor extends StatefulWidget {
 class _SkillEditorState extends State<SkillEditor> {
   static const _maxSteps = 20, _maxParameters = 12; // the server's limits
 
+  static const _defaultQuestion = 'Does this look right?';
+
   final _wish = TextEditingController();
   late SkillDraft _draft = widget.start?.draft ?? (SkillDraft()..addStep());
   late List<SkillIssue> _issues = widget.start?.issues ?? const [];
@@ -187,6 +189,12 @@ class _SkillEditorState extends State<SkillEditor> {
               'Move down',
               i == _draft.steps.length - 1 ? null : () => move(i + 1),
             ),
+            _icon(
+              'step-checkpoint-$i',
+              step.checkpoint.isEmpty ? Icons.pause_circle_outline : Icons.pause_circle,
+              step.checkpoint.isEmpty ? 'Stop after this step and ask me' : 'Do not stop after this step',
+              () => _edit(() => step.checkpoint = step.checkpoint.isEmpty ? _defaultQuestion : ''),
+            ),
             _icon('step-remove-$i', Icons.close, 'Remove step', () => _edit(() => _draft.steps.removeAt(i))),
           ]),
           Padding(
@@ -201,6 +209,18 @@ class _SkillEditorState extends State<SkillEditor> {
             ),
           ),
           for (final name in step.valueNames) _value(step, name),
+          if (step.checkpoint.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: _field(
+                'checkpoint-${step.id}',
+                'Then stop and ask me',
+                step.checkpoint,
+                // An emptied field stays open while typing; the button closes it.
+                (v) => step.checkpoint = v.isEmpty ? ' ' : v,
+                maxLength: 200,
+              ),
+            ),
           ..._issueLines(step.id),
         ],
       ),

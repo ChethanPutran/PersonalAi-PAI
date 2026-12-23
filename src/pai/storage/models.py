@@ -1016,6 +1016,8 @@ class SkillRunModel(Base):
     skill_id: Mapped[str] = mapped_column(String(80), index=True, nullable=False)  # a row's id, or builtin.<slug>
     skill_version: Mapped[int] = mapped_column(Integer, nullable=False)
     request_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    session_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    waiting_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     parameters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     current_step: Mapped[int | None] = mapped_column(Integer, nullable=True)

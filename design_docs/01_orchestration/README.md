@@ -49,7 +49,7 @@ Authorization lives in security; this module calls it.
 | [dag_planner/data_dependent_plans.md](dag_planner/data_dependent_plans.md) | `data.select`, `text.format`, `foreach` phase A, structured list outputs, staged before asking, planner rules moved into code | Approved | Phase 1 built |
 | [dag_planner/goal_checks.md](dag_planner/goal_checks.md) | Requirement checklist before running, outcome check after running, "try again" reruns the same plan when the plan was not at fault | Approved | Phases A (outcome check) and B (try again) built; C, D not started |
 | [dag_planner/resource_locking.md](dag_planner/resource_locking.md) | Order parallel steps that touch the same file (resource keys from the manifest, implicit edges) | Approved | Implemented (flag off) |
-| [skills.md](skills.md) | Skills: step-by-step procedures run in order through the hierarchical engine, and guides offered to the planner; editor, checkpoints, no authority | Accepted | Phases 1, 2a and 2b built |
+| [skills.md](skills.md) | Skills: step-by-step procedures run in order through the hierarchical engine, and guides offered to the planner; editor, checkpoints, no authority | Accepted | Phases 1 and 2 built |
 | [execution_engine/failure_classification.md](execution_engine/failure_classification.md) | Failure class, recovery action and retry decision (`classify_failure`) | Approved | Implemented |
 | [execution_engine/plan_persistence.md](execution_engine/plan_persistence.md) | The `plans` table, interrupted-plan sweep and `GET /plans` | Approved | Implemented |
 | [execution_engine/durable_state.md](execution_engine/durable_state.md) | What survives a restart: durable event log, persisted artifacts, automatic resume | Proposed | Not Started |

@@ -38,8 +38,13 @@ class SkillAction(StrEnum):
     CHANGE = "change"
     SAVE = "save"
     DISCARD = "discard"
+    CONTINUE = "continue"
+    REDO = "redo"
+    STOP = "stop"
 
 
+#: these run steps, so the orchestrator turns them into requests before commands are handled (``pai.skills.entry``)
+RUN_ACTIONS = frozenset({SkillAction.CONTINUE, SkillAction.REDO})
 _ON_A_SKILL = frozenset({SkillAction.SHOW, SkillAction.ON, SkillAction.OFF})
 
 
@@ -54,7 +59,9 @@ def _line(skill: Skill, needs: list[str]) -> str:
 def _details(skill: SkillDraft, *, off: bool = False) -> str:
     lines = [f"**{skill.name}**{' (off)' if off else ''}", skill.description, ""]
     lines += [
-        f"{number}. {step.label}" + (f" (`{step.do}`)" if step.do else "")
+        f"{number}. {step.label}"
+        + (f" (`{step.do}`)" if step.do else "")
+        + (f" - then waits: {step.checkpoint}" if step.checkpoint else "")
         for number, step in enumerate(skill.steps, start=1)
     ]
     if skill.parameters:
@@ -136,6 +143,11 @@ class SkillCommand(ChatCommand):
         try:
             if action in _ON_A_SKILL:
                 return CommandResult(message=await self._on_a_skill(user_id, action, rest))
+            if action in RUN_ACTIONS:
+                return CommandResult(status="failed", message="A skill can only go on from your own chat.")
+            if action is SkillAction.STOP:
+                await self._service.stop_waiting(user_id, context.session_id, name=rest)
+                return CommandResult(message="Stopped. The remaining steps were not run.")
             if action is SkillAction.FROM_LAST:
                 pending = await self._service.draft_from_last(user_id, context.session_id, name=rest)
                 return CommandResult(message=draft_message(pending))

@@ -24,6 +24,7 @@ MAX_NAME_CHARS = 80
 MAX_DESCRIPTION_CHARS = 300
 MAX_BODY_CHARS = 10_000  # the hard ceiling; the configured limit (``skills.max_body_chars``) is checked by the linter
 MAX_PARAMETER_VALUE_CHARS = 200
+MAX_CHECKPOINT_CHARS = 200
 SLUG_PATTERN = r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
 NAME_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
@@ -65,6 +66,7 @@ class SkillStep(BaseModel):
     after: list[Identifier] | None = None  # None = the previous step; [] = nothing
     on_failure: OnFailure = OnFailure.STOP
     expects: str = Field(default="", max_length=MAX_STEP_EXPECTS_CHARS)
+    checkpoint: str = Field(default="", max_length=MAX_CHECKPOINT_CHARS)  # the question to stop with after this step
 
     @property
     def label(self) -> str:

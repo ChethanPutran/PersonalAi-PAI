@@ -516,7 +516,7 @@ def _sse(event: str, data: dict[str, Any]) -> str:
 
 
 #: What a client is told about a skill run (the bus event also carries the user and session it belongs to).
-_SKILL_FRAME_FIELDS = ("run_id", "skill_id", "name", "steps", "step", "title", "status", "note")
+_SKILL_FRAME_FIELDS = ("run_id", "skill_id", "name", "steps", "step", "title", "status", "note", "question", "can_change")
 
 
 class ChatStreamEvent(StrEnum):
@@ -526,6 +526,7 @@ class ChatStreamEvent(StrEnum):
     STEP = "step"
     SKILL_RUN = "skill.run"  # a skill run started: its steps
     SKILL_STEP = "skill.step"  # one of them changed
+    SKILL_WAITING = "skill.waiting"  # it stopped at a checkpoint: the question to the user
 
 
 class StreamPlanStep(BaseModel):
@@ -607,7 +608,8 @@ async def chat_stream(
     ``confirm`` {task_id, capability, reason, confirmation} when a step
     needs the user's approval (the page answers with ``POST /tasks/{id}/confirm`` or ``/deny``), then ``confirm_done`` {task_id, outcome} when it was
     answered on any device (the page closes its dialog); ``skill.run`` {run_id, skill_id, name, steps: [{step, title,
-    status}]} when a skill starts and ``skill.step`` {run_id, step, title, status, note} as its steps change; ``delta`` {delta}
+    status}]} when a skill starts and ``skill.step`` {run_id, step, title, status, note} as its steps change and
+    ``skill.waiting`` {run_id, step, question} when it stops at a checkpoint; ``delta`` {delta}
     for each piece of the reply (already sanitized); ``done`` — the same JSON as
     ``POST /chat``'s ChatResponse; ``error`` {message}. Closing the connection stops the
     request (the user pressed stop).
@@ -758,7 +760,8 @@ async def chat_stream(
     sub_id = await orchestrator.event_bus.subscribe("chat.status", _on_status)
     step_ids = [await orchestrator.event_bus.subscribe(EventType.DAG_STARTED.value, _on_plan)]
     step_ids += [await orchestrator.event_bus.subscribe(t, _on_step) for t in ("dag.task_started", "dag.task_finished")]
-    step_ids += [await orchestrator.event_bus.subscribe(t, _on_skill) for t in (EventType.SKILL_RUN, EventType.SKILL_STEP)]
+    skill_events = (EventType.SKILL_RUN, EventType.SKILL_STEP, EventType.SKILL_WAITING)
+    step_ids += [await orchestrator.event_bus.subscribe(t, _on_skill) for t in skill_events]
     step_ids.append(await orchestrator.event_bus.subscribe("task.confirmation_requested", _on_confirm))
     step_ids.append(await orchestrator.event_bus.subscribe("task.confirmation_resolved", _on_confirm_done))
     runner = asyncio.create_task(_run(), name=f"chat_stream:{request_id}")

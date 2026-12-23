@@ -29,6 +29,7 @@ class SkillRunStatus(StrEnum):
     """How a run of a skill stands."""
 
     RUNNING = "running"
+    WAITING = "waiting"  # it stopped at a checkpoint and goes on when the user says so
     COMPLETED = "completed"
     FAILED = "failed"
     STOPPED = "stopped"  # the user cancelled it, or the server stopped while it ran
