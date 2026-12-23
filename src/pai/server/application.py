@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TypedDict
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -45,7 +47,15 @@ from pai.security.tokens.auth import configure_jwt_secret
 from pai.server.lifespan import create_lifespan
 
 
-def docs_routes(config: Config) -> dict[str, str | None]:
+class DocsRoutes(TypedDict):
+    """FastAPI's three docs arguments (a TypedDict, so ``**`` unpacking keeps their types)."""
+
+    docs_url: str | None
+    redoc_url: str | None
+    openapi_url: str | None
+
+
+def docs_routes(config: Config) -> DocsRoutes:
     """FastAPI's docs arguments: its defaults when the docs are on, None for all three (no route, 404) when off."""
     if api_docs_enabled(config.api, config.app.environment):
         return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
