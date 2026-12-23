@@ -246,7 +246,7 @@ async def test_sse_connect_disconnect_leaves_no_subscriptions():
     await bus.start()
 
     async def step():
-        async with SessionEventStream(bus, "s1"):
+        async with SessionEventStream(bus, "s1", user_id="u1"):
             await bus.publish("task.started", {"session_id": "s1"})
             await bus._event_queue.join()  # dispatch it before the next step (see the bus churn test)
 

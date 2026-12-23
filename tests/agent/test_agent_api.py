@@ -278,3 +278,20 @@ def test_log_endpoint_returns_events_after_a_cursor():
         assert first["events"] and first["last_seq"] == first["events"][-1]["seq"]
         assert c.get(f"/api/v1/agents/{aid}/log?after={first['last_seq']}", headers=H()).json()["events"] == []
         assert c.get(f"/api/v1/agents/{aid}/log", headers=H("bob")).status_code == 404
+
+
+def test_start_refuses_another_users_session_id(monkeypatch):
+    """ISS-0435: every tool call of an agent runs under its session id, so it must be the caller's
+    own (or a new one), never another user's chat session."""
+    owners = {"bobs-chat": "bob", "alices-chat": "alice"}
+
+    async def owned_by_other(context, session_id, user_id):
+        return owners.get(session_id, user_id) != user_id
+
+    monkeypatch.setattr(agents_routes, "session_owned_by_other", owned_by_other)
+    app, _ = build(ScriptedLLM(fin("done")))
+    with TestClient(app) as c:
+        r = c.post("/api/v1/agents", json={**START, "session_id": "bobs-chat"}, headers=H())
+        assert r.status_code == 403
+        r = c.post("/api/v1/agents", json={**START, "session_id": "alices-chat"}, headers=H())
+        assert r.status_code == 201

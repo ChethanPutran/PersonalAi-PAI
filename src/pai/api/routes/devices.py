@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.websockets import WebSocketState
 
 from pai.api.dependencies import get_current_user, get_db, get_source_device_id, user_is_admin
+from pai.api.routes.task_stream import session_owned_by_other
 from pai.app_context import PAIAppContext, get_app_context
 from pai.common.enums.device import DeviceMessageType
 from pai.common.enums.permission import Origin
@@ -738,6 +739,8 @@ async def invoke_on_device(
         raise HTTPException(404, f"Device '{device_id}' not found")
     if not await dm.is_connected(device_id):
         raise HTTPException(409, f"Device '{device_id}' is not connected")
+    if payload.session_id and await session_owned_by_other(context, payload.session_id, user_id):
+        raise HTTPException(403, "Session belongs to another user")  # ISS-0435
 
     is_admin = await user_is_admin(session, user_id)
     exec_ctx = ExecutionContext(

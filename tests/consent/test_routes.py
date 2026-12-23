@@ -14,7 +14,7 @@ from pai.api.dependencies import get_current_user, get_db
 from pai.api.routes import consents, devices, tasks
 from pai.app_context import get_app_context
 from pai.security.audit.models import AuditEventType
-from pai.storage.models import UserModel
+from pai.storage.models import ChatSessionModel, UserModel
 from pai.tasks.models import TaskStatus
 
 
@@ -43,7 +43,8 @@ async def api(kit, db):
             device_manager=kit.rig.dm,
             executor_manager=kit.rig.em,
             capability_router=FakeRouter(),
-        )
+        ),
+        database=db,
     )
     async with db.sessionmaker() as s:
         for uid in (USER, OTHER):
@@ -253,6 +254,23 @@ async def test_tester_cannot_self_declare_admin(api):
         f"/api/v1/devices/{DEVICE}/invoke", json={**invoke_body(), "pre_approved": True, "is_admin": True}
     )
     assert r.status_code == 202  # extra fields ignored; still prompts
+
+
+async def test_tester_and_preflight_refuse_another_users_session_id(api, db):
+    """ISS-0435: a caller may name a new session id or one of their own, never another user's
+    (the run's task events would show in that user's session stream)."""
+    async with db.sessionmaker() as s:
+        s.add(ChatSessionModel(id="others-chat", user_id=OTHER))
+        s.add(ChatSessionModel(id="my-chat", user_id=USER))
+        await s.commit()
+    r = await api.post(f"/api/v1/devices/{DEVICE}/invoke", json=invoke_body(session_id="others-chat"))
+    assert r.status_code == 403 and not api.kit.invokes
+    r = await api.post("/api/v1/authorize/preflight", json=pf(session_id="others-chat"))
+    assert r.status_code == 403
+    assert (
+        await api.post(f"/api/v1/devices/{DEVICE}/invoke", json=invoke_body(session_id="my-chat"))
+    ).status_code == 202
+    assert (await api.post("/api/v1/authorize/preflight", json=pf(session_id="my-chat"))).status_code == 200
 
 
 # ───────────────────────────────────────── preflight
