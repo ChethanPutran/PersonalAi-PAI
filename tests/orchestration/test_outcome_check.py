@@ -362,3 +362,32 @@ def test_the_check_never_runs_or_replans_anything():
     run(o, Plan(goal="list", tasks=[spec("task_1", "files.list"), spec("task_2", "chat.reply", {}, ["task_1"])]))
     assert calls == [["task_1"]]  # the plan's own single run, nothing more
     assert "NOTHING FOUND" in o.composed[0]["outcome_block"]
+
+
+# ------------------------------------------------------------------ attached files (ISS-0418)
+
+
+def _chat_only_plan():
+    answer = "I can't summarize a document: none of my capabilities can read a file."
+    return Plan(goal="Summarize the document", tasks=[spec("task_1", "chat.reply", {"answer": answer})], context={})
+
+
+def test_with_attached_files_the_planners_answer_is_not_used_and_the_reply_is_composed():
+    """The planner never sees attachments, so its pre-written answer cannot use them: compose (that step sees them)."""
+    o = orchestrator({})
+    ctx = ExecutionContext(
+        user_id="u1",
+        session_id="s",
+        request_id="req-att",
+        metadata={"attachments": [{"id": "doc_1", "name": "notes.md", "text": "x", "truncated": False}]},
+    )
+    plan = _chat_only_plan()
+    asyncio.run(o._execute_plan(plan=plan, task_specs=plan.tasks, context=ctx))
+    assert o.said == [] and len(o.composed) == 1
+
+
+def test_without_attached_files_the_planners_answer_is_still_said_directly():
+    o = orchestrator({})
+    plan = _chat_only_plan()
+    asyncio.run(o._execute_plan(plan=plan, task_specs=plan.tasks, context=CTX))
+    assert len(o.said) == 1 and o.composed == []
