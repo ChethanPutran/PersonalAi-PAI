@@ -18,12 +18,13 @@ SKILL_COMMAND = "skill"
 _SHOW_USAGE = "/skill show|on|off <name>, /skill new <what it should do>, or /skill from-last"
 
 
-#: "save this as a skill", "turn that into a skill called Disk check"
+#: "save this as a skill", "turn that into a skill called Disk check" (matched on a message with single spaces)
 _KEEPS_LAST = re.compile(
-    r"^\s*(?:please\s+|can you\s+|could you\s+)?(?:save|keep|turn|make)\s+(?:this|that|it|the last request)\s+"
-    r"(?:as|into)\s+a\s+(?:new\s+)?skill(?:\s+(?:called|named)\s+(?P<name>[^\n]{1,80}?))?\s*[.!?]*\s*$",
+    r"(?:please |can you |could you )?(?:save|keep|turn|make) (?:this|that|it|the last request) "
+    r"(?:as|into) a (?:new )?skill(?: (?:called|named) (?P<name>.+))?",
     re.I,
 )
+_MAX_KEEP_CHARS = 160
 
 
 class SkillAction(StrEnum):
@@ -70,9 +71,11 @@ def _details(skill: SkillDraft, *, off: bool = False) -> str:
 
 def draft_command(message: str) -> str | None:
     """The command a chat message that asks for a skill ("make me a skill that ...") stands for, else None."""
-    keep = _KEEPS_LAST.match(message)
+    # Spaces are collapsed and the length is capped first: this reads every chat message, so it must stay fast.
+    words = " ".join(message[: _MAX_KEEP_CHARS + 1].split()).rstrip(" .!?")
+    keep = _KEEPS_LAST.fullmatch(words) if len(message) <= _MAX_KEEP_CHARS else None
     if keep is not None:
-        return f"/{SKILL_COMMAND} {SkillAction.FROM_LAST} {(keep['name'] or '').strip()}".strip()
+        return " ".join([f"/{SKILL_COMMAND} {SkillAction.FROM_LAST}", *([keep["name"]] if keep["name"] else [])])
     wanted = asked_skill(message)
     return f"/{SKILL_COMMAND} {SkillAction.NEW} {wanted}" if wanted is not None else None
 

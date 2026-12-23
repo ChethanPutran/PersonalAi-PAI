@@ -109,6 +109,8 @@ def test_only_finished_repeatable_work_becomes_a_skill(rows: list[dict[str, Any]
     [
         ("Save this as a skill", "/skill from-last"),
         ("please turn that into a skill called Disk check.", "/skill from-last Disk check"),
+        ("  save   it as\na skill  ! ", "/skill from-last"),
+        ("save it as a skill" + " " * 200_000 + "x", None),
         ("save this as a note", None),
         ("save this as a skill level chart", None),
     ],
