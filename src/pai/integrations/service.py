@@ -1,0 +1,225 @@
+"""The services a user connected: connecting, checking, calling and disconnecting (PAI-PLG-019).
+
+It decides nothing about permissions. Whoever calls ``call`` has already been through authorization.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from loguru import logger
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from pai.common.enums.integrations import AuthKind, ConnectionStatus
+from pai.integrations.catalog import ConnectorSpec
+from pai.integrations.client import CallProblem, ServiceCallError, ServiceClient
+from pai.integrations.tools import offered_tools
+from pai.storage.models import IntegrationConnectionModel
+from pai.storage.repositories.integration import AlreadyConnectedError, IntegrationRepository
+
+MAX_TOKEN_CHARS = 4000
+MAX_ACCOUNT_CHARS = 200
+BREAKER_FAILURES = 3
+BREAKER_SECONDS = 120.0
+#: Failures that say something about the service, not about this one call.
+_SERVICE_DOWN = frozenset({CallProblem.UNAVAILABLE, CallProblem.TIMEOUT, CallProblem.BAD_REPLY})
+
+
+class IntegrationError(Exception):
+    """Something the user can act on. ``code`` is stable, the message is shown as it is."""
+
+    def __init__(self, code: str, message: str, *, status: int = 409) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+@dataclass
+class _Breaker:
+    """Stops asking a service that keeps failing, for a while."""
+
+    failures: int = 0
+    open_until: float = 0.0
+
+
+class IntegrationService:
+    """Connections of all users to the services in the catalogue."""
+
+    def __init__(
+        self,
+        connectors: Mapping[str, ConnectorSpec],
+        sessions: async_sessionmaker[AsyncSession],
+        client: ServiceClient,
+        *,
+        on_change: Callable[[str], None] = lambda user_id: None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.connectors = connectors
+        self._sessions = sessions
+        self._client = client
+        self._on_change = on_change  # told the user id whenever the tools a user can reach may differ
+        self._clock = clock
+        self._breakers: dict[tuple[str, str], _Breaker] = {}
+
+    # ------------------------------------------------------------ connecting
+
+    async def connections(self, user_id: str) -> list[IntegrationConnectionModel]:
+        """The user's connections, oldest first."""
+        async with self._sessions() as session:
+            return await IntegrationRepository(session).list_for_user(user_id)
+
+    async def connect(self, user_id: str, connector_id: str, token: str | None = None) -> IntegrationConnectionModel:
+        """Connect a service after trying it: only a token that works is stored."""
+        spec = self._spec(connector_id)
+        token = self._checked_token(spec, token)
+        tools = await self._ask_for_tools(spec, token)
+        account = await self._account(spec, token)
+        async with self._sessions() as session:
+            repo = IntegrationRepository(session)
+            if any(c.connector_id == spec.id for c in await repo.list_for_user(user_id)):
+                raise IntegrationError("already_connected", f"{spec.name} is already connected.")
+            try:
+                row = await repo.create(user_id, spec.id, account, token=token)
+            except AlreadyConnectedError as err:
+                raise IntegrationError("already_connected", f"{spec.name} is already connected.") from err
+            await repo.save_tools(row, tools)
+            await session.commit()
+        self._forget_failures(user_id, spec.id)
+        self._on_change(user_id)
+        return row
+
+    async def replace_token(self, user_id: str, connection_id: str, token: str) -> None:
+        """Give a connection a new token (an old one ran out), after trying it. The tools switched off stay off."""
+        spec = self._spec((await self._owned(user_id, connection_id)).connector_id)
+        checked = self._checked_token(spec, token)
+        if checked is None:
+            raise IntegrationError("no_token_needed", f"{spec.name} works without a token.")
+        tools = await self._ask_for_tools(spec, checked)
+        async with self._sessions() as session:
+            repo = IntegrationRepository(session)
+            row = await self._row(repo, user_id, connection_id)
+            await repo.set_token(row, checked)
+            await repo.save_tools(row, tools)
+            await repo.set_status(row, ConnectionStatus.ACTIVE)
+            await session.commit()
+        self._forget_failures(user_id, spec.id)
+        self._on_change(user_id)
+
+    async def disconnect(self, user_id: str, connection_id: str) -> None:
+        """Forget a connection with its token and tools."""
+        async with self._sessions() as session:
+            if not await IntegrationRepository(session).delete(user_id, connection_id):
+                raise self._not_found()
+            await session.commit()
+        self._on_change(user_id)
+
+    async def set_tool_enabled(self, user_id: str, connection_id: str, tool: str, *, enabled: bool) -> None:
+        """Switch one tool of a connection on or off."""
+        async with self._sessions() as session:
+            repo = IntegrationRepository(session)
+            if not await repo.set_tool_enabled(user_id, connection_id, tool, enabled=enabled):
+                raise self._not_found()
+            await session.commit()
+        self._on_change(user_id)
+
+    # --------------------------------------------------------------- calling
+
+    async def call(self, user_id: str, connector_id: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Run one tool of the user's connection. The result is untrusted data."""
+        spec = self._spec(connector_id)
+        row = next((c for c in await self.connections(user_id) if c.connector_id == connector_id), None)
+        if row is None or tool not in spec.tools:
+            raise IntegrationError("not_connected", f"{spec.name} is not connected.")
+        async with self._sessions() as session:
+            repo = IntegrationRepository(session)
+            if not any(t.name == tool and t.enabled for t in await repo.list_tools(user_id, row.id)):
+                raise IntegrationError("tool_off", f"This action of {spec.name} is switched off.")
+            token = await repo.get_token(user_id, row.id)
+        if spec.auth is AuthKind.TOKEN and token is None:  # unreadable: the server's encryption key was changed
+            await self._refused(user_id, row.id)
+            raise ServiceCallError(CallProblem.AUTH, spec.name)
+        self._check_breaker(user_id, spec)
+        try:
+            result = await self._client.call(spec, tool, arguments, token)
+        except ServiceCallError as err:
+            await self._note_failure(user_id, row, err)
+            raise
+        self._forget_failures(user_id, spec.id)
+        return result
+
+    # --------------------------------------------------------------- helpers
+
+    def _spec(self, connector_id: str) -> ConnectorSpec:
+        spec = self.connectors.get(connector_id)
+        if spec is None:
+            raise IntegrationError("unknown_service", "PAI does not know this service.", status=404)
+        return spec
+
+    @staticmethod
+    def _not_found() -> IntegrationError:
+        return IntegrationError("not_found", "There is no such connection.", status=404)
+
+    async def _row(self, repo: IntegrationRepository, user_id: str, connection_id: str) -> IntegrationConnectionModel:
+        row = await repo.get(user_id, connection_id)
+        if row is None:
+            raise self._not_found()
+        return row
+
+    async def _owned(self, user_id: str, connection_id: str) -> IntegrationConnectionModel:
+        async with self._sessions() as session:
+            return await self._row(IntegrationRepository(session), user_id, connection_id)
+
+    @staticmethod
+    def _checked_token(spec: ConnectorSpec, token: str | None) -> str | None:
+        """The token to use, or an error. Anything but printable ASCII cannot be sent in a header."""
+        if spec.auth is AuthKind.NONE:
+            return None
+        token = (token or "").strip()
+        if not token or len(token) > MAX_TOKEN_CHARS or not token.isascii() or not token.isprintable() or " " in token:
+            raise IntegrationError("bad_token", f"That does not look like a token of {spec.name}.", status=422)
+        return token
+
+    async def _ask_for_tools(self, spec: ConnectorSpec, token: str | None) -> dict[str, dict[str, Any]]:
+        tools = offered_tools(spec, await self._client.list_tools(spec, token))
+        if not tools:
+            raise ServiceCallError(CallProblem.BAD_REPLY, spec.name)
+        return tools
+
+    async def _account(self, spec: ConnectorSpec, token: str | None) -> str:
+        """Whose account it is, as the service says; empty for a service without accounts."""
+        if spec.account is None:
+            return ""
+        result = await self._client.call(spec, spec.account.tool, {}, token)
+        return str(result.get(spec.account.field) or "")[:MAX_ACCOUNT_CHARS]
+
+    async def _refused(self, user_id: str, connection_id: str) -> None:
+        """The service refused the token: its tools are not offered until the user connects again."""
+        async with self._sessions() as session:
+            repo = IntegrationRepository(session)
+            row = await repo.get(user_id, connection_id)
+            if row is None or row.status == ConnectionStatus.NEEDS_RECONNECT:
+                return
+            await repo.set_status(row, ConnectionStatus.NEEDS_RECONNECT, error=CallProblem.AUTH.value)
+            await session.commit()
+        logger.info("Integrations: {} of user {} needs to be connected again", row.connector_id, user_id)
+        self._on_change(user_id)
+
+    async def _note_failure(self, user_id: str, row: IntegrationConnectionModel, err: ServiceCallError) -> None:
+        if err.problem is CallProblem.AUTH:
+            await self._refused(user_id, row.id)
+        elif err.problem in _SERVICE_DOWN:
+            breaker = self._breakers.setdefault((user_id, row.connector_id), _Breaker())
+            breaker.failures += 1
+            if breaker.failures >= BREAKER_FAILURES:
+                breaker.open_until = self._clock() + BREAKER_SECONDS
+
+    def _check_breaker(self, user_id: str, spec: ConnectorSpec) -> None:
+        breaker = self._breakers.get((user_id, spec.id))
+        if breaker is not None and self._clock() < breaker.open_until:
+            raise ServiceCallError(CallProblem.UNAVAILABLE, spec.name)
+
+    def _forget_failures(self, user_id: str, connector_id: str) -> None:
+        self._breakers.pop((user_id, connector_id), None)

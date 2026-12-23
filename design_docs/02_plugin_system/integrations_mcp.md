@@ -8,9 +8,9 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: catalogue and storage exist, nothing calls a service yet |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: services can be connected and called in code; the planner, API and app do not use them yet |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 0.6 |
+| Version | 0.7 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | none yet. Expected: `src/pai/integrations/`, `src/pai/executors/mcp.py`, `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
 
@@ -227,8 +227,10 @@ lists the schedules and skills that will stop working. Account deletion does the
 1. The planner writes `calendar.list_events`; the verifier checks parameters against the snapshot's schema.
 2. `authorize`: active connection, effect, grants, admin policy, taint. If needed the normal approval dialog appears, showing
    the account ("Gmail, asha@...") and the full recipients and text.
-3. `McpExecutor` opens a client for (user, connector), calls the tool with a timeout (30 s default), maps the result.
-4. Results: `structuredContent` first, otherwise the text blocks; validated against `outputSchema`; at most 64 KiB inline.
+3. `McpExecutor` opens a client for (user, connector), calls the tool with a timeout (30 s default), maps the result. One connection per
+   call. The SDK reports a 401, a 429 and a 503 as the same error, so the client notes the HTTP status itself.
+4. Results: `structuredContent` first, otherwise the text blocks, cut at 64 KiB with `truncated: true`. They are not checked against
+   `outputSchema`: nobody trusts them anyway, and the SDK would ask the server for its tool list again before each call.
    Files go to the document store. Links and pictures are never fetched automatically.
 5. Output is untrusted: it goes through `PromptGuard`, sits in a data block and taints everything that reads it by `$ref`.
    No integration may declare `trusted_output`.
@@ -380,6 +382,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 0.4 | 2026-12-23 | Phase 0, first part: `uvicorn` 0.27.1 to 0.58.0. Checked on the real server with both versions: device WebSocket (refusal code, 3 MiB frame, ping), live SSE, shutdown. One difference: after a complete shutdown the process ends by SIGTERM instead of with exit code 0 |
 | 0.5 | 2026-12-23 | Phase 0 finished: spike answers (4.2). New connector kind without sign-in |
 | 0.6 | 2026-12-23 | Phase 1, first part: connector files for GitHub, Hugging Face and Microsoft Learn, their checks, the tables and encrypted tokens. Parameters are described in PAI's words too; the tables hold only what phase 1 needs |
+| 0.7 | 2026-12-23 | Phase 1, second part: the client, the schema filter and `IntegrationService`. Tried on the live Hugging Face and Microsoft Learn servers; GitHub refused a made-up token as it should |
 
 ## 13. References
 

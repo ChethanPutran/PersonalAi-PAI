@@ -7,6 +7,7 @@ auth: token
 token_help: >-
   On GitHub open Settings, Developer settings, Personal access tokens, Fine-grained tokens. Choose the repositories, and
   give read-only access to Contents, Issues, Pull requests and Metadata.
+account: {tool: get_me, field: login}
 url: https://api.githubcopilot.com/mcp/readonly
 keywords: "github repo repos repository repositories issue issues pull request pr prs commit commits branch release code"
 tools:
