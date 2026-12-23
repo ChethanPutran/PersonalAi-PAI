@@ -11,7 +11,7 @@
 | Owner | Chethan |
 | Created | 2026-12-23 |
 | Last Updated | 2026-12-23 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related Documents | [request pipeline](request_pipeline.md), [durable state](execution_engine/durable_state.md), [goal checks](dag_planner/goal_checks.md) |
 | Related ADRs | none |
 | Implementation References | `src/pai/orchestration/orchestrator.py`, `resume_flow.py`, `auto_resume.py`, `capability_effects.py`, `request_strategy.py`, `hierarchical_flow.py` |
@@ -44,7 +44,7 @@ audit stay the ones every plan passes. Pure decisions become plain functions, wi
 | Step | Moves out | To | Status |
 |---|---|---|---|
 | 1 | Resume, auto-resume, "is it safe to repeat", the request's pinned strategy | `resume_flow.py`, `auto_resume.py`, `capability_effects.py`, `request_strategy.py` | Done 2026-12-23 |
-| 2 | "Try again" (`_retry_turn` and what it calls) | `retry_flow.py` | Planned |
+| 2 | "Try again" (`_retry_turn` and what it calls) | `retry_flow.py` | Done 2026-12-23 |
 | 3 | Composing the reply (`_chat_reply`, `_ask_user`, `_say_directly`, `_deliver_text`) | `reply_composer.py` | Planned |
 | 4 | Outcome check and replanning a failed part | `outcome_flow.py`, `recovery_flow.py` | Planned |
 | 5 | Plan records, memory storage and the memory sweep | their own modules | Planned |
@@ -64,6 +64,8 @@ One pull request per step in the table. A step only moves code; a defect found o
 Step 1 done: `orchestrator.py` went from 3,474 to 3114 lines. `prepare_resume`, `run_resume`, `resume_plan` and `spawn_resume` stay as the
 public entry points and call `ResumeFlow`.
 
+Step 2 done: `RetryFlow.turn` decides what "try again" becomes; `orchestrator.py` has 2965 lines.
+
 ## 9. Testing and Validation
 
 The existing suites are the proof: a moved piece keeps its tests, and only the name they reach it by may change. Step 1:
@@ -79,3 +81,4 @@ The existing suites are the proof: a moved piece keeps its tests, and only the n
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-23 | First version; step 1 |
+| 1.1 | 2026-12-23 | Step 2 |
