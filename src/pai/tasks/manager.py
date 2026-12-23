@@ -1705,6 +1705,8 @@ class TaskManager(Manager):
                 )
 
             except asyncio.CancelledError:
+                # Looked up before the read: cancel() may finish during it, and then the copy we get is outdated (ISS-0429).
+                being_cancelled = task_id in self._being_cancelled
                 # cancel()/pause() may have saved a newer copy than our local one: decide on that.
                 task = await self.store.get(task_id) or task
                 if self._shutting_down and not task.terminal:
@@ -1718,7 +1720,7 @@ class TaskManager(Manager):
                         await self._fail_interrupted(task, "Interrupted by server shutdown (not retryable)")
                     raise
                 # cancel() has recorded it, or is doing so with the user's reason (ISS-0425)
-                if not task.terminal and task_id not in self._being_cancelled:
+                if not task.terminal and not being_cancelled:
                     TaskLifecycle.cancel(task, "Task execution cancelled")
                     await self.store.save(task)
                     await self._publish("task.cancelled", task.to_dict())

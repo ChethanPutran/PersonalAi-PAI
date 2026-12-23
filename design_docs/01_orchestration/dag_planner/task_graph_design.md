@@ -83,4 +83,5 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-13 | 1.8 | Steps of one plan that touch the same file are ordered by `planning/resources.py` when `orchestration.resource_locks` is on (default off); see [resource_locking.md](resource_locking.md) (PAI-ORCH-026, ISS-0267) | Delivery item 8 |
 | 2026-12-20 | 1.9 | Capability retrieval keeps strong-hit families alongside top-ranked families, adds targeted synonyms and `%`/`percent` tokenization; 316-goal offline regression test | ISS-0388 |
 | 2026-12-23 | 1.10 | A denied step keeps the user's reason and `cancel_outcome` (`TaskManager.cancel` alone stores the end) | ISS-0425 |
+| 2026-12-23 | 1.11 | The same when `cancel()` finishes while the stopping step reads the task: the step asks who stores the end before it reads | ISS-0429 |
 

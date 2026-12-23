@@ -88,6 +88,37 @@ async def test_the_users_no_is_stored_also_when_the_database_is_slow(
     assert published_events.count("task.cancelled") == 1
 
 
+async def test_the_users_no_is_kept_when_it_is_stored_while_the_step_reads(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stopping step reads the task just before the no is stored and gets that copy just after (ISS-0429)."""
+    manager = world.ctx.orchestrator.task_manager
+    asked = await world.run("demo.note", text="milk")
+    step, get = manager._running_tasks[asked.id], manager.store.get
+    stored = asyncio.Event()
+
+    async def slow_get(task_id: str) -> Task | None:
+        task = await get(task_id)
+        if asyncio.current_task() is step:
+            await stored.wait()
+        return task
+
+    save = manager.store.save
+
+    async def save_after_the_read(task: Task) -> Task:
+        if task.cancel_outcome is not None:
+            await asyncio.sleep(0.2)  # the step has its copy by now
+        return await save(task)
+
+    monkeypatch.setattr(manager.store, "get", slow_get)
+    monkeypatch.setattr(manager.store, "save", save_after_the_read)
+    await manager.cancel(asked.id, reason="User denied confirmation")
+    stored.set()
+    await asyncio.wait({step}, timeout=5)
+    done = await manager.get(asked.id)
+    assert done.cancel_outcome == "not_started" and "User denied confirmation" in str(done.error)
+
+
 async def test_a_question_that_is_more_than_yes_or_no_is_declined_and_not_planned_around(world: World) -> None:
     first = await world.run("demo.publish", text="name")
     await world.approve(first, "once")
