@@ -297,6 +297,7 @@ Google decides per call whether its own approval is needed ([its guide](https://
   Approve sends `ALLOW_ONCE`; an "always" choice is never offered or sent. Deny cancels the task and the service is not answered: nothing was done.
 - PAI **never** answers for the user, not even right after its own approval. So sending a mail can ask twice.
 - While the user thinks, the call's time limit and the task's deadline stand still, and the task counts as not dispatched.
+- The app keeps a second question that arrives before the answer to the first has returned, and asks it next (`ConfirmationService`).
 - A question that is more than a yes or no (a text to type, a link) is declined, and the user is told to do it at the service.
 - `AdminPolicyBlock` and `UserDeniedAction` in a tool's error count as a refusal, not as a wrong call.
 

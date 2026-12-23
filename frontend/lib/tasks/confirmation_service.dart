@@ -54,6 +54,12 @@ class ConfirmationService extends ChangeNotifier {
   PendingConfirmation? _pending;
   PendingConfirmation? get pending => _pending;
 
+  /// A step can ask twice (a connected service has its own question). The second one may arrive before the answer to
+  /// the first has returned: it is kept until then, so that finishing the first does not close it.
+  bool _answering = false;
+  dynamic _nextQuestion;
+  bool _disposed = false;
+
   ConfirmationService({required this.api, required this.sessionId});
 
   /// Helper to convert http/https base URL to ws/wss WebSocket URL
@@ -120,6 +126,10 @@ class ConfirmationService extends ChangeNotifier {
         // phone): that device's user answers it, not this one.
         final by = (data['requested_by_device'] ?? request?.requestedByDevice)?.toString();
         if (by != null && by.isNotEmpty && api.deviceId != null && by != api.deviceId) return;
+        if (_answering) {
+          _nextQuestion = raw;
+          return;
+        }
         _pending = PendingConfirmation(
           taskId: (data['task_id'] ?? data['id']) as String,
           capability: capability,
@@ -142,6 +152,7 @@ class ConfirmationService extends ChangeNotifier {
     if (taskId == null) {
       throw const ConfirmationException('There is nothing waiting for approval.');
     }
+    _answering = true;
     try {
       await api.post('/tasks/$taskId/confirm', decision.toBody());
     } on ApiException catch (e) {
@@ -150,6 +161,12 @@ class ConfirmationService extends ChangeNotifier {
         throw ConfirmationException.fromBody(e.statusCode, e.body);
       }
       rethrow;
+    } finally {
+      _answering = false;
+      final next = _nextQuestion;
+      _nextQuestion = null;
+      // After the open dialog closed itself.
+      if (next != null) Timer.run(() => _disposed ? null : handleMessage(next));
     }
     _pending = null;
     notifyListeners();
@@ -190,6 +207,7 @@ class ConfirmationService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     unawaited(disposeConnection());
     super.dispose();
   }

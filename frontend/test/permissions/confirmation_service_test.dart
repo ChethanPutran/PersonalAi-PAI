@@ -105,6 +105,19 @@ void main() {
     expect(svc.pending, isNotNull);
   });
 
+  test('a second question that arrives while the first is being answered is asked next', () async {
+    final api = FakeApi();
+    final svc = make(api)..handleMessage(jsonEncode(event(confirmation: confirmationJson())));
+    api.routes['POST /tasks/t-1/confirm'] = (_) {
+      svc.handleMessage(jsonEncode({...event(), 'reason': 'Gmail asks you to confirm this as well.'}));
+      return {'ok': true};
+    };
+    await svc.confirmWith(const ConfirmationDecision.once());
+    expect(svc.pending, isNull, reason: 'the first dialog closes before the next one opens');
+    await Future<void>.delayed(Duration.zero);
+    expect(svc.pending!.reason, 'Gmail asks you to confirm this as well.');
+  });
+
   test('confirmWith with nothing pending says so instead of posting', () async {
     final api = FakeApi();
     await expectLater(make(api).confirmWith(ConfirmationDecision.once()), throwsA(isA<ConfirmationException>()));
