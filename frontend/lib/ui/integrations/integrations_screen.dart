@@ -6,6 +6,7 @@ import '../../integrations/integration.dart';
 import '../../integrations/integrations_api.dart';
 import '../theme/theme.dart';
 import '../widgets/pai/pai.dart';
+import 'add_server_dialog.dart';
 import 'integration_page.dart';
 import 'integration_scaffold.dart';
 import 'integration_sign_in.dart';
@@ -23,6 +24,7 @@ class IntegrationsScreen extends StatefulWidget {
 
 class _IntegrationsScreenState extends State<IntegrationsScreen> {
   List<Integration>? _services; // null until the first answer
+  bool _canAdd = false;
   String? _error;
   String? _connecting; // the service being connected without a token
   late final AppLifecycleListener _lifecycle; // back from the browser, a sign-in may have finished
@@ -42,11 +44,15 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
 
   Future<void> _load() async {
     List<Integration> services = _services ?? const [];
+    var canAdd = _canAdd;
     String? error;
     try {
-      services = await widget.api.list();
+      final found = await widget.api.list();
+      services = found.services;
+      canAdd = found.canAdd;
     } on IntegrationsDisabledException {
       services = const [];
+      canAdd = false;
       error = 'Integrations are switched off on this server.';
     } catch (_) {
       error = "Couldn't load your integrations. Check your connection and try again.";
@@ -54,6 +60,7 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
     if (!mounted) return;
     setState(() {
       _services = services;
+      _canAdd = canAdd;
       _error = error;
     });
   }
@@ -88,6 +95,10 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(problem)));
     }
     await _load();
+  }
+
+  Future<void> _add() async {
+    if (await showAddServerDialog(context, widget.api) && mounted) await _load();
   }
 
   Future<void> _open(Integration service, IntegrationConnection connection) async {
@@ -157,6 +168,19 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
         ],
         if (services != null && services.isNotEmpty)
           PaiGroup(dividerIndent: 14, children: [for (final s in services) _row(s)]),
+        if (_canAdd) ...[
+          const SizedBox(height: PaiSpacing.lg),
+          Text('Do you have the address of another MCP server? PAI can use that too.', style: muted),
+          const SizedBox(height: PaiSpacing.sm),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: PaiPillButton(
+              key: const Key('integrations-add'),
+              label: 'Add a server',
+              onPressed: () => unawaited(_add()),
+            ),
+          ),
+        ],
       ],
     );
   }

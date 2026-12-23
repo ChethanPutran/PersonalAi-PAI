@@ -9,12 +9,14 @@ from datetime import datetime
 from typing import NoReturn
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from pai.api.dependencies import get_current_user
+from pai.api.dependencies import get_current_user, get_db, user_is_admin
 from pai.app_context import PAIAppContext, get_app_context
-from pai.common.enums.integrations import AuthKind, ConnectionStatus, ToolEffect
+from pai.common.enums.integrations import AuthKind, ConnectionStatus, CustomServers, ToolEffect
 from pai.integrations.client import CallProblem, ServiceCallError
+from pai.integrations.custom import CustomSpec, words_of_server
 from pai.integrations.service import IntegrationError, IntegrationService
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
@@ -42,6 +44,7 @@ class ServiceView(BaseModel):
     description: str
     auth: AuthKind
     token_help: str  # how to make the token, for a service that needs one
+    custom: bool = False  # a server the caller added
     connection: ConnectionView | None = None
 
 
@@ -49,6 +52,7 @@ class ServicesOut(BaseModel):
     """Every service of the catalogue."""
 
     services: list[ServiceView]
+    can_add: bool  # may the caller add a server by its address?
 
 
 class ToolView(BaseModel):
@@ -69,6 +73,14 @@ class ToolsOut(BaseModel):
 class ConnectIn(BaseModel):
     """The token the user made at the service; left out for one that needs none."""
 
+    token: SecretStr | None = None
+
+
+class ServerIn(BaseModel):
+    """An MCP server to add."""
+
+    name: str = Field(max_length=200)
+    url: str = Field(max_length=500)
     token: SecretStr | None = None
 
 
@@ -101,11 +113,29 @@ def get_integrations(context: PAIAppContext = Depends(get_app_context)) -> Integ
     return context.integrations
 
 
+async def may_add_servers(
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    integrations: IntegrationService = Depends(get_integrations),
+) -> bool:
+    """Whether the server's settings let this user add an MCP server of their own."""
+    match integrations.custom_servers:
+        case CustomServers.USERS:
+            return True
+        case CustomServers.ADMINS:
+            return await user_is_admin(session, user_id)
+        case CustomServers.OFF:
+            return False
+
+
 async def _services(user_id: str, integrations: IntegrationService) -> dict[str, ServiceView]:
     tools = await integrations.tools(user_id)
     views = {
-        spec.id: ServiceView(**spec.model_dump(include={"id", "name", "description", "auth", "token_help"}))
-        for spec in integrations.connectors.values()
+        spec.id: ServiceView(
+            custom=isinstance(spec, CustomSpec),
+            **spec.model_dump(include={"id", "name", "description", "auth", "token_help"}),
+        )
+        for spec in integrations.services_for(user_id)
     }
     for row in await integrations.connections(user_id):
         if row.connector_id not in views:  # its connector file was removed
@@ -124,10 +154,45 @@ async def _services(user_id: str, integrations: IntegrationService) -> dict[str,
 
 @router.get("", response_model=ServicesOut)
 async def list_services(
-    user_id: str = Depends(get_current_user), integrations: IntegrationService = Depends(get_integrations)
+    user_id: str = Depends(get_current_user),
+    integrations: IntegrationService = Depends(get_integrations),
+    can_add: bool = Depends(may_add_servers),
 ) -> ServicesOut:
     """Every service PAI can connect to, with the caller's connections."""
-    return ServicesOut(services=list((await _services(user_id, integrations)).values()))
+    return ServicesOut(services=list((await _services(user_id, integrations)).values()), can_add=can_add)
+
+
+@router.post("/custom", response_model=ServiceView, status_code=201)
+async def add_server(
+    body: ServerIn,
+    user_id: str = Depends(get_current_user),
+    integrations: IntegrationService = Depends(get_integrations),
+    can_add: bool = Depends(may_add_servers),
+) -> ServiceView:
+    """Add an MCP server by its address, for the caller alone. It is tried first; its tools start switched off."""
+    if not can_add:
+        message = "Only an admin can add servers here."
+        raise HTTPException(403, {"code": "custom_servers_not_allowed", "message": message})
+    token = body.token.get_secret_value() if body.token is not None else None
+    try:
+        row = await integrations.add_server(user_id, body.name, body.url, token)
+    except (IntegrationError, ServiceCallError) as error:
+        raise_http(error)
+    return (await _services(user_id, integrations))[row.connector_id]
+
+
+@router.post("/{connection_id}/look-again", status_code=204)
+async def look_again(
+    connection_id: str,
+    user_id: str = Depends(get_current_user),
+    integrations: IntegrationService = Depends(get_integrations),
+) -> Response:
+    """Ask a server the caller added what it offers now. New and changed tools are off until switched on."""
+    try:
+        await integrations.look_again(user_id, connection_id)
+    except (IntegrationError, ServiceCallError) as error:
+        raise_http(error)
+    return Response(status_code=204)
 
 
 @router.post("/{connector_id}/connect", response_model=ServiceView, status_code=201)
@@ -174,9 +239,10 @@ async def list_tools(
         raise_http(error)
     spec = integrations.connectors.get(row.connector_id)
     rules = spec.tools if spec is not None else {}
+    words = words_of_server if isinstance(spec, CustomSpec) else lambda rule: rule.description
     return ToolsOut(
         tools=[
-            ToolView(name=t.name, description=rules[t.name].description, effect=rules[t.name].effect, enabled=t.enabled)
+            ToolView(name=t.name, description=words(rules[t.name]), effect=rules[t.name].effect, enabled=t.enabled)
             for t in await integrations.tools(user_id)
             if t.connection_id == row.id and t.name in rules
         ]

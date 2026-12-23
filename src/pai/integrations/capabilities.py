@@ -36,11 +36,14 @@ EFFECT_POLICIES: Mapping[ToolEffect, EffectPolicy] = {
     ToolEffect.WRITE: EffectPolicy(RiskLevel.MEDIUM, asks=True, side_effects="reversible"),
     ToolEffect.OUTWARD: EffectPolicy(RiskLevel.HIGH, True, "irreversible", ConsentScope.ONCE),
     ToolEffect.DESTRUCTIVE: EffectPolicy(RiskLevel.HIGH, True, "irreversible", ConsentScope.ONCE),
+    ToolEffect.UNKNOWN: EffectPolicy(RiskLevel.HIGH, True, "irreversible", ConsentScope.SESSION),
 }
 
 
-def _confirmation_reason(spec: ConnectorSpec, policy: EffectPolicy) -> str:
-    return f"This changes something in your {spec.name} account." if policy.asks else ""
+def _confirmation_reason(spec: ConnectorSpec, effect: ToolEffect) -> str:
+    if effect is ToolEffect.UNKNOWN:
+        return f"You added {spec.name} yourself. PAI does not know what this action does there."
+    return f"This changes something in your {spec.name} account." if EFFECT_POLICIES[effect].asks else ""
 
 
 def _capability(spec: ConnectorSpec, tool: str, rule: ToolRule) -> dict[str, Any]:
@@ -50,7 +53,7 @@ def _capability(spec: ConnectorSpec, tool: str, rule: ToolRule) -> dict[str, Any
         "description": rule.description,
         "risk": policy.risk.value,
         "requireConfirmation": policy.asks,
-        "confirmationReason": _confirmation_reason(spec, policy) or None,
+        "confirmationReason": _confirmation_reason(spec, rule.effect) or None,
         "maxGrantScope": policy.broadest_grant,
         "retryable": rule.effect is ToolEffect.READ,  # anything else may have happened although the answer was lost
         "sideEffects": policy.side_effects,
@@ -89,7 +92,7 @@ def tool_entry(spec: ConnectorSpec, tool: str, parameters: dict[str, Any]) -> di
     return {
         "id": capability,
         "requires_confirmation": policy.asks,
-        "confirmation_reason": _confirmation_reason(spec, policy),
+        "confirmation_reason": _confirmation_reason(spec, rule.effect),
         "retryable": rule.effect is ToolEffect.READ,
         "task_type": TaskType.ONE_SHOT.value,
         "timeout_seconds": rule.timeout_seconds + DEADLINE_MARGIN_SECONDS,

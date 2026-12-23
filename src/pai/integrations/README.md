@@ -15,6 +15,7 @@ connected in the app (Capabilities, Integrations) or on the web Settings page. O
 | `pai/storage/repositories/oauth_store.py` | Where the library keeps tokens and half-finished sign-ins, encrypted, in the main database |
 | `pai/api/routes/integrations_sign_in.py` | `POST /integrations/{id}/sign-in` and the two public pages; needs `integrations.public_base_url` |
 | `capabilities.py` | A service's tools as PAI sees them: `EFFECT_POLICIES` (effect -> risk, asks, how long an approval lasts), the manifest for authorization, the entry for the planner |
+| `custom.py` | Servers a user adds by address: the connector file made from the server's own list, and the network that only reaches public addresses |
 | `servers/` | PAI's own MCP servers (`youtube.py`) and `LocalServers`, which runs them in this process under an address that exists nowhere else |
 | `wiring.py` | The one place that connects the feature to the router, authorization, risk levels, planning and executors at startup |
 | `pai/api/routes/integrations.py` | `/integrations`: list, connect, new token, switch a tool, disconnect. Owner only |

@@ -631,7 +631,9 @@ integrations:
   max_result_bytes: 65536       # a longer answer of a service is cut
   public_base_url: null         # where your browser reaches PAI, for services with a sign-in page: https://<name>, or
                                 # http://localhost:<port> (this machine, or an SSH tunnel to it)
-  # Google Calendar, Gmail and Drive also need two keys in .env: docs/installation/google-services.md
+  custom_servers: admins        # who may add an MCP server by its address: off | admins | users
+  custom_server_hosts: []       # hosts inside your network such a server may be on, e.g. ["192.168.1.20"]; public ones need no entry
+  # Google Calendar, Gmail, Drive and YouTube also need two keys in .env: docs/installation/google-services.md
 
 # Server backups (admin panel > Backups; design_docs/09_api_and_server/backups.md). Restore: pai-restore-backup, backend stopped.
 backups:

@@ -243,4 +243,33 @@ void main() {
       });
     });
   }
+
+  for (final look in AppLook.values) {
+    testWidgets('a server is added by its address, and looked at again (${look.name})', (t) async {
+      final api = FakeIntegrations();
+      await pumpHud(t, IntegrationsScreen(api: api), look: look);
+      await settle(t);
+      expect(find.byKey(const Key('integrations-add')), findsNothing, reason: 'only for those who may');
+
+      api.canAdd = true;
+      await comeBack(t);
+      await tapKey(t, 'integrations-add');
+      await t.enterText(find.byKey(const Key('add-server-name')), ' Box ');
+      await t.enterText(find.byKey(const Key('add-server-url')), 'https://nobody.example/');
+      await t.pump();
+      await tapKey(t, 'add-server-submit');
+      expect(find.text('Box cannot be reached.'), findsOneWidget);
+      await t.enterText(find.byKey(const Key('add-server-url')), 'https://box.example/mcp');
+      await t.enterText(find.byKey(const Key('add-server-token')), 'secret');
+      await t.pump();
+      await tapKey(t, 'add-server-submit');
+      expect(api.calls, ['add:Box:https://nobody.example/:null', 'add:Box:https://box.example/mcp:secret']);
+
+      await tapKey(t, 'integration-x_box_1');
+      expect(find.byKey(const Key('integration-custom')), findsOneWidget);
+      await tapKey(t, 'integration-look-again');
+      expect(api.calls.last, 'look:c9');
+      expect(find.textContaining('New and changed actions are switched off'), findsOneWidget);
+    });
+  }
 }

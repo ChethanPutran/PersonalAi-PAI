@@ -8,18 +8,30 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 from loguru import logger
 from mcp.client.oauth import OAuthApp, OAuthError
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pai.common.enums.integrations import AuthKind, ConnectionStatus
+from pai.common.enums.integrations import AuthKind, ConnectionStatus, CustomServers
 from pai.integrations.capabilities import tool_entry
 from pai.integrations.catalog import ConnectorSpec, SubjectSource
 from pai.integrations.client import AskUser, CallProblem, Credential, ServiceCallError, ServiceClient
+from pai.integrations.custom import (
+    MAX_NAME_CHARS,
+    MAX_SERVERS_PER_USER,
+    CustomAddressError,
+    CustomSpec,
+    checked_address,
+    clean,
+    new_custom_spec,
+    with_tools,
+)
 from pai.integrations.servers.local import LocalServers
 from pai.integrations.tools import offered_tools
 from pai.security.audit.logger import AuditLogger
@@ -51,6 +63,13 @@ class IntegrationError(Exception):
         super().__init__(message)
         self.code = code
         self.status = status
+
+
+_Definitions = dict[str, dict[str, Any]]  # tool name -> its parameters
+
+
+def _unknown_service() -> IntegrationError:
+    return IntegrationError("unknown_service", "PAI does not know this service.", status=404)
 
 
 @dataclass(frozen=True)
@@ -97,9 +116,17 @@ class IntegrationService:
         on_refused: Callable[[str, str], Awaitable[object]] = _ignore,
         usage: QuotaLedger | None = None,
         local_servers: LocalServers | None = None,
+        custom_servers: CustomServers = CustomServers.OFF,
+        custom_hosts: Collection[str] = (),  # internal hosts the servers users add may be on
+        on_new: Callable[[ConnectorSpec], None] = lambda spec: None,  # told of every such server
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.connectors = connectors
+        #: The reviewed services and, once ``start`` ran, the servers users added. ``services_for`` is what one user sees.
+        self.connectors: dict[str, ConnectorSpec] = dict(connectors)
+        self._owners: dict[str, str] = {}  # custom server -> the user who added it
+        self.custom_servers = custom_servers  # who may add one; the API asks
+        self._custom_hosts = custom_hosts
+        self._on_new = on_new
         self._sessions = sessions
         self._client = client
         self._on_change = on_change  # told the user id whenever the tools a user can reach may differ
@@ -113,8 +140,17 @@ class IntegrationService:
         self._breakers: dict[tuple[str, str], _Breaker] = {}
 
     async def start(self) -> None:
-        """Start PAI's own MCP servers."""
+        """Start PAI's own MCP servers and read the ones users added."""
         await self._local_servers.start()
+        if self.custom_servers is CustomServers.OFF:
+            return
+        async with self._sessions() as session:
+            rows = await IntegrationRepository(session).list_custom()
+        for row in rows:
+            try:
+                self._know(CustomSpec.model_validate(row.custom_spec), row.user_id)
+            except ValidationError as err:
+                logger.warning("Integrations: the server of connection {} cannot be used: {}", row.id, err)
 
     async def shutdown(self) -> None:
         """Stop PAI's own MCP servers."""
@@ -142,8 +178,10 @@ class IntegrationService:
     async def connect(self, user_id: str, connector_id: str, token: str | None = None) -> IntegrationConnectionModel:
         """Connect a service after trying it: only a token that works is stored."""
         spec = self.spec(connector_id)
+        if isinstance(spec, CustomSpec):
+            raise _unknown_service()  # it was connected when it was added
         token = self._checked_token(spec, token)
-        tools = await self._ask_for_tools(spec, token)
+        _, tools = await self._ask_for_tools(spec, token)
         account = await self._account(spec, token)
         async with self._sessions() as session:
             repo = IntegrationRepository(session)
@@ -165,7 +203,7 @@ class IntegrationService:
         credential = self._sign_in_of(spec, user_id)
         row = await self._connection_to(user_id, spec.id)
         try:
-            tools = await self._ask_for_tools(spec, credential)
+            _, tools = await self._ask_for_tools(spec, credential)
             account = await self._account(spec, credential)
         except ServiceCallError:
             if row is None:
@@ -190,14 +228,15 @@ class IntegrationService:
         checked = self._checked_token(spec, token)
         if checked is None:
             raise IntegrationError("no_token_needed", f"{spec.name} works without a token.")
-        tools = await self._ask_for_tools(spec, checked)
+        spec, tools = await self._ask_for_tools(spec, checked)
         async with self._sessions() as session:
             repo = IntegrationRepository(session)
             row = await self._row(repo, user_id, connection_id)
             await repo.set_token(row, checked)
-            await repo.save_tools(row, tools)
+            await self._save_tools(repo, row, spec, tools)
             await repo.mark_working(row)
             await session.commit()
+        self._know_again(spec, user_id)
         self._forget_failures(user_id, spec.id)
         self._changed(user_id, spec.id, "given a new token")
 
@@ -213,7 +252,78 @@ class IntegrationService:
         async with self._sessions() as session:
             await IntegrationRepository(session).delete(user_id, connection_id)
             await session.commit()
+        if self._owners.pop(row.connector_id, None) is not None:
+            del self.connectors[row.connector_id]
         self._changed(user_id, row.connector_id, "disconnected")
+
+    # ------------------------------------------------------- servers a user adds
+
+    async def add_server(self, user_id: str, name: str, url: str, token: str | None) -> IntegrationConnectionModel:
+        """Connect an MCP server by its address, after trying it. All its tools start switched off."""
+        if self.custom_servers is CustomServers.OFF:
+            raise IntegrationError("custom_servers_off", "Adding servers is switched off here.", status=403)
+        name = clean(name, MAX_NAME_CHARS)
+        if not name:
+            raise IntegrationError("bad_name", "Give the server a name.", status=422)
+        if any(name.casefold() == spec.name.casefold() for spec in self.services_for(user_id)):
+            raise IntegrationError("name_taken", f"There is already a service called {name}. Choose another name.")
+        if sum(owner == user_id for owner in self._owners.values()) >= MAX_SERVERS_PER_USER:
+            raise IntegrationError("too_many_servers", f"You can add up to {MAX_SERVERS_PER_USER} servers.")
+        try:
+            address = checked_address(url, self._custom_hosts)
+        except CustomAddressError as err:
+            raise IntegrationError("bad_address", str(err), status=422) from err
+        draft: ConnectorSpec = new_custom_spec(name, address, with_token=bool(token))
+        checked = self._checked_token(draft, token)
+        spec, tools = await self._ask_for_tools(draft, checked)
+        async with self._sessions() as session:
+            repo = IntegrationRepository(session)
+            row = await repo.create(user_id, spec.id, str(urlsplit(address).netloc)[:MAX_ACCOUNT_CHARS], token=checked)
+            await self._save_tools(repo, row, spec, tools)
+            await session.commit()
+        self._know_again(spec, user_id)
+        self._changed(user_id, spec.id, f"added at {row.account_label}")
+        return row
+
+    async def look_again(self, user_id: str, connection_id: str) -> None:
+        """Ask a server the user added what it offers now. What is new or different is off until the user looks at it."""
+        spec = self.spec((await self.connection(user_id, connection_id)).connector_id)
+        if not isinstance(spec, CustomSpec):
+            raise IntegrationError("not_custom", f"{spec.name} is kept up to date by PAI.")
+        async with self._sessions() as session:
+            token = await IntegrationRepository(session).get_token(user_id, connection_id)
+        fresh, tools = await self._ask_for_tools(spec, token)
+        async with self._sessions() as session:
+            repo = IntegrationRepository(session)
+            await self._save_tools(repo, await self._row(repo, user_id, connection_id), fresh, tools)
+            await session.commit()
+        self._know_again(fresh, user_id)
+        self._changed(user_id, spec.id, "looked at again")
+
+    def services_for(self, user_id: str) -> list[ConnectorSpec]:
+        """The reviewed services and the servers this user added."""
+        return [spec for spec in self.connectors.values() if self._owners.get(spec.id, user_id) == user_id]
+
+    def _know(self, spec: ConnectorSpec, owner: str) -> None:
+        self._on_new(spec)
+        self.connectors[spec.id] = spec
+        self._owners[spec.id] = owner
+
+    def _know_again(self, spec: ConnectorSpec, owner: str) -> None:
+        if isinstance(spec, CustomSpec):
+            self._know(spec, owner)
+
+    async def _save_tools(
+        self, repo: IntegrationRepository, row: IntegrationConnectionModel, spec: ConnectorSpec, tools: _Definitions
+    ) -> None:
+        if not isinstance(spec, CustomSpec):
+            await repo.save_tools(row, tools)
+            return
+        before = CustomSpec.model_validate(row.custom_spec).tools if row.custom_spec else {}
+        stored = {tool.name: tool.definition for tool in await repo.list_tools(row.user_id, row.id)}
+        same = {name for name in tools if before.get(name) == spec.tools[name] and stored.get(name) == tools[name]}
+        row.custom_spec = spec.model_dump(mode="json")
+        await repo.save_tools(row, tools, switch_off=tools.keys() - same)
 
     async def set_tool_enabled(self, user_id: str, connection_id: str, tool: str, *, enabled: bool) -> None:
         """Switch one tool of a connection on or off."""
@@ -248,7 +358,9 @@ class IntegrationService:
     async def named_but_missing(self, user_id: str, text: str) -> list[MissingService]:
         """The services ``text`` calls by name that the user has not connected, or has to connect again."""
         named = [
-            spec for spec in self.connectors.values() if re.search(rf"(?<!\w){re.escape(spec.name)}(?!\w)", text, re.I)
+            spec
+            for spec in self.services_for(user_id)
+            if re.search(rf"(?<!\w){re.escape(spec.name)}(?!\w)", text, re.I)
         ]
         if not named:
             return []
@@ -339,7 +451,7 @@ class IntegrationService:
         """The connector file of a service; ``IntegrationError`` ``unknown_service`` when there is none."""
         spec = self.connectors.get(connector_id)
         if spec is None:
-            raise IntegrationError("unknown_service", "PAI does not know this service.", status=404)
+            raise _unknown_service()
         return spec
 
     async def _connection_to(self, user_id: str, connector_id: str) -> IntegrationConnectionModel | None:
@@ -385,11 +497,15 @@ class IntegrationService:
             raise IntegrationError("bad_token", f"That does not look like a token of {spec.name}.", status=422)
         return token
 
-    async def _ask_for_tools(self, spec: ConnectorSpec, credential: Credential) -> dict[str, dict[str, Any]]:
-        tools = offered_tools(spec, await self._client.list_tools(spec, credential))
+    async def _ask_for_tools(self, spec: ConnectorSpec, credential: Credential) -> tuple[ConnectorSpec, _Definitions]:
+        """What the service offers now, and for a server the user added also what is known about it."""
+        listing = await self._client.list_tools(spec, credential)
+        if isinstance(spec, CustomSpec):
+            spec = with_tools(spec, {tool.name: (tool.description, tool.input_schema) for tool in listing.values()})
+        tools = offered_tools(spec, listing)
         if not tools:
             raise ServiceCallError(CallProblem.BAD_REPLY, spec.name)
-        return tools
+        return spec, tools
 
     async def _account(self, spec: ConnectorSpec, credential: Credential) -> str:
         """Whose account it is, as the service says; empty for a service without accounts."""

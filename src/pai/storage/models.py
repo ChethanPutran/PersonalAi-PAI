@@ -1059,6 +1059,8 @@ class IntegrationConnectionModel(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(String(64), nullable=True)  # a stable code, never the raw text
+    #: A server the user added by address: what a connector file says about the others. NULL for those.
+    custom_spec: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 

@@ -20,7 +20,7 @@ class ConnectOffers extends StatelessWidget {
     await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => IntegrationsScreen(api: api)));
     try {
       final working = {
-        for (final s in await api.list())
+        for (final s in (await api.list()).services)
           if (s.connection case final link? when !link.needsReconnect) s.id,
       };
       onConnected(working);

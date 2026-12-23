@@ -17,6 +17,7 @@ from pai.executors.mcp import AskAboutTask, McpExecutor
 from pai.integrations.capabilities import EFFECT_POLICIES, service_manifest
 from pai.integrations.catalog import ConnectorSpec, load_connectors
 from pai.integrations.client import ServiceClient
+from pai.integrations.custom import PublicOnlyTransport
 from pai.integrations.oauth import BrowserSignIn, ClientKeys, build_oauth_app
 from pai.integrations.servers import youtube
 from pai.integrations.servers.local import LocalServers
@@ -101,10 +102,11 @@ def build_integrations(
     keys = _client_keys(secrets)
     connectors = _usable(load_connectors(Path(config.directory)), keys)
     address = _address(config, api_prefix)
+    hosts = frozenset(host.lower() for host in config.custom_server_hosts)
     local = LocalServers({youtube.ORIGIN: youtube.build_app()})
 
     async def tell_the_user(user_id: str, connector_id: str) -> None:
-        name = connectors[connector_id].name
+        name = service.spec(connector_id).name
         entry = NewNotification(
             user_id=user_id,
             kind=NotificationKind.INTEGRATION,
@@ -122,7 +124,10 @@ def build_integrations(
     service = IntegrationService(
         connectors,
         sessions,
-        client or ServiceClient(max_result_bytes=config.max_result_bytes, mounts=local.mounts),
+        client
+        or ServiceClient(
+            max_result_bytes=config.max_result_bytes, mounts=local.mounts, custom=lambda: PublicOnlyTransport(hosts)
+        ),
         on_change=router.invalidate,
         audit=security.audit_logger,
         forget_approvals=lambda user_id, capability: security.consents.revoke_grants(user_id, capability=capability),
@@ -132,6 +137,9 @@ def build_integrations(
         else None,
         usage=QuotaLedger(data_directory / "provider_usage" / "integrations.json"),
         local_servers=local,
+        custom_servers=config.custom_servers,
+        custom_hosts=hosts,
+        on_new=lambda spec: register_connector(spec, plugins),
     )
     for spec in service.connectors.values():
         register_connector(spec, plugins)
