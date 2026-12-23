@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from pai.common.enums.integrations import AuthKind, ConnectionStatus
 from pai.integrations.capabilities import tool_entry
 from pai.integrations.catalog import ConnectorSpec, SubjectSource
-from pai.integrations.client import CallProblem, Credential, ServiceCallError, ServiceClient
+from pai.integrations.client import AskUser, CallProblem, Credential, ServiceCallError, ServiceClient
 from pai.integrations.tools import offered_tools
 from pai.security.audit.logger import AuditLogger
 from pai.security.audit.models import AuditEventType
@@ -272,8 +272,10 @@ class IntegrationService:
 
     # --------------------------------------------------------------- calling
 
-    async def call(self, user_id: str, connector_id: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Run one tool of the user's connection. The result is untrusted data."""
+    async def call(
+        self, user_id: str, connector_id: str, tool: str, arguments: dict[str, Any], ask: AskUser | None = None
+    ) -> dict[str, Any]:
+        """Run one tool of the user's connection. The result is untrusted data. ``ask``: see ``ServiceClient.call``."""
         spec = self.spec(connector_id)
         row = await self._connection_to(user_id, connector_id)
         if row is None or tool not in spec.tools:
@@ -290,7 +292,7 @@ class IntegrationService:
             raise ServiceCallError(CallProblem.AUTH, spec.name)
         self._check_breaker(user_id, spec)
         try:
-            result = await self._client.call(spec, tool, arguments, credential)
+            result = await self._client.call(spec, tool, arguments, credential, ask)
         except ServiceCallError as err:
             await self._note_failure(user_id, row, err)
             raise

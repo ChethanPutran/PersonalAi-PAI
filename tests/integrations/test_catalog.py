@@ -53,8 +53,12 @@ CHANGES = {
     "google_calendar.create_event",
     "google_drive.create_file",
 }
-#: Those that can reach other people: they ask every time. Nothing shipped deletes.
+#: Those that can reach other people: they ask every time.
 OUTWARD = {
+    "gmail.send_message",
+    "gmail.reply",
+    "gmail.forward",
+    "google_drive.share_file",
     "notion.add_comment",
     "canva.add_comment",
     "canva.reply_to_comment",
@@ -62,6 +66,9 @@ OUTWARD = {
     "google_calendar.update_event",
     "google_calendar.respond_to_event",
 }
+
+#: Those that take something away, always into a trash or with a notice; they ask every time.
+DESTRUCTIVE = {"gmail.trash_message", "google_calendar.delete_event", "google_drive.trash_file"}
 
 
 def test_the_shipped_connectors_load_and_only_the_named_tools_change_anything() -> None:
@@ -77,7 +84,7 @@ def test_the_shipped_connectors_load_and_only_the_named_tools_change_anything() 
     }
     assert {capability for capability, effect in effects.items() if effect is ToolEffect.WRITE} == CHANGES
     assert {capability for capability, effect in effects.items() if effect is ToolEffect.OUTWARD} == OUTWARD
-    assert ToolEffect.DESTRUCTIVE not in effects.values()
+    assert {capability for capability, effect in effects.items() if effect is ToolEffect.DESTRUCTIVE} == DESTRUCTIVE
 
 
 @pytest.mark.parametrize(
@@ -111,8 +118,15 @@ def test_what_reaches_other_people_at_google_is_marked_as_such() -> None:
     connectors = load_connectors(SHIPPED)
     google = {spec.id: spec for spec in connectors.values() if spec.client is SignInClient.GOOGLE}
     assert set(google) == {"gmail", "google_calendar", "google_drive"}
-    assert all(spec.url.endswith("/mcp/v1self") for spec in google.values())
-    assert "https://www.googleapis.com/auth/gmail.modify" not in google["gmail"].scopes
+    assert all(spec.url.endswith("/mcp/v1") for spec in google.values())
+    mail, drive = google["gmail"].tools, google["google_drive"].tools
+    assert (mail["send_message"].literal, mail["forward"].literal) == (("to", "cc", "bcc"), ("to",))
+    assert not {"draftId", "replyAll", "attachments", "htmlBody"} & {
+        p for rule in mail.values() for p in rule.parameters
+    }
+    assert not {"permissionId", "chatSpaceId"} & set(drive["share_file"].parameters), "never a link for everybody"
+    by_id = [mail["reply"], mail["forward"], mail["trash_message"], drive["share_file"], drive["trash_file"]]
+    assert all(rule.subject for rule in by_id)
     assert google["gmail"].tools["create_draft"].literal == ("to", "cc", "bcc")
     event = set(google["google_calendar"].tools["create_event"].parameters)
     assert not {"attendees", "attendeeEmails", "calendarId", "visibility"} & event
@@ -178,7 +192,7 @@ def test_every_shipped_tool_can_be_described_to_authorization() -> None:
     for spec in load_connectors(SHIPPED).values():
         capabilities = service_manifest(spec).capabilities
         assert {c.id for c in capabilities} == {spec.capability_id(tool) for tool in spec.tools}
-        assert {c.id for c in capabilities if c.requireConfirmation} == (CHANGES | OUTWARD) & {
+        assert {c.id for c in capabilities if c.requireConfirmation} == (CHANGES | OUTWARD | DESTRUCTIVE) & {
             c.id for c in capabilities
         }
         assert not any(c.permissions for c in capabilities)

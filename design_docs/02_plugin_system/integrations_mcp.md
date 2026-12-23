@@ -8,9 +8,9 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts Phase 3 built: Google Calendar, Gmail and Drive with the owner's own client at Google; left: a real sign-in. Phase 4 in progress: the search rule, the complete approval and the calendar's guests are built; left: sending mail, deleting and sharing, which exist only on Google's `/v1` address |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts Phase 3 built: Google Calendar, Gmail and Drive with the owner's own client at Google; left: a real sign-in. Phase 4 built, never tried with a real account: the search rule, the complete approval, questions of a service, and sending, sharing and deleting at Google |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 1.7 |
+| Version | 1.8 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `docs/installation/google-services.md`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/` |
 
@@ -173,8 +173,8 @@ connector ids apart from every plugin and built-in family.
 ```yaml
 id: gmail
 name: Gmail
-auth: {kind: oauth, client: google, scopes: [gmail.readonly, gmail.compose]}   # client -> .env names
-server: {url: "https://gmailmcp.googleapis.com/mcp/v1self"}
+auth: {kind: oauth, client: google, scopes: [gmail.readonly, gmail.compose, gmail.modify]}   # client -> .env names
+server: {url: "https://gmailmcp.googleapis.com/mcp/v1"}
 keywords: "mail email inbox message thread unread"
 tools:                                   # allow-list: a tool not named here is never offered
   search_threads: {effect: read,  description: "Search the user's Gmail ...", timeout: 20}
@@ -214,9 +214,9 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 
 | Connector | Read | Write | Later (outward / destructive) |
 |---|---|---|---|
-| gmail | `search_threads`, `get_thread`, `get_message`, `list_labels`, `list_drafts` | `create_draft` | `send_message`, `reply`, `forward`, `trash_thread`, labels |
-| google_calendar | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event` (no guests, own main calendar) | built: `create_event_with_guests`, `update_event`, `respond_to_event`; later: `delete_event` |
-| google_drive | `search_files`, `list_recent_files`, `get_file_metadata`, `read_file_content` | `create_file` (own My Drive) | `copy_file`, `share_file`, `update_file`, `trash_file` |
+| gmail | `search_threads`, `get_thread`, `get_message`, `list_labels`, `list_drafts` | `create_draft` | built: `send_message`, `reply` (to the sender), `forward`, `trash_message`; left out: sending a draft by id, answering all, labels |
+| google_calendar | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event` (no guests, own main calendar) | built: `create_event_with_guests`, `update_event`, `respond_to_event`, `delete_event` |
+| google_drive | `search_files`, `list_recent_files`, `get_file_metadata`, `read_file_content` | `create_file` (own My Drive) | built: `share_file` (one named person), `trash_file`; left out: a link for everybody, `copy_file`, `update_file` |
 | github | toolsets `repos`, `issues`, `pull_requests` on the `/readonly` URL | none in phase 1 | issue and PR writes, merge; exact names taken from a recorded `tools/list` |
 | notion | `search`, `list_pages`, `fetch`, `query_database`, `get_comments` | `create_pages`, `update_page` (add text, replace words, properties; never a whole page) | built: `add_comment` (also answers a discussion); left out: moving, deleting, sharing |
 | canva | `search_designs`, `read_design`, `list_comments`, folders, `list_brand_kits`, `get_export_formats`, `export_design`, `get_new_design` | `copy_design`, `create_design`, `create_folder`, `move_to_folder` | built: `add_comment`, `reply_to_comment`; left out: editing inside a design, brand templates, uploads |
@@ -224,13 +224,17 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 | huggingface_account | `whoami`, `browse`, `repo_details` (the user's own, private too) | none | running Spaces, images |
 | youtube (ours) | `search`, `get_video`, `list_my_playlists`, `list_playlist_items`, `list_subscriptions` | `create_playlist`, `add_to_playlist` | none |
 
-`gmail.compose` technically also allows sending. What stops a send in phase 3 is the `v1self` endpoint and our allow-list.
+`gmail.compose` technically also allows sending. Phase 3 could not send because of the `v1self` endpoint and our allow-list; since phase 4
+what stands between a request and a sent mail is the approval, every time.
+- Two permissions grew for this: `gmail.modify` (trash) and the full `drive` (sharing or trashing a file PAI did not make). Neither lets PAI do
+  more than the tools above, but a stolen token could: they are encrypted at rest like all others.
+- `reply` answers the sender only, and a draft cannot be sent by its id: the approval could not show who gets it or what it says.
+
 
 What Google's own texts changed in this plan (its servers give their tool lists without an account; read on 2026-12-23):
 - `update_event` is `outward`: Google mails the guests of an event on every change unless told not to, and PAI cannot know before the call
   whether an event has guests. For the same reason `create_event` has no guest parameter and no choice of calendar.
-- Labels need `gmail.modify`, which can also trash mail, so they were left out.
-- Drive's raw download is base64, which PAI cannot use. `drive.file` lets PAI write only files it made.
+- Drive's raw download is base64, which PAI cannot use. `drive.file` lets PAI write only files it made, too little to share one of the user's.
 
 ### 5.5 Connecting an account
 **Token services (GitHub, phase 1):** the user pastes a fine-grained token; PAI calls `tools/list` once to check it, encrypts
@@ -283,9 +287,18 @@ connector. Not built yet: it lists the schedules and skills that will stop worki
 5. Output is untrusted: it goes through `PromptGuard`, sits in a data block and taints everything that reads it by `$ref`.
    No integration may declare `trusted_output`.
 
-**The server asks something mid-call** (`input_required`): phases 1 to 3 declare no elicitation, so it cannot happen. Phase
-4 relays the question to the user's own dialog. PAI **never** answers for the user, even after its own approval; unattended
-runs (schedules) decline. A link in such a question is shown with its host and opened only by the user.
+#### 5.6.1 The server asks something mid-call
+Google decides per call whether its own approval is needed ([its guide](https://developers.google.com/workspace/guides/mcp-elicitation), read
+2026-12-23): it answers `input_required` with a message and one field, `approval_choice`, holding choices such as `ALLOW_ONCE`, `DENY_ONCE` and
+`ALLOW_TOOL_ALWAYS`. `/v1` refuses such a call from a host that does not declare that it can ask.
+- `ServiceClient` declares forms, never links, and only for a task whose user can be asked. Not for a schedule, a step that runs once per item,
+  or PAI's own lookups: those calls are refused by the service and end as `needs_user` (`permission`: not retried, not planned around).
+- The question is a second approval of the same task (`TaskManager.ask_while_running`), with the service's words as a fact ("Gmail says").
+  Approve sends `ALLOW_ONCE`; an "always" choice is never offered or sent. Deny cancels the task and the service is not answered: nothing was done.
+- PAI **never** answers for the user, not even right after its own approval. So sending a mail can ask twice.
+- While the user thinks, the call's time limit and the task's deadline stand still, and the task counts as not dispatched.
+- A question that is more than a yes or no (a text to type, a link) is declined, and the user is told to do it at the service.
+- `AdminPolicyBlock` and `UserDeniedAction` in a tool's error count as a refusal, not as a wrong call.
 
 ### 5.7 Errors
 
@@ -382,7 +395,7 @@ Integrations
   + Add a custom server (only if allowed)
 ```
 
-- **Connect sheet:** what PAI will be able to do, in words ("read your mail and write drafts; it cannot send"), then the browser
+- **Connect sheet:** what PAI will be able to do, in words ("read your mail; asks every time before it sends"), then the browser
   opens (`url_launcher`, already a dependency). The card is checked again when the app resumes.
 - **Manage screen:** account, last successful use, tools grouped as *Looks at*, *Changes*, *Sends or shares*, *Deletes*, a
   switch for each, remembered approvals, Disconnect (says which skills and schedules stop).
@@ -473,6 +486,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 1.5 | 2026-12-23 | Phase 3: Google Calendar, Gmail and Drive with the owner's client. `effect_rules` waits for phase 4, which needs it first |
 | 1.6 | 2026-12-23 | Phase 4, first part: a web search that could carry account data asks first |
 | 1.7 | 2026-12-23 | Phase 4, second part: guests, changing an event, answering an invitation, comments in Notion and Canva; the approval shows the account, what an id means and the whole text. `effect_rules` dropped |
+| 1.8 | 2026-12-23 | Phase 4, third part: a service's own question is shown as a second approval (5.6.1); the Google connectors moved to `/v1` and can send, answer, forward, share, delete and trash |
 
 ## 13. References
 

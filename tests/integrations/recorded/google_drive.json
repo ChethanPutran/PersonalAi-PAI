@@ -244,6 +244,34 @@
   },
   "type": "object"
  },
+ "share_file": {
+  "properties": {
+   "chatSpaceId": {
+    "type": "string"
+   },
+   "emailAddress": {
+    "type": "string"
+   },
+   "expirationTime": {
+    "format": "date-time",
+    "type": "string"
+   },
+   "fileId": {
+    "type": "string"
+   },
+   "permissionId": {
+    "type": "string"
+   },
+   "role": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "fileId",
+   "role"
+  ],
+  "type": "object"
+ },
  "trash_file": {
   "properties": {
    "fileId": {

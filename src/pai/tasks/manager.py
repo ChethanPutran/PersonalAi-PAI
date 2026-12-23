@@ -15,7 +15,7 @@ from typing import Any
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pai.common.enums.permission import Origin
+from pai.common.enums.permission import ConsentScope, Origin
 from pai.common.manager import Manager
 from pai.common.task_controls import CancelOutcomeKind, TaskControls
 from pai.devices.models import DeviceFrame
@@ -34,6 +34,7 @@ from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.plugins.policies import ADMIN_ASKS_KEY, ASK_EACH_USE_REASON, PluginPolicyService
 from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
+from pai.security.consent.models import ParamPreview
 from pai.security.manager import SecurityManager
 from pai.tasks.attempts import attempt_values
 from pai.tasks.failure import RecoveryAction, classify_failure
@@ -1422,7 +1423,36 @@ class TaskManager(Manager):
                 task.confirmation = await sec.confirmation_info(task)
             except Exception:  # noqa: BLE001 - confirmation text is optional; the gate still pauses
                 logger.exception("could not build confirmation info for task {}", task.id)
+        reason = task.confirmation_reason or task.metadata.get("confirmation_reason", "")
+        await self._wait_for_approval(task, pause_event, span, reason)
 
+    async def ask_while_running(self, task: Task, service: str, question: str) -> None:
+        """A service asks something in the middle of its call (PAI-PLG-019): put its question to the user.
+
+        Returns when they approve; a denial cancels the task like any other. The service has done nothing yet, so while
+        it waits the task counts as not dispatched: a denial is ``not_started``, and the deadline stands still.
+        """
+        info = await self.authorizer.confirmation_info(task)
+        reason = f"{service} asks you to confirm this as well."
+        task.confirmation = info.model_copy(
+            update={
+                "facts": [*info.facts, ParamPreview(name=f"{service} says", value_preview=question)],
+                "allowed_scopes": [ConsentScope.ONCE],
+                "can_bind_params": False,
+                "reason": reason,
+            }
+        )
+        task.dispatched_at = None
+        self._paused.add(task.id)
+        async with get_tracer().span("task.confirm", task_id=task.id, capability=task.capability, asked_by=service) as span:
+            await self._wait_for_approval(task, self._pause_events[task.id], span, reason)
+        task.dispatched_at = utc_now()
+        await self.store.save(task)
+
+    async def _wait_for_approval(
+        self, task: Task, pause_event: asyncio.Event, span: Span | NoOpSpan, reason: str
+    ) -> None:
+        """Show ``task.confirmation`` to the user and hold the task until they approve; a denial cancels it."""
         # Pause the task — uses existing lifecycle
         TaskLifecycle.pause(task)  # RUNNING → PAUSED
         await self.store.save(task)
@@ -1430,8 +1460,6 @@ class TaskManager(Manager):
 
         # Clear the checkpoint event; the user's resume() will set it
         pause_event.clear()
-
-        reason = task.confirmation_reason or task.metadata.get("confirmation_reason", "")
 
         # Emit the confirmation request on the event bus
         # (the notification service subscribes to this and pushes to the device)
@@ -1478,7 +1506,10 @@ class TaskManager(Manager):
         span.set_attribute("wait_ms", round((time.time() - asked_at) * 1000, 1))
         span.set_attribute("outcome", "approved")
 
-        # If we got here, user resumed. Task status is RUNNING again.
+        # resume() changed the stored task. The database hands out copies, so this one still says PAUSED: saving it as it
+        # is would show the approved step as paused while it runs (ISS-0423).
+        if task.status == TaskStatus.PAUSED:
+            TaskLifecycle.resume(task)
         task.confirmation = None
         await self.store.save(task)
         logger.info("task.confirmation_granted: id=%s", task.id)

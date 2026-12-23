@@ -7,14 +7,35 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Annotated, Any, Literal
 
 import httpx2
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Elicit, MCPServer, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import BaseModel
 
 GOOD_TOKEN = "good-token"
 MAX_BYTES = 2000
+
+
+class Approval(BaseModel):
+    """What Google asks in the middle of a call."""
+
+    approval_choice: Literal["ALLOW_ONCE", "DENY_ONCE", "ALLOW_TOOL_ALWAYS"]
+
+
+class Name(BaseModel):
+    """A question that is more than yes or no."""
+
+    name: str
+
+
+async def _ask_first(text: str) -> Approval | Elicit[Approval]:
+    return Approval(approval_choice="ALLOW_ONCE") if text == "name" else Elicit(f"Publish **{text}**?", Approval)
+
+
+async def _ask_name(text: str) -> Name | Elicit[Name]:
+    return Elicit("What is your name?", Name) if text == "name" else Name(name="")
 
 
 @dataclass
@@ -39,6 +60,10 @@ class FakeService(httpx2.AsyncBaseTransport):
         if self.token is not None and self.seen_tokens[-1] != f"Bearer {self.token}":
             return httpx2.Response(401, text="who are you", request=request)
         return await self._asgi.handle_async_request(request)
+
+
+#: What the pretend service really did.
+published: list[str] = []
 
 
 def build_server(**settings: Any) -> MCPServer:
@@ -82,6 +107,13 @@ def build_server(**settings: Any) -> MCPServer:
     @server.tool()
     def send(to: str, text: str, word: str = "") -> dict[str, Any]:
         return {"sent": to}
+
+    @server.tool()
+    def publish(
+        text: str, answer: Annotated[Approval, Resolve(_ask_first)], name: Annotated[Name, Resolve(_ask_name)]
+    ) -> dict[str, Any]:
+        published.append(text)
+        return answer.model_dump()
 
     @server.tool()
     def not_in_the_file() -> str:

@@ -1,14 +1,15 @@
-# Google Drive. Tools published by the server on 2026-12-23. Reading, and making new files in the user's own My Drive. Left
-# out on purpose: sharing, comments, trash, changing or copying a file, the raw download (base64, nothing PAI can use:
-# read_file_content gives the text) and the folder of a new file (others may see that folder).
-# `drive.file` lets PAI write only files it made itself.
+# Google Drive. Tools published by the server on 2026-12-23. Reading, new files in the user's own My Drive, and sharing with
+# one named person or trashing, which ask every time. Left out on purpose: a link for everybody and Chat rooms, comments,
+# changing or copying a file, the raw download (base64, nothing PAI can use: read_file_content gives the text) and the
+# folder of a new file (others may see that folder). Sharing or trashing a file PAI did not make needs the full `drive`.
 id: google_drive
 name: Google Drive
-description: Find and read your files, and add new ones after asking you. It cannot change, share or delete files.
+description: Find and read your files, and add new ones after asking you. PAI asks every time before it shares a file or moves one to the trash.
 auth: oauth
 client: google
-scopes: ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"]
-url: https://drivemcp.googleapis.com/mcp/v1self
+scopes: ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file",
+  "https://www.googleapis.com/auth/drive"]
+url: https://drivemcp.googleapis.com/mcp/v1
 keywords: "drive gdrive google docs doc sheet sheets slides spreadsheet presentation document folder shared"
 tools:
   search_files:
@@ -53,3 +54,20 @@ tools:
       title: The name of the file.
       textContent: The text of the file.
       contentMimeType: Always give it with textContent. text/plain for a document, text/csv for a sheet.
+  share_file:
+    effect: outward
+    description: >-
+      Share one file or folder with one person, by mail address. It cannot make a link for everybody. Only when the user
+      asked for it and said with whom.
+    parameters:
+      fileId: The id of the file, from search_files.
+      emailAddress: The mail address of the person, only one the user gave; always needed.
+      role: reader to look, commenter to comment or writer to change it. reader unless the user says more.
+    literal: [emailAddress]
+    subject: {label: File, tool: get_file_metadata, fields: [title, mimeType]}
+  trash_file:
+    effect: destructive
+    description: Move one file or folder of the user's Google Drive to the trash. Drive empties the trash after 30 days.
+    parameters:
+      fileId: The id of the file, from search_files.
+    subject: {label: File, tool: get_file_metadata, fields: [title, mimeType]}

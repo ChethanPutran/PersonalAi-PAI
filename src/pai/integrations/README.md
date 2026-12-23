@@ -8,7 +8,7 @@ connected in the app (Capabilities, Integrations) or on the web Settings page. O
 |---|---|
 | `connectors/<id>.yaml` (repository root) | One reviewed file per service: address, sign-in, allowed tools, what each does, and every text the model sees |
 | `catalog.py` | Reads and checks those files. A broken one stops the start |
-| `client.py` `ServiceClient` | One call to one server: time limit, result cut at `max_result_bytes`, every failure mapped to a `CallProblem` and a `FailureClass` |
+| `client.py` `ServiceClient` | One call to one server: time limit, result cut at `max_result_bytes`, every failure mapped to a `CallProblem` and a `FailureClass`; hands a service's own yes-or-no question to `ask` |
 | `tools.py` | Lays the file's rules over the server's schema: types from the server, texts from the file |
 | `service.py` `IntegrationService` | Connect (tries the token first), new token, disconnect, switch a tool, call; leaves a failing service alone for two minutes |
 | `oauth.py` `BrowserSignIn` | Signing in at a service in the browser: the link, the page that names the PAI account, the way back. The protocol is the MCP library's |
@@ -18,7 +18,7 @@ connected in the app (Capabilities, Integrations) or on the web Settings page. O
 | `wiring.py` | The one place that connects the feature to the router, authorization, risk levels, planning and executors at startup |
 | `pai/api/routes/integrations.py` | `/integrations`: list, connect, new token, switch a tool, disconnect. Owner only |
 | `pai/api/user/integrations-settings.js`, `frontend/lib/{integrations,ui/integrations}/` | The web section and the app screens |
-| `pai/executors/mcp.py` `McpExecutor` | Runs a task through `IntegrationService.call` |
+| `pai/executors/mcp.py` `McpExecutor` | Runs a task through `IntegrationService.call`; a service's question goes to `TaskManager.ask_while_running`, except for a schedule or a once-per-item step |
 | `pai/storage/repositories/integration.py` | Connections, their tools and their encrypted tokens, always per user |
 | `pai/security/encryption.py` | One key per purpose from `SECURITY__ENCRYPTION_KEY` |
 

@@ -397,6 +397,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         security=security_manager,
         executors=executor_manager,
         feed=notification_feed,
+        ask=task_manager.ask_while_running,
         api_prefix=config.api.prefix,
     )
 
