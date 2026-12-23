@@ -29,6 +29,7 @@ export const ROUTES = [
   { id: 'skills', label: 'Skills', ic: 'sparkle', title: 'Skills', mod: 'skills' },
   { id: 'artifacts', label: 'Artifacts', ic: 'code', title: 'Held files (artifacts)', mod: 'artifacts' },
   { id: 'users', label: 'Users', ic: 'users', title: 'Users', mod: 'users', badge: 'usersTotal' },
+  { id: 'registrations', label: 'Registrations', ic: 'lock', title: 'Registrations', mod: 'registrations', badge: 'usersPending', hot: true },
   { id: 'wakewords', label: 'Wake words', ic: 'mic', title: 'Wake-word requests', mod: 'wake_requests' },
   { id: 'settings', label: 'Settings', ic: 'sliders', title: 'Settings', mod: 'settings' },
   { id: 'audit', label: 'Audit log', ic: 'clipboard', title: 'Audit log', mod: 'audit' },
@@ -45,7 +46,7 @@ export const ROUTES = [
 const PAGES = ROUTES.filter((r) => r.id);
 
 const root = document.getElementById('root');
-const store = createStore({ conn: 'connecting', activeTasks: 0, activeDags: 0, tasksTotal: null, tracesTotal: null, devicesTotal: null, pluginsTotal: null, usersTotal: null, devTools: false, env: '' });
+const store = createStore({ conn: 'connecting', activeTasks: 0, activeDags: 0, tasksTotal: null, tracesTotal: null, devicesTotal: null, pluginsTotal: null, usersTotal: null, usersPending: 0, devTools: false, env: '' });
 const bus = new EventTarget();                       // 'event' CustomEvents carry {event, data}
 const adminData = createAdminData();
 let stream = null; let current = null; let pollTimer = null; let started = false;
@@ -342,7 +343,7 @@ async function start() {
 
 store.subscribe(paintStatus);
 adminData.subscribe(({ data }) => {
-  const sm = data?.summary; if (sm) store.set({ devicesTotal: sm.devices_total ?? null, pluginsTotal: sm.plugins_catalog ?? null, usersTotal: sm.users_total ?? null });
+  const sm = data?.summary; if (sm) store.set({ devicesTotal: sm.devices_total ?? null, pluginsTotal: sm.plugins_catalog ?? null, usersTotal: sm.users_total ?? null, usersPending: sm.users_pending ?? 0 });
 });
 
 window.addEventListener(AUTH_EVENT, () => {

@@ -22,6 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from pai.common.enums.account import AccountStatus
 from pai.storage.database import Base
 
 
@@ -212,6 +213,9 @@ class UserModel(Base):
     two_factor_enabled_at: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     two_factor_recovery: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     two_factor_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # pai.common.enums.account.AccountStatus: "pending" = registered on a server that wants new accounts approved and
+    # not approved yet; it cannot sign in and none of its tokens count (PAI-SEC-016). Existing rows are "active".
+    status: Mapped[str] = mapped_column(String(16), default=AccountStatus.ACTIVE.value, nullable=False)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -1215,3 +1219,21 @@ class PluginPolicyModel(Base):
     ask_each_use: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     updated_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class RegistrationInviteModel(Base):
+    """A one-time invite code an admin gave someone so they can create an account (PAI-SEC-016). Only the SHA-256 of
+    the code is stored; ``email`` (optional) limits it to one address. Used or revoked codes stop working; a used row
+    is kept so the admin sees who joined with it."""
+
+    __tablename__ = "registration_invites"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uuid4().hex)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    email: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    note: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    used_by: Mapped[str | None] = mapped_column(String(128), nullable=True)

@@ -196,6 +196,7 @@
 | PAI-SEC-013 | [Admin Password Reset Codes](08_security/admin_password_reset.md) | Approved | Implemented |
 | PAI-SEC-014 | [Admin Audit Log Screen](08_security/admin_audit_log_screen.md) | Approved | Implemented |
 | PAI-SEC-015 | [Two-Step Verification](08_security/two_factor.md) | Approved | Implemented |
+| PAI-SEC-016 | [Registration: Admin Approval and Invite Codes](08_security/registration_approval_and_invites.md) | Approved | Implemented |
 
 ### 09 Api And Server
 | ID | Document | Design status | Implementation status |

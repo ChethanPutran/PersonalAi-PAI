@@ -47,6 +47,7 @@ class NotificationKind(StrEnum):
     PLUGIN_FAILED = "plugin_failed"
     INTEGRATION = "integration"  # a connected service needs the user to connect it again
     ALERT = "alert"  # an admin alert fired or cleared (admins only; pai.alerts)
+    REGISTRATION = "registration"  # an account waits for approval (admins only; pai.security.registration)
 
 
 REQUEST_KINDS = (NotificationKind.REQUEST_FINISHED, NotificationKind.REQUEST_FAILED)
@@ -73,6 +74,7 @@ class SubjectType(StrEnum):
     PLUGIN_OPERATION = "plugin_operation"
     INTEGRATION = "integration"
     ALERT = "alert"
+    USER = "user"
 
 
 class NewNotification(BaseModel):

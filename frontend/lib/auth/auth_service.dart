@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
 import '../core/api/api_client.dart';
+import 'registration.dart';
 import 'two_factor.dart';
 
 /// Authentication service.
@@ -137,28 +138,77 @@ class AuthService extends ChangeNotifier {
   // Register
   // -----------------------------------------------------------------
 
-  Future<void> register(String email, String password) async {
+  /// Creates an account, with the [inviteCode] the person typed (optional; sent trimmed, left out when empty).
+  /// Returns null when the account is active and signed in, or a [PendingApproval] when the server created it but an
+  /// administrator must approve it first: nobody is signed in then. Throws [AuthException] with words a person can
+  /// act on.
+  Future<PendingApproval?> register(String email, String password, {String? inviteCode}) async {
     if (_loginInFlight) {
       throw AuthException('Another login/register is in progress');
     }
     _loginInFlight = true;
+    final code = normalizeInviteCode(inviteCode);
 
     try {
-      debugPrint('$_tag register email=$email');
+      debugPrint('$_tag register email=$email invite=${code != null}');
 
-      final body = await _api.post('/auth/register', {'email': email, 'password': password}) as Map<String, dynamic>;
+      final body =
+          await _api.post('/auth/register', {
+                'email': email,
+                'password': password,
+                'invite_code': ?code,
+              })
+              as Map<String, dynamic>;
+      final pending = PendingApproval.fromRegisterBody(body);
+      if (pending != null) {
+        debugPrint('$_tag register ok, waiting for an administrator');
+        return pending;
+      }
 
       await _persist(body['access_token'] as String, body['user_id'] as String, body['email'] as String);
       debugPrint('$_tag register ok: user=$_userId');
+      return null;
     } on UnauthorizedException catch (e) {
       throw AuthException(e.message ?? 'Registration failed');
     } on ApiException catch (e) {
+      final detail = _detailFrom(e);
+      if (detail == 'invalid_invite_code') throw AuthException(inviteCodeRefused);
+      if (e.statusCode == 429 || detail == 'too_many_attempts') throw AuthException(registerTooManyTries);
+      if (e.statusCode == 403 && code == null) throw AuthException(inviteCodeNeeded);
       // 409 duplicate email, 400 bad password, etc.
-      throw AuthException(_detailFrom(e) ?? 'HTTP ${e.statusCode}');
+      throw AuthException(detail ?? 'HTTP ${e.statusCode}');
     } finally {
       _loginInFlight = false;
     }
   }
+
+  /// How the server lets new accounts in (`GET /auth/registration`), or null when it cannot be read (an older
+  /// server, offline): the sign-up page then shows an optional invite field and lets the server decide.
+  Future<RegistrationMode?> registrationMode() async {
+    try {
+      final body = await _api.get('/auth/registration');
+      if (body is! Map<String, dynamic>) return null;
+      return RegistrationMode.fromJson(body);
+    } on Exception catch (e) {
+      debugPrint('$_tag registration mode unavailable: $e');
+      return null;
+    }
+  }
+
+  /// A wrong, used or expired invite code (the server never says which).
+  static const inviteCodeRefused = 'That invite code is not valid, was already used or has expired.';
+
+  /// Registration closed and no code typed.
+  static const inviteCodeNeeded = 'Registration on this server needs an invite code.';
+  static const registerTooManyTries = 'Too many sign-up attempts. Try again later.';
+
+  /// After a sign-up the server holds for an administrator.
+  static const accountCreatedPending =
+      'Your account was created and is waiting for an administrator to approve it. '
+      'You can sign in once it is approved.';
+
+  /// Sign-in with the right password on an account that still waits.
+  static const accountPending = 'Your account is waiting for an administrator to approve it.';
 
   // -----------------------------------------------------------------
   // Login
@@ -196,7 +246,9 @@ class AuthService extends ChangeNotifier {
       // The API's own message is already generic and safe to surface.
       throw AuthException(e.message ?? 'Invalid email or password');
     } on ApiException catch (e) {
-      throw AuthException(_detailFrom(e) ?? 'HTTP ${e.statusCode}');
+      final detail = _detailFrom(e);
+      if (detail == 'account_pending') throw AuthException(accountPending);
+      throw AuthException(detail ?? 'HTTP ${e.statusCode}');
     } finally {
       _loginInFlight = false;
     }

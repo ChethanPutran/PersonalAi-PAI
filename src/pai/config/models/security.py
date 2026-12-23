@@ -9,6 +9,9 @@ from pai.common.enums.permission import PermissionAction, PermissionResource, Ro
 
 #: Default lifetime of an admin-issued password reset code (minutes).
 DEFAULT_PASSWORD_RESET_CODE_MINUTES = 30
+#: Default and longest lifetime of an admin-issued invite code (days, PAI-SEC-016).
+DEFAULT_INVITE_CODE_DAYS = 7
+MAX_INVITE_CODE_DAYS = 90
 
 
 class AuthenticationConfig(BaseModel):
@@ -24,8 +27,15 @@ class AuthenticationConfig(BaseModel):
     # default; an admin without it gets 403 ``two_factor_setup_required`` until they set it up in their Settings.
     require_two_factor_for_admins: bool = Field(default=False)
     # Open self-registration (``POST /auth/register``). On by default (unchanged behaviour). Off = only the very first
-    # account (the bootstrap admin) can register; everyone else is created by an admin or refused (ISS-0098).
+    # account (the bootstrap admin) and holders of an admin-issued invite code (PAI-SEC-016) can register; everyone
+    # else is created by an admin or refused (ISS-0098).
     allow_registration: bool = Field(default=True)
+    # With open registration, an account created WITHOUT an invite code waits for an admin to approve it (Users page)
+    # and cannot sign in until then (PAI-SEC-016). Off by default (unchanged behaviour). An invite code always works,
+    # even while registration is closed.
+    registration_approval: bool = Field(default=False)
+    # How long an admin-issued invite code works unless the admin picks another lifetime (days).
+    invite_code_days: int = Field(default=DEFAULT_INVITE_CODE_DAYS, ge=1, le=MAX_INVITE_CODE_DAYS)
 
 
 class AuthorizationPolicy(StrEnum):

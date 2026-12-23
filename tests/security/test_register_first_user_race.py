@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from fastapi import Response
 
 from pai.api.routes import auth
 
@@ -29,5 +31,9 @@ async def test_registration_lock_serialises_handlers(monkeypatch: pytest.MonkeyP
             assert auth._REGISTER_LOCK.locked()
 
     monkeypatch.setattr(auth, "_register_locked", fake_body)
-    await asyncio.gather(*(auth.register(cast(Any, None), cast(Any, None), cast(Any, FakeSession())) for _ in range(5)))
+    # The handler counts the attempt per client address first (PAI-SEC-016): it needs the app state and the client.
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()), client=None, headers={})
+    await asyncio.gather(
+        *(auth.register(cast(Any, request), cast(Any, None), Response(), cast(Any, FakeSession())) for _ in range(5))
+    )
     assert peak == 1

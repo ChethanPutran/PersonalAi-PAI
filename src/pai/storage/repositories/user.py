@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.storage.models import UserModel
@@ -109,6 +109,30 @@ class UserRepository(BaseRepository[UserModel]):
             rows = list(result.scalars().all())
             span.set_attribute("count", len(rows))
             return rows
+
+    async def list_with_status(self, status: str) -> list[UserModel]:
+        """Accounts in one ``users.status`` (oldest first), e.g. those waiting for approval."""
+        result = await self.session.execute(
+            select(UserModel).where(UserModel.status == status).order_by(UserModel.created_at)
+        )
+        return list(result.scalars().all())
+
+    async def count_with_status(self, status: str) -> int:
+        """How many accounts are in one ``users.status``."""
+        result = await self.session.execute(select(func.count()).select_from(UserModel).where(UserModel.status == status))
+        return int(result.scalar_one())
+
+    async def emails_of(self, user_ids: list[str]) -> dict[str, str]:
+        """``user id -> e-mail`` for the given ids that still exist."""
+        if not user_ids:
+            return {}
+        result = await self.session.execute(select(UserModel.id, UserModel.email).where(UserModel.id.in_(user_ids)))
+        return {row.id: row.email for row in result}
+
+    async def admin_ids(self) -> list[str]:
+        """Ids of every admin account."""
+        result = await self.session.execute(select(UserModel.id).where(UserModel.is_admin.is_(True)))
+        return list(result.scalars().all())
 
     async def create_with_credentials(
         self,

@@ -343,6 +343,12 @@ security:
     access_token_expire_minutes: 30
     refresh_token_expiration_days: 7
     algorithm: HS256
+    # Who may create an account (PAI-SEC-016). allow_registration false = invite only; true + registration_approval =
+    # anyone may register but waits for an admin (admin panel, Registrations); true alone = open. An admin-issued invite
+    # code always works and skips the wait. On a server reachable from the internet use approval or invite only.
+    allow_registration: true
+    registration_approval: false
+    invite_code_days: 7          # default lifetime of a new invite code (1 to 90; the admin may pick another per code)
 
   authorization:
     enabled: true
