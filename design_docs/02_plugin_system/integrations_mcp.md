@@ -18,7 +18,7 @@
 
 PAI acts on the user's devices and on data it holds itself. It cannot read the user's mail, calendar, cloud files or
 repositories. The owner wants Google Calendar, Gmail, Drive, GitHub and YouTube first, then Microsoft (Outlook, Teams, OneDrive)
-and others (Hugging Face, Notion, Todoist, Canva), all over one protocol: MCP. PAI becomes an MCP **host** (client). Exposing PAI itself as an MCP server is a
+and others (Hugging Face, Notion, Canva), all over one protocol: MCP. PAI becomes an MCP **host** (client). Exposing PAI itself as an MCP server is a
 different feature and not covered.
 
 ## 3. Goals and Non-Goals
@@ -46,7 +46,6 @@ different feature and not covered.
 | GitHub | Yes: `https://api.githubcopilot.com/mcp/`, read-only form `/readonly`, `X-MCP-Toolsets` header | Personal access token, or an own GitHub App (no dynamic registration) | Phase 1: a token needs no callback URL |
 | Hugging Face | Yes: `https://huggingface.co/mcp` | Answers without an account; OAuth for the user's own data | Phase 1 without sign-in, phase 2 with it |
 | Notion | Yes: `https://mcp.notion.com/mcp` | OAuth, PAI registers itself | Phase 2 |
-| Todoist | Yes: `https://ai.todoist.net/mcp` | OAuth, PAI registers itself | Phase 2 |
 | Canva | Yes: `https://mcp.canva.com/mcp` | OAuth, PAI registers itself | Phase 2 |
 | YouTube | **No** server in Google's lists | PAI's own small MCP server over the YouTube Data API v3 | Phase 5 |
 | Spotify | **None found** | see 4.1 | **Dropped** (owner, 2026-12-23) |
@@ -56,9 +55,9 @@ different feature and not covered.
 | Microsoft Learn | Yes: `https://learn.microsoft.com/api/mcp`, no sign-in (checked 2026-12-23) | none | Phase 1 smoke test |
 
 Notes that shape the design:
-- **Self-registration.** The sign-in metadata of Hugging Face, Notion, Todoist and Canva (read from the servers on 2026-12-23) offers a
+- **Self-registration.** The sign-in metadata of Hugging Face, Notion and Canva (read from the servers on 2026-12-23) offers a
   registration endpoint and client metadata documents, so the owner creates no app there. Google, GitHub, Slack, Asana and Box offer
-  neither. That is why these four come before Google: they prove the OAuth flow without a cloud project. Not yet known: which
+  neither. That is why these three come before Google: they prove the OAuth flow without a cloud project. Not yet known: which
   callback addresses each of them accepts, and what their free plans allow. No account was connected and no tool was called.
 - Google also serves `/mcp/v1self` for hosts without *elicitation* (the server asking the user something mid-call). Gmail
   `send_message` and Calendar `delete_event` are missing there, so phase 3 cannot send mail **by construction**.
@@ -169,7 +168,7 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 | calendar | `list_calendars`, `list_events`, `search_events`, `get_event`, `suggest_time` | `create_event`, `update_event` (no attendees) | with attendees, `respond_to_event`, `delete_event` |
 | drive | `search_files`, `list_recent_files`, `get_file_metadata`, `read_file_content`, `download_file_content` | `create_file`, `copy_file` | `share_file`, `update_file`, `trash_file` |
 | github | toolsets `repos`, `issues`, `pull_requests` on the `/readonly` URL | none in phase 1 | issue and PR writes, merge; exact names taken from a recorded `tools/list` |
-| huggingface, notion, todoist, canva | to be written from a recorded `tools/list` when the phase starts | reading, and private writes such as adding a task or a page (asks) | sharing, inviting, publishing, deleting |
+| huggingface, notion, canva | to be written from a recorded `tools/list` when the phase starts | reading, and private writes such as adding a page (asks) | sharing, inviting, publishing, deleting |
 | youtube (ours) | `search`, `get_video`, `list_my_playlists`, `list_playlist_items`, `list_subscriptions` | `create_playlist`, `add_to_playlist` | none |
 
 `gmail.compose` technically also allows sending. What stops a send in phase 3 is the `v1self` endpoint and our allow-list.
@@ -321,7 +320,7 @@ Manage > Integrations (offered connectors, credential and callback checks with s
 |---|---|---|---|
 | 0 | uvicorn upgrade; SDK spike: `OAuthApp` + DB store against Google; answers to section 11 | none | Spike notes added here |
 | 1 | Tables, catalogue, client, executor, router source, authorization rule, `/integrations`, GitHub by token (read-only), Hugging Face and Microsoft Learn without sign-in | Integrations screen, manage screen, web section | "What are my open issues?" and "find small speech models" work from chat and from an agent |
-| 2 | OAuth flow with self-registration: Notion, Todoist, Canva, Hugging Face with an account; reading and private writes only | Connect flow, reconnect notice, Connect button in chat | "What is due today?", "add this to my project page", "open my poster design" |
+| 2 | OAuth flow with self-registration: Notion, Canva, Hugging Face with an account; reading and private writes only | Connect flow, reconnect notice, Connect button in chat | "Add this to my project page", "open my poster design" |
 | 3 | OAuth with the owner's client: Google Calendar, Gmail, Drive on `/v1self` | Setup steps on the admin page | "What is on tomorrow?", "draft a reply to Dana"; nothing can be sent |
 | 4 | Elicitation relay, `/v1` endpoints, outward and destructive tools, `web.search` rule | Approval dialog with account, full text and untrusted parts | Sending asks every time, with the exact text |
 | 5 | `pai-mcp-servers`: YouTube; custom servers | Custom server form and tool review | Playlist created from chat |
@@ -355,7 +354,7 @@ behaves when two processes refresh; whether GitHub's server needs a Copilot plan
 |---|---|---|
 | 0.1 | 2026-12-22 | First design. Not implemented |
 | 0.2 | 2026-12-23 | Owner decisions: no Spotify; loopback sign-in until there is a public name; Microsoft over Graph for both account kinds, no Work IQ |
-| 0.3 | 2026-12-23 | Added Hugging Face, Notion, Todoist and Canva (owner); they come before Google, so phases 3 to 6 moved by one |
+| 0.3 | 2026-12-23 | Added Hugging Face, Notion and Canva (owner; Todoist was considered and left out); they come before Google, so phases 3 to 6 moved by one |
 
 ## 13. References
 
