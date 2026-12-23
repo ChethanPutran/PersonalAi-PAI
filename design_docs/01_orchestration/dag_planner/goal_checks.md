@@ -206,7 +206,7 @@ A comes first because it is pure code, cheap, and removes the worst user-facing 
 
 ### 10.2 "Try again" (phase B)
 
-- Code: `pai/orchestration/retry_request.py` (pure: recognition, target, decision table, explanation, the yes offer), `TaskOrchestrator._retry_turn` / `_decide_retry` / `_rerun_turn` / `_replan_turn`, `_carried_state` (shared with `prepare_resume`), `PlanRepository.claim_failed`. Switch `orchestration.retry_without_replan` (default off), window `orchestration.retry_window_minutes` (60).
+- Code: `pai/orchestration/retry_request.py` (pure: recognition, target, decision table, explanation, the yes offer), `pai/orchestration/retry_flow.py` (`RetryFlow.turn`), `resume_flow.carried_state` (shared with a resume), `PlanRepository.claim_failed`. Switch `orchestration.retry_without_replan` (default off), window `orchestration.retry_window_minutes` (60).
 - Recognition, in code before the fast router: the whole message (punctuation and case ignored, `please` / `can you` / `could you` / `ok` around it allowed, at most 40 characters) is one of "try again", "try it/that again", "retry (it/that)", "do it/that again", "again", "one more time", "redo (it)", "run it again", "go again". Anything more ("try again with my laptop") is a new request planned as today (test).
 - Target: the user's own plan records (`list_recent`), newest first; in the SAME chat session; turns whose plan has only `chat.*` steps (conversation, or a retry explanation) are skipped. The newest acting plan must have ended `failed` or with `goal_met: "false"`, not be running, and have ended at most the window ago; a newer success means "try again" is an ordinary message.
 - Decision table as implemented (`decide`, failure classes from the plan record's `outcome.failure_classes`):

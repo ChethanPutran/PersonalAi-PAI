@@ -91,7 +91,7 @@ N · tool"); a parent is only listed as a button.
   correction after a failed run: `PendingQuestions.remember` / `remember_failure` now keep the asking request's id
   (`Pending.request_id`), and the link is written only when the pending entry was really used (`planning_goal != goal`; a
   long message after a failure is a new request and is not linked);
-- `TaskOrchestrator._retry_turn` for every "try again" decision that names a failed plan (rerun, plan again, the explanation
+- `RetryFlow.turn` for every "try again" decision that names a failed plan (rerun, plan again, the explanation
   and the later "yes"): `RetryTurn.parent_request_id` = that plan record's request (`pai.plans.resume.request_id_of`:
   `extra.request_id`, else `goal_id`);
 - `TaskOrchestrator.run_resume` (manual `POST /plans/{id}/resume` and auto-resume): a resumed plan used to run with NO trace at
