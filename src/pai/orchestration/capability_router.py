@@ -146,6 +146,8 @@ class CapabilityRouter(Manager):
     name = "capability_router"
     services: ServiceTools | None = None  # set at startup when integrations are switched on
 
+    _changes = 0  # counts invalidations, so that a list built across one is not kept
+
     def __init__(
         self,
         plugin_manager: PluginManager,
@@ -213,7 +215,7 @@ class CapabilityRouter(Manager):
 
     def invalidate(self, user_id: str | None = None) -> None:
         """Unchanged behaviour, plus fire listeners asynchronously."""
-        # existing cache-clear logic
+        self._changes += 1
         if user_id is None:
             self._cache.clear()
             self._rejection_store().clear()
@@ -508,8 +510,11 @@ class CapabilityRouter(Manager):
             if entry and (time.time() - entry.built_at) < _CACHE_TTL_SECONDS:
                 return entry.index
 
+        changes = self._changes
         index = await self._build_index(user_id)
         async with self._cache_lock:
+            if changes != self._changes:  # something was switched meanwhile: this list may be out of date
+                return index
             self._cache[user_id] = _CacheEntry(index=index, built_at=time.time())
         return index
 
