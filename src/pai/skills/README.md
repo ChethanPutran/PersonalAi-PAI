@@ -36,6 +36,7 @@ Rules that must stay true:
   finished step runs again, and no approval is carried over.
 - A guide is advice: bounded, boundary-escaped, and any problem with reading guides means none is shown.
 - A copy of a built-in skill (`forked_from`) replaces it for its user and is never overwritten without their say.
+- An admin sees counts only: never the name, steps or owner of a skill a person wrote.
 - On a schedule nobody can answer: only fixed calls that pass the schedule check, and an approval ends when the calls change.
 - Only the signed-in owner stores a skill. A draft a model wrote waits in memory until they save it.
 

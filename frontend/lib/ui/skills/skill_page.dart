@@ -203,6 +203,15 @@ class _SkillPageState extends State<SkillPage> {
               style: muted.copyWith(color: p.amber),
             ),
           ),
+        if (_skill.mostlyFails)
+          Padding(
+            padding: const EdgeInsets.only(top: PaiSpacing.sm),
+            child: Text(
+              'Most of the last runs failed. Look at the step they stopped at, and change it.',
+              key: const Key('skill-mostly-fails'),
+              style: muted.copyWith(color: p.amber),
+            ),
+          ),
         if (_skill.updateAvailable)
           Align(
             alignment: Alignment.centerLeft,

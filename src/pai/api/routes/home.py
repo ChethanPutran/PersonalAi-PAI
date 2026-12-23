@@ -33,6 +33,8 @@ _SITE_HEADER_JS = _PAGE.with_name("site-header.js")
 _PROMPT_TOOLS_JS = _PAGE.with_name("prompt-tools.js")
 _INTEGRATIONS_JS = _PAGE.with_name("integrations-settings.js")
 _TODO_JS = _PAGE.with_name("todo-settings.js")
+_SKILLS_JS = _PAGE.with_name("skills-settings.js")
+_SKILL_RUN_JS = _PAGE.with_name("skill-run.js")
 
 
 @router.get("/chat", response_class=HTMLResponse, include_in_schema=False)
@@ -114,6 +116,18 @@ async def integrations_settings_script() -> Response:
 async def todo_settings_script() -> Response:
     """The To-do section of the web Settings page. Static, public."""
     return _script(_TODO_JS)
+
+
+@router.get("/skills-settings.js", include_in_schema=False)
+async def skills_settings_script() -> Response:
+    """The Skills section of the web Settings page. Static, public."""
+    return _script(_SKILLS_JS)
+
+
+@router.get("/skill-run.js", include_in_schema=False)
+async def skill_run_script() -> Response:
+    """The live checklist of a skill in the web chat. Static, public."""
+    return _script(_SKILL_RUN_JS)
 
 
 def _script(file: Path) -> Response:

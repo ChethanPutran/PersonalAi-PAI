@@ -115,6 +115,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
   String _subtitle(Skill s) {
     if (!s.enabled) return 'Switched off';
     if (s.needs.isNotEmpty) return 'Needs ${s.needs.join(', ')}';
+    if (s.mostlyFails) return 'Fails more often than it works';
     if (s.updateAvailable) return 'PAI has a newer version of this';
     if (s.isGuide) return 'Guide · PAI reads it when it fits';
     final last = s.lastRun;

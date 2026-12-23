@@ -227,3 +227,24 @@ def test_a_skill_runs_on_a_schedule_on_the_real_app(tmp_path: Path) -> None:
         assert [(r["status"], r["parameters"]) for r in runs] == [("completed", {"days": "2"})]
         history = client.get(f"{API}/schedules/{made.json()['id']}/history", headers=alice).json()["tasks"]
         assert {t["capability"] for t in history} == {"time.now", "calc.eval"}
+
+
+def test_a_skill_that_mostly_fails_is_pointed_out_until_it_is_changed(
+    tmp_path: Path, quiet_reply: list[dict[str, Any]]
+) -> None:
+    with TestClient(create_application(_config(tmp_path))) as client:
+        alice = _register(client, "alice")
+        broken = _draft(steps=[{"id": "sum", "do": "calc.eval", "with": {"expression": "1 / 0"}}], parameters=[])
+        skill = client.post(f"{API}/skills", json=broken, headers=alice).json()["skill"]
+
+        def flagged() -> bool:
+            listed = client.get(f"{API}/skills", headers=alice).json()["skills"]
+            return next(s["mostly_fails"] for s in listed if s["id"] == skill["id"])
+
+        for _ in range(2):
+            _chat(client, alice, "/run tell-the-time")
+        assert not flagged(), "two runs are too few to judge"
+        _chat(client, alice, "/run tell-the-time")
+        assert flagged()
+        client.put(f"{API}/skills/{skill['id']}", json={**broken, "description": "Another try."}, headers=alice)
+        assert not flagged(), "the runs of the old version do not count against the new one"

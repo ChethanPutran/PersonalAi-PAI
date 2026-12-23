@@ -142,6 +142,9 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
         from pai.api.routes import backups as backups_routes  # admin Backups (PAI-API-008)
 
         app.include_router(backups_routes.router, prefix=config.api.prefix)
+        from pai.api.routes import admin_skills as admin_skills_routes  # admin Skills (use counts)
+
+        app.include_router(admin_skills_routes.router, prefix=config.api.prefix)
         # JS/CSS modules for the new tabs of the EXISTING admin page (GET {prefix}/system/admin).
         # The files are public (no data); every API call they make needs an admin bearer token.
         app.mount("/admin/static", AdminStaticFiles(directory=str(ADMIN_STATIC_DIR)), name="admin-static")

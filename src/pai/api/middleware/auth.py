@@ -32,6 +32,8 @@ _PUBLIC_PATHS: set[str] = {
     "/prompt-tools.js",
     "/integrations-settings.js",
     "/todo-settings.js",
+    "/skills-settings.js",
+    "/skill-run.js",
     "/approval-dialog.js",
     "/site-header.js",  # the site header's account menu (no data)
     "/site.css",  # shared theme of the web pages (no data)

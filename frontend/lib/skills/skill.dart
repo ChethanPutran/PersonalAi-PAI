@@ -158,6 +158,7 @@ class Skill {
     this.isGuide = false,
     this.isCopy = false,
     this.updateAvailable = false,
+    this.mostlyFails = false,
     this.parameters = const [],
     this.steps = const [],
     this.needs = const [],
@@ -186,6 +187,9 @@ class Skill {
 
   /// PAI has a newer version of the skill this one was copied from.
   final bool updateAvailable;
+
+  /// More than half of the last runs of this version failed.
+  final bool mostlyFails;
   final List<SkillParameter> parameters;
   final List<SkillStep> steps;
 
@@ -218,6 +222,7 @@ class Skill {
       isGuide: raw['kind'] == SkillDraft.guideKind,
       isCopy: _str(raw['forked_from']).isNotEmpty,
       updateAvailable: raw['update_available'] == true,
+      mostlyFails: raw['mostly_fails'] == true,
       parameters: [for (final p in _list(raw['parameters'])) ?SkillParameter.tryParse(p)],
       steps: [for (final s in _list(raw['steps'])) ?SkillStep.tryParse(s)],
       needs: [

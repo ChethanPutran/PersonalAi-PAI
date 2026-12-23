@@ -144,6 +144,8 @@ mark.hit.cur{background:rgba(255,150,0,.65);outline:1px solid rgba(255,150,0,.9)
 .steps .st[data-s=ok] .ic{color:var(--ok)}.steps .st[data-s=bad] .ic{color:var(--bad)}
 .steps .st .dur{margin-left:auto;padding-left:12px;flex:none;color:var(--mut);font-variant-numeric:tabular-nums}
 .steps .st[data-s=wait]{color:var(--mut)}
+.steps.skill .skill-name{font-weight:600}
+.skill-answers{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .steps .res{margin:0 0 2px 6px;padding:0 0 2px 34px;border-left:2px solid var(--bd);color:var(--mut);font-size:.85rem}
 .pill{border-radius:999px;padding:1px 9px;font-size:.78rem;font-weight:600;background:var(--bg);color:var(--mut)}
 .pill.ok{color:var(--ok)}.pill.bad{color:var(--bad)}
@@ -245,6 +247,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 :root[data-look="quiet"] .msg.user.voice::before{content:"You";font:600 12px/1 var(--font-ui);letter-spacing:0;color:var(--muted);margin:0 0 6px}
 :root[data-look="quiet"] .msg.bot.voice::before{content:"PAI";letter-spacing:0;color:var(--accent-text,var(--accent))}
 :root[data-look="quiet"] .steps{align-self:flex-start;min-width:206px;max-width:100%;margin:0 0 14px;border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:0 14px;color:var(--text);font-size:14px}
+:root[data-look="quiet"] .steps.skill{padding-top:9px}
 :root[data-look="quiet"] .steps>summary{padding:8px 0;font-weight:600;color:var(--muted)}
 :root[data-look="quiet"] .steps>summary::after{content:none}
 :root[data-look="quiet"] .steps[open]>summary{border-bottom:1px solid var(--line);margin-bottom:6px}
@@ -368,6 +371,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 <script src="/voice-captions.js"></script>
 <script src="/approval-dialog.js"></script>
 <script src="/prompt-tools.js"></script>
+<script src="/skill-run.js"></script>
 <script>
 "use strict";
 const API = "/api/v1", TOKEN_KEY = "pai.settings.token";
@@ -784,10 +788,10 @@ async function send(text){
   cmpWatch++; for (const x of thread.querySelectorAll(".cmp-row")) x.remove();
   const fresh = !sessionId; if (fresh) sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).replace(/-/g, "");
   addUser(text); const { m, b } = addBot();
-  const steps = stepsBox(); m.insertBefore(steps.box, b);
+  const steps = stepsBox(), skill = PAISkillRun.create(el); m.insertBefore(skill.box, b); m.insertBefore(steps.box, b);
   $("input").value = ""; autosize(); if (!$("find").hidden) closeFind(); stick = true; toBottom(true); setBusy(true);
   abort = new AbortController();
-  let reply = "", final = null, failed = null;
+  let reply = "", final = null, failed = null, waiting = null;
   try {
     const r = await fetch(API + "/chat/stream", { method: "POST", signal: abort.signal,
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
@@ -798,6 +802,9 @@ async function send(text){
       if (ev === "status") steps.note(d);
       else if (ev === "plan") steps.plan(d);
       else if (ev === "step") steps.step(d);
+      else if (ev === "skill.run") { skill.run(d); toBottom(); }
+      else if (ev === "skill.step") skill.step(d);
+      else if (ev === "skill.waiting") waiting = d;
       else if (ev === "confirm") askApproval(d);
       else if (ev === "confirm_done") approvalAnswered(d);
       else if (ev === "delta") { closeApproval(); reply += d.delta; b.innerHTML = markdown(reply); toBottom(); }
@@ -817,6 +824,7 @@ async function send(text){
       if (["paused", "awaiting_confirmation"].includes(final.status)) m.append(el("div", "note", "This is waiting for your approval. Approve it in the PAI app.")); }
     if (failed) m.append(el("div", "note", failed));
     m.append(...connectLinks(final));
+    if (waiting && !failed) m.append(PAISkillRun.answers(el, waiting, { send, write: t => { $("input").value = t; autosize(); $("input").focus(); } }));
   }
   toBottom();
   if (fresh) { setTitle(text.slice(0, 60)); history.replaceState(null, "", "?s=" + encodeURIComponent(sessionId)); }
@@ -1002,7 +1010,9 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeSide();
   deviceId = window.PAIWebDevice ? await PAIWebDevice.start(token) : null;   // this browser is the source device; stays online while the page is open
   await Promise.all([loadSessions(), loadDevices(), loadCommands()]);
   const s = new URLSearchParams(location.search).get("s");
-  if (s) openSession(s); else $("input").focus();
+  let handed = null;    // a skill started on the Settings page of this tab: it is this tab's own storage, not the address
+  try { handed = sessionStorage.getItem("pai.chat.send"); sessionStorage.removeItem("pai.chat.send"); } catch {}
+  if (handed) send(handed); else if (s) openSession(s); else $("input").focus();
 })();
 </script>
 </body>
