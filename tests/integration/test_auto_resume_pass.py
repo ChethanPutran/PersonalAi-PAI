@@ -1,4 +1,4 @@
-"""The startup pass that resumes interrupted plans by itself (`TaskOrchestrator._auto_resume_pass`, PAI-ORCH-025 5.3).
+"""The startup pass that resumes interrupted plans by itself (`AutoResume`, PAI-ORCH-025 5.3).
 
 Real plan repository, real recovery and resume preparation; the background run itself is captured (`spawn_resume`)."""
 
@@ -9,6 +9,7 @@ import pytest
 from rig import rig, spec  # noqa: F401
 from test_resume_vs_recovery import session_factory  # noqa: F401
 
+from pai.orchestration.auto_resume import AutoResume
 from pai.planning.models import Plan
 from pai.plans.record import plan_row
 from pai.storage.repositories.plan import PlanRepository
@@ -66,12 +67,12 @@ async def test_an_eligible_plan_is_resumed_once_and_claimed(rig, session_factory
     plans, tm = await setup(rig, session_factory)
     plan = await make_plan(plans, "r1")
     o = make_orchestrator(plans, tm)
-    assert await o._auto_resume_pass([plan.id]) == 1
+    assert await AutoResume(o).resume([plan.id]) == 1
     assert len(o.started) == 1 and o.started[0].row["id"] == plan.id
     assert o.audited[0][1]["metadata"]["origin"] == "auto_resume"  # audited with its origin
     assert o.started[0].plan.metadata["auto_resume"] is True and o.started[0].plan.metadata["kind"] == "resume"
     assert (await plans.get(plan.id))["status"] == "superseded"  # claimed: a manual resume now gets 409
-    assert await o._auto_resume_pass([plan.id]) == 0  # and a second pass does not run it again
+    assert await AutoResume(o).resume([plan.id]) == 0  # and a second pass does not run it again
 
 
 @pytest.mark.asyncio
@@ -81,7 +82,7 @@ async def test_voice_agent_and_unknown_origins_stay_for_the_user(rig, session_fa
     for i, origin in enumerate(["voice", "agent_autonomous", None]):
         ids.append((await make_plan(plans, f"r{i}", origin=origin)).id)
     o = make_orchestrator(plans, tm)
-    assert await o._auto_resume_pass(ids) == 0 and not o.started
+    assert await AutoResume(o).resume(ids) == 0 and not o.started
     for i in ids:
         assert (await plans.get(i))["status"] == "interrupted"
 
@@ -91,7 +92,7 @@ async def test_a_plan_with_an_irreversible_step_left_stays_for_the_user(rig, ses
     plans, tm = await setup(rig, session_factory)
     plan = await make_plan(plans, "r1", caps=("files.read", "mail.send"))
     o = make_orchestrator(plans, tm, irreversible=["mail.send"])
-    assert await o._auto_resume_pass([plan.id]) == 0
+    assert await AutoResume(o).resume([plan.id]) == 0
     assert (await plans.get(plan.id))["status"] == "interrupted"
 
 
@@ -104,7 +105,7 @@ async def test_a_user_over_their_usage_limit_is_not_resumed(rig, session_factory
     plans, tm = await setup(rig, session_factory)
     plan = await make_plan(plans, "r1")
     o = make_orchestrator(plans, tm, usage_guard=Over())
-    assert await o._auto_resume_pass([plan.id]) == 0
+    assert await AutoResume(o).resume([plan.id]) == 0
     assert (await plans.get(plan.id))["status"] == "interrupted"
 
 
@@ -115,7 +116,7 @@ async def test_at_most_max_per_start_plans_are_resumed(rig, session_factory):
     for i in range(3):
         ids.append((await make_plan(plans, f"r{i}")).id)
     o = make_orchestrator(plans, tm, max_per_start=2)
-    assert await o._auto_resume_pass(ids) == 2
+    assert await AutoResume(o).resume(ids) == 2
     assert (await plans.get(ids[2]))["status"] == "interrupted"
 
 
@@ -138,7 +139,7 @@ async def test_a_step_that_asks_first_on_a_builtin_keeps_the_plan_manual(rig, se
     plans, tm = await setup(rig, session_factory)
     plan = await make_plan(plans, "r1", caps=("files.read", "transfer.send"))
     o = make_orchestrator(plans, tm, builtins=[builtin("transfer.send", confirm=True)])
-    assert await o._auto_resume_pass([plan.id]) == 0
+    assert await AutoResume(o).resume([plan.id]) == 0
     assert (await plans.get(plan.id))["status"] == "interrupted"
 
 
@@ -149,11 +150,11 @@ async def test_a_switched_off_builtin_plugin_or_a_removed_capability_keeps_the_p
     removed = await make_plan(plans, "r2", caps=("old.capability",))
     on = await make_plan(plans, "r3", caps=("notes.create",))
     o = make_orchestrator(plans, tm, builtins=[builtin("notes.create", plugin="notes", user_switch=True)])
-    assert await o._auto_resume_pass([off.id, removed.id]) == 0
+    assert await AutoResume(o).resume([off.id, removed.id]) == 0
     o = make_orchestrator(
         plans, tm, builtins=[builtin("notes.create", plugin="notes", user_switch=True)], enabled=["notes"]
     )
-    assert await o._auto_resume_pass([on.id]) == 1
+    assert await AutoResume(o).resume([on.id]) == 1
 
 
 @pytest.mark.asyncio
@@ -172,7 +173,7 @@ async def test_a_plan_with_recent_step_activity_is_not_too_old(rig, session_fact
         )
         await db.commit()
     o = make_orchestrator(plans, tm)
-    assert await o._auto_resume_pass([plan.id]) == 0  # started 3 h ago, nothing since
+    assert await AutoResume(o).resume([plan.id]) == 0  # started 3 h ago, nothing since
     assert (await plans.get(plan.id))["status"] == "interrupted"
 
 
@@ -197,11 +198,12 @@ async def test_initialize_runs_the_pass_only_when_the_flag_is_on(rig, session_fa
             setattr(o, name, None)
         o.task_manager = None  # recovery itself is covered elsewhere
         o.capability_router = SimpleNamespace(builtin_registry=None, _user_enabled_plugin_ids=lambda u: _empty())
-        o.plugin_manager = None
+        o.plugin_manager = SimpleNamespace(
+            get_catalog=lambda: [SimpleNamespace(id="p")],
+            get_manifest=lambda pid: SimpleNamespace(capabilities=[SimpleNamespace(id="files.read")]),
+        )
         o.security_manager = None
         o.task_manager = SimpleNamespace(attempt_repo=tm.attempt_repo)
-        o._irreversible_capabilities = lambda: set()
-        o._unavailable_capabilities = lambda u, c: _empty()
         await o.initialize()
         assert len(o.started) == expected, flag
         if flag:

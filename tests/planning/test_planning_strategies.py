@@ -194,14 +194,14 @@ def make_orchestrator(*, dev_tools, admin, config=None):
 )
 def test_the_orchestrator_gates_the_override_on_dev_tools_and_an_admin_caller(dev_tools, user, expected):
     o = make_orchestrator(dev_tools=dev_tools, admin=True)
-    strategy, _ = asyncio.run(orch_module._choose_strategy(o, user, {STRATEGY_OVERRIDE_KEY: "staged"}))
+    strategy, _ = asyncio.run(orch_module.choose_strategy(o, user, {STRATEGY_OVERRIDE_KEY: "staged"}))
     assert strategy.name is expected
 
 
 def test_without_the_admin_hook_nobody_can_override():
     o = make_orchestrator(dev_tools=True, admin=True)
     o.is_admin_user = None
-    strategy, choice = asyncio.run(orch_module._choose_strategy(o, "root", {STRATEGY_OVERRIDE_KEY: "staged"}))
+    strategy, choice = asyncio.run(orch_module.choose_strategy(o, "root", {STRATEGY_OVERRIDE_KEY: "staged"}))
     assert strategy.name is SINGLE and choice.chosen_by is StrategyChosenBy.CONFIG
 
 
@@ -231,14 +231,14 @@ def test_a_reload_swaps_the_registry_in_one_step_and_a_running_request_keeps_its
     seen = {}
 
     async def request():
-        token = orch_module._REQUEST_STRATEGY.set(await orch_module._choose_strategy(o, "u", None))
+        token = orch_module.REQUEST_STRATEGY.set(await orch_module.choose_strategy(o, "u", None))
         try:
             seen["start"] = o._request_strategy().name
             swapped.set()
             await resumed.wait()
             seen["end"] = o._request_strategy().name
         finally:
-            orch_module._REQUEST_STRATEGY.reset(token)
+            orch_module.REQUEST_STRATEGY.reset(token)
 
     async def reload():
         await swapped.wait()
@@ -272,5 +272,5 @@ def test_a_request_reads_its_strategy_from_run_and_nothing_leaks_after_it(monkey
     o._run = fake_run
     o.busy_session_policy = "allow"
     asyncio.run(o.run(user_id="u1", goal="hi"))
-    assert seen == [STAGED] and orch_module._REQUEST_STRATEGY.get() is None
+    assert seen == [STAGED] and orch_module.REQUEST_STRATEGY.get() is None
     assert o._request_strategy().name is STAGED  # outside a request: the live default

@@ -119,7 +119,7 @@ src/pai/
   models/           — Shared Pydantic API models
   notifications/    — Firebase push notifications
   observability/    — PAI's side of tracing: `profile.py` (PAI's rules for pai_trace), views, device frames, trace chains, health, resources
-  orchestration/    — TaskOrchestrator, CapabilityRouter, TaskRunner, DAGScheduler
+  orchestration/    — TaskOrchestrator (being split, PAI-ORCH-037: put new behaviour in its own module), CapabilityRouter, TaskRunner, DAGScheduler
   planning/         — GoalDecomposer, PlanVerifier, DAGScheduler, models
   plugins/          — PluginManager, PluginRegistry, manifest parsing/validation
   prompts/          — PromptVersionTracker (DB), PAI's shrink steps; the registry itself is the `pai-prompts` package
