@@ -1,0 +1,96 @@
+{
+ "hf_fs": {
+  "properties": {
+   "operations": {
+    "items": {
+     "properties": {
+      "args": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "cmd": {
+       "enum": [
+        "ls",
+        "cat",
+        "attach",
+        "stat",
+        "find",
+        "search"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "cmd",
+      "args"
+     ],
+     "type": "object"
+    },
+    "maxItems": 30,
+    "minItems": 1,
+    "type": "array"
+   }
+  },
+  "required": [
+   "operations"
+  ],
+  "type": "object"
+ },
+ "hf_whoami": {
+  "properties": {},
+  "type": "object"
+ },
+ "hub_repo_details": {
+  "properties": {
+   "config": {
+    "type": "string"
+   },
+   "limit": {
+    "maximum": 9007199254740991,
+    "minimum": -9007199254740991,
+    "type": "integer"
+   },
+   "offset": {
+    "maximum": 9007199254740991,
+    "minimum": 0,
+    "type": "integer"
+   },
+   "operations": {
+    "items": {
+     "enum": [
+      "overview",
+      "dataset_structure",
+      "dataset_preview"
+     ],
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "repo_ids": {
+    "items": {
+     "type": "string"
+    },
+    "maxItems": 10,
+    "minItems": 1,
+    "type": "array"
+   },
+   "repo_type": {
+    "enum": [
+     "model",
+     "dataset",
+     "space"
+    ],
+    "type": "string"
+   },
+   "split": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "repo_ids"
+  ],
+  "type": "object"
+ }
+}

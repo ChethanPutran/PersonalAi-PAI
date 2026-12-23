@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,8 @@ import yaml
 from pai.common.enums.integrations import AuthKind, ToolEffect
 from pai.integrations.capabilities import service_manifest
 from pai.integrations.catalog import ConnectorFileError, load_connectors
+from pai.integrations.client import ServerTool
+from pai.integrations.tools import offered_tools
 from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
 from pai.plugins.manifest_install import load_manifest_file
 
@@ -36,13 +39,53 @@ def write(folder: Path, name: str = "demo.yaml", **change: object) -> Path:
     return folder
 
 
-def test_the_shipped_connectors_load_and_phase_one_only_reads() -> None:
+#: What the real servers answered on 2026-12-23, their types only.
+RECORDED = Path(__file__).parent / "recorded"
+#: Every shipped tool that changes something. A new one is added here on purpose.
+CHANGES = {
+    "notion.create_pages",
+    "notion.update_page",
+    "canva.copy_design",
+    "canva.create_design",
+    "canva.create_folder",
+    "canva.move_to_folder",
+}
+
+
+def test_the_shipped_connectors_load_and_only_the_named_tools_change_anything() -> None:
     connectors = load_connectors(SHIPPED)
-    assert set(connectors) == {"github", "huggingface", "mslearn"}
+    assert set(connectors) == {"canva", "github", "huggingface", "huggingface_account", "mslearn", "notion"}
     assert connectors["github"].auth is AuthKind.TOKEN and connectors["github"].url.endswith("/readonly")
     assert connectors["github"].capability_id("list_issues") == "github.list_issues"
-    effects = {rule.effect for spec in connectors.values() for rule in spec.tools.values()}
-    assert effects == {ToolEffect.READ}
+    effects = {
+        spec.capability_id(name): rule.effect for spec in connectors.values() for name, rule in spec.tools.items()
+    }
+    assert {capability for capability, effect in effects.items() if effect is not ToolEffect.READ} == CHANGES
+    assert {effects[capability] for capability in CHANGES} == {ToolEffect.WRITE}
+
+
+@pytest.mark.parametrize(
+    ("connector", "recording"),
+    [
+        ("notion", "notion"),
+        ("canva", "canva"),
+        ("huggingface", "huggingface"),
+        ("huggingface_account", "huggingface"),
+    ],
+)
+def test_a_connector_file_fits_the_real_server(connector: str, recording: str) -> None:
+    spec = load_connectors(SHIPPED)[connector]
+    recorded = json.loads((RECORDED / f"{recording}.json").read_text(encoding="utf-8"))
+    offered = offered_tools(spec, {name: ServerTool(name, schema) for name, schema in recorded.items()})
+    assert set(offered) == set(spec.tools)
+    for name, rule in spec.tools.items():
+        assert set(offered[name]["properties"]) == set(rule.parameters), name
+
+
+def test_pai_cannot_wipe_a_notion_page() -> None:
+    """The commands that replace or drop a whole page need parameters PAI never sends."""
+    rule = load_connectors(SHIPPED)["notion"].tools["update_page"]
+    assert not {"new_str", "allow_deleting_content", "template_id", "is_skill"} & set(rule.parameters)
 
 
 def test_a_file_that_follows_the_rules_is_read(tmp_path: Path) -> None:
@@ -60,6 +103,7 @@ def test_a_file_that_follows_the_rules_is_read(tmp_path: Path) -> None:
         ({"account": {"tool": "whoami", "field": "login"}}, "whoami"),
         ({"surprise": 1}, "surprise"),
         ({"tools": {}}, "tools"),
+        ({"tools": {"send-it": GOOD["tools"]["send"]}}, "send-it"),
         ({"tools": {"send": {"effect": "read", "description": "Too short."}}}, "description"),
         ({"tools": {"send": {**GOOD["tools"]["send"], "effect": "harmless"}}}, "effect"),
         ({"tools": {"send": {**GOOD["tools"]["send"], "literal": ["cc"]}}}, "cc"),
@@ -93,5 +137,6 @@ def test_every_shipped_tool_can_be_described_to_authorization() -> None:
     for spec in load_connectors(SHIPPED).values():
         capabilities = service_manifest(spec).capabilities
         assert {c.id for c in capabilities} == {spec.capability_id(tool) for tool in spec.tools}
-        assert not any(c.requireConfirmation or c.permissions for c in capabilities)
+        assert {c.id for c in capabilities if c.requireConfirmation} == CHANGES & {c.id for c in capabilities}
+        assert not any(c.permissions for c in capabilities)
         assert all(c.sensitiveResult is (spec.auth is not AuthKind.NONE) for c in capabilities)

@@ -22,7 +22,8 @@ connected in the app (Capabilities, Integrations) or on the web Settings page. O
 | `pai/storage/repositories/integration.py` | Connections, their tools and their encrypted tokens, always per user |
 | `pai/security/encryption.py` | One key per purpose from `SECURITY__ENCRYPTION_KEY` |
 
-**Adding a service.** Write `connectors/<id>.yaml`. Give each tool an `effect` (`read`, `write`, `outward`, `destructive`), a description of at
+**Adding a service.** Write `connectors/<id>.yaml`. A tool's key is PAI's name for it (`a-z0-9_`); put
+the server's in `on_server` when it differs. Give each tool an `effect` (`read`, `write`, `outward`, `destructive`), a description of at
 least 60 characters and the parameters to offer, in your own words. List a parameter that names a recipient under `literal`. Take names
 from the server's real tool list; for a service with a sign-in page record it with `scripts/record_connector_tools.py <url> <file>`. A tool or parameter that is not in the file is never offered.
 

@@ -43,6 +43,7 @@ def spec() -> ConnectorSpec:
                 "search": _rule(
                     "Find things.", {"query": "Words to look for.", "colour": "The server has no such one."}
                 ),
+                "look_up": _rule("Look a word up.", {"word": "The word."}, on_server="look-up"),
                 "page": _rule("Read a page.", {"size": "How long."}),
                 "fail": _rule("Fails.", {"why": "The reason."}),
                 "slow": _rule("Takes long.", timeout_seconds=1),

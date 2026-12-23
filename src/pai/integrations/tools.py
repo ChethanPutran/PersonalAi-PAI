@@ -55,9 +55,12 @@ def offered_tools(spec: ConnectorSpec, server: Mapping[str, ServerTool]) -> dict
     """Tool name -> parameter schema for every tool that is both in the connector file and on the server."""
     out: dict[str, dict[str, Any]] = {}
     for name, rule in spec.tools.items():
-        definition = _definition(rule, server[name]) if name in server else None
+        theirs = server.get(spec.server_name(name))
+        definition = _definition(rule, theirs) if theirs is not None else None
         if definition is None:
-            reason = "needs a parameter its connector file does not know" if name in server else "is not on the server"
+            reason = (
+                "needs a parameter its connector file does not know" if theirs is not None else "is not on the server"
+            )
             logger.warning("Integrations: {} left out, it {}", spec.capability_id(name), reason)
             continue
         out[name] = definition

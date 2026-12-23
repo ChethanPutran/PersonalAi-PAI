@@ -1,0 +1,95 @@
+# Notion. Tools recorded from the server on 2026-12-23 (scripts/record_connector_tools.py). Reading, adding pages and
+# small edits. Left out on purpose: comments, sharing and suggested edits (others see them), deleting, moving and
+# restoring, Notion's own "skills" and memory (they instruct another assistant), and its calendar.
+id: notion
+name: Notion
+description: Find and read your pages and databases, and add or change pages after asking you. It cannot delete or share.
+auth: oauth
+account: {tool: get_self, field: user.name}
+url: https://mcp.notion.com/mcp
+keywords: "notion page pages workspace wiki database databases doc docs project notes"
+tools:
+  get_self:
+    on_server: notion-get-self
+    effect: read
+    description: The Notion account and workspace that are connected. Only needed when the user asks which account it is.
+  search:
+    on_server: notion-search
+    effect: read
+    description: >-
+      Find pages and databases in the user's Notion by words. Use it first when a page is known only by its name or
+      topic; the results carry the id and address that notion.fetch and notion.update_page need.
+    parameters:
+      query: A few distinctive words, e.g. the page's title.
+      page_url: Only inside this page and the pages below it (address or id).
+      data_source_url: Only inside this database (its collection:// address from notion.fetch).
+      page_size: Results to return, 1 to 50 (default 10).
+  list_pages:
+    on_server: notion-list-pages
+    effect: read
+    description: >-
+      The pages the user looked at recently, or their favorites, or the pages shared with them. Good for "the page I
+      was working on"; to find a page by words use notion.search.
+    parameters:
+      source: 'Which list: recent, favorites, shared or private.'
+      limit: Pages to return, 1 to 200.
+  fetch:
+    on_server: notion-fetch
+    effect: read
+    description: >-
+      Read one Notion page as Markdown, or a database with its properties. For a database the result names its data
+      sources in collection:// addresses; fetch such an address to see the exact property names before adding to the
+      database or querying its rows.
+    parameters:
+      id: Address or id of the page or database, or a collection:// address.
+      include_discussions: true to mark where comments are.
+  query_database:
+    on_server: notion-query-data-sources
+    effect: read
+    description: >-
+      The rows of a Notion database, e.g. the open tasks of a project. Fetch the database first: this needs its
+      collection:// address and exact property names. All rows: {"mode": "rows",
+      "data_source_url": "collection://...", "limit": 50}. Filtered: {"mode": "sql", "data_source_urls":
+      ["collection://..."], "query": "SELECT * FROM \"collection://...\" WHERE \"Status\" = ? LIMIT 20", "params": ["In
+      progress"]}. In SQL a checkbox is '__YES__' or '__NO__' and a date property Due is the column "date:Due:start".
+      It only reads.
+    parameters:
+      data: One object with mode and its fields, as in the description; nothing beside it.
+  get_comments:
+    on_server: notion-get-comments
+    effect: read
+    description: The comments on one Notion page, with who wrote them. Resolved ones are left out unless asked for.
+    parameters:
+      page_id: Address or id of the page.
+      include_resolved: true to include resolved comments.
+  create_pages:
+    on_server: notion-create-pages
+    effect: write
+    description: >-
+      Add one or more new pages to the user's Notion. Without a parent the page is private to the user. Under a page or
+      in a database, everybody who can see that place sees the new page. In a database, fetch it first and use its exact
+      property names. It does not change pages that exist; for that use notion.update_page.
+    parameters:
+      pages: >-
+        A list of pages, each {"properties": {"title": "..."}, "content": "the text in Markdown, without the title"}. In
+        a database, properties holds the row's values by property name; a checkbox is "__YES__" or "__NO__", a date
+        property Due is "date:Due:start".
+      parent: >-
+        Where the pages go: {"page_id": "..."} or {"data_source_id": "collection://..."}. Leave out for a private page.
+  update_page:
+    on_server: notion-update-page
+    effect: write
+    description: >-
+      Change one Notion page that exists. Add text: command insert_content with content. Replace some of its words:
+      command update_content with content_updates. Change its title or, in a database, its properties: command
+      update_properties with properties. Everybody who can see the page sees the change; Notion keeps the earlier
+      version.
+    parameters:
+      page_id: Address or id of the page.
+      command: insert_content, update_content or update_properties; no other.
+      content: The Markdown to add, for insert_content.
+      position: 'Where it goes, for insert_content: {"type": "start"} or {"type": "end"} (default).'
+      content_updates: >-
+        For update_content, a list of {"old_str": "exact text on the page", "new_str": "the text instead"}. Read the page
+        first to copy old_str exactly.
+      properties: 'For update_properties, the new values by property name, e.g. {"title": "New title"}.'

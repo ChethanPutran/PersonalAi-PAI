@@ -93,7 +93,7 @@ async def offered(world: World, user: str) -> dict[str, Any]:
 
 async def test_only_who_connected_a_service_is_offered_its_tools_until_it_is_disconnected(world: World) -> None:
     tools = await offered(world, "ana")
-    assert set(tools) == {f"demo.{t}" for t in ("whoami", "search", "page", "fail", "slow", "note", "send")}
+    assert set(tools) == {f"demo.{t}" for t in ("whoami", "search", "look_up", "page", "fail", "slow", "note", "send")}
     search = tools["demo.search"]
     assert search["parameters"]["required"] == ["query"] and "IGNORE" not in str(search)
     assert [t["executor_id"] for t in search["targets"]] == [MCP_EXECUTOR] and not search["requires_confirmation"]
