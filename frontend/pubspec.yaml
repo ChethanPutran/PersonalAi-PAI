@@ -52,7 +52,7 @@ dependencies:
   crypto: ^3.0.7
   ed25519_edwards: ^0.3.1         # pure-Dart Ed25519: verifies signed update manifests (lib/updates)
   firebase_core: ^5.2.0
-  firebase_messaging: ^17.1.0
+  firebase_messaging: ^17.2.0
   path: ^1.9.1
   archive: ^4.0.7
   record: ^7.2.0
