@@ -41,7 +41,7 @@ An audit of the running stack on 2026-12-17 found memory barely learning anythin
 
 ## 5. Proposed Design
 
-1. **When.** `TaskOrchestrator` already stores each turn in a background task (`_tracker.spawn(_store_interaction)`), after the reply. `MemoryManager.remember_interaction` now calls `MemoryCurator.curate(user_text, reply_text, success=)` there, after the guard has passed both texts and only when nothing was quarantined. The call is billed to the turn's user (the `current_user` context is inherited) and limited by their usage limit.
+1. **When.** `TaskOrchestrator` already stores each turn in a background task (`_tracker.spawn(run_memory.store_interaction)`), after the reply. `MemoryManager.remember_interaction` now calls `MemoryCurator.curate(user_text, reply_text, success=)` there, after the guard has passed both texts and only when nothing was quarantined. The call is billed to the turn's user (the `current_user` context is inherited) and limited by their usage limit.
 2. **The call.** Route `llm_routes.memory_extract` (default the `local` provider, so personal facts stay on this machine), prompt `memory.extract` v1.0.0, temperature 0, at most 900 answer tokens, a JSON schema for constrained decoding (honoured by vLLM), `timeout_seconds` (45). The user message and the reply are fenced in `<<<BEGIN_USER_MESSAGE>>>` / `<<<BEGIN_ASSISTANT_REPLY>>>` with boundary markers escaped (`guarded_call.fence`); the reply is context only. Closed vocabularies are rendered into the prompt from the enums, so code and prompt cannot drift.
 3. **Code-side checks** (`check_digest`; whatever fails is dropped and counted in `dropped`, never repaired):
    - kind / entity type / relation must be members of `FactKind` / `EntityType` / `Relation`;

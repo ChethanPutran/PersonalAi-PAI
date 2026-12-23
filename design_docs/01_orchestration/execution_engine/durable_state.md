@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-13 / 2026-12-13 |
 | Version | 0.2 |
 | Related | [plan_persistence.md](plan_persistence.md) (PAI-ORCH-020), [large_value_spilling.md](large_value_spilling.md) (PAI-ORCH-009), [task_lifecycle.md](task_lifecycle.md), [../dag_planner/staged_planning.md](../dag_planner/staged_planning.md), [../../03_device_management/remote_execution.md](../../03_device_management/remote_execution.md) |
-| Implementation references | `event_bus/task_log.py` (`InMemoryTaskEventLog`, `JetStreamTaskEventLog`, `build_task_event_log`), `config/models/task_events.py`, `server/lifespan.py` (log wiring), `transfer/artifacts.py` (`ArtifactStore.start`), `plans/resume.py`, `orchestration/orchestrator.py` (`prepare_resume`, `run_resume`, `_sweep_interrupted_plans`), `storage/repositories/plan.py` (`mark_live_interrupted`), `tasks/manager.py` (`recover_unfinished`) |
+| Implementation references | `event_bus/task_log.py` (`InMemoryTaskEventLog`, `JetStreamTaskEventLog`, `build_task_event_log`), `config/models/task_events.py`, `server/lifespan.py` (log wiring), `transfer/artifacts.py` (`ArtifactStore.start`), `plans/resume.py`, `orchestration/orchestrator.py` (`prepare_resume`, `run_resume`), `orchestration/plan_records.py` (`interrupt_running`), `storage/repositories/plan.py` (`mark_live_interrupted`), `tasks/manager.py` (`recover_unfinished`) |
 
 ## 2. Problem Statement
 
