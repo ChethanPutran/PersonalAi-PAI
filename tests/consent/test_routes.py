@@ -222,7 +222,7 @@ async def test_tester_non_admin_gets_202_then_runs_after_confirm(api):
 
 async def test_tester_admin_skips_prompt_but_is_a_real_audited_task(api):
     await api.make_admin()
-    r = await api.post(f"/api/v1/devices/{DEVICE}/invoke", json=invoke_body("act.high"))
+    r = await api.post(f"/api/v1/devices/{DEVICE}/invoke", json=invoke_body("act.med"))
     assert r.status_code == 200, r.text
     b = r.json()
     assert b["ok"] and b["status"] == "completed" and b["awaiting_confirmation"] is False
@@ -231,6 +231,28 @@ async def test_tester_admin_skips_prompt_but_is_a_real_audited_task(api):
     ev = api.kit.sec.audit_logger.repository.events
     assert any(e.event_type == AuditEventType.CONSENT_AUTO_APPROVED and e.task_id == b["task_id"] for e in ev)
     assert (await api.get("/api/v1/consents")).json()["consents"] == []  # admin run stores nothing
+
+
+@pytest.mark.parametrize("capability", ["act.high", "act.crit", "shell.exec"])
+async def test_tester_admin_is_asked_for_high_risk_and_bound_actions(api, capability):
+    """ISS-0438: a stolen admin token must not run host commands unasked. The admin's pre-approval stops below HIGH
+    risk and never covers a parameter-bound action (shell.exec): the run waits for approval like anyone's."""
+    await api.make_admin()
+    params = {"command": "ls"} if capability == "shell.exec" else {"a": 1}
+    r = await api.post(f"/api/v1/devices/{DEVICE}/invoke", json=invoke_body(capability, parameters=params))
+    if capability == "act.crit" and r.status_code == 403:
+        return  # a CRITICAL action may also be refused outright: either way it never runs unasked
+    assert r.status_code == 202, r.text
+    b = r.json()
+    assert b["awaiting_confirmation"] is True and b["status"] == "paused"
+    assert not api.kit.invokes  # nothing ran
+    ev = api.kit.sec.audit_logger.repository.events
+    assert not any(e.event_type == AuditEventType.CONSENT_AUTO_APPROVED and e.task_id == b["task_id"] for e in ev)
+
+    # the admin approves it like anyone else, and only then it runs
+    assert (await api.post(f"/api/v1/tasks/{b['task_id']}/confirm", json={"scope": "once"})).status_code == 200
+    done = await wait_status(api.kit, b["task_id"], {TaskStatus.COMPLETED})
+    assert done.status == TaskStatus.COMPLETED and len(api.kit.invokes) == 1
 
 
 async def test_tester_deny_policy_blocks_even_admin(api):
@@ -317,6 +339,12 @@ async def test_preflight_admin_cannot_be_faked_and_offline_rules(api, monkeypatc
     assert r.json()["decision"] == "confirm"
     await api.make_admin()
     assert (await api.post("/api/v1/authorize/preflight", json=pf())).json()["decision"] == "allow"
+    # ISS-0438: the admin skip stops below HIGH risk and never covers a parameter-bound action
+    high = await api.post("/api/v1/authorize/preflight", json=pf(capability="act.high"))
+    assert high.json()["decision"] == "confirm"
+    shell_call = pf(capability="shell.exec", parameters={"command": "ls"})
+    shell = await api.post("/api/v1/authorize/preflight", json=shell_call)
+    assert shell.json()["decision"] == "confirm"
     assert (await api.post("/api/v1/authorize/preflight", json=pf(capability="danger.exec"))).json()[
         "decision"
     ] == "deny"

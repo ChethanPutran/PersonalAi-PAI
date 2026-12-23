@@ -895,11 +895,22 @@ async def admin_delete_user_plugin(
 # ============================================================
 
 
-@router.post("/actions/execute", dependencies=[Depends(get_current_admin)])
+@router.post("/actions/execute")
 async def admin_execute_action(
     payload: ActionExecuteRequest,
+    admin_id: str = Depends(get_current_admin),
     context: PAIAppContext = Depends(get_app_context),
 ) -> dict[str, Any]:
+    """Run one action AS ``payload.user_id`` (admin only). Nothing is pre-approved: the action goes through that user's
+    authorization and confirmation like any other, and the call is audited naming the admin and the user (ISS-0438)."""
+    _admin_audit(
+        context,
+        admin_id,
+        "action_execute",
+        target_user=payload.user_id,
+        capability=payload.capability,
+        device=payload.device_id or "-",
+    )
     try:
         return await context.orchestrator.execute_action(
             user_id=payload.user_id,

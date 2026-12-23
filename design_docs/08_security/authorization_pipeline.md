@@ -73,8 +73,8 @@ of plugin, capability, device or task id. See [authentication_and_tokens.md](aut
 - `AuthorizationRequest.parameters` is a read-only view, but the manifest-to-permission mapping is by resource only (PAI-SEC-005).
 - `authorize` skips the remote-access check when `self.device_manager` is `None` (line 276). `_on_initialize` refuses to start without one
   (line 180), so only a bare-constructed manager (tests) is affected.
-- `preflight` passes `approved=is_admin` (679): an admin skips the confirmation prompt on the local tester path; the admin flag is decided
-  by the server (docstring 663).
+- `preflight` passes `approved=is_admin and admin_pre_approval_covers(...)`: an admin skips the confirmation prompt on the local tester path,
+  except for a HIGH/CRITICAL or parameter-bound action (ISS-0438, `security/risk/pre_approval.py`); the admin flag is decided by the server.
 - `TaskManager.apply_authorization` carries a large commented-out block (`tasks/manager.py:608-638`) from an earlier design.
 
 ## 5. Proposed Design

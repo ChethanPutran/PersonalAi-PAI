@@ -36,6 +36,7 @@ from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
 from pai.security.consent.models import ParamPreview
 from pai.security.manager import SecurityManager
+from pai.security.risk.pre_approval import admin_pre_approval_covers
 from pai.tasks.attempts import attempt_values
 from pai.tasks.failure import RecoveryAction, classify_failure
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError, TaskLifecycle
@@ -675,6 +676,25 @@ class TaskManager(Manager):
         await self._publish(EventType.TASK_STREAM, event.model_dump(mode="json"))
 
     @staticmethod
+    def _limit_admin_pre_approval(
+        context: ExecutionContext, resolution: CapabilityResolution, span: Span | NoOpSpan
+    ) -> ExecutionContext:
+        """An admin's convenience pre-approval never covers a HIGH/CRITICAL or parameter-bound action (ISS-0438).
+
+        Decided here, once the capability and its manifest are known (the route that set the flag cannot know them):
+        such an action runs with ``pre_approved`` off and so asks for approval like any other.
+        """
+        if not (context.pre_approved and context.admin_pre_approval):
+            return context
+        manifest = resolution.plugin_manifest
+        cap_spec = manifest.get_capability(resolution.capability) if manifest else None
+        if admin_pre_approval_covers(resolution.capability, getattr(cap_spec, "risk", None)):
+            return context
+        span.set_attribute("admin_pre_approval", "withheld")
+        logger.info("Admin pre-approval withheld for {}: it always asks (high risk or bound)", resolution.capability)
+        return dataclasses.replace(context, pre_approved=False)
+
+    @staticmethod
     def _tainted(task: Task) -> builtins.list[str]:
         """Parameters holding values from untrusted content (set by the DAG scheduler, never by the planner)."""
         return list((task.metadata or {}).get(TAINTED_INPUTS_KEY) or [])
@@ -950,6 +970,7 @@ class TaskManager(Manager):
                 )
 
             span.set_attribute("plugin_id", resolution.plugin_id)
+            context = self._limit_admin_pre_approval(context, resolution, span)
 
             # Retry policy comes from the manifest, never from the plan / LLM.
             # Likewise the task type and timeout: whoever built the spec (planner, scheduler,
