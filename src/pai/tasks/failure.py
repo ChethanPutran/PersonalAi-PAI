@@ -134,6 +134,9 @@ _TABLE = {
 
 
 def _class_of_exception(exc: BaseException) -> FailureClass | None:
+    declared = getattr(exc, "failure", None)
+    if isinstance(declared, FailureClass):  # an error that knows what it is needs no guess
+        return declared
     name = type(exc).__name__
     if isinstance(exc, PermissionError):
         return FailureClass.PERMISSION

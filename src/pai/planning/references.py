@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from pai.orchestration.builtin_metadata import literal_parameters
 from pai.security.consent.binding import BOUND_PARAMETERS
 from pai.tasks.values import ValueKind, describe_output
 from pai_trace.sensitive import referenced_parameters
@@ -258,6 +259,8 @@ def ref_denied(
         )
     if param.lower() in NO_REF_PARAMETERS:
         return f"parameter {param!r} chooses where something goes, so it must be written in the plan"
+    if param in literal_parameters(cap):
+        return f"parameter {param!r} of {cap} says who receives it, so it must be written in the plan"
     return None
 
 

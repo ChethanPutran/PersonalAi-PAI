@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, Protocol
 
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pai.common.enums.integrations import SERVER_TARGET
 from pai.common.enums.permission import (
     ConsentScope,
     Origin,
@@ -139,6 +140,19 @@ def _resource_id(res_type: PermissionResource, parameters: dict[str, Any]) -> st
     return str(value) if value else None
 
 
+class ConnectedServices(Protocol):
+    """What authorization asks about the outside services users connect (``pai.integrations``)."""
+
+    @property
+    def connectors(self) -> Mapping[str, object]:
+        """The services PAI knows, by id."""
+        ...
+
+    async def offers(self, user_id: str, capability: str) -> bool:
+        """May this user use this tool now?"""
+        ...
+
+
 class SecurityManager(Manager):
     """
     Central authorization facade.
@@ -150,6 +164,7 @@ class SecurityManager(Manager):
 
     # security.authorization.network_hosts; a class default keeps bare-constructed managers (tests) working.
     network_hosts: tuple[str, ...] = ()
+    services: ConnectedServices | None = None  # set at startup when integrations are switched on
 
     device_config_lookup = None  # see __init__; a class default keeps bare-constructed managers working
     name = "security_manager"
@@ -212,6 +227,25 @@ class SecurityManager(Manager):
             "plugin_manager": getattr(self.plugin_manager, "get_status", lambda: {})(),
             "device_manager": getattr(self.device_manager, "get_status", lambda: {})(),
         }
+
+    async def _plugin_refusal(self, user_id: str, plugin_id: str) -> str | None:
+        """Why this user may not use the plugin at all (None = they may). Own short-lived session."""
+        session = self.get_session()
+        if session is None:
+            raise RuntimeError("No session manager available for DB access.")
+        try:
+            enabled = await UserPluginRepository(session).is_enabled(user_id, plugin_id)
+        finally:
+            await session.close()
+        return None if enabled else "Plugin is not enabled for this user."
+
+    async def _service_refusal(self, user_id: str, capability: str, device_id: str) -> str | None:
+        """Why this user may not use a connected service's tool (None = they may)."""
+        if self.services is None or device_id != SERVER_TARGET:
+            return "A connected service runs on the server only."
+        if await self.services.offers(user_id, capability):
+            return None
+        return "This service is not connected, or this action of it is switched off."
 
     async def authorize(
         self,
@@ -282,22 +316,22 @@ class SecurityManager(Manager):
                 pre_supplied=plugin_id is not None,
             ) as res_span:
                 # 1. User plugin state — own short-lived session.
-                session = self.get_session()
-                if session is None:
-                    raise RuntimeError("No session manager available for DB access.")
-                try:
-                    plugin_enabled = await UserPluginRepository(session).is_enabled(user_id, plugin_id)
-                finally:
-                    await session.close()
-                if not plugin_enabled:
-                    res_span.set_attribute("error", "plugin not enabled for user")
-                    return _deny("Plugin is not enabled for this user.")
+                # A connected service has no switch there: being connected is what enables it.
+                is_service = self.services is not None and plugin_id in self.services.connectors
+                refusal = await (
+                    self._service_refusal(user_id, capability, device_id)
+                    if is_service
+                    else self._plugin_refusal(user_id, plugin_id)
+                )
+                if refusal is not None:
+                    res_span.set_attribute("error", refusal)
+                    return _deny(refusal)
 
                 # 1b. Remote access: acting on a device from outside it needs the owner's opt-in
                 # on THAT device (and the device must be the caller's). Covers every path that
-                # authorizes a plugin run: chat plans, schedules, agents, the plugin tester.
+                # authorizes a plugin run: chat plans, schedules, agents, the plugin tester. A service runs on no device.
                 device_manager = getattr(self, "device_manager", None)
-                if device_manager is not None:
+                if device_manager is not None and not is_service:
                     denial = await remote_access_denial(
                         device_manager,
                         user_id=user_id,

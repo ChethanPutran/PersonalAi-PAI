@@ -29,7 +29,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from pai.planning.models import TaskSpec
-from pai.planning.stage_first import PROBE_CAPABILITY_IDS
+from pai.planning.stage_first import only_reads
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
 
 
@@ -284,7 +284,7 @@ class StepRole(StrEnum):
 
 
 #: Which steps can do which kind of requirement (design 4.1). A CHANGE needs a step that is not a known read-only
-#: one: the read-only allow-list is the one the stage-first probes use (``stage_first.PROBE_CAPABILITY_IDS``), so an
+#: one: the read-only allow-list is the one the stage-first probes use (``stage_first.only_reads``), so an
 #: unknown or new capability counts as a possible writer. The check can therefore miss a gap, never invent one.
 REQUIREMENT_CAPABILITY_KINDS: dict[RequirementKind, frozenset[StepRole]] = {
     RequirementKind.FIND: frozenset({StepRole.TOOL}),
@@ -316,7 +316,7 @@ def step_roles(capability: str | None) -> frozenset[StepRole]:
         return frozenset({StepRole.REPLY})
     if not cap or cap.startswith("chat.") or cap == CONTINUE_CAPABILITY_ID:
         return frozenset()
-    if cap in PROBE_CAPABILITY_IDS:
+    if only_reads(cap):
         return frozenset({StepRole.TOOL})
     return frozenset({StepRole.TOOL, StepRole.WRITER})
 

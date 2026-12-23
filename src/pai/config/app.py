@@ -28,6 +28,7 @@ from pai.config.models.event_bus import EventBusConfig
 from pai.config.models.executor import ExecutorConfig
 from pai.config.models.features import FeatureFlagsConfig
 from pai.config.models.generation import GenerationConfig
+from pai.config.models.integrations import IntegrationsConfig
 from pai.config.models.llm import (
     LEGACY_KEY_ENV,
     LLMContextConfig,
@@ -283,6 +284,7 @@ class Config(BaseSettings):
     notification_feed: NotificationFeedConfig = Field(default_factory=NotificationFeedConfig)  # the app's bell
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)  # admin alerts (PAI-OBS-010)
     backups: BackupsConfig = Field(default_factory=BackupsConfig)  # admin Backups page (PAI-API-008)
+    integrations: IntegrationsConfig = Field(default_factory=IntegrationsConfig)  # connected services (PAI-PLG-019)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)  # step-by-step processes users save (PAI-ORCH-023)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
     resource_monitor: ResourceMonitorConfig = Field(default_factory=ResourceMonitorConfig)

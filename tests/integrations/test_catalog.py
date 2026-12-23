@@ -8,7 +8,10 @@ import pytest
 import yaml
 
 from pai.common.enums.integrations import AuthKind, ToolEffect
+from pai.integrations.capabilities import service_manifest
 from pai.integrations.catalog import ConnectorFileError, load_connectors
+from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
+from pai.plugins.manifest_install import load_manifest_file
 
 SHIPPED = Path(__file__).parents[2] / "connectors"
 GOOD = {
@@ -74,3 +77,21 @@ def test_a_file_must_carry_its_own_id_and_the_folder_must_exist(tmp_path: Path) 
         load_connectors(write(tmp_path, name="other.yaml"))
     with pytest.raises(ConnectorFileError, match="not a folder"):
         load_connectors(tmp_path / "missing")
+
+
+def test_a_shipped_connector_never_shares_its_name_with_a_plugin_or_a_built_in() -> None:
+    """Its id is a capability family and a plugin id at once, so a clash would mix two sets of permissions."""
+    manifests = (SHIPPED.parent / "plugin_registry" / "plugins").glob("*/*/*/manifest.json")
+    plugins = [load_manifest_file(path) for path in manifests]
+    taken = {p.id for p in plugins} | {c.id.split(".")[0] for p in plugins for c in p.capabilities}
+    for family in ALL_BUILTIN_PLUGINS:
+        taken |= {family.id, *(prefix.split(".")[0] for prefix in family.prefixes)}
+    assert plugins and not taken & set(load_connectors(SHIPPED))
+
+
+def test_every_shipped_tool_can_be_described_to_authorization() -> None:
+    for spec in load_connectors(SHIPPED).values():
+        capabilities = service_manifest(spec).capabilities
+        assert {c.id for c in capabilities} == {spec.capability_id(tool) for tool in spec.tools}
+        assert not any(c.requireConfirmation or c.permissions for c in capabilities)
+        assert all(c.sensitiveResult is (spec.auth is not AuthKind.NONE) for c in capabilities)

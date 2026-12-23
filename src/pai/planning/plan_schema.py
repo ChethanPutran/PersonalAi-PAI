@@ -156,9 +156,9 @@ def parameters_schema(
 
 
 def _may_fan_out(capability: str) -> bool:
-    from pai.planning.foreach import FOREACH_CAPABILITY_IDS
+    from pai.planning.stage_first import only_reads
 
-    return capability in FOREACH_CAPABILITY_IDS
+    return only_reads(capability)
 
 
 def _task_schema(

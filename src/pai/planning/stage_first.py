@@ -17,6 +17,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from pai.common.enums.permission import RiskLevel
+from pai.orchestration.builtin_metadata import is_read_only
 from pai.planning.models import TaskSpec
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.security.risk.registry import classify_risk
@@ -70,6 +71,11 @@ PROBE_CAPABILITY_IDS = frozenset(
 )
 
 
+def only_reads(capability: str) -> bool:
+    """On the allow-list above, or a reading tool of a connected service."""
+    return capability in PROBE_CAPABILITY_IDS or is_read_only(capability)
+
+
 _TOO_RISKY = frozenset({RiskLevel.HIGH, RiskLevel.CRITICAL})
 
 
@@ -101,7 +107,7 @@ def probe_problems(tasks: Iterable[TaskSpec], entries: Mapping[str, Mapping[str,
             continue
         entry = (entries or {}).get(cap) or {}
         if (
-            cap not in PROBE_CAPABILITY_IDS
+            not only_reads(cap)
             or classify_risk(cap) in _TOO_RISKY
             or bool(entry.get("requires_confirmation"))
         ):

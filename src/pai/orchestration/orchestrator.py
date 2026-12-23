@@ -37,7 +37,7 @@ from pai.observability.views import error_view, plan_view, result_entries_view, 
 from pai.orchestration import plan_records, run_memory
 from pai.orchestration.auto_resume import AutoResume
 from pai.orchestration.capability_resolver import CapabilityResolver
-from pai.orchestration.capability_router import CapabilityRouter
+from pai.orchestration.capability_router import CapabilityRouter, needs_authorization
 from pai.orchestration.commands import (
     CommandRegistry,
     CommandResult,
@@ -1909,17 +1909,16 @@ class TaskOrchestrator(Manager):
                 sel_span.set_attribute("executor_id", target.executor_id)
 
             # ---- Authorize ----
-            # Same rule as TaskRunner: only plugin capabilities (target.requires_device) go through
-            # device+plugin authorization. Built-ins are system-provided (no installable plugin to
-            # be "enabled"), so they skip it exactly as they do on the planner path.
+            # Same rule as for planned steps: plugins and connected services are authorized. Built-ins are
+            # system-provided (nothing to be "enabled"), so they skip it as they do on the planner path.
             authorization = None
             async with tracer.span(
                 "action.authorize",
                 capability=capability,
                 device_id=target.device_id,
-                builtin=not target.requires_device,
+                builtin=not needs_authorization(target),
             ):
-                if target.requires_device:
+                if needs_authorization(target):
                     authorization = await self.security_manager.authorize(
                         user_id=user_id,
                         plugin_id=plugin_resolution.plugin_id,

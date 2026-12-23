@@ -18,6 +18,8 @@ def irreversible_capabilities(plugin_manager: Any) -> set[str]:
                     out.add(cap.id)
         except Exception as exc:  # noqa: BLE001
             logger.debug("capabilities: manifest of {} unreadable: {}", getattr(info, "id", "?"), exc)
+    for service in getattr(plugin_manager, "services", {}).values():
+        out |= {cap.id for cap in service.capabilities if cap.sideEffects == "irreversible"}
     return out
 
 
@@ -43,7 +45,9 @@ async def unavailable_capabilities(router: Any, plugin_manager: Any, user_id: st
     try:
         builtin = reg.describe_with_schema() if reg is not None else {}
         enabled = await router._user_enabled_plugin_ids(user_id) if router is not None else set()
-        in_manifests = {
+        services = getattr(router, "services", None)
+        in_services = set(await services.entries(user_id)) if services is not None else set()
+        in_manifests = in_services | {
             c.id
             for info in plugin_manager.get_catalog()
             for c in (getattr(plugin_manager.get_manifest(info.id), "capabilities", None) or [])

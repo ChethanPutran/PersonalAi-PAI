@@ -174,6 +174,13 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
 DEFAULT_RISK = RiskLevel.MEDIUM
 
 
+def register_risk(capability: str, level: RiskLevel) -> None:
+    """Add a connected service's tool, from its reviewed connector file. An id that already has a level keeps it."""
+    known = CAPABILITY_RISK_REGISTRY.setdefault(capability, level)
+    if known is not level:
+        raise ValueError(f"{capability} already has the risk level {known.value}")
+
+
 def classify_risk(capability: str) -> RiskLevel:
     """Return the static risk level for a capability.
 

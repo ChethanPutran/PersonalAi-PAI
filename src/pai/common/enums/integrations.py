@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+MCP_EXECUTOR = "mcp_executor"  # runs a connected service's tools
+SERVER_TARGET = "self"  # the "device" of whatever the backend runs itself
+
 
 class AuthKind(StrEnum):
     """How a user proves to a service who they are."""
