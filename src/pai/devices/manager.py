@@ -155,6 +155,7 @@ class DeviceManager(Manager):
             if self._session_factory is not None:
                 try:
                     await self._load_from_db()
+                    await self._reset_stored_presence()
                 except Exception as exc:  # noqa: BLE001 - failure is logged or falls back; never fatal here
                     logger.warning("Failed to load devices from DB: {}", exc)
                     span.set_error(str(exc))
@@ -212,9 +213,10 @@ class DeviceManager(Manager):
             await asyncio.sleep(self.PRUNE_EVERY_SECONDS)
             await self.prune_presence()
 
-    async def _load_from_db(self) -> None:
+    async def _load_from_db(self, *, only_missing: bool = False) -> None:
         """
-        Load every DeviceModel row into the registry.
+        Load every DeviceModel row into the registry. ``only_missing``: leave the devices it already holds alone, since
+        what is stored says nothing about who is online now.
 
         Per-row try/except — one bad row is skipped with a warning, the
         rest load normally. The span records both loaded and failed rows
@@ -238,6 +240,8 @@ class DeviceManager(Manager):
                 return
 
             for r in records:
+                if only_missing and await self.registry.get(r.id) is not None:
+                    continue
                 try:
                     if r.user_id is None:
                         raise ValueError(f"Device {r.id} not owned by user {r.user_id}")
@@ -291,23 +295,24 @@ class DeviceManager(Manager):
             span.set_attribute("loaded", loaded)
             span.set_attribute("failed", failed)
 
-            # Same for the stored copy, so everything reading the database sees the truth.
-            try:
-                connected = list(self._connections)
-
-                async def _offline(session: AsyncSession) -> None:
-                    await DeviceRepository(session).mark_offline_except(connected)
-
-                await self._with_session(_offline)
-            except Exception as exc:  # noqa: BLE001 - failure is logged or falls back; never fatal here
-                logger.warning("Could not reset stored device presence: {}", exc)
-
             logger.info(
                 "Loaded {} of {} devices from DB ({} skipped)",
                 len(loaded),
                 len(records),
                 len(failed),
             )
+
+    async def _reset_stored_presence(self) -> None:
+        """At startup nothing is online until it connects: say so in the database too, for everything that reads it."""
+        try:
+            connected = list(self._connections)
+
+            async def _offline(session: AsyncSession) -> None:
+                await DeviceRepository(session).mark_offline_except(connected)
+
+            await self._with_session(_offline)
+        except Exception as exc:  # noqa: BLE001 - failure is logged or falls back; never fatal here
+            logger.warning("Could not reset stored device presence: {}", exc)
 
     async def mark_seen(self, device_id: str) -> None:
         """Persist last_seen without touching status or metadata."""
@@ -802,7 +807,7 @@ class DeviceManager(Manager):
                     user_id,
                 )
                 try:
-                    await self._load_from_db()
+                    await self._load_from_db(only_missing=True)
                     devices = await self.registry.all(user_id)
                     span.set_attribute("reloaded_from_db", True)
                 except Exception as exc:  # noqa: BLE001 - failure is logged or falls back; never fatal here
