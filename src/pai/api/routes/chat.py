@@ -366,7 +366,8 @@ async def _run_chat_turn(
                     **(
                         {
                             "attachments": [
-                                {"name": a.name, "text": a.text, "truncated": a.truncated} for a in attachments
+                                {"id": a.id, "name": a.name, "text": a.text, "truncated": a.truncated}
+                                for a in attachments
                             ]
                         }
                         if attachments

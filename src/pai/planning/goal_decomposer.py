@@ -49,6 +49,7 @@ from pai.planning.artifacts import (
     is_path_like_param,
     templated_path_problem,
 )
+from pai.planning.attachment_names import ATTACHMENTS_CONTEXT_KEY, attachment_names_block
 from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
 from pai.planning.data_ops import (
     accepts_named_values,
@@ -1369,6 +1370,8 @@ class GoalDecomposer(Lifecycle):
             families=capability_families(capabilities),
             # the requirement checklist, shown on a correction only (PAI-ORCH-035 4.1; built by code, escaped)
             requirements_block=str(context.get(REQUIREMENTS_BLOCK_CONTEXT_KEY) or ""),
+            # files attached to this message: names and ids only, never their text (ISS-0421)
+            attachments_block=attachment_names_block(context.get(ATTACHMENTS_CONTEXT_KEY)),
         )
         return rendered, template
 
