@@ -9,6 +9,11 @@
 <link rel="stylesheet" href="/theme/css/fonts.css">
 <link rel="stylesheet" href="/site.css">
 <script>try{var t=localStorage.getItem("pai.settings.theme")||"dark";if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+<!-- Signed out: leave before anything is painted. Signed in: keep the page hidden until the server accepts the token,
+     so an expired sign-in does not flash the chat before going to the sign-in card (ISS-0448). -->
+<style>html.auth-check body{visibility:hidden}</style>
+<script>(function(){var k="pai.settings.token",t=null;try{t=localStorage.getItem(k)||sessionStorage.getItem(k)}catch(e){}
+if(!t||t==="undefined"||t==="null"){location.replace("/#account");}document.documentElement.classList.add("auth-check")})();</script>
 <style>
 *{box-sizing:border-box}
 html,body{height:100%}
@@ -379,6 +384,7 @@ const $ = id => document.getElementById(id);
 const store = { get(k){ try{ return localStorage.getItem(k) || sessionStorage.getItem(k) }catch{ return null } },
                 del(k){ try{ sessionStorage.removeItem(k); localStorage.removeItem(k) }catch{} } };
 let token = store.get(TOKEN_KEY), deviceId = null;
+if (token === "undefined" || token === "null") { store.del(TOKEN_KEY); token = null; }   // left by an older sign-in form (ISS-0447)
 let sessionId = null, sessions = [], abort = null, busy = false;
 if (!token) location.replace("/#account");
 
@@ -1008,7 +1014,12 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeSide();
     const p = await api("/account/profile"); const nm = p.display_name || p.email.split("@")[0];
     $("who-name").textContent = nm; $("who-email").textContent = p.display_name ? p.email : ""; $("avatar").textContent = (nm[0] || "?");
     PaiSiteHeader.signedIn(p);
-  } catch { return; }
+    document.documentElement.classList.remove("auth-check");
+  } catch {
+    // A 401 already signed out and is leaving; any other failure (server unreachable) shows the page with its error.
+    if (store.get(TOKEN_KEY)) document.documentElement.classList.remove("auth-check");
+    return;
+  }
   deviceId = window.PAIWebDevice ? await PAIWebDevice.start(token) : null;   // this browser is the source device; stays online while the page is open
   await Promise.all([loadSessions(), loadDevices(), loadCommands()]);
   const s = new URLSearchParams(location.search).get("s");

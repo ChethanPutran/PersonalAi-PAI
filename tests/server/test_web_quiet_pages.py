@@ -111,3 +111,38 @@ def test_signing_out_in_one_tab_signs_out_the_others():
     script = (USER_DIR / "site-header.js").read_text(encoding="utf-8")
     assert 'window.addEventListener("storage"' in script
     assert "e.key === TOKEN_KEY" in script and "!e.newValue" in script and "location.reload()" in script
+
+
+def test_the_home_page_sign_in_asks_for_the_two_step_code():
+    """The home page's form stored a missing token when two-step verification was on (ISS-0447)."""
+    page = (USER_DIR / "home.html").read_text(encoding="utf-8")
+    assert "d.two_factor_required" in page and "askCode(d.challenge_token)" in page
+    assert "/api/v1/auth/login/two-factor" in page and 'id="code"' in page
+    assert "if(!token)throw" in page, "a missing token must never be stored"
+    assert "localStorage.setItem(TOKEN_KEY,d.access_token)" not in page
+    assert "tok==='undefined'" in page, "a token stored as 'undefined' by the old form is dropped"
+
+
+def test_the_chat_page_leaves_before_it_is_painted_when_signed_out():
+    """Opening /chat signed out showed the chat for a moment, then went to the sign-in card (ISS-0448)."""
+    page = (USER_DIR / "chat.html").read_text(encoding="utf-8")
+    head = page.split("</head>", 1)[0]
+    assert 'location.replace("/#account")' in head, "the signed-out redirect must run in <head>, before the body paints"
+    assert "html.auth-check body{visibility:hidden}" in head and 'classList.add("auth-check")' in head
+    assert page.count('classList.remove("auth-check")') == 2, "shown once signed in, or when the server is unreachable"
+
+
+@pytest.mark.parametrize("name", ("home.html", "chat.html", "settings.html", "help.html"))
+def test_a_token_stored_as_undefined_is_no_sign_in(name):
+    """The old home-page form stored "undefined" as the token (ISS-0447): every page that reads it drops it."""
+    page = (USER_DIR / name).read_text(encoding="utf-8")
+    assert '"undefined"' in page or "'undefined'" in page
+
+
+def test_the_sign_in_page_sends_a_signed_in_visitor_to_the_chat():
+    """The sign-in page showed the form even with a working sign-in in the browser (ISS-0449)."""
+    page = (USER_DIR / "login.html").read_text(encoding="utf-8")
+    head = page.split("</head>", 1)[0]
+    assert "html.auth-check body{visibility:hidden}" in head and 'classList.add("auth-check")' in head
+    assert 'location.replace("/chat")' in page and "signedInAlready" in page
+    assert 'if (!token) throw new Error("Something went wrong' in page, "a missing token must never be stored"

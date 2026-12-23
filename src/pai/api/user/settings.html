@@ -596,6 +596,8 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); sessionStorage.removeItem(k); } catch {} },
   del(k) { try { sessionStorage.removeItem(k); localStorage.removeItem(k); } catch {} },
 };
+// A token stored as "undefined" by an older home-page sign-in (ISS-0447) is no sign-in.
+if (["undefined", "null"].includes(store.get(TOKEN_KEY))) store.del(TOKEN_KEY);
 
 /* ---- tiny DOM helper: text only, never HTML from the server ---- */
 function h(tag, attrs, ...kids) {
@@ -1473,7 +1475,7 @@ $("#login-form").addEventListener("submit", async e => {
       $("#password").value = ""; $("#login-code").focus(); return;
     }
     resetLoginCode();
-    store.set(TOKEN_KEY, data.access_token); $("#password").value = ""; await start();
+    if (!data.access_token) throw new Error("Something went wrong. Please try again."); store.set(TOKEN_KEY, data.access_token); $("#password").value = ""; await start();
   } catch (x) { showAuth(x.message === "Failed to fetch" ? "Can't reach the server." : x.message); }
   finally { setBusy(b, false); }
 });
