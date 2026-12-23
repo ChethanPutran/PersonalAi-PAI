@@ -1560,11 +1560,13 @@ class TaskOrchestrator(Manager):
                 and not run.failed
                 and not run.replanned
                 and not (run.outcome and run.outcome.needs_report)
+                and not (context.metadata or {}).get("attachments")
             ):
                 # chat.reply, raw=false: the planner's answer IS the reply, no model call. When tools ran it was
                 # written before them, so it is used only if every one succeeded (and the outcome check found
                 # nothing not done or empty); otherwise it cannot say what happened and the reply is composed from
-                # the real results.
+                # the real results. Never with attached files: the planner does not see them (they reach the reply
+                # step only), so its answer cannot use them ("I can't read documents" for an attached file, ISS-0418).
                 reply = await self._say_directly(answer=answer, context=context, reply_sink=reply_sink)
             else:
                 reply = await self._chat_reply(

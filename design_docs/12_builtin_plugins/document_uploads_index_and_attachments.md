@@ -9,8 +9,8 @@
 | Module | [12 Built-in plugins](README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/documents/test_uploads.py` (8) and `test_chat_attachments.py` (10) passed 2026-12-11 |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-23 |
+| Version | 1.2 |
 | Related | [documents_and_formats](documents_and_formats.md), [document_ocr_and_ask](document_ocr_and_ask.md), [memory module (not yet written)](../05_memory_and_context/README.md) |
 | Implementation references | `src/pai/documents/uploads.py` (`DocumentUploads`), `index.py` (`DocumentIndex`, `policy_from_effective`), `service.py` (`DocumentService`), `attachments.py`, `src/pai/api/routes/documents.py` |
 
@@ -63,6 +63,10 @@ is listed in [prompt_registry_and_versions](../00_project_foundation/prompt_regi
 - `read_text` reads the whole `.bin` (25 MB max) into memory to extract; PDFs go through `pypdf` in a thread with no time limit.
 - Indexing of images requires OCR first; chat attachments do not support images.
 - `document.index all` indexes at most 20 files per call and processes them sequentially.
+- The planner never sees attachments (by design, so a file cannot choose a capability). A plan may therefore still ask
+  "which document?" or list uploads for a file that was attached; only the reply step can use the attached text.
+- The app deletes a chat attachment's upload once the reply is done (`ChatAttachmentController.discard`), so a later
+  message ("try again", "summarize it") cannot find the file: it has to be attached again or kept in Documents.
 
 ## 6. Tests
 
@@ -74,6 +78,7 @@ is listed in [prompt_registry_and_versions](../00_project_foundation/prompt_regi
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-22 | 1.1 | ISS-0182: `POST /documents/uploads` reads the body with `request.stream()` and answers 413 as soon as the running total passes the cap (a chunked body has no Content-Length). Test: `tests/documents/test_uploads.py::test_chunked_body_over_the_cap_is_refused_while_reading` | Whole body was buffered before the size check |
+| 2026-12-23 | 1.2 | A request with attached files never uses the planner's pre-written `chat.reply` answer (`TaskOrchestrator._reply`): the reply is composed, so the ATTACHED FILES block is read | ISS-0418: "Summarize the document" with a file attached got the planner's "none of my capabilities can read a document" sent as is (`orchestrator.chat_direct`, no model call), because the planner does not see attachments; the file was then discarded by the app. Test: `tests/orchestration/test_outcome_check.py::test_with_attached_files_the_planners_answer_is_not_used_and_the_reply_is_composed` (fails on the old code) |
 
 ## 8. Deep audit 2026-12-11
 
