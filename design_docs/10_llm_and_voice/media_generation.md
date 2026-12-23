@@ -45,7 +45,7 @@ reconfigure, Gemini image/speech/video, provider contract, voice health rows) pa
 
 - Generation prices are not in `models.yaml` ([model_registry_and_pricing.md](model_registry_and_pricing.md)).
 - `video.poll_timeout_seconds` may be configured up to 3600 while the capability's own timeout is 900 s (`ai_tools.py:204`), so a long render can be cut by the task timeout first. Not run; derived from the two values.
-- An image result URL is fetched if it is `https://`, with redirects off and a size cap (`_download`), but the host is not restricted to the provider or checked against private addresses (the SSRF guard in `websearch/fetch.py` is not used here). The URL comes from the configured provider's response, so exposure is low; with an injected client (tests only) the cap is applied after the full read.
+- An image result URL is fetched if it is `https://`, with redirects off and a size cap (`_download`). The host is not restricted to the provider, but it must resolve to public addresses only (`check_url`) and the download connects to the address that was checked (`websearch.fetch.pinned_client`, ISS-0437: no DNS rebinding). With an injected client (tests only) the cap is applied after the full read.
 - Cost recording uses `current_user` implicitly (`_record` passes no `user_id`), so it is attributed only when called inside `orchestrator.run`.
 
 ## 6. Tests

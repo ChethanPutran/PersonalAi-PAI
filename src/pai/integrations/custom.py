@@ -7,10 +7,8 @@ marked as its own; and PAI only talks to public addresses, or to the hosts an ad
 
 from __future__ import annotations
 
-import asyncio
 import re
 import secrets
-import socket
 import unicodedata
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from typing import Any
@@ -21,7 +19,7 @@ from pydantic import Field, field_validator
 
 from pai.common.enums.integrations import AuthKind, ToolEffect
 from pai.integrations.catalog import CUSTOM_PREFIX, ConnectorSpec, ToolRule
-from pai.websearch.fetch import is_public_address
+from pai.websearch.fetch import is_public_address, resolve_host
 
 MAX_SERVERS_PER_USER = 20
 MAX_TOOLS = 60
@@ -142,11 +140,6 @@ def with_tools(spec: CustomSpec, listing: Mapping[str, tuple[str, Mapping[str, A
     return spec.model_copy(update={"tools": rules})
 
 
-async def _resolve(host: str, port: int) -> list[str]:
-    found = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    return [str(entry[4][0]) for entry in found]
-
-
 class PublicOnlyTransport(httpx2.AsyncBaseTransport):
     """The network for these servers. Every request, a redirect too, goes to the very address that was checked, so a name
     cannot mean a public address while it is checked and a private one afterwards."""
@@ -156,7 +149,7 @@ class PublicOnlyTransport(httpx2.AsyncBaseTransport):
         hosts: Collection[str] = (),
         *,
         network: httpx2.AsyncBaseTransport | None = None,
-        resolve: Resolve = _resolve,
+        resolve: Resolve = resolve_host,
     ) -> None:
         self._hosts = hosts
         self._network = network or httpx2.AsyncHTTPTransport()
