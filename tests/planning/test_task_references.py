@@ -12,6 +12,7 @@ from pai.planning.goal_decomposer import GoalDecomposer
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.plan_verifier import PlanVerifier
 from pai.planning.references import (
+    EMPTY_LIST_CODE,
     EXPECTED_TYPES_KEY,
     MAX_INLINE_BYTES,
     RefError,
@@ -480,3 +481,18 @@ def test_device_choosing_parameter_denial_ignores_case():
 
     assert ref_denied("files.read", "Device_ID") is not None
     assert ref_denied("files.read", "TO_DEVICE") is not None
+
+
+def test_an_index_into_an_empty_list_is_its_own_code_naming_where():
+    """The earlier step found nothing: `reference_empty`, not a plan error (ISS-0420)."""
+    for data, pointer, where in (
+        ({"documents": []}, "/documents/0/id", "/documents"),
+        ([], "/0", "its result"),
+        ({"a": {"items": []}}, "/a/items/2", "/a/items"),
+    ):
+        with pytest.raises(RefError) as e:
+            resolve_pointer(data, pointer)
+        assert e.value.code == EMPTY_LIST_CODE == "reference_empty" and where in str(e.value)
+    with pytest.raises(RefError) as e:  # past the end of a list that has items is still the planner's mistake
+        resolve_pointer({"documents": [{"id": "d1"}]}, "/documents/3/id")
+    assert e.value.code == "reference_unresolved"

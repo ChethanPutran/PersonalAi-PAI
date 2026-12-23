@@ -574,3 +574,16 @@ What section 27 step A became (summary and live results: `data_dependent_plans.m
 - Eligibility (27.7 item 1, made concrete): the staged-planning probe allow-list (`stage_first.PROBE_CAPABILITY_IDS`), below HIGH static risk, not `BOUND_PARAMETERS`, not a no-ref family, no manifest confirmation; checked by the planner (with the manifest), the verifier and the scheduler. A child that would still ask at run time fails closed in `TaskManager._confirm_gate` (`foreach_needs_confirmation`), before pre-approval or grants are looked at.
 - Caps: `security.authorization.foreach_max_items` (20), `foreach_max_concurrency` (4), `foreach_max_per_plan` (2); a plan's own `max_items` / `max_concurrency` can only lower them (`min`, not a refusal). No `foreach_batch_max_risk` (step B).
 - Not built from 27: `concatenate`, `all_or_nothing`, per-item files, batch approval, a `dag.expanded` event, the causal-graph and `/why` views; a `collect` of an earlier STAGE's fan-out (only steps of the same plan). Tests: `tests/planning/test_foreach.py`, `tests/prompts/test_goal_decomposition_foreach.py`.
+
+## 34. Implementation notes: an index into an empty list (ISS-0420, 2026-12-23)
+
+- Seen in production (trace `idem_a8e865b2...`): "summarize the document" planned `document.list` then
+  `document.summarize(doc_id = {"$ref": {"task": "task_1", "path": "/documents/0/id"}})`; the account had no uploads, so
+  the pointer stopped at `0` and the user was told "an internal planning problem, not something you did wrong".
+- `resolve_pointer` now raises a separate code, `reference_empty` (`references.EMPTY_LIST_CODE`), when a numeric token
+  meets an EMPTY list, naming where the list was (`'/documents'`). An index past the end of a list that has items stays
+  `reference_unresolved` (the planner's mistake). `tasks/user_errors.py` explains it as `source_empty` ("An earlier step
+  found nothing ..., check that what you asked about exists for this account") and the causal rule
+  `rule_reference_error` adds a hint. The failure class is unchanged (no replan: retrying finds nothing either).
+- Tests: `tests/planning/test_task_references.py::test_an_index_into_an_empty_list_is_its_own_code_naming_where`,
+  `tests/tasks/test_user_errors.py::test_an_empty_list_from_an_earlier_step_is_said_plainly_not_as_a_planning_fault`.
