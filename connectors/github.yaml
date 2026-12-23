@@ -1,0 +1,105 @@
+# GitHub, reading only: the /readonly address refuses changes on GitHub's side too. Tool and parameter names are from
+# github/github-mcp-server's README on 2026-12-23; a real tools/list still has to confirm them.
+id: github
+name: GitHub
+description: Read your repositories, issues and pull requests. It cannot change anything.
+auth: token
+token_help: >-
+  On GitHub open Settings, Developer settings, Personal access tokens, Fine-grained tokens. Choose the repositories, and
+  give read-only access to Contents, Issues, Pull requests and Metadata.
+url: https://api.githubcopilot.com/mcp/readonly
+keywords: "github repo repos repository repositories issue issues pull request pr prs commit commits branch release code"
+tools:
+  get_me:
+    effect: read
+    description: The GitHub account that is connected. Use it to learn the user's GitHub name before asking about "my" things.
+  search_issues:
+    effect: read
+    description: >-
+      Find issues across repositories, e.g. the user's open issues. Good for "what are my open issues"; for one known
+      repository list_issues is simpler.
+    parameters:
+      query: 'Search words and GitHub filters, e.g. "is:open assignee:@me" or "is:open author:@me crash".'
+      owner: Only this owner's repository (give repo too).
+      repo: Only this repository (give owner too).
+      sort: 'Sort by, e.g. created, updated or comments.'
+      order: asc or desc.
+      perPage: Results to return, 1 to 100.
+  list_issues:
+    effect: read
+    description: The issues of one repository, optionally only the open or closed ones, or those with given labels.
+    parameters:
+      owner: User or organization that owns the repository.
+      repo: Name of the repository.
+      state: OPEN or CLOSED; leave out for both.
+      labels: Only issues with these labels.
+      since: Only issues changed since this time (ISO 8601).
+      perPage: Results to return, 1 to 100.
+  issue_read:
+    effect: read
+    description: One issue whose number is known, with its text, or its comments, labels or sub-issues.
+    parameters:
+      method: 'What to read: get, get_comments, get_sub_issues, get_parent or get_labels.'
+      owner: User or organization that owns the repository.
+      repo: Name of the repository.
+      issue_number: Number of the issue.
+      perPage: Results to return, 1 to 100.
+  search_pull_requests:
+    effect: read
+    description: >-
+      Find pull requests across repositories, e.g. the user's open ones or those waiting for their review.
+    parameters:
+      query: 'Search words and GitHub filters, e.g. "is:open author:@me" or "is:open review-requested:@me".'
+      owner: Only this owner's repository (give repo too).
+      repo: Only this repository (give owner too).
+      sort: 'Sort by, e.g. created, updated or comments.'
+      order: asc or desc.
+      perPage: Results to return, 1 to 100.
+  list_pull_requests:
+    effect: read
+    description: The pull requests of one repository, optionally only the open or closed ones.
+    parameters:
+      owner: User or organization that owns the repository.
+      repo: Name of the repository.
+      state: open, closed or all.
+      perPage: Results to return, 1 to 100.
+  pull_request_read:
+    effect: read
+    description: >-
+      One pull request whose number is known: its text, changed files, diff, comments, reviews or check results.
+    parameters:
+      method: >-
+        What to read: get, get_diff, get_status, get_files, get_commits, get_review_comments, get_reviews, get_comments or
+        get_check_runs.
+      owner: User or organization that owns the repository.
+      repo: Name of the repository.
+      pullNumber: Number of the pull request.
+      perPage: Results to return, 1 to 100.
+  search_repositories:
+    effect: read
+    description: Find repositories on GitHub by words, language, topic, stars or owner, including the user's own.
+    parameters:
+      query: 'Search words and GitHub filters, e.g. "topic:speech language:python stars:>500" or "user:NAME".'
+      sort: 'Sort by, e.g. stars, forks or updated.'
+      order: asc or desc.
+      perPage: Results to return, 1 to 100.
+  get_file_contents:
+    effect: read
+    description: Read one file of a repository, or list a folder of it. An empty path lists the top folder.
+    parameters:
+      owner: User or organization that owns the repository.
+      repo: Name of the repository.
+      path: File or folder in the repository.
+      ref: 'Branch, tag or pull request, e.g. refs/heads/main; leave out for the default branch.'
+  list_commits:
+    effect: read
+    description: The latest commits of a repository, optionally of one branch, author, file or time span.
+    parameters:
+      owner: User or organization that owns the repository.
+      repo: Name of the repository.
+      sha: Branch, tag or commit to start from; leave out for the default branch.
+      author: Only commits by this GitHub name or e-mail address.
+      path: Only commits that touch this file.
+      since: Only commits after this time (ISO 8601).
+      until: Only commits before this time (ISO 8601).
+      perPage: Results to return, 1 to 100.

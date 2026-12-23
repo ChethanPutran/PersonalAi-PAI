@@ -191,6 +191,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 | 2026-12-22 | Skills phase 2a (PAI-ORCH-023): "make me a skill that ..." writes a draft the user reviews and saves (route `skill_draft`, `/skill new`, `POST /skills/draft`), and the app's skill editor |
 | 2026-12-22 | Skills phase 1 (PAI-ORCH-023): step-by-step procedures through the hierarchical engine, `/skills` API, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default |
 | 2026-12-22 | Designed, no code: integrations over MCP (PAI-PLG-019) and Skills 0.2 with step-by-step procedures (PAI-ORCH-023); they replace Parts C and A of PAI-AGT-006 |
+| 2026-12-23 | Integrations phase 1, first part (PAI-PLG-019): connector files and encrypted storage; nothing calls a service yet |
 | 2026-12-23 | Integrations phase 0 finished (PAI-PLG-019): the MCP library tried on its own, answers in section 4.2; no integration code yet |
 | 2026-12-23 | `uvicorn` 0.27.1 to 0.58.0 (phase 0 of PAI-PLG-019); a device WebSocket is now tested on the real server |
 | 2026-12-23 | Designed, no code: a built-in to-do list (PAI-BIP-012), to be built after phase 1 of the integrations |

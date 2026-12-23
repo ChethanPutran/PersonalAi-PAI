@@ -1025,6 +1025,51 @@ class SkillRunModel(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class IntegrationConnectionModel(Base):
+    """One outside service a user connected (``/integrations``, PAI-PLG-019). The token is in ``integration_secrets``."""
+
+    __tablename__ = "integration_connections"
+    __table_args__ = (
+        UniqueConstraint("user_id", "connector_id", "account_label", name="uq_integration_connections_account"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    connector_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    account_label: Mapped[str] = mapped_column(String(200), default="", nullable=False)  # who, at the service
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(64), nullable=True)  # a stable code, never the raw text
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class IntegrationToolModel(Base):
+    """A tool of a connection as its server last described it, and whether the user keeps it on."""
+
+    __tablename__ = "integration_tools"
+
+    connection_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("integration_connections.id", ondelete="CASCADE"), primary_key=True
+    )
+    name: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    definition: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class IntegrationSecretModel(Base):
+    """The encrypted token of a connection (``pai.security.encryption``); never returned by an API."""
+
+    __tablename__ = "integration_secrets"
+
+    connection_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("integration_connections.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class NotificationModel(Base):
     """One entry of a user's notification feed (``GET /notifications``, pai.notifications.feed). Recorded by the
     server from events it already publishes; only short, already-plain text is kept, never tool output."""

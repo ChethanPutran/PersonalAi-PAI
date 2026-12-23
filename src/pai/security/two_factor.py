@@ -24,7 +24,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import os
 import secrets
 import struct
 import time
@@ -38,6 +37,7 @@ import jwt
 from cryptography.fernet import Fernet, InvalidToken
 from loguru import logger
 
+from pai.security.encryption import fernet_for
 from pai.security.password_reset import CODE_ALPHABET, ResetAttempts, normalize_code
 from pai.security.tokens import auth as _auth
 
@@ -148,21 +148,8 @@ def grouped(secret_b32: str) -> str:
 # Secret at rest
 # ---------------------------------------------------------------------------
 
-_encryption_key: str | None = None
-
-
-def configure_encryption_key(key: str | None) -> None:
-    """Set the key secrets are encrypted with (``config.secrets.encryption_key``; called by ``create_app``)."""
-    global _encryption_key
-    _encryption_key = key or None
-
-
 def _fernet() -> Fernet:
-    key = _encryption_key or os.environ.get("SECURITY__ENCRYPTION_KEY")
-    if not key:
-        raise RuntimeError("SECURITY__ENCRYPTION_KEY is not set: two-step verification secrets cannot be stored")
-    derived = hashlib.sha256(f"pai-two-factor:{key}".encode()).digest()
-    return Fernet(base64.urlsafe_b64encode(derived))
+    return fernet_for("pai-two-factor")
 
 
 def encrypt_secret(secret_b32: str) -> str:

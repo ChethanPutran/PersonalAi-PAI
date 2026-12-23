@@ -117,6 +117,7 @@ services:
       - ./config:/app/config
       - ./prompts:/app/prompts
       - ./skills:/app/skills
+      - ./connectors:/app/connectors
       - ./plugin_registry:/app/plugin_registry
       - pai-data:/app/data
       - pai-logs:/app/logs

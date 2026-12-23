@@ -36,8 +36,8 @@ from pai.api.routes.push_tokens import router as push_tokens_router
 from pai.api.routes.schedules import router as schedules_router
 from pai.app_context import PAIAppContext
 from pai.config.app import Config
+from pai.security.encryption import configure_encryption_key
 from pai.security.tokens.auth import configure_jwt_secret
-from pai.security.two_factor import configure_encryption_key
 from pai.server.lifespan import create_lifespan
 
 

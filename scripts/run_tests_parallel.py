@@ -141,7 +141,7 @@ def describe(r: DirResult) -> str:
 
 
 FRONTEND = "frontend"
-BACKEND_PREFIXES = ("src/", "tests/", "device/", "packages/", "prompts/", "skills/", "config/", "scripts/")
+BACKEND_PREFIXES = ("src/", "tests/", "device/", "packages/", "prompts/", "skills/", "connectors/", "config/", "scripts/")
 # A changed manifest or artifact also needs tests/plugins/test_registry_*.py (the backend side of the registry checks).
 BACKEND_FILES = ("pyproject.toml", "uv.lock", "pytest.ini")
 WORKFLOW = ".github/workflows/tests.yml"

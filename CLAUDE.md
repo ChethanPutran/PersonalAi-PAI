@@ -114,6 +114,7 @@ src/pai/
   devices/          — Device registry, WebSocket connections, capabilities
   event_bus/        — PAI's event names (`EventType`) and the per-user task event log; the bus itself is `pai_bus`
   executors/        — DeviceExecutor, ServerExecutor, BuiltinExecutor, Scheduler
+  integrations/     — Outside services over MCP: connector files (`connectors/*.yaml`), see its README (in progress)
   llm/              — LLMRouter, provider implementations (openai, gemini, openrouter, airouter, kimi, local; there is no Anthropic provider)
   memory/           — EpisodicMemory, LongTermMemory, KnowledgeGraph, ShortTermMemory
   models/           — Shared Pydantic API models
