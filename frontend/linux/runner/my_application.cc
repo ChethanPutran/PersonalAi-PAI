@@ -21,6 +21,22 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+// Path of the icon bundled next to the executable (data/pai.svg), or NULL.
+// Read from /proc/self/exe so it works wherever the bundle was unpacked.
+static gchar* find_bundled_icon() {
+  g_autofree gchar* exe = g_file_read_link("/proc/self/exe", nullptr);
+  if (exe == nullptr) {
+    return nullptr;
+  }
+  g_autofree gchar* dir = g_path_get_dirname(exe);
+  gchar* icon = g_build_filename(dir, "data", "pai.svg", nullptr);
+  if (!g_file_test(icon, G_FILE_TEST_EXISTS)) {
+    g_free(icon);
+    return nullptr;
+  }
+  return icon;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
    // Flutter's Linux embedder only supports X11. Force GDK to use it
@@ -49,14 +65,28 @@ static void my_application_activate(GApplication* application) {
     }
   }
 #endif
+  g_autofree gchar* icon_path = find_bundled_icon();
+  if (icon_path != nullptr) {
+    gtk_window_set_icon_from_file(window, icon_path, nullptr);
+  }
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "pai_mobile");
+    gtk_header_bar_set_title(header_bar, "PAI");
+    if (icon_path != nullptr) {
+      // GNOME header bars do not draw the window icon, so show it as a widget.
+      g_autoptr(GdkPixbuf) pixbuf =
+          gdk_pixbuf_new_from_file_at_size(icon_path, 20, 20, nullptr);
+      if (pixbuf != nullptr) {
+        GtkWidget* image = gtk_image_new_from_pixbuf(pixbuf);
+        gtk_widget_show(image);
+        gtk_header_bar_pack_start(header_bar, image);
+      }
+    }
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
   } else {
-    gtk_window_set_title(window, "pai_mobile");
+    gtk_window_set_title(window, "PAI");
   }
 
   gtk_window_set_default_size(window, 1280, 720);
