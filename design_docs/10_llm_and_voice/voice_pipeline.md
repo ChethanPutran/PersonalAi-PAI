@@ -179,3 +179,10 @@ Full results: [llm_robustness_audit.md](llm_robustness_audit.md) section 4. With
 ## Change 2026-12-22 (low-severity batch)
 
 ISS-0084: `OrchestratorTurnRunner` answers `UsageLimitExceeded` with the limit message (status failed). Test: `tests/voice/test_voice_route.py`.
+
+
+## Change 2026-12-23 (live captions, echo, spoken tool steps)
+
+- **Captions arrived all at once.** `VoiceSession.on_audio` awaited `STTStream.push` for every frame, so an engine slower than real time (the 1.8 GB Vosk model on a CPU) held the receive loop and the audio piled up; partials came late and in a burst. Now each utterance has a `feed` queue and a `_feed_stt` task (`_Utterance.feed`, `feed_task`): `on_audio` only enqueues, the recognizer reads at its own pace, `_finalize` drains the queue before `finish()` so nothing the user said is lost, and a warning is logged when more than 50 frames (about 2 s) wait. Test: `tests/voice/test_session.py::test_a_slow_recognizer_does_not_hold_back_the_microphone_loop`. A smaller Vosk model is still the real fix for a slow host.
+- **Assistant heard as the user.** The app asked `record` for `echoCancel` but kept Android's default audio source, where the platform echo canceller does not apply. `MicCapture` now uses `AndroidAudioSource.voiceCommunication`. The server's text-overlap echo filter (`_is_assistant_echo`) is unchanged. Not verified on a device.
+- **Spoken tool steps** (PAI-VOI-spoken-status, a small feature of this pipeline): `OrchestratorTurnRunner` also forwards `dag.task_started` titles as `assistant.status` frames with stage `step` (`STEP_STAGE`); the voice screen shows them as the state label. With `spoken_status` on, the session speaks the title once through the normal speaker, only before the reply text starts. `voice.spoken_status` (default false) is the admin default; a client overrides it with `spoken_status` in `session.start` / `session.update` (`VoiceTuning.spoken_status`, the "Say what PAI is doing" switch in the microphone sheet, kept on the device). No new frame type. Tests: `test_tool_steps_are_spoken_only_when_the_user_asked_for_it`, `frontend/test/voice/voice_tuning_test.dart`.

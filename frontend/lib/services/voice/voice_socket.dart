@@ -208,8 +208,8 @@ class VoiceSocket {
   }
 
   /// Remembers the user's voice choices so a reconnect starts the session with them too.
-  void setTuning({required String sensitivity, required String pause}) =>
-      _start = _start.copyWith(vadSensitivity: sensitivity, vadPause: pause);
+  void setTuning({required String sensitivity, required String pause, bool? spokenStatus}) =>
+      _start = _start.copyWith(vadSensitivity: sensitivity, vadPause: pause, spokenStatus: spokenStatus);
 
   /// Sends a control message. Silently dropped while disconnected (controls are
   /// only meaningful for the live connection).

@@ -10,6 +10,7 @@ from pai.voice.models import (
     AssistantAudioEnd,
     AssistantAudioStart,
     AssistantInterrupted,
+    AssistantStatus,
     AssistantTextDelta,
     AssistantTextDone,
     ErrorEvent,
@@ -375,3 +376,69 @@ async def test_a_turn_over_the_usage_limit_is_refused_and_voice_cost_is_attribut
     finally:
         await harness.session.close()
         current_user.set(None)
+
+
+async def test_a_slow_recognizer_does_not_hold_back_the_microphone_loop():
+    """A slow engine used to block `on_audio`, so the audio queued up and the captions came all at once."""
+
+    class SlowStream:
+        def __init__(self, inner):
+            self.inner, self.pushed = inner, 0
+
+        async def push(self, pcm):
+            self.pushed += 1
+            await asyncio.sleep(0.05)
+            await self.inner.push(pcm)
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    class SlowSTT(FakeSTT):
+        async def open(self, *, sample_rate, language):
+            stream = SlowStream(await super().open(sample_rate=sample_rate, language=language))
+            self.slow = stream
+            return stream
+
+    harness = Harness(stt=SlowSTT(["one two three four five six"], partial_every_bytes=3200))
+    await harness.session.start()
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    await harness.feed(loud(800))  # 40 frames; at 50 ms each the recognizer needs ~2 s
+    assert loop.time() - started < 0.5, "on_audio waited for the recognizer"
+    await harness.feed(quiet(300))
+    await harness.settle(0.3)
+    final = harness.of(TranscriptFinal)
+    assert not final or final[0].text == "one two three four five six"
+    await harness.settle(2.5)
+    assert harness.of(TranscriptFinal)[0].text == "one two three four five six"  # nothing the user said was lost
+    await harness.session.close()
+
+
+async def test_tool_steps_are_spoken_only_when_the_user_asked_for_it():
+    from pai.voice.session import STEP_STAGE
+
+    class StepRunner(ScriptedRunner):
+        async def run_turn(self, *, user_id, session_id, device_id, text, turn_id, sink, on_status):
+            await on_status(STEP_STAGE, "Searching the web")
+            await on_status(STEP_STAGE, "Searching the web")  # a repeat is not said twice
+            await asyncio.sleep(0.2)
+            return await super().run_turn(
+                user_id=user_id,
+                session_id=session_id,
+                device_id=device_id,
+                text=text,
+                turn_id=turn_id,
+                sink=sink,
+                on_status=on_status,
+            )
+
+    for spoken in (False, True):
+        harness = Harness(runner=StepRunner(), tts=FakeTTS(ms_per_char=1, chunk_ms=40), spoken_status=spoken)
+        await harness.session.start()
+        await harness.session.on_message(InputText(text="look it up"))
+        await harness.settle(1.0)
+        steps = [e for e in harness.of(AssistantStatus) if e.stage == STEP_STAGE]
+        assert len(steps) == 2  # always shown as text
+        said = [t for t in harness.tts.calls if "Searching" in t]
+        assert len(said) == (1 if spoken else 0)
+        await harness.session.close()

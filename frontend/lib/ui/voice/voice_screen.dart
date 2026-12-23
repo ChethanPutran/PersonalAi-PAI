@@ -445,8 +445,9 @@ class _TuningSheetState extends State<_TuningSheet> {
   Widget build(BuildContext context) {
     final label = Theme.of(context).textTheme.titleSmall;
     final hint = Theme.of(context).textTheme.bodySmall;
+    // Scrolls: with the third choice the sheet no longer fits a small phone.
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -478,6 +479,18 @@ class _TuningSheetState extends State<_TuningSheet> {
               ],
               selected: {_t.pause},
               onSelectionChanged: (s) => _set(_t.copyWith(pause: s.first)),
+            ),
+            const SizedBox(height: 12),
+            SwitchListTile(
+              key: const Key('voice-spoken-status'),
+              contentPadding: EdgeInsets.zero,
+              title: Text('Say what PAI is doing', style: label),
+              subtitle: Text(
+                'Speaks each step aloud, like "Searching the web". Steps always show on screen.',
+                style: hint,
+              ),
+              value: _t.spokenStatus,
+              onChanged: (v) => _set(_t.copyWith(spokenStatus: v)),
             ),
           ],
         ),

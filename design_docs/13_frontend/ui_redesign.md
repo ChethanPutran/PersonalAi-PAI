@@ -645,3 +645,9 @@ HUD layout rules at the end of `views.css`.
 ## 12. References
 
 `feature-work/ui-redesign/01-audit.md`, `feature-work/ui-redesign/04-design.md` (local notes).
+
+
+## Change 2026-12-23 (phone shell)
+
+- The quiet phone shell used `extendBody: true` with `SafeArea(bottom: false)`, so the page ran under the translucent tab bar and the last rows / bottom inputs were hidden. It is now `extendBody: false` (the page ends above the bar; the blur no longer shows scrolling content).
+- A screen opened from the More page is the shell's body, not a pushed route, so `Navigator.canPop()` was false and it drew no back button. `_withMoreBack` adds a 44 px "‹ More" row above such a screen (key `more-back`). Pushed screens keep their own back buttons. A screen that already draws its own title bar may now show two headers; revisit when those screens get an `embedded` header.

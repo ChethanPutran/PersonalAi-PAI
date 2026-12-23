@@ -62,6 +62,9 @@ class MicCapture implements AudioInput {
         echoCancel: true,
         noiseSuppress: true,
         autoGain: true,
+        // Android only applies its echo canceller to a call-type source; with the default source the assistant's
+        // own voice came back through the microphone and was heard as the user.
+        androidConfig: const AndroidRecordConfig(audioSource: AndroidAudioSource.voiceCommunication),
       ),
     );
 

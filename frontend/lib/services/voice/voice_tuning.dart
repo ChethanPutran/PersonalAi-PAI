@@ -11,21 +11,36 @@ enum VoicePause { quick, normal, relaxed }
 class VoiceTuning {
   final VoiceSensitivity sensitivity;
   final VoicePause pause;
-  const VoiceTuning({this.sensitivity = VoiceSensitivity.normal, this.pause = VoicePause.normal});
 
-  VoiceTuning copyWith({VoiceSensitivity? sensitivity, VoicePause? pause}) =>
-      VoiceTuning(sensitivity: sensitivity ?? this.sensitivity, pause: pause ?? this.pause);
+  /// Say each tool step aloud while PAI works ("Searching the web"). The steps always show as text.
+  final bool spokenStatus;
+  const VoiceTuning({
+    this.sensitivity = VoiceSensitivity.normal,
+    this.pause = VoicePause.normal,
+    this.spokenStatus = false,
+  });
+
+  VoiceTuning copyWith({VoiceSensitivity? sensitivity, VoicePause? pause, bool? spokenStatus}) => VoiceTuning(
+    sensitivity: sensitivity ?? this.sensitivity,
+    pause: pause ?? this.pause,
+    spokenStatus: spokenStatus ?? this.spokenStatus,
+  );
 
   @override
-  bool operator ==(Object other) => other is VoiceTuning && other.sensitivity == sensitivity && other.pause == pause;
+  bool operator ==(Object other) =>
+      other is VoiceTuning &&
+      other.sensitivity == sensitivity &&
+      other.pause == pause &&
+      other.spokenStatus == spokenStatus;
   @override
-  int get hashCode => Object.hash(sensitivity, pause);
+  int get hashCode => Object.hash(sensitivity, pause, spokenStatus);
 }
 
 /// Remembers the choices on this device.
 class VoiceTuningStore {
   static const _kSensitivity = 'voice.vad_sensitivity';
   static const _kPause = 'voice.vad_pause';
+  static const _kSpokenStatus = 'voice.spoken_status';
 
   static Future<VoiceTuning> load() async {
     try {
@@ -33,6 +48,7 @@ class VoiceTuningStore {
       return VoiceTuning(
         sensitivity: _byName(VoiceSensitivity.values, p.getString(_kSensitivity), VoiceSensitivity.normal),
         pause: _byName(VoicePause.values, p.getString(_kPause), VoicePause.normal),
+        spokenStatus: p.getBool(_kSpokenStatus) ?? false,
       );
     } catch (_) {
       return const VoiceTuning();
@@ -44,6 +60,7 @@ class VoiceTuningStore {
       final p = await SharedPreferences.getInstance();
       await p.setString(_kSensitivity, t.sensitivity.name);
       await p.setString(_kPause, t.pause.name);
+      await p.setBool(_kSpokenStatus, t.spokenStatus);
     } catch (_) {}
   }
 

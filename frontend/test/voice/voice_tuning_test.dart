@@ -21,6 +21,9 @@ void main() {
       'type': 'session.update',
       'vad_pause': 'quick',
     });
+    expect(jsonDecode(const SessionStartMsg().encode()).containsKey('spoken_status'), isFalse);
+    expect(jsonDecode(const SessionStartMsg(spokenStatus: true).encode())['spoken_status'], isTrue);
+    expect(jsonDecode(const SessionUpdateMsg(spokenStatus: false).encode())['spoken_status'], isFalse);
     // a reconnect keeps the session id AND the choices
     final c = const SessionStartMsg(vadPause: 'quick').copyWith(sessionId: 's1');
     expect(c.vadPause, 'quick');
