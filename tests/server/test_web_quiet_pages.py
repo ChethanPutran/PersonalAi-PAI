@@ -111,3 +111,13 @@ def test_signing_out_in_one_tab_signs_out_the_others():
     script = (USER_DIR / "site-header.js").read_text(encoding="utf-8")
     assert 'window.addEventListener("storage"' in script
     assert "e.key === TOKEN_KEY" in script and "!e.newValue" in script and "location.reload()" in script
+
+
+def test_the_home_page_sign_in_asks_for_the_two_step_code():
+    """The home page's form stored a missing token when two-step verification was on (ISS-0447)."""
+    page = (USER_DIR / "home.html").read_text(encoding="utf-8")
+    assert "d.two_factor_required" in page and "askCode(d.challenge_token)" in page
+    assert "/api/v1/auth/login/two-factor" in page and 'id="code"' in page
+    assert "if(!token)throw" in page, "a missing token must never be stored"
+    assert "localStorage.setItem(TOKEN_KEY,d.access_token)" not in page
+    assert "tok==='undefined'" in page, "a token stored as 'undefined' by the old form is dropped"

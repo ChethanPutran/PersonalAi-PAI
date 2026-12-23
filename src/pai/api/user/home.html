@@ -129,6 +129,11 @@
         <label for="confirm">Confirm password</label>
         <input id="confirm" type="password" autocomplete="new-password" maxlength="72">
       </div>
+      <div id="code-row" hidden>
+        <label for="code" id="code-label">Code</label>
+        <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="20" placeholder="123456">
+        <div class="hint" id="code-hint">Two-step verification is on: enter the 6-digit code from your authenticator app, or one of your recovery codes.</div>
+      </div>
       <button class="btn primary" id="submit" type="submit">Sign in</button>
       <div class="err" id="err" role="alert"></div>
       <div class="forgot" id="forgot"><a href="/reset-password">Forgot password?</a></div>
@@ -174,6 +179,10 @@ const $=id=>document.getElementById(id);
 (function(){
   let tok=null;
   try{tok=localStorage.getItem(TOKEN_KEY)||sessionStorage.getItem(TOKEN_KEY)}catch{}
+  if(tok==='undefined'||tok==='null'){   // left by an older sign-in that stored a missing token
+    try{localStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(TOKEN_KEY)}catch{}
+    tok=null;
+  }
   PaiSiteHeader.signedOut('#account');   // the header's "Sign in" goes to the card on this page
   if(!tok)return;
   const show=on=>{
@@ -195,7 +204,33 @@ const $=id=>document.getElementById(id);
     PaiSiteHeader.signedIn(p);
   }).catch(()=>{});   // server unreachable: keep the signed-in view
 })();
+// Second step (PAI-SEC-015): a login with two-step verification on answers with a challenge, never a token.
+let challenge=null;
+const CODE_MESSAGES={
+  invalid_code:'That code is not right. Check the time on your phone and try the newest code.',
+  too_many_attempts:'Too many wrong codes. Wait five minutes, then sign in again.',
+  challenge_expired:'This sign-in took too long. Sign in again.',
+};
+function askCode(token){
+  challenge=token;
+  $('code-row').hidden=false;$('code').value='';
+  $('email').disabled=$('password').disabled=true;
+  $('code').focus();
+}
+function resetCode(){
+  challenge=null;
+  $('code-row').hidden=true;$('code').value='';
+  $('email').disabled=$('password').disabled=false;
+}
+async function finish(token){
+  if(!token)throw new Error('Something went wrong. Please try again.');   // never store a missing token
+  try{localStorage.setItem(TOKEN_KEY,token);sessionStorage.removeItem(TOKEN_KEY)}catch{}   // shared by every tab
+  $('password').value=$('confirm').value=$('code').value='';
+  await (window.PAIWebDevice && PAIWebDevice.start(token));   // show this browser under Devices
+  location.href='/chat';
+}
 function setMode(m){
+  resetCode();
   mode=m;
   $('tab-login').setAttribute('aria-selected',m==='login');
   $('tab-register').setAttribute('aria-selected',m==='register');
@@ -225,14 +260,32 @@ $('auth-form').addEventListener('submit',async e=>{
   }
   btn.disabled=true;
   try{
+    if(challenge){
+      const code=$('code').value.trim();
+      if(!code){err.textContent='Type the 6-digit code.';return}
+      const r=await fetch('/api/v1/auth/login/two-factor',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_token:challenge,code})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok){
+        const x=d&&d.detail;
+        if(x==='challenge_expired'||x==='too_many_attempts')resetCode();
+        throw new Error(CODE_MESSAGES[x]||msg(d));
+      }
+      await finish(d.access_token);
+      return;
+    }
     const r=await fetch('/api/v1/auth/'+(mode==='login'?'login':'register'),{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:pw})});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok)throw new Error(r.status===409?'That email is already registered. Try signing in.':msg(d));
-    try{localStorage.setItem(TOKEN_KEY,d.access_token);sessionStorage.removeItem(TOKEN_KEY)}catch{}   // shared by every tab
-    $('password').value=$('confirm').value='';
-    await (window.PAIWebDevice && PAIWebDevice.start(d.access_token));   // show this browser under Devices
-    location.href='/chat';
+    if(!r.ok)throw new Error(r.status===409?'That email is already registered. Try signing in.'
+      :d&&d.detail==='account_pending'?'Your account is waiting for an administrator to approve it.':msg(d));
+    if(d.two_factor_required){askCode(d.challenge_token);return}
+    if(r.status===202||d.status==='pending'){   // approval mode: no token until an admin approves the account
+      $('password').value=$('confirm').value='';
+      err.textContent='Account created. An administrator must approve it before you can sign in.';
+      return;
+    }
+    await finish(d.access_token);
   }catch(x){
     err.textContent=x.message==='Failed to fetch'?"Can't reach the server.":x.message;
   }finally{btn.disabled=false}
