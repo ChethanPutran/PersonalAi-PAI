@@ -2,6 +2,25 @@
 
 Not started. Items are grouped by area; nothing here is a known regression.
 
+## Do next
+
+Known problems are kept in `design_docs/ISSUES.md`; these come first.
+- [ ] Rotate the exposed Docker Hub token (delete the old one on Docker Hub, create a new one).
+- [ ] ISS-0181: totals of documents can be wrong without a warning (`1,5` is read as 15, `12abc34` as 1234).
+- [ ] ISS-0037: the browser plugin declares no permission and does not block private network addresses.
+- [ ] ISS-0179: no cost cap per agent run (about 600 model calls possible in one run).
+- [ ] Review the library updates for the app (pull requests #522 to #526).
+
+## Bigger things not built
+
+An overview; the details are in the sections named.
+- [ ] Images in chat; only text, Word and PDF files work today ("Frontend" under "Verification and housekeeping").
+- [ ] A full test on a real phone ("Verification and housekeeping").
+- [ ] PAI without a central server ("Roadmap", 1).
+- [ ] A record-and-replay test tool ("Roadmap", 2).
+- [ ] Memory that knows when facts were true ("Roadmap", 3).
+- [ ] Skills: scheduling from chat, and scheduled steps that use an earlier step's result ("Skills").
+
 ## Capability retrieval (planner)
 - [ ] Retrieval is ON in dev (`hybrid`, config-dev.yaml / overrides.yaml): compare real traces (`retrieval`, `retrieval_shown`, `retrieval_of`, `retrieval_missed` on the planner span). Raise `capability_retrieval_families` if re-plans are frequent.
 - [ ] Embedding-based ranker (reuse the existing embedding model) only if keywords + the LLM selector (`hybrid`) fall back to the full list too often. Index capability id + description + parameter names per user; re-index on plugin install/remove/enable.
@@ -173,7 +192,6 @@ Today there are three pieces for "a request was running when the server stopped"
 ## Verification and housekeeping
 - [ ] Run everything on a real phone and a live backend: restart backend, rebuild/reinstall the Android app, reinstall files 1.1.0, grant All files access, switch on "Index documents", restart the Linux agent.
 - [ ] Stop any leftover Gradle daemon (`pkill -f GradleDaemon`).
-- [ ] Rotate the exposed Docker Hub token.
 
 
 ### Frontend
@@ -235,17 +253,21 @@ Design: `design_docs/01_orchestration/skills.md` (0.9, all four phases built). P
 - [x] **Phase 2b:** "Save as skill", start phrases, a form for fixed calls.
 - [x] **Phase 2c:** checkpoints and waiting runs, with a notification.
 - [x] **Phase 3:** guides (selector, prompt block), forks, dry run.
-- [x] **Phase 4:** schedules for fixed-step skills, stats, admin page, web list.
+- [x] **Phase 4:** schedules for fixed-step skills, stats, admin page, web list; a notification when a scheduled skill ends.
+- [ ] Schedule a skill by asking in chat (today: in the app).
+- [ ] Let a scheduled step use an earlier step's result, so *Research a topic* can be scheduled.
+- [ ] Measure with the real planning model whether a guide that fits is followed.
 
 ## Integrations over MCP (PAI-PLG-019)
 
 Design: `design_docs/02_plugin_system/integrations_mcp.md` (phases in section 9).
 - [x] **Phase 0:** uvicorn upgrade and the MCP library tried on its own.
-- [ ] **Phase 1:** GitHub by token (read-only), Hugging Face, Microsoft Learn. Done: catalogue, storage, client, chat and agents, the API, the app and web screens.
-  Left: a real GitHub token to confirm the tool names.
-- [ ] **Phase 2:** OAuth for Notion, Canva and a Hugging Face account. **Phase 3:** Google Calendar, Gmail (drafts), Drive.
-- [ ] **Phase 4:** sending and deleting, with the approval dialog showing untrusted parts.
-- [ ] **Phase 5:** PAI's own YouTube server; custom servers. **Phase 6:** Microsoft (personal and work).
+- [x] **Phase 1:** GitHub by token (read-only), Hugging Face, Microsoft Learn: catalogue, storage, client, chat and agents, the API, the app and web screens.
+- [x] **Phase 2:** OAuth for Notion, Canva and a Hugging Face account. **Phase 3:** Google Calendar, Gmail (drafts), Drive.
+- [x] **Phase 4:** sending and deleting, with the approval dialog showing untrusted parts.
+- [x] **Phase 5:** PAI's own YouTube server; custom servers. **Phase 6:** Microsoft (personal and work).
+- [ ] Try every service with a real account; none has been. GitHub (confirms the tool names), Notion, Canva, Hugging Face, Google (`docs/installation/google-services.md`),
+  YouTube, Microsoft (`docs/installation/microsoft-services.md`), and one custom server.
 
 ## Planning, execution and recovery: what is NOT built yet (follow-ups of the planning-engine audit)
 
