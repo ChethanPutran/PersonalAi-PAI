@@ -1,6 +1,7 @@
 """A crash is saved redacted, then uploaded after the next start; a failed upload is retried, never lost."""
 
 import json
+import time
 
 import pytest
 
@@ -28,6 +29,13 @@ def test_record_saves_a_redacted_report_and_keeps_only_the_newest(tmp_path):
     text = files[-1].read_text()
     assert "hunter2" not in text and "bob@example.com" not in text
     assert oct(files[-1].stat().st_mode & 0o777) == "0o600"
+
+
+def test_redaction_of_a_long_text_is_quick():
+    """The time grew with the square of the length (ISS-0409); this runs while the agent is dying."""
+    started = time.perf_counter()
+    crash.redact("a" * 50_000)
+    assert time.perf_counter() - started < 5
 
 
 def test_record_never_raises(tmp_path):
