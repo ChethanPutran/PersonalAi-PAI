@@ -24,6 +24,8 @@ import 'ui/channels/start_log_sheet.dart';
 import 'device/device_switches.dart';
 import 'ui/notes/notes_screen.dart';
 import 'ui/skills/skills_screen.dart';
+import 'todo/todo_api.dart';
+import 'ui/todo/todo_screen.dart';
 import 'integrations/integrations_api.dart';
 import 'ui/watches/watches_screen.dart';
 import 'notes/notes_api.dart';
@@ -1682,6 +1684,14 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         live: _taskEventStream,
         deviceName: homeOverview.deviceName,
         links: _links,
+      ),
+      PaiTab.todo: TodoScreen(
+        api: HttpTodoApi(api),
+        events: _taskEventsController.stream,
+        onTurnOn: () async {
+          await _builtinPlugins.load(); // the switch may have been changed elsewhere
+          await _builtinPlugins.setEnabled('todo', true);
+        },
       ),
       PaiTab.agents: AgentsScreen(
         service: AgentService(api: api),

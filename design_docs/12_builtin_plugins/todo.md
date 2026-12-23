@@ -8,11 +8,11 @@
 | Title | Built-in to-do list |
 | Module | [12 Built-in Plugins](README.md) |
 | Status | Approved |
-| Implementation status | Part A built (2026-12-23): table, capabilities, reminders, API. Part B (the screens) is next |
+| Implementation status | Built (2026-12-23): part A (table, capabilities, reminders, API) and part B (app screen, web section) |
 | Created / Updated | 2026-12-23 / 2026-12-23 |
-| Version | 0.2 |
+| Version | 0.3 |
 | Related | [notes.md](notes.md) (PAI-BIP-003, the pattern this follows), [builtin_layout.md](builtin_layout.md) (PAI-BIP-009), [integrations_mcp.md](../02_plugin_system/integrations_mcp.md) (PAI-PLG-019) |
-| Implementation references | `src/pai/todo/`, `src/pai/api/routes/todo.py`. Expected: `frontend/lib/ui/todo/` |
+| Implementation references | `src/pai/todo/`, `src/pai/api/routes/todo.py`, `src/pai/api/user/todo-settings.js`, `frontend/lib/todo/`, `frontend/lib/ui/todo/` |
 
 ## 2. Problem Statement
 
@@ -32,7 +32,7 @@ jobs PAI ran. "What is due today?" and "tick off the milk" have no answer. The o
 
 ## 4. Current Implementation
 
-Part A is built as section 5 says. `agents/productivity.py` still names `todo.create` and `todo.list` in an old stub that nothing calls.
+Built as section 5 says. Not checked yet: planning the requests of section 7 with a real model (none was reachable). `agents/productivity.py` still names `todo.create` and `todo.list` in an old stub that nothing calls.
 
 ## 5. Proposed Design
 
@@ -70,8 +70,15 @@ at 09:00; a time that has passed is refused. Ticking off or deleting the item
 deletes the reminder; changing the due time or title moves it; reopening does not bring it back. There is no second timer.
 
 **API and screens.** `GET|POST /todos`, `PATCH|DELETE /todos/{id}`; owner only, someone else's item is "not found", 403 while the plugin is
-off. The app gets a To-do screen in both looks: Today, Overdue, Later and Done, a quick-add line, tick to complete with an undo. The web
-page gets the same list.
+off.
+
+The app has a To-do tab in both looks (`TodoScreen`): Overdue, Today, Later and No date, the done ones behind a switch, a chip per list, a
+quick-add line, a tick with an undo, and an editor (title, note, list, day, time, reminder, delete). It loads again when the server says
+a request finished (`plan.completed`), so a change made in chat shows. A due date is shown with the digits the server sent, which are in
+the user's own time zone. While the plugin is off the tab offers to turn it on.
+
+The web Settings page has the same list as a section (`todo-settings.js`): add with a due day and a list, tick with an undo, reopen, delete,
+turn on. It does not change an item's text or date and sets no reminder; the app and chat do. It does not refresh by itself.
 
 ## 6. Alternatives considered
 
@@ -99,11 +106,12 @@ After phase 1 of the integrations plan (GitHub, Hugging Face). Two pull requests
 
 ## 9. Open questions
 
-None that block part A.
+None.
 
 ## 10. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-23 | First design |
+| 0.3 | 2026-12-23 | Part B built: app tab and web section |
 | 0.2 | 2026-12-23 | Part A built. Adding takes several titles at once; an item is also found by words of its title. `ref_match.norm` keeps letters of every script (ISS-0412) |

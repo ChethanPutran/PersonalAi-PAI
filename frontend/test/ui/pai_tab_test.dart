@@ -7,6 +7,7 @@ void main() {
       'home',
       'chat',
       'tasks',
+      'todo',
       'agents',
       'reminders',
       'skills',

@@ -29,6 +29,7 @@ _VOICE_CAPTIONS_JS = _PAGE.with_name("voice-captions.js")
 _SITE_HEADER_JS = _PAGE.with_name("site-header.js")
 _PROMPT_TOOLS_JS = _PAGE.with_name("prompt-tools.js")
 _INTEGRATIONS_JS = _PAGE.with_name("integrations-settings.js")
+_TODO_JS = _PAGE.with_name("todo-settings.js")
 
 
 @router.get("/chat", response_class=HTMLResponse, include_in_schema=False)
@@ -103,10 +104,21 @@ async def prompt_tools_script() -> Response:
 @router.get("/integrations-settings.js", include_in_schema=False)
 async def integrations_settings_script() -> Response:
     """The Integrations section of the web Settings page. Static, public."""
-    if not _INTEGRATIONS_JS.is_file():
+    return _script(_INTEGRATIONS_JS)
+
+
+@router.get("/todo-settings.js", include_in_schema=False)
+async def todo_settings_script() -> Response:
+    """The To-do section of the web Settings page. Static, public."""
+    return _script(_TODO_JS)
+
+
+def _script(file: Path) -> Response:
+    """A script of the web pages, always revalidated so a new release is used at once."""
+    if not file.is_file():
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
     return Response(
-        _INTEGRATIONS_JS.read_text(encoding="utf-8"),
+        file.read_text(encoding="utf-8"),
         media_type="application/javascript",
         headers={"Cache-Control": "no-cache"},
     )
