@@ -55,6 +55,9 @@ CHANGES = {
 }
 #: Those that can reach other people: they ask every time. Nothing shipped deletes.
 OUTWARD = {
+    "notion.add_comment",
+    "canva.add_comment",
+    "canva.reply_to_comment",
     "google_calendar.create_event_with_guests",
     "google_calendar.update_event",
     "google_calendar.respond_to_event",

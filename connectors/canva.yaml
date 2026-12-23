@@ -1,13 +1,13 @@
 # Canva. Tools recorded from the server on 2026-12-23 (scripts/record_connector_tools.py). Reading, copying, making new
-# designs and tidying folders. Left out on purpose: comments (others see them), editing the inside of a design, brand
-# templates, uploads from an address, image generation, and what only Canva's own screens use. Every tool also takes
+# designs, tidying folders, and comments, which others see (`outward`). Left out on purpose: editing the inside of a
+# design, brand templates, uploads from an address, image generation, and what only Canva's own screens use. Every tool also takes
 # `user_intent`, a sentence about what the user is up to: PAI does not send it.
 id: canva
 name: Canva
-description: Find, read and download your designs, and copy or make new ones after asking you. It cannot delete or share.
+description: Find, read and download your designs, and copy, make or comment on them after asking you. It cannot delete or share.
 auth: oauth
 scopes: ["profile:read", "design:meta:read", "design:content:read", "design:content:write", "folder:read", "folder:write",
-  "comment:read", "asset:read", "brandkit:read"]
+  "comment:read", "comment:write", "asset:read", "brandkit:read"]
 account: {tool: get_account, field: name}
 url: https://mcp.canva.com/mcp
 keywords: "canva design designs poster flyer presentation slides slide deck banner logo social post brand"
@@ -128,3 +128,20 @@ tools:
     parameters:
       item_id: Id of the design, folder or image.
       to_folder_id: Id of the folder it goes into; root for the top level.
+  add_comment:
+    on_server: comment-on-design
+    effect: outward
+    description: >-
+      Leave a comment on one Canva design. Everybody who can open the design sees it. To answer a comment that exists use
+      canva.reply_to_comment.
+    parameters:
+      design_id: Id of the design from canva.search_designs; it starts with D.
+      message_plaintext: The comment, plain text of at most 1000 characters.
+  reply_to_comment:
+    on_server: reply-to-comment
+    effect: outward
+    description: Answer one comment on a Canva design. Everybody who can open the design sees the answer.
+    parameters:
+      design_id: Id of the design the comment is on; it starts with D.
+      comment_id: Id of the comment from canva.list_comments.
+      message_plaintext: The answer, plain text of at most 2048 characters.

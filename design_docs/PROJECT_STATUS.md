@@ -193,7 +193,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 | 2026-12-22 | Designed, no code: integrations over MCP (PAI-PLG-019) and Skills 0.2 with step-by-step procedures (PAI-ORCH-023); they replace Parts C and A of PAI-AGT-006 |
 | 2026-12-23 | To-do list, part B (PAI-BIP-012): the To-do tab in the app and the list on the web Settings page. The phone pictures of the quiet look are out of date since #530 (ISS-0413) |
 | 2026-12-23 | To-do list, part A (PAI-BIP-012): `todo.*` capabilities, reminders, API. Names in every script are matched for notes, reminders, agents and watches too (ISS-0412) |
-| 2026-12-23 | Integrations phase 4, second part (PAI-PLG-019): inviting guests, changing events, answering invitations; the approval for a connected service shows the account, what an id means and the whole text |
+| 2026-12-23 | Integrations phase 4, second part (PAI-PLG-019): inviting guests, changing events, answering invitations, comments in Notion and Canva; the approval for a connected service shows the account, what an id means and the whole text |
 | 2026-12-23 | Integrations phase 4, first part (PAI-PLG-019): once a conversation has read a connected account, a web search chosen after that asks first |
 | 2026-12-23 | Integrations phase 3 (PAI-PLG-019): Google Calendar, Gmail and Drive with the owner's own Google client; not tried with a real account yet |
 | 2026-12-23 | Integrations phase 2, fourth part (PAI-PLG-019): a chat request that names a service that is not connected gets a Connect button under the reply |
