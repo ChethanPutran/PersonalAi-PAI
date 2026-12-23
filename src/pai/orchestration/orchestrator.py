@@ -174,6 +174,23 @@ class PlannedRun:
     nothing_ran: bool = False  # the first step could not even be planned: only the closing reply is left
 
 
+@dataclass
+class StageRun:
+    """What the phases of ``TaskOrchestrator._execute_plan_body`` share about one plan."""
+
+    plan: Any
+    context: ExecutionContext
+    stage: int
+    tool_tasks: list[TaskSpec]
+    chat_tasks: list[TaskSpec]
+    carried: bool  # an earlier stage ran
+    results: list[dict[str, Any]]
+    completed: list[str]
+    failed: list[str]
+    replanned: bool = False
+    outcome: OutcomeReport | None = None
+
+
 class TaskOrchestrator(Manager):
     name = "TaskOrchestrator"
     skills: SkillService | None = None  # wired in app_context; None = /run is not offered
@@ -1356,233 +1373,246 @@ class TaskOrchestrator(Manager):
         context_outputs: dict[str, dict[str, Any]] | None = None,
         allow_replan: bool = True,
     ) -> dict[str, Any]:
-
-        tracer = get_tracer()
-
-        # Separate chat vs tool tasks up front
-        chat_tasks = [t for t in task_specs if self._is_chat_task(t)]
-        tool_tasks = [t for t in task_specs if not self._is_chat_task(t)]
-
+        """The phases of one plan: its tools, repairing what failed, checking the outcome, the reply, the result."""
+        run = StageRun(
+            plan=plan,
+            context=context,
+            stage=stage,
+            tool_tasks=[t for t in task_specs if not self._is_chat_task(t)],
+            chat_tasks=[t for t in task_specs if self._is_chat_task(t)],
+            carried=bool(carried),
+            # Staged planning: what the earlier stage(s) did is part of this result and of the reply.
+            results=list((carried or {}).get("results") or []),
+            completed=list((carried or {}).get("completed") or []),
+            failed=list((carried or {}).get("failed") or []),
+        )
         logger.info(
             "Executing plan={} ({} tool task(s), {} chat task(s))",
             self._get_id(plan),
-            len(tool_tasks),
-            len(chat_tasks),
+            len(run.tool_tasks),
+            len(run.chat_tasks),
         )
+        if run.tool_tasks:
+            await self._run_tools(run, prior_outputs=prior_outputs, context_outputs=context_outputs)
+            if self.replan_on_failure and allow_replan and not self.is_cancel_requested(context.request_id):
+                await self._repair_failed(run, context_outputs)
+        await self._judge_stage(run, task_specs)
+        for chat_task in run.chat_tasks:  # the reply always comes last
+            await self._reply(run, chat_task, reply_sink)
+        return await self._finish_stage(run, task_specs)
 
-        # Staged planning: what the earlier stage(s) did is part of this result and of the reply.
-        all_results: list[dict[str, Any]] = list((carried or {}).get("results") or [])
-        all_completed: list[str] = list((carried or {}).get("completed") or [])
-        all_failed: list[str] = list((carried or {}).get("failed") or [])
-
-        # ---------- Phase 1: tool tasks ----------
-        if tool_tasks:
-            self._emit(
-                EventType.CHAT_STATUS,
-                {
-                    "session_id": context.session_id,
-                    "request_id": context.request_id,
-                    "stage": "executing",
-                    "message": f"Running {len(tool_tasks)} tool task(s)...",
-                    "tool_count": len(tool_tasks),
-                },
-            )
-            async with tracer.span(
-                "orchestrator.execute_tools",
-                plan_id=self._get_id(plan),
-                task_count=len(tool_tasks),
-                # Full step views are on the parent (`orchestrator.execute_plan.tasks`) and on `dag.execute.tasks`.
-                task_ids=[t.id for t in tool_tasks],
-            ) as tools_span:
-                try:
-                    dag_result = await self.dag_scheduler.execute(
-                        tool_tasks,
-                        # a later stage shares the request id; its stage keeps its runtime tasks apart
-                        context=context if stage <= 1 else dataclasses.replace(context, stage=stage),
-                        prior_outputs=prior_outputs,
-                        context_outputs=context_outputs,
-                    )
-                except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
-                    logger.exception("DAG execution failed: {}", exc)
-                    tools_span.set_attribute("error_detail", error_view(exc))
-                    await self._publish(
-                        "plan.failed",
-                        {
-                            "request_id": context.request_id,
-                            "session_id": context.session_id,
-                            "plan_id": self._get_id(plan),
-                            "status": "failed",
-                            "error": str(exc),
-                        },
-                    )
-                    dag_result = DagResult(
-                        status=DagStatus.FAILED,
-                        failed=[self._get_id(t) for t in tool_tasks],
-                    )
-                    # The chat reply is written from these results: without entries it would
-                    # have nothing to say about a plan that never ran.
-                    all_results.extend(
-                        {
-                            "task_id": self._get_id(t),
-                            "status": "failed",
-                            "capability": self._to_dict(t).get("capability"),
-                            "error": str(exc) or type(exc).__name__,
-                        }
-                        for t in tool_tasks
-                    )
-
-                # Seam: the plan-level result is still the legacy dict shape
-                # (consumed by chat routes / memory), so convert here once.
-                # `stage` says which plan of the request a result belongs to: a later stage names an earlier stage's step
-                # `s<stage>_<id>` (planning/stage_refs.py), because every plan numbers its steps task_1.. again
-                all_results.extend({**r.model_dump(mode="json"), "stage": stage} for r in dag_result.results)
-                explain_failures(all_results)
-                all_completed.extend(dag_result.completed)
-                all_failed.extend(dag_result.failed + dag_result.skipped)
-                # The outcome of each step; the outputs are in the parent's `orchestrator.execute_plan.results`.
-                tools_span.set_attribute(
-                    "results",
-                    [
-                        {
-                            "task_id": r.get("task_id"),
-                            "capability": r.get("capability"),
-                            "status": r.get("status") or ("completed" if r.get("success") else "failed"),
-                            **({"error": str(r.get("error"))[:200]} if r.get("error") else {}),
-                        }
-                        for r in all_results
-                        if isinstance(r, dict)
-                    ],
-                )
-                tools_span.set_attribute("completed", len(all_completed))
-                tools_span.set_attribute("failed", len(all_failed))
-
-        # ---------- Phase 1b: replace the steps that failed because of their own call (replan_on_failure) ----------
-        replanned = False
-        ran_specs: list[TaskSpec] = list(tool_tasks)
-        if tool_tasks and self.replan_on_failure and allow_replan and not self.is_cancel_requested(context.request_id):
-            for attempt in range(1, self.replan_max_attempts + 1):
-                decision = replan_decision(
-                    {"results": all_results}, replans_used=attempt - 1, max_replans=self.replan_max_attempts
-                )
-                if not decision.allowed:
-                    if decision.failed:
-                        logger.info("Not replanning plan {}: {}", self._get_id(plan), decision.reason)
-                    break
-                new_specs = await RecoveryFlow(self).replan(
-                    plan=plan,
-                    ran_specs=ran_specs,
-                    failed=decision.failed,
-                    context=context,
-                    stage=stage,
-                    attempt=attempt,
-                    all_results=all_results,
-                    all_completed=all_completed,
-                    all_failed=all_failed,
+    async def _run_tools(
+        self,
+        run: StageRun,
+        *,
+        prior_outputs: dict[str, dict[str, Any]] | None,
+        context_outputs: dict[str, dict[str, Any]] | None,
+    ) -> None:
+        """Run the tool steps. A plan that could not run at all still leaves one failed result per step."""
+        tracer = get_tracer()
+        plan, context, stage = run.plan, run.context, run.stage
+        self._emit_status(
+            context, "executing", f"Running {len(run.tool_tasks)} tool task(s)...", tool_count=len(run.tool_tasks)
+        )
+        async with tracer.span(
+            "orchestrator.execute_tools",
+            plan_id=self._get_id(plan),
+            task_count=len(run.tool_tasks),
+            # Full step views are on the parent (`orchestrator.execute_plan.tasks`) and on `dag.execute.tasks`.
+            task_ids=[t.id for t in run.tool_tasks],
+        ) as tools_span:
+            try:
+                dag_result = await self.dag_scheduler.execute(
+                    run.tool_tasks,
+                    # a later stage shares the request id; its stage keeps its runtime tasks apart
+                    context=context if stage <= 1 else dataclasses.replace(context, stage=stage),
+                    prior_outputs=prior_outputs,
                     context_outputs=context_outputs,
                 )
-                if new_specs is None:
-                    break
-                replanned = True
-                ran_specs.extend(new_specs)
+            except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
+                logger.exception("DAG execution failed: {}", exc)
+                tools_span.set_attribute("error_detail", error_view(exc))
+                await self._publish(
+                    "plan.failed",
+                    {
+                        "request_id": context.request_id,
+                        "session_id": context.session_id,
+                        "plan_id": self._get_id(plan),
+                        "status": "failed",
+                        "error": str(exc),
+                    },
+                )
+                dag_result = DagResult(
+                    status=DagStatus.FAILED,
+                    failed=[self._get_id(t) for t in run.tool_tasks],
+                )
+                # The chat reply is written from these results: without entries it would
+                # have nothing to say about a plan that never ran.
+                run.results.extend(
+                    {
+                        "task_id": self._get_id(t),
+                        "status": "failed",
+                        "capability": self._to_dict(t).get("capability"),
+                        "error": str(exc) or type(exc).__name__,
+                    }
+                    for t in run.tool_tasks
+                )
 
-        # ---------- Phase 1c: outcome check (PAI-ORCH-035 phase A): did what ran do what was asked? ----------
-        # After the LAST stage only (a stage that is continued is not the end of the request) and never for a plan that
-        # asks the user a question (nothing was meant to be done yet). It only changes what the reply is told.
-        outcome: OutcomeReport | None = None
-        asks_user = any(self._to_dict(t).get("capability") == CHAT_ASK_CAPABILITY_ID for t in chat_tasks)
+            # Seam: the plan-level result is still the legacy dict shape
+            # (consumed by chat routes / memory), so convert here once.
+            # `stage` says which plan of the request a result belongs to: a later stage names an earlier stage's step
+            # `s<stage>_<id>` (planning/stage_refs.py), because every plan numbers its steps task_1.. again
+            run.results.extend({**r.model_dump(mode="json"), "stage": stage} for r in dag_result.results)
+            explain_failures(run.results)
+            run.completed.extend(dag_result.completed)
+            run.failed.extend(dag_result.failed + dag_result.skipped)
+            # The outcome of each step; the outputs are in the parent's `orchestrator.execute_plan.results`.
+            tools_span.set_attribute(
+                "results",
+                [
+                    {
+                        "task_id": r.get("task_id"),
+                        "capability": r.get("capability"),
+                        "status": r.get("status") or ("completed" if r.get("success") else "failed"),
+                        **({"error": str(r.get("error"))[:200]} if r.get("error") else {}),
+                    }
+                    for r in run.results
+                    if isinstance(r, dict)
+                ],
+            )
+            tools_span.set_attribute("completed", len(run.completed))
+            tools_span.set_attribute("failed", len(run.failed))
+
+    async def _repair_failed(self, run: StageRun, context_outputs: dict[str, dict[str, Any]] | None) -> None:
+        """Replace the steps that failed because of their own call (``replan_on_failure``)."""
+        plan, context = run.plan, run.context
+        ran_specs: list[TaskSpec] = list(run.tool_tasks)
+        for attempt in range(1, self.replan_max_attempts + 1):
+            decision = replan_decision(
+                {"results": run.results}, replans_used=attempt - 1, max_replans=self.replan_max_attempts
+            )
+            if not decision.allowed:
+                if decision.failed:
+                    logger.info("Not replanning plan {}: {}", self._get_id(plan), decision.reason)
+                break
+            new_specs = await RecoveryFlow(self).replan(
+                plan=plan,
+                ran_specs=ran_specs,
+                failed=decision.failed,
+                context=context,
+                stage=run.stage,
+                attempt=attempt,
+                all_results=run.results,
+                all_completed=run.completed,
+                all_failed=run.failed,
+                context_outputs=context_outputs,
+            )
+            if new_specs is None:
+                break
+            run.replanned = True
+            ran_specs.extend(new_specs)
+
+    async def _judge_stage(self, run: StageRun, task_specs: list[TaskSpec]) -> None:
+        """Outcome check (PAI-ORCH-035 phase A): did what ran do what was asked?
+
+        After the LAST stage only (a stage that is continued is not the end of the request) and never for a plan that
+        asks the user a question (nothing was meant to be done yet). It only changes what the reply is told."""
+        plan, context = run.plan, run.context
+        asks_user = any(self._to_dict(t).get("capability") == CHAT_ASK_CAPABILITY_ID for t in run.chat_tasks)
         provisional = {
-            "status": "failed" if all_failed else "completed",
-            "results": all_results,
-            "completed": all_completed,
-            "failed": all_failed,
+            "status": "failed" if run.failed else "completed",
+            "results": run.results,
+            "completed": run.completed,
+            "failed": run.failed,
         }
         if (
             getattr(self, "outcome_check_enabled", False)
             and not asks_user
-            and not self._request_strategy().wants_next_stage(task_specs, provisional, stage=stage)
+            and not self._request_strategy().wants_next_stage(task_specs, provisional, stage=run.stage)
         ):
-            outcome = await OutcomeFlow(self).check(plan, all_results, context)
+            run.outcome = await OutcomeFlow(self).check(plan, run.results, context)
 
-        # ---------- Phase 2: chat task (always runs last) ----------
-        for chat_task in chat_tasks:
-            self._emit(
-                EventType.CHAT_STATUS,
+    async def _reply(self, run: StageRun, chat_task: TaskSpec, reply_sink: ReplySink | None) -> None:
+        """Answer the user: ask the planner's question, say its own answer, or have the reply composed from the results."""
+        plan, context = run.plan, run.context
+        self._emit_status(context, "replying", "Composing reply...")
+        chat_id = self._get_id(chat_task)
+        chat_cap = self._to_dict(chat_task).get("capability") or CHAT_CAPABILITY_ID
+        asks = chat_cap == CHAT_ASK_CAPABILITY_ID
+        try:
+            chat_params = self._to_dict(chat_task).get("parameters") or {}
+            answer = str(chat_params.get("answer") or "").strip()
+            raw = chat_params.get("raw") is True or str(chat_params.get("raw")).strip().lower() == "true"
+            tools_ran = bool(run.tool_tasks) or run.carried
+            if asks:
+                # chat.ask: the planner's own question, shown as it is. No model call, nothing to compose.
+                reply = await self._ask_user(task=chat_task, context=context, reply_sink=reply_sink)
+                self._pending().remember(
+                    context.user_id,
+                    context.session_id,
+                    getattr(plan, "goal", "") or "",
+                    reply,
+                    request_id=context.request_id,
+                )
+            elif (
+                answer
+                and not raw
+                and not run.failed
+                and not run.replanned
+                and not (run.outcome and run.outcome.needs_report)
+            ):
+                # chat.reply, raw=false: the planner's answer IS the reply, no model call. When tools ran it was
+                # written before them, so it is used only if every one succeeded (and the outcome check found
+                # nothing not done or empty); otherwise it cannot say what happened and the reply is composed from
+                # the real results.
+                reply = await self._say_directly(answer=answer, context=context, reply_sink=reply_sink)
+            else:
+                reply = await self._chat_reply(
+                    goal=plan.goal if hasattr(plan, "goal") else "",
+                    task=chat_task,
+                    context=context,
+                    prior_results=run.results,
+                    reply_sink=reply_sink,
+                    raw_answer=answer if (raw or tools_ran) else "",
+                    **({"outcome_block": render_outcome_block(run.outcome)} if run.outcome is not None else {}),
+                )
+            run.results.append(
                 {
-                    "session_id": context.session_id,
-                    "request_id": context.request_id,
-                    "stage": "replying",
-                    "message": "Composing reply...",
-                },
+                    "task_id": chat_id,
+                    "status": "completed",
+                    "capability": chat_cap,
+                    "reply": reply,
+                    # chat.ask: the plan is waiting for the user's answer (their next message continues the request)
+                    **({"awaiting_user": True} if asks else {}),
+                }
             )
-            chat_id = self._get_id(chat_task)
-            chat_cap = self._to_dict(chat_task).get("capability") or CHAT_CAPABILITY_ID
-            asks = chat_cap == CHAT_ASK_CAPABILITY_ID
-            try:
-                chat_params = self._to_dict(chat_task).get("parameters") or {}
-                answer = str(chat_params.get("answer") or "").strip()
-                raw = chat_params.get("raw") is True or str(chat_params.get("raw")).strip().lower() == "true"
-                tools_ran = bool(tool_tasks) or bool(carried)
-                if asks:
-                    # chat.ask: the planner's own question, shown as it is. No model call, nothing to compose.
-                    reply = await self._ask_user(task=chat_task, context=context, reply_sink=reply_sink)
-                    self._pending().remember(
-                        context.user_id,
-                        context.session_id,
-                        getattr(plan, "goal", "") or "",
-                        reply,
-                        request_id=context.request_id,
-                    )
-                elif answer and not raw and not all_failed and not replanned and not (outcome and outcome.needs_report):
-                    # chat.reply, raw=false: the planner's answer IS the reply, no model call. When tools ran it was
-                    # written before them, so it is used only if every one succeeded (and the outcome check found
-                    # nothing not done or empty); otherwise it cannot say what happened and the reply is composed from
-                    # the real results.
-                    reply = await self._say_directly(answer=answer, context=context, reply_sink=reply_sink)
-                else:
-                    reply = await self._chat_reply(
-                        goal=plan.goal if hasattr(plan, "goal") else "",
-                        task=chat_task,
-                        context=context,
-                        prior_results=all_results,
-                        reply_sink=reply_sink,
-                        raw_answer=answer if (raw or tools_ran) else "",
-                        **({"outcome_block": render_outcome_block(outcome)} if outcome is not None else {}),
-                    )
-                all_results.append(
-                    {
-                        "task_id": chat_id,
-                        "status": "completed",
-                        "capability": chat_cap,
-                        "reply": reply,
-                        # chat.ask: the plan is waiting for the user's answer (their next message continues the request)
-                        **({"awaiting_user": True} if asks else {}),
-                    }
-                )
-                all_completed.append(chat_id)
-            except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
-                logger.exception("Chat reply failed: {}", exc)
-                all_failed.append(chat_id)
-                all_results.append(
-                    {
-                        "task_id": chat_id,
-                        "status": "failed",
-                        "capability": chat_cap,
-                        "error": str(exc),
-                    }
-                )
+            run.completed.append(chat_id)
+        except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
+            logger.exception("Chat reply failed: {}", exc)
+            run.failed.append(chat_id)
+            run.results.append(
+                {
+                    "task_id": chat_id,
+                    "status": "failed",
+                    "capability": chat_cap,
+                    "error": str(exc),
+                }
+            )
 
-        # ---------- Phase 3: publish result ----------
-        status = "failed" if all_failed else "completed"
-        explain_failures(all_results)
-        undo = add_undo_hints(all_results, getattr(self, "plugin_manager", None))
+    async def _finish_stage(self, run: StageRun, task_specs: list[TaskSpec]) -> dict[str, Any]:
+        """The result of the plan, published unless another stage follows."""
+        plan, context = run.plan, run.context
+        status = "failed" if run.failed else "completed"
+        explain_failures(run.results)
+        undo = add_undo_hints(run.results, getattr(self, "plugin_manager", None))
         result: dict[str, Any] = {
             "request_id": context.request_id,
             "plan_id": self._get_id(plan),
             "status": status,
-            "results": all_results,
+            "results": run.results,
             "session_id": context.session_id,
-            "completed": all_completed,
-            "failed": all_failed,
+            "completed": run.completed,
+            "failed": run.failed,
             "undo": undo,
             # What went wrong, in plain words, for every step that did not succeed.
             "errors": [
@@ -1593,15 +1623,14 @@ class TaskOrchestrator(Manager):
                     "hint": r.get("hint"),
                     "kind": r.get("error_kind"),
                 }
-                for r in all_results
+                for r in run.results
                 if r.get("user_message")
             ],
         }
-
-        if outcome is not None:
-            result["goal_met"] = outcome.goal_met.value
-            result["outcome_check"] = outcome.model_dump(mode="json")
-        if not self._request_strategy().wants_next_stage(task_specs, result, stage=stage):
+        if run.outcome is not None:
+            result["goal_met"] = run.outcome.goal_met.value
+            result["outcome_check"] = run.outcome.model_dump(mode="json")
+        if not self._request_strategy().wants_next_stage(task_specs, result, stage=run.stage):
             # (a stage that is about to be continued is not the end of the request: no plan.completed yet)
             await self._publish(
                 "plan.completed" if status == "completed" else "plan.failed",
