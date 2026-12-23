@@ -54,6 +54,7 @@ async def test_capabilities_endpoint_matches_the_contract(api):
     assert r.json()["capabilities"][0]["id"] == "system.notifications.show"
     assert set(caps["camera.snap"]) == {
         "id",
+        "name",
         "description",
         "plugin_id",
         "device_ids",

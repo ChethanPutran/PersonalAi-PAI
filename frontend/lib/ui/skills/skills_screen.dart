@@ -16,11 +16,14 @@ import 'skill_run_dialog.dart';
 /// The user's skills (step-by-step processes) and the ones PAI ships: what each does, what it still needs, how it last
 /// went, and Run. Running one is a chat message, so its steps, approvals and Stop are in the Assistant.
 class SkillsScreen extends StatefulWidget {
-  const SkillsScreen({super.key, required this.api, required this.onRun});
+  const SkillsScreen({super.key, required this.api, required this.onRun, this.onSchedule});
   final SkillsApi api;
 
   /// Sends the message that starts a skill to the Assistant.
   final ValueChanged<String> onRun;
+
+  /// Opens the automation editor with a skill chosen. Null = the page offers no schedule.
+  final void Function(BuildContext context, Skill skill)? onSchedule;
 
   @override
   State<SkillsScreen> createState() => _SkillsScreenState();
@@ -75,7 +78,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
   Future<void> _open(Skill skill) async {
     final run = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => SkillPage(skill: skill, api: widget.api),
+        builder: (_) => SkillPage(skill: skill, api: widget.api, onSchedule: widget.onSchedule),
       ),
     );
     if (!mounted) return;

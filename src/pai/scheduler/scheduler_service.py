@@ -6,9 +6,11 @@ import asyncio
 import logging
 import math
 import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
 from croniter import croniter
@@ -27,6 +29,8 @@ from pai.scheduler.validation import (
     REMINDER_CAPABILITY,
     ScheduleValidationError,
     ScheduleValidator,
+    SkillPlan,
+    SkillStepCall,
 )
 from pai.security.audit.models import AuditEventType
 from pai.storage.models import ScheduleModel
@@ -81,6 +85,20 @@ class ManualRunResult(BaseModel):
     task_id: str | None = None
 
 
+class SkillRunner(Protocol):
+    """Runs the steps of a scheduled skill (``pai.skills.scheduled`` implements it)."""
+
+    async def run(
+        self,
+        user_id: str,
+        plan: SkillPlan,
+        *,
+        request_id: str,
+        session_id: str,
+        call: Callable[[int, SkillStepCall], Awaitable[str | None]],
+    ) -> str | None: ...
+
+
 class FireJob(BaseModel):
     """Plain snapshot of a due schedule, safe to hand to a background task (no ORM row)."""
 
@@ -96,6 +114,7 @@ class FireJob(BaseModel):
     approved: bool
     request_id: str
     manual: bool = False  # started by the owner with "Run now", not by the clock
+    skill: SkillPlan | None = None  # the action is a skill: its steps run one after another
 
 
 _CRON_HOUR_FIELD = 1  # minute hour day month weekday
@@ -141,6 +160,7 @@ class SchedulerService:
         self._task: asyncio.Task[None] | None = None
         self._stop = asyncio.Event()
         self._last_undeliverable: dict[str, str] = {}
+        self.skill_runner: SkillRunner | None = None  # wired in app_context
         self._manual_running: set[str] = set()  # schedule ids with a "Run now" in flight
 
     # ------------------------------------------------------------------
@@ -498,6 +518,7 @@ class SchedulerService:
             device_id=ft.device_id,
             plugin_id=ft.plugin_id,
             executor_id=ft.executor_id,
+            skill=ft.skill,
             approved=approved,
             request_id=f"schedule:{sched.id}:{(due_at or now).isoformat()}",
         )
@@ -519,22 +540,7 @@ class SchedulerService:
         status: LastRunStatus = "ok"
         error: str | None = None
         task_id: str | None = None
-        spec = TaskSpec(
-            id=f"schedule_{job.schedule_id}",
-            name=job.title,
-            input=job.title,
-            type=TaskType.ONE_SHOT,
-            capability=job.capability,
-            parameters=job.parameters,
-            preferred_device=job.device_id,
-            timeout=60.0,
-            metadata={
-                "source": "scheduler",
-                "schedule_id": job.schedule_id,
-                "schedule_kind": job.kind,
-                **({"manual": True} if job.manual else {}),
-            },
-        )
+        spec = self._spec(job)
         ctx = ExecutionContext(
             user_id=job.user_id,
             session_id=f"schedule:{job.schedule_id}",
@@ -563,11 +569,9 @@ class SchedulerService:
             },
         ) as trace:
             try:
-                result = await asyncio.wait_for(
-                    self.task_manager.run(spec, ctx, wait=True), timeout=spec.timeout + _RUN_GRACE_SECONDS
-                )
-                if result is not None and not result.success:
-                    status, error = "failed", (result.error or "the action failed")[:500]
+                error = await (self._run_skill(job, ctx) if job.skill is not None else self._run_spec(spec, ctx))
+                if error is not None:
+                    status, error = "failed", error[:500]
             except asyncio.CancelledError:
                 raise
             except PermissionError as exc:
@@ -605,6 +609,53 @@ class SchedulerService:
             plugin_id=job.plugin_id,
             device_id=job.device_id,
             manual=job.manual,
+        )
+
+    @staticmethod
+    def _spec(job: FireJob, step: SkillStepCall | None = None, number: int = 0) -> TaskSpec:
+        """The task of a scheduled action, or of one step of a scheduled skill."""
+        title = step.title if step else job.title
+        return TaskSpec(
+            id=f"schedule_{job.schedule_id}" + (f"_{number}" if step else ""),
+            name=title,
+            input=title,
+            type=TaskType.ONE_SHOT,
+            capability=step.capability if step else job.capability,
+            parameters=step.parameters if step else job.parameters,
+            preferred_device=step.device_id if step else job.device_id,
+            timeout=60.0,
+            metadata={
+                "source": "scheduler",
+                "schedule_id": job.schedule_id,
+                "schedule_kind": job.kind,
+                **({"manual": True} if job.manual else {}),
+            },
+        )
+
+    async def _run_spec(self, spec: TaskSpec, ctx: ExecutionContext) -> str | None:
+        """Run one task to its end; what went wrong, or None."""
+        result = await asyncio.wait_for(
+            self.task_manager.run(spec, ctx, wait=True), timeout=spec.timeout + _RUN_GRACE_SECONDS
+        )
+        return (result.error or "the action failed") if result is not None and not result.success else None
+
+    async def _run_skill(self, job: FireJob, ctx: ExecutionContext) -> str | None:
+        """Run a skill's steps, each as its own task with every gate; what went wrong, or None."""
+        assert job.skill is not None
+        if self.skill_runner is None:
+            return "skills are not set up on this server"
+
+        async def call(number: int, step: SkillStepCall) -> str | None:
+            where = replace(ctx, metadata={"allowed_devices": [step.device_id]})
+            try:
+                return await self._run_spec(self._spec(job, step, number), where)
+            except TimeoutError:
+                return "timed out"
+            except PermissionError as exc:
+                return str(exc)
+
+        return await self.skill_runner.run(
+            job.user_id, job.skill, request_id=job.request_id, session_id=ctx.session_id or "", call=call
         )
 
     async def _device_connected(self, device_id: str) -> bool:
@@ -713,6 +764,7 @@ class SchedulerService:
             device_id=ft.device_id,
             plugin_id=ft.plugin_id,
             executor_id=ft.executor_id,
+            skill=ft.skill,
             approved=approved,
             request_id=request_id,
             manual=True,

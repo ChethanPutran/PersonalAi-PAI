@@ -233,7 +233,7 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            cap.id,
+                            cap.label,
                             style: TextStyle(
                               fontFamily: PaiFonts.mono,
                               fontSize: 13,
@@ -283,7 +283,7 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
         Text(cap.blockedReason ?? 'This action cannot be scheduled.', style: TextStyle(fontSize: 13, color: p.amber)),
       );
     }
-    if (cap != null && cap.deviceIds.isEmpty) {
+    if (cap != null && cap.schedulable && cap.deviceIds.isEmpty) {
       out.add(Text('No device currently provides this action.', style: TextStyle(fontSize: 13, color: p.amber)));
     }
     return [for (final w in out) Padding(padding: const EdgeInsets.only(top: 10), child: w)];
@@ -326,7 +326,7 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
   Widget? _qSummary() {
     if (_kind != ActionKind.plugin || _capability == null) return null;
     return Text(
-      'Runs ${_capability!.id} on $_deviceLabel ${describeTiming(_effectiveTiming)}.',
+      'Runs ${_capability!.label} on $_deviceLabel ${describeTiming(_effectiveTiming)}.',
       key: const Key('editor-summary'),
       style: paiIsPhone(context)
           ? TextStyle(fontSize: 13, color: context.pai.muted)
@@ -407,7 +407,7 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
             ),
             const SizedBox(height: 4),
             Text(
-              'Runs ${saved.capability} · ${saved.repeatLabel}',
+              'Runs ${_capability?.label ?? saved.actionLabel} · ${saved.repeatLabel}',
               style: TextStyle(fontFamily: PaiFonts.mono, fontSize: 12.5, color: p.muted),
             ),
             if (_resetNote) ...[
@@ -711,7 +711,7 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
             subtitle: _fieldErrors['capability'],
             subtitleColor: p.red,
             trailing: Text(
-              cap?.id ?? 'Choose',
+              cap?.label ?? 'Choose',
               style: TextStyle(fontFamily: PaiFonts.mono, fontSize: 14, color: p.muted),
             ),
             onTap: _caps.isEmpty && cap == null ? null : _qPickAction,

@@ -23,6 +23,50 @@ part 'schedule_editor_quiet.dart';
 /// What the schedule does when it fires.
 enum ActionKind { reminder, plugin }
 
+/// Opens the editor (a tall sheet on a phone in the quiet look, else a dialog). It may have saved, approved or revoked
+/// even when it was dismissed, so the caller reloads what it shows afterwards. `true` = it closed after saving.
+Future<bool?> openScheduleEditor(
+  BuildContext context, {
+  required ScheduleService service,
+  ProfileService? profileService,
+  String? currentDeviceId,
+  Schedule? existing,
+  String? initialAction,
+  String? initialTitle,
+}) {
+  final editor = ScheduleEditorSheet(
+    service: service,
+    profileService: profileService,
+    currentDeviceId: currentDeviceId,
+    existing: existing,
+    initialAction: initialAction,
+    initialTitle: initialTitle,
+  );
+  if (!context.design.brackets && paiIsPhone(context)) {
+    // Quiet look on a phone (board PhoneAutomationEditor): a tall sheet with Cancel / title / Create on top.
+    return showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: context.design.grouped,
+      builder: (_) => FractionallySizedBox(heightFactor: 0.94, child: editor),
+    );
+  }
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: true,
+    builder: (_) => Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
+        child: IntrinsicHeight(child: editor), // shrink-wraps, capped at 760
+      ),
+    ),
+  );
+}
+
 /// Sheet for creating or editing a schedule — a notification **reminder**, or a **plugin
 /// action** (a capability run on a device on a schedule).
 ///
@@ -36,12 +80,18 @@ class ScheduleEditorSheet extends StatefulWidget {
   /// Edit this schedule instead of creating a new one.
   final Schedule? existing;
 
+  /// Start with this action chosen (its id) instead of a reminder, and with [initialTitle].
+  final String? initialAction;
+  final String? initialTitle;
+
   const ScheduleEditorSheet({
     super.key,
     required this.service,
     this.profileService,
     this.currentDeviceId,
     this.existing,
+    this.initialAction,
+    this.initialTitle,
   });
 
   @override
@@ -108,7 +158,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     super.initState();
     final s = widget.existing;
     _current = s;
-    _kind = (s != null && !s.isReminder) ? ActionKind.plugin : ActionKind.reminder;
+    _kind = (s != null ? !s.isReminder : widget.initialAction != null) ? ActionKind.plugin : ActionKind.reminder;
     _timing = s != null
         ? decodeTiming(s, now: _now)
         : Timing(repeat: RepeatChoice.once, fireAt: _now.add(const Duration(hours: 1)));
@@ -125,6 +175,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
       _catchUp = s.catchUp;
       _graceSeconds = s.misfireGraceSeconds;
     }
+    if (s == null) _titleCtrl.text = widget.initialTitle ?? '';
     _loadTimezone();
     _loadDevices();
     if (_kind == ActionKind.plugin) _loadCapabilities();
@@ -190,6 +241,10 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
         _capsLoading = false;
       });
       final s = widget.existing;
+      if (s == null && _capability == null && widget.initialAction != null) {
+        final wanted = caps.where((c) => c.id == widget.initialAction).firstOrNull;
+        if (wanted != null) _selectCapability(wanted);
+      }
       if (s != null && !s.isReminder && _capability == null) {
         final match = caps.where((c) => c.id == s.capability).firstOrNull;
         _selectCapability(
@@ -245,6 +300,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
   }
 
   String _deviceName(String id) {
+    if (id == 'self') return 'the server';
     final d = _devices.where((x) => x.id == id).firstOrNull;
     if (d == null) return id;
     return d.isCurrent ? '${d.name} (this device)' : d.name;
@@ -557,7 +613,10 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     return [
       Text('"${saved.title}" is saved.', style: Theme.of(context).textTheme.bodyLarge),
       const SizedBox(height: PaiSpacing.xs),
-      Text('${saved.capability} · ${saved.repeatLabel}', style: PaiText.mono(size: 12, color: context.pai.muted)),
+      Text(
+        '${_capability?.label ?? saved.actionLabel} · ${saved.repeatLabel}',
+        style: PaiText.mono(size: 12, color: context.pai.muted),
+      ),
       const SizedBox(height: PaiSpacing.md),
       if (_resetNote)
         Padding(
@@ -739,7 +798,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
         Semantics(
           container: true,
           child: Text(
-            'Runs ${_capability!.id} on $_deviceLabel ${describeTiming(_effectiveTiming)}.',
+            'Runs ${_capability!.label} on $_deviceLabel ${describeTiming(_effectiveTiming)}.',
             key: const Key('editor-summary'),
             style: theme.textTheme.bodyMedium?.copyWith(color: context.pai.strong),
           ),

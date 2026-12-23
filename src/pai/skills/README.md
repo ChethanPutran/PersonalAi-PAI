@@ -17,6 +17,7 @@ request. A guide (`kind: guide`) has only guidance: the planner and agents read 
 | `run.py` | `SkillLaunch` (one run, fixed when it starts), `SkillRun` (the outline engine with these steps), `SkillStrategy` (pins it for the request) |
 | `pause.py` | Checkpoints: finds, rebuilds and ends the runs that wait for their user |
 | `entry.py` | What a chat message means for skills; the one module `TaskOrchestrator.run` asks |
+| `scheduled.py` | A skill as a schedulable action (`skill.<id>`): which may run alone, what an approval covers, running the steps |
 | `service.py` | `SkillService`: owner-only storage, `/run`, run records, the live checklist events |
 | `commands.py` | `/skills`, `/skill show|on|off <name>`, `/run <name> [value ...]` |
 
@@ -35,6 +36,7 @@ Rules that must stay true:
   finished step runs again, and no approval is carried over.
 - A guide is advice: bounded, boundary-escaped, and any problem with reading guides means none is shown.
 - A copy of a built-in skill (`forked_from`) replaces it for its user and is never overwritten without their say.
+- On a schedule nobody can answer: only fixed calls that pass the schedule check, and an approval ends when the calls change.
 - Only the signed-in owner stores a skill. A draft a model wrote waits in memory until they save it.
 
 Tests: `.venv/bin/python -m pytest tests/skills -q -n 4`.

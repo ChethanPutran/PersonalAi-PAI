@@ -688,25 +688,41 @@ class SkillService(Lifecycle):
         skill, arguments = await self._find_named(user_id, words)
         launch = await self.prepare(user_id, skill, read_values(skill, arguments))
         launch = launch.model_copy(update={"goal_id": request_id})
+        await self.record_start(
+            user_id, launch.run_id, skill.id, skill.version, launch.parameters, request_id=request_id, session_id=session_id
+        )
+        return self._strategy(launch)
+
+    async def record_start(
+        self,
+        user_id: str,
+        run_id: str,
+        skill_id: str,
+        version: int,
+        values: dict[str, ParameterValue],
+        *,
+        request_id: str,
+        session_id: str | None,
+    ) -> None:
+        """Record a run that starts now (a request, or a schedule)."""
         now = datetime.now(UTC)
         async with self._sessions.begin() as session:
             repo = SkillRepository(session)
             await repo.prune_runs(now - timedelta(days=self.config.run_retention_days))
             await repo.add_run(
                 SkillRunModel(
-                    id=launch.run_id,
+                    id=run_id,
                     user_id=user_id,
-                    skill_id=skill.id,
-                    skill_version=skill.version,
+                    skill_id=skill_id,
+                    skill_version=version,
                     request_id=request_id,
                     session_id=session_id,
-                    parameters=launch.parameters,
+                    parameters=values,
                     status=SkillRunStatus.RUNNING.value,
                     started_at=now,
                 )
             )
-        self._record(AuditEventType.SKILL_RUN, user_id, skill.id, "started", run_id=launch.run_id)
-        return self._strategy(launch)
+        self._record(AuditEventType.SKILL_RUN, user_id, skill_id, "started", run_id=run_id)
 
     def _strategy(self, launch: SkillLaunch, paused: PausedRun | None = None) -> SkillStrategy:
         return SkillStrategy(launch, skill_limits(launch, self._limits()), _RunTracker(self, launch), paused)
@@ -762,14 +778,18 @@ class SkillService(Lifecycle):
         return self._strategy(launch)
 
     async def finish(self, user_id: str, launch: SkillLaunch, status: SkillRunStatus) -> None:
+        """Record how a run ended."""
+        await self.record_end(user_id, launch.run_id, launch.skill_id, status)
+
+    async def record_end(self, user_id: str, run_id: str, skill_id: str, status: SkillRunStatus) -> None:
         """Record how a run ended. Bookkeeping: it never fails the request."""
         try:
             async with self._sessions.begin() as session:
                 ended = None if status is SkillRunStatus.WAITING else datetime.now(UTC)
-                await SkillRepository(session).set_run(launch.run_id, status=status, finished_at=ended)
+                await SkillRepository(session).set_run(run_id, status=status, finished_at=ended)
         except Exception as exc:  # noqa: BLE001 - boundary: the request itself already has its answer
-            logger.warning("Skills: the end of run {} was not recorded: {}", launch.run_id, exc)
-        self._record(AuditEventType.SKILL_RUN, user_id, launch.skill_id, status.value, run_id=launch.run_id)
+            logger.warning("Skills: the end of run {} was not recorded: {}", run_id, exc)
+        self._record(AuditEventType.SKILL_RUN, user_id, skill_id, status.value, run_id=run_id)
 
     async def set_current_step(self, run_id: str, step: int) -> None:
         """Remember the last step that started."""

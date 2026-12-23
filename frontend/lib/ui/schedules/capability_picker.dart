@@ -29,7 +29,7 @@ class CapabilityPickerField extends StatelessWidget {
     final sel = _selected;
     return Semantics(
       button: true,
-      label: sel == null ? 'Choose an action' : 'Action ${sel.id}. Change',
+      label: sel == null ? 'Choose an action' : 'Action ${sel.label}. Change',
       child: InkWell(
         borderRadius: BorderRadius.circular(PaiRadii.md),
         onTap: !enabled
@@ -54,7 +54,7 @@ class CapabilityPickerField extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(sel.id, style: PaiText.mono(size: 13, color: context.pai.strong)),
+                            Text(sel.label, style: PaiText.mono(size: 13, color: context.pai.strong)),
                             if (sel.description.isNotEmpty)
                               Text(
                                 sel.description,
@@ -114,6 +114,7 @@ class _CapabilityPickerSheetState extends State<CapabilityPickerSheet> {
         .where(
           (c) =>
               c.id.toLowerCase().contains(q) ||
+              c.name.toLowerCase().contains(q) ||
               c.description.toLowerCase().contains(q) ||
               c.group.toLowerCase().contains(q),
         )
@@ -181,7 +182,7 @@ class _CapabilityPickerSheetState extends State<CapabilityPickerSheet> {
       enabled: enabled,
       selected: selected,
       label:
-          '${c.id}. ${c.description}. ${c.risk.label} risk.'
+          '${c.label}. ${c.description}. ${c.risk.label} risk.'
           '${enabled ? '' : ' Unavailable: ${c.blockedReason ?? 'cannot be scheduled'}.'}',
       excludeSemantics: true,
       child: InkWell(
@@ -207,7 +208,7 @@ class _CapabilityPickerSheetState extends State<CapabilityPickerSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(c.id, style: PaiText.mono(size: 13, color: context.pai.strong)),
+                        Text(c.label, style: PaiText.mono(size: 13, color: context.pai.strong)),
                         if (c.description.isNotEmpty)
                           Text(c.description, style: text.bodySmall?.copyWith(color: muted)),
                         if (!enabled)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -202,3 +203,27 @@ def test_a_skill_has_no_authority_of_its_own(tmp_path: Path, quiet_reply: list[d
         assert asked and handled == [], "the confirmation gate was asked and nothing ran"
         assert result["status"] == "failed"
         assert client.get(f"{API}/skills/runs", headers=alice).json()["runs"][0]["status"] == "failed"
+
+
+def test_a_skill_runs_on_a_schedule_on_the_real_app(tmp_path: Path) -> None:
+    """Listed, scheduled and run once now with the real capability index; no model takes part."""
+    with TestClient(create_application(_config(tmp_path))) as client:
+        alice = _register(client, "alice")
+        skill = client.post(f"{API}/skills", json=_draft(), headers=alice).json()["skill"]
+        action = f"skill.{skill['id']}"
+        listed = client.get(f"{API}/schedules/capabilities", headers=alice).json()["capabilities"]
+        entry = next(c for c in listed if c["id"] == action)
+        assert (entry["name"], entry["schedulable"], entry["requires_consent"]) == ("Tell the time", True, False)
+        body = {"title": "Time", "kind": "interval", "interval_seconds": 3600, "capability": action}
+        body["parameters"] = {"days": "2"}
+        made = client.post(f"{API}/schedules", json=body, headers=alice)
+        assert made.status_code == 201, made.text
+        assert client.post(f"{API}/schedules/{made.json()['id']}/run", headers=alice).status_code == 202
+        for _ in range(100):
+            runs = client.get(f"{API}/skills/runs", headers=alice).json()["runs"]
+            if runs and runs[0]["finished_at"]:
+                break
+            time.sleep(0.05)
+        assert [(r["status"], r["parameters"]) for r in runs] == [("completed", {"days": "2"})]
+        history = client.get(f"{API}/schedules/{made.json()['id']}/history", headers=alice).json()["tasks"]
+        assert {t["capability"] for t in history} == {"time.now", "calc.eval"}

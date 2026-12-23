@@ -113,49 +113,13 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   }
 
   Future<void> _openEditor({Schedule? existing}) async {
-    if (!context.design.brackets && paiIsPhone(context)) {
-      // Quiet look on a phone (board PhoneAutomationEditor): a tall sheet with Cancel / title / Create on top.
-      await showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        backgroundColor: context.design.grouped,
-        builder: (_) => FractionallySizedBox(
-          heightFactor: 0.94,
-          child: ScheduleEditorSheet(
-            service: widget.service,
-            profileService: widget.profileService,
-            currentDeviceId: widget.currentDeviceId,
-            existing: existing,
-          ),
-        ),
-      );
-      if (mounted) await _load();
-      return;
-    }
-    await showDialog<bool>(
-      context: context,
-      barrierDismissible: true,
-      builder: (_) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 760),
-          child: IntrinsicHeight(
-            // ← shrink-wraps on mobile, capped at 760
-            child: ScheduleEditorSheet(
-              service: widget.service,
-              profileService: widget.profileService,
-              currentDeviceId: widget.currentDeviceId,
-              existing: existing,
-            ),
-          ),
-        ),
-      ),
+    await openScheduleEditor(
+      context,
+      service: widget.service,
+      profileService: widget.profileService,
+      currentDeviceId: widget.currentDeviceId,
+      existing: existing,
     );
-    // The editor may have saved, approved or revoked even if it was dismissed by tapping
-    // outside, so always refresh.
     if (mounted) await _load();
   }
 

@@ -60,6 +60,8 @@ import 'package:pai_mobile/notifications/notification_service.dart';
 import 'package:pai_mobile/notifications/push_service.dart';
 import 'package:pai_mobile/protocol/device_enums.dart';
 import 'package:pai_mobile/schedules/schedule_service.dart';
+import 'package:pai_mobile/models/schedule.dart';
+import 'package:pai_mobile/ui/schedules/schedule_editor_sheet.dart';
 import 'package:pai_mobile/ui/schedules/schedules_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1735,6 +1737,16 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       ),
       PaiTab.skills: SkillsScreen(
         api: HttpSkillsApi(api),
+        onSchedule: (context, skill) => unawaited(
+          openScheduleEditor(
+            context,
+            service: _scheduleService!,
+            profileService: _profileService,
+            currentDeviceId: deviceId,
+            initialAction: '$kSkillActionPrefix${skill.id}',
+            initialTitle: skill.name,
+          ),
+        ),
         onRun: (message) {
           _handoff.submit(message);
           setState(() => page = PaiTab.chat.index);

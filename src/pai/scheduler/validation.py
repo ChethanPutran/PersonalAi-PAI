@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import croniter
@@ -36,6 +36,7 @@ DEVICE_EXECUTOR = "device_executor"
 MIN_PLUGIN_INTERVAL_SECONDS = 60
 MIN_REMINDER_INTERVAL_SECONDS = 10
 MAX_PARAMETERS_BYTES = 16_384
+SKILL_ACTION_PREFIX = "skill."  # a skill as one schedulable action: skill.<skill id>
 CRON_FIELD_COUNT = 5  # standard five-field cron
 # A schedule must not be able to create/delete schedules or tasks (self-replication).
 _NOT_SCHEDULABLE_PREFIXES = ("schedule.", "task.")
@@ -131,6 +132,7 @@ class SchedulableCapability(BaseModel):
     """One entry of GET /schedules/capabilities."""
 
     id: str
+    name: str = ""  # what people call it, when the id says little (a skill)
     description: str = ""
     plugin_id: str = ""
     device_ids: list[str] = Field(default_factory=list)
@@ -139,6 +141,28 @@ class SchedulableCapability(BaseModel):
     risk: Risk = "low"
     schedulable: bool = True
     blocked_reason: str | None = None
+    on_device: bool = Field(default=False, exclude=True)  # runs on one of ``device_ids``, not on the server
+
+
+class SkillStepCall(BaseModel):
+    """One step of a scheduled skill: a call with every value filled in, and where it runs."""
+
+    title: str
+    capability: str
+    parameters: dict[str, Any]
+    plugin_id: str
+    device_id: str
+    executor_id: str
+    keep_going: bool = False  # the skill goes on when this step fails
+
+
+class SkillPlan(BaseModel):
+    """What one scheduled run of a skill does: its steps in the order they run."""
+
+    skill_id: str
+    version: int
+    values: dict[str, Any]
+    steps: list[SkillStepCall]
 
 
 class FireTarget(BaseModel):
@@ -148,13 +172,27 @@ class FireTarget(BaseModel):
     device_id: str
     executor_id: str
     preflight: Preflight
+    skill: SkillPlan | None = None  # the action is a skill
 
     @property
     def requires_device(self) -> bool:
         return self.executor_id == DEVICE_EXECUTOR
 
 
-def _max_risk(a: str, b: str) -> Risk:
+class SkillActions(Protocol):
+    """Skills as schedulable actions (``pai.skills.scheduled`` implements it)."""
+
+    async def catalog(
+        self, user_id: str, actions: Mapping[str, SchedulableCapability]
+    ) -> list[SchedulableCapability]: ...
+
+    async def validate(self, user_id: str, spec: ScheduleSpec) -> ValidatedSchedule: ...
+
+    async def resolve(self, row: Any) -> FireTarget: ...
+
+
+def max_risk(a: str, b: str) -> Risk:
+    """The higher of two risk levels."""
     return a if _RISK_ORDER.get(a, 0) >= _RISK_ORDER.get(b, 0) else b  # type: ignore[return-value]
 
 
@@ -172,6 +210,7 @@ class ScheduleValidator:
         self.confirming_builtins: Mapping[str, str] = confirming_builtins if confirming_builtins is not None else {}
         self.devices = device_manager
         self.security = security_manager
+        self.skills: SkillActions | None = None  # wired in app_context; None = skills cannot be scheduled
 
     # ------------------------------------------------------------------ catalog
 
@@ -189,6 +228,7 @@ class ScheduleValidator:
                 requires_consent=False,
                 risk="low",
                 schedulable=True,
+                on_device=True,
             )
         )
         for cap_id in sorted(index):
@@ -218,8 +258,11 @@ class ScheduleValidator:
                     risk=pre.risk,
                     schedulable=not pre.blocked,
                     blocked_reason=pre.blocked_reason,
+                    on_device=first["executor_id"] == DEVICE_EXECUTOR,
                 )
             )
+        if self.skills is not None:
+            out += await self.skills.catalog(user_id, {entry.id: entry for entry in out})
         return out
 
     # ------------------------------------------------------------------ validate
@@ -252,6 +295,13 @@ class ScheduleValidator:
                 fire_at=fire_at,
             )
 
+        if spec.capability.startswith(SKILL_ACTION_PREFIX) and self.skills is not None:
+            self._raise(errors)
+            validated = await self.skills.validate(user_id, spec)
+            self._check_parameters_size(spec.model_copy(update={"parameters": validated.parameters}), errors)
+            self._raise(errors)
+            return validated.model_copy(update={"fire_at": fire_at})
+
         if spec.capability.startswith(_NOT_SCHEDULABLE_PREFIXES):
             errors.append(
                 FieldError(field="capability", message="a schedule cannot create, change or delete schedules or tasks")
@@ -270,7 +320,7 @@ class ScheduleValidator:
             self._raise(errors)
 
         target = await self._pick_target(user_id, spec, entry, errors)
-        self._check_parameters(spec, entry, errors)
+        self.check_parameters(spec.capability, spec.parameters, entry, errors)
         self._raise(errors)
         assert target is not None
 
@@ -325,7 +375,7 @@ class ScheduleValidator:
             # firing). Say so up front: it runs only under the user's standing consent (ISS-0141).
             return Preflight(
                 effect="approval_required",
-                risk=_max_risk("medium", manifest_risk),
+                risk=max_risk("medium", manifest_risk),
                 reason=self.confirming_builtins[capability],
             )
         if executor_id == MCP_EXECUTOR and manifest_risk in ("high", "critical"):
@@ -346,7 +396,7 @@ class ScheduleValidator:
             approved=False,
             dry_run=True,
         )
-        risk = _max_risk(str(getattr(decision.risk_level, "value", decision.risk_level)), manifest_risk)
+        risk = max_risk(str(getattr(decision.risk_level, "value", decision.risk_level)), manifest_risk)
         effect = {
             DecisionEffect.ALLOW: "allow",
             DecisionEffect.DENY: "deny",
@@ -356,6 +406,16 @@ class ScheduleValidator:
 
     async def resolve_for_fire(self, row: Any) -> FireTarget:
         """Resolve a due schedule against the CURRENT index (capability/device may have changed)."""
+        device_id = row.target_device_id
+        if row.executor == DEVICE_EXECUTOR and device_id and not await self.devices.is_connected(device_id):
+            # The index holds only connected devices, so nothing can be looked up now. The caller applies the missed-run
+            # rules to a device that is away; the denial counts only if it connects between the two looks.
+            away = Preflight(effect="deny", reason="the device was not connected")
+            return FireTarget(
+                plugin_id="", device_id=device_id, executor_id=DEVICE_EXECUTOR, preflight=away
+            )
+        if row.capability.startswith(SKILL_ACTION_PREFIX) and self.skills is not None:
+            return await self.skills.resolve(row)
         index = await self.router.describe_capabilities_with_schema(row.user_id)
         entry = index.get(row.capability)
         if entry is None:
@@ -447,11 +507,14 @@ class ScheduleValidator:
             errors.append(FieldError(field="parameters", message="parameters must be plain JSON"))
 
     @staticmethod
-    def _check_parameters(spec: ScheduleSpec, entry: dict[str, Any], errors: list[FieldError]) -> None:
+    def check_parameters(
+        capability: str, parameters: dict[str, Any], entry: dict[str, Any], errors: list[FieldError]
+    ) -> None:
+        """Add what is wrong with ``parameters`` for this capability."""
         from pai.planning.goal_decomposer import GoalDecomposer  # the planner's own check
 
         try:
-            GoalDecomposer._validate_params(spec.capability, spec.parameters, entry.get("parameters") or {})
+            GoalDecomposer._validate_params(capability, parameters, entry.get("parameters") or {})
         except ValueError as exc:
             errors.append(FieldError(field="parameters", message=str(exc)))
 

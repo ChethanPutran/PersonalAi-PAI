@@ -98,7 +98,7 @@ class _ScheduleCardState extends State<ScheduleCard> {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(s.capability, style: PaiText.mono(size: 12, color: p.strong)),
+                      Text(s.actionLabel, style: PaiText.mono(size: 12, color: p.strong)),
                       RiskChip(s.risk),
                     ],
                   )
