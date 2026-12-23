@@ -14,7 +14,7 @@
 | Version | 1.0 |
 | Related Documents | [PAI-FE-011 UI redesign](../13_frontend/ui_redesign.md) (board AdminPluginDetail), [permissions and scopes](../08_security/permissions_and_scopes.md), [task references / taint](../01_orchestration/dag_planner/task_references_design.md), [plugin lifecycle](plugin_lifecycle.md) |
 | Related ADRs | none |
-| Implementation References | `src/pai/plugins/policies.py`, `src/pai/storage/models.py` (`PluginPolicyModel`), `src/pai/tasks/manager.py` (`_mark_admin_asks`, `apply_authorization`, `_confirm_gate`), `src/pai/security/manager.py` (`confirmation_info`, `grant_agent_tools`), `src/pai/scheduler/validation.py` (`preflight`), `src/pai/api/routes/system.py` (`/system/plugins/{id}/policy`, `/system/plugin-policies`, `admin_create_user`), `src/pai/api/routes/auth.py` (register), `src/pai/api/admin/static/js/views/plugins.js`, `js/plugins_model.js` |
+| Implementation References | `src/pai/plugins/policies.py`, `src/pai/storage/models.py` (`PluginPolicyModel`), `src/pai/tasks/manager.py` (`gate`, `apply_authorization`, `_confirm_gate`), `src/pai/security/manager.py` (`confirmation_info`, `grant_agent_tools`), `src/pai/scheduler/validation.py` (`preflight`), `src/pai/api/routes/system.py` (`/system/plugins/{id}/policy`, `/system/plugin-policies`, `admin_create_user`), `src/pai/api/routes/auth.py` (register), `src/pai/api/admin/static/js/views/plugins.js`, `js/plugins_model.js` |
 
 ## 2. Problem Statement
 
@@ -54,7 +54,7 @@ Non-goals:
   admin `POST /system/users`, switching on (`UserPluginRepository.set_enabled`) every plugin marked "Enabled for new users"
   that is still a registered built-in plugin. A failure is logged and the account is created without them.
 - **Ask before each use**, in the order a task meets it:
-  1. `TaskManager.run` stamps the runtime task `metadata.admin_asks_each_use = true` (server-set; a plan can only add it,
+  1. `TaskManager.gate`, used by planned steps (`run`) and single actions (`execute_action`: agents), stamps the runtime task `metadata.admin_asks_each_use = true` (server-set; a plan can only add it,
      which only tightens).
   2. `apply_authorization`: the task inherits no pre-approval, and an ALLOW (no approval needed, a remembered grant, a
      pre-approval) becomes APPROVAL_REQUIRED with the reason "Your admin asks for approval each time this plugin is used."
@@ -115,6 +115,7 @@ Implemented. Not run against a live stack with real devices.
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-17 | 1.0 | First version: both policies, API, admin switches, tests (closes ISS-0372). |
+| 2026-12-23 | 1.1 | The policy also holds for an agent's own tool calls: one `TaskManager.gate` for both paths (ISS-0410). |
 
 ## 12. References
 

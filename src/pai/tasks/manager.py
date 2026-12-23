@@ -783,6 +783,29 @@ class TaskManager(Manager):
         task.authorization.required = bool(decision.tokens)
         await self.store.save(task)
 
+    async def gate(
+        self, task: Task, plugin_id: str, authorization: AuthorizationDecision | None, context: ExecutionContext
+    ) -> None:
+        """Decide whether a stored task waits for the user, before it is submitted. The one gate of planned steps
+        and of single actions (agents, the plugin tester): an action asks the same way whoever started it.
+
+        ``authorization``: the pre-check's decision, None for a built-in (nothing to authorize).
+        """
+        await self._mark_admin_asks(task, plugin_id)
+        if authorization is not None:
+            task.plugin = task.plugin or plugin_id
+            await self.apply_authorization(task, authorization, context)
+            return
+        if self._admin_asks(task):  # also a built-in that never asks on its own
+            reason = ASK_EACH_USE_REASON
+        elif task.capability in self.confirming_builtins and (not context.pre_approved or self._must_ask(task)):
+            reason = self.confirming_builtins[task.capability]  # a built-in that opted in to approval
+        else:
+            return
+        task.requires_confirmation = True
+        task.confirmation_reason = reason
+        await self.store.save(task)
+
     async def run(
         self,
         task_spec: TaskSpec,
@@ -1055,26 +1078,7 @@ class TaskManager(Manager):
                 )
                 create_span.set_attribute("task", task_view(runtime_task))
 
-                await self._mark_admin_asks(runtime_task, resolution.plugin_id)
-                if authorization is not None:
-                    runtime_task.plugin = runtime_task.plugin or resolution.plugin_id
-                    await self.apply_authorization(runtime_task, authorization, context)
-                elif resolution.capability in self.confirming_builtins and (
-                    not context.pre_approved or self._must_ask(runtime_task)
-                ):
-                    # A built-in that opted in to approval: pause behind the same gate as a plugin action.
-                    runtime_task.requires_confirmation = True
-                    runtime_task.confirmation_reason = (
-                        ASK_EACH_USE_REASON
-                        if self._admin_asks(runtime_task)
-                        else self.confirming_builtins[resolution.capability]
-                    )
-                    await self.store.save(runtime_task)
-                elif self._admin_asks(runtime_task):
-                    # A built-in that never asks on its own, but the admin asks each time its plugin is used.
-                    runtime_task.requires_confirmation = True
-                    runtime_task.confirmation_reason = ASK_EACH_USE_REASON
-                    await self.store.save(runtime_task)
+                await self.gate(runtime_task, resolution.plugin_id, authorization, context)
 
             # ---- 5. Submit through TaskManager ----
             async with tracer.span(
