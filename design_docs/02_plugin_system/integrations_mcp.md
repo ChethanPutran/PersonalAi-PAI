@@ -8,9 +8,9 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Proposed |
-| Implementation status | Phase 0 started 2026-12-23 (`uvicorn` upgraded). No integration code yet |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). No integration code yet |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 0.4 |
+| Version | 0.5 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | none yet. Expected: `src/pai/integrations/`, `src/pai/executors/mcp.py`, `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
 
@@ -77,6 +77,25 @@ under the same policy and would hold the user's token. **Decision (owner, 2026-1
 
 A device plugin over the operating system's media controls would work with any player and call no Spotify API. It is not planned;
 it would be a separate feature with its own design doc.
+
+### 4.2 Spike answers (phase 0, 2026-12-23)
+Tried with `mcp` 2.4.1 in its own environment; no account was connected.
+
+| Question | Answer | How it is known |
+|---|---|---|
+| Two processes refresh the same token | Safe: the SDK takes a lock in the shared store first. 6 rounds of 2 processes with 5 callers each made 1 refresh per round, and no refresh token was used twice | Run against a fake sign-in server that refuses a used refresh token |
+| What our store must do | `get` and an atomic `compare_and_set`, never from a cache. Fernet text differs on every write, so the old value is decrypted and compared inside the transaction with the row locked | SDK source |
+| Sign-in through `localhost` | Google accepts `http://localhost:<port>` and refuses any other bare IP address, so the SSH tunnel fits and `https://10.x.x.x` cannot | Google's validation rules. A real sign-in is still to be tried in phase 3 |
+| Refresh tokens of a Google app in "Testing" | They end after 7 days. An app "In production" does not have that limit, and tokens issued earlier keep it | Google's OAuth documentation |
+| Does GitHub's server need a Copilot plan | No, it is open to all GitHub users; only tools of paid features need the plan. An older GitHub blog post says otherwise, so phase 1 checks it with the owner's token | GitHub Docs |
+| Hugging Face without sign-in | 3 read-only tools: `hub_repo_details`, `hf_fs` (search, list and read for models, datasets, Spaces, papers and docs, as small commands) and `hf_whoami` (not offered). A model search took 1.3 s | Recorded `tools/list` and one call |
+| Microsoft Learn without sign-in | 3 read-only tools: `microsoft_docs_search`, `microsoft_docs_fetch`, `microsoft_code_sample_search`. One search returned 19,000 characters | Recorded `tools/list` and one call |
+| What the SDK adds to our lock file | `mcp`, `mcp-types`, `sse-starlette`, `python-multipart`, `pywin32` (Windows only); no other version changes | `uv lock` on a copy |
+
+What follows from it:
+- `auth: {kind: none}` is a third kind of connector. The user still switches it on.
+- `hf_fs` takes commands, so its connector description must teach the few forms PAI uses (search, list, read a card).
+- Still open for phase 3: one Google consent or three, and what Google asks of an unverified app that reads Gmail.
 
 ## 5. Proposed Design
 
@@ -191,8 +210,8 @@ home server: a real domain with HTTPS; or a loopback address (`http://localhost:
 machine or on a machine with an SSH tunnel to it (`ssh -L 9000:localhost:9000 <server>`). **Now:** the owner's `pai-https` (Caddy)
 serves a private IP address with its own private certificate (`tls internal`), so sign-in uses the tunnel. **Later:** a public name:
 set `PAI_HTTPS_HOST` to it, drop `tls internal` so Caddy gets a public certificate, open ports 80 and 443, and register the new
-callback address with each provider. Only `integrations.public_base_url` changes in PAI. The admin page checks this setting and says plainly what is wrong. Google's exact redirect rules, and whether an
-app left in "testing" loses its refresh token after a week, must be confirmed in the phase 3 spike.
+callback address with each provider. Only `integrations.public_base_url` changes in PAI. The admin page checks this setting and says plainly what is wrong. Google accepts the `localhost`
+address, and an app left in "testing" loses its refresh token after a week (4.2).
 
 **Google is three servers.** Tokens are stored per server, so Calendar, Gmail and Drive may mean three consents. The "Connect
 Google" card walks through the ones the user ticked. Whether one consent can cover all is a spike question.
@@ -345,8 +364,7 @@ Answered by the owner on 2026-12-23:
 2. A public HTTPS name will come later. Until then sign-in goes through a loopback address (5.5).
 3. Microsoft is both personal and work, with Outlook, Teams and OneDrive.
 
-For the phase 0 spike: Google redirect rules and refresh-token life for an unverified app; one consent or three; how `OAuthApp`
-behaves when two processes refresh; whether GitHub's server needs a Copilot plan (not stated in its docs).
+The phase 0 questions are answered in 4.2; the two that need a Google client are left for phase 3.
 
 ## 12. Change History
 
@@ -356,6 +374,7 @@ behaves when two processes refresh; whether GitHub's server needs a Copilot plan
 | 0.2 | 2026-12-23 | Owner decisions: no Spotify; loopback sign-in until there is a public name; Microsoft over Graph for both account kinds, no Work IQ |
 | 0.3 | 2026-12-23 | Added Hugging Face, Notion and Canva (owner; Todoist was considered and left out); they come before Google, so phases 3 to 6 moved by one |
 | 0.4 | 2026-12-23 | Phase 0, first part: `uvicorn` 0.27.1 to 0.58.0. Checked on the real server with both versions: device WebSocket (refusal code, 3 MiB frame, ping), live SSE, shutdown. One difference: after a complete shutdown the process ends by SIGTERM instead of with exit code 0 |
+| 0.5 | 2026-12-23 | Phase 0 finished: spike answers (4.2). New connector kind without sign-in |
 
 ## 13. References
 
