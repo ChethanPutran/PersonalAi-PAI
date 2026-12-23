@@ -91,6 +91,24 @@ yet, so applying it would sign users out every 30 minutes. `refresh_token_expira
 | Automatic updates (`update:` in `config.yaml`, `PAI_UPDATE_*`, `PAI_APP_ROOT`) | [`update-setup.md`](update-setup.md) |
 | Docker deployment | `deploy/gcp/.env.example` and [`deploy-gcp.md`](deploy-gcp.md) |
 
+## Behind a reverse proxy or a tunnel (`api.trusted_proxies`)
+
+When the backend is reached through cloudflared, Caddy or nginx, every request arrives from the proxy's address. The login
+throttle then puts every caller in one bucket: one person's 40 wrong passwords lock **everybody** out. Tell the backend which
+peers are proxies, so it believes the client address they forward (`CF-Connecting-IP`, else the first `X-Forwarded-For` hop):
+
+```yaml
+# config/config-prod.yaml or overrides.yaml; restart to apply
+api:
+  trusted_proxies:
+    - 172.25.0.0/16      # the docker network the proxy container shares with pai-backend
+```
+
+Find the value with `docker network inspect <network> --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'` (for a
+cloudflared container: the network it runs on, `docker inspect cloudflared --format '{{.HostConfig.NetworkMode}}'`). List only
+proxies: a trusted peer can claim any client address. Never add a range that ordinary clients connect from (the host's LAN,
+`0.0.0.0/0`). Leave it empty when clients reach the backend directly. Restart after changing it.
+
 ## Rules of thumb
 - Never commit `.env`. It is git-ignored; keep it that way.
 - Use different secrets for each environment (your laptop, a server, CI).

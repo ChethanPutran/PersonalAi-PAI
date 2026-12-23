@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.websockets import WebSocketState
 
+from pai.api.client_address import client_address
 from pai.api.dependencies import get_current_user, get_db, get_source_device_id, user_is_admin
 from pai.api.routes.task_stream import session_owned_by_other
 from pai.app_context import PAIAppContext, get_app_context
@@ -157,7 +158,7 @@ async def register_device(
     caller-supplied id. Otherwise mint a new id.
     """
     try:
-        client = request.client.host if request.client else "unknown"
+        client = client_address(request)
         logger.info(
             "Device registration from %s: name=%s existing_id=%s",
             client,

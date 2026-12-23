@@ -65,9 +65,17 @@ task was authorized. They must not be interchangeable.
 - `POST /auth/login` keeps two in-memory sliding windows (5 minutes): failures per (client address, e-mail), limit 10, and per client
   address, limit 40. Over the limit the answer is 429 with `Retry-After`, before the password is checked. A success clears the pair;
   unknown accounts count like wrong passwords. The counter lives on `app.state` (one per app), is bounded to 20 000 keys and is lost on
-  restart. Behind a reverse proxy all callers may share one address: the per-pair limit still holds per e-mail.
-- Not covered: password change and registration are not throttled; there is no per-account lockout on purpose (it would let anyone lock
-  a victim out). ISS-0091, ISS-0193.
+  restart.
+- **Real client address (ISS-0436, 2026-12-23).** The address is `pai.api.client_address.client_address(request)`: the direct peer,
+  unless that peer is in `api.trusted_proxies` (IPs / CIDR ranges, default empty); then `CF-Connecting-IP`, else the first
+  `X-Forwarded-For` hop, when it is a valid IP. Before this every caller behind the cloudflared tunnel shared the tunnel's address, so 40
+  failures in 5 minutes from anyone locked EVERY user out and the guessing budget was one global one. A header from an untrusted peer is
+  ignored (a direct caller cannot pick a fresh address per try).
+- **Per-account limit (ISS-0436).** A third window counts failures per e-mail from any address: 30 per hour, then 429 for that account,
+  so an attacker rotating addresses has a bounded budget per account. An address that signed in to that account successfully in the
+  last 30 days is exempt from this limit (still subject to the other two), so an attacker cannot lock the owner out from where the owner
+  usually signs in; the lock ends with the window. A success clears the account counter.
+- Not covered: password change and registration are not throttled. ISS-0091, ISS-0193, ISS-0436.
 
 ### Task tokens (`tokens/issuer.py`, `validator.py`)
 HMAC-SHA256 over canonical JSON, key `os.urandom(32)` per process, 300 s TTL, compared with `hmac.compare_digest`. Tokens are never persisted,
@@ -127,6 +135,7 @@ cached 30 s; deletion forgets it at once. **Login tokens now die with the accoun
 | 2026-12-13 | 1.2 | Login tokens revoked by password change and account deletion; `exp` required (F-SEC-A7) | ISS-0272 |
 | 2026-12-14 | 1.3 | Failed-login throttle on `/auth/login` | ISS-0091, ISS-0193 |
 | 2026-12-23 | 1.4 | Every `?token=` WebSocket (chat, agents, tasks, voice) authenticates through `authenticate_login_token` (revocation included); voice keeps only an owned source device | ISS-0434 |
+| 2026-12-23 | 1.5 | Throttle keyed on the real client behind a trusted proxy (`api.trusted_proxies`); per-account failure limit with known-address exemption | ISS-0436 |
 
 ## 12. References
 

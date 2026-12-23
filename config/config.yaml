@@ -21,6 +21,10 @@ api:
   prefix: /api/v1
   # Swagger UI (/docs), ReDoc (/redoc), /openapi.json: true = served, false = 404, null = only in development
   docs: null
+  # Reverse proxies / tunnels allowed to name the real client (CF-Connecting-IP, else the first X-Forwarded-For hop):
+  # IPs or CIDR ranges of the DIRECT peer. Empty = the peer address is used. Behind cloudflared/Caddy put the proxy's
+  # docker network subnet here, or every caller shares one login-throttle bucket (ISS-0436). Restart to change.
+  trusted_proxies: []
   # Other web origins allowed to call the API from a browser (a separately run dev front end). The admin panel, the
   # user web pages and the apps need none. "*" with allow_credentials is refused at startup. Production: off.
   cors:

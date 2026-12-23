@@ -24,6 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pai.api.client_address import client_address
 from pai.api.dependencies import get_current_user, get_db
 from pai.appearance import look_of_app, stamp_look
 from pai.plugins.policies import apply_new_account_defaults
@@ -156,7 +157,7 @@ async def _announce(request: Request, name: str, **data: Any) -> None:
     full address of an unknown account; best effort, never fails the request."""
     try:
         bus = request.app.state.context.orchestrator.event_bus
-        await bus.publish(name, {**data, "client": request.client.host if request.client else None}, distributed=False)
+        await bus.publish(name, {**data, "client": client_address(request)}, distributed=False)
     except Exception as exc:  # noqa: BLE001 - best-effort event; failure is logged and never fails the request
         logger.debug("user event {} not published: {}", name, exc)
 
@@ -324,7 +325,7 @@ async def login(
     logger.debug("Login attempt")
 
     throttle = _login_throttle(request)
-    address = request.client.host if request.client else "unknown"
+    address = client_address(request)
     wait = throttle.retry_after(address, email)
     if wait:
         logger.warning("Login throttled for address {} (retry in {}s)", address, wait)
@@ -494,7 +495,7 @@ async def reset_password(
     await session.commit()
     login_guard_for(context).forget(user.id)
     resets.attempts.succeeded(email)
-    _login_throttle(request).succeeded(request.client.host if request.client else "unknown", email)
+    _login_throttle(request).succeeded(client_address(request), email)
     logger.info("Password reset with an admin-issued code (user {})", user.id)
     await _announce(request, "user.password_reset", user_id=user.id)
     return ResetPasswordResponse()
