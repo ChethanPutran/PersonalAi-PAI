@@ -115,10 +115,7 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Icon(sch.isReminder ? Icons.alarm : Icons.bolt, size: 18, color: p.cyan),
-              Text(
-                sch.isReminder ? 'Reminder' : sch.capability,
-                style: sch.isReminder ? text.titleSmall : PaiText.mono(size: 13, color: p.strong),
-              ),
+              Text(sch.actionLabel, style: sch.isReminder ? text.titleSmall : PaiText.mono(size: 13, color: p.strong)),
               if (!sch.isReminder) RiskChip(sch.risk),
               if (consent != ConsentStatus.notRequired) ConsentChip(status: consent, expiresAt: sch.consent.expiresAt),
             ],

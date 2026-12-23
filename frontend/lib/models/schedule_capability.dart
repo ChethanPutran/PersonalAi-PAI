@@ -3,6 +3,9 @@ import 'schedule.dart';
 /// One action the user may schedule, as listed by `GET /schedules/capabilities`.
 class SchedulableCapability {
   final String id;
+
+  /// What people call it, when the id says little (a skill).
+  final String name;
   final String description;
   final String pluginId;
   final List<String> deviceIds;
@@ -16,6 +19,7 @@ class SchedulableCapability {
 
   const SchedulableCapability({
     required this.id,
+    this.name = '',
     this.description = '',
     this.pluginId = '',
     this.deviceIds = const [],
@@ -25,6 +29,9 @@ class SchedulableCapability {
     this.schedulable = true,
     this.blockedReason,
   });
+
+  /// What to call it on screen.
+  String get label => name.isEmpty ? id : name;
 
   bool get isReminder => id == kReminderCapability;
 
@@ -45,6 +52,7 @@ class SchedulableCapability {
     final schema = j['parameters_schema'];
     return SchedulableCapability(
       id: rawId.toString(),
+      name: j['name']?.toString() ?? '',
       description: j['description']?.toString() ?? '',
       pluginId: j['plugin_id']?.toString() ?? '',
       deviceIds: (j['device_ids'] is List) ? (j['device_ids'] as List).map((e) => e.toString()).toList() : const [],

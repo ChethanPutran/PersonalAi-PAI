@@ -822,6 +822,7 @@ def _build_skills(
     from pai.planning.strategies import HierarchicalLimits, HierarchicalStrategy
     from pai.skills.commands import register_skill_commands
     from pai.skills.draft import SkillDrafter
+    from pai.skills.scheduled import ScheduledSkills
 
     def is_known(capability: str) -> bool:
         registry = orchestrator.plugin_manager.registry
@@ -850,6 +851,9 @@ def _build_skills(
         outputs=getattr(orchestrator.task_manager, "attempt_repo", None),
     )
     orchestrator.skills = service
+    scheduler = orchestrator.scheduler_service
+    if scheduler.validator is not None:
+        scheduler.skill_runner = scheduler.validator.skills = ScheduledSkills(service, scheduler.validator)
     orchestrator.planner.goal_decomposer.guides = service.guides
     agent_runtime.use_guides(service.guides.block_for)
     register_skill_commands(orchestrator.command_registry, service)

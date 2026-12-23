@@ -22,6 +22,9 @@
 
 - **Run now** (`POST /api/v1/schedules/{id}/run`, owner only; `SchedulerService.run_now`): one run outside the timetable, `next_fire_at` unchanged. It is still a SCHEDULED run with the same checks as a timed one: capability and device re-resolved, a disconnected device is refused (`device_offline`, nothing queued), a blocked action is `denied` (403, recorded), and an action that needs approval runs only under the schedule's valid standing consent, else `needs_approval` (409, nothing runs, nothing recorded); the route cannot grant consent. One run at a time per schedule (`already_running`). A reminder is shown on its connected device (no push). The outcome is recorded like a timed run; the run's task metadata and the audit event carry `manual: true`, its request id is `schedule:<id>:manual:<time>`. 202 `ManualRunResult` (`outcome`, `request_id`, `task_id`). Tests: `tests/scheduler/test_run_now.py`.
 
+- **Skills** (PAI-ORCH-023): `skill.<skill id>` is a schedulable action whose steps run one after another; `ScheduleValidator.skills` and `SchedulerService.skill_runner` are wired in `app_context`. See [skills](../skills.md) section 9.
+- **A device that is away** (ISS-0432): `resolve_for_fire` looks at the connection before the capability index, which lists connected devices only, so the missed-run rules apply instead of "no longer available".
+
 ## 3. Implementation status
 
 Implemented. Evidence: `tests/scheduler/` (validation, authorize dry run, firing, misfire, migration, files roots, chat path, e2e) passes in the 2026-12-11 run (part of 730). The firing loop and misfire arithmetic were audited line by line in the deep audit (below).
@@ -48,4 +51,5 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
 | 2026-12-16 | 1.2 | Run now (`POST /schedules/{id}/run`) | The Automations screen's "Run now" (PAI-FE-011) |
 | 2026-12-22 | 1.3 | `ScheduleValidator.preflight` answers `approval_required` for a built-in that asks first (shares `TaskManager.confirming_builtins`); test `tests/scheduler/test_validation.py` | ISS-0141 |
+| 2026-12-23 | 1.5 | Skills as schedulable actions; an action whose device is away waits for it. Tests: `tests/scheduler/test_skill_schedules.py` | ISS-0432 |
 | 2026-12-22 | 1.4 | Interval runs are anchored on the due time (a catch-up skips to the next slot on the cadence); a fixed-hour cron skips the repeated hour at a DST fall-back; `_last_undeliverable` is reset by a run that gets through. Tests: `tests/scheduler/test_misfire.py` | ISS-0143, ISS-0144, ISS-0153 (part) |

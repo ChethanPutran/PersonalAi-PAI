@@ -681,7 +681,7 @@ class _QuietSchedulePane extends StatelessWidget {
     return PaiGroup(
       children: [
         PaiRow(
-          title: s.isReminder ? 'Reminder' : s.capability,
+          title: s.actionLabel,
           subtitle: words,
           subtitleColor: blocked ? p.amber : (consent == ConsentStatus.expiringSoon ? p.amber : p.green),
           chevron: false,

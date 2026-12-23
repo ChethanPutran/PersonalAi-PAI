@@ -14,9 +14,10 @@ import 'skill_editor.dart';
 /// One skill: what it does, its steps and last runs (a guide has neither), on/off and, for the user's own, edit and
 /// delete. One that comes with PAI is changed through a copy. Pops `true` when the user wants to run it.
 class SkillPage extends StatefulWidget {
-  const SkillPage({super.key, required this.skill, required this.api});
+  const SkillPage({super.key, required this.skill, required this.api, this.onSchedule});
   final Skill skill;
   final SkillsApi api;
+  final void Function(BuildContext context, Skill skill)? onSchedule;
 
   @override
   State<SkillPage> createState() => _SkillPageState();
@@ -142,6 +143,15 @@ class _SkillPageState extends State<SkillPage> {
         ),
       ),
     ),
+    if (canRun && widget.onSchedule != null)
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          key: const Key('skill-schedule'),
+          onPressed: () => widget.onSchedule!(context, _skill),
+          child: const Text('Run it on a schedule'),
+        ),
+      ),
     const SizedBox(height: PaiSpacing.lg),
     const PaiSectionHeader('Steps'),
     const SizedBox(height: PaiSpacing.sm),

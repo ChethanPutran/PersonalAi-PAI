@@ -439,10 +439,7 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    fact(
-                      'Action',
-                      Text(s.isReminder ? 'Reminder' : s.capability, style: PaiText.mono(size: 13, color: p.strong)),
-                    ),
+                    fact('Action', Text(s.actionLabel, style: PaiText.mono(size: 13, color: p.strong))),
                     Divider(height: 1, thickness: 1, color: d.hairline),
                     fact('Device', Text(_where, style: strongStyle)),
                     if (!s.isReminder) ...[

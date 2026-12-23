@@ -3,6 +3,9 @@ import '../ui/theme/pai_clock.dart';
 /// Capability id of the classic notification reminder (the "Reminder" action).
 const String kReminderCapability = 'system.notifications.show';
 
+/// A scheduled skill is the action `skill.<skill id>`.
+const String kSkillActionPrefix = 'skill.';
+
 /// How risky an action is (drives the chip colour and how loudly consent is asked for).
 /// Unknown wire values are treated as [high]: a risk we do not understand is shown cautiously.
 enum ScheduleRisk {
@@ -175,6 +178,13 @@ class Schedule {
 
   /// True for the classic notification reminder; false for a plugin action.
   bool get isReminder => capability == kReminderCapability;
+
+  /// What it runs, for a person: an id where there is nothing better.
+  String get actionLabel => isReminder
+      ? 'Reminder'
+      : capability.startsWith(kSkillActionPrefix)
+      ? 'Skill'
+      : capability;
 
   /// Approval is shown as "expiring soon" when fewer than this many days are left.
   static const Duration consentExpiringSoon = Duration(days: 3);

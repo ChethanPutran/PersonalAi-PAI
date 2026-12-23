@@ -29,9 +29,22 @@ String consentChipLabel(ConsentStatus status, DateTime? expiresAt) => switch (st
 };
 
 /// One-line, human summary of a parameters object for confirmation text.
+/// Where a scheduled skill keeps the steps its approval is for (`pai.skills.scheduled.STEPS_KEY`).
+const String _stepsKey = '_steps';
+
+String _line(String name, Object? value) => '$name: ${value is String ? value : jsonEncode(value)}';
+
+/// "step 1: docker.ps {"all":true}" for each step.
+Iterable<String> _stepLines(List<dynamic> steps) => [
+  for (final (i, s) in steps.whereType<Map<dynamic, dynamic>>().indexed)
+    ['step ${i + 1}: ${s['do']}', if (s['with'] != null) jsonEncode(s['with'])].join(' '),
+];
+
 String parametersSummary(Map<String, dynamic> params) {
   if (params.isEmpty) return 'none';
-  return params.entries.map((e) => '${e.key}: ${e.value is String ? e.value : jsonEncode(e.value)}').join('\n');
+  return params.entries
+      .expand((e) => e.key == _stepsKey && e.value is List ? _stepLines(e.value as List) : [_line(e.key, e.value)])
+      .join('\n');
 }
 
 class RiskChip extends StatelessWidget {
@@ -200,7 +213,7 @@ class ApprovalRequest {
   });
 
   factory ApprovalRequest.fromSchedule(Schedule s, {required String deviceLabel}) => ApprovalRequest(
-    capability: s.capability,
+    capability: s.actionLabel == 'Skill' ? 'Skill “${s.title}”' : s.capability,
     deviceLabel: deviceLabel,
     parameters: s.parameters,
     scheduleLabel: s.repeatLabel,
