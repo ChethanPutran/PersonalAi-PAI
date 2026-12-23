@@ -5,20 +5,17 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from pai.orchestration.orchestrator import TaskOrchestrator
+from pai.orchestration.failure_report import add_undo_hints
 from pai.plugins.manifest_models import CapabilitySpec
 
 
-def orch(hints):
-    """An orchestrator shell whose plugin manager knows `hints` {capability: undoHint or None}."""
+def plugins(hints):
+    """A plugin manager that knows `hints` {capability: undoHint or None}."""
     caps = {c: SimpleNamespace(undoHint=h) for c, h in hints.items()}
-    pm = SimpleNamespace(
+    return SimpleNamespace(
         get_plugin_for_capability=lambda c: SimpleNamespace(id="p") if c in caps else None,
         get_manifest=lambda pid: SimpleNamespace(get_capability=lambda c: caps.get(c)),
     )
-    o = TaskOrchestrator.__new__(TaskOrchestrator)
-    o.plugin_manager = pm
-    return o
 
 
 def results():
@@ -30,22 +27,22 @@ def results():
 
 def test_hint_of_a_completed_step_is_added_when_a_later_step_failed():
     rs = results()
-    out = orch({"files.write": "Delete the file it created.", "net.send": "x"})._add_undo_hints(rs)
+    out = add_undo_hints(rs, plugins({"files.write": "Delete the file it created.", "net.send": "x"}))
     assert out == [{"task_id": "a", "capability": "files.write", "undo": "Delete the file it created."}]
     assert rs[1]["hint"].startswith("Try later. Steps that already ran were not undone: files.write: Delete")
 
 
 def test_nothing_failed_or_nothing_declared_adds_nothing():
     ok = [dict(results()[0])]
-    assert orch({"files.write": "Delete it."})._add_undo_hints(ok) == []
+    assert add_undo_hints(ok, plugins({"files.write": "Delete it."})) == []
     rs = results()
-    assert orch({"files.write": None})._add_undo_hints(rs) == [] and rs[1]["hint"] == "Try later."
+    assert add_undo_hints(rs, plugins({"files.write": None})) == [] and rs[1]["hint"] == "Try later."
 
 
 def test_a_failing_lookup_never_breaks_the_reply():
-    o = orch({})
-    o.plugin_manager.get_plugin_for_capability = lambda c: 1 / 0
-    assert o._add_undo_hints(results()) == []
+    pm = plugins({})
+    pm.get_plugin_for_capability = lambda c: 1 / 0
+    assert add_undo_hints(results(), pm) == []
 
 
 def test_manifest_field_is_bounded():

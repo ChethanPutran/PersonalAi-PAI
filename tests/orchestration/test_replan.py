@@ -5,6 +5,7 @@ import asyncio
 import pai.orchestration.builtin_plugin_list  # noqa: F401
 from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.orchestrator import TaskOrchestrator
+from pai.orchestration.recovery_flow import RecoveryFlow
 from pai.planning.dag_models import DagResult, DagStatus, SkippedTask
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.taint import TAINTED_INPUTS_KEY
@@ -110,7 +111,7 @@ def ran():
 def run(o, plan, results, completed, failed, **kw):
     failed_entries = [results[1]]
     return asyncio.run(
-        o._replan_failed_steps(
+        RecoveryFlow(o).replan(
             plan=plan,
             ran_specs=ran(),
             failed=failed_entries,
@@ -434,7 +435,7 @@ def test_a_replacement_keeps_the_earlier_stage_outputs_available_for_references(
     results, completed, failed = state()
     prior = {"s1_task_1": {"output": {"entries": ["/data/a.log"]}, "capability": "files.list"}}
     asyncio.run(
-        make(Planner(new), dag)._replan_failed_steps(
+        RecoveryFlow(make(Planner(new), dag)).replan(
             plan=old_plan(),
             ran_specs=ran(),
             failed=[results[1]],

@@ -49,7 +49,7 @@ Trace 194f5523 was a failed request that could not be diagnosed from its own tra
 - Admin Traces: a "Repeated data" chip and highlight rows (`span_highlights.js`).
 
 ### 4.3 Failure attribution
-`dag.execute`: `failed_errors`, `skipped_reasons`. Root `trace.end`: `error`, `failed_steps`, `skipped_count` (`TraceSession.set_status(status, *, error=None, **end_attributes)`, `TaskOrchestrator._outcome_for_trace`). `task.create_initialized`: `plugin_id`. `long_term.get_relevant`: `connect_ms`, `execute_ms`, `fetch_ms`, `row_count`, `keyword_count`.
+`dag.execute`: `failed_errors`, `skipped_reasons`. Root `trace.end`: `error`, `failed_steps`, `skipped_count` (`TraceSession.set_status(status, *, error=None, **end_attributes)`, `failure_report.outcome_for_trace`). `task.create_initialized`: `plugin_id`. `long_term.get_relevant`: `connect_ms`, `execute_ms`, `fetch_ms`, `row_count`, `keyword_count`.
 
 ### 4.4 Code references
 `code_refs(exc, limit=6)` returns repo-relative `{file, line, function}`, innermost first, `pai` frames only; never source text, locals or absolute paths. `Span.__exit__` adds `error_origin` (`file:line in function`) and `code_refs` to any failing span (unless `error_detail` already has them); `views.error_view` exposes both. The admin assistant's `trace_errors` rows and `diagnose` return them and both tool descriptions tell the model to `read_source` those locations. The admin prompt was not versioned; the tool descriptions carry the instruction.

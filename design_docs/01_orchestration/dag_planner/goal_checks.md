@@ -180,7 +180,7 @@ A comes first because it is pure code, cheap, and removes the worst user-facing 
 
 ### 10.1 Outcome check (phase A)
 
-- Code: `pai/orchestration/outcome_check.py` (pure), `pai/planning/requirements.py` (`RequirementKind`, `Requirement`; phase C fills the checklist), wiring in `TaskOrchestrator._execute_plan_body` (Phase 1c, after the replan phase and before the reply) and `_check_outcome` / `_output_contracts`.
+- Code: `pai/orchestration/outcome_check.py` (pure), `pai/planning/requirements.py` (`RequirementKind`, `Requirement`; phase C fills the checklist), wiring in `TaskOrchestrator._execute_plan_body` (Phase 1c, after the replan phase and before the reply) and `outcome_flow.py` (`OutcomeFlow.check`).
 - When: after the LAST stage only (a stage that will be continued, or a wave of a hierarchical outline, is not checked) and never for a plan that asks a question (`chat.ask`). Without a checklist every tool step with a result is an implicit requirement (`s<stage>_<id>` for later stages); `chat.*`, `plan.continue` and the `plan.replan` note are not.
 - Contracts: the declared result shape from `CapabilityRouter.describe_capabilities_with_schema` (manifest `outputSchema`, built-in `output=`, the common shape when several plugins offer the id) and a manifest's `sideEffects` when one declares it. A device envelope (`{"ok", "data"}`) is unwrapped as references do. A field counts only when the declared shape has it WITH that type.
 - Evidence table as implemented (first match wins):
@@ -246,7 +246,7 @@ are off because each adds a call whose value is measured first (G4: none for a s
 
 - The planner flag `requirement_checklist` is set from the config (it was never set before). `Planner._record_requirements` keeps the
   checklist and the steps covering each part on `plan.metadata["requirements"]`.
-- `TaskOrchestrator._check_outcome` reads it (`requirements_from_record`) and passes it to `check_outcome`, so verdicts are per part
+- `OutcomeFlow.check` reads it (`requirements_from_record`) and passes it to `check_outcome`, so verdicts are per part
   (`r2 summarize it: NOT DONE`), not per step. A later stage gets the record as `context["requirements"]`
   (`_carried_requirements`); its plan merges its own steps into the same parts.
 - `outcome_check._combine`: a part answered by the reply (`answered_in_reply`) or whose steps left no result (replaced by a re-plan) is

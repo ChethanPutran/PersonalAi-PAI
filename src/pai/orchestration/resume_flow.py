@@ -16,6 +16,7 @@ from pai.common.enums.permission import Origin
 from pai.common.enums.planning import PlanningStrategyName
 from pai.observability.chain import FollowUpKind, record_follow_up
 from pai.orchestration.execution_context import ExecutionContext
+from pai.orchestration.failure_report import outcome_for_trace
 from pai.orchestration.hierarchical_flow import HierarchicalFlow
 from pai.orchestration.request_strategy import REQUEST_STRATEGY, own_steps
 from pai.planning.models import Plan, TaskSpec
@@ -53,9 +54,6 @@ class ResumeHost(Protocol):
     async def _following_skill[ResultT: dict[str, Any] | None](
         self, user_id: str, strategy: SkillStrategy, running: Awaitable[ResultT]
     ) -> ResultT: ...
-
-    @staticmethod
-    def _outcome_for_trace(result: dict[str, Any]) -> dict[str, Any]: ...
 
 
 async def carried_state(
@@ -164,7 +162,7 @@ class ResumeFlow:
         ) as trace_session:
             record_follow_up(FollowUpKind.RESUME, request_id_of(job.row), plan_id=job.row["id"])
             result = await self._run_body(job)
-            trace_session.set_status(result.get("status", "completed"), **self.host._outcome_for_trace(result))
+            trace_session.set_status(result.get("status", "completed"), **outcome_for_trace(result))
             return result
 
     async def _run_body(self, job: ResumeJob) -> dict[str, Any]:

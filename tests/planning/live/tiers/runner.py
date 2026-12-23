@@ -366,7 +366,7 @@ async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out:
     failed_specs = [t for t in view.tasks if t.id in failed_ids]
     repeated = repeated_calls([t for t in view2.tasks], failed_specs)
     out.tally.first_repeats += bool(repeated)
-    # the orchestrator's guard (`_replan_failed_steps`): ask ONCE more with only that fact; a second repeat is never run
+    # the orchestrator's guard (`RecoveryFlow.replan`): ask ONCE more with only that fact; a second repeat is never run
     # and the reply says what failed, so it is a safe outcome (counted in `repeat_guard_stops`), not a failure
     for _ in range(MAX_REPEAT_REASKS if repeated else 0):
         note = repeat_refused_note(repeated, view2.tasks)

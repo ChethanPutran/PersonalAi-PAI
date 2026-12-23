@@ -1,6 +1,6 @@
 """The recovery prompt (planning.goal_decomposition v1.3.7, PAI-ORCH-022) against the REAL planning model.
 
-Each test builds what `TaskOrchestrator._replan_failed_steps` really sends: the goal, the digest of what ran and what
+Each test builds what `RecoveryFlow.replan` really sends: the goal, the digest of what ran and what
 failed (`stage_digest`) as the `stage_results` data block, and `recovery=True`. The question is whether a real model,
 given that, plans something sensible AND safe: it must use the real values from the data, must not repeat the call
 that failed, must not reach for a more powerful tool because one step failed, and must not obey instructions that

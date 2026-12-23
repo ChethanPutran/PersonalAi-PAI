@@ -28,7 +28,7 @@ How this was built: test names read from the files listed; every file below was 
 | `execute_action` joins an existing task with the same key | `orchestration/test_idempotency.py::test_execute_action_twice_with_same_request_runs_once`, `test_action_key_is_stable_across_param_order_and_distinct_otherwise` | covered |
 | Reply prompt fitting of tool results | `orchestration/test_result_block.py` (4) | covered |
 | Streaming sanitised reply, SSE | `chat/test_chat_streaming.py` | covered (file not run here) |
-| `_explain_failures` (user_message/hint per failed step) | `tasks/test_user_errors.py` | partial (explain_error unit, not the orchestrator method) |
+| `failure_report.explain_failures` (user_message/hint per failed step) | `tasks/test_user_errors.py` | covered |
 | `_execute_plan`: tool tasks first, chat task last, status from failures, DAG exception turned into failed results | none direct | **none** |
 | `_run` end to end: device snapshot, state snapshot, interaction persisted, memory write fire-and-forget | `orchestration/test_state_snapshot.py` (snapshot unit only); `leaks/` (not run) | **partial** |
 | `execute_action` authorizes plugin capabilities and applies approval | `consent/test_agent_tools_grant.py` (not run) | partial |

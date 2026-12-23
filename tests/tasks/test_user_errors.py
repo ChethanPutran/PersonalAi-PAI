@@ -2,7 +2,7 @@
 
 import pytest
 
-from pai.orchestration.orchestrator import TaskOrchestrator
+from pai.orchestration.failure_report import explain_failures
 from pai.tasks.serialization import serialize_task
 from pai.tasks.user_errors import explain_error
 
@@ -76,13 +76,13 @@ def test_plan_results_get_user_messages_so_the_chat_reply_can_report_them():
         {"task_id": "c", "status": "skipped", "error": "dependency b failed"},
         {"task_id": "d", "status": "failed", "capability": "camera.capture", "error": ""},
     ]
-    TaskOrchestrator._explain_failures(results)
+    explain_failures(results)
     a, b, c, d = results
     assert "user_message" not in a
     assert b["error_kind"] == "denied" and "allowed to use" in b["user_message"] and b["hint"]
     assert "earlier step" in c["user_message"]
     assert "nothing reported why" in d["user_message"]
-    TaskOrchestrator._explain_failures(results)  # idempotent
+    explain_failures(results)  # idempotent
     assert b["user_message"].count("allowed to use") == 1
 
 

@@ -12,7 +12,7 @@
 | Created / Updated | 2026-12-12 / 2026-12-12 |
 | Version | 1.0 |
 | Related | [staged_planning.md](staged_planning.md) (PAI-ORCH-018, the data channel and taint rule it reuses), [../execution_engine/failure_classification.md](../execution_engine/failure_classification.md) (PAI-ORCH-019, the classes), [../execution_engine/task_verification.md](../execution_engine/task_verification.md) (PAI-ORCH-021, `verification_failed`), [../execution_engine/plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020, the plan versions) |
-| Implementation references | `planning/recovery.py` (`replan_decision`, `failed_steps`, `repeated_calls`, `rename_tasks`, `replan_stage`, `carried_after_failure`), `orchestration/orchestrator.py` (`_replan_failed_steps`, Phase 1b of `_execute_plan_body`), `prompts/planning/goal_decomposition` v1.3.7 (`recovery`), `planning/goal_decomposer.py` (`_render_prompt`), `planning/staging.py` (`stage_digest` names the failure class), `config/models/orchestration.py` (`replan_on_failure`, `replan_max_attempts`) |
+| Implementation references | `planning/recovery.py` (`replan_decision`, `failed_steps`, `repeated_calls`, `rename_tasks`, `replan_stage`, `carried_after_failure`), `orchestration/recovery_flow.py` (`RecoveryFlow.replan`, Phase 1b of `_execute_plan_body`), `prompts/planning/goal_decomposition` v1.3.7 (`recovery`), `planning/goal_decomposer.py` (`_render_prompt`), `planning/staging.py` (`stage_digest` names the failure class), `config/models/orchestration.py` (`replan_on_failure`, `replan_max_attempts`) |
 
 ## 2. Problem Statement
 
@@ -28,7 +28,7 @@ Non-goals: replanning after a permission denial, a timeout, a transient error or
 
 **When** (`recovery.replan_decision`): the flag is on, the budget (`replan_max_attempts`, default 1, at most 3) is not used up, and EVERY failed tool step failed because of its own call: `invalid_input`, `missing_dependency`, `verification_failed` or `plan_error` (the class the task manager recorded on the result, else the same classification of its error text). One failed step of any other class (a permission denial above all, but also a timeout whose outcome is unknown, a lost device, a transient error the retry loop already handled, or anything unclassified) means NO replan: a denied or declined step is never swapped for a different way of doing the same thing.
 
-**How** (`TaskOrchestrator._replan_failed_steps`, Phase 1b, after the tool results are merged and BEFORE any reply is composed, so there is one reply and one `plan.completed` / `plan.failed`):
+**How** (`RecoveryFlow.replan`, Phase 1b, after the tool results are merged and BEFORE any reply is composed, so there is one reply and one `plan.completed` / `plan.failed`):
 
 1. The planner is called with `recovery=True` and the outputs of what worked plus the failed steps (with their class) as the same boundary-escaped DATA block staged planning uses (`stage_results`). Prompt v1.3.7 adds a fixed, trusted RECOVERY section: plan only what is missing, never repeat a failed step with the same capability and parameters, a failure is never a reason to ask for more access, say plainly what could not be done.
 2. A replacement with no runnable step (only a reply), or one that repeats a failed call exactly (`repeated_calls`: same capability, same parameters), is refused: the failures stand.
