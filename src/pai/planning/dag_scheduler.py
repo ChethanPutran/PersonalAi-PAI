@@ -87,7 +87,7 @@ from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_tainted, 
 from pai.tasks.failure import classify_failure
 from pai.tasks.lifecycle import TaskControlError
 from pai.tasks.manager import TaskManager
-from pai.tasks.models import TaskResult
+from pai.tasks.models import TASK_CANCELLED, TaskResult
 from pai_bus import EventBus
 from pai_trace.tracer import get_tracer
 
@@ -608,7 +608,7 @@ class DAGScheduler(Lifecycle):
                             continue
                         # The item raised (or was cancelled): a gap with its reason, in its place.
                         if isinstance(outcome, asyncio.CancelledError):
-                            entry = failure_entry(i, items[i], "Task cancelled", _CANCELLED)
+                            entry = failure_entry(i, items[i], TASK_CANCELLED, _CANCELLED)
                         elif isinstance(outcome, RefError):
                             entry = failure_entry(i, items[i], str(outcome), outcome.code)
                         else:
@@ -769,7 +769,7 @@ class DAGScheduler(Lifecycle):
                             # A *child* was cancelled (e.g. the user cancelled that task).
                             # If the DAG itself were cancelled we'd have raised from
                             # asyncio.wait() above, not here.
-                            error = "Task cancelled"
+                            error = TASK_CANCELLED
                             res = TaskResult(task_id=tid, success=False, error=error)
                         except Exception as exc:  # noqa: BLE001 - one task must not abort the DAG; failed and logged
                             # One task blowing up (e.g. authorization denied) must not
@@ -780,7 +780,7 @@ class DAGScheduler(Lifecycle):
                         if tid in run.user_cancelled and (res is None or not res.success):
                             # The user killed this node; however the unwinding surfaced (a cancelled
                             # DB call can raise instead of CancelledError), it is a cancellation.
-                            error = "Task cancelled"
+                            error = TASK_CANCELLED
                             res = TaskResult(task_id=getattr(res, "task_id", None) or tid, success=False, error=error)
                         if res is None:
                             # wait=False: submitted, outcome not tracked.
@@ -821,7 +821,7 @@ class DAGScheduler(Lifecycle):
                             tid,
                             (
                                 NodeStatus.CANCELLED
-                                if status == "failed" and error == "Task cancelled"
+                                if status == "failed" and error == TASK_CANCELLED
                                 else NodeStatus.FAILED
                                 if status == "failed"
                                 else NodeStatus.COMPLETED
@@ -849,7 +849,7 @@ class DAGScheduler(Lifecycle):
                                 **routing,
                             ),
                         )
-                        if status == "failed" and error != "Task cancelled":
+                        if status == "failed" and error != TASK_CANCELLED:
                             new_failure = tid
                     if new_failure is not None and self.cancel_llm_on_failure:
                         # A step failed: the plan has already lost. Stop the model calls still running (they would only

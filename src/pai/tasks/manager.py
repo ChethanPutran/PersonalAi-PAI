@@ -40,6 +40,7 @@ from pai.tasks.attempts import attempt_values
 from pai.tasks.failure import RecoveryAction, classify_failure
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError, TaskLifecycle
 from pai.tasks.models import (
+    TASK_CANCELLED,
     Task,
     TaskAuthorization,
     TaskPhase,
@@ -1092,7 +1093,7 @@ class TaskManager(Manager):
             ) as submit_span:
                 t0 = time.perf_counter()
                 # Execute only through the secure execution gateway
-                result = await self.submit(runtime_task.id, wait=wait)
+                result = await self._submit_step(runtime_task.id, wait=wait)
                 submit_span.set_attribute(
                     "duration_ms",
                     round((time.perf_counter() - t0) * 1000, 1),
@@ -1344,8 +1345,33 @@ class TaskManager(Manager):
                 # cancelled. Only the latter should propagate.
                 current = asyncio.current_task()
                 if execution.cancelled() and (current is None or current.cancelling() == 0):
-                    return TaskResult(task_id=task_id, success=False, error="Task cancelled")
+                    return self._cancelled_result(task_id)
                 raise
+
+    async def _submit_step(self, task_id: str, *, wait: bool) -> TaskResult | None:
+        """``submit`` for a plan's step. When the user stopped it, that is its outcome, however the stop surfaced: the
+        step was not handed over yet (submitting a cancelled task is refused), or a database call it interrupted ended
+        in an ordinary error (ISS-0440)."""
+        try:
+            result = await self.submit(task_id, wait=wait)
+        except Exception:
+            if await self._was_cancelled(task_id):
+                return self._cancelled_result(task_id)
+            raise
+        if result is not None and not result.success and await self._was_cancelled(task_id):
+            return self._cancelled_result(task_id)
+        return result
+
+    @staticmethod
+    def _cancelled_result(task_id: str) -> TaskResult:
+        return TaskResult(task_id=task_id, success=False, error=TASK_CANCELLED)
+
+    async def _was_cancelled(self, task_id: str) -> bool:
+        """Whether the user stopped this task; also while ``cancel()`` is still storing that."""
+        if task_id in self._being_cancelled:
+            return True
+        task = await self.store.get(task_id)
+        return task is not None and task.status is TaskStatus.CANCELLED
 
     async def _confirm_if_needed(self, task: Task, pause_event: asyncio.Event) -> None:
         """Traced as `task.confirm` when the task needs confirmation (see `_confirm_gate` for the rules)."""
@@ -1902,6 +1928,11 @@ class TaskManager(Manager):
                 started_at=task.started_at,
                 completed_at=task.completed_at,
             )
+
+            if task.id in self._being_cancelled:
+                # cancel() is storing the end right now: a failure written here would beat it, or start a retry
+                span.set_attribute("action", "cancelled")
+                return result
 
             # Move to FAILED (a legal step to RETRYING), but only announce "failed"
             # when we are really giving up — a retried attempt is not a failure to the user.
