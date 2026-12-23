@@ -12,7 +12,7 @@ import secrets
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx2
 from loguru import logger
@@ -27,6 +27,7 @@ from mcp.client.oauth import (
 
 from pai.common.enums.integrations import AuthKind, SignInClient
 from pai.integrations.catalog import ConnectorSpec
+from pai.integrations.servers.local import LOCAL_SUFFIX
 from pai.integrations.service import IntegrationError, IntegrationService
 
 CLIENT_NAME = "PAI"
@@ -35,6 +36,7 @@ PAGE_ROUTE = "/integrations/oauth/start"
 LINK_SECONDS = 60.0  # to open the page
 SIGN_IN_SECONDS = 600  # to press its button and finish at the service
 MAX_OPEN_PER_USER = 10
+TIMEOUT_SECONDS = 30.0  # for each request to a sign-in server
 _DECLINED = "access_denied"
 
 
@@ -64,10 +66,14 @@ def _settings(spec: ConnectorSpec, keys: Mapping[SignInClient, ClientKeys]) -> S
     if spec.client is None:
         return ServerSettings(scopes=spec.scopes or None)
     company, own = COMPANIES[spec.client], keys[spec.client]
+    # One of PAI's own servers has an address that means nothing to the company, so it is not told.
+    local = (urlsplit(spec.url).hostname or "").endswith(LOCAL_SUFFIX)
+    unnamed: dict[str, str | None] = {"resource": None} if local else {}
     return ServerSettings(
         scopes=spec.scopes or None,
         client=RegisteredClient(issuer=company.issuer, client_id=own.client_id, client_secret=own.client_secret),
-        authorization_params=company.params,
+        authorization_params={**company.params, **unnamed},
+        token_params=unnamed,
     )
 
 
@@ -78,10 +84,11 @@ def build_oauth_app(
     keys: Mapping[SignInClient, ClientKeys],
     *,
     transport: httpx2.AsyncBaseTransport | None = None,
+    mounts: Mapping[str, httpx2.AsyncBaseTransport] | None = None,
 ) -> OAuthApp:
     """The one OAuth client of this server. ``address`` is where a browser reaches PAI's API;
-    ``keys`` has an entry for every company the connectors name."""
-    factory = None if transport is None else lambda: httpx2.AsyncClient(transport=transport)  # tests: no network
+    ``keys`` has an entry for every company the connectors name, ``mounts`` leads to PAI's own servers and
+    ``transport`` answers without a network (tests)."""
     return OAuthApp(
         CLIENT_NAME,
         store=store,
@@ -89,7 +96,7 @@ def build_oauth_app(
         server_settings={
             spec.url: _settings(spec, keys) for spec in connectors.values() if spec.auth is AuthKind.OAUTH
         },
-        http_client_factory=factory,
+        http_client_factory=lambda: httpx2.AsyncClient(transport=transport, mounts=mounts, timeout=TIMEOUT_SECONDS),
     )
 
 

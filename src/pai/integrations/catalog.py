@@ -48,7 +48,8 @@ class ToolRule(_Strict):
     parameters: dict[str, str] = Field(default_factory=dict)
     #: Parameters that name a person or an address: never filled from another step's result.
     literal: tuple[str, ...] = ()
-    subject: SubjectSource | None = None
+    subject: tuple[SubjectSource, ...] = ()
+    daily_limit: int | None = Field(default=None, ge=1)  # calls a day for each user, where all share an allowance
     timeout_seconds: int = Field(default=30, ge=1, le=120)
 
     @model_validator(mode="after")
@@ -109,8 +110,8 @@ class ConnectorSpec(_Strict):
         if self.account and self.account.tool not in self.tools:
             raise ValueError(f"account names a tool that is not offered: {self.account.tool}")
         for name, rule in self.tools.items():
-            source = self.tools.get(rule.subject.tool) if rule.subject else None
-            if rule.subject and (source is None or source.effect is not ToolEffect.READ):
+            sources = [self.tools.get(source.tool) for source in rule.subject]
+            if any(source is None or source.effect is not ToolEffect.READ for source in sources):
                 raise ValueError(f"the subject of {name} must come from a reading tool of this file")
         return self
 

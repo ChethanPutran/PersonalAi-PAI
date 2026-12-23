@@ -59,6 +59,35 @@ async def test_a_no_ends_it_and_nothing_was_done(world: World) -> None:
     assert done.cancel_outcome == "not_started" and published == []
 
 
+async def test_the_users_no_is_stored_also_when_the_database_is_slow(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stopping step must not write its own, poorer version of the end over it (ISS-0425)."""
+    manager = world.ctx.orchestrator.task_manager
+    asked = await world.run("demo.note", text="milk")
+    step, save = manager._running_tasks[asked.id], manager.store.save
+
+    async def slow_save(task: Task) -> Task:
+        if task.cancel_outcome is not None:
+            await asyncio.wait({step}, timeout=1)  # the step has ended before the user's no is stored
+        return await save(task)
+
+    published_events: list[str] = []
+    publish = manager._publish
+
+    async def noted(name: str, data: dict[str, object]) -> None:
+        published_events.append(name)
+        await publish(name, data)
+
+    monkeypatch.setattr(manager.store, "save", slow_save)
+    monkeypatch.setattr(manager, "_publish", noted)
+    await manager.cancel(asked.id, reason="User denied confirmation")
+    done = await manager.get(asked.id)
+    assert (done.status, done.cancel_outcome) == (TaskStatus.CANCELLED, "not_started")
+    assert "User denied confirmation" in str(done.error)
+    assert published_events.count("task.cancelled") == 1
+
+
 async def test_a_question_that_is_more_than_yes_or_no_is_declined_and_not_planned_around(world: World) -> None:
     first = await world.run("demo.publish", text="name")
     await world.approve(first, "once")

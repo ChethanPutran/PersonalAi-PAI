@@ -111,6 +111,7 @@ class TaskManager(Manager):
         self.authorizer = security_manager
         self._running_tasks: dict[str, asyncio.Task[Any]] = {}
         self._creating: dict[str, asyncio.Event] = {}  # idempotency keys whose runtime task is being created
+        self._being_cancelled: set[str] = set()  # ids whose end cancel() is storing right now
         self._paused: set[str] = set()  # ids of tasks the user has paused (deadlines stop counting)
         self._pre_approved_ids: set[str] = set()  # tasks the SERVER pre-approved (flag is never persisted)
         # Built-in capabilities that must be approved by the user before they run: id -> why (shown in the dialog).
@@ -1716,7 +1717,8 @@ class TaskManager(Manager):
                         # re-sending could repeat the action, so fail it (manual retry stays possible).
                         await self._fail_interrupted(task, "Interrupted by server shutdown (not retryable)")
                     raise
-                if not task.terminal:  # cancel() may already have recorded it
+                # cancel() has recorded it, or is doing so with the user's reason (ISS-0425)
+                if not task.terminal and task_id not in self._being_cancelled:
                     TaskLifecycle.cancel(task, "Task execution cancelled")
                     await self.store.save(task)
                     await self._publish("task.cancelled", task.to_dict())
@@ -1979,15 +1981,19 @@ class TaskManager(Manager):
             if dispatched and task.executor_id and self.executor_manager is not None:
                 ack_job = asyncio.create_task(self._cancel_on_executor(task, running))
 
-            # 2. Stop waiting right now — this unwinds the wrapper coroutine.
-            if running and not running.done():
-                running.cancel()
-            self._paused.discard(task_id)
+            # 2. Stop waiting right now — this unwinds the wrapper coroutine, which leaves storing the end to us.
+            self._being_cancelled.add(task_id)
+            try:
+                if running and not running.done():
+                    running.cancel()
+                self._paused.discard(task_id)
 
-            TaskLifecycle.cancel(task, reason or "Cancelled by user")
-            task.paused_from = None
-            task.cancel_outcome = None if dispatched else CancelOutcomeKind.NOT_STARTED
-            await self.store.save(task)
+                TaskLifecycle.cancel(task, reason or "Cancelled by user")
+                task.paused_from = None
+                task.cancel_outcome = None if dispatched else CancelOutcomeKind.NOT_STARTED
+                await self.store.save(task)
+            finally:
+                self._being_cancelled.discard(task_id)
             await self._publish("task.cancelled", task.to_dict())
 
             # 3. Record what the cancel achieved, then tell clients (task.updated).

@@ -1,0 +1,69 @@
+# YouTube. Google has no MCP server for it, so this one is PAI's own (src/pai/integrations/servers/youtube.py), inside the
+# backend: the address below exists nowhere else. Left out on purpose: uploads, comments, likes, subscribing, deleting and
+# public playlists. Captions can only be downloaded by somebody who may edit the video, so PAI cannot sum up what is said.
+id: youtube
+name: YouTube
+description: Search videos, see your playlists and subscriptions, and make private playlists or add videos after asking you. It cannot upload, comment or delete.
+auth: oauth
+client: google
+scopes: ["https://www.googleapis.com/auth/youtube"]
+account: {tool: get_account, field: name}
+url: https://youtube.pai.invalid/mcp
+keywords: "youtube video videos playlist playlists channel channels subscription subscriptions watch clip tutorial"
+tools:
+  get_account:
+    effect: read
+    description: The YouTube channel that is connected. Only needed when the user asks which account it is.
+  search:
+    effect: read
+    daily_limit: 25
+    description: >-
+      Find videos on YouTube by words, with title, channel, date and address. The number of searches a day is small: search
+      once with good words, not several times with slightly different ones.
+    parameters:
+      query: Words to look for, as a person would type them at YouTube.
+      limit: Videos to return, 1 to 50; 10 when left out.
+      newest_first: true for the newest videos first; the best matches first when left out.
+  get_video:
+    effect: read
+    description: >-
+      Details of one YouTube video: title, channel, length, date, views, likes and the text below it. Not what is said in
+      it; YouTube does not give that out.
+    parameters:
+      video_id: The id of the video or its address.
+  list_my_playlists:
+    effect: read
+    description: The user's own YouTube playlists with their ids, number of videos and who can see them.
+    parameters:
+      limit: Playlists to return, 1 to 50; 25 when left out.
+  get_playlist:
+    effect: read
+    description: One YouTube playlist by its id or address, with its title, number of videos and who can see it.
+    parameters:
+      playlist_id: The id of the playlist or its address.
+  list_playlist_items:
+    effect: read
+    description: The videos in one YouTube playlist, in its order, with their ids, titles and channels.
+    parameters:
+      playlist_id: The id of the playlist, from list_my_playlists, or its address.
+      limit: Videos to return, 1 to 50; 25 when left out.
+  list_subscriptions:
+    effect: read
+    description: The YouTube channels the user has subscribed to, by name. It does not say what is new on them.
+    parameters:
+      limit: Channels to return, 1 to 50; 25 when left out.
+  create_playlist:
+    effect: write
+    description: Make a new, empty playlist in the user's YouTube account. It is private; add videos with add_to_playlist.
+    parameters:
+      title: The name of the playlist.
+      description: A short text about it.
+  add_to_playlist:
+    effect: write
+    description: Add one video to one of the user's YouTube playlists. For several videos use one step for each.
+    parameters:
+      playlist_id: The id of the playlist, from list_my_playlists or create_playlist.
+      video_id: The id of the video or its address.
+    subject:
+      - {label: Video, tool: get_video, fields: [title, channel]}
+      - {label: Playlist, tool: get_playlist, fields: [title, visibility]}

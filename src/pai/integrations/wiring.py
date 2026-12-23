@@ -18,6 +18,8 @@ from pai.integrations.capabilities import EFFECT_POLICIES, service_manifest
 from pai.integrations.catalog import ConnectorSpec, load_connectors
 from pai.integrations.client import ServiceClient
 from pai.integrations.oauth import BrowserSignIn, ClientKeys, build_oauth_app
+from pai.integrations.servers import youtube
+from pai.integrations.servers.local import LocalServers
 from pai.integrations.service import IntegrationService
 from pai.notifications.feed import NewNotification, NotificationFeed, NotificationKind, NotificationLevel, SubjectType
 from pai.orchestration.builtin_metadata import (
@@ -31,6 +33,7 @@ from pai.plugins.manager import PluginManager
 from pai.security.manager import SecurityManager
 from pai.security.risk.registry import register_risk
 from pai.storage.repositories.oauth_store import DatabaseOAuthStore
+from pai_providers.quota import QuotaLedger
 
 
 def register_connector(spec: ConnectorSpec, plugins: PluginManager) -> None:
@@ -89,6 +92,7 @@ def build_integrations(
     feed: NotificationFeed,
     ask: AskAboutTask,
     api_prefix: str,
+    data_directory: Path,
     client: ServiceClient | None = None,
 ) -> IntegrationService | None:
     """The running service, known to the router, authorization and the executors; None while switched off."""
@@ -97,6 +101,7 @@ def build_integrations(
     keys = _client_keys(secrets)
     connectors = _usable(load_connectors(Path(config.directory)), keys)
     address = _address(config, api_prefix)
+    local = LocalServers({youtube.ORIGIN: youtube.build_app()})
 
     async def tell_the_user(user_id: str, connector_id: str) -> None:
         name = connectors[connector_id].name
@@ -117,12 +122,16 @@ def build_integrations(
     service = IntegrationService(
         connectors,
         sessions,
-        client or ServiceClient(max_result_bytes=config.max_result_bytes),
+        client or ServiceClient(max_result_bytes=config.max_result_bytes, mounts=local.mounts),
         on_change=router.invalidate,
         audit=security.audit_logger,
         forget_approvals=lambda user_id, capability: security.consents.revoke_grants(user_id, capability=capability),
         on_refused=tell_the_user,
-        oauth=build_oauth_app(connectors, DatabaseOAuthStore(sessions), address, keys) if address else None,
+        oauth=build_oauth_app(connectors, DatabaseOAuthStore(sessions), address, keys, mounts=local.mounts)
+        if address
+        else None,
+        usage=QuotaLedger(data_directory / "provider_usage" / "integrations.json"),
+        local_servers=local,
     )
     for spec in service.connectors.values():
         register_connector(spec, plugins)

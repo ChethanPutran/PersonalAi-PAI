@@ -173,9 +173,16 @@ def _problem_of(error: BaseException, refusals: list[int]) -> CallProblem | None
 class ServiceClient:
     """Lists and calls the tools of connected services."""
 
-    def __init__(self, *, max_result_bytes: int, transport: httpx2.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        max_result_bytes: int,
+        transport: httpx2.AsyncBaseTransport | None = None,
+        mounts: Mapping[str, httpx2.AsyncBaseTransport] | None = None,
+    ) -> None:
         self._max_result_bytes = max_result_bytes
         self._transport = transport  # tests answer without a network
+        self._mounts = mounts  # PAI's own servers, by address
 
     async def list_tools(self, spec: ConnectorSpec, credential: Credential) -> dict[str, ServerTool]:
         """What the server offers now, by name."""
@@ -259,6 +266,7 @@ class ServiceClient:
                         auth=credential if isinstance(credential, httpx2.Auth) else None,
                         timeout=seconds,
                         transport=self._transport,
+                        mounts=self._mounts,
                         event_hooks={"response": [note_refusal]},
                     ) as http,
                     # Results are data nobody trusts, so checking them would only cost a second request.

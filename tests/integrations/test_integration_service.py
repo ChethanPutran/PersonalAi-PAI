@@ -166,3 +166,15 @@ async def test_disconnecting_ends_it(bench: Bench) -> None:
     with pytest.raises(IntegrationError, match="not connected"):
         await bench.integrations.call("ana", *SEARCH)
     assert bench.changed == ["ana", "ana"]
+
+
+async def test_a_daily_share_is_each_users_own(bench: Bench, full_spec: ConnectorSpec) -> None:
+    bench.integrations.connectors = {"demo": full_spec}
+    for user in ("ana", "ben"):
+        await bench.integrations.connect(user, "demo", GOOD_TOKEN)
+    for _ in range(2):
+        await bench.integrations.call("ana", "demo", "note", {"text": "milk"})
+    with pytest.raises(ServiceCallError, match="your 2 calls") as used_up:
+        await bench.integrations.call("ana", "demo", "note", {"text": "milk"})
+    assert used_up.value.problem is CallProblem.RATE_LIMITED
+    assert await bench.integrations.call("ben", "demo", "note", {"text": "tea"}) == {"saved": "tea"}

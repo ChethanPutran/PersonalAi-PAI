@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented; Verified for decomposer/verifier/retrieval behaviour; defects F7, F27 |
 | Created / Updated | 2026-12-11 / 2026-12-20 |
-| Version | 1.9 |
+| Version | 1.10 |
 | Related | [dependency_resolution.md](dependency_resolution.md), [task_output_transfer.md](task_output_transfer.md), [request_pipeline.md](../request_pipeline.md) |
 | Implementation references | `src/pai/planning/models.py` (`TaskSpec`, `Plan`), `goal_decomposer.py` (`GoalDecomposer`), `planner.py` (`Planner`), `plan_verifier.py` (`PlanVerifier`), `coverage.py`, `capability_select.py`, `llm_capability_select.py`, `device_hint.py`; prompt `prompts/planning/goal_decomposition` |
 
@@ -82,4 +82,5 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-13 | 1.7 | Per-user step cap (`orchestration.max_parallel_steps_per_user`, default 8 in config.yaml) | ISS-0260 |
 | 2026-12-13 | 1.8 | Steps of one plan that touch the same file are ordered by `planning/resources.py` when `orchestration.resource_locks` is on (default off); see [resource_locking.md](resource_locking.md) (PAI-ORCH-026, ISS-0267) | Delivery item 8 |
 | 2026-12-20 | 1.9 | Capability retrieval keeps strong-hit families alongside top-ranked families, adds targeted synonyms and `%`/`percent` tokenization; 316-goal offline regression test | ISS-0388 |
+| 2026-12-23 | 1.10 | A denied step keeps the user's reason and `cancel_outcome` (`TaskManager.cancel` alone stores the end) | ISS-0425 |
 

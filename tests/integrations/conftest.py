@@ -80,14 +80,19 @@ def full_spec(spec: ConnectorSpec) -> ConnectorSpec:
     """The pretend service with a tool of each effect the tests need."""
     about = "This is a tool of a service that exists only in the tests of PAI."
     tools = {
-        "note": {"effect": "write", "description": f"Save a note. {about}", "parameters": {"text": "The note."}},
+        "note": {
+            "effect": "write",
+            "daily_limit": 2,
+            "description": f"Save a note. {about}",
+            "parameters": {"text": "The note."},
+        },
         "publish": {"effect": "outward", "description": f"Publish it. {about}", "parameters": {"text": "What."}},
         "send": {
             "effect": "outward",
             "description": f"Send a message. {about}",
             "parameters": {"to": "Who gets it.", "text": "The message.", "word": "What it answers."},
             "literal": ["to"],
-            "subject": {"label": "Answers", "tool": "look_up", "fields": ["word", "pages"]},
+            "subject": [{"label": "Answers", "tool": "look_up", "fields": ["word", "pages"]}],
         },
     }
     data = spec.model_dump(mode="json")
