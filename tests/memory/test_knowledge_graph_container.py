@@ -57,7 +57,7 @@ def bolt_uri() -> Iterator[str]:
         port = _docker("port", name, "7687/tcp").stdout.strip().splitlines()[0].rsplit(":", 1)[-1]
         yield f"bolt://127.0.0.1:{port}"
     finally:
-        _docker("rm", "-f", name)
+        _docker("rm", "-f", "-v", name)  # -v: its data too, half a GB each time
 
 
 @pytest.fixture
