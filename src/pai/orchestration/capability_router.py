@@ -23,11 +23,12 @@ import json
 import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pai.common.enums.integrations import MCP_EXECUTOR, SERVER_TARGET
 from pai.common.manager import Manager
 from pai.devices.manager import DeviceManager
 from pai.devices.models import DeviceStatus
@@ -84,6 +85,20 @@ class CapabilityTarget:
     plugin_version: str | None = None
 
 
+def needs_authorization(target: CapabilityTarget) -> bool:
+    """Plugins on devices and tools of connected services go through ``SecurityManager.authorize``; built-ins do not.
+    The one rule for planned steps and single actions."""
+    return target.requires_device or target.executor_id == MCP_EXECUTOR
+
+
+class ServiceTools(Protocol):
+    """Where the router asks which tools of connected services a user can use (``pai.integrations``)."""
+
+    async def entries(self, user_id: str) -> dict[str, dict[str, Any]]:
+        """Capability id -> its description, shaped like a built-in's."""
+        ...
+
+
 @dataclass(frozen=True)
 class _DeviceInstall:
     """A plugin installed AND enabled on a device: its version, and what the user allowed there."""
@@ -129,6 +144,7 @@ class _CacheEntry:
 
 class CapabilityRouter(Manager):
     name = "capability_router"
+    services: ServiceTools | None = None  # set at startup when integrations are switched on
 
     def __init__(
         self,
@@ -319,6 +335,9 @@ class CapabilityRouter(Manager):
         except CapabilityNotAvailable:
             return False
 
+    async def _service_entries(self, user_id: str) -> dict[str, dict[str, Any]]:
+        return await self.services.entries(user_id) if self.services is not None else {}
+
     async def list_capabilities(self, user_id: str) -> list[str]:
         index = await self._get_index(user_id)
         return sorted(index.keys())
@@ -354,6 +373,7 @@ class CapabilityRouter(Manager):
             targets_by_cap = await self.describe_capabilities(user_id)
             catalog = {p.id: p for p in self.plugin_manager.get_catalog()}
             builtin_schemas = self.builtin_registry.describe_with_schema() if self.builtin_registry is not None else {}
+            service_schemas = await self._service_entries(user_id)
 
             out: dict[str, dict[str, Any]] = {}
             missing_schema = 0
@@ -364,6 +384,10 @@ class CapabilityRouter(Manager):
                     entry = dict(builtin_schemas[cap_id])
                     entry["targets"] = targets  # keep the resolved targets
                     out[cap_id] = entry
+                    continue
+
+                if cap_id in service_schemas and targets[0]["executor_id"] == MCP_EXECUTOR:
+                    out[cap_id] = {**service_schemas[cap_id], "targets": targets}
                     continue
 
                 # ── Plugin: look up schema in the catalog ──
@@ -519,6 +543,20 @@ class CapabilityRouter(Manager):
                     "builtin_capabilities",
                     sorted(self.builtin_registry.describe_with_schema().keys()),
                 )
+
+            # ── Tools of the services this user connected: no device either ──
+            for cap_id, entry in (await self._service_entries(user_id)).items():
+                index[cap_id] = [
+                    CapabilityTarget(
+                        capability=cap_id,
+                        plugin_id=entry["targets"][0]["plugin_id"],
+                        device_id=SERVER_TARGET,
+                        executor_id=MCP_EXECUTOR,
+                        device_type="server",
+                        score=100.0,
+                        requires_device=False,
+                    )
+                ]
 
             # ---- 1. User-enabled plugins ----
             span.set_attribute("user_enabled_plugins", sorted(enabled_ids))

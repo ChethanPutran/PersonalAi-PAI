@@ -14,11 +14,13 @@ from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pai.common.enums.integrations import AuthKind, ConnectionStatus
+from pai.integrations.capabilities import tool_entry
 from pai.integrations.catalog import ConnectorSpec
 from pai.integrations.client import CallProblem, ServiceCallError, ServiceClient
 from pai.integrations.tools import offered_tools
 from pai.storage.models import IntegrationConnectionModel
 from pai.storage.repositories.integration import AlreadyConnectedError, IntegrationRepository
+from pai.tasks.failure import FailureClass
 
 MAX_TOKEN_CHARS = 4000
 MAX_ACCOUNT_CHARS = 200
@@ -30,6 +32,8 @@ _SERVICE_DOWN = frozenset({CallProblem.UNAVAILABLE, CallProblem.TIMEOUT, CallPro
 
 class IntegrationError(Exception):
     """Something the user can act on. ``code`` is stable, the message is shown as it is."""
+
+    failure = FailureClass.PERMISSION  # of a task: only the user can change it, so it is neither retried nor re-planned
 
     def __init__(self, code: str, message: str, *, status: int = 409) -> None:
         super().__init__(message)
@@ -124,6 +128,26 @@ class IntegrationService:
                 raise self._not_found()
             await session.commit()
         self._on_change(user_id)
+
+    # --------------------------------------------------------------- offering
+
+    async def entries(self, user_id: str) -> dict[str, dict[str, Any]]:
+        """Capability id -> description of every tool this user can use right now."""
+        out: dict[str, dict[str, Any]] = {}
+        async with self._sessions() as session:
+            repo = IntegrationRepository(session)
+            for row in await repo.list_for_user(user_id):
+                spec = self.connectors.get(row.connector_id)
+                if spec is None or row.status != ConnectionStatus.ACTIVE:
+                    continue
+                for tool in await repo.list_tools(user_id, row.id):
+                    if tool.enabled and tool.name in spec.tools:  # a tool can leave the connector file later
+                        out[spec.capability_id(tool.name)] = tool_entry(spec, tool.name, tool.definition)
+        return out
+
+    async def offers(self, user_id: str, capability: str) -> bool:
+        """May this user use this tool now: connected, accepted by the service and not switched off?"""
+        return capability in await self.entries(user_id)
 
     # --------------------------------------------------------------- calling
 

@@ -45,7 +45,7 @@ from pai.planning.references import (
     item_pointer,
     ref_denied,
 )
-from pai.planning.stage_first import PROBE_CAPABILITY_IDS
+from pai.planning.stage_first import only_reads
 from pai.security.consent.binding import BOUND_PARAMETERS
 from pai.security.risk.registry import classify_risk
 
@@ -53,8 +53,6 @@ from pai.security.risk.registry import classify_risk
 FOREACH_CHILD_KEY = "foreach_child"
 #: Separates a fan-out step's id from the index of its child (``heads#3``).
 CHILD_SEPARATOR = "#"
-#: What a step that fans out may be: read-only, never asks first (the staged-planning probe list is the same rule).
-FOREACH_CAPABILITY_IDS = PROBE_CAPABILITY_IDS
 #: Longest text of an item value kept in the fan-out result (which item a result belongs to; never the whole value).
 ITEM_PREVIEW_CHARS = 200
 #: Longest error text kept per failed item.
@@ -133,7 +131,7 @@ def capability_problem(capability: str | None, entry: Mapping[str, Any] | None =
     cap = capability or ""
     if cap.startswith(NO_REF_FAMILIES) or cap in BOUND_PARAMETERS:
         return f"{cap} runs only with parameters the user can see in the plan, so it cannot run once per item"
-    if cap not in FOREACH_CAPABILITY_IDS or classify_risk(cap) in _TOO_RISKY:
+    if not only_reads(cap) or classify_risk(cap) in _TOO_RISKY:
         return (
             f"{cap} cannot run once per item: only steps that read and never ask first can (such as files.read, "
             "files.stat, files.hash, git.log, web.search, data.select). Write one step per item instead, or ask"
@@ -284,7 +282,6 @@ def failure_entry(index: int, item: dict[str, Any], error: str, failure_class: s
 
 __all__ = [
     "CHILD_SEPARATOR",
-    "FOREACH_CAPABILITY_IDS",
     "FOREACH_CHILD_KEY",
     "ForeachErrorCode",
     "ForeachItemResult",

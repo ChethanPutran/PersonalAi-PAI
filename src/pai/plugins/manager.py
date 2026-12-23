@@ -46,6 +46,7 @@ class PluginManager(Manager):
         self.operations: PluginOperations | None = None
         # Provided by the backend itself (see pai.agent.plugin): catalog entries only, nothing to install.
         self._builtin_plugins: dict[str, PluginInfo] = {}
+        self._services: dict[str, PluginManifest] = {}  # outside services users connect (pai.integrations)
         self._device_manager: Any = None
 
         if isinstance(plugin_registry_dir, str):
@@ -141,6 +142,17 @@ class PluginManager(Manager):
         other, but never installed on a device."""
         self._builtin_plugins[info.id] = info
 
+    def register_service(self, manifest: PluginManifest) -> None:
+        """An outside service users connect (PAI-PLG-019). Authorization reads its manifest like any plugin's, but it is
+        not in the catalog: nobody installs it or switches it on there."""
+        self._services[manifest.id] = manifest
+        sensitive_rules.load_manifest(manifest)
+
+    @property
+    def services(self) -> dict[str, PluginManifest]:
+        """Service id -> its manifest."""
+        return self._services
+
     def get_catalog(self) -> list[PluginInfo]:
         return [*self.registry.get_catalog(), *self._builtin_plugins.values()]
 
@@ -150,7 +162,7 @@ class PluginManager(Manager):
         Anything deciding what a *device* may do must pass the version that device has
         installed, not rely on the default.
         """
-        return self.registry.get_manifest(plugin_id, version)
+        return self._services.get(plugin_id) or self.registry.get_manifest(plugin_id, version)
 
     def get_plugin_version(self, plugin_id: str, version: str | None) -> PluginInfo | None:
         return self.registry.get_info(plugin_id, version)

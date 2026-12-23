@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from croniter import croniter
 from pydantic import BaseModel, Field
 
+from pai.common.enums.integrations import MCP_EXECUTOR
 from pai.common.enums.permission import Origin
 from pai.planning.references import contains_reference
 from pai.plugins.policies import ASK_EACH_USE_SCHEDULE_REASON
@@ -327,7 +328,10 @@ class ScheduleValidator:
                 risk=_max_risk("medium", manifest_risk),
                 reason=self.confirming_builtins[capability],
             )
-        if executor_id != DEVICE_EXECUTOR:
+        if executor_id == MCP_EXECUTOR and manifest_risk in ("high", "critical"):
+            # Sending, sharing or deleting at a service is approved each time: nobody is there on a scheduled run.
+            return Preflight(effect="deny", risk=manifest_risk, reason="it needs your approval every time it runs")
+        if executor_id not in (DEVICE_EXECUTOR, MCP_EXECUTOR):
             # Server plugins and built-ins skip device authorization in TaskManager.run too.
             return Preflight(effect="allow", risk=manifest_risk)
         decision = await self.security.authorize(

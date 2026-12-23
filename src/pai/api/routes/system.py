@@ -1243,7 +1243,7 @@ def _policies(context: PAIAppContext) -> PluginPolicyService:
 
 def _known_plugin(context: PAIAppContext, plugin_id: str) -> bool:
     pm = context.orchestrator.plugin_manager
-    return pm.get_plugin(plugin_id) is not None
+    return pm.get_plugin(plugin_id) is not None or plugin_id in pm.services
 
 
 @router.get("/plugin-policies", dependencies=[Depends(get_current_admin)])

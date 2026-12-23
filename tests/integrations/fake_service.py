@@ -67,6 +67,14 @@ def build_server() -> MCPServer:
         return a + b
 
     @server.tool()
+    def note(text: str) -> dict[str, Any]:
+        return {"saved": text}
+
+    @server.tool()
+    def send(to: str, text: str) -> dict[str, Any]:
+        return {"sent": to}
+
+    @server.tool()
     def not_in_the_file() -> str:
         return "hidden"
 

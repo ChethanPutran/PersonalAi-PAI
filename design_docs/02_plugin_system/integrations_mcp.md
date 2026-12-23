@@ -8,11 +8,11 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: services can be connected and called in code; the planner, API and app do not use them yet |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`; the API and the screens to connect one are next |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 0.7 |
+| Version | 0.8 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
-| Implementation references | none yet. Expected: `src/pai/integrations/`, `src/pai/executors/mcp.py`, `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
+| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/executors/mcp.py`, `connectors/`. Expected: `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
 
 ## 2. Problem Statement
 
@@ -134,15 +134,19 @@ store, PKCE and issuer checks are done by the SDK. *Prerequisite, done
 ### 5.2 Why tools are per-user capabilities, not built-ins
 `BuiltinCapabilityRegistry` is one global list; MCP tools differ per user and change at run time. The router therefore gets
 a second source: `_build_index(user_id)` and `describe_capabilities_with_schema(user_id)` merge
-`IntegrationService.entries(user_id)`. Targets carry `executor_id="mcp_executor"`, `device_id="self"`,
+`IntegrationService.entries(user_id)`, read from the database; connecting, disconnecting and switching a tool drop the cached index at once. Targets carry `executor_id="mcp_executor"`, `device_id="self"`,
 `plugin_id=<connector id>`, `requires_device=False`.
 
 Today only targets with `requires_device=True` go through `SecurityManager.authorize`; built-ins skip it and rely on the
 global `confirming_builtins`. Integrations must **not** use that shortcut: both call sites (`TaskManager.run` and
-`orchestrator.execute_action`) get one explicit rule, `needs_authorization = requires_device or executor_id ==
-MCP_EXECUTOR`, so remembered grants, the admin "ask before each use" policy and audit apply to chat and agents alike. In
-`authorize`, "enabled for this user" means "has an active connection", and the per-device remote-access check is skipped
-for `device_id="self"` **only** when the executor is `mcp_executor`.
+`orchestrator.execute_action`) and the schedule check get one explicit rule, `needs_authorization` (`requires_device or executor_id ==
+MCP_EXECUTOR`), so remembered grants, the admin "ask before each use" policy and audit apply to chat and agents alike. In
+`authorize`, "enabled for this user" means `IntegrationService.offers`: an active connection with this tool on, asked again at
+every call. The per-device remote-access check is skipped for a service only, and a service is refused on any device but `"self"`.
+
+The manifest `authorize` needs is made from the connector file at startup (`capabilities.service_manifest`) and kept by
+`PluginManager.register_service`, outside the plugin catalog: a service is not installed or switched on there. A test keeps
+connector ids apart from every plugin and built-in family.
 
 ### 5.3 Names
 - Catalog connectors: `<connector>.<tool>`: `gmail.search_threads`, `calendar.list_events`, `drive.read_file_content`,
@@ -175,8 +179,9 @@ tools:                                   # allow-list: a tool not named here is 
 - `literal` parameters (recipients, share targets) never take a `$ref`: an address found in an e-mail cannot flow there.
 - Descriptions shown to the planner are **ours**, for tools and for their parameters. A server that changes its text cannot instruct the
   model. Only the parameters named in the file are offered; types and required ones come from the server's schema.
-- `classify_risk` learns the catalogue at startup; an `x_` tool, or any tool without an entry, is HIGH. The default stays
-  fail-closed even if the catalogue fails to load.
+- The table is `capabilities.EFFECT_POLICIES`, the one place that turns an effect into safety rules. At startup `wiring.py` hands
+  each tool's risk, `literal` parameters and "only reads" to the static registries that planning and authorization already use.
+- If the catalogue cannot be loaded, PAI does not start; a tool without a rule is never offered or authorized. `x_` tools (phase 5) will be HIGH.
 - Server annotations (`readOnlyHint`...) are shown to the user as a hint and never used in a decision. The MCP spec says the
   same: they are untrusted.
 
@@ -246,6 +251,7 @@ runs (schedules) decline. A link in such a question is shown with its host and o
 | Token expired or revoked | Connection becomes `needs_reconnect`, its tools leave the index, user gets a notification with a Reconnect button; not retried |
 | Missing scope | "Gmail needs one more permission" with a button; never requested silently |
 | 429 or 5xx, timeout | Reads: retried with backoff, `Retry-After` respected. Writes: not retried, since they may have happened |
+| Not connected, or the tool is switched off | `permission`: only the user can change it, so it is neither retried nor planned around |
 | Tool returns `isError` | `invalid_input`, so the existing replanning may correct the call |
 | Tool vanished or its schema changed | Snapshot refreshed and planned once more; a custom tool is switched off until the user looks at it |
 | Server down | Breaker per connector and user: 3 failures open it for 2 minutes |
@@ -287,8 +293,9 @@ someone else's = 404; device tokens refused. Admin: `/admin/integrations` (which
 set or missing, callback check, counts and errors; never a user's content).
 
 ### 5.12 Configuration
-`integrations:` `enabled` (false), `public_base_url`, `connectors` (offered ids), `custom_servers`, `allowed_internal_hosts`, `call_timeout_seconds`
-(30), `max_result_bytes` (65536), `tools_refresh_hours` (24). Reloadable except `enabled`. Turning integrations on should go with
+Built: `integrations:` `enabled` (false), `directory` (`./connectors`), `max_result_bytes` (65536); all read at startup. The time limit is
+per tool, in the connector file. Added when needed: `public_base_url`, `connectors` (offered ids), `custom_servers`, `allowed_internal_hosts`,
+`tools_refresh_hours`. Turning integrations on should go with
 `orchestration.capability_retrieval`, or about 50 more tools reach every planner prompt.
 
 ## 6. Frontend
@@ -383,6 +390,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 0.5 | 2026-12-23 | Phase 0 finished: spike answers (4.2). New connector kind without sign-in |
 | 0.6 | 2026-12-23 | Phase 1, first part: connector files for GitHub, Hugging Face and Microsoft Learn, their checks, the tables and encrypted tokens. Parameters are described in PAI's words too; the tables hold only what phase 1 needs |
 | 0.7 | 2026-12-23 | Phase 1, second part: the client, the schema filter and `IntegrationService`. Tried on the live Hugging Face and Microsoft Learn servers; GitHub refused a made-up token as it should |
+| 0.8 | 2026-12-23 | Phase 1, third part: the tools are capabilities with authorization, approvals, audit, risk and taint. Tested through the whole app with a pretend service: chat, agent, schedule, admin policy, two users. An error that names its own `FailureClass` is no longer classified from its words. Found on the way: the admin policy did not hold for agents (ISS-0410, fixed) |
 
 ## 13. References
 

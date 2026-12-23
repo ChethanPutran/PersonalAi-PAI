@@ -24,6 +24,8 @@ from pai.devices.manager import DeviceManager
 from pai.executors.builtin import BuiltinExecutor
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
+from pai.integrations.service import IntegrationService
+from pai.integrations.wiring import build_integrations
 from pai.llm.cost import CostTracker
 from pai.llm.router import LLMRouter, config_route_models, config_router_inputs
 from pai.memory.manager import MemoryManager
@@ -97,6 +99,7 @@ class PAIAppContext:
     )
     notification_feed: Any | None = None  # NotificationFeed: the app's bell, GET /notifications (pai.notifications)
     alerts: Any | None = None  # AlertService: admin alerts, /admin/alerts (pai.alerts); started by the lifespan
+    integrations: IntegrationService | None = None  # connected services (pai.integrations); None = switched off
     skills: SkillService | None = None  # the user's step-by-step processes (pai.skills, PAI-ORCH-023)
     backups: Any | None = None  # BackupService: admin Backups page (pai.backups, PAI-API-008)
     watches: Any | None = None  # WatchService: watch a job on a device, notify on finish/failure (pai.watch)
@@ -373,6 +376,14 @@ def create_app_context(config: Config) -> PAIAppContext:
     # Executor — registered under the name the router will route to
     builtin_executor = BuiltinExecutor(builtin_registry)
     executor_manager.register(builtin_executor)
+    integrations = build_integrations(
+        config.integrations,
+        database.sessionmaker,
+        plugins=plugin_manager,
+        router=capability_router,
+        security=security_manager,
+        executors=executor_manager,
+    )
 
     plugin_guard = PluginGuard(session_factory=database.sessionmaker)
 
@@ -751,6 +762,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     return PAIAppContext(
         orchestrator=orchestrator,
         skills=skills,
+        integrations=integrations,
         password_resets=PasswordResets(lifetime_minutes=config.security.authentication.password_reset_code_minutes),
         web_search=web_search,
         maps=maps,

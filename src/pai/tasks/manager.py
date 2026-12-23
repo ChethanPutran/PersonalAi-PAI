@@ -25,7 +25,7 @@ from pai.executors.scheduler import ExecutorScheduler
 from pai.files import DeviceCandidate, DeviceChoice, NeedsDeviceChoice, choose_device, has_path_parameter
 from pai.observability.views import error_view, task_result_view, task_view
 from pai.orchestration.capability_resolver import CapabilityResolution, CapabilityResolver
-from pai.orchestration.capability_router import CapabilityTarget
+from pai.orchestration.capability_router import CapabilityTarget, needs_authorization
 from pai.orchestration.device_selector import DeviceSelector
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.foreach import FOREACH_CHILD_KEY, ForeachErrorCode
@@ -1024,8 +1024,7 @@ class TaskManager(Manager):
                 source_device_id=context.source_device_id,
             ) as auth_span:
                 authorization = None
-                if target.requires_device:
-                    # Plugin capability — needs full device+plugin authorization.
+                if needs_authorization(target):
                     authorization = await self.authorizer.authorize(
                         user_id=context.user_id,
                         capability=resolution.capability,

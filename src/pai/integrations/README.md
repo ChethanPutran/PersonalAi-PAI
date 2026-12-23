@@ -1,8 +1,8 @@
 # Integrations
 
 Outside services a user connects to their account over the Model Context Protocol (MCP). Design:
-`design_docs/02_plugin_system/integrations_mcp.md` (PAI-PLG-019). **In progress:** services can be connected and called in code; the planner, the API and the
-app do not use them yet.
+`design_docs/02_plugin_system/integrations_mcp.md` (PAI-PLG-019). **In progress:** the tools of a connected service work in chat, for agents and in schedules; the API and the
+screens to connect one do not exist yet. Off by default: `integrations.enabled` (config.yaml, read at startup).
 
 | Part | Does |
 |---|---|
@@ -11,6 +11,9 @@ app do not use them yet.
 | `client.py` `ServiceClient` | One call to one server: time limit, result cut at `max_result_bytes`, every failure mapped to a `CallProblem` and a `FailureClass` |
 | `tools.py` | Lays the file's rules over the server's schema: types from the server, texts from the file |
 | `service.py` `IntegrationService` | Connect (tries the token first), new token, disconnect, switch a tool, call; leaves a failing service alone for two minutes |
+| `capabilities.py` | A service's tools as PAI sees them: `EFFECT_POLICIES` (effect -> risk, asks, how long an approval lasts), the manifest for authorization, the entry for the planner |
+| `wiring.py` | The one place that connects the feature to the router, authorization, risk levels, planning and executors at startup |
+| `pai/executors/mcp.py` `McpExecutor` | Runs a task through `IntegrationService.call` |
 | `pai/storage/repositories/integration.py` | Connections, their tools and their encrypted tokens, always per user |
 | `pai/security/encryption.py` | One key per purpose from `SECURITY__ENCRYPTION_KEY` |
 
