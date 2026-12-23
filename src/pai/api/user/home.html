@@ -173,7 +173,7 @@ const $=id=>document.getElementById(id);
 // an expired one is dropped and the form comes back.
 (function(){
   let tok=null;
-  try{tok=sessionStorage.getItem(TOKEN_KEY)||localStorage.getItem(TOKEN_KEY)}catch{}
+  try{tok=localStorage.getItem(TOKEN_KEY)||sessionStorage.getItem(TOKEN_KEY)}catch{}
   PaiSiteHeader.signedOut('#account');   // the header's "Sign in" goes to the card on this page
   if(!tok)return;
   const show=on=>{
@@ -229,7 +229,7 @@ $('auth-form').addEventListener('submit',async e=>{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password:pw})});
     const d=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(r.status===409?'That email is already registered. Try signing in.':msg(d));
-    try{sessionStorage.setItem(TOKEN_KEY,d.access_token)}catch{}
+    try{localStorage.setItem(TOKEN_KEY,d.access_token);sessionStorage.removeItem(TOKEN_KEY)}catch{}   // shared by every tab
     $('password').value=$('confirm').value='';
     await (window.PAIWebDevice && PAIWebDevice.start(d.access_token));   // show this browser under Devices
     location.href='/chat';

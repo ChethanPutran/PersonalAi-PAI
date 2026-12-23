@@ -93,6 +93,11 @@
 <script src="/web-device.js"></script>
 <script>
 const TOKEN_KEY = "pai.settings.token";   // the key the home, chat and settings pages read
+// localStorage, not sessionStorage: every tab of this browser profile shares it, so a new tab is signed in too (the
+// admin panel does the same). It lasts until sign-out or the token expires.
+function keepToken(token) {
+    try { localStorage.setItem(TOKEN_KEY, token); sessionStorage.removeItem(TOKEN_KEY); } catch (e) { /* storage blocked: the chat page asks again */ }
+}
 const $ = id => document.getElementById(id);
 let mode = "login";
 
@@ -182,7 +187,7 @@ $("auth-form").addEventListener("submit", async event => {
             return;
         }
         if (d.two_factor_required) { askCode(d.challenge_token); return; }   // two-step verification (PAI-SEC-014)
-        try { sessionStorage.setItem(TOKEN_KEY, d.access_token); } catch (e) { /* storage blocked: the chat page asks again */ }
+        keepToken(d.access_token);
         if (mode === "register" && name) {
             // The name is optional and set after the account exists; a failure here must not block signing in.
             await fetch("/api/v1/account/profile", {
@@ -197,7 +202,7 @@ $("auth-form").addEventListener("submit", async event => {
 });
 
 async function finish(token) {
-    try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) { /* storage blocked: the chat page asks again */ }
+    keepToken(token);
     await (window.PAIWebDevice && PAIWebDevice.start(token));   // show this browser under Devices
     location.href = "/chat";
 }

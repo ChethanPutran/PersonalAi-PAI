@@ -30,6 +30,11 @@
     },
     onSignOut: function (fn) { handler = fn; },
   };
+  // Signed out in another tab of this browser profile (the token is shared through localStorage): reload, and the page
+  // shows its signed-out state instead of failing on its next call. key null = all of this site's storage was cleared.
+  window.addEventListener("storage", function (e) {
+    if ((e.key === TOKEN_KEY || e.key === null) && !e.newValue && e.storageArea === localStorage) location.reload();
+  });
   document.addEventListener("click", function (e) {
     var out = e.target.closest && e.target.closest("#qacct-out");
     if (out) {

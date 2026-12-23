@@ -195,7 +195,7 @@ code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: var(--ac
     faq.hidden = !faqShown; none.hidden = shown + faqShown > 0;
   });
   var KEY = "pai.settings.token", token = null;
-  try { token = sessionStorage.getItem(KEY) || localStorage.getItem(KEY); } catch (e) { token = null; }
+  try { token = localStorage.getItem(KEY) || sessionStorage.getItem(KEY); } catch (e) { token = null; }
   if (!token) return;
   fetch("/api/v1/account/profile", { headers: { Authorization: "Bearer " + token } })
     .then(function (r) { return r.ok ? r.json() : null; })

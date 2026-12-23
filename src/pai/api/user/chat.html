@@ -376,7 +376,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 "use strict";
 const API = "/api/v1", TOKEN_KEY = "pai.settings.token";
 const $ = id => document.getElementById(id);
-const store = { get(k){ try{ return sessionStorage.getItem(k) || localStorage.getItem(k) }catch{ return null } },
+const store = { get(k){ try{ return localStorage.getItem(k) || sessionStorage.getItem(k) }catch{ return null } },
                 del(k){ try{ sessionStorage.removeItem(k); localStorage.removeItem(k) }catch{} } };
 let token = store.get(TOKEN_KEY), deviceId = null;
 let sessionId = null, sessions = [], abort = null, busy = false;
