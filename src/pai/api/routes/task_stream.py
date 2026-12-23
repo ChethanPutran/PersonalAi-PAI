@@ -1,8 +1,14 @@
 """Shared live-status streaming for a chat session (WebSocket and SSE).
 
 Both transports show the same thing: every ``task.*`` and ``dag.*`` event whose
-payload carries this ``session_id``. The subscribe / filter / bounded-queue logic and
-the session-ownership rule live here so the two transports cannot drift apart.
+payload carries this ``session_id`` AND the caller's ``user_id``. The subscribe / filter /
+bounded-queue logic and the session-ownership rule live here so the two transports cannot
+drift apart.
+
+Why both: session ids are not secrets and not all of them have a chat-session row
+(``tester:<user_id>``, ``schedule:<id>``), so the session check alone let any signed-in user
+read another user's task parameters and results (ISS-0435). An event without a ``user_id`` is
+dropped (fail closed); every ``task.*`` / ``dag.*`` publisher sets one.
 """
 
 from __future__ import annotations
@@ -47,13 +53,23 @@ class StreamAccess(StrEnum):
     UNAVAILABLE = "unavailable"  # no event bus
 
 
+async def session_owned_by_other(context: Any, session_id: str, user_id: str) -> bool:
+    """True when ``session_id`` is an existing chat session of ANOTHER user.
+
+    Used wherever a request names a session id: a caller may use a new id or one of their own,
+    never someone else's (their task events would show in that user's session stream).
+    """
+    async with context.database.session() as db:
+        result = await db.execute(select(ChatSessionModel.user_id).where(ChatSessionModel.id == session_id))
+        owner = result.scalar_one_or_none()
+    return owner is not None and owner != user_id
+
+
 async def check_stream_access(context: Any, session_id: str, user_id: str) -> StreamAccess:
     """A not-yet-existing session is allowed (the first POST creates it under the caller);
-    an existing one must belong to ``user_id``."""
-    async with context.database.session() as db:
-        result = await db.execute(select(ChatSessionModel).where(ChatSessionModel.id == session_id))
-        existing = result.scalar_one_or_none()
-    if existing is not None and existing.user_id != user_id:
+    an existing one must belong to ``user_id``. Events are ALSO filtered by user
+    (``SessionEventStream``), so an id without a row shows only the caller's own events."""
+    if await session_owned_by_other(context, session_id, user_id):
         return StreamAccess.FORBIDDEN
     if context.orchestrator.event_bus is None:
         return StreamAccess.UNAVAILABLE
@@ -61,16 +77,25 @@ async def check_stream_access(context: Any, session_id: str, user_id: str) -> St
 
 
 class SessionEventStream:
-    """``async with SessionEventStream(bus, session_id) as s: ev = await s.next()``.
+    """``async with SessionEventStream(bus, session_id, user_id=uid) as s: ev = await s.next()``.
+
+    Only events of this session that belong to ``user_id`` are queued.
 
     The bus awaits each handler and does not isolate slow ones, so the handler only
     pushes to a bounded local queue (drop-oldest on overflow) that the transport drains.
     """
 
     def __init__(
-        self, event_bus: Any, session_id: str, *, maxsize: int = 100, patterns: tuple[str, ...] = STREAM_PATTERNS
+        self,
+        event_bus: Any,
+        session_id: str,
+        *,
+        user_id: str,
+        maxsize: int = 100,
+        patterns: tuple[str, ...] = STREAM_PATTERNS,
     ) -> None:
         self._bus, self._session_id, self._patterns = event_bus, session_id, patterns
+        self._user_id = user_id
         self._queue: asyncio.Queue[StreamedEvent] = asyncio.Queue(maxsize=maxsize)
         self._sub_ids: list[str] = []
 
@@ -87,6 +112,8 @@ class SessionEventStream:
     async def _on_event(self, event: Event) -> None:
         if event.data.get("session_id") != self._session_id:
             return
+        if event.data.get("user_id") != self._user_id:
+            return  # another user's event under the same id, or no owner: never shown
         item = StreamedEvent(event=getattr(event.event_type, "value", str(event.event_type)), data=dict(event.data))
         try:
             self._queue.put_nowait(item)

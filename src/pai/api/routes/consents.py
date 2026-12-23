@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user, get_db, user_is_admin
+from pai.api.routes.task_stream import session_owned_by_other
 from pai.app_context import PAIAppContext, get_app_context
 from pai.security.consent.binding import ParamBinding
 from pai.security.consent.models import ConsentGrant, ParamPreview, PreflightResult
@@ -154,6 +155,8 @@ async def preflight(
     device = await dm.get(payload.device_id)
     if device is None or getattr(device, "user_id", None) not in (None, user_id):
         raise HTTPException(404, "Device not found")
+    if payload.session_id and await session_owned_by_other(context, payload.session_id, user_id):
+        raise HTTPException(403, "Session belongs to another user")  # ISS-0435
     online = await dm.is_connected(payload.device_id)
     plugin_id, manifest = await resolve_plugin(context, user_id, payload.capability, payload.device_id)
     return await context.orchestrator.security_manager.preflight(

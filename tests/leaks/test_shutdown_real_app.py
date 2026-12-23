@@ -189,7 +189,7 @@ async def test_real_app_shutdown_leaves_nothing_behind_and_inflight_tasks_stay_r
         assert orch.dag_scheduler._runs == {}  # run bookkeeping released
 
         # ---- an SSE stream that is open when the server stops ----
-        sse = SessionEventStream(orch.event_bus, "leak-session")
+        sse = SessionEventStream(orch.event_bus, "leak-session", user_id="leak-user")
         await sse.__aenter__()
 
         async def never_disconnected():

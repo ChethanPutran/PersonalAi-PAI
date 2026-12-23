@@ -29,6 +29,7 @@ from pai.agent.models import AgentInfo, AgentLimits, AgentSpec, AgentState
 from pai.agent.plugin import AGENT_PLUGIN_DISABLED_MESSAGE, AGENT_PLUGIN_ID
 from pai.agent.runtime import AgentRuntime
 from pai.api.dependencies import get_current_user, get_source_device_id
+from pai.api.routes.task_stream import session_owned_by_other
 from pai.app_context import PAIAppContext, get_app_context
 from pai.security.tokens.login_revocation import authenticate_login_token
 
@@ -102,6 +103,8 @@ async def start_agent(
         )
     except ValidationError as exc:
         raise HTTPException(422, str(exc)) from exc
+    if body.session_id and await session_owned_by_other(context, body.session_id, user_id):
+        raise HTTPException(403, "Session belongs to another user")  # ISS-0435
     try:
         return await runtime.spawn(user_id, spec, session_id=body.session_id)
     except AgentError as exc:

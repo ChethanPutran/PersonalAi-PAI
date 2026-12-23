@@ -508,7 +508,7 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
         return
 
     # ── 3. Subscribe (shared with the SSE route) ──
-    stream = SessionEventStream(event_bus, session_id)
+    stream = SessionEventStream(event_bus, session_id, user_id=user_id)
     await stream.__aenter__()
 
     await websocket.accept()
@@ -575,7 +575,7 @@ async def task_events_sse(
     if access == StreamAccess.UNAVAILABLE:
         raise HTTPException(503, "Status stream unavailable")
 
-    stream = SessionEventStream(context.orchestrator.event_bus, session_id)
+    stream = SessionEventStream(context.orchestrator.event_bus, session_id, user_id=user_id)
     await stream.__aenter__()
 
     async def body() -> AsyncIterator[str]:

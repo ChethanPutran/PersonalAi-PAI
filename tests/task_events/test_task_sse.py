@@ -47,11 +47,11 @@ async def gone_after(n: int):
 
 
 async def test_stream_frames_ids_filtering_and_cleanup(bus):
-    stream = SessionEventStream(bus, "s1")
+    stream = SessionEventStream(bus, "s1", user_id="u1")
     async with stream:
-        await bus.publish("task.started", {"session_id": "s1", "task_id": "t1"})
-        await bus.publish("task.started", {"session_id": "OTHER", "task_id": "x"})  # other session: filtered
-        await bus.publish("dag.task_finished", {"session_id": "s1", "task_id": "a", "status": "completed"})
+        await bus.publish("task.started", {"session_id": "s1", "user_id": "u1", "task_id": "t1"})
+        await bus.publish("task.started", {"session_id": "OTHER", "user_id": "u1", "task_id": "x"})  # other session
+        await bus.publish("dag.task_finished", {"session_id": "s1", "user_id": "u1", "task_id": "a", "status": "completed"})
         await bus.publish("chat.status", {"session_id": "s1"})  # not task./dag.: ignored
         await asyncio.sleep(0.1)
 
@@ -70,7 +70,7 @@ async def test_stream_frames_ids_filtering_and_cleanup(bus):
 
 
 async def test_heartbeat_comments_when_idle(bus):
-    stream = SessionEventStream(bus, "s1")
+    stream = SessionEventStream(bus, "s1", user_id="u1")
     async with stream:
         is_disc = await gone_after(3)
         chunks = [c async for c in sse_events(stream, session_id="s1", is_disconnected=is_disc, heartbeat_seconds=0.03)]
@@ -79,7 +79,7 @@ async def test_heartbeat_comments_when_idle(bus):
 
 
 async def test_stream_ends_when_client_disconnects(bus):
-    stream = SessionEventStream(bus, "s1")
+    stream = SessionEventStream(bus, "s1", user_id="u1")
     async with stream:
         it = sse_events(stream, session_id="s1", is_disconnected=await gone_after(0), heartbeat_seconds=0.02)
         got = [c async for c in it]
@@ -87,10 +87,10 @@ async def test_stream_ends_when_client_disconnects(bus):
 
 
 async def test_slow_consumer_drops_oldest_not_blocks(bus):
-    stream = SessionEventStream(bus, "s1", maxsize=3)
+    stream = SessionEventStream(bus, "s1", user_id="u1", maxsize=3)
     async with stream:
         for i in range(10):
-            await bus.publish("task.updated", {"session_id": "s1", "n": i})
+            await bus.publish("task.updated", {"session_id": "s1", "user_id": "u1", "n": i})
         await asyncio.sleep(0.2)
         seen = []
         while (ev := await stream.next_or_none(0.05)) is not None:
@@ -99,11 +99,6 @@ async def test_slow_consumer_drops_oldest_not_blocks(bus):
 
 
 # ───────────────────────── the route ─────────────────────────
-
-
-class _Row:
-    def __init__(self, user_id):
-        self.user_id = user_id
 
 
 class _FakeDB:
@@ -121,7 +116,7 @@ class _FakeDB:
         return self
 
     def scalar_one_or_none(self):
-        return None if self.owner is None else _Row(self.owner)
+        return self.owner  # the owner's user id (the query selects only that column)
 
 
 def ctx(bus, owner=None):
@@ -140,7 +135,7 @@ async def test_route_streams_events_with_sse_headers(bus):
     it = resp.body_iterator
     assert (await it.__anext__()).startswith("retry:")
     assert (await it.__anext__()).startswith(": connected")
-    await bus.publish("task.completed", {"session_id": "s1", "task_id": "t9"})
+    await bus.publish("task.completed", {"session_id": "s1", "user_id": "u1", "task_id": "t9"})
     frame = parse(await asyncio.wait_for(it.__anext__(), 5))
     assert frame["event"] == "task.completed" and frame["data"]["task_id"] == "t9" and frame["id"] == "1"
     await it.aclose()
@@ -191,3 +186,35 @@ async def test_query_token_accepted_only_on_the_sse_path(authed_client):
     assert (
         await authed_client.get(f"{API_PREFIX}/tasks", headers={"Authorization": f"Bearer {tok}"})
     ).status_code == 200
+
+
+# ───────────────────────── one user never sees another's events (ISS-0435) ─────────────────────────
+
+
+@pytest.mark.parametrize("session_id", ["tester:u1", "schedule:sch_1", "s1"])
+async def test_other_users_events_under_the_same_session_id_are_never_streamed(bus, session_id):
+    """Session ids without a chat row (plugin tester, schedules) pass the ownership check, so the
+    stream itself must drop every event that is not the caller's, and events with no owner."""
+    mine = SessionEventStream(bus, session_id, user_id="u1")
+    theirs = SessionEventStream(bus, session_id, user_id="u2")
+    async with mine, theirs:
+        await bus.publish("task.completed", {"session_id": session_id, "user_id": "u1", "result": "secret"})
+        await bus.publish("dag.completed", {"session_id": session_id, "user_id": "u1"})
+        await bus.publish("task.started", {"session_id": session_id, "task_id": "no-owner"})
+        await bus._event_queue.join()
+        got_mine = [ev.event for ev in [await mine.next_or_none(0.05) for _ in range(3)] if ev]
+        got_theirs = await theirs.next_or_none(0.05)
+    assert got_mine == ["task.completed", "dag.completed"]
+    assert got_theirs is None
+
+
+async def test_route_stream_for_an_id_without_a_row_shows_only_the_callers_events(bus):
+    resp = await tasks_routes.task_events_sse("tester:u1", FakeRequest(), user_id="u2", context=ctx(bus, owner=None))
+    it = resp.body_iterator
+    assert (await it.__anext__()).startswith("retry:")
+    assert (await it.__anext__()).startswith(": connected")
+    await bus.publish("task.completed", {"session_id": "tester:u1", "user_id": "u1", "result": "secret"})
+    await bus.publish("task.completed", {"session_id": "tester:u1", "user_id": "u2", "task_id": "own"})
+    frame = parse(await asyncio.wait_for(it.__anext__(), 5))
+    assert frame["data"]["task_id"] == "own" and "secret" not in json.dumps(frame)
+    await it.aclose()
