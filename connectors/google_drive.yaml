@@ -64,10 +64,10 @@ tools:
       emailAddress: The mail address of the person, only one the user gave; always needed.
       role: reader to look, commenter to comment or writer to change it. reader unless the user says more.
     literal: [emailAddress]
-    subject: {label: File, tool: get_file_metadata, fields: [title, mimeType]}
+    subject: [{label: File, tool: get_file_metadata, fields: [title, mimeType]}]
   trash_file:
     effect: destructive
     description: Move one file or folder of the user's Google Drive to the trash. Drive empties the trash after 30 days.
     parameters:
       fileId: The id of the file, from search_files.
-    subject: {label: File, tool: get_file_metadata, fields: [title, mimeType]}
+    subject: [{label: File, tool: get_file_metadata, fields: [title, mimeType]}]

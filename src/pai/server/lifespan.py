@@ -114,6 +114,8 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
             await context.channels.start()
         if getattr(context, "terminal", None) is not None:
             await context.terminal.start()
+        if context.integrations is not None:
+            await context.integrations.start()
         if getattr(context, "managed_servers", None) is not None:
             await context.managed_servers.initialize()  # reconciles containers with the records, starts the idle timer
         if getattr(context, "admin", None) is not None:
@@ -205,6 +207,8 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
         uploads = getattr(getattr(context.orchestrator, "documents", None), "uploads", None)
         if uploads is not None:
             await run_step(report, "document_uploads", uploads.shutdown, timeout=5.0)
+        if context.integrations is not None:
+            await run_step(report, "integrations", context.integrations.shutdown, timeout=5.0)
         if getattr(context, "managed_servers", None) is not None:
             await run_step(report, "managed_servers", context.managed_servers.shutdown, timeout=5.0)
         if getattr(context, "session_summarizer", None) is not None:

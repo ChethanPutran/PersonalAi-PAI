@@ -8,11 +8,11 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts Phase 3 built: Google Calendar, Gmail and Drive with the owner's own client at Google; left: a real sign-in. Phase 4 built, never tried with a real account: the search rule, the complete approval, questions of a service, and sending, sharing and deleting at Google |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts Phase 3 built: Google Calendar, Gmail and Drive with the owner's own client at Google; left: a real sign-in. Phase 4 built, never tried with a real account: the search rule, the complete approval, questions of a service, and sending, sharing and deleting at Google. Phase 5 in progress: YouTube is built, servers a user adds are left |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 1.8 |
+| Version | 1.9 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
-| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `docs/installation/google-services.md`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/` |
+| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `docs/installation/google-services.md`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `src/pai/integrations/servers/`, `connectors/` |
 
 ## 2. Problem Statement
 
@@ -126,7 +126,7 @@ connectors/<id>.yaml (reviewed)      user connects an account (app / web)
    SecurityManager.authorize (generated manifest, our risk, grants, admin policy, audit)
       |
    McpExecutor --> McpClient --> remote server (Streamable HTTP)
-                            \--> pai-mcp-servers (in process: YouTube, Microsoft)
+                            \--> integrations/servers (in process: YouTube, Microsoft)
 ```
 
 | Component | Responsibility |
@@ -137,7 +137,7 @@ connectors/<id>.yaml (reviewed)      user connects an account (app / web)
 | `integrations/client.py` | Opens a `Client`, lists and calls tools, timeouts, size caps, error mapping, SSRF guard |
 | `integrations/capabilities.py` | Tool + connector rule -> capability entry and generated `PluginManifest` |
 | `executors/mcp.py` `McpExecutor` | Third executor id `mcp_executor`; runs one authorized task |
-| `packages/pai-mcp-servers` | PAI's own MCP servers (YouTube, later Microsoft); imports nothing from `pai` |
+| `src/pai/integrations/servers/` | PAI's own MCP servers (YouTube, later Microsoft); each imports nothing else from `pai` |
 
 **Library:** the official Python SDK, `mcp>=2.4,<3`. It speaks 2026-07-28 and falls back to the older handshake. Its
 `OAuthApp` is made for this case: consent starts in one HTTP request and finishes in another, pending state lives in our
@@ -190,7 +190,7 @@ tools:                                   # allow-list: a tool not named here is 
 
 - One tool of a server can be two of PAI's: `create_event` (for the user alone, `write`) and `create_event_with_guests` (`outward`) are the same
   tool there, with other parameters offered. This replaced the planned `effect_rules`, which would have judged each call by its values.
-- `subject` names a reading tool that says what an id in the call stands for (an event's title and start). PAI looks it up itself for the
+- `subject` names reading tools that say what an id in the call stands for (an event's title and start). PAI looks it up itself for the
   approval, because a text written by the model could be wrong. If it cannot, the approval says so.
 - Known limit: a comment in Notion or Canva is approved with the account, the whole text and the page's or design's *id*, not its title. The
   services do not publish what their results look like; a `subject` is added once a real result was seen.
@@ -222,7 +222,7 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 | canva | `search_designs`, `read_design`, `list_comments`, folders, `list_brand_kits`, `get_export_formats`, `export_design`, `get_new_design` | `copy_design`, `create_design`, `create_folder`, `move_to_folder` | built: `add_comment`, `reply_to_comment`; left out: editing inside a design, brand templates, uploads |
 | huggingface | `hf_fs`, `hub_repo_details` (public, no account) | none | none planned |
 | huggingface_account | `whoami`, `browse`, `repo_details` (the user's own, private too) | none | running Spaces, images |
-| youtube (ours) | `search`, `get_video`, `list_my_playlists`, `list_playlist_items`, `list_subscriptions` | `create_playlist`, `add_to_playlist` | none |
+| youtube (ours) | `search`, `get_video`, `list_my_playlists`, `get_playlist`, `list_playlist_items`, `list_subscriptions` | `create_playlist`, `add_to_playlist` | none |
 
 `gmail.compose` technically also allows sending. Phase 3 could not send because of the `v1self` endpoint and our allow-list; since phase 4
 what stands between a request and a sent mail is the approval, every time.
@@ -321,11 +321,21 @@ descriptions, which are cut, cleaned and stored with a hash: a later change swit
 only to the server it was issued for.
 
 ### 5.9 PAI's own MCP servers
-`packages/pai-mcp-servers` holds one MCP server per service without a usable official one. They run **in process** through the
-SDK's in-process client, so there is no extra port or container, yet the contract is plain MCP and they can move to a
-container later. The server gets a short-lived access token per call from a `TokenSource`; it never sees refresh tokens. Sign-in for
-these is ordinary OAuth against Google or Microsoft (PKCE, same store, same callback page), because the MCP discovery steps
-do not apply. YouTube search keeps a per-user daily share of the 100 calls through `pai_providers.QuotaLedger`.
+`src/pai/integrations/servers/` holds one MCP server per service without a usable official one, one file each. A server file imports nothing
+else from PAI (a test checks it), so it can move to a container later; a separate package was planned and dropped, because nobody else uses it.
+- **Reached like any other server.** `LocalServers` runs them inside the backend. A connector file names an address such as
+  `https://youtube.pai.invalid/mcp`: `.invalid` never exists on a network, and only PAI's own HTTP clients have the way to it (`mounts`). So
+  sign-in, tokens, approvals, errors and tool rules are the same code as for a real one.
+- **Sign-in.** The server's metadata names Google as the sign-in server, so the MCP library signs in there with the owner's client. The one
+  difference: the `resource` parameter is left out, because the address means nothing to Google.
+- **Tokens.** The access token comes with each request and is passed on to YouTube. The server keeps nothing and never sees a refresh token.
+- **YouTube** allows a project 100 searches a day and 10,000 units for the rest (reading 1, changing 50). `daily_limit: 25` in the connector file
+  gives each user a share of the searches (`QuotaLedger`, `<data>/provider_usage/integrations.json`). When YouTube's own allowance is used up the
+  user is told so.
+- New playlists are always private. A video is added after an approval that names the video, the playlist and who can see it.
+- YouTube's developer policies (read 2026-12-23, long parts only as a summary) say nothing about assistants or AI models. They limit how long
+  data from the API may be kept: 30 days for some of it. PAI's chat history can keep answers longer; the owner should know this
+  before opening PAI to other people.
 
 ### 5.10 Data model
 
@@ -442,8 +452,8 @@ Manage > Integrations (offered connectors, credential and callback checks with s
 | 2 | OAuth flow with self-registration: Notion, Canva, Hugging Face with an account; reading and private writes only | Connect flow, reconnect notice, Connect button in chat | "Add this to my project page", "open my poster design" |
 | 3 | OAuth with the owner's client: Google Calendar, Gmail, Drive on `/v1self` | Setup steps on the admin page | "What is on tomorrow?", "draft a reply to Dana"; nothing can be sent |
 | 4 | Elicitation relay, `/v1` endpoints, outward and destructive tools, `web.search` rule | Approval dialog with account, full text and untrusted parts | Sending asks every time, with the exact text |
-| 5 | `pai-mcp-servers`: YouTube; custom servers | Custom server form and tool review | Playlist created from chat |
-| 6 | Microsoft over Graph in `pai-mcp-servers`: Outlook mail and calendar, OneDrive, then Teams; a user may connect a personal and a work account | Cards; Teams only for a work account | Same exit tests as phases 3 and 4 |
+| 5 | PAI's own server for YouTube; custom servers | Custom server form and tool review | Playlist created from chat |
+| 6 | Microsoft over Graph with servers of PAI's own: Outlook mail and calendar, OneDrive, then Teams; a user may connect a personal and a work account | Cards; Teams only for a work account | Same exit tests as phases 3 and 4 |
 
 Phase 1 is several PRs: tables and catalogue; client and executor; router and authorization; API; app.
 
@@ -488,6 +498,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 1.6 | 2026-12-23 | Phase 4, first part: a web search that could carry account data asks first |
 | 1.7 | 2026-12-23 | Phase 4, second part: guests, changing an event, answering an invitation, comments in Notion and Canva; the approval shows the account, what an id means and the whole text. `effect_rules` dropped |
 | 1.8 | 2026-12-23 | Phase 4, third part: a service's own question is shown as a second approval (5.6.1); the Google connectors moved to `/v1` and can send, answer, forward, share, delete and trash |
+| 1.9 | 2026-12-23 | Phase 5, first part: YouTube through PAI's own server, now a module instead of a package (5.9); `daily_limit` for a tool; an approval can look up several things |
 
 ## 13. References
 

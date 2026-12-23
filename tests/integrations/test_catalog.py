@@ -43,6 +43,8 @@ def write(folder: Path, name: str = "demo.yaml", **change: object) -> Path:
 RECORDED = Path(__file__).parent / "recorded"
 #: Every shipped tool that changes something. A new one is added here on purpose.
 CHANGES = {
+    "youtube.create_playlist",
+    "youtube.add_to_playlist",
     "notion.create_pages",
     "notion.update_page",
     "canva.copy_design",
@@ -75,7 +77,7 @@ def test_the_shipped_connectors_load_and_only_the_named_tools_change_anything() 
     connectors = load_connectors(SHIPPED)
     assert set(connectors) == {
         *("canva", "github", "gmail", "google_calendar", "google_drive"),
-        *("huggingface", "huggingface_account", "mslearn", "notion"),
+        *("huggingface", "huggingface_account", "mslearn", "notion", "youtube"),
     }
     assert connectors["github"].auth is AuthKind.TOKEN and connectors["github"].url.endswith("/readonly")
     assert connectors["github"].capability_id("list_issues") == "github.list_issues"
@@ -116,9 +118,9 @@ def test_pai_cannot_wipe_a_notion_page() -> None:
 
 def test_what_reaches_other_people_at_google_is_marked_as_such() -> None:
     connectors = load_connectors(SHIPPED)
-    google = {spec.id: spec for spec in connectors.values() if spec.client is SignInClient.GOOGLE}
+    google = {spec.id: spec for spec in connectors.values() if spec.url.endswith(".googleapis.com/mcp/v1")}
     assert set(google) == {"gmail", "google_calendar", "google_drive"}
-    assert all(spec.url.endswith("/mcp/v1") for spec in google.values())
+    assert {spec.id for spec in connectors.values() if spec.client is SignInClient.GOOGLE} == {*google, "youtube"}
     mail, drive = google["gmail"].tools, google["google_drive"].tools
     assert (mail["send_message"].literal, mail["forward"].literal) == (("to", "cc", "bcc"), ("to",))
     assert not {"draftId", "replyAll", "attachments", "htmlBody"} & {
@@ -161,7 +163,7 @@ def test_a_file_that_follows_the_rules_is_read(tmp_path: Path) -> None:
         ({"tools": {"send": {"effect": "read", "description": "Too short."}}}, "description"),
         ({"tools": {"send": {**GOOD["tools"]["send"], "effect": "harmless"}}}, "effect"),
         ({"tools": {"send": {**GOOD["tools"]["send"], "literal": ["cc"]}}}, "cc"),
-        ({"tools": {"send": {**GOOD["tools"]["send"], "subject": SUBJECT}}}, "subject of send"),
+        ({"tools": {"send": {**GOOD["tools"]["send"], "subject": [SUBJECT]}}}, "subject of send"),
         ({"tools": {"send": {**GOOD["tools"]["send"], "parameters": {"to": " "}}}}, "without a description"),
     ],
 )

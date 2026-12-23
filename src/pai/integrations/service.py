@@ -20,12 +20,15 @@ from pai.common.enums.integrations import AuthKind, ConnectionStatus
 from pai.integrations.capabilities import tool_entry
 from pai.integrations.catalog import ConnectorSpec, SubjectSource
 from pai.integrations.client import AskUser, CallProblem, Credential, ServiceCallError, ServiceClient
+from pai.integrations.servers.local import LocalServers
 from pai.integrations.tools import offered_tools
 from pai.security.audit.logger import AuditLogger
 from pai.security.audit.models import AuditEventType
 from pai.storage.models import IntegrationConnectionModel, IntegrationToolModel
 from pai.storage.repositories.integration import AlreadyConnectedError, IntegrationRepository
 from pai.tasks.failure import FailureClass
+from pai_providers.quota import QuotaLedger
+from pai_providers.settings import ProviderQuota, QuotaPeriod
 
 MAX_TOKEN_CHARS = 4000
 MAX_ACCOUNT_CHARS = 200
@@ -92,6 +95,8 @@ class IntegrationService:
         oauth: OAuthApp | None = None,
         forget_approvals: Callable[[str, str], Awaitable[object]] = _ignore,
         on_refused: Callable[[str, str], Awaitable[object]] = _ignore,
+        usage: QuotaLedger | None = None,
+        local_servers: LocalServers | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.connectors = connectors
@@ -102,8 +107,18 @@ class IntegrationService:
         self._forget_approvals = forget_approvals  # (user id, capability): what the user once allowed for good
         self._on_refused = on_refused  # (user id, connector id): the user has to connect it again
         self._oauth = oauth  # None: this server has no address a service could send a browser back to
+        self._usage = usage or QuotaLedger()  # calls with a daily share
+        self._local_servers = local_servers or LocalServers({})
         self._clock = clock
         self._breakers: dict[tuple[str, str], _Breaker] = {}
+
+    async def start(self) -> None:
+        """Start PAI's own MCP servers."""
+        await self._local_servers.start()
+
+    async def shutdown(self) -> None:
+        """Stop PAI's own MCP servers."""
+        await self._local_servers.shutdown()
 
     # ------------------------------------------------------------ connecting
 
@@ -253,8 +268,8 @@ class IntegrationService:
         account = row.account_label if row is not None else ""
         facts = [("Account", f"{spec.name} ({account})" if account else spec.name)]
         rule = spec.tools.get(tool)
-        if rule is not None and rule.subject is not None:
-            facts.append((rule.subject.label, await self._subject(user_id, spec, rule.subject, arguments)))
+        for source in rule.subject if rule is not None else ():
+            facts.append((source.label, await self._subject(user_id, spec, source, arguments)))
         return facts
 
     async def _subject(
@@ -291,6 +306,7 @@ class IntegrationService:
             await self._refused(user_id, row)
             raise ServiceCallError(CallProblem.AUTH, spec.name)
         self._check_breaker(user_id, spec)
+        await self._spend(user_id, spec, tool)
         try:
             result = await self._client.call(spec, tool, arguments, credential, ask)
         except ServiceCallError as err:
@@ -300,6 +316,16 @@ class IntegrationService:
         return result
 
     # --------------------------------------------------------------- helpers
+
+    async def _spend(self, user_id: str, spec: ConnectorSpec, tool: str) -> None:
+        """Count a call of which each user has only so many a day."""
+        limit = spec.tools[tool].daily_limit
+        if limit is None:
+            return
+        share = ProviderQuota(limit=limit, period=QuotaPeriod.DAY)
+        if not await self._usage.record(f"{user_id}:{spec.capability_id(tool)}", share):
+            text = f"{spec.name}: your {limit} calls of this kind for today are used up. Try again tomorrow."
+            raise ServiceCallError(CallProblem.RATE_LIMITED, spec.name, text)
 
     def _changed(self, user_id: str, connector_id: str, what: str) -> None:
         """The user changed a connection: write it to the audit log and refresh what they can reach."""

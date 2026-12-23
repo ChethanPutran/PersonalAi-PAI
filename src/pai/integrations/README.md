@@ -15,6 +15,7 @@ connected in the app (Capabilities, Integrations) or on the web Settings page. O
 | `pai/storage/repositories/oauth_store.py` | Where the library keeps tokens and half-finished sign-ins, encrypted, in the main database |
 | `pai/api/routes/integrations_sign_in.py` | `POST /integrations/{id}/sign-in` and the two public pages; needs `integrations.public_base_url` |
 | `capabilities.py` | A service's tools as PAI sees them: `EFFECT_POLICIES` (effect -> risk, asks, how long an approval lasts), the manifest for authorization, the entry for the planner |
+| `servers/` | PAI's own MCP servers (`youtube.py`) and `LocalServers`, which runs them in this process under an address that exists nowhere else |
 | `wiring.py` | The one place that connects the feature to the router, authorization, risk levels, planning and executors at startup |
 | `pai/api/routes/integrations.py` | `/integrations`: list, connect, new token, switch a tool, disconnect. Owner only |
 | `pai/api/user/integrations-settings.js`, `frontend/lib/{integrations,ui/integrations}/` | The web section and the app screens |
@@ -27,8 +28,8 @@ about such a company is in `oauth.COMPANIES`.
 
 **Adding a service.** Write `connectors/<id>.yaml`. A tool's key is PAI's name for it (`a-z0-9_`); put
 the server's in `on_server` when it differs. Give each tool an `effect` (`read`, `write`, `outward`, `destructive`), a description of at
-least 60 characters and the parameters to offer, in your own words. List a parameter that names a recipient under `literal`. If a changing tool takes an id, name under `subject` the reading tool
-that says what it stands for: the approval shows it. Take names
+least 60 characters and the parameters to offer, in your own words. List a parameter that names a recipient under `literal`. If a changing tool takes ids, name under `subject` the reading tools
+that say what they stand for: the approval shows it. `daily_limit` gives each user so many calls a day where all share one allowance. Take names
 from the server's real tool list; for a service with a sign-in page record it (Google gives its list without one) with `scripts/record_connector_tools.py <url> <file>`. A tool or parameter that is not in the file is never offered.
 
 `tests/integrations/fake_service.py` is a real MCP server inside the test with switches for its faults; no test uses the network. `fake_sign_in.py` puts a real

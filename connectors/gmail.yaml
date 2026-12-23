@@ -77,7 +77,7 @@ tools:
       body: The text of the answer, plain text without Markdown.
       cc: Mail addresses for a copy, only ones the user gave.
     literal: [cc]
-    subject: {label: Answers, tool: get_message, fields: [sender, subject]}
+    subject: [{label: Answers, tool: get_message, fields: [sender, subject]}]
   forward:
     effect: outward
     description: >-
@@ -88,10 +88,10 @@ tools:
       to: Mail addresses of the recipients, only ones the user gave.
       forwardText: A few words above the forwarded mail, plain text.
     literal: [to]
-    subject: {label: Forwards, tool: get_message, fields: [sender, subject]}
+    subject: [{label: Forwards, tool: get_message, fields: [sender, subject]}]
   trash_message:
     effect: destructive
     description: Move one mail to the trash of the user's Gmail. Gmail empties the trash after 30 days.
     parameters:
       messageId: The id of the message, from get_thread.
-    subject: {label: Mail, tool: get_message, fields: [sender, subject]}
+    subject: [{label: Mail, tool: get_message, fields: [sender, subject]}]

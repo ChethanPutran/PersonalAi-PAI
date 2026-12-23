@@ -100,7 +100,7 @@ tools:
       addedAttendees: 'Guests to add, only addresses the user gave: [{"email": "dana@example.com"}].'
       removedAttendeeEmails: Mail addresses of guests to remove, only ones the user gave.
     literal: [addedAttendees, removedAttendeeEmails]
-    subject: {label: Event, tool: get_event, fields: [summary, start]}
+    subject: [{label: Event, tool: get_event, fields: [summary, start]}]
   respond_to_event:
     effect: outward
     description: Answer an invitation in the user's calendar with yes, no or maybe. The organizer sees the answer.
@@ -109,7 +109,7 @@ tools:
       calendarId: The calendar it is on; the user's main calendar when left out.
       responseStatus: accepted, declined or tentative.
       responseComment: A short note to the organizer, only if the user wants one.
-    subject: {label: Event, tool: get_event, fields: [summary, start]}
+    subject: [{label: Event, tool: get_event, fields: [summary, start]}]
   delete_event:
     effect: destructive
     description: >-
@@ -118,4 +118,4 @@ tools:
     parameters:
       eventId: The id of the event.
       calendarId: The calendar it is on; the user's main calendar when left out.
-    subject: {label: Event, tool: get_event, fields: [summary, start]}
+    subject: [{label: Event, tool: get_event, fields: [summary, start]}]

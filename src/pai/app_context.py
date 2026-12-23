@@ -398,6 +398,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         executors=executor_manager,
         feed=notification_feed,
         ask=task_manager.ask_while_running,
+        data_directory=Path(config.storage.data_directory),
         api_prefix=config.api.prefix,
     )
 
