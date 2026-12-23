@@ -5,7 +5,8 @@ import asyncio
 from types import SimpleNamespace
 
 from pai.config.models.prompts import PromptRegistryConfig, PromptsGuardConfig
-from pai.orchestration.orchestrator import TaskOrchestrator, _raw_answer_block, _steps_block
+from pai.orchestration.orchestrator import TaskOrchestrator
+from pai.orchestration.reply_composer import _raw_answer_block, _steps_block
 from pai.planning.models import TaskSpec
 from pai.prompts.registry import PromptRegistry
 from pai.security.guards.llm_guard import PromptGuard

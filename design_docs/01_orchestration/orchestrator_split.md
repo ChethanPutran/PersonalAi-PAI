@@ -11,7 +11,7 @@
 | Owner | Chethan |
 | Created | 2026-12-23 |
 | Last Updated | 2026-12-23 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related Documents | [request pipeline](request_pipeline.md), [durable state](execution_engine/durable_state.md), [goal checks](dag_planner/goal_checks.md) |
 | Related ADRs | none |
 | Implementation References | `src/pai/orchestration/orchestrator.py`, `resume_flow.py`, `auto_resume.py`, `capability_effects.py`, `request_strategy.py`, `hierarchical_flow.py` |
@@ -45,7 +45,7 @@ audit stay the ones every plan passes. Pure decisions become plain functions, wi
 |---|---|---|---|
 | 1 | Resume, auto-resume, "is it safe to repeat", the request's pinned strategy | `resume_flow.py`, `auto_resume.py`, `capability_effects.py`, `request_strategy.py` | Done 2026-12-23 |
 | 2 | "Try again" (`_retry_turn` and what it calls) | `retry_flow.py` | Done 2026-12-23 |
-| 3 | Composing the reply (`_chat_reply`, `_ask_user`, `_say_directly`, `_deliver_text`) | `reply_composer.py` | Planned |
+| 3 | Composing the reply (`_chat_reply`, `_ask_user`, `_say_directly`, `_deliver_text`) | `reply_composer.py` | Done 2026-12-23 |
 | 4 | Outcome check and replanning a failed part | `outcome_flow.py`, `recovery_flow.py` | Planned |
 | 5 | Plan records, memory storage and the memory sweep | their own modules | Planned |
 | 6 | `_run` itself, cut into named phases | stays in `orchestrator.py` | Planned |
@@ -66,6 +66,10 @@ public entry points and call `ResumeFlow`.
 
 Step 2 done: `RetryFlow.turn` decides what "try again" becomes; `orchestrator.py` has 2965 lines.
 
+Step 3 done: `ReplyComposer` has `compose` (the model writes the reply), `say` (the planner's own answer) and `ask` (one question back);
+`orchestrator.py` has 2520 lines. `_chat_reply`, `_say_directly` and `_ask_user` stay as one-line methods, because `HierarchicalFlow` and
+the tests reach the reply through them.
+
 ## 9. Testing and Validation
 
 The existing suites are the proof: a moved piece keeps its tests, and only the name they reach it by may change. Step 1:
@@ -73,7 +77,7 @@ The existing suites are the proof: a moved piece keeps its tests, and only the n
 
 ## 10. Known Limitations and Future Work
 
-- `auto_resume.py` still imports the chat route's message formatter (it did before the move). It goes with step 3.
+- `auto_resume.py` still imports the chat route's message formatter (it did before the move). It gets its own change.
 - A host's private methods are part of these protocols until step 6 shows which deserve a public name.
 
 ## 11. Change History
@@ -82,3 +86,4 @@ The existing suites are the proof: a moved piece keeps its tests, and only the n
 |---|---|---|
 | 1.0 | 2026-12-23 | First version; step 1 |
 | 1.1 | 2026-12-23 | Step 2 |
+| 1.2 | 2026-12-23 | Step 3 |
