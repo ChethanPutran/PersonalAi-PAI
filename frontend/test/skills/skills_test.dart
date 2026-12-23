@@ -147,6 +147,15 @@ void main() {
       expect(ChatStreamEvent.fromSse(const SseEvent(event: 'skill.step', data: '{}')), isNull);
     });
 
+    test('a checkpoint is read with its question', () {
+      final p = started();
+      final frame = _frame('skill.waiting', '{"step":1,"question":"Is it right?","can_change":true}');
+      p.skillWaiting((frame as ChatStreamSkillWaiting).checkpoint);
+      expect(p.skill!.checkpoint!.question, 'Is it right?');
+      expect(p.skill!.checkpoint!.canChange, isTrue);
+      expect(ChatStreamEvent.fromSse(const SseEvent(event: 'skill.waiting', data: '{}')), isNull);
+    });
+
     for (final look in [AppLook.quiet, AppLook.hud]) {
       testWidgets('is drawn live (${look.name}); an ordinary request draws nothing', (t) async {
         final p = started();
@@ -223,6 +232,20 @@ void main() {
         });
       }
     }
+
+    testWidgets('a skill that waits goes on from the list', (t) async {
+      final row = _row('Weekly report')..['last_run'] = {'id': 'r1', 'status': 'waiting', 'current_step': 1};
+      final sent = <String>[];
+      await pumpHud(
+        t,
+        SkillsScreen(api: _Api([row]), onRun: sent.add),
+        look: AppLook.quiet,
+      );
+      await t.pump();
+      expect(find.textContaining('waiting for you'), findsOneWidget);
+      await t.tap(find.text('Continue'));
+      expect(sent, ['/skill continue weekly-report']);
+    });
 
     testWidgets("the user's own skill can be switched off and deleted", (t) async {
       final api = _Api([_row('Weekly report')]);
@@ -385,8 +408,14 @@ void main() {
         expect(find.text('Asked for at the start'), findsNWidgets(2));
         await tapKey(t, 'step-down-0');
         await t.enterText(find.widgetWithText(TextFormField, 'Write it'), 'Write one page');
+        await tapKey(t, 'step-checkpoint-0');
+        expect(find.text('Then stop and ask me'), findsOneWidget);
         await tapKey(t, 'skill-save');
         expect(api.calls.last, 'save:null');
+        expect((api.sent.single['steps']! as List).map((s) => (s as Map)['checkpoint']), [
+          'Does this look right?',
+          null,
+        ]);
         final steps = api.sent.single['steps']! as List;
         expect([for (final s in steps) (s as Map)['say']], ['Write one page', 'Work it out']);
         expect(find.byKey(const Key('skill-save')), findsNothing, reason: 'back on the list');

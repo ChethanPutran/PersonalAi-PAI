@@ -1067,6 +1067,7 @@ class QuietPhoneComposer extends StatelessWidget {
   const QuietPhoneComposer({
     super.key,
     required this.controller,
+    this.focusNode,
     required this.onSend,
     required this.enabled,
     this.onAttach,
@@ -1077,6 +1078,7 @@ class QuietPhoneComposer extends StatelessWidget {
   });
 
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final VoidCallback? onSend;
   final bool enabled;
   final VoidCallback? onAttach;
@@ -1119,6 +1121,7 @@ class QuietPhoneComposer extends StatelessWidget {
                 child: TextField(
                   key: const Key('chat-input'),
                   controller: controller,
+                  focusNode: focusNode,
                   enabled: enabled,
                   minLines: 1,
                   maxLines: 5,

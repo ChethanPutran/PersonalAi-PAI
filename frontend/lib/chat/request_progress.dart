@@ -74,6 +74,13 @@ class RequestProgress extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The running skill stopped at a checkpoint.
+  void skillWaiting(SkillCheckpoint checkpoint) {
+    if (_finished || _skill == null) return;
+    _skill!.checkpoint = checkpoint;
+    notifyListeners();
+  }
+
   String get title => _title;
 
   /// The whole request's server time, once it finished (null from an older server or before the end).
@@ -83,7 +90,7 @@ class RequestProgress extends ChangeNotifier {
 
   /// Steps that started (a planned step that never ran is not counted in "Done · N steps").
   int get stepCount => _byTask.values.where((e) => e.state != ProgressState.pending).length;
-  bool get isEmpty => entries.isEmpty;
+  bool get isEmpty => entries.isEmpty && _skill == null;
 
   /// Work a skill cannot repeat, or no work at all (the server refuses the same families).
   static const _notRepeatable = ['chat.', 'plan.', 'agent.', 'schedule.'];

@@ -26,7 +26,7 @@ from pai.planning.strategies.hierarchical import (
     StopReason,
 )
 from pai.planning.strategies.outline import Outline, OutlineError, OutlineStepStatus
-from pai.plans.resume import ResumeJob, request_ids_of
+from pai.plans.resume import ResumeJob, restore_step_results
 from pai_trace.tracer import get_tracer
 
 #: ``plan.failed`` / ``chat.status`` stage names added by this strategy (additive: a client that does not know them ignores them)
@@ -309,36 +309,15 @@ class HierarchicalFlow:
             current_user.reset(token)
 
     async def _restore_results(self, job: ResumeJob, outline: Outline) -> list[dict[str, Any]]:
-        """The results of the steps that finished before the restart, rebuilt from the stored outputs of their tasks,
-        so later steps can still read them (``$ref``) and the reply can still report them."""
+        """The results of the steps that finished before the restart."""
         host = self.host
         attempts = getattr(host.task_manager, "attempt_repo", None)
         if host.plan_repo is None or attempts is None:
             return []
         rows = await host.plan_repo.list_for_goal(job.row["goal_id"], user_id=job.row["user_id"])
-        request_ids = request_ids_of(rows, job.row["goal_id"])
-        restored: list[dict[str, Any]] = []
-        for step in outline.with_status(OutlineStepStatus.DONE):
-            if step.wave is None:
-                continue
-            found = await attempts.latest_completed_outputs(request_ids, user_id=job.row["user_id"], stage=step.wave)
-            for t in step.tasks:
-                hit = found.get(t.wave_task)
-                if hit is None:
-                    continue
-                restored.append(
-                    {
-                        "task_id": hit.get("task_id"),
-                        "spec_id": t.task,
-                        "stage": step.id,
-                        "capability": t.capability,
-                        "success": True,
-                        "status": "completed",
-                        "output": hit["output"],
-                        "device_id": hit.get("device_id"),
-                    }
-                )
-        return restored
+        return await restore_step_results(
+            rows, attempts, goal_id=job.row["goal_id"], user_id=job.row["user_id"], outline=outline
+        )
 
 
 __all__ = ["HierarchicalFlow", "HierarchicalStart", "usage_stop_text"]

@@ -14,6 +14,8 @@ request. Off by default (`skills.enabled`, reloadable). Design: `design_docs/01_
 | `from_plan.py` | "Save as skill": the last finished request as a draft, by code. Values chosen from earlier results become parameters |
 | `phrases.py` | A whole message that is a skill's phrase starts it |
 | `run.py` | `SkillLaunch` (one run, fixed when it starts), `SkillRun` (the outline engine with these steps), `SkillStrategy` (pins it for the request) |
+| `pause.py` | Checkpoints: finds, rebuilds and ends the runs that wait for their user |
+| `entry.py` | What a chat message means for skills; the one module `TaskOrchestrator.run` asks |
 | `service.py` | `SkillService`: owner-only storage, `/run`, run records, the live checklist events |
 | `commands.py` | `/skills`, `/skill show|on|off <name>`, `/run <name> [value ...]` |
 
@@ -28,6 +30,8 @@ Rules that must stay true:
 - A failure stops the run, a denial included. `on_failure: continue` lets the run go on, except for steps that read the
   failed step's result (`$ref`).
 - Editing a skill never changes a run that has started; a restart resumes with the steps the run began with.
+- A checkpoint ends the request. "Continue" is a new request built from the stored records: nothing waits in memory, no
+  finished step runs again, and no approval is carried over.
 - Only the signed-in owner stores a skill. A draft a model wrote waits in memory until they save it.
 
 Tests: `.venv/bin/python -m pytest tests/skills -q -n 4`.

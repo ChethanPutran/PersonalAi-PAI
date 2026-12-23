@@ -9,6 +9,7 @@ approves anything.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, cast
 
@@ -18,6 +19,7 @@ from pai.common.enums.skills import OnFailure
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.references import find_refs
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
+from pai.planning.staging import stage_digest, stage_untrusted
 from pai.planning.strategies.hierarchical import (
     MAX_FAILURE_TEXT,
     OUTLINE_NOTE_ID,
@@ -43,6 +45,9 @@ from pai_trace.tracer import get_tracer
 
 #: key of the plan record (``plans.extra``) that holds the launch; the ``outline`` prefix is what a resume carries over
 LAUNCH_RECORD_KEY = "outline_skill"
+#: the step whose checkpoint stopped the run, and the engine's own record of how many waves ran
+WAITING_RECORD_KEY = "outline_waiting"
+WAVE_RECORD_KEY = "outline_wave_no"
 #: the id of a fixed step's one task inside its step
 FIXED_TASK_ID = "task_1"
 _SETTLED = frozenset({OutlineStepStatus.DONE, OutlineStepStatus.FAILED, OutlineStepStatus.SKIPPED})
@@ -60,6 +65,7 @@ class LaunchStep(BaseModel):
     reads: list[int] = Field(default_factory=list)  # the steps whose results its parameters take
     on_failure: OnFailure = OnFailure.STOP
     expects: str = ""
+    checkpoint: str = ""
 
 
 class SkillLaunch(BaseModel):
@@ -68,6 +74,7 @@ class SkillLaunch(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     run_id: str
+    goal_id: str = ""  # the request that started it: every request of the run files its plans under this id
     skill_id: str
     slug: str
     name: str
@@ -114,6 +121,7 @@ def _launch_step(
         reads=sorted({numbers[r.task] for r in refs.values()}),
         on_failure=step.on_failure,
         expects=clip(fill_text(step.expects, values, now), MAX_STEP_GOAL_CHARS),
+        checkpoint=clip(fill_text(step.checkpoint, values, now), MAX_STEP_GOAL_CHARS),
     )
 
 
@@ -133,6 +141,18 @@ def build_launch(skill: Skill, values: Mapping[str, ParameterValue], *, run_id: 
     )
 
 
+@dataclass(frozen=True)
+class PausedRun:
+    """A run that stopped at a checkpoint, as its records kept it."""
+
+    launch: SkillLaunch
+    outline: Outline
+    step: int  # the step the user looked at
+    wave: int
+    results: list[dict[str, Any]]
+    note: str = ""  # what the user wants changed in that step; "" = go on
+
+
 class SkillPlanner(HierarchicalPlanner, Protocol):
     """What a skill run needs from the planner."""
 
@@ -145,6 +165,27 @@ class SkillRun(HierarchicalRun):
     """The state of one skill run."""
 
     launch: SkillLaunch
+    waiting: int | None = None  # the step whose checkpoint stopped the run
+    _redo: tuple[int, str, str] | None = None  # step, what the user wants changed, what it returned before
+
+    @classmethod
+    def going_on(
+        cls, paused: PausedRun, planner: HierarchicalPlanner, limits: HierarchicalLimits, context: dict[str, Any]
+    ) -> SkillRun:
+        """The run after its checkpoint: from the next step, or that step once more with the user's note."""
+        results = paused.results
+        outline = paused.outline.model_copy(deep=True)
+        redo = None
+        if paused.note:
+            seen = [r for r in results if r.get("stage") == paused.step]
+            results = [r for r in results if r.get("stage") != paused.step]
+            step = outline.step(paused.step)
+            step.status, step.attempts = OutlineStepStatus.PENDING, 0
+            step.tainted = step.tainted or stage_untrusted(seen)
+            redo = (paused.step, paused.note, stage_digest(seen))
+        run = cls(planner, limits, paused.launch.goal, context, outline=outline, results=results, wave=paused.wave)
+        run.launch, run._redo = paused.launch, redo
+        return run
 
     @classmethod
     def for_launch(
@@ -170,7 +211,45 @@ class SkillRun(HierarchicalRun):
     def _goal_for(self, step: OutlineStep) -> str:
         """Only this step's words and the guidance: a device or file another step names must not steer this one."""
         about = f'(This is step {step.id} of {len(self.launch.steps)} of my skill "{self.launch.name}".)'
-        return "\n\n".join(part for part in (step.goal, about, self.launch.guidance) if part)
+        change = ""
+        if self._redo is not None and self._redo[0] == step.id:
+            change = f"I saw the earlier result of this step and want it changed: {self._redo[1]}"
+        return "\n\n".join(part for part in (step.goal, change, about, self.launch.guidance) if part)
+
+    def _data_block(self, step: OutlineStep, needed: list[dict[str, Any]]) -> str:
+        """With the earlier result of a step the user wants changed: it is data, like every result."""
+        block = super()._data_block(step, needed)
+        if self._redo is None or self._redo[0] != step.id:
+            return block
+        return f"{block}\n\nWHAT THIS STEP RETURNED BEFORE THE USER ASKED FOR A CHANGE:\n{self._redo[2]}"
+
+    def _pauses(self) -> bool:
+        assert self.outline is not None
+        asking = [n for n in self._wave_done if self.launch.steps[n - 1].checkpoint]
+        if not asking or not self.outline.with_status(OutlineStepStatus.PENDING):
+            return False
+        self.waiting, self.stop = asking[-1], StopReason.CHECKPOINT
+        return True
+
+    @property
+    def question(self) -> str | None:
+        """What the run waits for the user to answer."""
+        return self.launch.steps[self.waiting - 1].checkpoint if self.waiting is not None else None
+
+    @property
+    def can_change(self) -> bool:
+        """Whether the user may ask for another version of what they look at: a fixed step has only one."""
+        return self.waiting is not None and self.launch.steps[self.waiting - 1].do is None
+
+    def reply_plan(self) -> Plan:
+        """At a checkpoint the reply shows what the user has to judge, not a summary of the whole skill."""
+        plan = super().reply_plan()
+        if self.waiting is not None:
+            plan.goal = (
+                f'My skill "{self.launch.name}" paused after step {self.waiting} so I can check it. Show me in full what '
+                f"that step produced ({self.launch.steps[self.waiting - 1].goal}). The later steps have not run."
+            )
+        return plan
 
     def _ready(self) -> list[OutlineStep]:
         """A step waits for the steps before it to be over. One that failed counts as over: had it been one that stops
@@ -231,7 +310,12 @@ class SkillRun(HierarchicalRun):
         return out
 
     def _record_metadata(self) -> dict[str, Any]:
-        return {**super()._record_metadata(), LAUNCH_RECORD_KEY: self.launch.model_dump(mode="json")}
+        record = {**super()._record_metadata(), LAUNCH_RECORD_KEY: self.launch.model_dump(mode="json")}
+        if self.launch.goal_id:
+            record["goal_id"] = self.launch.goal_id
+        if self.waiting is not None:
+            record[WAITING_RECORD_KEY] = self.waiting
+        return record
 
 
 class SkillStrategy(HierarchicalStrategy):
@@ -240,17 +324,35 @@ class SkillStrategy(HierarchicalStrategy):
     own_outline = True
 
     def __init__(
-        self, launch: SkillLaunch, limits: HierarchicalLimits, observer: OutlineObserver | None = None
+        self,
+        launch: SkillLaunch,
+        limits: HierarchicalLimits,
+        observer: OutlineObserver | None = None,
+        paused: PausedRun | None = None,
     ) -> None:
         super().__init__(limits)
         self.launch = launch
+        self.paused = paused
+        self.run: SkillRun | None = None  # the run of this request, once it started
         self.observer = observer
 
     def new_run(self, planner: HierarchicalPlanner, goal: str, context: dict[str, Any]) -> SkillRun:
         """The run of the launch (``goal`` is the launch's own)."""
-        run = SkillRun.for_launch(self.launch, planner, self.limits, context)
+        if self.paused is not None:
+            run = SkillRun.going_on(self.paused, planner, self.limits, context)
+        else:
+            run = SkillRun.for_launch(self.launch, planner, self.limits, context)
+        return self._following(run)
+
+    def _following(self, run: SkillRun) -> SkillRun:
         run.observer = self.observer
+        self.run = run
         return run
+
+    @property
+    def waiting_question(self) -> str | None:
+        """What the run asked when it stopped at a checkpoint; None when it did not."""
+        return self.run.question if self.run is not None else None
 
     def restore_run(
         self,
@@ -271,8 +373,7 @@ class SkillStrategy(HierarchicalStrategy):
             ),
         )
         run.launch = self.launch
-        run.observer = self.observer
-        return run
+        return self._following(run)
 
 
 def skill_limits(launch: SkillLaunch, configured: HierarchicalLimits) -> HierarchicalLimits:

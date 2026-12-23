@@ -818,6 +818,7 @@ def _build_skills(
         timezone_of=timezone_of,
         drafter=SkillDrafter(orchestrator.planner.goal_decomposer),
         plans=orchestrator.plan_repo,
+        outputs=getattr(orchestrator.task_manager, "attempt_repo", None),
     )
     orchestrator.skills = service
     register_skill_commands(orchestrator.command_registry, service)

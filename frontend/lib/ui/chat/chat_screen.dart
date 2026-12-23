@@ -95,6 +95,7 @@ class _ChatScreenState extends State<ChatScreen> {
   AuthService? _authListener; // holds the dispose handle
 
   final controller = TextEditingController();
+  final _inputFocus = FocusNode();
   late final Dictation _dictation = widget.dictation ?? SpeechDictation();
   bool _dictating = false;
   String _dictationBase = '';
@@ -214,6 +215,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _attachments?.removeListener(_onInputChanged);
     _attachments?.dispose();
     controller.dispose();
+    _inputFocus.dispose();
     super.dispose();
   }
 
@@ -586,6 +588,8 @@ class _ChatScreenState extends State<ChatScreen> {
             progress.skillStarted(ev.checklist);
           case ChatStreamSkillStep():
             progress.skillStep(ev.step);
+          case ChatStreamSkillWaiting():
+            progress.skillWaiting(ev.checkpoint);
           case ChatStreamConfirm():
             progress.confirm(ev.taskId, waiting: !ev.done);
           case ChatStreamDelta():
@@ -994,7 +998,7 @@ class _ChatScreenState extends State<ChatScreen> {
           streaming: streaming,
           progress: progress,
           onShowSteps: progress == null ? null : () => _showProgress(progress),
-          footer: _saveAsSkill(m, progress),
+          footer: _skillFooter(m, progress),
         ),
       );
       assistantRow = items.length - 1;
@@ -1072,6 +1076,7 @@ class _ChatScreenState extends State<ChatScreen> {
               extras,
               QuietPhoneComposer(
                 controller: controller,
+                focusNode: _inputFocus,
                 enabled: !loading,
                 hint: loading || hasFiles ? hint : 'Message PAI',
                 onSend: canSend ? _send : null,
@@ -1097,6 +1102,7 @@ class _ChatScreenState extends State<ChatScreen> {
               extras,
               PaiComposer(
                 controller: controller,
+                focusNode: _inputFocus,
                 fieldKey: const Key('chat-input'),
                 sendKey: const Key('chat-send'),
                 hint: hint,
@@ -1216,26 +1222,51 @@ class _ChatScreenState extends State<ChatScreen> {
     'Show my recent tasks',
   ];
 
-  /// "Save as skill" under the newest reply, when its request can be repeated and the server has skills. It sends the
-  /// chat command: PAI answers with the draft, and nothing is stored until the user saves it.
-  Widget? _saveAsSkill(ChatMessage message, RequestProgress? done) {
-    if (loading || done == null || !done.canBecomeSkill || message.id != messages.last.id) return null;
+  /// Sends a chat command from a button.
+  void _command(String message) {
+    controller.text = message;
+    unawaited(_send());
+  }
+
+  /// What can be done with the newest reply: answer the skill that waits there, or save the request as a skill.
+  Widget? _skillFooter(ChatMessage message, RequestProgress? done) {
+    if (loading || done == null || message.id != messages.last.id) return null;
+    // What is being written, and its files, would go out with the command.
+    final writing = controller.text.trim().isNotEmpty || !(_attachments?.isEmpty ?? true);
+    final checkpoint = done.skill?.checkpoint;
+    if (checkpoint != null) {
+      return SkillCheckpointBar(
+        enabled: !writing,
+        onContinue: () => _command('/skill continue'),
+        onStop: () => _command('/skill stop'),
+        onChange: checkpoint.canChange ? _writeChange : null,
+      );
+    }
+    return done.canBecomeSkill ? _saveAsSkill(writing: writing) : null;
+  }
+
+  /// Starts the answer "change it: ..." in the message field; the user says what and sends it.
+  void _writeChange() {
+    const start = 'change it: ';
+    controller.value = const TextEditingValue(
+      text: start,
+      selection: TextSelection.collapsed(offset: start.length),
+    );
+    _inputFocus.requestFocus();
+  }
+
+  /// "Save as skill", when the server has skills. It sends the chat command: PAI answers with the draft, and nothing is
+  /// stored until the user saves it.
+  Widget? _saveAsSkill({required bool writing}) {
     if (!_skillsAvailable) {
       unawaited(_lookForSkills());
       return null;
     }
-    // What is being written, and its files, would go out with the command.
-    final writing = controller.text.trim().isNotEmpty || !(_attachments?.isEmpty ?? true);
     return Align(
       alignment: Alignment.centerLeft,
       child: TextButton(
         key: const Key('chat-save-skill'),
-        onPressed: writing
-            ? null
-            : () {
-                controller.text = '/skill from-last';
-                unawaited(_send());
-              },
+        onPressed: writing ? null : () => _command('/skill from-last'),
         child: const Text('Save as skill'),
       ),
     );
@@ -1295,7 +1326,7 @@ class _ChatScreenState extends State<ChatScreen> {
             if (done != null) SkillChecklistCard(progress: done),
             if (done != null) _ProgressRows(progress: done, inline: true),
             bubble,
-            ?_saveAsSkill(m, done),
+            ?_skillFooter(m, done),
           ],
         );
       },
@@ -1529,6 +1560,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   Expanded(
                     child: TextField(
                       controller: controller,
+                      focusNode: _inputFocus,
                       style: Theme.of(context).textTheme.bodyLarge,
                       decoration: fieldDecoration,
                       onSubmitted: (_) => _send(),

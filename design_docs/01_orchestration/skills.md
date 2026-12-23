@@ -8,8 +8,8 @@
 | Title | Skills: step-by-step processes PAI runs in order, and guidance the planner is offered |
 | Module | [01 Orchestration](README.md) |
 | Status | Accepted |
-| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 in part: PAI writes a skill on request, the app editor, "Save as skill" and start phrases. Section 9 has the rest |
-| Created / Updated | 2026-12-13 / 2026-12-22 |
+| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 built (2026-12-23): PAI writes a skill on request, the app editor, "Save as skill", start phrases, checkpoints. Section 9 has the rest |
+| Created / Updated | 2026-12-13 / 2026-12-23 |
 | Version | 0.5 |
 | Related | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) (PAI-ORCH-018), [dag_planner/plan_checks.md](dag_planner/plan_checks.md) (PAI-ORCH-017), [dag_planner/task_references_design.md](dag_planner/task_references_design.md) (taint), [capability_routing.md](capability_routing.md) (capability retrieval is the model for skill selection), [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) (the `hierarchical` run executes a procedure), [integrations_mcp.md](../02_plugin_system/integrations_mcp.md) (PAI-PLG-019: the services skills use), [routines plan](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part A, replaced by procedures) |
 | Implementation references | `src/pai/skills/` (README there), `src/pai/api/routes/skills.py`, `src/pai/storage/repositories/skill.py`, `src/pai/config/models/skills.py`, `skills/` (built-in skills), `src/pai/planning/strategies/hierarchical.py` (the engine and its hooks), `tests/skills/`. `frontend/lib/skills/`, `frontend/lib/ui/skills/`, `frontend/test/skills/` |
@@ -125,7 +125,7 @@ the plan record. A procedure is that run with **the user's steps as the outline*
 5. `hierarchical_revise` is off for procedures: a model may not reword, drop or add the user's steps.
 6. A worded step whose own call was wrong is planned once more (existing behaviour); a fixed step is not, since the same call would fail again. A denial, timeout or lost device stops the run
    (or that step, with `on_failure: continue`) and is never worked around.
-7. At a checkpoint the run is saved as `waiting` and its result shown. "Continue" resumes through the plan-resume path; "change it: ..."
+7. At a checkpoint the run is saved as `waiting` and its result shown. "Continue" is a new request that starts from the saved record; "change it: ..."
    repeats that step once with the note; "stop" ends it. A wait ends after `skills.checkpoint_timeout_hours` (24).
 8. One reply at the end: what each step did, and what did not run.
 
@@ -219,7 +219,7 @@ Phase 1 is built. Order (each line is one PR unless noted):
 | Phase | Backend | Frontend |
 |---|---|---|
 | 1 (built) | Loader, tables, store, linter, `SkillRunner` over `HierarchicalRun` (worded and fixed steps, parameters), `/skills` API and run routes, `/run`, events, `skills.enabled` (off), no-authority test | Skills list, run form, live checklist |
-| 2 (all but checkpoints built) | PAI drafts a skill from a description, checkpoints and waiting runs, "Save as skill" from a finished plan, trigger phrases | Editor with "Describe it", draft review in chat, checkpoint card, Save as skill, notification |
+| 2 (built) | PAI drafts a skill from a description, checkpoints and waiting runs, "Save as skill" from a finished plan, trigger phrases | Editor with "Describe it", draft review in chat, checkpoint card, Save as skill, notification |
 | 3 | Guides: selector, SKILLS block in a new `goal_decomposition` version and in the agent prompt, dry run, forks and update diff | Guide editing, "which skill matches?" |
 | 4 | Schedules for fixed skills, stats | Admin page, web Skills list |
 | Later | Admin-shared skills, import from a file, scheduled worded steps | |
@@ -236,7 +236,7 @@ What phase 1 built, and where it differs from the text above:
 - A built-in skill's folder is its short name, and a user cannot take that name, so `/run <name>` means one skill. The name may be typed with spaces.
 - `/skill off` works on the user's own skills. Switching a built-in off for one user needs a table and comes with forks (phase 3).
 - `skill_runs` keeps `request_id` (known at the start, and the key of the trace and plan records) instead of `plan_id`. `skill_versions`, `skill_stats`, `forked_from`
-  and guides (`kind: guide`) come with the phases that use them. `checkpoint` is refused as an unknown field until phase 2.
+  and guides (`kind: guide`) come with the phases that use them.
 - Steps that read an earlier step's result need `orchestration.task_references`; without it the save and the run are refused in plain words.
 - The app has a Skills tab (group Automate) in both looks: list with what is missing and the last result, a page per skill (steps, guidance, last runs, on/off
   and delete for the user's own) and a form for the values. Run sends the `/run` message to the Assistant, so approvals, history and Stop are the chat's own.
@@ -266,7 +266,24 @@ What phase 2b built (Save as skill, start phrases, the form for a fixed call):
   the answer to a question. A phrase needs two words, may not be a retry or a yes, and may start one skill only. Section 5.3's softer offer
   ("Run *Weekly report*?") is not built.
 - Editor: start phrases, and each value of a fixed call as a field, with "Ask for this at every run" to turn it into a parameter.
-- Still open in phase 2: checkpoints and the notification of a waiting run.
+
+What phase 2c built (checkpoints):
+
+- **Nothing waits in memory.** A checkpoint ends the request with the step's result and the question; the run becomes `waiting`. "Continue" is a new, ordinary
+  request that rebuilds the outline and the earlier results from the plan records and task attempts (`skills/pause.py`), so a restart loses nothing, no
+  step runs twice, usage limits and Stop apply as usual, and no approval is carried over. All requests of a run file their plans under the first one's id.
+- A checkpoint counts only when its step succeeded and steps are left; on the last step the linter warns. Steps running side by side finish first.
+- Answers (`skills/entry.py`, fixed words, no model): `/skill continue [name]`, `/skill redo <what>`, `/skill stop [name]`. In the chat where the run waits,
+  exactly "continue" / "go on", "stop", and "change it: ..." mean the same. A plain "yes" does not, and anything else is an ordinary request; the run keeps
+  waiting. With a name, a run can go on in another chat, and its next question is then answered there.
+- "Change it" plans that step again with the user's note in the goal and the earlier result as data (tainted when that was). A fixed step has one result, so
+  it is refused with the reason, and the app shows no *Change it* there.
+- Two answers at once: the first moves the run on in one conditional update, the second is told it was answered.
+- `skill_runs.session_id` and `waiting_since`; waits older than `skills.checkpoint_timeout_hours` end as `stopped` when next looked at.
+- The stream frame `skill.waiting` {step, question, can_change}; the feed entry "<skill> is waiting for you". App: *Continue*, *Change it*, *Stop here* under the
+  reply, *Continue* on the Skills list, and "Stop after this step and ask me" in the editor. The web chat shows the question and the words to answer with.
+- Limits: the buttons are only under the reply that just arrived (after reopening the app, type the answer or use the Skills list); a spoken reply gives the
+  result, and the question is only in the written one.
 
 Also in phase 1:
 
@@ -296,6 +313,7 @@ Guides and storage: header parsing and lint cases (unknown capability, oversize,
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-13 | First design (proposal), written from the design discussion. Not implemented |
+| 0.6 | 2026-12-23 | Checkpoints: a run stops, asks, and goes on in a new request (phase 2c) |
 | 0.5 | 2026-12-23 | "Save as skill", start phrases, values of a fixed call in the editor (phase 2b) |
 | 0.4 | 2026-12-22 | PAI writes a skill on request, and the app editor (phase 2a) |
 | 0.3 | 2026-12-22 | Phase 1 built; "PAI writes the skill" moved from phase 4 to phase 2 at the owner's request |

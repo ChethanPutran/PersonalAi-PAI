@@ -73,8 +73,12 @@ class _Linter:
     def run(self) -> list[LintIssue]:
         self._header()
         self._order()
+        if self.draft.steps[-1].checkpoint:
+            self.warn("It is the last step, so there is nothing to wait before.", self.draft.steps[-1])
         for step in self.draft.steps:
-            for problem in placeholders.problems([step.say, step.expects, step.arguments], self.declared):
+            for problem in placeholders.problems(
+                [step.say, step.expects, step.checkpoint, step.arguments], self.declared
+            ):
                 self.error(problem, step)
             if step.do is None:
                 self._worded(step)

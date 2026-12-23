@@ -12,4 +12,5 @@ class SkillsConfig(BaseModel):
     directory: str = Field(default="./skills")  # built-in skill files, read at startup
     max_per_user: int = Field(default=100, ge=1, le=1000)
     max_body_chars: int = Field(default=3000, ge=200, le=10_000)  # the guidance text of one skill
+    checkpoint_timeout_hours: int = Field(default=24, ge=1, le=720)  # a run nobody answers for this long is stopped
     run_retention_days: int = Field(default=30, ge=1, le=365)  # run records older than this are deleted

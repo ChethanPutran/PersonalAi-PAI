@@ -7,7 +7,7 @@ import 'sse_client.dart';
 /// Typed events of `POST /chat/stream`:
 ///   event `status` {stage,message,elapsed_ms} · `plan` {steps,stage} · `step` {task_id,capability,state,error,title,
 ///   device_id,device_name,duration_ms,elapsed_ms} · `confirm` {task_id,...} · `confirm_done` {task_id,outcome} ·
-///   `skill.run` {name,steps} · `skill.step` {step,title,status,note} · `delta` {delta} · `done` {…ChatResponse, elapsed_ms = the total} · `error` {message}
+///   `skill.run` {name,steps} · `skill.step` {step,title,status,note} · `skill.waiting` {question,can_change} · `delta` {delta} · `done` {…ChatResponse, elapsed_ms = the total} · `error` {message}
 sealed class ChatStreamEvent {
   const ChatStreamEvent();
 
@@ -69,6 +69,11 @@ sealed class ChatStreamEvent {
       case 'skill.step':
         final step = SkillChecklistStep.tryParse(json);
         return step == null ? null : ChatStreamSkillStep(step);
+      case 'skill.waiting':
+        final question = _text(json['question']);
+        return question == null
+            ? null
+            : ChatStreamSkillWaiting(SkillCheckpoint(question: question, canChange: json['can_change'] == true));
       case 'delta':
         return ChatStreamDelta(json['delta']?.toString() ?? '');
       case 'done':
@@ -147,6 +152,12 @@ class ChatStreamSkillRun extends ChatStreamEvent {
 class ChatStreamSkillStep extends ChatStreamEvent {
   const ChatStreamSkillStep(this.step);
   final SkillChecklistStep step;
+}
+
+/// The running skill stopped at a checkpoint: the request ends, and the user says how to go on.
+class ChatStreamSkillWaiting extends ChatStreamEvent {
+  const ChatStreamSkillWaiting(this.checkpoint);
+  final SkillCheckpoint checkpoint;
 }
 
 class ChatStreamStatus extends ChatStreamEvent {
