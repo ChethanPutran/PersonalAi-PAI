@@ -69,7 +69,7 @@ void main() {
     final sheet = find.byKey(const Key('more-sheet'));
     expect(sheet, findsOneWidget);
     final list = find.descendant(of: sheet, matching: find.byType(Scrollable));
-    for (final label in ['Agents', 'Automations', 'Skills', 'Notes', 'Capabilities', 'Settings']) {
+    for (final label in ['To-do', 'Agents', 'Automations', 'Skills', 'Notes', 'Capabilities', 'Settings']) {
       await t.scrollUntilVisible(find.byKey(Key('more-$label')), 60, scrollable: list); // taller than the sheet
       expect(find.descendant(of: sheet, matching: find.text(label)), findsOneWidget, reason: label);
     }

@@ -32,6 +32,7 @@ enum PaiTab {
     PaiTileColors.blue,
     phonePrimary: true,
   ),
+  todo('To-do', Icons.check_circle_outline, Icons.check_circle, PaiGlyphs.check, PaiTileColors.indigo),
   agents(
     'Agents',
     Icons.smart_toy_outlined,
