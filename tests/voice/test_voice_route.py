@@ -15,6 +15,7 @@ from pai.config.models.voice import VADConfig, VoiceConfig, VoiceLimits
 from pai.llm.limits import UsageLimitExceeded
 from pai.orchestration.streaming import QueueReplySink
 from pai.security.tokens.auth import create_access_token
+from pai.security.tokens.login_revocation import LoginTokenGuard
 from pai.voice import runner as runner_mod
 from pai.voice.audio import sine
 from pai.voice.providers.fake import FakeSTT, FakeTTS
@@ -55,8 +56,30 @@ def make_app(**cfg_kw):
     )
     app = FastAPI()
     app.include_router(voice_routes.router)
-    app.state.context = SimpleNamespace(voice=svc)
+    app.state.context = SimpleNamespace(
+        voice=svc,
+        # Accounts: a user exists unless named in ``gone``; tokens issued before ``valid_after[user]`` are revoked.
+        login_guard=LoginTokenGuard(_state_of),
+        orchestrator=SimpleNamespace(device_manager=_Devices()),
+    )
     return app, svc, runner
+
+
+VALID_AFTER: dict[str, int] = {}
+
+
+async def _state_of(user_id):
+    return True, VALID_AFTER.get(user_id, 0)
+
+
+class _Devices:
+    """``phone`` is alice's, ``bobs-laptop`` is bob's."""
+
+    owners = {"phone": "alice", "bobs-laptop": "bob"}
+
+    async def get(self, device_id):
+        owner = self.owners.get(device_id)
+        return SimpleNamespace(id=device_id, user_id=owner) if owner else None
 
 
 def url(token=None):
@@ -92,6 +115,38 @@ def test_rejects_missing_or_bad_token():
             with pytest.raises(WebSocketDisconnect):
                 with c.websocket_connect(u) as ws:
                     ws.receive()
+
+
+def test_a_token_issued_before_a_password_change_is_refused(monkeypatch):
+    """ISS-0429: the voice socket used to check only the signature, so a stolen token outlived a password change."""
+    app, *_ = make_app()
+    token = create_access_token("carol")
+    monkeypatch.setitem(VALID_AFTER, "carol", int(time.time()) + 5)  # password changed after the token was issued
+    with TestClient(app) as c:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            with c.websocket_connect(url(token)) as ws:
+                ws.receive()
+        assert closed.value.code == voice_routes.CLOSE_UNAUTHORIZED
+
+
+def test_the_source_device_must_be_the_callers_own():
+    """ISS-0429: like chat (ISS-0189), a claimed source device that is not the caller's is dropped, so it cannot be
+    used to pass another device's remote-access switch."""
+    app, *_ = make_app()
+    seen = []
+    real = VoiceSession.__init__
+
+    def spy(self, *a, **kw):
+        seen.append(kw["device_id"])
+        real(self, *a, **kw)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(VoiceSession, "__init__", spy)
+        for claimed in ("phone", "bobs-laptop", "unknown"):
+            with TestClient(app) as c, c.websocket_connect(url(create_access_token("alice"))) as ws:
+                ws.send_text(start_msg(session_id="chat-1", device_id=claimed))
+                recv_until(ws, lambda e: e["type"] == "session.ready")
+    assert seen == ["phone", None, None]
 
 
 def test_full_voice_conversation_over_the_wire():
@@ -197,7 +252,8 @@ def test_first_frame_must_be_session_start_and_foreign_sessions_are_forbidden():
 def test_voice_unavailable_is_reported_cleanly():
     app, *_ = make_app()
     app.state.context = SimpleNamespace(
-        voice=VoiceService(VoiceConfig(), stt=None, tts=None, runner=None, unavailable_reason="no API key")
+        voice=VoiceService(VoiceConfig(), stt=None, tts=None, runner=None, unavailable_reason="no API key"),
+        login_guard=LoginTokenGuard(_state_of),
     )
     with TestClient(app) as c, c.websocket_connect(url(create_access_token("fay"))) as ws:
         err = json.loads(ws.receive_text())

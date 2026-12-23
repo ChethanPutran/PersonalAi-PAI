@@ -499,12 +499,10 @@ class _Viewer:
 
 
 async def test_the_chat_status_stream_forwards_only_its_owners_session_fold_status(monkeypatch):
-    monkeypatch.setattr(chat_routes, "decode_access_token", lambda t: "u1")
+    async def _authenticate(context, token):  # no users table here; the real check: tests/security
+        return "u1"
 
-    async def _current(context, user_id, token):
-        return True
-
-    monkeypatch.setattr(chat_routes, "login_token_is_current", _current)
+    monkeypatch.setattr(chat_routes, "authenticate_login_token", _authenticate)
     bus = EventBus(config=EventBusConfig())
     await bus.initialize()
     await bus.start()

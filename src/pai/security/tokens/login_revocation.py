@@ -101,3 +101,23 @@ def revoke_before_now(user: Any) -> int:
     now = int(datetime.now(UTC).timestamp())
     user.tokens_valid_after = now
     return now
+
+
+async def authenticate_login_token(context: Any, token: str | None) -> str | None:
+    """The user id of a usable LOGIN token, else None: the one check every WebSocket that takes ``?token=`` runs.
+
+    Decodes the token (signature, expiry, no ``typ``: device and two-factor tokens are refused) AND applies
+    :func:`login_token_is_current`, so a token issued before a password change, or of a deleted account, is refused
+    there too (ISS-0429: the voice and task-stream sockets used to decode only). Never raises.
+    """
+    if not token:
+        return None
+    from pai.security.tokens.auth import decode_access_token
+
+    try:
+        user_id = decode_access_token(token)
+    except Exception:  # noqa: BLE001 - a malformed token is simply not a login
+        return None
+    if user_id is None or not await login_token_is_current(context, user_id, token):
+        return None
+    return user_id

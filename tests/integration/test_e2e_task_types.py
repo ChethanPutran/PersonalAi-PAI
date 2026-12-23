@@ -58,7 +58,10 @@ class _FakeDB:
 
 @pytest.fixture
 def frontend(rig, monkeypatch):
-    monkeypatch.setattr(tasks_routes, "decode_access_token", lambda t: "u")
+    async def _authenticate(context, token):  # the rig has no users table; the real check: tests/security
+        return "u"
+
+    monkeypatch.setattr(tasks_routes, "authenticate_login_token", _authenticate)
     return FrontendWS(rig.bus)
 
 

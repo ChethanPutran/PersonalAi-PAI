@@ -28,7 +28,7 @@ from pai.common.enums.permission import ConsentScope
 from pai.orchestration.orchestrator import TaskOrchestrator
 from pai.planning.dag_models import CancelOutcome
 from pai.security.consent.models import ConsentError, GrantRequest
-from pai.security.tokens.auth import decode_access_token
+from pai.security.tokens.login_revocation import authenticate_login_token
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError
 from pai.tasks.models import Task, TaskStatus
 from pai.tasks.store import TaskNotFoundError
@@ -474,19 +474,13 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
     user is rejected with 4403.
     """
     # ── 1. Auth ──
-    token = websocket.query_params.get("token")
-    user_id: str | None = None
-    if token:
-        try:
-            user_id = decode_access_token(token)
-        except Exception as exc:  # noqa: BLE001 - a bad token is logged and treated as unauthenticated
-            logger.debug("chat stream token decode failed: %s", exc)
-
+    context = websocket.app.state.context
+    # Signature, expiry AND revocation: a token from before a password change is refused here too (ISS-0429).
+    user_id = await authenticate_login_token(context, websocket.query_params.get("token"))
     if user_id is None:
         await websocket.close(code=4401)
         return
 
-    context = websocket.app.state.context
     event_bus = context.orchestrator.event_bus
 
     # ── 2. Ownership + availability ──

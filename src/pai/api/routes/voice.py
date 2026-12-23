@@ -15,9 +15,9 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pai.api.dependencies import get_current_user, get_db
+from pai.api.dependencies import get_current_user, get_db, owned_source_device
 from pai.app_context import PAIAppContext, get_app_context
-from pai.security.tokens.auth import decode_access_token
+from pai.security.tokens.login_revocation import authenticate_login_token
 from pai.storage.models import UserModel
 from pai.voice import user_voice as uv
 from pai.voice.models import (
@@ -301,16 +301,13 @@ class _Wire:
 @router.websocket("/stream")
 async def voice_stream(websocket: WebSocket) -> None:
     # ── 1. auth (token in the query string, like the device WebSocket) ──
-    user_id: str | None = None
-    token = websocket.query_params.get("token")
-    if token:
-        with contextlib.suppress(Exception):
-            user_id = decode_access_token(token)
+    context: PAIAppContext = websocket.app.state.context
+    # Signature, expiry AND revocation: a token from before a password change is refused here too (ISS-0429).
+    user_id = await authenticate_login_token(context, websocket.query_params.get("token"))
     if user_id is None:
         await websocket.close(code=CLOSE_UNAUTHORIZED)
         return
 
-    context: PAIAppContext = websocket.app.state.context
     svc = _service(context)
     await websocket.accept()
     wire = _Wire(websocket)
@@ -354,7 +351,9 @@ async def voice_stream(websocket: WebSocket) -> None:
             runner=svc.runner,  # type: ignore[arg-type]
             user_id=user_id,
             chat_session_id=chat_session_id,
-            device_id=start.device_id,
+            # The claimed source device must be the caller's own (ISS-0429, like chat's ISS-0189): it feeds the
+            # remote-access rule, so someone else's or an unknown id becomes "no source device".
+            device_id=await owned_source_device(context, user_id, start.device_id),
             send_event=wire.event,
             send_audio=wire.audio,
             input_sample_rate=input_rate,
