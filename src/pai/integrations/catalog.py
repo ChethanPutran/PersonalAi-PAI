@@ -62,6 +62,7 @@ class ConnectorSpec(_Strict):
     description: str = Field(min_length=20, max_length=300)  # shown on the user's Integrations screen
     auth: AuthKind
     token_help: str = ""  # how to make the token, for AuthKind.TOKEN
+    scopes: tuple[str, ...] = ()  # what to ask for, for AuthKind.OAUTH; empty = what the server suggests
     account: AccountSource | None = None  # shown to the user as "connected as ..."
     url: str
     keywords: str = ""  # words that make the planner consider this service
@@ -86,6 +87,8 @@ class ConnectorSpec(_Strict):
     def _token_is_explained(self) -> ConnectorSpec:
         if self.auth is AuthKind.TOKEN and not self.token_help:
             raise ValueError("a service with a token needs token_help")
+        if self.scopes and self.auth is not AuthKind.OAUTH:
+            raise ValueError("scopes are only for a service with a sign-in page")
         if self.account and self.account.tool not in self.tools:
             raise ValueError(f"account names a tool that is not offered: {self.account.tool}")
         return self

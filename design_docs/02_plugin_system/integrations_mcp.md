@@ -8,11 +8,11 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend); the connector files of Notion, Canva and Hugging Face with an account wait for their recorded tool lists, then come the screens |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
-| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
+| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/` |
 
 ## 2. Problem Statement
 
@@ -96,6 +96,18 @@ What follows from it:
 - `auth: {kind: none}` is a third kind of connector. The user still switches it on.
 - `hf_fs` takes commands, so its connector description must teach the few forms PAI uses (search, list, read a card).
 - Still open for phase 3: one Google consent or three, and what Google asks of an unverified app that reads Gmail.
+
+### 4.3 What the phase 2 services publish (checked 2026-12-23, no account used)
+
+| Service | Sign-in server | Registers PAI by itself | Says who answered (`iss`) | Tool list |
+|---|---|---|---|---|
+| Notion | `mcp.notion.com` | yes | yes | Names and texts in its docs (68 tools), parameters only partly |
+| Canva | `mcp.canva.com` | yes | not stated; the callback address per sign-in server covers it | Not found in public documents |
+| Hugging Face (`/mcp?login`) | `huggingface.co` | yes | not stated; as above | Not published |
+
+None shows its real tools without a sign-in, and connector files are written from the real list only. So the owner signs in once per
+service with `scripts/record_connector_tools.py`, which asks for the tool list and nothing else, keeps the sign-in in memory and gives it
+back. Not known yet: whether Canva accepts a `localhost` callback address.
 
 ## 5. Proposed Design
 
@@ -203,13 +215,19 @@ First tool sets (names from Google's reference; about 10 per connector to keep t
 it and never returns it. No public address is needed.
 
 **OAuth services:**
-1. App or web: `POST /integrations/{connector}/connect` returns a single-use, 60-second page link.
+1. App or web: `POST /integrations/{connector}/sign-in` returns a page link, to be opened within 60 seconds.
 2. The browser opens that PAI page. It names the PAI account being connected and has one button. This matters: the app's
    login is not in the browser, and without the page a link sent to someone else would attach *their* Gmail to the
    sender's PAI. Pressing it sets a short-lived HttpOnly, SameSite=Lax cookie tied to the pending sign-in.
 3. Provider consent, then `GET /integrations/oauth/{issuer_hash}/callback`. User and session come from the cookie, never from
    the URL. The SDK checks `state`, `iss` and PKCE and stores the tokens.
-4. PAI lists tools, saves the snapshot, emits `integration.changed`; the app's card updates by itself.
+4. PAI lists tools and saves the snapshot. (Next: it emits `integration.changed` and the app's card updates by itself.)
+
+*As built* (`integrations/oauth.py`): the first browser that opens the link keeps it, so a copied link is worth nothing afterwards; the
+button works only with that browser's cookie, which a form on another site does not send; the page has no script and cannot be framed.
+An answer counts once. Sign-ins on their way are kept in memory (10 minutes): a restart means pressing Connect again. Signing in again
+at a connected service keeps its connection and its switches. If the service fails right after a first sign-in, the tokens are given back
+and nothing is stored.
 
 **Redirect address:** needs `integrations.public_base_url`. A provider will not call back to `http://192.168.x.x:8000`. Options for a
 home server: a real domain with HTTPS; or a loopback address (`http://localhost:<port>`), with the browser on the server
@@ -225,8 +243,8 @@ Google" card walks through the ones the user ticked. Whether one consent can cov
 **Client credentials** live in `.env` (`INTEGRATIONS__GOOGLE__CLIENT_ID|CLIENT_SECRET`, `INTEGRATIONS__GITHUB__...`) like every other key;
 Settings shows set or missing only.
 
-**Disconnect** revokes at the provider, deletes the secrets and tools, voids remembered approvals for the connector and
-lists the schedules and skills that will stop working. Account deletion does the same through `user_id` on each table.
+**Disconnect** revokes at the provider (when it can be reached), deletes the secrets and tools and voids remembered approvals for the
+connector. Not built yet: it lists the schedules and skills that will stop working. Account deletion does the same through `user_id` on each table.
 
 ### 5.6 A call, step by step
 1. The planner writes `calendar.list_events`; the verifier checks parameters against the snapshot's schema.
@@ -281,6 +299,10 @@ do not apply. YouTube search keeps a per-user daily share of the 100 calls throu
 As built in phase 1. Phase 2 adds what OAuth needs (scopes, expiring secrets, the SDK's store keys); phase 5 adds the hash that notices a
 changed custom tool.
 
+`integration_oauth` (phase 2) holds what the MCP library keeps: `key`, `user_id`, `value` (Fernet), `expires_at`. A value is replaced "where
+the row still holds the text that was read", which is atomic on PostgreSQL and SQLite without a lock (200 races of 12 writers on
+PostgreSQL 16: always one winner).
+
 The key is derived from `SECURITY__ENCRYPTION_KEY` with its own label, as two-step verification does. Without that variable the
 feature refuses to start. Backups include the encrypted rows but never the key. Version 1 allows one account per connector; the
 unique key already permits a second. Microsoft needs that second one in phase 6
@@ -296,14 +318,16 @@ Built (`src/pai/api/routes/integrations.py`, under `/api/v1/integrations`; owner
 | `POST /{connector}/connect` `{token?}` | Tries the token, then connects. 422 `auth`, `forbidden` or `bad_token`: another token is needed; 502: the service's fault |
 | `PUT /{id}/token` | A new token for a connection; the old one stays if the new one is refused |
 | `GET /{id}/tools`, `PUT /{id}/tools/{tool}` `{enabled}` | What PAI can do there, in our words, and a switch for each |
-| `DELETE /{id}` | Disconnect: the token and the tools are deleted |
+| `POST /{connector}/sign-in` | The page to open in a browser, for a service with a sign-in; 409 `no_public_address` without `public_base_url` |
+| `GET, POST /oauth/start`, `GET /oauth/{issuer_hash}/callback` | The two public pages of 5.5; every other path under `/oauth/` needs a login |
+| `DELETE /{id}` | Disconnect: the token, the tools and remembered approvals are deleted |
 
-Every change is in the audit log (`integration_changed`, never a token). Later: the OAuth callback (phase 2), `POST /custom` (phase 5) and
+Every change is in the audit log (`integration_changed`, never a token). Later: `POST /custom` (phase 5) and
 `/admin/integrations` (which connectors are offered, client credentials set or missing, counts and errors; never a user's content).
 
 ### 5.12 Configuration
-Built: `integrations:` `enabled` (false), `directory` (`./connectors`), `max_result_bytes` (65536); all read at startup. The time limit is
-per tool, in the connector file. Added when needed: `public_base_url`, `connectors` (offered ids), `custom_servers`, `allowed_internal_hosts`,
+Built: `integrations:` `enabled` (false), `directory` (`./connectors`), `max_result_bytes` (65536), `public_base_url` (null; https, or http on localhost); all read at startup. The time limit is
+per tool, in the connector file. Added when needed: `connectors` (offered ids), `custom_servers`, `allowed_internal_hosts`,
 `tools_refresh_hours`. Turning integrations on should go with
 `orchestration.capability_retrieval`, or about 50 more tools reach every planner prompt.
 
@@ -408,6 +432,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 0.8 | 2026-12-23 | Phase 1, third part: the tools are capabilities with authorization, approvals, audit, risk and taint. Tested through the whole app with a pretend service: chat, agent, schedule, admin policy, two users. An error that names its own `FailureClass` is no longer classified from its words. Found on the way: the admin policy did not hold for agents (ISS-0410, fixed) |
 | 0.9 | 2026-12-23 | Phase 1, fourth part: the API |
 | 1.0 | 2026-12-23 | Phase 1, fifth part: the screens in the app and the section on the web Settings page |
+| 1.1 | 2026-12-23 | Phase 2, first part: signing in at a service in the browser (4.3, 5.5, 5.10), tested against a real sign-in server inside the test. Disconnecting voids remembered approvals, for token services too |
 
 ## 13. References
 

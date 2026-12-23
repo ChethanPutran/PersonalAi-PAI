@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>PAI — Connect a service</title>
+    <link rel="stylesheet" href="/theme/css/tokens.css">
+    <link rel="stylesheet" href="/theme/css/fonts.css">
+    <link rel="stylesheet" href="/site.css">
+    <style>
+        /* HUD look (and the base the quiet rules in site.css refine): one centred card. No script on this page. */
+        body { margin: 0; min-height: 100vh; color: var(--text); font: 15px/1.5 var(--font); }
+        .qpage { min-height: 100vh; display: grid; align-content: center; }
+        .qcard { width: min(420px, calc(100% - 32px)); margin: 24px auto; background: var(--surface); border: 1px solid var(--accent-line);
+                 border-radius: var(--radius); padding: 28px; box-shadow: var(--shadow); box-sizing: border-box; }
+        .qcard h1 { margin: 0 0 8px; font-size: 1.4rem; }
+        .qcard p { margin: 8px 0 0; color: var(--muted); }
+        .qcard strong { color: var(--text); overflow-wrap: anywhere; }
+        .qbtn { width: 100%; margin-top: 20px; padding: 11px; border: 0; border-radius: var(--radius-sm);
+                background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
+        :root[data-look="quiet"] .qpage { display: flow-root; align-content: normal; }
+        :root[data-look="quiet"] .qbtn { margin-top: 22px; }
+    </style>
+</head>
+<body>
+<div class="qpage">
+    <main class="qcard">
+        <h1>{{ title }}</h1>
+        {% for line in lines %}<p>{{ line }}</p>
+        {% endfor %}
+        {% if ticket %}
+        <p>It will be connected to the PAI account <strong>{{ account }}</strong>. If that is not you, close this page.</p>
+        <form method="post">
+            <input type="hidden" name="ticket" value="{{ ticket }}">
+            <button class="qbtn primary wide" type="submit">Continue to {{ service }}</button>
+        </form>
+        {% endif %}
+    </main>
+</div>
+</body>
+</html>

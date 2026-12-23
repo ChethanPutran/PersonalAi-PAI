@@ -11,6 +11,9 @@ connected in the app (Capabilities, Integrations) or on the web Settings page. O
 | `client.py` `ServiceClient` | One call to one server: time limit, result cut at `max_result_bytes`, every failure mapped to a `CallProblem` and a `FailureClass` |
 | `tools.py` | Lays the file's rules over the server's schema: types from the server, texts from the file |
 | `service.py` `IntegrationService` | Connect (tries the token first), new token, disconnect, switch a tool, call; leaves a failing service alone for two minutes |
+| `oauth.py` `BrowserSignIn` | Signing in at a service in the browser: the link, the page that names the PAI account, the way back. The protocol is the MCP library's |
+| `pai/storage/repositories/oauth_store.py` | Where the library keeps tokens and half-finished sign-ins, encrypted, in the main database |
+| `pai/api/routes/integrations_sign_in.py` | `POST /integrations/{id}/sign-in` and the two public pages; needs `integrations.public_base_url` |
 | `capabilities.py` | A service's tools as PAI sees them: `EFFECT_POLICIES` (effect -> risk, asks, how long an approval lasts), the manifest for authorization, the entry for the planner |
 | `wiring.py` | The one place that connects the feature to the router, authorization, risk levels, planning and executors at startup |
 | `pai/api/routes/integrations.py` | `/integrations`: list, connect, new token, switch a tool, disconnect. Owner only |
@@ -21,8 +24,9 @@ connected in the app (Capabilities, Integrations) or on the web Settings page. O
 
 **Adding a service.** Write `connectors/<id>.yaml`. Give each tool an `effect` (`read`, `write`, `outward`, `destructive`), a description of at
 least 60 characters and the parameters to offer, in your own words. List a parameter that names a recipient under `literal`. Take names
-from the server's real tool list. A tool or parameter that is not in the file is never offered.
+from the server's real tool list; for a service with a sign-in page record it with `scripts/record_connector_tools.py <url> <file>`. A tool or parameter that is not in the file is never offered.
 
-`tests/integrations/fake_service.py` is a real MCP server inside the test with switches for its faults; no test uses the network.
+`tests/integrations/fake_service.py` is a real MCP server inside the test with switches for its faults; no test uses the network. `fake_sign_in.py` puts a real
+sign-in server in front of it.
 
 Tests: `.venv/bin/python -m pytest tests/integrations -q`.

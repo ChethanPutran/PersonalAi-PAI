@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx2
 from mcp.client.client import Client
+from mcp.client.oauth import AuthorizationRequiredError, OAuthError, OAuthUnavailableError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, TextContent
@@ -28,6 +29,10 @@ from pai_trace.tracer import get_tracer
 LIST_TIMEOUT_SECONDS = 30
 MAX_TOOL_PAGES = 20  # a server that never stops paging is cut off
 MAX_ERROR_CHARS = 500  # of a tool's own error text
+_MORE_SCOPES = "insufficient_scope"
+
+#: What proves who is calling: a pasted token, a browser sign-in that renews itself, or nothing.
+Credential = str | httpx2.Auth | None
 
 
 class CallProblem(StrEnum):
@@ -52,7 +57,7 @@ _FAILURES: Mapping[CallProblem, FailureClass] = {
     CallProblem.TOOL_ERROR: FailureClass.INVALID_INPUT,
 }
 _TEXTS: Mapping[CallProblem, str] = {
-    CallProblem.AUTH: "{name} did not accept the sign-in. Connect it again with a new token.",
+    CallProblem.AUTH: "{name} did not accept the sign-in. Connect it again.",
     CallProblem.FORBIDDEN: "{name} does not allow this with the access it was given.",
     CallProblem.RATE_LIMITED: "{name} gets too many requests right now. Try again later.",
     CallProblem.UNAVAILABLE: "{name} cannot be reached right now.",
@@ -99,11 +104,21 @@ def _leaves(error: BaseException) -> list[BaseException]:
     return [error]
 
 
+def _problem_of_sign_in(error: OAuthError) -> CallProblem:
+    if isinstance(error, OAuthUnavailableError):
+        return CallProblem.UNAVAILABLE
+    if isinstance(error, AuthorizationRequiredError):
+        return CallProblem.FORBIDDEN if error.reason == _MORE_SCOPES else CallProblem.AUTH
+    return CallProblem.BAD_REPLY
+
+
 def _problem_of(error: BaseException, refusals: list[int]) -> CallProblem | None:
     """What went wrong; None for an error that is not about the service (a bug, a cancelled request)."""
     if isinstance(error, TimeoutError):
         return CallProblem.TIMEOUT
     leaves = _leaves(error)
+    if sign_in := next((leaf for leaf in leaves if isinstance(leaf, OAuthError)), None):
+        return _problem_of_sign_in(sign_in)
     if not all(isinstance(leaf, MCPError | httpx2.HTTPError) for leaf in leaves):
         return None
     if any(isinstance(leaf, httpx2.TimeoutException) for leaf in leaves):
@@ -122,9 +137,9 @@ class ServiceClient:
         self._max_result_bytes = max_result_bytes
         self._transport = transport  # tests answer without a network
 
-    async def list_tools(self, spec: ConnectorSpec, token: str | None) -> dict[str, ServerTool]:
+    async def list_tools(self, spec: ConnectorSpec, credential: Credential) -> dict[str, ServerTool]:
         """What the server offers now, by name."""
-        async with self._connect(spec, token, LIST_TIMEOUT_SECONDS, "list") as client:
+        async with self._connect(spec, credential, LIST_TIMEOUT_SECONDS, "list") as client:
             tools: dict[str, ServerTool] = {}
             cursor: str | None = None
             for _ in range(MAX_TOOL_PAGES):
@@ -136,10 +151,10 @@ class ServiceClient:
             return tools
 
     async def call(
-        self, spec: ConnectorSpec, tool: str, arguments: dict[str, Any], token: str | None
+        self, spec: ConnectorSpec, tool: str, arguments: dict[str, Any], credential: Credential
     ) -> dict[str, Any]:
         """The result of one tool, at most ``max_result_bytes`` long. It is untrusted data."""
-        async with self._connect(spec, token, spec.tools[tool].timeout_seconds, tool) as client:
+        async with self._connect(spec, credential, spec.tools[tool].timeout_seconds, tool) as client:
             result = await client.call_tool(tool, arguments)
         text = "\n".join(block.text for block in result.content if isinstance(block, TextContent))
         if result.is_error:
@@ -159,21 +174,24 @@ class ServiceClient:
 
     @asynccontextmanager
     async def _connect(
-        self, spec: ConnectorSpec, token: str | None, seconds: float, what: str
+        self, spec: ConnectorSpec, credential: Credential, seconds: float, what: str
     ) -> AsyncIterator[Client]:
         refusals: list[int] = []  # the SDK reports a 401, a 429 and a 503 all the same, so the status is kept here
 
         async def note_refusal(response: httpx2.Response) -> None:
             if response.is_error:
                 refusals.append(response.status_code)
+            else:  # a sign-in was renewed, or a retry worked: the refusal before it no longer explains anything
+                refusals.clear()
 
-        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        headers = {"Authorization": f"Bearer {credential}"} if isinstance(credential, str) else {}
         async with get_tracer().span("integration.call", connector=spec.id, tool=what) as span:
             try:
                 async with (
                     asyncio.timeout(seconds),
                     httpx2.AsyncClient(
                         headers=headers,
+                        auth=credential if isinstance(credential, httpx2.Auth) else None,
                         timeout=seconds,
                         transport=self._transport,
                         event_hooks={"response": [note_refusal]},

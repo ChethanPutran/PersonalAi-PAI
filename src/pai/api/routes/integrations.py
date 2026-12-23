@@ -84,7 +84,8 @@ class ToolSwitch(BaseModel):
     enabled: bool
 
 
-def _raise(error: IntegrationError | ServiceCallError) -> NoReturn:
+def raise_http(error: IntegrationError | ServiceCallError) -> NoReturn:
+    """Answer with the stable code and the text for the user."""
     if isinstance(error, IntegrationError):
         status, code = error.status, error.code
     else:
@@ -141,7 +142,7 @@ async def connect(
     try:
         await integrations.connect(user_id, connector_id, token)
     except (IntegrationError, ServiceCallError) as error:
-        _raise(error)
+        raise_http(error)
     return (await _services(user_id, integrations))[connector_id]
 
 
@@ -156,7 +157,7 @@ async def replace_token(
     try:
         await integrations.replace_token(user_id, connection_id, body.token.get_secret_value())
     except (IntegrationError, ServiceCallError) as error:
-        _raise(error)
+        raise_http(error)
     return Response(status_code=204)
 
 
@@ -170,7 +171,7 @@ async def list_tools(
     try:
         row = await integrations.connection(user_id, connection_id)
     except IntegrationError as error:
-        _raise(error)
+        raise_http(error)
     spec = integrations.connectors.get(row.connector_id)
     rules = spec.tools if spec is not None else {}
     return ToolsOut(
@@ -194,7 +195,7 @@ async def switch_tool(
     try:
         await integrations.set_tool_enabled(user_id, connection_id, tool, enabled=body.enabled)
     except IntegrationError as error:
-        _raise(error)
+        raise_http(error)
     return Response(status_code=204)
 
 
@@ -208,5 +209,5 @@ async def disconnect(
     try:
         await integrations.disconnect(user_id, connection_id)
     except IntegrationError as error:
-        _raise(error)
+        raise_http(error)
     return Response(status_code=204)

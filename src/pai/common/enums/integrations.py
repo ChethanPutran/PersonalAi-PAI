@@ -13,6 +13,7 @@ class AuthKind(StrEnum):
 
     NONE = "none"  # the service answers anyone; the user still has to switch it on
     TOKEN = "token"  # the user pastes a token they made at the service
+    OAUTH = "oauth"  # the user signs in at the service in their browser
 
 
 class ToolEffect(StrEnum):

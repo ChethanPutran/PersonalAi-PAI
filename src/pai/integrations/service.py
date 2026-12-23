@@ -6,17 +6,18 @@ It decides nothing about permissions. Whoever calls ``call`` has already been th
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from loguru import logger
+from mcp.client.oauth import OAuthApp, OAuthError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pai.common.enums.integrations import AuthKind, ConnectionStatus
 from pai.integrations.capabilities import tool_entry
 from pai.integrations.catalog import ConnectorSpec
-from pai.integrations.client import CallProblem, ServiceCallError, ServiceClient
+from pai.integrations.client import CallProblem, Credential, ServiceCallError, ServiceClient
 from pai.integrations.tools import offered_tools
 from pai.security.audit.logger import AuditLogger
 from pai.security.audit.models import AuditEventType
@@ -26,6 +27,7 @@ from pai.tasks.failure import FailureClass
 
 MAX_TOKEN_CHARS = 4000
 MAX_ACCOUNT_CHARS = 200
+NO_PUBLIC_ADDRESS = "This server has no public address yet (integrations.public_base_url), so signing in cannot work."
 BREAKER_FAILURES = 3
 BREAKER_SECONDS = 120.0
 #: Failures that say something about the service, not about this one call.
@@ -51,6 +53,10 @@ class _Breaker:
     open_until: float = 0.0
 
 
+async def _no_approvals(user_id: str, capability: str) -> None:
+    """For a service that runs without authorization around it (tests)."""
+
+
 class IntegrationService:
     """Connections of all users to the services in the catalogue."""
 
@@ -62,6 +68,8 @@ class IntegrationService:
         *,
         on_change: Callable[[str], None] = lambda user_id: None,
         audit: AuditLogger | None = None,
+        oauth: OAuthApp | None = None,
+        forget_approvals: Callable[[str, str], Awaitable[object]] = _no_approvals,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.connectors = connectors
@@ -69,10 +77,19 @@ class IntegrationService:
         self._client = client
         self._on_change = on_change  # told the user id whenever the tools a user can reach may differ
         self._audit = audit
+        self._forget_approvals = forget_approvals  # (user id, capability): what the user once allowed for good
+        self._oauth = oauth  # None: this server has no address a service could send a browser back to
         self._clock = clock
         self._breakers: dict[tuple[str, str], _Breaker] = {}
 
     # ------------------------------------------------------------ connecting
+
+    @property
+    def oauth(self) -> OAuthApp:
+        """The client for browser sign-ins; ``IntegrationError`` when this server has no address for them."""
+        if self._oauth is None:
+            raise IntegrationError("no_public_address", NO_PUBLIC_ADDRESS)
+        return self._oauth
 
     async def connections(self, user_id: str) -> list[IntegrationConnectionModel]:
         """The user's connections, oldest first."""
@@ -86,7 +103,7 @@ class IntegrationService:
 
     async def connect(self, user_id: str, connector_id: str, token: str | None = None) -> IntegrationConnectionModel:
         """Connect a service after trying it: only a token that works is stored."""
-        spec = self._spec(connector_id)
+        spec = self.spec(connector_id)
         token = self._checked_token(spec, token)
         tools = await self._ask_for_tools(spec, token)
         account = await self._account(spec, token)
@@ -104,9 +121,34 @@ class IntegrationService:
         self._changed(user_id, spec.id, "connected")
         return row
 
+    async def signed_in(self, user_id: str, connector_id: str) -> None:
+        """The user signed in at a service in their browser: connect it, or bring its connection back to life."""
+        spec = self.spec(connector_id)
+        credential = self._sign_in_of(spec, user_id)
+        row = await self._connection_to(user_id, spec.id)
+        try:
+            tools = await self._ask_for_tools(spec, credential)
+            account = await self._account(spec, credential)
+        except ServiceCallError:
+            if row is None:
+                await self._forget_sign_in(spec, user_id)
+            raise
+        async with self._sessions() as session:
+            repo = IntegrationRepository(session)
+            current = await repo.get(user_id, row.id) if row is not None else None
+            if current is None:
+                current = await repo.create(user_id, spec.id, account, token=None)
+            else:
+                current.account_label = account  # they may have signed in with another account this time
+                await repo.set_status(current, ConnectionStatus.ACTIVE)
+            await repo.save_tools(current, tools)
+            await session.commit()
+        self._forget_failures(user_id, spec.id)
+        self._changed(user_id, spec.id, "connected" if row is None else "connected again")
+
     async def replace_token(self, user_id: str, connection_id: str, token: str) -> None:
         """Give a connection a new token (an old one ran out), after trying it. The tools switched off stay off."""
-        spec = self._spec((await self.connection(user_id, connection_id)).connector_id)
+        spec = self.spec((await self.connection(user_id, connection_id)).connector_id)
         checked = self._checked_token(spec, token)
         if checked is None:
             raise IntegrationError("no_token_needed", f"{spec.name} works without a token.")
@@ -122,8 +164,14 @@ class IntegrationService:
         self._changed(user_id, spec.id, "given a new token")
 
     async def disconnect(self, user_id: str, connection_id: str) -> None:
-        """Forget a connection with its token and tools."""
+        """Forget a connection with its token, its tools and what the user allowed them for good."""
         row = await self.connection(user_id, connection_id)
+        spec = self.connectors.get(row.connector_id)  # None when its connector file was removed
+        if spec is not None and spec.auth is AuthKind.OAUTH and self._oauth is not None:
+            await self._forget_sign_in(spec, user_id)
+        for tool in await self.tools(user_id):
+            if tool.connection_id == row.id:
+                await self._forget_approvals(user_id, f"{row.connector_id}.{tool.name}")
         async with self._sessions() as session:
             await IntegrationRepository(session).delete(user_id, connection_id)
             await session.commit()
@@ -163,21 +211,23 @@ class IntegrationService:
 
     async def call(self, user_id: str, connector_id: str, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Run one tool of the user's connection. The result is untrusted data."""
-        spec = self._spec(connector_id)
-        row = next((c for c in await self.connections(user_id) if c.connector_id == connector_id), None)
+        spec = self.spec(connector_id)
+        row = await self._connection_to(user_id, connector_id)
         if row is None or tool not in spec.tools:
             raise IntegrationError("not_connected", f"{spec.name} is not connected.")
         async with self._sessions() as session:
             repo = IntegrationRepository(session)
             if not any(t.name == tool and t.enabled for t in await repo.list_tools(user_id, row.id)):
                 raise IntegrationError("tool_off", f"This action of {spec.name} is switched off.")
-            token = await repo.get_token(user_id, row.id)
-        if spec.auth is AuthKind.TOKEN and token is None:  # unreadable: the server's encryption key was changed
+            credential: Credential = await repo.get_token(user_id, row.id)
+        if spec.auth is AuthKind.OAUTH:
+            credential = self._sign_in_of(spec, user_id)
+        if spec.auth is AuthKind.TOKEN and credential is None:  # unreadable: the server's encryption key was changed
             await self._refused(user_id, row.id)
             raise ServiceCallError(CallProblem.AUTH, spec.name)
         self._check_breaker(user_id, spec)
         try:
-            result = await self._client.call(spec, tool, arguments, token)
+            result = await self._client.call(spec, tool, arguments, credential)
         except ServiceCallError as err:
             await self._note_failure(user_id, row, err)
             raise
@@ -194,11 +244,28 @@ class IntegrationService:
             )
         self._on_change(user_id)
 
-    def _spec(self, connector_id: str) -> ConnectorSpec:
+    def spec(self, connector_id: str) -> ConnectorSpec:
+        """The connector file of a service; ``IntegrationError`` ``unknown_service`` when there is none."""
         spec = self.connectors.get(connector_id)
         if spec is None:
             raise IntegrationError("unknown_service", "PAI does not know this service.", status=404)
         return spec
+
+    async def _connection_to(self, user_id: str, connector_id: str) -> IntegrationConnectionModel | None:
+        return next((c for c in await self.connections(user_id) if c.connector_id == connector_id), None)
+
+    def _sign_in_of(self, spec: ConnectorSpec, user_id: str) -> Credential:
+        """The user's sign-in at a service: it renews itself while calls are made with it."""
+        return self.oauth.auth(spec.url, user_id=user_id)
+
+    async def _forget_sign_in(self, spec: ConnectorSpec, user_id: str) -> None:
+        """Delete the tokens here, and tell the service they are no longer used when it can be reached."""
+        if self._oauth is None:
+            return
+        try:
+            await self._oauth.auth(spec.url, user_id=user_id).delete_tokens()
+        except OAuthError as err:
+            logger.warning("Integrations: the sign-in at {} was not given back: {}", spec.id, err)
 
     @staticmethod
     def _not_found() -> IntegrationError:
@@ -220,22 +287,24 @@ class IntegrationService:
         """The token to use, or an error. Anything but printable ASCII cannot be sent in a header."""
         if spec.auth is AuthKind.NONE:
             return None
+        if spec.auth is AuthKind.OAUTH:
+            raise IntegrationError("needs_sign_in", f"{spec.name} is connected by signing in, not with a token.")
         token = (token or "").strip()
         if not token or len(token) > MAX_TOKEN_CHARS or not token.isascii() or not token.isprintable() or " " in token:
             raise IntegrationError("bad_token", f"That does not look like a token of {spec.name}.", status=422)
         return token
 
-    async def _ask_for_tools(self, spec: ConnectorSpec, token: str | None) -> dict[str, dict[str, Any]]:
-        tools = offered_tools(spec, await self._client.list_tools(spec, token))
+    async def _ask_for_tools(self, spec: ConnectorSpec, credential: Credential) -> dict[str, dict[str, Any]]:
+        tools = offered_tools(spec, await self._client.list_tools(spec, credential))
         if not tools:
             raise ServiceCallError(CallProblem.BAD_REPLY, spec.name)
         return tools
 
-    async def _account(self, spec: ConnectorSpec, token: str | None) -> str:
+    async def _account(self, spec: ConnectorSpec, credential: Credential) -> str:
         """Whose account it is, as the service says; empty for a service without accounts."""
         if spec.account is None:
             return ""
-        result = await self._client.call(spec, spec.account.tool, {}, token)
+        result = await self._client.call(spec, spec.account.tool, {}, credential)
         return str(result.get(spec.account.field) or "")[:MAX_ACCOUNT_CHARS]
 
     async def _refused(self, user_id: str, connection_id: str) -> None:

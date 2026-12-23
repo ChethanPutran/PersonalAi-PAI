@@ -13,12 +13,14 @@ from pai.executors.mcp import McpExecutor
 from pai.integrations.capabilities import EFFECT_POLICIES, service_manifest
 from pai.integrations.catalog import ConnectorSpec, load_connectors
 from pai.integrations.client import ServiceClient
+from pai.integrations.oauth import BrowserSignIn, build_oauth_app
 from pai.integrations.service import IntegrationService
 from pai.orchestration.builtin_metadata import register_keywords, register_literal, register_read_only
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.plugins.manager import PluginManager
 from pai.security.manager import SecurityManager
 from pai.security.risk.registry import register_risk
+from pai.storage.repositories.oauth_store import DatabaseOAuthStore
 
 
 def register_connector(spec: ConnectorSpec, plugins: PluginManager) -> None:
@@ -33,6 +35,19 @@ def register_connector(spec: ConnectorSpec, plugins: PluginManager) -> None:
             register_read_only(capability)
 
 
+def _address(config: IntegrationsConfig, api_prefix: str) -> str | None:
+    """Where a browser reaches the API; None while the server has no address a service could send it back to."""
+    return config.public_base_url + api_prefix if config.public_base_url else None
+
+
+def build_sign_in(
+    config: IntegrationsConfig, service: IntegrationService | None, api_prefix: str
+) -> BrowserSignIn | None:
+    """Browser sign-ins for the running service; None when it is off or has no public address."""
+    address = _address(config, api_prefix)
+    return BrowserSignIn(service, address) if service is not None and address else None
+
+
 def build_integrations(
     config: IntegrationsConfig,
     sessions: async_sessionmaker[AsyncSession],
@@ -41,17 +56,22 @@ def build_integrations(
     router: CapabilityRouter,
     security: SecurityManager,
     executors: ExecutorManager,
+    api_prefix: str,
     client: ServiceClient | None = None,
 ) -> IntegrationService | None:
     """The running service, known to the router, authorization and the executors; None while switched off."""
     if not config.enabled:
         return None
+    connectors = load_connectors(Path(config.directory))
+    address = _address(config, api_prefix)
     service = IntegrationService(
-        load_connectors(Path(config.directory)),
+        connectors,
         sessions,
         client or ServiceClient(max_result_bytes=config.max_result_bytes),
         on_change=router.invalidate,
         audit=security.audit_logger,
+        forget_approvals=lambda user_id, capability: security.consents.revoke_grants(user_id, capability=capability),
+        oauth=build_oauth_app(connectors, DatabaseOAuthStore(sessions), address) if address else None,
     )
     for spec in service.connectors.values():
         register_connector(spec, plugins)

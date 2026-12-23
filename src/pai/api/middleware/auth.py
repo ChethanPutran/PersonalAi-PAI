@@ -55,6 +55,10 @@ _PUBLIC_PATHS: set[str] = {
 _SSE_PATH = re.compile(rf"^{re.escape(API_PREFIX)}/tasks/[^/]+/events$")
 
 
+# The pages of a browser sign-in at a connected service. That browser has no login; the pages check their own single-use
+# secret and cookie (pai.integrations.oauth).
+_SIGN_IN_PATH = re.compile(rf"{re.escape(API_PREFIX)}/integrations/oauth/(start|[0-9a-f]{{32}}/callback)")
+
 # Static JS/CSS modules of the admin page's extra tabs. Its API calls (/api/v1/admin/*) still need an
 # admin bearer token; only the files themselves are public.
 _PUBLIC_PREFIXES: tuple[str, ...] = ("/admin/static/", "/theme/")
@@ -73,7 +77,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if method == "OPTIONS":
             return await call_next(request)
 
-        if path in _PUBLIC_PATHS or path.startswith(_PUBLIC_PREFIXES):
+        if path in _PUBLIC_PATHS or path.startswith(_PUBLIC_PREFIXES) or _SIGN_IN_PATH.fullmatch(path):
             logger.debug("authz: public {} {}", method, path)
             return await call_next(request)
 

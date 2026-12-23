@@ -193,6 +193,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 | 2026-12-22 | Designed, no code: integrations over MCP (PAI-PLG-019) and Skills 0.2 with step-by-step procedures (PAI-ORCH-023); they replace Parts C and A of PAI-AGT-006 |
 | 2026-12-23 | To-do list, part B (PAI-BIP-012): the To-do tab in the app and the list on the web Settings page. The phone pictures of the quiet look are out of date since #530 (ISS-0413) |
 | 2026-12-23 | To-do list, part A (PAI-BIP-012): `todo.*` capabilities, reminders, API. Names in every script are matched for notes, reminders, agents and watches too (ISS-0412) |
+| 2026-12-23 | Integrations phase 2, first part (PAI-PLG-019): signing in at a service in the browser, backend only; no service uses it yet |
 | 2026-12-23 | Integrations phase 1, fifth part (PAI-PLG-019): the Integrations screens in the app and the section on the web Settings page |
 | 2026-12-23 | Integrations phase 1, fourth part (PAI-PLG-019): the API to connect a service, switch its tools and disconnect it |
 | 2026-12-23 | Integrations phase 1, third part (PAI-PLG-019): the tools of a connected service work from chat, agents and schedules with approvals and audit; off by default, no screen to connect one yet. ISS-0410 fixed: "Ask before each use" now holds for agents |
