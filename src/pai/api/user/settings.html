@@ -590,8 +590,10 @@ const API = "/api/v1";
 const $ = (s, r = document) => r.querySelector(s);
 const TOKEN_KEY = "pai.settings.token", THEME_KEY = "pai.settings.theme";
 const store = {
-  get(k) { try { return sessionStorage.getItem(k) || localStorage.getItem(k); } catch { return null; } },
-  set(k, v, persist) { try { (persist ? localStorage : sessionStorage).setItem(k, v); } catch {} },
+  // localStorage first: every tab of this browser profile shares the sign-in (sessionStorage only for a tab signed in
+  // before that change).
+  get(k) { try { return localStorage.getItem(k) || sessionStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); sessionStorage.removeItem(k); } catch {} },
   del(k) { try { sessionStorage.removeItem(k); localStorage.removeItem(k); } catch {} },
 };
 
@@ -1319,7 +1321,7 @@ function wirePassword() {
     const b = $("#pw-save"); setBusy(b, true, "Updating…");
     try { const r = await api("/account/password", { method: "POST", body: { current_password: $("#pw-cur").value, new_password: $("#pw-new").value } });
       /* the server ended every other session and handed back a fresh token for this one */
-      if (r && r.access_token) store.set(TOKEN_KEY, r.access_token, !!(() => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } })());
+      if (r && r.access_token) store.set(TOKEN_KEY, r.access_token);
       $("#pw-form").reset(); toast("Password updated"); }
     catch (x) { err.textContent = x.message; err.hidden = false; } finally { setBusy(b, false); }
   });

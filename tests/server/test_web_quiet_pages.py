@@ -89,3 +89,25 @@ def test_quiet_only_markup_is_hidden_in_the_hud_look() -> None:
     css = (USER_DIR / "site.css").read_text(encoding="utf-8")
     assert ".q-only { display: none !important; }" in css
     assert ':root[data-look="quiet"] .hud-only { display: none !important; }' in css
+
+
+TOKEN_PAGES = ("login.html", "home.html", "chat.html", "settings.html", "help.html")
+
+
+@pytest.mark.parametrize("name", TOKEN_PAGES)
+def test_the_sign_in_is_kept_where_every_tab_of_the_browser_sees_it(name):
+    """A new tab used to ask for the password again: the token was in sessionStorage, which is per tab."""
+    import re
+
+    page = (USER_DIR / name).read_text(encoding="utf-8")
+    assert not re.search(r"sessionStorage\.setItem\(\s*(TOKEN_KEY|KEY|k)\b", page), "token written per tab"
+    reads = re.findall(r"(localStorage|sessionStorage)\.getItem\((?:TOKEN_KEY|KEY|k)\)\s*\|\|", page)
+    assert all(first == "localStorage" for first in reads), "a page reads the per-tab copy first"
+    if name in ("login.html", "home.html", "settings.html"):  # the pages that sign in
+        assert re.search(r"localStorage\.setItem\(\s*(TOKEN_KEY|k)\b", page)
+
+
+def test_signing_out_in_one_tab_signs_out_the_others():
+    script = (USER_DIR / "site-header.js").read_text(encoding="utf-8")
+    assert 'window.addEventListener("storage"' in script
+    assert "e.key === TOKEN_KEY" in script and "!e.newValue" in script and "location.reload()" in script
