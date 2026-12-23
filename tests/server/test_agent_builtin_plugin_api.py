@@ -31,6 +31,7 @@ def test_listed_as_built_in_and_off_by_default(world):
         "web_search",
         "maps",
         "notes",
+        "todo",
         "documents",
     }  # every built-in plugin, and each starts OFF
     assert not any(p["enabled"] for p in builtin.values())

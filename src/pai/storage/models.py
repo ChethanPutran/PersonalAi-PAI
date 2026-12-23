@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -10,6 +10,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -965,6 +966,24 @@ class NoteModel(Base):
     links: Mapped[list[Any]] = mapped_column(JSON, default=list)  # ids of related notes (two-way)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class TodoModel(Base):
+    """Something the user has to do (pai.todo). A list is only a name on the item. ``due_on`` is the day in the user's
+    time zone; ``due_at`` is set too when a time was given."""
+
+    __tablename__ = "todos"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    note: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    list_name: Mapped[str] = mapped_column(String(60), nullable=False)
+    due_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    schedule_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # its reminder, an ordinary schedule
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # empty = still to do
 
 
 class SavedPromptModel(Base):

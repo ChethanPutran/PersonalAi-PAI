@@ -67,6 +67,7 @@ PROBE_CAPABILITY_IDS = frozenset(
         "device.list",
         "task.list",
         "schedule.list",
+        "todo.list",
     }
 )
 

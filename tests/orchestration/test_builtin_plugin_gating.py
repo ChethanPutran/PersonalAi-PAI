@@ -18,6 +18,9 @@ from pai.notes.plugin import NOTES_CAPABILITIES, notes_plugin_info
 from pai.notes.plugin import PLUGIN as _P_notes
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.orchestration.capability_router import CapabilityRouter
+from pai.todo.handlers import build_todo_capabilities
+from pai.todo.plugin import PLUGIN as _P_todo
+from pai.todo.plugin import todo_plugin_info
 from pai.websearch.handlers import build_web_search_capabilities as _raw_build_web_search_capabilities
 from pai.websearch.plugin import PLUGIN as _P_web
 from pai.websearch.plugin import web_search_plugin_info
@@ -53,6 +56,7 @@ CASES = {
     "web_search": (lambda: build_web_search_capabilities(object()), web_search_plugin_info),
     "maps": (lambda: build_maps_capabilities(object()), maps_plugin_info),
     "notes": (lambda: build_notes_capabilities(object()), notes_plugin_info),
+    "todo": (lambda: _P_todo.stamped(build_todo_capabilities(object())), todo_plugin_info),
     "documents": (
         lambda: build_document_capabilities(SimpleNamespace(), llm=object(), generation=object()),
         documents_plugin_info,
