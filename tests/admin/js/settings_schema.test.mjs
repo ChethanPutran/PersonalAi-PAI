@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fieldsOf, leaves, resolve, parseInput, toInput, effective, defaultFor, isOverridden, buildChange, matches, errorsByPath, showDefault, getAt, sameValue }
+import { fieldsOf, leaves, resolve, parseInput, toInput, effective, defaultFor, isOverridden, buildChange, matches, errorsByPath, showDefault, getAt, sameValue,
+  deepMerge, llmProblems }
   from '../../../src/pai/api/admin/static/js/settings_model.js';
 
 const FILE = process.env.PAI_SCHEMA_JSON;
@@ -118,6 +119,33 @@ test('effective / default / overridden: override > config.yaml > built-in defaul
   assert.equal(defaultFor(f, { voice: { airouter: { voice: 'b' } } }), 'b'); assert.equal(defaultFor(f, {}), 'builtin');
   assert.ok(isOverridden(f, { voice: { airouter: { voice: 'o' } } })); assert.ok(!isOverridden(f, {}));
   assert.equal(getAt({ a: { b: 0 } }, 'a.b'), 0); assert.equal(getAt({ a: 1 }, 'a.b'), undefined);
+});
+
+test('a map setting is config.yaml merged with the saved keys, as the server runs it (dicts merge, lists replace)', () => {
+  const f = F({ path: 'llm_routes', default: {} });
+  const base = { llm_routes: { chat: { provider: 'local', model: 'q' }, memory_extract: { provider: 'local', model: 'q' } } };
+  const overrides = { llm_routes: { chat: { provider: 'airouter', model: 'ling' }, admin_ai: { provider: 'airouter', model: 'ds' } } };
+  assert.deepEqual(effective(f, { overrides, base }), {
+    chat: { provider: 'airouter', model: 'ling' }, memory_extract: { provider: 'local', model: 'q' }, admin_ai: { provider: 'airouter', model: 'ds' } });
+  // a saved key that sets only part of an entry keeps the rest from config.yaml
+  assert.deepEqual(effective(f, { overrides: { llm_routes: { chat: { model: 'x' } } }, base }).chat, { provider: 'local', model: 'x' });
+  // lists, scalars and null are replaced, never merged
+  assert.deepEqual(deepMerge({ a: [1, 2], b: { c: 1 } }, { a: [3], b: null }), { a: [3], b: null });
+  assert.equal(effective(F({ path: 'x', default: 1 }), { overrides: { x: 2 }, base: { x: { y: 1 } } }), 2);
+  // neither input is changed, and the result shares nothing with them
+  const merged = effective(f, { overrides, base });
+  merged.memory_extract.model = 'changed';
+  assert.equal(base.llm_routes.memory_extract.model, 'q'); assert.equal(overrides.llm_routes.chat.model, 'ling');
+});
+
+test('regression: a route only config.yaml defines is not "missing" once other routes are saved (Save stayed disabled)', () => {
+  const routes = F({ path: 'llm_routes', default: {} }); const providers = F({ path: 'llm_providers', default: {} });
+  const snap = {
+    base: { llm_providers: { local: { kind: 'local' }, airouter: { kind: 'airouter' } },
+      llm_routes: { admin_ai: { provider: 'local', model: 'q' }, memory_extract: { provider: 'local', model: 'q' } } },
+    overrides: { llm_routes: { admin_ai: { provider: 'airouter', model: 'ds' } } },
+  };
+  assert.deepEqual(llmProblems(effective(providers, snap), effective(routes, snap), ['admin_ai', 'memory_extract']), {});
 });
 
 test('buildChange sends only real changes and only resets of saved values', () => {

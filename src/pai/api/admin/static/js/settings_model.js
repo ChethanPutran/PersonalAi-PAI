@@ -131,9 +131,22 @@ export function getAt(obj, path) {
 /** The value a field starts from: the saved override, else config.yaml, else the model's built-in default. */
 export function effective(field, { overrides = {}, base = {} } = {}) {
   const o = getAt(overrides, field.path);
-  if (o !== undefined) return o;
   const b = getAt(base, field.path);
+  // A map setting (llm_routes, llm_providers, quotas ...) is what the server runs with: config.yaml's map with the saved
+  // keys merged over it, not the saved keys alone. Taking overrides alone made a route that only config.yaml defines look
+  // missing, and that blocked Save for every edit to the routes.
+  if (o !== undefined) return isPlainObject(o) && isPlainObject(b) ? deepMerge(b, o) : o;
   return b !== undefined ? b : field.default;
+}
+
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** The server's rule (settings_admin.deep_merge): `over` wins; objects merge recursively, everything else (arrays
+ * included) is replaced. Returns a new value; neither argument is changed. */
+export function deepMerge(base, over) {
+  const out = structuredClone(base);
+  for (const [k, v] of Object.entries(over)) out[k] = isPlainObject(v) && isPlainObject(out[k]) ? deepMerge(out[k], v) : structuredClone(v);
+  return out;
 }
 
 /** What "reset" returns to: config.yaml's value when it sets one, else the model's built-in default. */

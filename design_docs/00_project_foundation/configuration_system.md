@@ -9,8 +9,8 @@
 | Module | [00 Project foundation](README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented. Verified: `tests/config` 21 tests passed 2026-12-11 (part of `tests/common tests/utils tests/prompts tests/config`: 204 passed) |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-23 |
+| Version | 1.4 |
 | Related | [versioning_and_release_tooling](versioning_and_release_tooling.md), [docs/installation/configuration-and-secrets.md](../../docs/installation/configuration-and-secrets.md), module 09 API (not yet written: `/system/settings`, `/system/reload`), module 10 LLM (model registry, not yet written) |
 | Implementation references | `src/pai/config/app.py` (`Config`, `SecretSettings`), `loader.py`, `strict.py`, `settings_admin.py`, `reload.py`, `model_registry.py` (overview only), `src/pai/config/models/*.py` |
 
@@ -85,6 +85,8 @@ Implemented and verified by `.venv/bin/python -m pytest tests/config -q -p no:ca
 
 `tests/config/test_config_yaml.py` (21): shipped files valid, typos with suggestions at any depth, aliases and free-form maps, editor and strict check agree, CLI exit codes, registry validation, canonicalisation.
 
+`tests/admin/js/settings_schema.test.mjs` (run against the real schema by `tests/admin/test_settings_ui_model.py`): the Settings page's form model, including the map-setting merge (`effective`, `deepMerge`) and the ISS-0415 regression.
+
 ## 8. Change history
 
 | Date | Version | Change | Reason |
@@ -93,3 +95,4 @@ Implemented and verified by `.venv/bin/python -m pytest tests/config -q -p no:ca
 | 2026-12-12 | 1.1 | `PAI_OVERRIDES_FILE` (`pai/config/paths.py`) sets where admin settings are saved (default `config/overrides.yaml`; compose sets `/app/data/overrides.yaml`, the data volume, and the old file is copied once); the plugin package folder defaults to `./data/plugin_packages` | The backend (uid 1000) could not write the bind-mounted config and plugin_registry folders; the root `pai-fix-perms` job is gone (ISS-0219) |
 | 2026-12-12 | 1.2 | `config/config-dev.yaml` (development settings, in git) is merged between config.yaml and the overrides when `PAI_CONFIG_EXTRA=config/config-dev.yaml` (compose.dev.yaml sets it); `settings_admin.load_base` merges the extra files so the Settings page shows their values as defaults; `pai-validate-config` always checks the file | Dev-only settings (local LLM, dev tools, remote provisioner, ...) were only in the untracked, admin-written overrides file |
 | 2026-12-12 | 1.3 | `app.timezone` / `scheduler.timezone` accept any IANA name (was a 6-value enum); `pai.utils.timezone.configure_timezone` applies it to the process at start-up | Log times followed the container clock (UTC) (ISS-0221) |
+| 2026-12-23 | 1.4 | Settings page: the value of a map setting (`llm_routes`, `llm_providers`, `llm_reasoning`, `web_search.quotas` ...) is config.yaml's map with the saved keys merged over it (`settings_model.effective` + `deepMerge`, the rule of `settings_admin.deep_merge`: dicts merge, lists and scalars replace), not the saved keys alone | Cause: `effective()` returned the overrides value of a map as the whole value, while the server deep-merges it over config.yaml, so a route only config.yaml defines (`memory_extract`) looked missing; the page's route check (`llmProblems`) then reported "every route needs a provider and a model" and kept Save disabled for every route edit. Saving from that view would also have written routes without it. Test: `tests/admin/js/settings_schema.test.mjs` (two tests, both fail on the old code) (ISS-0415) |
