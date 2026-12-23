@@ -5,6 +5,7 @@ It decides nothing about permissions. Whoever calls ``call`` has already been th
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -43,6 +44,15 @@ class IntegrationError(Exception):
         super().__init__(message)
         self.code = code
         self.status = status
+
+
+@dataclass(frozen=True)
+class MissingService:
+    """A service a request named that PAI cannot use for this user yet."""
+
+    id: str
+    name: str
+    reconnect: bool  # it was connected before and has to be connected again
 
 
 @dataclass
@@ -208,6 +218,20 @@ class IntegrationService:
     async def offers(self, user_id: str, capability: str) -> bool:
         """May this user use this tool now: connected, accepted by the service and not switched off?"""
         return capability in await self.entries(user_id)
+
+    async def named_but_missing(self, user_id: str, text: str) -> list[MissingService]:
+        """The services ``text`` calls by name that the user has not connected, or has to connect again."""
+        named = [
+            spec for spec in self.connectors.values() if re.search(rf"(?<!\w){re.escape(spec.name)}(?!\w)", text, re.I)
+        ]
+        if not named:
+            return []
+        status = {row.connector_id: row.status for row in await self.connections(user_id)}
+        return [
+            MissingService(spec.id, spec.name, reconnect=spec.id in status)
+            for spec in named
+            if status.get(spec.id) != ConnectionStatus.ACTIVE
+        ]
 
     # --------------------------------------------------------------- calling
 

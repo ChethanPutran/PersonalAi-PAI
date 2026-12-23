@@ -105,3 +105,21 @@ def test_an_older_server_without_times_still_renders():
     """No `elapsed_ms` anywhere (an older backend): no time is shown and nothing breaks."""
     js = _page_functions()
     assert 'typeof ms === "number"' in js and "total !== null" in js
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_a_reply_links_to_the_services_that_could_be_connected():
+    html = CHAT.read_text(encoding="utf-8")
+    function = html[html.index("function connectLinks(final)") : html.index("/* ---------- slash commands:")]
+    show = """
+    const links = connectLinks({ connect: [{ id: "n", name: "<b>Notion", reconnect: false }, { id: "g", name: "GitHub", reconnect: true }] });
+    console.log(JSON.stringify([links.map(a => [a.textContent, a.href, a.rel]), connectLinks({}), connectLinks(null)]));
+    """
+    script = FAKE_DOM + function + show
+    out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout
+    where = "/api/v1/account/settings#integrations"
+    assert json.loads(out) == [
+        [["Connect <b>Notion", where, "noopener"], ["Connect GitHub again", where, "noopener"]],
+        [],
+        [],
+    ]

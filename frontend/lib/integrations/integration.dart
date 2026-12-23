@@ -118,6 +118,21 @@ class Integration {
   }
 }
 
+/// A service a chat request named that PAI cannot use for the user yet.
+class ConnectOffer {
+  const ConnectOffer({required this.id, required this.name, this.reconnect = false});
+  final String id;
+  final String name;
+
+  /// It was connected before.
+  final bool reconnect;
+
+  static ConnectOffer? tryParse(Object? raw) {
+    if (raw is! Map || raw['id'] is! String || raw['name'] is! String) return null;
+    return ConnectOffer(id: raw['id'] as String, name: raw['name'] as String, reconnect: raw['reconnect'] == true);
+  }
+}
+
 /// One thing PAI can do at a service.
 class IntegrationTool {
   const IntegrationTool({required this.name, required this.effect, required this.enabled, this.description = ''});

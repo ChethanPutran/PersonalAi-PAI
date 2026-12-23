@@ -105,7 +105,7 @@
 | PAI-PLG-016 | [Native plugin C ABI v2 (typed JSON, binary blobs, v1 dropped)](02_plugin_system/native_abi_v2.md) | Approved | Partially Implemented |
 | PAI-PLG-017 | [Admin plugin policies ("Enabled for new users", "Ask before each use")](02_plugin_system/admin_plugin_policies.md) | Implemented | Implemented |
 | PAI-PLG-018 | [Linux location and device info plugins](02_plugin_system/linux_location_device_info.md) | Implemented | Implemented |
-| PAI-PLG-019 | [Integrations over MCP](02_plugin_system/integrations_mcp.md) | Approved | Phase 1 built (a check with a real GitHub token is left); phase 2 in progress (Notion, Canva and Hugging Face accounts built; a check with real accounts and the Connect button in chat are left) |
+| PAI-PLG-019 | [Integrations over MCP](02_plugin_system/integrations_mcp.md) | Approved | Phase 1 built (a check with a real GitHub token is left); phase 2 built (Notion, Canva, Hugging Face accounts, Connect button in chat; a check with real accounts is left) |
 
 ### 03 Device Management
 | ID | Document | Design status | Implementation status |

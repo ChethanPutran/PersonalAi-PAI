@@ -8,9 +8,9 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. Left: a check with real accounts and the Connect button in chat |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; Notion, Canva and Hugging Face with an account have connector files written from their recorded tool lists. A reply to a request that names a service that is not connected has a Connect button. Left: a check with real accounts |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/` |
 
@@ -351,7 +351,7 @@ Everything renders in both looks (quiet and HUD) through `context.design` and `c
 until the service accepts one), and a page per connection with the account, a switch for each action grouped by effect, "Use a new token"
 and Disconnect. The web Settings page has an Integrations section that does the same (`integrations-settings.js`, given the page's helpers,
 so it is tested without a browser). Both show only our own wording, never the service's. Not built yet from the plan below: grouping
-one vendor's services, last use, remembered approvals, the way in from Profile, the Connect button in chat.
+one vendor's services, last use, remembered approvals, the way in from Profile.
 
 **Built in phase 2:** Connect at a service with its own sign-in opens the browser (`integration_sign_in.dart`; the link can be copied when no
 browser opens), and the list loads again when the app comes back to the front. A sign-in that ended says so on the row and the page, with
@@ -375,8 +375,11 @@ Integrations
   switch for each, remembered approvals, Disconnect (says which skills and schedules stop).
 - **Approval dialog** (existing): adds the service icon, the account, and full recipient and body text. It must also show
   `untrusted_inputs`, which the app does not read today (open item in `TODO.md`); this is **required** before phase 4.
-- **Chat:** activity lines say "Searching Gmail · 12 threads". When a goal needs a service that is not connected, the reply
-  carries a Connect button instead of a plain failure.
+- **Chat:** activity lines say "Searching Gmail · 12 threads". When a request names a service that is not connected, or
+  has to be connected again, the answer lists it (`ChatResponse.connect`) and the app and the web chat show a Connect button under the
+  reply (`ConnectOffers`, `connectLinks`). Code decides it from the service's name alone (`IntegrationService.named_but_missing`): no
+  model is asked and the reply's text does not change. Known limits: "my design" without "Canva" offers nothing, a question *about*
+  Notion offers it too, and the button is gone when the chat is opened again.
 
 **Web:** an Integrations section in `api/user/settings.html` with the same cards, and the connect page of 5.5. **Admin panel:**
 Manage > Integrations (offered connectors, credential and callback checks with setup steps, error counts); config in Settings.
@@ -452,6 +455,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 1.1 | 2026-12-23 | Phase 2, first part: signing in at a service in the browser (4.3, 5.5, 5.10), tested against a real sign-in server inside the test. Disconnecting voids remembered approvals, for token services too |
 | 1.2 | 2026-12-23 | Phase 2, second part: signing in from the app and the web Settings page, and a notification when a service has to be connected again. No `integration.changed` event |
 | 1.3 | 2026-12-23 | Phase 2, third part: Notion, Canva and Hugging Face with an account, from their recorded tool lists (4.3, 5.3, 5.4). Results sent as JSON text are read as data; the account name may be inside another field |
+| 1.4 | 2026-12-23 | Phase 2, fourth part: the Connect button in chat |
 
 ## 13. References
 
