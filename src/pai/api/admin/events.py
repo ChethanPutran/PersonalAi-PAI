@@ -10,6 +10,7 @@ from typing import Any
 from loguru import logger
 
 from pai.api.routes.task_stream import StreamedEvent
+from pai.api.stream_stop import wait_or_stop
 from pai.event_bus.events import EventType
 
 ADMIN_PATTERNS = (
@@ -68,11 +69,9 @@ class AdminEventStream:
             except (asyncio.QueueEmpty, asyncio.QueueFull):
                 pass
 
-    async def next_or_none(self, timeout: float) -> StreamedEvent | None:
-        try:
-            return await asyncio.wait_for(self._queue.get(), timeout)
-        except TimeoutError:
-            return None
+    async def next_or_none(self, timeout: float, stop: asyncio.Event | None = None) -> StreamedEvent | None:
+        """The next event, or ``None`` after ``timeout`` or as soon as ``stop`` is set."""
+        return await wait_or_stop(self._queue.get(), timeout=timeout, stop=stop)
 
 
 async def admin_sse(
@@ -80,12 +79,18 @@ async def admin_sse(
     *,
     is_disconnected: Callable[[], Awaitable[bool]],
     heartbeat_seconds: float = HEARTBEAT_SECONDS,
+    stop: asyncio.Event | None = None,
 ) -> AsyncIterator[str]:
+    """The admin text/event-stream body; ends at once when ``stop`` (the server's shutdown event) is set."""
     yield "retry: 3000\n\n"
     yield ": admin events connected\n\n"
     event_id = 0
     while True:
-        item = await stream.next_or_none(heartbeat_seconds)
+        if stop is not None and stop.is_set():
+            return
+        item = await stream.next_or_none(heartbeat_seconds, stop)
+        if item is None and stop is not None and stop.is_set():
+            return
         if await is_disconnected():
             logger.debug("admin SSE client went away")
             return

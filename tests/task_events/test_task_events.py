@@ -212,7 +212,7 @@ async def test_keepalive_comment_when_idle_and_stops_on_shutdown_and_disconnect(
     assert chunks.count(": keep-alive\n\n") >= 2
     stop = asyncio.Event()
     stop.set()
-    chunks = [c async for c in user_task_sse(log, "a", None, is_disconnected=never, should_stop=stop.is_set)]
+    chunks = [c async for c in user_task_sse(log, "a", None, is_disconnected=never, stop=stop)]
     assert not any(c.startswith(": keep-alive") for c in chunks)  # ended without waiting
     assert log.stats()["subscribers"] == 0
 

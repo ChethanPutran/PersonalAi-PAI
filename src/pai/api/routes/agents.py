@@ -30,6 +30,7 @@ from pai.agent.plugin import AGENT_PLUGIN_DISABLED_MESSAGE, AGENT_PLUGIN_ID
 from pai.agent.runtime import AgentRuntime
 from pai.api.dependencies import get_current_user, get_source_device_id
 from pai.api.routes.task_stream import session_owned_by_other
+from pai.api.stream_stop import wait_or_stop
 from pai.app_context import PAIAppContext, get_app_context
 from pai.security.tokens.login_revocation import authenticate_login_token
 
@@ -226,8 +227,12 @@ async def agent_events(
 
     async def frames() -> AsyncIterator[str]:
         nonlocal cursor
-        while not context.shutting_down.is_set() and not await request.is_disconnected():
-            batch = await log.next_batch(cursor, timeout=SSE_KEEPALIVE_SECONDS)
+        stop = context.shutting_down
+        while not stop.is_set() and not await request.is_disconnected():
+            # The shutdown event wakes this wait at once (ISS-0445); ``None`` from the log itself = finished.
+            batch = await wait_or_stop(log.next_batch(cursor, timeout=SSE_KEEPALIVE_SECONDS), timeout=None, stop=stop)
+            if stop.is_set():
+                return
             if batch is None:
                 return  # finished and fully delivered
             if not batch:
@@ -268,8 +273,11 @@ async def agent_ws(websocket: WebSocket, agent_id: str) -> None:
 
     async def pump() -> None:
         nonlocal cursor
-        while not context.shutting_down.is_set():
-            batch = await log.next_batch(cursor, timeout=SSE_KEEPALIVE_SECONDS)
+        stop = context.shutting_down
+        while not stop.is_set():
+            batch = await wait_or_stop(log.next_batch(cursor, timeout=SSE_KEEPALIVE_SECONDS), timeout=None, stop=stop)
+            if stop.is_set():
+                return
             if batch is None:
                 await websocket.send_json({"kind": "closed"})
                 return

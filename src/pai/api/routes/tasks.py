@@ -164,7 +164,7 @@ async def user_task_events(
             user_id,
             resume,
             is_disconnected=request.is_disconnected,
-            should_stop=lambda: _stopping(context),
+            stop=_shutdown_event(context),
         ):
             yield chunk
 
@@ -547,9 +547,10 @@ async def chat_status_stream(websocket: WebSocket, session_id: str) -> None:
             await websocket.close()
 
 
-def _stopping(context: Any) -> bool:
+def _shutdown_event(context: Any) -> asyncio.Event | None:
+    """The server's shutdown event (set when shutdown begins); streams wake on it at once (ISS-0445)."""
     flag = getattr(context, "shutting_down", None)
-    return flag is not None and flag.is_set()
+    return flag if isinstance(flag, asyncio.Event) else None
 
 
 # ============================================================
@@ -584,7 +585,7 @@ async def task_events_sse(
                 stream,
                 session_id=session_id,
                 is_disconnected=request.is_disconnected,
-                should_stop=lambda: _stopping(context),
+                stop=_shutdown_event(context),
             ):
                 yield chunk
         finally:

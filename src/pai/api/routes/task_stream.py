@@ -24,6 +24,7 @@ from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy import select
 
+from pai.api.stream_stop import wait_or_stop
 from pai.storage.models import ChatSessionModel
 from pai_bus import Event
 
@@ -130,11 +131,9 @@ class SessionEventStream:
     async def next(self) -> StreamedEvent:
         return await self._queue.get()
 
-    async def next_or_none(self, timeout: float) -> StreamedEvent | None:
-        try:
-            return await asyncio.wait_for(self._queue.get(), timeout)
-        except TimeoutError:
-            return None
+    async def next_or_none(self, timeout: float, stop: asyncio.Event | None = None) -> StreamedEvent | None:
+        """The next event, or ``None`` after ``timeout`` or as soon as ``stop`` is set."""
+        return await wait_or_stop(self._queue.get(), timeout=timeout, stop=stop)
 
 
 async def sse_events(
@@ -143,7 +142,7 @@ async def sse_events(
     session_id: str,
     is_disconnected: Callable[[], Awaitable[bool]],
     heartbeat_seconds: float = SSE_HEARTBEAT_SECONDS,
-    should_stop: Callable[[], bool] = lambda: False,
+    stop: asyncio.Event | None = None,
 ) -> AsyncIterator[str]:
     """The text/event-stream body. Each event carries a per-connection ``id:``; a comment
     heartbeat keeps proxies from closing an idle connection and lets us notice a
@@ -152,14 +151,17 @@ async def sse_events(
     yield f": connected session={session_id}\n\n"
     event_id = 0
     idle = 0.0
-    # Wait in short slices so a server shutdown (``should_stop``) ends the stream within ~1s
-    # instead of after the next heartbeat.
+    # Short slices notice a client that went away; ``stop`` (the server's shutdown event) wakes the wait at
+    # once, so an idle stream does not outlive the shutdown (ISS-0445).
     slice_s = min(1.0, heartbeat_seconds)
     while True:
-        if should_stop():
+        if stop is not None and stop.is_set():
             logger.debug("SSE stream for session {} ending: server shutting down", session_id)
             return
-        item = await stream.next_or_none(slice_s)
+        item = await stream.next_or_none(slice_s, stop)
+        if stop is not None and stop.is_set() and item is None:
+            logger.debug("SSE stream for session {} ending: server shutting down", session_id)
+            return
         if await is_disconnected():
             logger.debug("SSE client for session {} went away", session_id)
             return
@@ -216,7 +218,7 @@ async def user_task_sse(
     resume_after: int | None,
     *,
     is_disconnected: Callable[[], Awaitable[bool]],
-    should_stop: Callable[[], bool] = lambda: False,
+    stop: asyncio.Event | None = None,
     heartbeat_seconds: float = SSE_HEARTBEAT_SECONDS,
 ) -> AsyncIterator[str]:
     """SSE body for ONE user's events: replay what was missed, then stream live.
@@ -247,9 +249,12 @@ async def user_task_sse(
         idle = 0.0
         slice_s = min(1.0, heartbeat_seconds)
         while True:
-            if should_stop():
+            if stop is not None and stop.is_set():
                 return
-            item = await sub.get(slice_s)
+            # ``stop`` (the server's shutdown event) wakes an idle wait at once (ISS-0445).
+            item = await wait_or_stop(sub.get(slice_s), timeout=None, stop=stop)
+            if item is None and stop is not None and stop.is_set():
+                return
             if await is_disconnected():
                 return
             if sub.needs_resync:

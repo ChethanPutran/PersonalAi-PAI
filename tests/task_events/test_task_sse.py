@@ -218,3 +218,62 @@ async def test_route_stream_for_an_id_without_a_row_shows_only_the_callers_event
     frame = parse(await asyncio.wait_for(it.__anext__(), 5))
     assert frame["data"]["task_id"] == "own" and "secret" not in json.dumps(frame)
     await it.aclose()
+
+
+# ──────────────── shutdown wakes an idle stream at once (ISS-0445) ────────────────
+
+
+async def test_wait_or_stop_returns_the_item_times_out_and_wakes_on_stop():
+    from pai.api.stream_stop import wait_or_stop
+
+    q: asyncio.Queue[int] = asyncio.Queue()
+    q.put_nowait(7)
+    assert await wait_or_stop(q.get(), timeout=1.0, stop=asyncio.Event()) == 7
+    assert await wait_or_stop(q.get(), timeout=0.02, stop=None) is None  # timed out, nothing lost
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    loop.call_later(0.05, stop.set)
+    started = loop.time()
+    assert await wait_or_stop(q.get(), timeout=30.0, stop=stop) is None
+    assert loop.time() - started < 1.0  # woke on stop, not after the timeout
+    q.put_nowait(8)  # the cancelled get took nothing: the next item is still delivered
+    assert await wait_or_stop(q.get(), timeout=1.0, stop=None) == 8
+
+
+async def test_an_idle_session_stream_ends_as_soon_as_shutdown_begins(bus):
+    stop = asyncio.Event()
+
+    async def never():
+        return False
+
+    async with SessionEventStream(bus, "idle", user_id="u1") as stream:
+        loop = asyncio.get_running_loop()
+        task = asyncio.create_task(
+            _collect(sse_events(stream, session_id="idle", is_disconnected=never, heartbeat_seconds=30.0, stop=stop))
+        )
+        await asyncio.sleep(0.05)
+        started = loop.time()
+        stop.set()
+        chunks = await asyncio.wait_for(task, 2)
+        assert loop.time() - started < 0.5  # not after a slice or a heartbeat
+    assert not any(c.startswith("id:") for c in chunks)
+
+
+async def test_an_idle_admin_stream_ends_as_soon_as_shutdown_begins(bus):
+    from pai.api.admin.events import AdminEventStream, admin_sse
+
+    stop = asyncio.Event()
+
+    async def never():
+        return False
+
+    stream = AdminEventStream(bus)
+    async with stream:
+        task = asyncio.create_task(_collect(admin_sse(stream, is_disconnected=never, heartbeat_seconds=30.0, stop=stop)))
+        await asyncio.sleep(0.05)
+        stop.set()
+        await asyncio.wait_for(task, 0.5)
+
+
+async def _collect(it):
+    return [c async for c in it]
