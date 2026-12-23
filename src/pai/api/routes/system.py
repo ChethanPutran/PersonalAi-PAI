@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, EmailStr, Field, ValidationError, field_validator
 from sqlalchemy import select
@@ -63,7 +63,7 @@ async def health_check() -> dict[str, str]:
 
 
 @router.get("/info", response_model=None)
-async def get_system_info() -> dict[str, Any]:
+async def get_system_info(request: Request) -> dict[str, Any]:
     return {
         "name": "Personal AI (PAI)",
         "version": RUNTIME_VERSION,
@@ -77,7 +77,7 @@ async def get_system_info() -> dict[str, Any]:
             "Memory Service",
             "Device Manager",
         ],
-        "documentation": "/docs",
+        "documentation": request.app.docs_url,  # None while api.docs is off
         "admin_panel": "/api/v1/system/admin",
     }
 
