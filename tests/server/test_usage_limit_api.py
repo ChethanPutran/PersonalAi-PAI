@@ -77,7 +77,8 @@ def test_the_account_sees_its_own_usage_and_limit(world):
 
 
 def test_over_the_limit_chat_fails_plainly_and_slash_commands_still_work(world):
-    client, _admin, bob, bob_id, tracker = world
+    client, admin, bob, bob_id, tracker = world
+    assert put_limit(client, admin, bob_id, 2.0).status_code == 200  # its own limit: the test also runs alone
     tracker.record(
         provider="p",
         model="m",

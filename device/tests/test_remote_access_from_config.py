@@ -29,6 +29,11 @@ def make(tmp_path, install=None, invoke=None):
         }
 
     agent.api.set_remote_access = set_remote_access
+
+    async def nothing_to_report():
+        """The folders of the computer running the test are not its business (and reporting them needs a server)."""
+
+    agent._report_known_folders = nothing_to_report
     agent._calls = calls
     return agent
 
