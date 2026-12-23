@@ -1,0 +1,34 @@
+# Hugging Face without an account. Tools recorded from the server on 2026-12-23. `hf_whoami` is left out: it says
+# nothing without an account.
+id: huggingface
+name: Hugging Face
+description: Find and read public AI models, datasets, Spaces, papers and documentation. No account needed.
+auth: none
+url: https://huggingface.co/mcp
+keywords: "hugging face huggingface hf model models dataset datasets space spaces paper papers arxiv checkpoint"
+tools:
+  hf_fs:
+    effect: read
+    description: >-
+      Search, list and read public things on Hugging Face: models, datasets, Spaces, papers and docs. It takes one or
+      more commands. Search models: {"cmd": "search", "args": ["hf://models", "whisper", "--sort", "downloads",
+      "--limit", "10"]}. Narrow by task or tag: {"cmd": "search", "args": ["hf://models", "--tag",
+      "automatic-speech-recognition", "--sort", "downloads", "--limit", "10"]}. Use hf://datasets or hf://spaces the
+      same way; hf://papers and hf://docs need search words. Trending: {"cmd": "ls", "args": ["hf://models/trending",
+      "--limit", "10"]}. Read a model card: {"cmd": "cat", "args": ["hf://models/OWNER/NAME/README.md"]}. Read a paper:
+      {"cmd": "cat", "args": ["hf://papers/2501.00001/paper.md"]}. Sort by downloads, likes, trendingScore,
+      lastModified or createdAt. It only reads.
+    parameters:
+      operations: 'The commands to run, usually one: a list of {"cmd": "search" | "ls" | "cat", "args": [texts]}.'
+  hub_repo_details:
+    effect: read
+    description: >-
+      Details of public Hugging Face models, datasets or Spaces whose names are already known: license, downloads,
+      files, and for a dataset its columns and first rows. To find names first, use hf_fs.
+    parameters:
+      repo_ids: 'Names in OWNER/NAME form, at most 10, e.g. ["openai/whisper-small"].'
+      repo_type: What the names are (model, dataset or space); leave out when unsure.
+      operations: 'What to return: overview (default), dataset_structure or dataset_preview.'
+      config: Dataset configuration, for dataset_preview of a dataset with several.
+      split: Dataset split such as train, for dataset_preview of a dataset with several.
+      limit: Rows for dataset_preview, 1 to 100 (default 5).

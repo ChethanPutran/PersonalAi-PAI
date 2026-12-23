@@ -1,0 +1,30 @@
+# Microsoft's public documentation. Tools recorded from the server on 2026-12-23.
+id: mslearn
+name: Microsoft Learn
+description: Search and read Microsoft's official documentation and code samples. No account needed.
+auth: none
+url: https://learn.microsoft.com/api/mcp
+keywords: "microsoft azure windows dotnet powershell graph office excel teams documentation docs learn"
+tools:
+  microsoft_docs_search:
+    effect: read
+    description: >-
+      Search Microsoft's official documentation (Azure, Windows, .NET, Microsoft 365, Graph, Power Platform) and get
+      the best matching passages with their page addresses.
+    parameters:
+      query: What to look for, in plain words.
+  microsoft_docs_fetch:
+    effect: read
+    description: >-
+      Read one whole page of Microsoft's documentation as text. Use it after microsoft_docs_search when the passages
+      are not enough.
+    parameters:
+      url: Address of a page on learn.microsoft.com, taken from a search result or from the user.
+  microsoft_code_sample_search:
+    effect: read
+    description: >-
+      Search the code samples of Microsoft's official documentation. Good for "how do I ... in C#" questions about
+      Microsoft products.
+    parameters:
+      query: What the code should do, naming the product or library.
+      language: 'Programming language, e.g. csharp, python, powershell, typescript.'

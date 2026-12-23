@@ -70,6 +70,7 @@ COPY --chown=pai:pai packages/pai-causal/src/ ./packages/pai-causal/src/
 COPY --chown=pai:pai config/ ./config/
 COPY --chown=pai:pai prompts/ ./prompts/
 COPY --chown=pai:pai skills/ ./skills/
+COPY --chown=pai:pai connectors/ ./connectors/
 COPY --chown=pai:pai plugin_registry/ ./plugin_registry/
 RUN mkdir -p data logs && chown pai:pai data logs
 

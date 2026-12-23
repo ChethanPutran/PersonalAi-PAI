@@ -7,10 +7,10 @@
 | Document ID | PAI-PLG-019 |
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
-| Status | Proposed |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). No integration code yet |
+| Status | Approved |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: catalogue and storage exist, nothing calls a service yet |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 0.5 |
+| Version | 0.6 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | none yet. Expected: `src/pai/integrations/`, `src/pai/executors/mcp.py`, `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
 
@@ -173,7 +173,8 @@ tools:                                   # allow-list: a tool not named here is 
 - `effect_rules` raise (never lower) the effect from the call's own parameters: a calendar event with attendees is
   `outward`.
 - `literal` parameters (recipients, share targets) never take a `$ref`: an address found in an e-mail cannot flow there.
-- Descriptions shown to the planner are **ours**. A server that changes its text cannot instruct the model.
+- Descriptions shown to the planner are **ours**, for tools and for their parameters. A server that changes its text cannot instruct the
+  model. Only the parameters named in the file are offered; types and required ones come from the server's schema.
 - `classify_risk` learns the catalogue at startup; an `x_` tool, or any tool without an entry, is HIGH. The default stays
   fail-closed even if the catalogue fails to load.
 - Server annotations (`readOnlyHint`...) are shown to the user as a hint and never used in a decision. The MCP spec says the
@@ -265,9 +266,12 @@ do not apply. YouTube search keeps a per-user daily share of the 100 calls throu
 
 | Table | Columns |
 |---|---|
-| `integration_connections` | `id`, `user_id`, `connector_id`, `account_label`, `server_url`, `auth_kind`, `scopes`, `status` (`pending, active, needs_reconnect, disabled`), `last_ok_at`, `last_error_code`, timestamps; unique `(user_id, connector_id, account_label)` |
-| `integration_tools` | `connection_id`, `user_id`, `name`, `capability_id`, `definition` (JSON), `definition_hash`, `state` (`on, off, changed`) |
-| `integration_secrets` | `key`, `user_id`, `value` (Fernet), `expires_at`; the SDK's store |
+| `integration_connections` | `id`, `user_id`, `connector_id`, `account_label`, `status` (`active, needs_reconnect`), `last_ok_at`, `last_error`, timestamps; unique `(user_id, connector_id, account_label)` |
+| `integration_tools` | `connection_id`, `name`, `user_id`, `definition` (JSON), `enabled` |
+| `integration_secrets` | `connection_id`, `user_id`, `value` (Fernet) |
+
+As built in phase 1. Phase 2 adds what OAuth needs (scopes, expiring secrets, the SDK's store keys); phase 5 adds the hash that notices a
+changed custom tool.
 
 The key is derived from `SECURITY__ENCRYPTION_KEY` with its own label, as two-step verification does. Without that variable the
 feature refuses to start. Backups include the encrypted rows but never the key. Version 1 allows one account per connector; the
@@ -375,6 +379,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 0.3 | 2026-12-23 | Added Hugging Face, Notion and Canva (owner; Todoist was considered and left out); they come before Google, so phases 3 to 6 moved by one |
 | 0.4 | 2026-12-23 | Phase 0, first part: `uvicorn` 0.27.1 to 0.58.0. Checked on the real server with both versions: device WebSocket (refusal code, 3 MiB frame, ping), live SSE, shutdown. One difference: after a complete shutdown the process ends by SIGTERM instead of with exit code 0 |
 | 0.5 | 2026-12-23 | Phase 0 finished: spike answers (4.2). New connector kind without sign-in |
+| 0.6 | 2026-12-23 | Phase 1, first part: connector files for GitHub, Hugging Face and Microsoft Learn, their checks, the tables and encrypted tokens. Parameters are described in PAI's words too; the tables hold only what phase 1 needs |
 
 ## 13. References
 

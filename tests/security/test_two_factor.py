@@ -15,6 +15,7 @@ from helpers import isolated_config
 
 from pai.security import two_factor as tf
 from pai.security.audit.models import AuditEventType
+from pai.security.encryption import configure_encryption_key
 from pai.security.tokens.auth import decode_access_token
 from pai.server.factory import create_application
 from pai.storage.models import UserModel
@@ -59,13 +60,13 @@ def test_one_step_of_drift_is_accepted_and_a_used_step_never_again():
 
 
 def test_secret_is_encrypted_at_rest_and_unreadable_with_another_key(monkeypatch):
-    tf.configure_encryption_key("first-key")
+    configure_encryption_key("first-key")
     stored = tf.encrypt_secret("JBSWY3DPEHPK3PXP")
     assert "JBSWY3DPEHPK3PXP" not in stored and tf.decrypt_secret(stored) == "JBSWY3DPEHPK3PXP"
-    tf.configure_encryption_key("second-key")
+    configure_encryption_key("second-key")
     assert tf.decrypt_secret(stored) is None
     assert tf.decrypt_secret(None) is None
-    tf.configure_encryption_key(None)
+    configure_encryption_key(None)
 
 
 def test_recovery_codes_are_hashed_and_work_once():
