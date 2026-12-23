@@ -2,6 +2,8 @@
 address.
 """
 
+import ipaddress
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from pai.config.ports import PortVar, env_port
@@ -60,8 +62,22 @@ class APIConfig(BaseModel):
     # (404), null = only while app.environment is "development". Restart to change.
     docs: bool | None = Field(default=None)
     cors: CORSConfig = Field(default_factory=CORSConfig)
+    # Reverse proxies / tunnels whose forwarded client address is believed (CF-Connecting-IP, else the first
+    # X-Forwarded-For hop): IP addresses or CIDR ranges of the DIRECT peer. Empty = the peer address is always used.
+    # Login throttles key on the result (ISS-0436). Restart to change.
+    trusted_proxies: list[str] = Field(default_factory=list)
     host: str = Field(default="0.0.0.0")
     port: int = Field(default_factory=lambda: env_port(PortVar.BACKEND))  # PAI_PORT in .env
+
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _valid_proxies(cls, v: list[str]) -> list[str]:
+        for entry in v:
+            try:
+                ipaddress.ip_network(entry.strip(), strict=False)
+            except ValueError as err:
+                raise ValueError(f"api.trusted_proxies: {entry!r} is not an IP address or CIDR range") from err
+        return [entry.strip() for entry in v]
 
 
 class SeverConfig(BaseModel):

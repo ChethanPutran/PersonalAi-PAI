@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from pai.api.admin.static_app import ADMIN_STATIC_DIR, AdminStaticFiles
+from pai.api.client_address import parse_trusted_proxies
 from pai.api.middleware.auth import AuthMiddleware
 from pai.api.middleware.logging import LoggingMiddleware
 from pai.api.routes import account as account_routes
@@ -78,6 +79,8 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     )
 
     app.state.context = context
+    # Which direct peers may tell us the real client address (ISS-0436); read by pai.api.client_address.
+    app.state.trusted_proxies = parse_trusted_proxies(config.api.trusted_proxies)
 
     # Middleware
     app.add_middleware(AuthMiddleware)
