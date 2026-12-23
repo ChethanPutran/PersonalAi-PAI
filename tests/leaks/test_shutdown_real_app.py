@@ -188,25 +188,26 @@ async def test_real_app_shutdown_leaves_nothing_behind_and_inflight_tasks_stay_r
         assert (await asyncio.wait_for(killed, 5)).status.value == "failed"
         assert orch.dag_scheduler._runs == {}  # run bookkeeping released
 
-        # ---- an SSE stream that is open when the server stops ----
-        sse = SessionEventStream(orch.event_bus, "leak-session", user_id="leak-user")
-        await sse.__aenter__()
-
+        # ---- SSE streams that are open when the server stops: one that gets events, one IDLE (ISS-0445: an idle
+        # stream used to sleep through the shutdown and be reported as a task still running) ----
         async def never_disconnected():
             return False
 
-        async def drain():
+        async def drain(session_id: str) -> None:
+            sse = SessionEventStream(orch.event_bus, session_id, user_id="leak-user")
+            await sse.__aenter__()
             async for _ in sse_events(
                 sse,
-                session_id="leak-session",
+                session_id=session_id,
                 is_disconnected=never_disconnected,
                 heartbeat_seconds=0.2,
-                should_stop=ctx.shutting_down.is_set,
+                stop=ctx.shutting_down,
             ):
                 pass
             await sse.__aexit__(None, None, None)
 
-        sse_task = asyncio.create_task(drain())
+        sse_task = asyncio.create_task(drain("leak-session"))
+        idle_sse_task = asyncio.create_task(drain("idle-session"))  # nothing is ever published for it
 
         # ---- a live voice session (fakes) that is open when the server stops ----
         vcfg = VoiceConfig(vad=VADConfig(min_speech_ms=60, end_silence_ms=200, pre_roll_ms=60, energy_threshold=0.02))
@@ -242,6 +243,7 @@ async def test_real_app_shutdown_leaves_nothing_behind_and_inflight_tasks_stay_r
 
     # the long-lived streams ended by themselves, and told their clients why
     await asyncio.wait_for(sse_task, 2)
+    await asyncio.wait_for(idle_sse_task, 2)
     await asyncio.wait_for(voice_task, 2)
     assert ws.closed.is_set()
     ended = [json.loads(t) for t in ws.sent_text if t.startswith("{")]

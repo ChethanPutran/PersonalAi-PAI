@@ -6,6 +6,7 @@ every request) and every mutating action is written to the audit log with the ad
 
 from __future__ import annotations
 
+import asyncio
 import io
 import wave
 from collections.abc import AsyncIterator
@@ -285,10 +286,12 @@ async def events(request: Request, svc: AdminService = Depends(get_admin_service
     """SSE of task.* and dag.* events from ALL sessions. The client authenticates with the
     Authorization header (fetch streaming) — no token in the URL."""
     stream = AdminEventStream(svc.orchestrator.event_bus)
+    flag = getattr(getattr(request.app.state, "context", None), "shutting_down", None)
+    stop = flag if isinstance(flag, asyncio.Event) else None  # ends the stream when shutdown begins (ISS-0445)
 
     async def body() -> AsyncIterator[str]:
         async with stream:
-            async for frame in admin_sse(stream, is_disconnected=request.is_disconnected):
+            async for frame in admin_sse(stream, is_disconnected=request.is_disconnected, stop=stop):
                 yield frame
 
     return StreamingResponse(

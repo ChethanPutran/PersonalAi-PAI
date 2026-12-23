@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user
+from pai.api.stream_stop import wait_or_stop
 from pai.app_context import PAIAppContext, get_app_context, get_db_session, get_orchestrator
 from pai.documents.attachments import MAX_ATTACHMENTS, load_attachments
 from pai.documents.uploads import UploadError
@@ -793,12 +794,20 @@ async def chat_stream(
         try:
             yield "retry: 3000\n\n"
             idle = 0.0
+            flag = getattr(context, "shutting_down", None)
+            stop = flag if isinstance(flag, asyncio.Event) else None
+
+            async def _next_boxed() -> tuple[Any]:
+                return (await hub.queue.get(),)  # boxed: a None item is the end-of-stream marker
+
             while True:
-                if getattr(getattr(context, "shutting_down", None), "is_set", lambda: False)():
+                if stop is not None and stop.is_set():
                     return  # server stopping: finally-block cancels the run
-                try:
-                    item = await asyncio.wait_for(hub.queue.get(), timeout=1.0)
-                except TimeoutError:
+                # The shutdown event wakes this wait at once, so an idle stream does not outlive it (ISS-0445).
+                boxed = await wait_or_stop(_next_boxed(), timeout=1.0, stop=stop)
+                if boxed is None:
+                    if stop is not None and stop.is_set():
+                        return
                     if await http_request.is_disconnected():
                         return
                     idle += 1.0
@@ -806,6 +815,7 @@ async def chat_stream(
                         idle = 0.0
                         yield ": keep-alive\n\n"
                     continue
+                item = boxed[0]
                 idle = 0.0
                 if item is None:
                     return
