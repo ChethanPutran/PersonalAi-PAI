@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.22
+current: v1.3.23
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -32,6 +32,7 @@ variables:
   families:           "Capability families shown to the planner (the part of each shown id before the first dot); a family's rules render only when it is shown (optional; every family rule is shown when missing)"
   attachments_block:  "Files attached to this message, one `- name (id doc_...)` line each: names and ids only, never their text (built by code, boundary tokens escaped; optional, omitted when none)"
   requirements_block: "The requirement checklist of a multi-part goal, one `- r<n> [kind] text` line each, shown only on a correction (PAI-ORCH-035 phase C; built by code, boundary tokens escaped; optional, omitted when empty)"
+  guides_block:       "Guides (skills without steps, PAI-ORCH-023) that fit this goal, name and text, boundary tokens escaped (optional, omitted when none)"
 
 versions:
   v1.0.0:
@@ -304,3 +305,9 @@ versions:
       per-request context, so "summarize this" with a file plans a composed chat.reply instead of asking which document
       or listing uploads, and a tool step on the file gets its id. Rendered only when files are attached; otherwise the
       prompt is byte-identical to v1.3.21.
+  v1.3.23:
+    created_at: "2026-12-23"
+    notes: >
+      GUIDES (PAI-ORCH-023 phase 3): the user's and PAI's guides that fit the goal, after the capability list with the
+      other per-request parts, introduced as advice on how to do it and never as authority. Rendered only when a guide
+      fits; otherwise the prompt is byte-identical to v1.3.22.

@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, 
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -363,6 +363,15 @@ class StageFirstSuggested(PlanValidationError):
         super().__init__(message)
 
 
+GUIDES_CONTEXT_KEY = "guides_block"
+
+
+class GuideSource(Protocol):
+    """Where the advice for a goal comes from (``pai.skills.guides.GuideSelector`` implements it)."""
+
+    async def block_for(self, user_id: str, goal: str) -> str: ...
+
+
 _LAST_CAPABILITIES_MAX_SESSIONS = 500
 _MIN_DEVICES_TO_CHOOSE = 2  # the ladder only matters when more than one device could do the step
 _SHOWN_CACHE_MAX = 64
@@ -470,6 +479,9 @@ def literal_parameter_problem(
 
 
 class GoalDecomposer(Lifecycle):
+
+    #: The user's guides that fit a goal (pai.skills.guides); wired by app_context. None = none are shown.
+    guides: GuideSource | None = None
     #: Set by the orchestrator (orchestration.task_foreach, with task_references): a step may run once per item of an
     #: earlier step's list (planning/foreach.py). Off: a plan with `foreach` is rejected. Caps set by the app context.
     task_foreach = False
@@ -671,6 +683,8 @@ class GoalDecomposer(Lifecycle):
                     include_failed=True,  # ← always include
                 )
             memory_block = memory_block[:2000]
+            if self.guides is not None:
+                context = {**context, GUIDES_CONTEXT_KEY: await self.guides.block_for(user_id, goal)}
 
             span.set_attribute("capability_count", len(capabilities))
             # A replan repeats the same list (trace 6faad075: 1832 bytes): written once, the repeat points back.
@@ -1372,6 +1386,8 @@ class GoalDecomposer(Lifecycle):
             requirements_block=str(context.get(REQUIREMENTS_BLOCK_CONTEXT_KEY) or ""),
             # files attached to this message: names and ids only, never their text (ISS-0421)
             attachments_block=attachment_names_block(context.get(ATTACHMENTS_CONTEXT_KEY)),
+            # skills without steps that fit this goal (PAI-ORCH-023; boundary tokens escaped by their source)
+            guides_block=str(context.get(GUIDES_CONTEXT_KEY) or "") if self.guides is not None else "",
         )
         return rendered, template
 

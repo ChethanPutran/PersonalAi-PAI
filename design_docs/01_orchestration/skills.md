@@ -8,9 +8,9 @@
 | Title | Skills: step-by-step processes PAI runs in order, and guidance the planner is offered |
 | Module | [01 Orchestration](README.md) |
 | Status | Accepted |
-| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 built (2026-12-23): PAI writes a skill on request, the app editor, "Save as skill", start phrases, checkpoints. Section 9 has the rest |
+| Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 built (2026-12-23): PAI writes a skill on request, the app editor, "Save as skill", start phrases, checkpoints. Section 9 has the rest. Phase 3 built (2026-12-23): guides in the planner and agent prompts, "which skill fits?", own copies of built-in skills |
 | Created / Updated | 2026-12-13 / 2026-12-23 |
-| Version | 0.5 |
+| Version | 0.7 |
 | Related | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) (PAI-ORCH-018), [dag_planner/plan_checks.md](dag_planner/plan_checks.md) (PAI-ORCH-017), [dag_planner/task_references_design.md](dag_planner/task_references_design.md) (taint), [capability_routing.md](capability_routing.md) (capability retrieval is the model for skill selection), [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) (the `hierarchical` run executes a procedure), [integrations_mcp.md](../02_plugin_system/integrations_mcp.md) (PAI-PLG-019: the services skills use), [routines plan](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part A, replaced by procedures) |
 | Implementation references | `src/pai/skills/` (README there), `src/pai/api/routes/skills.py`, `src/pai/storage/repositories/skill.py`, `src/pai/config/models/skills.py`, `skills/` (built-in skills), `src/pai/planning/strategies/hierarchical.py` (the engine and its hooks), `tests/skills/`. `frontend/lib/skills/`, `frontend/lib/ui/skills/`, `frontend/test/skills/` |
 
@@ -220,7 +220,7 @@ Phase 1 is built. Order (each line is one PR unless noted):
 |---|---|---|
 | 1 (built) | Loader, tables, store, linter, `SkillRunner` over `HierarchicalRun` (worded and fixed steps, parameters), `/skills` API and run routes, `/run`, events, `skills.enabled` (off), no-authority test | Skills list, run form, live checklist |
 | 2 (built) | PAI drafts a skill from a description, checkpoints and waiting runs, "Save as skill" from a finished plan, trigger phrases | Editor with "Describe it", draft review in chat, checkpoint card, Save as skill, notification |
-| 3 | Guides: selector, SKILLS block in a new `goal_decomposition` version and in the agent prompt, dry run, forks and update diff | Guide editing, "which skill matches?" |
+| 3 (built) | Guides: selector, SKILLS block in a new `goal_decomposition` version and in the agent prompt, dry run, forks and update diff | Guide editing, "which skill matches?" |
 | 4 | Schedules for fixed skills, stats | Admin page, web Skills list |
 | Later | Admin-shared skills, import from a file, scheduled worded steps | |
 
@@ -234,7 +234,7 @@ What phase 1 built, and where it differs from the text above:
 - A step is planned with only its own words and the guidance as the goal, so a device or file another step names cannot steer it.
 - Before anything runs: the required plugins, and the capability of every fixed step (not of an `on_failure: continue` step), must be available now.
 - A built-in skill's folder is its short name, and a user cannot take that name, so `/run <name>` means one skill. The name may be typed with spaces.
-- `/skill off` works on the user's own skills. Switching a built-in off for one user needs a table and comes with forks (phase 3).
+- `/skill off` worked on the user's own skills only; since phase 3 also on a built-in one, for that user (table `skills_off`).
 - `skill_runs` keeps `request_id` (known at the start, and the key of the trace and plan records) instead of `plan_id`. `skill_versions`, `skill_stats`, `forked_from`
   and guides (`kind: guide`) come with the phases that use them.
 - Steps that read an earlier step's result need `orchestration.task_references`; without it the save and the run are refused in plain words.
@@ -287,6 +287,22 @@ What phase 2c built (checkpoints):
 
 Also in phase 1:
 
+
+What phase 3 built, and where it differs from 5.1 and 5.4 (`src/pai/skills/guides.py`):
+
+- **Words only, no model.** A guide fits when a whole phrase of it is in the request, or a word of its name or phrases, or two words of its description
+  (generic words do not count). The small model call for doubtful cases was left out: it would add a wait to every planned request, and a miss is cured by adding
+  a phrase, which "Which skill fits a message?" (`POST /skills/dry-run`) shows. No `skills_selected_by` therefore.
+- The block is called GUIDES, sits after the capability list (`goal_decomposition` v1.3.23, `agent.react` v1.3.0) and is absent when nothing fits: the prompt is then
+  byte-identical to the version before. Boundary tokens are always escaped, also with the prompt guard off. Limits: `skills.max_offered` (3), `skills.max_offered_chars` (3000).
+- Trace: its own span `skills.guides` (`skills_offered`, `skills_unavailable`, `skills_chars`) instead of attributes on `decomposer.decompose`, because agents use it too.
+- A guide is never run, never starts from a phrase, and has no steps or values.
+- **Copies** (`POST /skills/{id}/copy`): the copy takes the built-in's name and place for that user; deleting it is the reset. When PAI has a newer version, the list says so
+  (`update_available`), `GET /skills/{id}/original` gives the changed lines and `POST` takes it or keeps the copy.
+- `skill_versions` was not built: the difference is taken from the built-in file, and nothing else needed old versions.
+
+Also from phase 1:
+
 - Runs left open by a stopped server are marked `stopped` at startup and go back to `running` if the plan is resumed.
 
 ## 10. Testing and Validation
@@ -297,13 +313,17 @@ Procedures: order is kept for worded and fixed steps; no step is added, dropped 
 stops the run; `on_failure: continue` skips only dependants; a checkpoint survives a restart and runs nothing twice; a missing connector runs nothing; a skill
 edited during a run does not change it; a schedule with a worded step is refused. Widgets in both looks for every run state.
 
+Phase 3: `tests/skills/test_skill_guides.py` and the group "guides and copies" in `frontend/test/skills/skills_test.dart`.
+
 Guides and storage: header parsing and lint cases (unknown capability, oversize, secret-like text); selection cap and the "any failure means none" rule; fork / reset / upstream-update flows; owner-only access (404 for someone else's); prompt block rendering and boundary escaping; the no-authority test (a skill that tells the planner to skip approval or name a forbidden capability leaves the verifier and the confirmation gate unchanged); a live check against the planning model that a matching skill is followed and a non-matching one is not.
 
 ## 11. Known Limitations and Future Work
 
 - A worded step is still planned by a model: order is guaranteed, *how* the step is done is not. Pin it when it must be exact.
 - Each worded step costs at least one planner call (budget `hierarchical_max_planner_calls`, 14 by default, must cover 20 steps plus one retry each for skills).
-- Guides are advisory: the model can ignore one.
+- Guides are advisory: the model can ignore one. Whether the planning model follows a fitting guide has not been measured with a real model yet.
+- A guide reaches the planner and agents, not the step that writes a chat reply: an answer that needs no plan (or the wording of a reply) does not follow it.
+- "Make me a skill that ..." writes processes only; a guide is written by hand.
 - The `hierarchical` strategy has been verified with fakes and tier runs, not as the default path; phase 1 is its first everyday use.
 - Description quality decides selection. The dry run and failure counts are the feedback loop; embedding-based ranking is a later option if keywords miss.
 - Decided in 0.2 (proposed to the owner): no admin-shared skills in the first version; built-ins are repository files only; a missing required parameter is asked before the run starts.
@@ -313,6 +333,7 @@ Guides and storage: header parsing and lint cases (unknown capability, oversize,
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-13 | First design (proposal), written from the design discussion. Not implemented |
+| 0.7 | 2026-12-23 | Guides, the dry run and own copies of built-in skills (phase 3) |
 | 0.6 | 2026-12-23 | Checkpoints: a run stops, asks, and goes on in a new request (phase 2c) |
 | 0.5 | 2026-12-23 | "Save as skill", start phrases, values of a fixed call in the editor (phase 2b) |
 | 0.4 | 2026-12-22 | PAI writes a skill on request, and the app editor (phase 2a) |

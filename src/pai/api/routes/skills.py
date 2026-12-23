@@ -26,6 +26,7 @@ class SkillView(Skill):
     """A skill as the list shows it."""
 
     needs: list[str] = Field(default_factory=list)  # what is missing to run it
+    update_available: bool = False  # a copy of a skill that comes with PAI, and PAI has a newer version of that one
     last_run: SkillRunInfo | None = None
 
 
@@ -69,6 +70,33 @@ class SkillSwitch(BaseModel):
     enabled: bool
 
 
+class DryRunIn(BaseModel):
+    """A message to try."""
+
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class DryRunOut(BaseModel):
+    """What the message would do with the caller's skills."""
+
+    starts: str | None = None  # the process it starts, by name
+    guides: list[str] = Field(default_factory=list)  # the guides PAI would read, best first
+    unavailable: dict[str, list[str]] = Field(default_factory=dict)  # guides that fit but need something missing
+
+
+class OriginalOut(BaseModel):
+    """The newer version of the skill a copy was made from."""
+
+    version: int
+    changes: list[str]  # "- ..." = a line of the copy that would go, "+ ..." = a line that would come
+
+
+class OriginalChoice(BaseModel):
+    """Take the newer version (the copy's own changes are lost), or keep the copy as it is."""
+
+    take: bool
+
+
 class SkillRunsOut(BaseModel):
     """The caller's runs, newest first."""
 
@@ -105,7 +133,15 @@ async def list_skills(
     needs, last = await service.needs(user_id, skills), await service.last_runs(user_id)
     pending = service.pending_draft(user_id)
     return SkillsOut(
-        skills=[SkillView(**s.model_dump(by_alias=True), needs=needs[s.id], last_run=last.get(s.id)) for s in skills],
+        skills=[
+            SkillView(
+                **s.model_dump(by_alias=True),
+                needs=needs[s.id],
+                last_run=last.get(s.id),
+                update_available=service.newer_original(s) is not None,
+            )
+            for s in skills
+        ],
         pending=DraftOut(draft=pending.draft, issues=pending.issues) if pending is not None else None,
     )
 
@@ -153,6 +189,19 @@ async def check_skill(
     return SkillCheck(issues=await service.check(user_id, draft))
 
 
+@router.post("/dry-run", response_model=DryRunOut)
+async def dry_run(
+    body: DryRunIn, user_id: str = Depends(get_current_user), service: SkillService = Depends(get_skills)
+) -> DryRunOut:
+    """Which skill a message would start, or which guides PAI would read for it. Nothing runs and no model is asked."""
+    started, choice = await service.dry_run(user_id, body.text)
+    return DryRunOut(
+        starts=started.name if started else None,
+        guides=[g.name for g in choice.shown],
+        unavailable=choice.unavailable,
+    )
+
+
 @router.get("/runs", response_model=SkillRunsOut)
 async def list_runs(
     skill_id: str | None = Query(None),
@@ -197,7 +246,7 @@ async def switch_skill(
     user_id: str = Depends(get_current_user),
     service: SkillService = Depends(get_skills),
 ) -> Skill:
-    """Switch one of the caller's skills on or off."""
+    """Switch a skill on or off for the caller."""
     try:
         return await service.set_enabled(user_id, skill_id, body.enabled)
     except SkillError as exc:
@@ -208,12 +257,49 @@ async def switch_skill(
 async def delete_skill(
     skill_id: str, user_id: str = Depends(get_current_user), service: SkillService = Depends(get_skills)
 ) -> Response:
-    """Delete one of the caller's skills and its run records."""
+    """Delete one of the caller's skills and its run records. After a copy is deleted, PAI's own version is back."""
     try:
         await service.delete(user_id, skill_id)
     except SkillError as exc:
         _raise(exc)
     return Response(status_code=204)
+
+
+@router.post("/{skill_id}/copy", response_model=Skill, status_code=201)
+async def copy_skill(
+    skill_id: str, user_id: str = Depends(get_current_user), service: SkillService = Depends(get_skills)
+) -> Skill:
+    """The caller's own, editable copy of a skill that comes with PAI; it takes that one's place."""
+    try:
+        return await service.copy(user_id, skill_id)
+    except SkillError as exc:
+        _raise(exc)
+
+
+@router.get("/{skill_id}/original", response_model=OriginalOut)
+async def original_changes(
+    skill_id: str, user_id: str = Depends(get_current_user), service: SkillService = Depends(get_skills)
+) -> OriginalOut:
+    """What PAI's newer version of a copied skill would change. 409 ``nothing_newer`` when there is none."""
+    try:
+        original, changes = await service.original_changes(user_id, skill_id)
+    except SkillError as exc:
+        _raise(exc)
+    return OriginalOut(version=original.version, changes=changes)
+
+
+@router.post("/{skill_id}/original", response_model=Skill)
+async def settle_original(
+    skill_id: str,
+    body: OriginalChoice,
+    user_id: str = Depends(get_current_user),
+    service: SkillService = Depends(get_skills),
+) -> Skill:
+    """Take PAI's newer version, or keep the copy and stop being told about that version."""
+    try:
+        return await service.settle_original(user_id, skill_id, take=body.take)
+    except SkillError as exc:
+        _raise(exc)
 
 
 @router.post("/{skill_id}/run", response_model=ChatResponse)

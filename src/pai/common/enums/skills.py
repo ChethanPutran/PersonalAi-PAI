@@ -6,9 +6,10 @@ from enum import StrEnum
 
 
 class SkillKind(StrEnum):
-    """What a skill is. Guides (advice offered to the planner) come in a later phase."""
+    """What a skill is."""
 
     PROCEDURE = "procedure"  # ordered steps PAI runs exactly as written
+    GUIDE = "guide"  # advice the planner and agents read when it fits a request
 
 
 class SkillSource(StrEnum):

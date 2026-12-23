@@ -79,6 +79,26 @@ class _Api implements SkillsApi {
   @override
   Future<void> setEnabled(String skillId, {required bool enabled}) async => calls.add('enabled:$skillId:$enabled');
 
+  SkillMatch found = const SkillMatch();
+
+  @override
+  Future<SkillMatch> match(String message) async {
+    calls.add('match:$message');
+    return found;
+  }
+
+  @override
+  Future<Skill> copy(String skillId) async {
+    calls.add('copy:$skillId');
+    return Skill.tryParse(_row('Check my server')..['forked_from'] = 'builtin.check-my-server')!;
+  }
+
+  @override
+  Future<List<String>> originalChanges(String skillId) async => const ['- mine', '+ theirs'];
+
+  @override
+  Future<void> settleOriginal(String skillId, {required bool take}) async => calls.add('original:$skillId:$take');
+
   @override
   Future<void> delete(String skillId) async {
     calls.add('delete:$skillId');
@@ -472,5 +492,116 @@ void main() {
       expect(api.calls, ['discard']);
       expect(find.byKey(const Key('skills-pending')), findsNothing);
     });
+  });
+
+  group('guides and copies', () {
+    Future<_Api> open(WidgetTester t, List<Map<String, Object?>> rows, AppLook look, {String? page}) async {
+      final api = _Api(rows);
+      await pumpHud(
+        t,
+        SkillsScreen(api: api, onRun: (_) => fail('nothing here runs a skill')),
+        look: look,
+        size: const Size(420, 1800),
+      );
+      await t.pump();
+      if (page != null) {
+        await t.tap(find.text(page));
+        await settle(t);
+      }
+      return api;
+    }
+
+    Future<void> tapKey(WidgetTester t, String key) async {
+      await t.tap(find.byKey(Key(key)));
+      await settle(t);
+    }
+
+    final guide = _row('Email tone')
+      ..['kind'] = 'guide'
+      ..['steps'] = const <Object?>[]
+      ..['last_run'] = null
+      ..['body'] = 'Two sentences.';
+
+    for (final look in [AppLook.quiet, AppLook.hud]) {
+      testWidgets('a guide is written without steps and has nothing to run (${look.name})', (t) async {
+        final api = await open(t, [guide], look);
+        expect(find.text('Guide · PAI reads it when it fits'), findsOneWidget);
+        expect(find.text('Run'), findsNothing);
+        await t.tap(find.text('Email tone'));
+        await settle(t);
+        expect(find.text('Two sentences.'), findsOneWidget);
+        for (final text in ['Run', 'Steps', 'Last runs']) {
+          expect(find.text(text), findsNothing);
+        }
+        t.state<NavigatorState>(find.byType(Navigator)).pop();
+        await settle(t);
+
+        await tapKey(t, 'skills-new');
+        await t.tap(find.text('Guide'));
+        await t.pump();
+        expect(find.byKey(const Key('skill-wish')), findsNothing);
+        expect(find.byKey(const Key('skill-add-step')), findsNothing);
+        await t.enterText(find.widgetWithText(TextFormField, 'Name'), 'Report style');
+        await t.pump();
+        expect(t.widget<FilledButton>(find.byKey(const Key('skill-save'))).onPressed, isNull, reason: 'no advice yet');
+        await t.enterText(find.widgetWithText(TextFormField, 'What PAI should keep in mind'), 'One page.');
+        await t.pump();
+        await tapKey(t, 'skill-save');
+        expect(api.sent.single, {
+          'kind': 'guide',
+          'triggers': <String>[],
+          'name': 'Report style',
+          'description': '',
+          'body': 'One page.',
+        });
+        expect(t.takeException(), isNull);
+      });
+    }
+
+    testWidgets('a message can be tried', (t) async {
+      final api = await open(t, [guide], AppLook.quiet);
+      api.found = const SkillMatch(
+        guides: ['Email tone'],
+        unavailable: {
+          'Mail layout': ['gmail'],
+        },
+      );
+      await tapKey(t, 'skills-match');
+      await t.enterText(find.byKey(const Key('skill-match-text')), 'email Dana');
+      await tapKey(t, 'skill-match-try');
+      expect(api.calls, ['match:email Dana']);
+      expect(find.text('PAI would read: Email tone.'), findsOneWidget);
+      expect(find.text('Mail layout fits too, but needs gmail.'), findsOneWidget);
+      api.found = SkillMatch.parse(const {'starts': 'Weekly report'});
+      await tapKey(t, 'skill-match-try');
+      expect(find.text('It starts Weekly report.'), findsOneWidget);
+    });
+
+    testWidgets("a skill that comes with PAI can be switched off and is changed through a copy", (t) async {
+      final api = await open(t, [_row('Check my server', source: 'builtin')], AppLook.quiet, page: 'Check my server');
+      expect(find.byKey(const Key('skill-edit')), findsNothing);
+      expect(find.byKey(const Key('skill-delete')), findsNothing);
+      await tapKey(t, 'skill-enabled');
+      await tapKey(t, 'skill-copy');
+      expect(find.text('Edit skill'), findsOneWidget);
+      await tapKey(t, 'skill-save');
+      expect(api.calls, ['enabled:id-Check my server:false', 'copy:id-Check my server', 'save:id-Check my server']);
+      expect(find.text('From PAI'), findsOneWidget, reason: 'back on the list');
+    });
+
+    for (final (key, take) in [('skill-original-take', true), ('skill-original-keep', false)]) {
+      testWidgets("PAI's newer version is shown before it is ${take ? 'taken' : 'declined'}", (t) async {
+        final row = _row('Check my server')
+          ..['forked_from'] = 'builtin.check-my-server'
+          ..['update_available'] = true;
+        final api = await open(t, [row], AppLook.quiet, page: 'Check my server');
+        expect(find.text("Go back to PAI's version"), findsOneWidget);
+        await tapKey(t, 'skill-review');
+        expect(find.text('− mine'), findsOneWidget);
+        expect(find.text('+ theirs'), findsOneWidget);
+        await tapKey(t, key);
+        expect(api.calls, ['original:id-Check my server:$take']);
+      });
+    }
   });
 }

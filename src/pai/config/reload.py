@@ -42,7 +42,8 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "appearance": ("appearance",),
     "alerts": ("alerts",),
     "backups": ("backups.enabled", "backups.schedule", "backups.at", "backups.weekday", "backups.keep_last", "backups.include_files"),
-    "skills": ("skills.enabled", "skills.max_per_user", "skills.max_body_chars", "skills.run_retention_days"),
+    "skills": ("skills.enabled", "skills.max_per_user", "skills.max_body_chars", "skills.run_retention_days",
+               "skills.max_offered", "skills.max_offered_chars"),
     "planning": (
         "orchestration.planning_strategy",
         "orchestration.staged_planning",

@@ -178,8 +178,8 @@ skills/                — Built-in skills, one folder each (`SKILL.md` + `steps
 
 prompts/
   chat/reply/       — versioned, current v1.8.0 (see its _meta.yaml)
-  planning/goal_decomposition/  — versioned, current v1.3.21
-  agent/react/      — versioned, current v1.2.0
+  planning/goal_decomposition/  — versioned, current v1.3.23
+  agent/react/      — versioned, current v1.3.0
   admin/assistant/  — versioned, current v1.2.0
 
 frontend/
@@ -610,6 +610,7 @@ Things that bit before, so they do not come back:
 - `src/pai/skills/` (see its README; PAI-ORCH-023, `skills.enabled`, default off, reloadable): a user's named procedure, run by `/run <name> [value ...]` or `POST /skills/{id}/run`. `SkillRun` is the `hierarchical` engine with the user's steps as the outline, pinned for the request (`SkillStrategy`, `own_outline`) whatever `planning_strategy` says. A step is words (`say`, one planner call) or a fixed call (`do` + `with`, no model); `{{ }}` takes parameters and dates only. Built-in skills are files in `skills/<slug>/`.
 - **No authority**: every action still goes through authorization, confirmation and audit; no model adds, drops or rewords a step; only the signed-in owner stores a skill ("make me a skill that ..." / `POST /skills/draft` only writes a draft, `skills/draft.py`, route `skill_draft`; the user saves it; "save this as a skill" = `/skill from-last`, `skills/from_plan.py`, by code: values a later stage chose from results become parameters, never copied). A phrase (`triggers`) starts a skill only as the whole message and never as the answer to a question (`skills/phrases.py`). A denial stops the run. Steps that read a result (`$ref`) need `orchestration.task_references`.
 - **Checkpoints** (`checkpoint: <question>` on a step; `skills/pause.py`, `skills/entry.py`): the run ENDS its request as `waiting`; `/skill continue|redo <what>|stop` (or exactly "continue", "change it: ...", "stop" in that chat) is a new ordinary request that goes on from the plan records. Nothing waits in memory, no approval is carried over, a wait ends after `skills.checkpoint_timeout_hours` (24).
+- **Guides** (`kind: guide`, `skills/guides.py`): advice without steps. Those that fit a request by its words (no model; at most `skills.max_offered`) go into the planner and agent prompts as a GUIDES block after the capability list; none = the prompt is unchanged. `POST /skills/dry-run` says what fits. A built-in skill is changed through a copy (`POST /skills/{id}/copy`, `forked_from`) and switched off per user (`skills_off`).
 - The chat stream carries `skill.run` / `skill.step` / `skill.waiting` (the live checklist: `frontend/lib/ui/skills/`, the app's Skills tab). Tests: `.venv/bin/python -m pytest tests/skills -q -n 4`; `flutter test test/skills`.
 
 ## Watchers (long-running jobs)

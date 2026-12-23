@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from pai.common.enums.skills import LintLevel
+from pai.common.enums.skills import LintLevel, SkillKind
 from pai.planning.did_you_mean import did_you_mean
 from pai.planning.goal_decomposer import literal_parameter_problem
 from pai.planning.references import RefError, find_refs, ref_denied
@@ -72,6 +72,12 @@ class _Linter:
 
     def run(self) -> list[LintIssue]:
         self._header()
+        if self.draft.kind is SkillKind.GUIDE:
+            self._guide()
+            return self.issues
+        if not self.draft.steps:
+            self.error("It needs at least one step.")
+            return self.issues
         self._order()
         if self.draft.steps[-1].checkpoint:
             self.warn("It is the last step, so there is nothing to wait before.", self.draft.steps[-1])
@@ -104,6 +110,12 @@ class _Linter:
         text = draft.model_dump_json(by_alias=True)
         if any(pattern.search(text) for pattern, _tag in SECRET_PATTERNS):
             self.error("This looks like it holds a password, key or token. A skill must not contain secrets.")
+
+    def _guide(self) -> None:
+        if not self.draft.body.strip():
+            self.error("Write the guidance: it is all a guide has.")
+        if self.draft.steps or self.draft.parameters:
+            self.error("A guide has no steps and no values to fill in; those belong to a process.")
 
     def _order(self) -> None:
         if len(self.steps) != len(self.draft.steps):
