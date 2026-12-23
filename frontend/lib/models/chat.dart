@@ -1,8 +1,13 @@
+import '../integrations/integration.dart';
+
 class ChatResponse {
   final String message;
   final String status;
   final String sessionId;
   final List<Map<String, dynamic>> tasks;
+
+  /// Services the request named that the user could connect (none from an older server).
+  final List<ConnectOffer> connect;
 
   /// How long the server took to answer, in milliseconds (null from an older server).
   final int? elapsedMs;
@@ -12,6 +17,7 @@ class ChatResponse {
     required this.status,
     required this.sessionId,
     required this.tasks,
+    this.connect = const [],
     this.elapsedMs,
   });
 
@@ -20,6 +26,10 @@ class ChatResponse {
     status: j['status']?.toString() ?? 'unknown',
     sessionId: j['session_id']?.toString() ?? '',
     tasks: ((j['tasks'] as List?) ?? []).cast<Map<String, dynamic>>(),
+    connect: [
+      if (j['connect'] case final List<Object?> rows)
+        for (final r in rows) ?ConnectOffer.tryParse(r),
+    ],
     elapsedMs: (j['elapsed_ms'] as num?)?.toInt(),
   );
 }

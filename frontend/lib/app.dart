@@ -1678,6 +1678,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         handoff: _handoff,
         devices: () => homeOverview.devices,
         skillsAvailable: HttpSkillsApi(api).available,
+        integrations: HttpIntegrationsApi(api),
       ),
       PaiTab.tasks: TasksScreen(
         service: _taskService!,

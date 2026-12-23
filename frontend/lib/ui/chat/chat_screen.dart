@@ -28,9 +28,12 @@ import 'rename_chat_dialog.dart';
 import 'package:cross_file/cross_file.dart' show XFile;
 import '../../documents/uploads_api.dart';
 import '../documents/documents_screen.dart' show PickedUpload, browseForDocument;
+import '../../integrations/integration.dart';
+import '../../integrations/integrations_api.dart';
 import '../../chat/slash_commands.dart';
 import '../shell/pai_shell.dart' show PaiBrandMark;
 import '../theme/theme.dart';
+import '../integrations/connect_offers.dart';
 import '../skills/skill_checklist_card.dart';
 import '../voice/voice_screen.dart';
 import '../widgets/hud/hud.dart';
@@ -53,7 +56,11 @@ class ChatScreen extends StatefulWidget {
     this.handoff,
     this.devices,
     this.skillsAvailable,
+    this.integrations,
   });
+
+  /// For the Connect button under a reply. Null hides it.
+  final IntegrationsApi? integrations;
 
   /// Whether this server has skills switched on, for "Save as skill". Null hides it.
   final Future<bool> Function()? skillsAvailable;
@@ -92,6 +99,7 @@ class _ChatScreenState extends State<ChatScreen> {
   // Stages and tool steps of the request running now (tap the status to read them), and of each finished reply.
   RequestProgress? _progress;
   final Map<String, RequestProgress> _progressByMessage = {};
+  final Map<String, List<ConnectOffer>> _offersByMessage = {}; // services the request named that could be connected
   AuthService? _authListener; // holds the dispose handle
 
   final controller = TextEditingController();
@@ -606,6 +614,7 @@ class _ChatScreenState extends State<ChatScreen> {
             flush?.cancel();
             flush = null;
             totalMs = ev.response.elapsedMs;
+            _offersByMessage[msgId] = ev.response.connect;
             if (ev.response.status == 'superseded') {
               // A newer message of this session replaced this one while it was still being planned: that turn answers
               // for both, so this one shows no reply of its own.
@@ -645,6 +654,7 @@ class _ChatScreenState extends State<ChatScreen> {
         attachments: attachments,
       );
       totalMs = res.elapsedMs;
+      _offersByMessage[msgId] = res.connect;
       if (res.status != 'superseded') showAssistant(res.message);
     } finally {
       _stopTurn = null;
@@ -998,7 +1008,7 @@ class _ChatScreenState extends State<ChatScreen> {
           streaming: streaming,
           progress: progress,
           onShowSteps: progress == null ? null : () => _showProgress(progress),
-          footer: _skillFooter(m, progress),
+          footer: _footer(m, progress),
         ),
       );
       assistantRow = items.length - 1;
@@ -1229,6 +1239,26 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// What can be done with the newest reply: answer the skill that waits there, or save the request as a skill.
+  /// What a finished reply offers below it.
+  Widget? _footer(ChatMessage message, RequestProgress? done) {
+    final skill = _skillFooter(message, done), connect = _connectFooter(message);
+    if (skill == null || connect == null) return skill ?? connect;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [connect, skill]);
+  }
+
+  Widget? _connectFooter(ChatMessage message) {
+    final offers = _offersByMessage[message.id] ?? const [], api = widget.integrations;
+    if (api == null || offers.isEmpty) return null;
+    return ConnectOffers(
+      offers: offers,
+      api: api,
+      onConnected: (ids) {
+        if (!mounted) return;
+        setState(() => _offersByMessage[message.id] = [...offers.where((o) => !ids.contains(o.id))]);
+      },
+    );
+  }
+
   Widget? _skillFooter(ChatMessage message, RequestProgress? done) {
     if (loading || done == null || message.id != messages.last.id) return null;
     // What is being written, and its files, would go out with the command.
@@ -1317,7 +1347,8 @@ class _ChatScreenState extends State<ChatScreen> {
         );
         final done = _progressByMessage[m.id];
         final divider = i == _summarizedBoundary() ? _compactionDivider() : null;
-        if (done == null && divider == null) return bubble;
+        final footer = _footer(m, done);
+        if (done == null && divider == null && footer == null) return bubble;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1326,7 +1357,7 @@ class _ChatScreenState extends State<ChatScreen> {
             if (done != null) SkillChecklistCard(progress: done),
             if (done != null) _ProgressRows(progress: done, inline: true),
             bubble,
-            ?_skillFooter(m, done),
+            ?footer,
           ],
         );
       },

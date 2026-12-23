@@ -23,6 +23,7 @@ button,textarea{font:inherit;color:inherit}
 .btn{border:1px solid var(--bd);background:var(--card);border-radius:10px;padding:8px 14px;cursor:pointer;font-weight:600}
 .btn:hover{border-color:var(--acc)}
 .btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.btn.connect{display:inline-block;margin:8px 8px 0 0;color:inherit;text-decoration:none}
 .btn.ghost{border-color:transparent;background:none;color:var(--mut)}
 .btn.ghost:hover{color:var(--fg);background:var(--bg)}
 #new{margin:0 14px 10px}
@@ -815,6 +816,7 @@ async function send(text){
     if (final) {
       if (["paused", "awaiting_confirmation"].includes(final.status)) m.append(el("div", "note", "This is waiting for your approval. Approve it in the PAI app.")); }
     if (failed) m.append(el("div", "note", failed));
+    m.append(...connectLinks(final));
   }
   toBottom();
   if (fresh) { setTitle(text.slice(0, 60)); history.replaceState(null, "", "?s=" + encodeURIComponent(sessionId)); }
@@ -822,6 +824,15 @@ async function send(text){
   if (!failed) watchCompaction(sessionId);
 }
 
+
+/* Services the request named that could be connected: a link to where that is done, in its own tab so the chat stays. */
+function connectLinks(final) {
+  return ((final && final.connect) || []).map(s => {
+    const a = el("a", "btn connect", "Connect " + s.name + (s.reconnect ? " again" : ""));
+    a.href = "/api/v1/account/settings#integrations"; a.target = "_blank"; a.rel = "noopener";
+    return a;
+  });
+}
 
 /* ---------- slash commands: a "/" menu; the server answers them without calling the model ---------- */
 let cmdList = [{ name: "new", usage: "/new", summary: "Start a new chat" }], cmdSel = 0, cmdShown = [];

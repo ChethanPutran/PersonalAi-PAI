@@ -80,6 +80,14 @@ class ChatTaskResult(BaseModel):
     reply: str | None = None
 
 
+class ConnectOffer(BaseModel):
+    """A service the request named that the user could connect; the apps show a button for it under the reply."""
+
+    id: str
+    name: str
+    reconnect: bool
+
+
 class ChatResponse(BaseModel):
     message: str
     status: str
@@ -88,6 +96,7 @@ class ChatResponse(BaseModel):
     plan_id: str | None = None
     task_id: str | None = None
     tasks: list[ChatTaskResult] = []
+    connect: list[ConnectOffer] = []
     # How long the server took to answer, from receiving the request to the final reply, in milliseconds (the apps show
     # it as the request's total time). An Idempotency-Key replay returns the first run's time.
     elapsed_ms: int | None = None
@@ -235,6 +244,19 @@ def _uploads_of(orchestrator: Any) -> Any:
     return getattr(getattr(orchestrator, "documents", None), "uploads", None)
 
 
+async def _connect_offers(orchestrator: TaskOrchestrator, user_id: str, message: str) -> list[ConnectOffer]:
+    """What the user could connect to make this request work better (PAI-PLG-019). Never fails a finished reply."""
+    services = getattr(getattr(orchestrator, "capability_router", None), "services", None)
+    if services is None or orchestrator.command_registry.is_command(message):
+        return []
+    try:
+        missing = await services.named_but_missing(user_id, message)
+    except SQLAlchemyError as exc:
+        logger.warning("chat: cannot tell which services are connected: {}", exc)
+        return []
+    return [ConnectOffer(id=s.id, name=s.name, reconnect=s.reconnect) for s in missing]
+
+
 async def _run_chat(
     request: ChatRequest,
     user_id: str,
@@ -252,6 +274,7 @@ async def _run_chat(
     response = await _run_chat_turn(
         request, user_id, orchestrator, db_session, uploads=uploads, request_id=request_id, reply_sink=reply_sink
     )
+    response.connect = await _connect_offers(orchestrator, user_id, request.message)
     summarizer = getattr(orchestrator, "session_summarizer", None)
     if summarizer is not None and response.session_id:
         summarizer.maybe_schedule(user_id, response.session_id)
