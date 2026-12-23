@@ -5,6 +5,7 @@ It decides nothing about permissions. Whoever calls ``call`` has already been th
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -17,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pai.common.enums.integrations import AuthKind, ConnectionStatus
 from pai.integrations.capabilities import tool_entry
-from pai.integrations.catalog import ConnectorSpec
+from pai.integrations.catalog import ConnectorSpec, SubjectSource
 from pai.integrations.client import CallProblem, Credential, ServiceCallError, ServiceClient
 from pai.integrations.tools import offered_tools
 from pai.security.audit.logger import AuditLogger
@@ -28,6 +29,9 @@ from pai.tasks.failure import FailureClass
 
 MAX_TOKEN_CHARS = 4000
 MAX_ACCOUNT_CHARS = 200
+MAX_SUBJECT_CHARS = 300
+SUBJECT_SECONDS = 10.0  # the user is waiting for the question
+SUBJECT_UNKNOWN = "PAI could not look it up. Check it at the service before you approve."
 NO_PUBLIC_ADDRESS = "This server has no public address yet (integrations.public_base_url), so signing in cannot work."
 BREAKER_FAILURES = 3
 BREAKER_SECONDS = 120.0
@@ -53,6 +57,13 @@ class MissingService:
     id: str
     name: str
     reconnect: bool  # it was connected before and has to be connected again
+
+
+def _texts(value: Any) -> list[str]:
+    """The values worth showing of one field: ``{"dateTime": ..., "timeZone": ...}`` is both."""
+    if isinstance(value, dict):
+        return [text for part in value.values() for text in _texts(part)]
+    return [str(value)] if value not in (None, "") else []
 
 
 @dataclass
@@ -232,6 +243,32 @@ class IntegrationService:
             for spec in named
             if status.get(spec.id) != ConnectionStatus.ACTIVE
         ]
+
+    async def approval_facts(self, user_id: str, capability: str, arguments: dict[str, Any]) -> list[tuple[str, str]]:
+        """What the user has to know before approving a call, looked up here and not written by a model: the account,
+        and what an id in the call stands for."""
+        connector_id, _, tool = capability.partition(".")
+        spec = self.spec(connector_id)
+        row = await self._connection_to(user_id, connector_id)
+        account = row.account_label if row is not None else ""
+        facts = [("Account", f"{spec.name} ({account})" if account else spec.name)]
+        rule = spec.tools.get(tool)
+        if rule is not None and rule.subject is not None:
+            facts.append((rule.subject.label, await self._subject(user_id, spec, rule.subject, arguments)))
+        return facts
+
+    async def _subject(
+        self, user_id: str, spec: ConnectorSpec, source: SubjectSource, arguments: dict[str, Any]
+    ) -> str:
+        shared = {name: value for name, value in arguments.items() if name in spec.tools[source.tool].parameters}
+        try:
+            async with asyncio.timeout(SUBJECT_SECONDS):
+                found = await self.call(user_id, spec.id, source.tool, shared)
+        except (IntegrationError, ServiceCallError, TimeoutError) as err:
+            logger.info("Integrations: {} could not say what a call is about: {}", spec.id, err)
+            return SUBJECT_UNKNOWN
+        texts = [text for name in source.fields for text in _texts(found.get(name))]
+        return ", ".join(texts)[:MAX_SUBJECT_CHARS] or SUBJECT_UNKNOWN
 
     # --------------------------------------------------------------- calling
 

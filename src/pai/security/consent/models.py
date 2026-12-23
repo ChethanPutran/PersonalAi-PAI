@@ -126,6 +126,9 @@ class ConfirmationInfo(BaseModel):
     device_id: str
     risk: str
     parameters_summary: list[ParamPreview] = Field(default_factory=list)
+    # A connected service only: the account and what an id in the parameters stands for, looked up by the server.
+    # Clients then show these and every parameter.
+    facts: list[ParamPreview] = Field(default_factory=list)
     allowed_scopes: list[ConsentScope] = Field(default_factory=lambda: [ConsentScope.ONCE])
     can_bind_params: bool = False
     default_binding: ParamBinding = DEFAULT_BINDING

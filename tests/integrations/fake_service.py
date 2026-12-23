@@ -80,7 +80,7 @@ def build_server(**settings: Any) -> MCPServer:
         return {"saved": text}
 
     @server.tool()
-    def send(to: str, text: str) -> dict[str, Any]:
+    def send(to: str, text: str, word: str = "") -> dict[str, Any]:
         return {"sent": to}
 
     @server.tool()

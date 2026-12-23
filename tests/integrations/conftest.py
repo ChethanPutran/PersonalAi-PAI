@@ -84,8 +84,9 @@ def full_spec(spec: ConnectorSpec) -> ConnectorSpec:
         "send": {
             "effect": "outward",
             "description": f"Send a message. {about}",
-            "parameters": {"to": "Who gets it.", "text": "The message."},
+            "parameters": {"to": "Who gets it.", "text": "The message.", "word": "What it answers."},
             "literal": ["to"],
+            "subject": {"label": "Answers", "tool": "look_up", "fields": ["word", "pages"]},
         },
     }
     data = spec.model_dump(mode="json")

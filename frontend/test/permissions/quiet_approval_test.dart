@@ -4,6 +4,7 @@ import 'package:pai_mobile/appearance/app_look.dart';
 import 'package:pai_mobile/plugins/permissions/permission_models.dart';
 import 'package:pai_mobile/ui/plugins/permissions/approval_words.dart';
 import 'package:pai_mobile/ui/plugins/permissions/confirmation_dialog.dart';
+import 'package:pai_mobile/ui/plugins/permissions/quiet_approval_card.dart';
 
 import '../ui/golden_harness.dart';
 
@@ -23,7 +24,12 @@ void main() {
     untrustedInputs: ['command'],
   );
 
-  Future<(List<ConfirmationDecision>, List<int>)> open(WidgetTester t, Size size, ConfirmationRequest r) async {
+  Future<(List<ConfirmationDecision>, List<int>)> open(
+    WidgetTester t,
+    Size size,
+    ConfirmationRequest r, {
+    AppLook look = AppLook.quiet,
+  }) async {
     final decisions = <ConfirmationDecision>[];
     final denied = <int>[];
     await pumpHud(
@@ -46,7 +52,7 @@ void main() {
       ),
       size: size,
       mode: ThemeMode.light,
-      look: AppLook.quiet,
+      look: look,
     );
     await t.tap(find.byKey(const Key('open')));
     for (var i = 0; i < 5; i++) {
@@ -54,6 +60,53 @@ void main() {
     }
     return (decisions, denied);
   }
+
+  final guests = ConfirmationRequest.fromJson({
+    'capability': 'google_calendar.update_event',
+    'risk': 'high',
+    'allowed_scopes': ['once'],
+    'facts': [
+      {'name': 'Account', 'value_preview': 'Google Calendar'},
+      {'name': 'Event', 'value_preview': 'Standup, 2026-12-24T10:00:00'},
+    ],
+    'parameters_summary': [
+      {'name': 'description', 'value_preview': 'Bring the numbers. ' * 30},
+      {'name': 'eventId', 'value_preview': 'abc123'},
+    ],
+  });
+
+  test('a connected service shows the account, what an id means and everything it gets', () {
+    expect(approvalQuestion(guests), 'Google Calendar: update event?');
+    expect(approvalSubject(guests), contains('Event: Standup, 2026-12-24T10:00:00'));
+    expect(approvalSubject(guests), contains('Bring the numbers. ' * 30));
+    expect(guests.withDeviceName('x').facts, hasLength(2));
+    expect(guests.restrictedTo({}).facts, hasLength(2));
+  });
+
+  for (final look in AppLook.values) {
+    testWidgets('the dialog shows them on a phone, ${look.name}', (t) async {
+      await open(t, const Size(390, 844), guests, look: look);
+      expect(find.textContaining('Standup', findRichText: true), findsWidgets);
+      expect(find.textContaining('Bring the numbers. ' * 30, findRichText: true), findsWidgets);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('the card in the chat shows them too', (t) async {
+    await pumpHud(
+      t,
+      Scaffold(
+        body: SingleChildScrollView(
+          child: QuietApprovalCard(request: guests, onApproveOnce: () async {}, onDeny: () async {}, onMore: () {}),
+        ),
+      ),
+      size: const Size(390, 844),
+      look: AppLook.quiet,
+    );
+    expect(find.textContaining('Standup'), findsOneWidget);
+    expect(find.textContaining('Bring the numbers. ' * 30), findsOneWidget);
+    expect(find.byKey(const Key('chat-approve-once')), findsOneWidget);
+  });
 
   test('the question, subject and risk come from the request in words', () {
     expect(approvalQuestion(shell), 'Run a shell command on Desk Linux?');

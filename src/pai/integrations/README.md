@@ -27,7 +27,8 @@ about such a company is in `oauth.COMPANIES`.
 
 **Adding a service.** Write `connectors/<id>.yaml`. A tool's key is PAI's name for it (`a-z0-9_`); put
 the server's in `on_server` when it differs. Give each tool an `effect` (`read`, `write`, `outward`, `destructive`), a description of at
-least 60 characters and the parameters to offer, in your own words. List a parameter that names a recipient under `literal`. Take names
+least 60 characters and the parameters to offer, in your own words. List a parameter that names a recipient under `literal`. If a changing tool takes an id, name under `subject` the reading tool
+that says what it stands for: the approval shows it. Take names
 from the server's real tool list; for a service with a sign-in page record it (Google gives its list without one) with `scripts/record_connector_tools.py <url> <file>`. A tool or parameter that is not in the file is never offered.
 
 `tests/integrations/fake_service.py` is a real MCP server inside the test with switches for its faults; no test uses the network. `fake_sign_in.py` puts a real

@@ -1,10 +1,10 @@
-# Google Calendar. Tools published by the server on 2026-12-23. Reading, and adding events for the user alone. Left out on
-# purpose: guests, answering invitations, deleting, and changing an event: Google writes to an event's guests when it
-# changes, and PAI cannot know beforehand whether it has any. An event goes to the user's main calendar only, because
-# others may see the rest.
+# Google Calendar. Tools published by the server on 2026-12-23. `create_event` is for the user alone: no guests, and only
+# their main calendar, because others may see the rest. Whatever can reach guests is `outward` and asks every time:
+# changing an event is, because Google writes to its guests and PAI cannot know beforehand whether it has any.
+# Deleting is not on this address (/v1self).
 id: google_calendar
 name: Google Calendar
-description: See your calendars and events, and add events after asking you. It cannot invite people, change or delete events.
+description: See your calendars and events, and add events after asking you. PAI asks every time before it invites people, changes an event or answers an invitation. It cannot delete events.
 auth: oauth
 client: google
 scopes: ["https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events.freebusy",
@@ -55,8 +55,8 @@ tools:
   create_event:
     effect: write
     description: >-
-      Add an event to the user's own main Google calendar. Nobody can be invited: if the user wants guests, say that they
-      have to add them in Google Calendar. For a reminder from PAI itself use a schedule instead.
+      Add an event for the user alone to their main Google calendar. With guests use create_event_with_guests. For a
+      reminder from PAI itself use a schedule instead.
     parameters:
       summary: The title.
       startTime: When it starts, local time without an offset, for example 2026-04-30T10:00:00.
@@ -66,3 +66,47 @@ tools:
       location: The place.
       description: More text about the event.
       recurrenceData: 'For an event that repeats, a list with one rule, for example ["RRULE:FREQ=WEEKLY;BYDAY=MO"].'
+  create_event_with_guests:
+    on_server: create_event
+    effect: outward
+    description: >-
+      Add an event to the user's main Google calendar and invite people to it. Google mails every guest an invitation.
+      Only when the user said whom to invite; for an event without guests use create_event.
+    parameters:
+      summary: The title.
+      startTime: When it starts, local time without an offset, for example 2026-04-30T10:00:00.
+      endTime: When it ends, written like startTime. One hour after the start when the user gives no end.
+      attendees: 'The guests, only addresses the user gave: [{"email": "dana@example.com"}].'
+      addGoogleMeetUrl: true to add a video call.
+      timeZone: Only when the user names a time zone, for example Europe/Zurich.
+      location: The place.
+      description: More text about the event; the guests see it.
+      recurrenceData: 'For an event that repeats, a list with one rule, for example ["RRULE:FREQ=WEEKLY;BYDAY=MO"].'
+    literal: [attendees]
+  update_event:
+    effect: outward
+    description: >-
+      Change an event: move it, rename it, change its place or text, add or remove guests. Google mails its guests about
+      the change. Find the id with list_events or search_events first, and give only what changes.
+    parameters:
+      eventId: The id of the event.
+      calendarId: The calendar it is on; the user's main calendar when left out.
+      summary: The new title.
+      startTime: The new start, local time without an offset, for example 2026-04-30T10:00:00. Alone it keeps the length.
+      endTime: The new end, written like startTime.
+      timeZone: Only when the user names a time zone, for example Europe/Zurich.
+      location: The new place.
+      description: The new text; it replaces the old one.
+      addedAttendees: 'Guests to add, only addresses the user gave: [{"email": "dana@example.com"}].'
+      removedAttendeeEmails: Mail addresses of guests to remove, only ones the user gave.
+    literal: [addedAttendees, removedAttendeeEmails]
+    subject: {label: Event, tool: get_event, fields: [summary, start]}
+  respond_to_event:
+    effect: outward
+    description: Answer an invitation in the user's calendar with yes, no or maybe. The organizer sees the answer.
+    parameters:
+      eventId: The id of the event, from list_events or search_events.
+      calendarId: The calendar it is on; the user's main calendar when left out.
+      responseStatus: accepted, declined or tentative.
+      responseComment: A short note to the organizer, only if the user wants one.
+    subject: {label: Event, tool: get_event, fields: [summary, start]}

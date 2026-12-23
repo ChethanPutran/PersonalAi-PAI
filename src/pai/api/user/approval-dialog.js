@@ -100,7 +100,7 @@
     var dev = opts.deviceName && info.device_id ? opts.deviceName(info.device_id) : null; if (dev) { what.append(el("span", "dlg-k", "On"), el("span", "", dev)); }
     m.card.append(what);
 
-    var rows = info.parameters_summary || [];
+    var rows = (info.facts || []).concat(info.parameters_summary || []);
     if (rows.length) {
       var dl = el("dl", "dlg-params");
       rows.forEach(function (p) { dl.append(el("dt", "", p.name), el("dd", "", p.value_preview)); });
