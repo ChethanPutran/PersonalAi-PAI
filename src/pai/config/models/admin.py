@@ -25,7 +25,7 @@ class AdminConfig(BaseModel):
     # how OFTEN cleanup runs, not how long things are kept, so it is not used for this.)
     history_retention_days: int = Field(default=7, ge=1, le=365)
     max_active_page_size: int = Field(default=500, ge=1)
-    max_test_upload_bytes: int = Field(default=2_000_000, ge=1000)
+    max_test_upload_bytes: int = Field(default=2_000_000, ge=1000, le=64 * 1024 * 1024)  # route ceiling (ISS-0444)
     max_test_text_chars: int = Field(default=1000, ge=10)
 
     @model_validator(mode="after")

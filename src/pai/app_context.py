@@ -653,9 +653,13 @@ def create_app_context(config: Config) -> PAIAppContext:
             embedding_model=vs_cfg.embeddings.model_name,
         )
     )
-    document_service = DocumentService(
-        document_index, plugin_manager, device_manager, uploads=DocumentUploads(_Path("data/documents"), document_index)
+    uploads = DocumentUploads(
+        _Path("data/documents"),
+        document_index,
+        max_bytes_per_user=config.uploads.max_bytes_per_user,
+        max_concurrent_per_user=config.uploads.max_concurrent_per_user,
     )
+    document_service = DocumentService(document_index, plugin_manager, device_manager, uploads=uploads)
     orchestrator.documents = document_service
     orchestrator.usage_guard = usage_guard
     from pai.generation.service import GenerationService

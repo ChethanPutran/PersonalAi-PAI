@@ -153,7 +153,7 @@ async def begin(
         raise _err(exc) from None
 
 
-@router.put("/{tid}/chunk", response_model=None)
+@router.put("/{tid}/chunk", response_model=None, max_body_size=MAX_CHUNK)
 async def chunk(
     tid: str,
     request: Request,
@@ -165,6 +165,7 @@ async def chunk(
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_CHUNK:
         raise HTTPException(413, "chunk too large")
+    # The route's max_body_size cuts a body without a Content-Length off at MAX_CHUNK too (ISS-0444).
     data = await request.body()
     try:
         return {"received": await _svc(context).put_chunk(user_id, device, tid, offset, data)}

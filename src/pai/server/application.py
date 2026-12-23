@@ -75,6 +75,8 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
         description=config.app.description,
         version=config.app.version,
         lifespan=create_lifespan(config, context),
+        # Every request body is cut off at this size, Content-Length or not (ISS-0444); file routes set their own cap.
+        max_body_size=config.api.max_request_body_bytes,
         **docs_routes(config),
     )
 

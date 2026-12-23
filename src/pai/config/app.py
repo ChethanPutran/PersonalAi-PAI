@@ -61,6 +61,7 @@ from pai.config.models.task_events import TaskEventsConfig
 from pai.config.models.tasks import TaskConfig
 from pai.config.models.tracing import TracingConfig
 from pai.config.models.update import UpdateConfig
+from pai.config.models.uploads import UploadsConfig
 from pai.config.models.voice import VoiceConfig
 from pai.config.models.watch import WatchConfig
 from pai.config.models.web_search import NotesConfig, WebSearchConfig
@@ -279,6 +280,7 @@ class Config(BaseSettings):
         default_factory=GenerationConfig
     )  # image/audio/video generation (pai.generation)
     ocr: OcrConfig = Field(default_factory=OcrConfig)  # document.ocr (pai.documents.ocr)
+    uploads: UploadsConfig = Field(default_factory=UploadsConfig)  # per-user upload space (pai.documents.uploads)
     maps: MapsConfig = Field(default_factory=MapsConfig)  # maps built-in plugin (pai.maps)
     web_search: WebSearchConfig = Field(default_factory=WebSearchConfig)  # web.search built-in plugin (pai.websearch)
     notes: NotesConfig = Field(default_factory=NotesConfig)  # notes.* built-in plugin (pai.notes)

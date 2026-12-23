@@ -244,10 +244,10 @@ def test_chunk_ids_are_sha256_and_depend_on_every_part():
     )
 
 
-def test_chunked_body_over_the_cap_is_refused_while_reading(tmp_path, monkeypatch):
-    """ISS-0182: no Content-Length to check, so the cap applies to the bytes read; the file is never stored."""
-    monkeypatch.setattr(routes, "MAX_FILE_BYTES", 1000)
-    up = DocumentUploads(tmp_path / "d", DocumentIndex(FakeStore()))
+def test_chunked_body_over_the_cap_is_refused_while_reading(tmp_path):
+    """ISS-0182: no Content-Length to check, so the cap applies to the bytes read; the file is never stored.
+    Since ISS-0444 the service enforces the cap while writing to disk, so it is set on the service."""
+    up = DocumentUploads(tmp_path / "d", DocumentIndex(FakeStore()), max_file_bytes=1000)
     read = []
 
     def body():

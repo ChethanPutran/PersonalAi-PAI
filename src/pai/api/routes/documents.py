@@ -174,26 +174,28 @@ async def list_uploads(
     return {"files": _uploads(context).list(user_id), "max_file_bytes": MAX_FILE_BYTES}
 
 
-@router.post("/uploads", response_model=None)
+@router.post("/uploads", response_model=None, max_body_size=MAX_FILE_BYTES)
 async def upload_file(
     request: Request,
     filename: str = Query(min_length=1, max_length=300),
     user_id: str = Depends(get_current_user),
     context: PAIAppContext = Depends(get_app_context),
 ) -> Any:
-    """The raw file bytes are the body (``?filename=report.pdf``). Nothing is indexed until you start it."""
+    """The raw file bytes are the body (``?filename=report.pdf``). Nothing is indexed until you start it.
+
+    The body is written to disk as it arrives, never held whole in memory, and cut off at the size cap even without a
+    Content-Length (ISS-0182, ISS-0444); the user's space quota and concurrent-upload limit are checked by the service.
+    """
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_FILE_BYTES:
         raise HTTPException(413, f"the file is larger than the {MAX_FILE_BYTES // (1024 * 1024)} MB limit")
-    # Read the body in pieces and stop at the cap: a chunked body has no Content-Length to trust (ISS-0182).
-    buffer = bytearray()
-    async for chunk in request.stream():
-        buffer.extend(chunk)
-        if len(buffer) > MAX_FILE_BYTES:
-            raise HTTPException(413, f"the file is larger than the {MAX_FILE_BYTES // (1024 * 1024)} MB limit")
-    data = bytes(buffer)
     try:
-        return await _uploads(context).upload(user_id, filename, data)
+        return await _uploads(context).upload_stream(
+            user_id,
+            filename,
+            request.stream(),
+            declared_size=int(declared) if declared and declared.isdigit() else None,
+        )
     except UploadError as exc:
         raise _up_err(exc) from None
 
