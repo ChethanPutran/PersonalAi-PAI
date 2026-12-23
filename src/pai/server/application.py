@@ -28,6 +28,7 @@ from pai.api.routes import saved_prompts as saved_prompts_routes
 from pai.api.routes import servers as servers_routes
 from pai.api.routes import skills as skills_routes
 from pai.api.routes import terminal as terminal_routes
+from pai.api.routes import todo as todo_routes
 from pai.api.routes import transfers as transfers_routes
 from pai.api.routes import two_factor as two_factor_routes
 from pai.api.routes import updates as updates_routes
@@ -99,6 +100,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.include_router(agents_routes.router, prefix=config.api.prefix)
     app.include_router(watches_routes.router, prefix=config.api.prefix)
     app.include_router(notes_routes.router, prefix=config.api.prefix)
+    app.include_router(todo_routes.router, prefix=config.api.prefix)
     app.include_router(notifications_routes.router, prefix=config.api.prefix)
     app.include_router(plans_routes.router, prefix=config.api.prefix)
     app.include_router(saved_prompts_routes.router, prefix=config.api.prefix)

@@ -13,7 +13,7 @@ from helpers import isolated_config
 from pai.server.factory import create_application
 from tests.server.test_account_and_remote_access_api import add_device, signup
 
-BUILTINS = ("agent", "web_search", "maps", "notes", "documents")
+BUILTINS = ("agent", "web_search", "maps", "notes", "todo", "documents")
 
 
 @pytest.fixture(scope="module")

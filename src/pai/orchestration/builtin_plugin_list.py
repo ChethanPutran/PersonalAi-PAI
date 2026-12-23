@@ -19,6 +19,7 @@ from pai.orchestration.builtins.devices import PLUGIN as DEVICE
 from pai.orchestration.builtins.schedule import PLUGIN as SCHEDULE
 from pai.orchestration.builtins.tasks import PLUGIN as TASK
 from pai.text.plugin import PLUGIN as TEXT
+from pai.todo.plugin import PLUGIN as TODO
 from pai.transfer.plugin import ARTIFACT_PLUGIN, TRANSFER_PLUGIN
 from pai.vision.plugin import PLUGIN as VISION
 from pai.watch.plugin import PLUGIN as WATCH
@@ -41,5 +42,6 @@ ALL_BUILTIN_PLUGINS: list[BuiltinPlugin] = [
     WEB_SEARCH,
     MAPS,
     NOTES,
+    TODO,
     ADMIN_TEST,
 ]

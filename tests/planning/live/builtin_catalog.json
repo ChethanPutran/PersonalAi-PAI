@@ -19,6 +19,7 @@
     "properties": {
      "limit": {
       "default": 10,
+      "description": "Most operations to return, newest first (1 to 50, default 10).",
       "maximum": 50,
       "minimum": 1,
       "type": "integer"
@@ -31,7 +32,7 @@
    "timeout_seconds": null
   },
   "agent.cancel": {
-   "description": "Stop a running agent.",
+   "description": "Stop one of the user's running agents by id or name; returns its id and the state it ended in (cancelled, or already finished).",
    "id": "agent.cancel",
    "output": {
     "properties": {
@@ -61,7 +62,7 @@
    "timeout_seconds": null
   },
   "agent.list": {
-   "description": "List the user's agents (running and recently finished).",
+   "description": "List the user's agents, running and recently finished: id, name, goal, state, steps taken and creation time. Optionally only those in one state.",
    "id": "agent.list",
    "output": {
     "properties": {
@@ -97,6 +98,7 @@
    "parameters": {
     "properties": {
      "state": {
+      "description": "Only agents in this state: pending, running, waiting_user, paused, completed, failed or cancelled. Omit for all.",
       "type": "string"
      }
     },
@@ -124,6 +126,7 @@
       "type": "string"
      },
      "text": {
+      "description": "The message, delivered to the agent as the user's words.",
       "type": "string"
      }
     },
@@ -178,6 +181,7 @@
       "type": "integer"
      },
      "name": {
+      "description": "Optional short label (at most 80 characters) to refer to the agent by later.",
       "type": "string"
      },
      "tools": {
@@ -199,7 +203,7 @@
    "timeout_seconds": null
   },
   "agent.status": {
-   "description": "Show an agent's state, progress and most recent events.",
+   "description": "Show one of the user's agents: its state, goal, steps taken, result or error, any question it is waiting on, and its most recent events (oldest first).",
    "id": "agent.status",
    "output": {
     "additionalProperties": true,
@@ -245,6 +249,7 @@
      },
      "events": {
       "default": 10,
+      "description": "How many of the latest events to include (default 10).",
       "type": "integer"
      }
     },
@@ -375,6 +380,7 @@
    "parameters": {
     "properties": {
      "expression": {
+      "description": "Arithmetic or a unit conversion ('5 km to miles'), at most 200 characters.",
       "type": "string"
      }
     },
@@ -623,6 +629,7 @@
       "type": "string"
      },
      "limit": {
+      "description": "Most excerpts to answer from and cite (1 to 10, default 6).",
       "maximum": 10,
       "minimum": 1,
       "type": "integer"
@@ -632,6 +639,7 @@
       "type": "string"
      },
      "question": {
+      "description": "The question to answer, in plain words.",
       "type": "string"
      }
     },
@@ -688,6 +696,7 @@
       "type": "string"
      },
      "rows": {
+      "description": "Rows of a table, matched to the columns (at most the format's row limit).",
       "items": {
        "description": "A row: a list of values in column order, or an object {column: value}. Amounts as numbers, dates as YYYY-MM-DD."
       },
@@ -698,6 +707,7 @@
       "type": "string"
      },
      "title": {
+      "description": "Word (.docx) only: a title heading at the top (cut to 200 characters).",
       "type": "string"
      }
     },
@@ -731,6 +741,7 @@
       "type": "string"
      },
      "max_rows": {
+      "description": "Most rows per table (default 100, at most 500).",
       "maximum": 500,
       "minimum": 1,
       "type": "integer"
@@ -891,6 +902,7 @@
       "type": "string"
      },
      "seconds": {
+      "description": "Clip length in seconds; the server's default and cap apply (4 and 12 unless set).",
       "maximum": 60,
       "minimum": 1,
       "type": "integer"
@@ -907,7 +919,7 @@
    },
    "requires_user_enable": true,
    "task_type": "one_shot",
-   "timeout_seconds": 900
+   "timeout_seconds": 1050
   },
   "document.index": {
    "description": "Make the user's uploaded documents searchable, ONLY when the user asks for it. Takes one document (id or name) or `all` for every document not yet indexed. After it, document.ask can answer questions from them.",
@@ -993,6 +1005,7 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most documents to list (1 to 200, default 100); `total` gives the full count.",
       "maximum": 200,
       "minimum": 1,
       "type": "integer"
@@ -1046,6 +1059,7 @@
       "type": "string"
      },
      "max_chars": {
+      "description": "Most characters of recognised text to return (default 12000, at most 20000).",
       "minimum": 500,
       "type": "integer"
      },
@@ -1117,6 +1131,7 @@
    "parameters": {
     "properties": {
      "aggregate": {
+      "description": "Figures per group (or for all rows), each {column, fn}; fn defaults to sum.",
       "items": {
        "properties": {
         "column": {
@@ -1142,6 +1157,7 @@
       "type": "string"
      },
      "filters": {
+      "description": "Conditions every counted row must meet, each {column, op, value}; none = all rows.",
       "items": {
        "properties": {
         "column": {
@@ -1173,12 +1189,14 @@
       "type": "array"
      },
      "group_by": {
+      "description": "Columns to group the matching rows by; each group reports its row count.",
       "items": {
        "type": "string"
       },
       "type": "array"
      },
      "limit": {
+      "description": "Most rows or groups to return (default 50, at most 200).",
       "maximum": 200,
       "minimum": 1,
       "type": "integer"
@@ -1188,6 +1206,7 @@
       "type": "string"
      },
      "sheet": {
+      "description": "Sheet to use in an Excel file (name, case ignored); default the first.",
       "type": "string"
      },
      "sort": {
@@ -1221,11 +1240,13 @@
       "type": "string"
      },
      "max_chars": {
+      "description": "Most characters of text to return (default 6000, at most 20000).",
       "maximum": 20000,
       "minimum": 1,
       "type": "integer"
      },
      "max_rows": {
+      "description": "Excel or CSV: most rows to return (default 50, at most 500).",
       "maximum": 500,
       "minimum": 1,
       "type": "integer"
@@ -1235,16 +1256,20 @@
       "type": "string"
      },
      "offset": {
+      "description": "Text, Word or PDF: character to start at (default 0); read on with the next part.",
       "minimum": 0,
       "type": "integer"
      },
      "pages": {
+      "description": "PDF only: pages to read, like '1-3' or '2,5'.",
       "type": "string"
      },
      "sheet": {
+      "description": "Sheet to use in an Excel file (name, case ignored); default the first.",
       "type": "string"
      },
      "structure": {
+      "description": "Text, Word or PDF: return an outline plus sections instead of plain text.",
       "type": "boolean"
      }
     },
@@ -1286,6 +1311,7 @@
      },
      "limit": {
       "default": 5,
+      "description": "Most excerpts to return (1 to 10, default 5).",
       "maximum": 10,
       "minimum": 1,
       "type": "integer"
@@ -1331,6 +1357,7 @@
       "type": "string"
      },
      "sheet": {
+      "description": "Sheet to use in an Excel file (name, case ignored); default the first.",
       "type": "string"
      }
     },
@@ -1342,7 +1369,7 @@
    "timeout_seconds": 90
   },
   "document.unindex": {
-   "description": "Remove one document from the search index (the file stays).",
+   "description": "Remove one of the user's documents (id or name) from the search index so document.ask no longer finds it; the file itself is kept. Returns its id, name and new status.",
    "id": "document.unindex",
    "output": {
     "additionalProperties": true,
@@ -1405,6 +1432,7 @@
       "type": "array"
      },
      "content": {
+      "description": "Text to add (append) or the new whole text (replace); text and Word only.",
       "type": "string"
      },
      "doc_id": {
@@ -1412,10 +1440,12 @@
       "type": "string"
      },
      "find": {
+      "description": "replace_text: the exact text to find (every occurrence).",
       "type": "string"
      },
      "mode": {
       "default": "append",
+      "description": "append (default) adds at the end, replace swaps the whole text, replace_text changes every `find`.",
       "enum": [
        "append",
        "replace",
@@ -1428,15 +1458,18 @@
       "type": "string"
      },
      "replace_with": {
+      "description": "replace_text: the text put in place of `find`.",
       "type": "string"
      },
      "rows": {
+      "description": "Rows of a table, matched to the columns (at most the format's row limit).",
       "items": {
        "description": "A row: a list of values in column order, or an object {column: value}. Amounts as numbers, dates as YYYY-MM-DD."
       },
       "type": "array"
      },
      "sheet": {
+      "description": "Excel only: the sheet to append rows to (name, case ignored); default the first.",
       "type": "string"
      }
     },
@@ -1530,6 +1563,7 @@
    "parameters": {
     "properties": {
      "by_route": {
+      "description": "true: distance and time along roads; false (default): straight line and a rough time.",
       "type": "boolean"
      },
      "destination": {
@@ -1614,6 +1648,10 @@
      },
      "duration_s": {
       "type": "number"
+     },
+     "summary": {
+      "description": "the route in one line (distance, time, road): the field to put in a note or message",
+      "type": "string"
      }
     },
     "type": "object"
@@ -1621,6 +1659,7 @@
    "parameters": {
     "properties": {
      "departure": {
+      "description": "Start time like 2026-12-10T08:30, in the server's configured time zone when it has no offset; default now.",
       "type": "string"
      },
      "destination": {
@@ -1729,9 +1768,11 @@
    "parameters": {
     "properties": {
      "address": {
+      "description": "The address or place name to look up, e.g. '10 Main Street, Springfield'.",
       "type": "string"
      },
      "limit": {
+      "description": "Most places to return; the default and the upper limit are set by the admin (5 unless changed).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
@@ -1762,6 +1803,10 @@
      },
      "duration_s": {
       "type": "number"
+     },
+     "summary": {
+      "description": "the route in one line (distance, time, road): the field to put in a note or message",
+      "type": "string"
      }
     },
     "type": "object"
@@ -1875,6 +1920,7 @@
    "parameters": {
     "properties": {
      "place_id": {
+      "description": "The `id` of one place from an earlier maps search or geocode, passed unchanged.",
       "type": "string"
      }
     },
@@ -2094,6 +2140,7 @@
       "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      },
      "zoom": {
+      "description": "Map zoom from 1 (whole world) to 19 (single street); default 15.",
       "maximum": 19,
       "minimum": 1,
       "type": "integer"
@@ -2109,7 +2156,7 @@
    "timeout_seconds": 40
   },
   "maps.reverse_geocode": {
-   "description": "Turn coordinates into the nearest address.",
+   "description": "Turn coordinates into the nearest known address or place; `place` is null when none is known there.",
    "id": "maps.reverse_geocode",
    "output": {
     "properties": {
@@ -2136,9 +2183,11 @@
    "parameters": {
     "properties": {
      "lat": {
+      "description": "Latitude in decimal degrees, -90 to 90.",
       "type": "number"
      },
      "lng": {
+      "description": "Longitude in decimal degrees, -180 to 180.",
       "type": "number"
      }
     },
@@ -2192,9 +2241,11 @@
    "parameters": {
     "properties": {
      "category": {
+      "description": "One plain category word, e.g. restaurant, cafe, pharmacy, fuel, atm, hotel, park.",
       "type": "string"
      },
      "limit": {
+      "description": "Most places to return; the default and the upper limit are set by the admin (5 unless changed).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
@@ -2278,6 +2329,7 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most places to return; the default and the upper limit are set by the admin (5 unless changed).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
@@ -2306,6 +2358,7 @@
       "description": "Either {\"lat\": number, \"lng\": number} or an address / place name as text. A whole location.get result (it carries latitude and longitude) or one place of a search result works too."
      },
      "query": {
+      "description": "Name or kind of place to find, e.g. 'pizza' or 'City Library'.",
       "type": "string"
      },
      "radius_m": {
@@ -2356,11 +2409,13 @@
     "properties": {
      "limit": {
       "default": 8,
+      "description": "Most remembered items to return (1 to 20, default 8).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
      },
      "query": {
+      "description": "What to look for in the user's memory (required).",
       "type": "string"
      }
     },
@@ -2412,15 +2467,18 @@
    "parameters": {
     "properties": {
      "body": {
+      "description": "The note's text (plain or Markdown), up to the server's per-note limit.",
       "type": "string"
      },
      "tags": {
+      "description": "Tags, stored lower case (each cut to 40 characters, at most 20 kept).",
       "items": {
        "type": "string"
       },
       "type": "array"
      },
      "title": {
+      "description": "The note's title, at most 200 characters.",
       "type": "string"
      }
     },
@@ -2434,7 +2492,7 @@
    "timeout_seconds": null
   },
   "notes.delete": {
-   "description": "Delete a note for good.",
+   "description": "Delete one of the user's notes for good (by id or exact title) and drop the links other notes had to it. Cannot be undone; the user is asked first.",
    "id": "notes.delete",
    "output": {
     "properties": {
@@ -2487,6 +2545,7 @@
     "properties": {
      "format": {
       "default": "markdown",
+      "description": "markdown (default) or json. The text is cut at 200,000 characters.",
       "enum": [
        "markdown",
        "json"
@@ -2494,12 +2553,14 @@
       "type": "string"
      },
      "ids": {
+      "description": "Note ids to export (at most 200); omit to export by tag or all notes.",
       "items": {
        "type": "string"
       },
       "type": "array"
      },
      "tag": {
+      "description": "Export only the notes with this tag (when no ids).",
       "type": "string"
      }
     },
@@ -2511,7 +2572,7 @@
    "timeout_seconds": null
   },
   "notes.get": {
-   "description": "Read one note in full.",
+   "description": "Read one of the user's notes in full (by id or exact title): title, body, tags, linked note ids and the creation and last-change times.",
    "id": "notes.get",
    "output": {
     "additionalProperties": true,
@@ -2563,7 +2624,7 @@
    "timeout_seconds": null
   },
   "notes.link": {
-   "description": "Link two related notes (two-way) or remove the link.",
+   "description": "Link two of the user's related notes both ways, or remove that link. A note cannot link to itself and has at most 50 links.",
    "id": "notes.link",
    "output": {
     "properties": {
@@ -2583,6 +2644,7 @@
     "properties": {
      "action": {
       "default": "link",
+      "description": "'link' (default) adds the two-way link, 'unlink' removes it.",
       "enum": [
        "link",
        "unlink"
@@ -2646,14 +2708,17 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most notes to return (1 to 50, default 20).",
       "maximum": 50,
       "minimum": 1,
       "type": "integer"
      },
      "query": {
+      "description": "Only notes whose title, text or a tag contains this (case ignored).",
       "type": "string"
      },
      "tag": {
+      "description": "Only notes carrying exactly this tag.",
       "type": "string"
      }
     },
@@ -2695,6 +2760,7 @@
    "parameters": {
     "properties": {
      "action": {
+      "description": "What to do; list_tags (the default) changes nothing.",
       "enum": [
        "list_tags",
        "rename_tag",
@@ -2704,9 +2770,11 @@
       "type": "string"
      },
      "tag": {
+      "description": "The one tag to rename or delete (or use 'tags').",
       "type": "string"
      },
      "tags": {
+      "description": "The tags to merge into 'to' (or to rename/delete); wins over 'tag'.",
       "items": {
        "type": "string"
       },
@@ -2768,11 +2836,13 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most results to return, best score first (1 to 50, default 10).",
       "maximum": 50,
       "minimum": 1,
       "type": "integer"
      },
      "query": {
+      "description": "Words to look for (the first 8 count; case ignored).",
       "type": "string"
      }
     },
@@ -2786,7 +2856,7 @@
    "timeout_seconds": null
   },
   "notes.tag": {
-   "description": "Add and/or remove tags on one note.",
+   "description": "Add and/or remove tags on one note (by id or exact title), keeping its other tags; tags are lower case. Returns the note's id and its tags afterwards.",
    "id": "notes.tag",
    "output": {
     "properties": {
@@ -2805,6 +2875,7 @@
    "parameters": {
     "properties": {
      "add": {
+      "description": "Tags to add.",
       "items": {
        "type": "string"
       },
@@ -2815,6 +2886,7 @@
       "type": "string"
      },
      "remove": {
+      "description": "Tags to take off.",
       "items": {
        "type": "string"
       },
@@ -2831,7 +2903,7 @@
    "timeout_seconds": null
   },
   "notes.update": {
-   "description": "Change the title, text or tags of a note.",
+   "description": "Change the title, text and/or tags of one note (by id or exact title). Only the fields given change; a given field REPLACES the old value. Returns the whole note.",
    "id": "notes.update",
    "output": {
     "additionalProperties": true,
@@ -2869,6 +2941,7 @@
    "parameters": {
     "properties": {
      "body": {
+      "description": "The note's text (plain or Markdown), up to the server's per-note limit.",
       "type": "string"
      },
      "id": {
@@ -2876,12 +2949,14 @@
       "type": "string"
      },
      "tags": {
+      "description": "Tags, stored lower case (each cut to 40 characters, at most 20 kept).",
       "items": {
        "type": "string"
       },
       "type": "array"
      },
      "title": {
+      "description": "The note's title, at most 200 characters.",
       "type": "string"
      }
     },
@@ -3034,6 +3109,7 @@
    "parameters": {
     "properties": {
      "trace_id": {
+      "description": "Id of the request to explain; omit for the latest failed one of the user's.",
       "type": "string"
      }
     },
@@ -3084,6 +3160,7 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most results to return; the default and the upper limit are set by the admin (5 unless changed).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
@@ -3143,6 +3220,7 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most results to return; the default and the upper limit are set by the admin (5 unless changed).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
@@ -3203,21 +3281,27 @@
       "type": "number"
      },
      "body": {
+      "description": "Reminder text shown under the title (reminders only; ignored for an action).",
       "type": "string"
      },
      "capability": {
+      "description": "Capability id to run on schedule; omit for a plain reminder notification.",
       "type": "string"
      },
      "cron": {
+      "description": "Five-field cron 'min hour dom month dow', read in 'timezone' (repeat=cron only).",
       "type": "string"
      },
      "interval_seconds": {
+      "description": "Seconds between runs (repeat=interval only; required there).",
       "type": "integer"
      },
      "parameters": {
+      "description": "Parameters of 'capability' (an object); a reminder uses title/body instead.",
       "type": "object"
      },
      "repeat": {
+      "description": "one_shot fires once (needs 'when' or 'after_seconds'), interval every 'interval_seconds', cron on the 'cron' expression.",
       "enum": [
        "one_shot",
        "interval",
@@ -3226,13 +3310,16 @@
       "type": "string"
      },
      "target_device_id": {
+      "description": "Device to run the action on; omit to let the server choose a capable device.",
       "type": "string"
      },
      "timezone": {
       "default": "UTC",
+      "description": "IANA zone (e.g. Europe/Berlin) for 'cron' and for a 'when' without offset.",
       "type": "string"
      },
      "title": {
+      "description": "Name of the schedule; a reminder shows it as the notification title.",
       "type": "string"
      },
      "when": {
@@ -3264,6 +3351,7 @@
    "parameters": {
     "properties": {
      "schedule_id": {
+      "description": "The schedule's id, or its exact title when the id is not known.",
       "type": "string"
      }
     },
@@ -3277,7 +3365,7 @@
    "timeout_seconds": null
   },
   "schedule.list": {
-   "description": "List the user's existing reminders/schedules.",
+   "description": "List all of the user's reminders and scheduled actions: id, title, kind (one_shot, interval, cron), whether it is enabled, the next fire time (ISO 8601, UTC) and the cron expression.",
    "id": "schedule.list",
    "output": {
     "properties": {
@@ -3319,7 +3407,7 @@
    "timeout_seconds": null
   },
   "task.get": {
-   "description": "Get details of a specific task by id.",
+   "description": "Get every stored detail of one of the user's own tasks by its id: name, status, capability, parameters, result and error. Someone else's or an unknown id is reported as not found.",
    "id": "task.get",
    "output": {
     "additionalProperties": true,
@@ -3345,6 +3433,7 @@
    "parameters": {
     "properties": {
      "task_id": {
+      "description": "The task's id (from task.list or a plan's result).",
       "type": "string"
      }
     },
@@ -3358,7 +3447,7 @@
    "timeout_seconds": null
   },
   "task.list": {
-   "description": "List the user's existing tasks (past and current).",
+   "description": "List the user's tasks, past and current, newest first: id, title, status, capability and creation time (ISO 8601). Filter by status or list every task.",
    "id": "task.list",
    "output": {
     "properties": {
@@ -3392,6 +3481,7 @@
     "properties": {
      "limit": {
       "default": 50,
+      "description": "Most tasks to return, newest first (default 50).",
       "type": "integer"
      },
      "status": {
@@ -3641,6 +3731,7 @@
    "parameters": {
     "properties": {
      "from_timezone": {
+      "description": "IANA zone the time is given in, e.g. Europe/London.",
       "type": "string"
      },
      "time": {
@@ -3648,6 +3739,7 @@
       "type": "string"
      },
      "to_timezone": {
+      "description": "IANA zone to show it in, e.g. Asia/Tokyo.",
       "type": "string"
      }
     },
@@ -3698,8 +3790,426 @@
    "task_type": "one_shot",
    "timeout_seconds": null
   },
+  "todo.add": {
+   "description": "Add one or several things to the user's own TO-DO list, or to a named list such as Shopping, with an optional due day or time and a reminder. When the user only wants to be reminded and names no list, use schedule.create.",
+   "id": "todo.add",
+   "output": {
+    "properties": {
+     "count": {
+      "type": "integer"
+     },
+     "items": {
+      "items": {
+       "properties": {
+        "created_at": {
+         "type": "string"
+        },
+        "done": {
+         "type": "boolean"
+        },
+        "done_at": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "due": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "id": {
+         "type": "string"
+        },
+        "list": {
+         "type": "string"
+        },
+        "note": {
+         "type": "string"
+        },
+        "overdue": {
+         "type": "boolean"
+        },
+        "remind": {
+         "type": "boolean"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "due": {
+      "description": "A day (2026-12-24), or a time in the user's local time (2026-12-24T17:00) when one was given.",
+      "type": "string"
+     },
+     "list": {
+      "description": "The list's name, at most 60 characters, such as Shopping. Without it: To-do.",
+      "type": "string"
+     },
+     "note": {
+      "description": "More about it, at most 2000 characters.",
+      "type": "string"
+     },
+     "remind": {
+      "description": "True when the user wants a reminder: at the due time, or at 09:00 on a due day. Needs `due`.",
+      "type": "boolean"
+     },
+     "titles": {
+      "description": "The things to do, one short text each (at most 200 characters).",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "titles"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "todo.complete": {
+   "description": "Tick off one of the user's to-dos as done, which also drops its reminder. It stays under the done ones and can be reopened.",
+   "id": "todo.complete",
+   "output": {
+    "properties": {
+     "created_at": {
+      "type": "string"
+     },
+     "done": {
+      "type": "boolean"
+     },
+     "done_at": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "due": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "id": {
+      "type": "string"
+     },
+     "list": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "overdue": {
+      "type": "boolean"
+     },
+     "remind": {
+      "type": "boolean"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "id": {
+      "description": "The to-do's id from todo.list, or its title as the user said it.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "todo.delete": {
+   "description": "Delete one of the user's to-dos for good, with its reminder. Cannot be undone; the user is asked first. For something that is done use todo.complete.",
+   "id": "todo.delete",
+   "output": {
+    "properties": {
+     "deleted": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "id": {
+      "description": "The to-do's id from todo.list, or its whole title.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "todo.list": {
+   "description": "Show the user's to-dos: the open ones, soonest due first, or the done ones. Can narrow to one list and to what is due today, overdue or due in the next 7 days. These are not PAI's own jobs (task.list).",
+   "id": "todo.list",
+   "output": {
+    "properties": {
+     "count": {
+      "type": "integer"
+     },
+     "items": {
+      "items": {
+       "properties": {
+        "created_at": {
+         "type": "string"
+        },
+        "done": {
+         "type": "boolean"
+        },
+        "done_at": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "due": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "id": {
+         "type": "string"
+        },
+        "list": {
+         "type": "string"
+        },
+        "note": {
+         "type": "string"
+        },
+        "overdue": {
+         "type": "boolean"
+        },
+        "remind": {
+         "type": "boolean"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "lists": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "done": {
+      "description": "True shows what was ticked off instead of what is open.",
+      "type": "boolean"
+     },
+     "due": {
+      "default": "any",
+      "description": "today, overdue, week (today and the next 6 days) or any (the default).",
+      "enum": [
+       "any",
+       "today",
+       "overdue",
+       "week"
+      ],
+      "type": "string"
+     },
+     "limit": {
+      "description": "Most to-dos to return (1 to 200, default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "list": {
+      "description": "Only this list. Without it: all lists.",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "todo.reopen": {
+   "description": "Put a to-do that was ticked off back on the list as something still to do. A reminder it had does not come back.",
+   "id": "todo.reopen",
+   "output": {
+    "properties": {
+     "created_at": {
+      "type": "string"
+     },
+     "done": {
+      "type": "boolean"
+     },
+     "done_at": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "due": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "id": {
+      "type": "string"
+     },
+     "list": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "overdue": {
+      "type": "boolean"
+     },
+     "remind": {
+      "type": "boolean"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "id": {
+      "description": "The to-do's id from todo.list, or its title as the user said it.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
+  "todo.update": {
+   "description": "Change one to-do: its title, note, list, due date or reminder. Only the fields given change. A new due date moves the reminder it has. Returns the whole to-do.",
+   "id": "todo.update",
+   "output": {
+    "properties": {
+     "created_at": {
+      "type": "string"
+     },
+     "done": {
+      "type": "boolean"
+     },
+     "done_at": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "due": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "id": {
+      "type": "string"
+     },
+     "list": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "overdue": {
+      "type": "boolean"
+     },
+     "remind": {
+      "type": "boolean"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "parameters": {
+    "properties": {
+     "due": {
+      "description": "The new day (2026-12-24) or local time (2026-12-24T17:00); empty for no due date.",
+      "type": "string"
+     },
+     "id": {
+      "description": "The to-do's id from todo.list, or its title as the user said it.",
+      "type": "string"
+     },
+     "list": {
+      "description": "The list to move it to.",
+      "type": "string"
+     },
+     "note": {
+      "description": "More about it, at most 2000 characters.",
+      "type": "string"
+     },
+     "remind": {
+      "description": "True sets a reminder for the due date, false drops it.",
+      "type": "boolean"
+     },
+     "title": {
+      "description": "The new title, at most 200 characters.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "type": "object"
+   },
+   "requires_user_enable": true,
+   "task_type": "one_shot",
+   "timeout_seconds": null
+  },
   "transfer.cancel": {
-   "description": "Cancel a file transfer that is still in progress.",
+   "description": "Cancel one of the user's file transfers that is still in progress; the relayed copy on the server is deleted. A finished transfer is left as it is. Returns the transfer's view.",
    "id": "transfer.cancel",
    "output": {
     "additionalProperties": true,
@@ -3749,6 +4259,7 @@
    "parameters": {
     "properties": {
      "transfer_id": {
+      "description": "The transfer's id, as transfer.send or transfer.status returned it.",
       "type": "string"
      }
     },
@@ -4005,6 +4516,7 @@
    "parameters": {
     "properties": {
      "transfer_id": {
+      "description": "The transfer's id, as transfer.send or transfer.status returned it.",
       "type": "string"
      }
     },
@@ -4030,6 +4542,7 @@
     "properties": {
      "scope": {
       "default": "you",
+      "description": "'you' (default): the caller's own month; 'server': every account's totals, admin only.",
       "enum": [
        "you",
        "server"
@@ -4097,13 +4610,16 @@
      },
      "expires_after_hours": {
       "default": 72,
+      "description": "Stop watching after this many hours (1 to 720, default 72).",
       "type": "integer"
      },
      "interval_seconds": {
       "default": 30,
+      "description": "How often the device checks, in seconds (5 to 3600, default 30).",
       "type": "integer"
      },
      "log": {
+      "description": "The log file to read on the device: absolute path (or ~), done/error regexes (each list capped), an optional progress regex and a stall alert (30 s to 7 days).",
       "properties": {
        "done_patterns": {
         "description": "Regexes meaning it finished.",
@@ -4143,9 +4659,11 @@
      },
      "notify_stall": {
       "default": true,
+      "description": "Notify when the job looks stuck (default true).",
       "type": "boolean"
      },
      "process": {
+      "description": "The process to watch: its pid, program name or part of its command line (at least one). Give this and/or 'log'.",
       "properties": {
        "cmdline_contains": {
         "description": "e.g. 'train.py'",
@@ -4168,7 +4686,7 @@
    "timeout_seconds": null
   },
   "watch.list": {
-   "description": "List the user's watches (active and recently finished).",
+   "description": "List the user's watches, newest first, active and finished: id, name, device, status, condition, a one-line summary, progress and timings.",
    "id": "watch.list",
    "output": {
     "properties": {
@@ -4227,6 +4745,7 @@
    "parameters": {
     "properties": {
      "active_only": {
+      "description": "Only watches still running (default false: finished ones too).",
       "type": "boolean"
      }
     },
@@ -4342,7 +4861,7 @@
    "timeout_seconds": null
   },
   "watch.stop": {
-   "description": "Stop watching a job.",
+   "description": "Stop watching a job (by watch id or name): the device stops checking it and no more notifications come. The job itself keeps running; returns the watch as it ends.",
    "id": "watch.stop",
    "output": {
     "additionalProperties": true,
@@ -4404,7 +4923,7 @@
    "timeout_seconds": null
   },
   "web.get_page_metadata": {
-   "description": "Read a web page's title, description, canonical link, author, language and date WITHOUT opening a browser.",
+   "description": "Read a web page's title, description, canonical link, author, language and date WITHOUT opening a browser. Use it for 'open this page and get/save its title or description'; use a browser capability only to click, type or see the page.",
    "id": "web.get_page_metadata",
    "output": {
     "additionalProperties": true,
@@ -4533,6 +5052,7 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most results to return; the default and the upper limit are set by the admin (5 unless changed).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
@@ -4552,7 +5072,7 @@
    "timeout_seconds": 30
   },
   "web.search_images": {
-   "description": "Find images on the web (page link, image link, thumbnail).",
+   "description": "Find images on the web: page title and link, plus `image_url` and `thumbnail` when the provider gives them.",
    "id": "web.search_images",
    "output": {
     "properties": {
@@ -4585,6 +5105,7 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most results to return; the default and the upper limit are set by the admin (5 unless changed).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
@@ -4604,7 +5125,7 @@
    "timeout_seconds": 30
   },
   "web.search_news": {
-   "description": "Search recent news articles (title, link, source, date).",
+   "description": "Search recent news articles: title, link and snippet, plus `source` and `published` when the provider gives them.",
    "id": "web.search_news",
    "output": {
     "properties": {
@@ -4637,6 +5158,7 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most results to return; the default and the upper limit are set by the admin (5 unless changed).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
@@ -4689,6 +5211,7 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most results to return; the default and the upper limit are set by the admin (5 unless changed).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
@@ -4708,7 +5231,7 @@
    "timeout_seconds": 30
   },
   "web.search_videos": {
-   "description": "Find videos on the web (link, channel, duration).",
+   "description": "Find videos on the web: title and link, plus `source` (channel), `duration` and `published` when given.",
    "id": "web.search_videos",
    "output": {
     "properties": {
@@ -4741,6 +5264,7 @@
    "parameters": {
     "properties": {
      "limit": {
+      "description": "Most results to return; the default and the upper limit are set by the admin (5 unless changed).",
       "maximum": 20,
       "minimum": 1,
       "type": "integer"
@@ -5019,6 +5543,30 @@
   },
   "time.now": {
    "plugin_id": "builtin",
+   "requires_confirmation": false
+  },
+  "todo.add": {
+   "plugin_id": "todo",
+   "requires_confirmation": false
+  },
+  "todo.complete": {
+   "plugin_id": "todo",
+   "requires_confirmation": false
+  },
+  "todo.delete": {
+   "plugin_id": "todo",
+   "requires_confirmation": true
+  },
+  "todo.list": {
+   "plugin_id": "todo",
+   "requires_confirmation": false
+  },
+  "todo.reopen": {
+   "plugin_id": "todo",
+   "requires_confirmation": false
+  },
+  "todo.update": {
+   "plugin_id": "todo",
    "requires_confirmation": false
   },
   "transfer.cancel": {

@@ -98,6 +98,12 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "document.generate_video": RiskLevel.HIGH,
     "image.describe": RiskLevel.MEDIUM,  # sends the picture to the vision model
     "notes.delete": RiskLevel.MEDIUM,
+    "todo.add": RiskLevel.LOW,  # the user's own list, and every change but delete can be undone
+    "todo.list": RiskLevel.LOW,
+    "todo.update": RiskLevel.LOW,
+    "todo.complete": RiskLevel.LOW,
+    "todo.reopen": RiskLevel.LOW,
+    "todo.delete": RiskLevel.MEDIUM,
     "notes.organize": RiskLevel.MEDIUM,  # can rename / retag many notes
     "web.get_page_metadata": RiskLevel.MEDIUM,  # server fetches a URL
     "web.resolve_url": RiskLevel.MEDIUM,

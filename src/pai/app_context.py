@@ -60,6 +60,7 @@ from pai.storage.repositories.task import TaskRepository
 from pai.storage.repositories.task_attempt import TaskAttemptRepository
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import TaskRetryPolicy
+from pai.todo.store import TodoStore
 from pai.voice.runner import OrchestratorTurnRunner
 from pai.voice.service import VoiceService
 from pai_bus import EventBus
@@ -87,6 +88,7 @@ class PAIAppContext:
     terminal: Any | None = None  # TerminalService: live shell on a device, opened by the owner (pai.terminal)
     channels: Any | None = None  # ChannelService: live log channels, started by the user in the app (pai.channels)
     crash_reports: Any | None = None  # CrashReportStore: redacted tracebacks devices upload after a crash
+    todos: TodoStore | None = None  # the user's to-dos and their reminders (pai.todo)
     notes: Any | None = None  # NoteStore: the user's notes, read-only through GET /notes (pai.notes)
     login_guard: Any | None = None  # pai.security.tokens.login_revocation.LoginTokenGuard (created on first use)
     password_resets: PasswordResets | None = None  # admin-issued reset codes: lifetime + failure counter
@@ -668,6 +670,9 @@ def create_app_context(config: Config) -> PAIAppContext:
     note_store = build_note_store(config.notes, database.sessionmaker)
     from pai.maps.service import MapsService
 
+    timezone = str(getattr(config.app.timezone, "value", config.app.timezone))
+    todo_store = TodoStore(database.sessionmaker, default_timezone=timezone)
+
     maps = MapsService(config.maps, config.secrets)
     from pai.documents.ocr import OcrEngines
 
@@ -697,7 +702,8 @@ def create_app_context(config: Config) -> PAIAppContext:
             "maps": maps,
             "note_store": note_store,
             "notes_max_chars": config.notes.max_chars_per_note,
-            "timezone": str(getattr(config.app.timezone, "value", config.app.timezone)),
+            "todo_store": todo_store,
+            "timezone": timezone,
             "plugin_manager": plugin_manager,
             "capability_router": capability_router,
             "memory_manager": memory_manager,
@@ -781,6 +787,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         backups=_build_backups(config, database),
         device_resources=device_resources,
         notes=note_store,
+        todos=todo_store,
         crash_reports=CrashReportStore(_Path("data/crash_reports")),
         transfers=transfer_service,
         channels=channel_service,

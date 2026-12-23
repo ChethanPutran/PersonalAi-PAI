@@ -86,6 +86,7 @@ def test_every_family_is_declared_and_registers_the_known_capabilities():
             "web_search",
             "maps",
             "note_store",
+            "todo_store",
             "plugin_manager",
             "capability_router",
             "memory_manager",
@@ -114,6 +115,7 @@ def test_every_family_is_declared_and_registers_the_known_capabilities():
         "web_search",
         "maps",
         "notes",
+        "todo",
         "admin_test",
     ]
     ids = {c for caps in report.values() for c in caps}
@@ -137,6 +139,7 @@ def test_every_family_is_declared_and_registers_the_known_capabilities():
         "research.search_papers",
         "maps.geocode",
         "notes.create",
+        "todo.add",
         "admin.test.echo",
         "transfer.send",
         "transfer.cancel",
@@ -157,6 +160,6 @@ def test_metadata_is_declared_on_the_family_and_read_by_the_planner_side_code():
         for c in ("calc.eval", "time.now", "task.list", "schedule.list", "device.list", "usage.get")
     )
     assert not any(
-        output_trusted(c) for c in ("web.search", "notes.get", "document.read", "text.summarize", "text.render_list", "artifact.create", "watch.status")
+        output_trusted(c) for c in ("web.search", "notes.get", "todo.list", "document.read", "text.summarize", "text.render_list", "artifact.create", "watch.status")
     )
     assert {"transfer", "watch", "agent", "artifact"} <= set(family_keywords())

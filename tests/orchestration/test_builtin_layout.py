@@ -23,6 +23,7 @@ SERVICE_PACKAGES = (
     "maps",
     "notes",
     "text",
+    "todo",
     "transfer",
     "vision",
     "watch",

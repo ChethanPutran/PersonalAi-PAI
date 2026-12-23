@@ -26,6 +26,13 @@ def test_norm():
     assert norm("Stretch_reminder!") == norm("stretch reminder") == "stretch reminder"
 
 
+def test_a_name_in_another_script_is_a_name_too():
+    rows = ["दूध 2", "दही 2", "ಹಾಲು", "Café"]
+    find = lambda ref: resolve_ref(ref, rows, id_of=lambda r: "", name_of=lambda r: r)
+    assert [find(r) for r in ("दही 2!", "ಹಾಲು", "CAFE\u0301", "2", "दूध")] == ["दही 2", "ಹಾಲು", "Café", None, None]
+    assert norm("कि") != norm("का"), "vowel signs tell words apart"
+
+
 async def test_agent_and_watch_capabilities_accept_the_name():
     from types import SimpleNamespace
 

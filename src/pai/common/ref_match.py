@@ -9,11 +9,14 @@ Only the caller's own items are ever passed in, so another user's item can never
 
 from __future__ import annotations
 
-import re
+import unicodedata
 from collections.abc import Callable, Iterable
 from typing import TypeVar
 
 T = TypeVar("T")
+
+
+_WORD_PARTS = frozenset("LMN")  # Unicode categories: letters, marks, numbers
 
 
 class AmbiguousRef(ValueError):
@@ -22,7 +25,9 @@ class AmbiguousRef(ValueError):
 
 def norm(text: object) -> str:
     """'Stretch reminder', 'stretch_reminder' and 'STRETCH  reminder!' are the same name."""
-    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+    folded = unicodedata.normalize("NFC", str(text or "").casefold())
+    # Letters, their marks and digits of EVERY script count: a name written in Hindi or Kannada is a name too.
+    return " ".join("".join(c if unicodedata.category(c)[0] in _WORD_PARTS else " " for c in folded).split())
 
 
 def resolve_ref[T](
