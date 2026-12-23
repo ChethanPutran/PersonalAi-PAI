@@ -241,6 +241,29 @@
   ],
   "type": "object"
  },
+ "delete_event": {
+  "properties": {
+   "calendarId": {
+    "type": "string"
+   },
+   "eventId": {
+    "type": "string"
+   },
+   "notificationLevel": {
+    "enum": [
+     "NOTIFICATION_LEVEL_UNSPECIFIED",
+     "NONE",
+     "EXTERNAL_ONLY",
+     "ALL"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "eventId"
+  ],
+  "type": "object"
+ },
  "get_event": {
   "properties": {
    "calendarId": {

@@ -81,6 +81,7 @@ def full_spec(spec: ConnectorSpec) -> ConnectorSpec:
     about = "This is a tool of a service that exists only in the tests of PAI."
     tools = {
         "note": {"effect": "write", "description": f"Save a note. {about}", "parameters": {"text": "The note."}},
+        "publish": {"effect": "outward", "description": f"Publish it. {about}", "parameters": {"text": "What."}},
         "send": {
             "effect": "outward",
             "description": f"Send a message. {about}",

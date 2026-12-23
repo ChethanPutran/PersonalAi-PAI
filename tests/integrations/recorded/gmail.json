@@ -221,6 +221,76 @@
   ],
   "type": "object"
  },
+ "forward": {
+  "$defs": {
+   "Attachment": {
+    "properties": {
+     "content": {
+      "format": "byte",
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "inline": {
+      "type": "boolean"
+     },
+     "mimeType": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "content"
+    ],
+    "type": "object"
+   }
+  },
+  "properties": {
+   "attachments": {
+    "items": {
+     "$ref": "#/$defs/Attachment"
+    },
+    "type": "array"
+   },
+   "bcc": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "cc": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "forwardText": {
+    "type": "string"
+   },
+   "htmlBody": {
+    "type": "string"
+   },
+   "includeSignature": {
+    "type": "boolean"
+   },
+   "messageId": {
+    "type": "string"
+   },
+   "to": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "messageId"
+  ],
+  "type": "object"
+ },
  "get_draft": {
   "properties": {
    "draftId": {
@@ -383,6 +453,79 @@
   ],
   "type": "object"
  },
+ "reply": {
+  "$defs": {
+   "Attachment": {
+    "properties": {
+     "content": {
+      "format": "byte",
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "inline": {
+      "type": "boolean"
+     },
+     "mimeType": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "content"
+    ],
+    "type": "object"
+   }
+  },
+  "properties": {
+   "attachments": {
+    "items": {
+     "$ref": "#/$defs/Attachment"
+    },
+    "type": "array"
+   },
+   "bcc": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "body": {
+    "type": "string"
+   },
+   "cc": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "htmlBody": {
+    "type": "string"
+   },
+   "includeSignature": {
+    "type": "boolean"
+   },
+   "messageId": {
+    "type": "string"
+   },
+   "replyAll": {
+    "type": "boolean"
+   },
+   "to": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "messageId"
+  ],
+  "type": "object"
+ },
  "search_threads": {
   "properties": {
    "includeTrash": {
@@ -407,6 +550,82 @@
      "THREAD_VIEW_SUMMARY"
     ],
     "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "send_message": {
+  "$defs": {
+   "Attachment": {
+    "properties": {
+     "content": {
+      "format": "byte",
+      "type": "string"
+     },
+     "filename": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "inline": {
+      "type": "boolean"
+     },
+     "mimeType": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "content"
+    ],
+    "type": "object"
+   }
+  },
+  "properties": {
+   "attachments": {
+    "items": {
+     "$ref": "#/$defs/Attachment"
+    },
+    "type": "array"
+   },
+   "bcc": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "body": {
+    "type": "string"
+   },
+   "cc": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "draftId": {
+    "type": "string"
+   },
+   "htmlBody": {
+    "type": "string"
+   },
+   "includeSignature": {
+    "type": "boolean"
+   },
+   "replyThreadId": {
+    "type": "string"
+   },
+   "replyToMessageId": {
+    "type": "string"
+   },
+   "subject": {
+    "type": "string"
+   },
+   "to": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
    }
   },
   "type": "object"

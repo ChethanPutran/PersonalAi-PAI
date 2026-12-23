@@ -1,15 +1,15 @@
 # Google Calendar. Tools published by the server on 2026-12-23. `create_event` is for the user alone: no guests, and only
 # their main calendar, because others may see the rest. Whatever can reach guests is `outward` and asks every time:
 # changing an event is, because Google writes to its guests and PAI cannot know beforehand whether it has any.
-# Deleting is not on this address (/v1self).
+# /v1 is Google's address for hosts that can show its own questions as well; PAI does.
 id: google_calendar
 name: Google Calendar
-description: See your calendars and events, and add events after asking you. PAI asks every time before it invites people, changes an event or answers an invitation. It cannot delete events.
+description: See your calendars and events, and add events after asking you. PAI asks every time before it invites people, changes or deletes an event, or answers an invitation.
 auth: oauth
 client: google
 scopes: ["https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events.freebusy",
   "https://www.googleapis.com/auth/calendar.events"]
-url: https://calendarmcp.googleapis.com/mcp/v1self
+url: https://calendarmcp.googleapis.com/mcp/v1
 keywords: "calendar event events meeting meetings appointment appointments agenda schedule busy free today tomorrow week"
 tools:
   list_calendars:
@@ -109,4 +109,13 @@ tools:
       calendarId: The calendar it is on; the user's main calendar when left out.
       responseStatus: accepted, declined or tentative.
       responseComment: A short note to the organizer, only if the user wants one.
+    subject: {label: Event, tool: get_event, fields: [summary, start]}
+  delete_event:
+    effect: destructive
+    description: >-
+      Delete an event from the user's calendar. Google tells its guests that it is cancelled. Find the id with list_events
+      or search_events first.
+    parameters:
+      eventId: The id of the event.
+      calendarId: The calendar it is on; the user's main calendar when left out.
     subject: {label: Event, tool: get_event, fields: [summary, start]}

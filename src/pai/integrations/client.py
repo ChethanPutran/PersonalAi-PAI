@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -16,11 +16,20 @@ from http import HTTPStatus
 from typing import Any
 
 import httpx2
+from mcp.client import ClientRequestContext
 from mcp.client.client import Client
 from mcp.client.oauth import AuthorizationRequiredError, OAuthError, OAuthUnavailableError
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
-from mcp.types import CallToolResult, TextContent
+from mcp.types import (
+    MISSING_REQUIRED_CLIENT_CAPABILITY,
+    CallToolResult,
+    ElicitationCapability,
+    ElicitRequestFormParams,
+    ElicitRequestParams,
+    ElicitResult,
+    TextContent,
+)
 
 from pai.integrations.catalog import ConnectorSpec
 from pai.tasks.failure import FailureClass
@@ -30,9 +39,15 @@ LIST_TIMEOUT_SECONDS = 30
 MAX_TOOL_PAGES = 20  # a server that never stops paging is cut off
 MAX_ERROR_CHARS = 500  # of a tool's own error text
 _MORE_SCOPES = "insufficient_scope"
+#: Google's word for "yes, this time". Its other choices ("always allow ...") are never picked: PAI asks every time.
+_ALLOW_ONCE = "ALLOW_ONCE"
+#: Google's names for a "no", its administrator's or the user's own: nothing PAI may plan around.
+_REFUSALS = ("AdminPolicyBlock", "UserDeniedAction")
 
 #: What proves who is calling: a pasted token, a browser sign-in that renews itself, or nothing.
 Credential = str | httpx2.Auth | None
+#: Shows a service's question to the user. Returns when they approve and raises when they do not.
+AskUser = Callable[[str], Awaitable[None]]
 
 
 class CallProblem(StrEnum):
@@ -44,6 +59,7 @@ class CallProblem(StrEnum):
     UNAVAILABLE = "unavailable"
     TIMEOUT = "timeout"
     BAD_REPLY = "bad_reply"
+    NEEDS_USER = "needs_user"  # it wants an answer PAI cannot get or show
     TOOL_ERROR = "tool_error"  # the service answered: this call cannot work
 
 
@@ -54,6 +70,7 @@ _FAILURES: Mapping[CallProblem, FailureClass] = {
     CallProblem.UNAVAILABLE: FailureClass.EXTERNAL_SERVICE,
     CallProblem.TIMEOUT: FailureClass.TIMEOUT,
     CallProblem.BAD_REPLY: FailureClass.EXTERNAL_SERVICE,
+    CallProblem.NEEDS_USER: FailureClass.PERMISSION,
     CallProblem.TOOL_ERROR: FailureClass.INVALID_INPUT,
 }
 _TEXTS: Mapping[CallProblem, str] = {
@@ -63,6 +80,7 @@ _TEXTS: Mapping[CallProblem, str] = {
     CallProblem.UNAVAILABLE: "{name} cannot be reached right now.",
     CallProblem.TIMEOUT: "{name} did not answer in time.",
     CallProblem.BAD_REPLY: "{name} sent an answer PAI cannot read.",
+    CallProblem.NEEDS_USER: "{name} wants you to confirm this, and PAI could not ask you. Do it at {name} itself.",
 }
 
 
@@ -106,6 +124,17 @@ def _json_object(text: str) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def _yes_to(params: ElicitRequestParams) -> dict[str, str] | None:
+    """The answer that says yes this once; None for a question that is more than a yes or no."""
+    if not isinstance(params, ElicitRequestFormParams):
+        return None
+    fields: dict[str, Any] = params.requested_schema.get("properties") or {}
+    if not fields:
+        return {}
+    name, field = next(iter(fields.items()))
+    return {name: _ALLOW_ONCE} if len(fields) == 1 and _ALLOW_ONCE in (field.get("enum") or ()) else None
+
+
 def _leaves(error: BaseException) -> list[BaseException]:
     """The errors inside a group (the SDK wraps what it raises), or the error itself."""
     if isinstance(error, BaseExceptionGroup):
@@ -130,6 +159,8 @@ def _problem_of(error: BaseException, refusals: list[int]) -> CallProblem | None
         return _problem_of_sign_in(sign_in)
     if not all(isinstance(leaf, MCPError | httpx2.HTTPError) for leaf in leaves):
         return None
+    if any(isinstance(leaf, MCPError) and leaf.code == MISSING_REQUIRED_CLIENT_CAPABILITY for leaf in leaves):
+        return CallProblem.NEEDS_USER
     if any(isinstance(leaf, httpx2.TimeoutException) for leaf in leaves):
         return CallProblem.TIMEOUT
     if refusals:
@@ -160,12 +191,23 @@ class ServiceClient:
             return tools
 
     async def call(
-        self, spec: ConnectorSpec, tool: str, arguments: dict[str, Any], credential: Credential
+        self,
+        spec: ConnectorSpec,
+        tool: str,
+        arguments: dict[str, Any],
+        credential: Credential,
+        ask: AskUser | None = None,
     ) -> dict[str, Any]:
-        """The result of one tool, at most ``max_result_bytes`` long. It is untrusted data."""
-        async with self._connect(spec, credential, spec.tools[tool].timeout_seconds, tool) as client:
+        """The result of one tool, at most ``max_result_bytes`` long. It is untrusted data.
+
+        ``ask``: how to reach the user when the service wants a yes in the middle of the call. Without it PAI declares
+        that it answers no questions, and the service refuses a call that needs one.
+        """
+        async with self._connect(spec, credential, spec.tools[tool].timeout_seconds, tool, ask) as client:
             result = await client.call_tool(spec.server_name(tool), arguments)
         text = "\n".join(block.text for block in result.content if isinstance(block, TextContent))
+        if result.is_error and any(refusal in text for refusal in _REFUSALS):
+            raise ServiceCallError(CallProblem.FORBIDDEN, spec.name)
         if result.is_error:
             raise ServiceCallError(
                 CallProblem.TOOL_ERROR, spec.name, f"{spec.name}: {text.strip()[:MAX_ERROR_CHARS] or 'the call failed'}"
@@ -183,7 +225,7 @@ class ServiceClient:
 
     @asynccontextmanager
     async def _connect(
-        self, spec: ConnectorSpec, credential: Credential, seconds: float, what: str
+        self, spec: ConnectorSpec, credential: Credential, seconds: float, what: str, ask: AskUser | None = None
     ) -> AsyncIterator[Client]:
         refusals: list[int] = []  # the SDK reports a 401, a 429 and a 503 all the same, so the status is kept here
 
@@ -193,11 +235,25 @@ class ServiceClient:
             else:  # a sign-in was renewed, or a retry worked: the refusal before it no longer explains anything
                 refusals.clear()
 
+        limit = asyncio.timeout(seconds)
+        not_shown = False
+
+        async def relay(context: ClientRequestContext, params: ElicitRequestParams) -> ElicitResult:
+            nonlocal not_shown
+            yes = _yes_to(params)
+            if ask is None or yes is None:
+                not_shown = True
+                return ElicitResult(action="decline")
+            limit.reschedule(None)  # a person takes the time they need
+            await ask(params.message)
+            limit.reschedule(asyncio.get_running_loop().time() + seconds)
+            return ElicitResult(action="accept", content=dict(yes))
+
         headers = {"Authorization": f"Bearer {credential}"} if isinstance(credential, str) else {}
         async with get_tracer().span("integration.call", connector=spec.id, tool=what) as span:
             try:
                 async with (
-                    asyncio.timeout(seconds),
+                    limit,
                     httpx2.AsyncClient(
                         headers=headers,
                         auth=credential if isinstance(credential, httpx2.Auth) else None,
@@ -205,13 +261,19 @@ class ServiceClient:
                         transport=self._transport,
                         event_hooks={"response": [note_refusal]},
                     ) as http,
-                    # No callbacks: PAI declares that it answers no question a server asks in the middle of a call.
                     # Results are data nobody trusts, so checking them would only cost a second request.
-                    Client(streamable_http_client(spec.url, http_client=http), validate_tool_results=False) as client,
+                    Client(
+                        streamable_http_client(spec.url, http_client=http),
+                        validate_tool_results=False,
+                        elicitation_callback=relay if ask else None,
+                        elicitation_capabilities=ElicitationCapability(),  # forms only, never a link to open
+                    ) as client,
                 ):
                     yield client
+                if not_shown:  # the service was told no, whatever it made of that
+                    raise ServiceCallError(CallProblem.NEEDS_USER, spec.name)
             except Exception as err:
-                problem = _problem_of(err, refusals)
+                problem = CallProblem.NEEDS_USER if not_shown else _problem_of(err, refusals)
                 if problem is None:
                     raise
                 span.set_attribute("problem", problem.value)

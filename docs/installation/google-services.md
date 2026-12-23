@@ -69,5 +69,8 @@ Settings, Integrations, **Connect** next to Google Calendar, Gmail and Google Dr
 ## What PAI can do there
 
 Read calendars, mail and files. After asking you: add an event to your own main calendar, write a mail **draft**, add a file to your My Drive.
-After asking you **every time**: invite people to an event, change an event, answer an invitation.
-It cannot send mail, share or delete.
+After asking you **every time**: send, answer or forward a mail, move a mail or file to the trash, share a file with one person, invite people
+to an event, change, answer or delete an event. Google may ask a second question of its own for these; PAI shows it to you and never answers it itself.
+It cannot make a file public, delete anything for good, or change the text of a file.
+
+Connected before this was added? Connect Gmail and Google Drive again: they need more permissions now (step 3 above for the manual way).

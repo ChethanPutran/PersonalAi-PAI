@@ -13,7 +13,7 @@ from pai.common.enums.integrations import AuthKind, SignInClient, ToolEffect
 from pai.config.app import SecretSettings
 from pai.config.models.integrations import IntegrationsConfig
 from pai.executors.manager import ExecutorManager
-from pai.executors.mcp import McpExecutor
+from pai.executors.mcp import AskAboutTask, McpExecutor
 from pai.integrations.capabilities import EFFECT_POLICIES, service_manifest
 from pai.integrations.catalog import ConnectorSpec, load_connectors
 from pai.integrations.client import ServiceClient
@@ -87,6 +87,7 @@ def build_integrations(
     security: SecurityManager,
     executors: ExecutorManager,
     feed: NotificationFeed,
+    ask: AskAboutTask,
     api_prefix: str,
     client: ServiceClient | None = None,
 ) -> IntegrationService | None:
@@ -127,5 +128,5 @@ def build_integrations(
         register_connector(spec, plugins)
     router.services = service
     security.services = service
-    executors.register(McpExecutor(service))
+    executors.register(McpExecutor(service, ask))
     return service

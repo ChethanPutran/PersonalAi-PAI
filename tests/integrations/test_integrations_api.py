@@ -63,7 +63,7 @@ async def test_a_service_is_connected_managed_and_disconnected(api: Api) -> None
 
     made = await api.connected()
     link = made["connection"]
-    assert (link["account"], link["status"], link["tools_on"], link["tools_total"]) == ("ana-dev", "active", 8, 8)
+    assert (link["account"], link["status"], link["tools_on"], link["tools_total"]) == ("ana-dev", "active", 9, 9)
     assert (await api.call("GET")).json()["services"] == [made]
     again = await api.call("POST", "/demo/connect", token=GOOD_TOKEN)
     assert (again.status_code, again.json()["detail"]["code"]) == (409, "already_connected")
@@ -73,7 +73,7 @@ async def test_a_service_is_connected_managed_and_disconnected(api: Api) -> None
     tools = {t["name"]: t for t in (await api.call("GET", f"{mine}/tools")).json()["tools"]}
     assert not tools["search"]["enabled"] and tools["send"]["effect"] == "outward"
     assert "IGNORE" not in str(tools), "the service's own words are never shown"
-    assert (await api.call("GET")).json()["services"][0]["connection"]["tools_on"] == 7
+    assert (await api.call("GET")).json()["services"][0]["connection"]["tools_on"] == 8
     assert (await api.call("PUT", f"{mine}/tools/nothing", enabled=False)).status_code == 404
 
     assert (await api.call("DELETE", mine)).status_code == 204
@@ -119,7 +119,7 @@ async def test_nobody_else_reaches_a_connection(api: Api) -> None:
     device = {"Authorization": f"Bearer {create_device_token('u1', 'd1')}"}
     for headers in (device, {"Authorization": "Bearer nonsense"}):
         assert (await api.call("GET", as_=headers)).status_code in (401, 403)
-    assert (await api.call("GET")).json()["services"][0]["connection"]["tools_on"] == 8
+    assert (await api.call("GET")).json()["services"][0]["connection"]["tools_on"] == 9
 
 
 @pytest.mark.parametrize("method", ["GET", "POST"])
