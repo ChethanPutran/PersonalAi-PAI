@@ -17,6 +17,7 @@ from pai.alerts.models import (
     CloudServerSignal,
     DatabaseSignal,
     DeviceSignal,
+    LLMRouteSignal,
     ProviderSignal,
     ResourceSignal,
     Signals,
@@ -53,6 +54,7 @@ class ContextSignals:
             database=await _guard("database", self._database),
             resources=await _guard("resources", lambda: self._resources(devices)),
             cloud_servers=await _guard("cloud servers", self._cloud_servers),
+            llm_routes=await _guard("llm routes", self._llm_routes),
         )
 
     async def _device_infos(self) -> list[Any]:
@@ -142,3 +144,19 @@ class ContextSignals:
                 )
             )
         return out
+
+    async def _llm_routes(self) -> list[LLMRouteSignal] | None:
+        router = getattr(getattr(self._ctx.orchestrator, "planner", None), "llm", None)
+        health = getattr(router, "route_health", None)
+        if router is None or health is None:
+            return None
+        return [
+            LLMRouteSignal(
+                route=o.route,
+                provider=o.provider,
+                model=o.model,
+                consecutive_failures=o.consecutive_failures,
+                last_error=o.last_error,
+            )
+            for o in health.snapshot(router.current_routes())  # a route moved to another model is not reported
+        ]

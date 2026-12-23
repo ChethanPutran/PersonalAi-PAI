@@ -25,7 +25,8 @@ from .models import (
     LLMResponse,
     LLMStreamChunk,
 )
-from .provider import LLMConfigurationError, LLMProvider, create_provider
+from .provider import LLMConfigurationError, LLMProvider, LLMProviderError, create_provider
+from .route_health import RouteHealth
 
 # The route catalogue (design PAI-LLM-011). A catalogue route the router was not given (a router built in a test, or the
 # old single-provider constructor) uses the default route; any other unknown name is an error.
@@ -172,6 +173,8 @@ class LLMRouter:
         self._schema_refused: set[str] = set()
         # Token budget (pai.llm.context_window): prompt + output must fit the model's window. No window known = no check.
         self.context = ContextGuard()
+        # Outcome of each route's recent calls, for the llm_route_failing admin alert (pai.llm.route_health).
+        self.route_health = RouteHealth()
         self._providers: dict[str, LLMProvider]
         self._kinds: dict[str, str]
         self._routes: dict[str, ModelRoute]
@@ -466,6 +469,24 @@ class LLMRouter:
             raise ValueError(f"Provider '{provider}' is not registered.")
         self._routes[route_name] = ModelRoute(provider=provider, model=_as_model(model))
 
+    def current_routes(self) -> dict[str, tuple[str, str]]:
+        """Every configured route -> (provider id, model): what a call on it uses right now."""
+        table = {name: (r.provider, str(r.model or "")) for name, r in self._routes.items()}
+        table.setdefault(str(LLMRouteName.DEFAULT), (self.default_route.provider, str(self.default_route.model or "")))
+        return table
+
+    def _record_outcome(self, route: str | None, provider: str, model: str, exc: BaseException | None) -> None:
+        """Note a call's outcome for its route. Only provider failures count: a prompt too large for the window, a
+        user over their limit or a caller that went away is not the model's fault."""
+        health: RouteHealth | None = getattr(self, "route_health", None)  # never let the record break a call
+        if health is None:
+            return
+        name = route or str(LLMRouteName.DEFAULT)
+        if exc is None:
+            health.succeeded(name, provider, model)
+        elif isinstance(exc, LLMProviderError) and not isinstance(exc, PromptTooLarge):
+            health.failed(name, provider, model, f"{type(exc).__name__}: {exc}")
+
     def resolve_route(self, route: str | None = None) -> ModelRoute:
         if route is None:
             route = str(LLMRouteName.DEFAULT)
@@ -563,7 +584,11 @@ class LLMRouter:
                 f"{type(exc).__name__}: {exc}" if not isinstance(exc, (GeneratorExit, asyncio.CancelledError)) else None
             )
             finish = finish or ("cancelled" if error is None else None)
+            if error is not None:
+                self._record_outcome(route, selected_route.provider, str(request.model), exc)
             raise
+        else:
+            self._record_outcome(route, selected_route.provider, str(request.model), None)
         finally:
             if trace_id:
                 end = time.time()
@@ -668,9 +693,11 @@ class LLMRouter:
                 )
                 span.set_attribute("response_length", len(response.content))
                 _usage_attrs(span, response)
+                self._record_outcome(route, selected_route.provider, str(request.model), None)
                 return response
             except Exception as exc:
                 span.set_error(f"{type(exc).__name__}: {exc}")
+                self._record_outcome(route, selected_route.provider, str(request.model), exc)
                 raise
 
     @_limited_call
@@ -732,9 +759,11 @@ class LLMRouter:
                 span.set_attribute("duration_ms", round(duration_ms, 1))
                 span.set_attribute("response_length", len(response.content))
                 _usage_attrs(span, response)
+                self._record_outcome(route, selected_route.provider, str(selected_model), None)
                 return response
             except Exception as exc:
                 span.set_error(f"{type(exc).__name__}: {exc}")
+                self._record_outcome(route, selected_route.provider, str(selected_model), exc)
                 raise
 
     async def complete(
