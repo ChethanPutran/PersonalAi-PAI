@@ -1,0 +1,138 @@
+/* The "Integrations" section of the web Settings page (PAI-PLG-019): the outside services PAI can use, connecting one
+   (with a token when it needs one), a switch for each action, a new token, and Disconnect.
+   The page hands in its own helpers, so this file has no globals but PAIIntegrations and can be tested without a page. */
+"use strict";
+(function (root) {
+  const EFFECTS = [["read", "Looks at"], ["write", "Changes, after asking you"], ["outward", "Sends or shares, asks every time"],
+    ["destructive", "Deletes, asks every time"]];
+
+  /** "list_issues" as people read it: "List issues". */
+  function toolLabel(name) {
+    const words = String(name).replace(/_/g, " ").trim();
+    return words ? words[0].toUpperCase() + words.slice(1) : name;
+  }
+
+  /** The line under a service's name. */
+  function statusLine(service) {
+    const c = service.connection;
+    if (!c) return service.description;
+    if (c.status === "needs_reconnect") return "Needs a new token: the service no longer accepts the one PAI has.";
+    return `${c.account ? "Connected as " + c.account : "Connected"} · ${c.tools_on} of ${c.tools_total} actions on`;
+  }
+
+  /** The actions under their headings, looking first; an effect this page does not know goes last. */
+  function groupTools(tools) {
+    const known = new Set(EFFECTS.map(e => e[0]));
+    const groups = EFFECTS.map(([effect, heading]) => [heading, tools.filter(t => t.effect === effect)]);
+    groups.push(["Other", tools.filter(t => !known.has(t.effect))]);
+    return groups.filter(([, list]) => list.length);
+  }
+
+  /** Draws the section into `box`. `ui` is the page's {h, api, sw, toast, confirmDialog, setBusy, empty}. */
+  function mount(box, ui) {
+    const { h, api } = ui;
+    const path = (id, rest) => "/integrations/" + encodeURIComponent(id) + (rest || "");
+    let open = null;    // the connection whose actions are shown
+
+    /** Runs a button's request; a refusal is shown in `errors` (or a toast) and the button works again. */
+    async function act(button, label, errors, request) {
+      ui.setBusy(button, true, label);
+      try { await request(); }
+      catch (e) {
+        ui.setBusy(button, false);
+        if (errors) { errors.textContent = e.message; errors.hidden = false; } else ui.toast(e.message, true);
+        return;
+      }
+      await load();
+    }
+
+    /** The field a token is pasted into. The token is sent once and never kept by the page. */
+    function tokenForm(service, send) {
+      const input = h("input", { class: "input", type: "password", autocomplete: "off", required: true, "aria-label": service.name + " token" });
+      const errors = h("div", { class: "op-err", role: "alert", hidden: true });
+      const button = h("button", { class: "btn primary" }, "Connect");
+      return h("form", { style: "padding:0 20px 16px", onsubmit: e => {
+        e.preventDefault(); errors.hidden = true;
+        const token = input.value.trim();
+        if (token) return act(button, "Trying it…", errors, () => send(token));
+      } },
+        h("p", { class: "meta" }, service.token_help),
+        h("div", { class: "actions" }, input, button), errors,
+        h("p", { class: "meta" }, "PAI tries it now, keeps it encrypted on your server and never shows it again."));
+    }
+
+    /** The form under a row, opened and closed by its button. */
+    function tokenPanel(service, label, send, primary) {
+      const panel = h("div", { hidden: true }, tokenForm(service, send));
+      const button = h("button", { class: "btn" + (primary ? " primary" : ""), type: "button", onclick: () => { panel.hidden = !panel.hidden; } }, label);
+      return { panel, button };
+    }
+
+    function disconnectButton(service) {
+      const button = h("button", { class: "btn ghost danger", type: "button", onclick: async () => {
+        const sure = await ui.confirmDialog(`Disconnect ${service.name}?`,
+          `PAI forgets the token and can no longer use ${service.name}. Skills and schedules that use it will stop working.`, "Disconnect");
+        if (sure) await act(button, "Disconnecting…", null, () => api(path(service.connection.id), { method: "DELETE" }));
+      } }, "Disconnect");
+      return button;
+    }
+
+    /** What PAI can do at the service, with a switch for each action. */
+    async function showTools(service, into) {
+      const id = service.connection.id;
+      let tools;
+      try { ({ tools } = await api(path(id, "/tools"))); }
+      catch (e) { into.replaceChildren(h("div", { class: "banner bad" }, e.message)); return; }
+      into.replaceChildren(...groupTools(tools).flatMap(([heading, list]) => [
+        h("h4", { style: "margin:12px 20px 0" }, heading),
+        ...list.map(t => h("div", { class: "list-item" },
+          h("div", { class: "grow" }, h("div", { style: "font-weight:600" }, toolLabel(t.name)), h("div", { class: "meta" }, t.description)),
+          ui.sw(t.enabled, toolLabel(t.name), on => api(path(id, "/tools/" + encodeURIComponent(t.name)), { method: "PUT", body: { enabled: on } })))),
+      ]));
+    }
+
+    function row(service) {
+      const head = (...buttons) => h("div", { class: "list-item" },
+        h("div", { class: "grow" }, h("div", { style: "font-weight:650" }, service.name), h("div", { class: "meta" }, statusLine(service))), ...buttons);
+      const link = service.connection;
+      if (!link && service.auth === "token") {
+        const { panel, button } = tokenPanel(service, "Connect", token => api(path(service.id, "/connect"), { method: "POST", body: { token } }), true);
+        return h("div", {}, head(button), panel);
+      }
+      if (!link) {
+        const button = h("button", { class: "btn primary", type: "button",
+          onclick: () => act(button, "Connecting…", null, () => api(path(service.id, "/connect"), { method: "POST", body: {} })) }, "Connect");
+        return h("div", {}, head(button));
+      }
+      const tools = h("div", { hidden: open !== link.id });
+      const manage = h("button", { class: "btn", type: "button", "aria-expanded": String(open === link.id), onclick: () => {
+        open = open === link.id ? null : link.id;
+        tools.hidden = open !== link.id; manage.setAttribute("aria-expanded", String(!tools.hidden));
+        if (!tools.hidden) return showTools(service, tools);
+      } }, "Actions");
+      if (open === link.id) showTools(service, tools);
+      const buttons = [manage];
+      let panel = null;
+      if (service.auth === "token") {
+        const renew = tokenPanel(service, "New token", token => api(path(link.id, "/token"), { method: "PUT", body: { token } }), link.status === "needs_reconnect");
+        buttons.push(renew.button); panel = renew.panel;
+      }
+      buttons.push(disconnectButton(service));
+      return h("div", {}, head(...buttons), panel, tools);
+    }
+
+    async function load() {
+      let services;
+      try { ({ services } = await api("/integrations")); }
+      catch (e) {
+        box.replaceChildren(e.status === 403 ? ui.empty("Switched off", "Integrations are switched off on this server.") : h("div", { class: "banner bad" }, e.message));
+        return;
+      }
+      box.replaceChildren(...(services.length ? services.map((s, i) => h("div", { style: i ? "border-top:1px solid var(--line)" : null }, row(s))) : [ui.empty("No services yet", "This server offers none.")]));
+    }
+    return load();
+  }
+
+  const exported = { mount, toolLabel, statusLine, groupTools };
+  if (typeof module !== "undefined" && module.exports) module.exports = exported; else root.PAIIntegrations = exported;
+})(typeof self !== "undefined" ? self : this);

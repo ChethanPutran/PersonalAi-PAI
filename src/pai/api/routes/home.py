@@ -28,6 +28,7 @@ _APPROVAL_DIALOG_JS = _PAGE.with_name("approval-dialog.js")
 _VOICE_CAPTIONS_JS = _PAGE.with_name("voice-captions.js")
 _SITE_HEADER_JS = _PAGE.with_name("site-header.js")
 _PROMPT_TOOLS_JS = _PAGE.with_name("prompt-tools.js")
+_INTEGRATIONS_JS = _PAGE.with_name("integrations-settings.js")
 
 
 @router.get("/chat", response_class=HTMLResponse, include_in_schema=False)
@@ -94,6 +95,18 @@ async def prompt_tools_script() -> Response:
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
     return Response(
         _PROMPT_TOOLS_JS.read_text(encoding="utf-8"),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.get("/integrations-settings.js", include_in_schema=False)
+async def integrations_settings_script() -> Response:
+    """The Integrations section of the web Settings page. Static, public."""
+    if not _INTEGRATIONS_JS.is_file():
+        return Response("/* not installed */", media_type="application/javascript", status_code=500)
+    return Response(
+        _INTEGRATIONS_JS.read_text(encoding="utf-8"),
         media_type="application/javascript",
         headers={"Cache-Control": "no-cache"},
     )

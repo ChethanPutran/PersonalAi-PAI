@@ -8,11 +8,11 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and the API to connect one exists; the screens are next |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 0.9 |
+| Version | 1.0 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
-| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `connectors/`. Expected: `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
+| Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/`, `src/pai/api/routes/integrations.py`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/` |
 
 ## 2. Problem Statement
 
@@ -311,6 +311,12 @@ per tool, in the connector file. Added when needed: `public_base_url`, `connecto
 
 Everything renders in both looks (quiet and HUD) through `context.design` and `context.pai`.
 
+**Built in phase 1:** in the app, Capabilities -> Integrations: the list of services, Connect (a token dialog that stays open with the reason
+until the service accepts one), and a page per connection with the account, a switch for each action grouped by effect, "Use a new token"
+and Disconnect. The web Settings page has an Integrations section that does the same (`integrations-settings.js`, given the page's helpers,
+so it is tested without a browser). Both show only our own wording, never the service's. Not built yet from the plan below: grouping
+one vendor's services, the browser sign-in, last use, remembered approvals, the way in from Profile, the Connect button in chat.
+
 **App: Integrations screen** (`frontend/lib/ui/integrations/`, state in `frontend/lib/integrations/`; opened from Plugins and from Profile)
 
 ```
@@ -401,6 +407,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 0.7 | 2026-12-23 | Phase 1, second part: the client, the schema filter and `IntegrationService`. Tried on the live Hugging Face and Microsoft Learn servers; GitHub refused a made-up token as it should |
 | 0.8 | 2026-12-23 | Phase 1, third part: the tools are capabilities with authorization, approvals, audit, risk and taint. Tested through the whole app with a pretend service: chat, agent, schedule, admin policy, two users. An error that names its own `FailureClass` is no longer classified from its words. Found on the way: the admin policy did not hold for agents (ISS-0410, fixed) |
 | 0.9 | 2026-12-23 | Phase 1, fourth part: the API |
+| 1.0 | 2026-12-23 | Phase 1, fifth part: the screens in the app and the section on the web Settings page |
 
 ## 13. References
 
