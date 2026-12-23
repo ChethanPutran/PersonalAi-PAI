@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.21
+current: v1.3.22
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -30,6 +30,7 @@ variables:
   task_foreach:       "True when a step may run once per item of an earlier step's list (foreach, $item, aggregate collect) (optional; off when missing)"
   foreach_max_items:  "Most items one foreach step may run (security.authorization.foreach_max_items; only read when task_foreach is true)"
   families:           "Capability families shown to the planner (the part of each shown id before the first dot); a family's rules render only when it is shown (optional; every family rule is shown when missing)"
+  attachments_block:  "Files attached to this message, one `- name (id doc_...)` line each: names and ids only, never their text (built by code, boundary tokens escaped; optional, omitted when none)"
   requirements_block: "The requirement checklist of a multi-part goal, one `- r<n> [kind] text` line each, shown only on a correction (PAI-ORCH-035 phase C; built by code, boundary tokens escaped; optional, omitted when empty)"
 
 versions:
@@ -296,3 +297,10 @@ versions:
       Step names are what the user sees while a step runs in the chat's activity feed (PAI-FE-014): OUTPUT FORMAT asks
       for an -ing verb and its target, and the eight example names follow that style ("Newest download" -> "Finding
       the newest download"). Nothing else changed.
+  v1.3.22:
+    created_at: "2026-12-23"
+    notes: >
+      ATTACHED FILES (ISS-0421): the names and ids of files attached to this message (never their text), after the
+      per-request context, so "summarize this" with a file plans a composed chat.reply instead of asking which document
+      or listing uploads, and a tool step on the file gets its id. Rendered only when files are attached; otherwise the
+      prompt is byte-identical to v1.3.21.
