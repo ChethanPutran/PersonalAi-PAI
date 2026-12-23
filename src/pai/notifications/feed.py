@@ -44,6 +44,7 @@ class NotificationKind(StrEnum):
     AGENT = "agent"
     TRANSFER = "transfer"
     PLUGIN_FAILED = "plugin_failed"
+    INTEGRATION = "integration"  # a connected service needs the user to connect it again
     ALERT = "alert"  # an admin alert fired or cleared (admins only; pai.alerts)
 
 
@@ -68,6 +69,7 @@ class SubjectType(StrEnum):
     AGENT = "agent"
     TRANSFER = "transfer"
     PLUGIN_OPERATION = "plugin_operation"
+    INTEGRATION = "integration"
     ALERT = "alert"
 
 

@@ -20,6 +20,9 @@ abstract class IntegrationsApi {
   /// Connects a service; [token] only for one that needs it. Throws [IntegrationRefusedException].
   Future<void> connect(String serviceId, {String? token});
 
+  /// The page to open in the browser to sign in at a service; good for a minute. Throws [IntegrationRefusedException].
+  Future<Uri> signInLink(String serviceId);
+
   /// Gives a connection a new token. Throws [IntegrationRefusedException].
   Future<void> replaceToken(String connectionId, String token);
   Future<List<IntegrationTool>> tools(String connectionId);
@@ -63,6 +66,14 @@ class HttpIntegrationsApi implements IntegrationsApi {
   @override
   Future<void> connect(String serviceId, {String? token}) =>
       _explained(() async => api.post(_path(serviceId, '/connect'), {'token': ?token}));
+
+  @override
+  Future<Uri> signInLink(String serviceId) => _explained(() async {
+    final raw = await api.post(_path(serviceId, '/sign-in'), {});
+    final url = raw is Map && raw['url'] is String ? Uri.tryParse(raw['url'] as String) : null;
+    if (url == null || !(url.isScheme('https') || url.isScheme('http'))) throw const FormatException('no web address');
+    return url;
+  });
 
   @override
   Future<void> replaceToken(String connectionId, String token) =>

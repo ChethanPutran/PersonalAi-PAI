@@ -6,6 +6,9 @@ enum IntegrationAuth {
   /// The user pastes a token made at the service.
   token('token'),
 
+  /// The user signs in at the service in their browser.
+  oauth('oauth'),
+
   /// A newer server knows a way this app does not.
   unknown('');
 
@@ -124,9 +127,9 @@ class IntegrationTool {
   final bool enabled;
   final String description;
 
-  /// "list_issues" as people read it: "List issues".
+  /// "list_issues" or "list-issues" as people read it: "List issues".
   String get label {
-    final words = name.replaceAll('_', ' ').trim();
+    final words = name.replaceAll(RegExp('[_-]'), ' ').trim();
     return words.isEmpty ? name : words[0].toUpperCase() + words.substring(1);
   }
 

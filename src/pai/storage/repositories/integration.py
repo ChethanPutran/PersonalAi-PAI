@@ -5,11 +5,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from cryptography.fernet import InvalidToken
-from sqlalchemy import delete, select
+from sqlalchemy import CursorResult, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.common.enums.integrations import ConnectionStatus
@@ -70,15 +70,23 @@ class IntegrationRepository:
             await self.set_token(row, token)
         return row
 
-    async def set_status(
-        self, row: IntegrationConnectionModel, status: ConnectionStatus, *, error: str | None = None
-    ) -> None:
-        """Record how the connection stands; ``error`` is a stable code."""
+    async def mark_working(self, row: IntegrationConnectionModel) -> None:
+        """The service just accepted the user."""
         now = datetime.now(UTC)
-        row.status, row.last_error, row.updated_at = status, error, now
-        if status is ConnectionStatus.ACTIVE and error is None:
-            row.last_ok_at = now
+        row.status, row.last_error, row.updated_at, row.last_ok_at = ConnectionStatus.ACTIVE, None, now, now
         await self._session.flush()
+
+    async def mark_refused(self, user_id: str, connection_id: str, error: str) -> bool:
+        """The service no longer accepts the user; ``error`` is a stable code. True only for the call that changed it,
+        so of several calls refused at once one tells the user."""
+        model = IntegrationConnectionModel
+        stmt = (
+            update(model)
+            .where(model.id == connection_id, model.user_id == user_id)
+            .where(model.status != ConnectionStatus.NEEDS_RECONNECT)
+            .values(status=ConnectionStatus.NEEDS_RECONNECT, last_error=error, updated_at=datetime.now(UTC))
+        )
+        return cast("CursorResult[Any]", await self._session.execute(stmt)).rowcount > 0
 
     async def delete(self, user_id: str, connection_id: str) -> bool:
         """Remove the connection with its token and tools; False when it is not the user's."""

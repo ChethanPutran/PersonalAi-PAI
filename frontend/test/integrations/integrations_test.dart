@@ -27,6 +27,21 @@ Future<void> tapKey(WidgetTester t, String key) async {
   await settle(t);
 }
 
+/// The app is left for the browser and opened again.
+Future<void> comeBack(WidgetTester t) async {
+  for (final state in [
+    AppLifecycleState.inactive,
+    AppLifecycleState.hidden,
+    AppLifecycleState.paused,
+    AppLifecycleState.hidden,
+    AppLifecycleState.inactive,
+    AppLifecycleState.resumed,
+  ]) {
+    t.binding.handleAppLifecycleStateChanged(state);
+  }
+  await settle(t);
+}
+
 void main() {
   setUpAll(loadPaiFonts);
 
@@ -76,6 +91,16 @@ void main() {
       );
     });
 
+    test('takes a sign-in address only when it is a web address', () async {
+      final seen = await against(200, '{"url":"https://pai.example/start?ticket=t1"}', (api) async {
+        expect('${await api.signInLink('notion')}', 'https://pai.example/start?ticket=t1');
+      });
+      expect(seen.single.url.path, endsWith('/integrations/notion/sign-in'));
+      for (final answer in ['{"url":"file:///etc/passwd"}', '{"url":7}', '[]']) {
+        await against(200, answer, (api) async => expectLater(api.signInLink('notion'), throwsFormatException));
+      }
+    });
+
     test('turns the refusals the server explains into words, and leaves other errors alone', () async {
       await against(422, '{"detail":{"code":"auth","message":"GitHub refused it."}}', (api) async {
         await expectLater(
@@ -94,11 +119,24 @@ void main() {
 
   for (final look in [AppLook.quiet, AppLook.hud]) {
     group('the screens, ${look.name}', () {
+      final opened = <String>[];
+      var browserWorks = true;
+      setUp(() {
+        opened.clear();
+        browserWorks = true;
+      });
+
       Future<FakeIntegrations> open(WidgetTester t, {FakeIntegrations? api}) async {
         final fake = api ?? FakeIntegrations();
         await pumpHud(
           t,
-          IntegrationsScreen(api: fake),
+          IntegrationsScreen(
+            api: fake,
+            openBrowser: (address) async {
+              opened.add('$address');
+              return browserWorks;
+            },
+          ),
           size: phone,
           look: look,
         );
@@ -135,6 +173,7 @@ void main() {
       testWidgets('a connected service: switch an action off, give a new token, disconnect', (t) async {
         final api = await open(t, api: FakeIntegrations(connected: true, needsReconnect: true));
         expect(find.text('Needs a new token'), findsOneWidget);
+        expect(find.text('Sign in again to keep using it'), findsOneWidget);
         await tapKey(t, 'integration-github');
         expect(find.byKey(const Key('integration-reconnect')), findsOneWidget);
         expect(find.text('List issues'), findsOneWidget);
@@ -154,6 +193,41 @@ void main() {
         await settle(t);
         expect(find.byKey(const Key('integration-connect-github')), findsOneWidget);
         expect(api.calls, ['tool:create_issue:false', 'token:good', 'disconnect:c1']);
+      });
+
+      testWidgets('a service with a sign-in page opens the browser, and shows the connection on return', (t) async {
+        final api = await open(t);
+        await tapKey(t, 'integration-connect-notion');
+        expect(opened, ['https://pai.example/start?ticket=t1']);
+        expect(find.textContaining('Sign in to Notion in your browser'), findsOneWidget);
+        expect(find.text('Copy link'), findsOneWidget);
+        expect(find.byKey(const Key('integration-connect-notion')), findsOneWidget, reason: 'not connected yet');
+        api.finishSignIn();
+        await comeBack(t);
+        expect(find.textContaining('Connected as Ana'), findsOneWidget);
+      });
+
+      testWidgets('without a browser, or a server address, it says so', (t) async {
+        final api = await open(t);
+        browserWorks = false;
+        await tapKey(t, 'integration-connect-notion');
+        expect(find.text("Couldn't open your browser."), findsOneWidget);
+        api.signInFailure = const IntegrationRefusedException('This server has no public address yet.');
+        await tapKey(t, 'integration-connect-notion');
+        expect(find.text('This server has no public address yet.'), findsOneWidget);
+        expect(opened, hasLength(1));
+      });
+
+      testWidgets('a sign-in that ended is renewed from its page', (t) async {
+        final api = await open(t, api: FakeIntegrations(connected: true, needsReconnect: true));
+        await tapKey(t, 'integration-notion');
+        expect(find.textContaining('The sign-in at Notion has ended'), findsOneWidget);
+        expect(find.byKey(const Key('integration-new-token')), findsNothing);
+        await tapKey(t, 'integration-sign-in-again');
+        expect(opened, hasLength(1));
+        api.finishSignIn();
+        await comeBack(t);
+        expect(find.byKey(const Key('integration-reconnect')), findsNothing);
       });
 
       testWidgets('switched off, or unreachable, it says so', (t) async {

@@ -8,9 +8,9 @@
 | Title | Integrations: outside accounts connected through the Model Context Protocol |
 | Module | [02 Plugin System](README.md) |
 | Status | Approved |
-| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend); the connector files of Notion, Canva and Hugging Face with an account wait for their recorded tool lists, then come the screens |
+| Implementation status | Phase 0 done 2026-12-23 (`uvicorn` upgraded, spike answers in 4.2). Phase 1 in progress: the tools of a connected service work from chat, agents, schedules and `foreach`, and is connected in the app or on the web Settings page. Left in phase 1: a check with a real GitHub token. Phase 2 in progress: signing in at a service in the browser is built (backend, app, web) and the user is told when a sign-in has ended; the connector files of Notion, Canva and Hugging Face with an account wait for their recorded tool lists. After that: the Connect button in chat |
 | Created / Updated | 2026-12-22 / 2026-12-23 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related | [skills.md](../01_orchestration/skills.md) (PAI-ORCH-023: skills use these tools), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part C, replaced by this document), [capability_routing.md](../01_orchestration/capability_routing.md), [task_references_design.md](../01_orchestration/dag_planner/task_references_design.md) (taint), [two_factor.md](../08_security/two_factor.md) (encryption at rest) |
 | Implementation references | `src/pai/integrations/` (`wiring.py` connects it to the rest), `src/pai/storage/repositories/oauth_store.py`, `src/pai/executors/mcp.py`, `src/pai/api/routes/integrations.py`, `src/pai/api/routes/integrations_sign_in.py`, `src/pai/api/user/connect.html`, `scripts/record_connector_tools.py`, `src/pai/api/user/integrations-settings.js`, `frontend/lib/integrations/`, `frontend/lib/ui/integrations/`, `connectors/`. Expected: `packages/pai-mcp-servers/` |
 
@@ -221,7 +221,8 @@ it and never returns it. No public address is needed.
    sender's PAI. Pressing it sets a short-lived HttpOnly, SameSite=Lax cookie tied to the pending sign-in.
 3. Provider consent, then `GET /integrations/oauth/{issuer_hash}/callback`. User and session come from the cookie, never from
    the URL. The SDK checks `state`, `iss` and PKCE and stores the tokens.
-4. PAI lists tools and saves the snapshot. (Next: it emits `integration.changed` and the app's card updates by itself.)
+4. PAI lists tools and saves the snapshot. The app and the web page look again when the user comes back to them; there is no event
+   for it (dropped: the user always has to come back from the browser first).
 
 *As built* (`integrations/oauth.py`): the first browser that opens the link keeps it, so a copied link is worth nothing afterwards; the
 button works only with that browser's cookie, which a form on another site does not send; the page has no script and cannot be framed.
@@ -266,7 +267,7 @@ runs (schedules) decline. A link in such a question is shown with its host and o
 
 | Situation | Failure class and behaviour |
 |---|---|
-| Token expired or revoked | Connection becomes `needs_reconnect`, its tools leave the index, user gets a notification with a Reconnect button; not retried |
+| Token expired or revoked | Connection becomes `needs_reconnect`, its tools leave the index, the user gets one notification (`integration`, however many calls were refused at once) that opens Capabilities; not retried |
 | Missing scope | "Gmail needs one more permission" with a button; never requested silently |
 | 429 or 5xx, timeout | Reads: retried with backoff, `Retry-After` respected. Writes: not retried, since they may have happened |
 | Not connected, or the tool is switched off | `permission`: only the user can change it, so it is neither retried nor planned around |
@@ -339,7 +340,12 @@ Everything renders in both looks (quiet and HUD) through `context.design` and `c
 until the service accepts one), and a page per connection with the account, a switch for each action grouped by effect, "Use a new token"
 and Disconnect. The web Settings page has an Integrations section that does the same (`integrations-settings.js`, given the page's helpers,
 so it is tested without a browser). Both show only our own wording, never the service's. Not built yet from the plan below: grouping
-one vendor's services, the browser sign-in, last use, remembered approvals, the way in from Profile, the Connect button in chat.
+one vendor's services, last use, remembered approvals, the way in from Profile, the Connect button in chat.
+
+**Built in phase 2:** Connect at a service with its own sign-in opens the browser (`integration_sign_in.dart`; the link can be copied when no
+browser opens), and the list loads again when the app comes back to the front. A sign-in that ended says so on the row and the page, with
+"Sign in again". On the web the sign-in opens in a new tab, opened by the click itself because browsers block a later one; the section is
+drawn again on return only if a sign-in was started, so a token being pasted is never cleared.
 
 **App: Integrations screen** (`frontend/lib/ui/integrations/`, state in `frontend/lib/integrations/`; opened from Plugins and from Profile)
 
@@ -353,7 +359,7 @@ Integrations
 ```
 
 - **Connect sheet:** what PAI will be able to do, in words ("read your mail and write drafts; it cannot send"), then the browser
-  opens (`url_launcher`, already a dependency). The card waits for `integration.changed`, and re-checks when the app resumes.
+  opens (`url_launcher`, already a dependency). The card is checked again when the app resumes.
 - **Manage screen:** account, last successful use, tools grouped as *Looks at*, *Changes*, *Sends or shares*, *Deletes*, a
   switch for each, remembered approvals, Disconnect (says which skills and schedules stop).
 - **Approval dialog** (existing): adds the service icon, the account, and full recipient and body text. It must also show
@@ -433,6 +439,7 @@ The phase 0 questions are answered in 4.2; the two that need a Google client are
 | 0.9 | 2026-12-23 | Phase 1, fourth part: the API |
 | 1.0 | 2026-12-23 | Phase 1, fifth part: the screens in the app and the section on the web Settings page |
 | 1.1 | 2026-12-23 | Phase 2, first part: signing in at a service in the browser (4.3, 5.5, 5.10), tested against a real sign-in server inside the test. Disconnecting voids remembered approvals, for token services too |
+| 1.2 | 2026-12-23 | Phase 2, second part: signing in from the app and the web Settings page, and a notification when a service has to be connected again. No `integration.changed` event |
 
 ## 13. References
 

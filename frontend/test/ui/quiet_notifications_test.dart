@@ -190,6 +190,20 @@ List<FeedEntry> _serverEntries() => [
 ];
 
 void main() {
+  test('a service to connect again opens Capabilities', () {
+    final n = PaiNotification.fromFeed(
+      _entry(
+        'i1',
+        'integration',
+        'Connect Notion again',
+        'Open Integrations to connect it again.',
+        Duration.zero,
+        level: 'attention',
+      ),
+    );
+    expect((n.kind, n.bad), (PaiNotificationKind.plugin, false));
+  });
+
   setUpAll(loadPaiFonts);
 
   group('PaiNotifications', () {

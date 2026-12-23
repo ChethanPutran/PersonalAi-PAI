@@ -1,10 +1,12 @@
 import 'package:pai_mobile/integrations/integration.dart';
 import 'package:pai_mobile/integrations/integrations_api.dart';
 
-/// GitHub (needs a token; only "good" works) and Hugging Face (needs nothing), kept in memory.
+/// GitHub (needs a token; only "good" works), Hugging Face (needs nothing) and Notion (signs in in the browser), kept in
+/// memory.
 class FakeIntegrations implements IntegrationsApi {
   FakeIntegrations({bool connected = false, bool needsReconnect = false}) {
-    if (connected) _connected['github'] = needsReconnect ? IntegrationStatus.needsReconnect : IntegrationStatus.active;
+    final status = needsReconnect ? IntegrationStatus.needsReconnect : IntegrationStatus.active;
+    if (connected) _connected.addAll({'github': status, 'notion': status});
   }
 
   final _connected = <String, IntegrationStatus>{};
@@ -23,7 +25,11 @@ class FakeIntegrations implements IntegrationsApi {
     final status = _connected[id];
     if (status == null) return null;
     return IntegrationConnection(
-      id: id == 'github' ? 'c1' : 'c2',
+      id: switch (id) {
+        'github' => 'c1',
+        'notion' => 'c3',
+        _ => 'c2',
+      },
       status: status,
       account: account,
       toolsOn: _tools.length - _off.length,
@@ -50,6 +56,13 @@ class FakeIntegrations implements IntegrationsApi {
         description: 'Public models, datasets and papers.',
         connection: _connection('huggingface', ''),
       ),
+      Integration(
+        id: 'notion',
+        name: 'Notion',
+        auth: IntegrationAuth.oauth,
+        description: 'The pages of your workspace.',
+        connection: _connection('notion', 'Ana'),
+      ),
     ];
   }
 
@@ -63,6 +76,19 @@ class FakeIntegrations implements IntegrationsApi {
     _check(token);
     _connected[serviceId] = IntegrationStatus.active;
   }
+
+  /// Thrown by the next [signInLink].
+  Object? signInFailure;
+
+  @override
+  Future<Uri> signInLink(String serviceId) async {
+    calls.add('sign-in:$serviceId');
+    if (signInFailure != null) throw signInFailure!;
+    return Uri.parse('https://pai.example/start?ticket=t1');
+  }
+
+  /// The user finished signing in, in the browser.
+  void finishSignIn() => _connected['notion'] = IntegrationStatus.active;
 
   @override
   Future<void> replaceToken(String connectionId, String token) async {

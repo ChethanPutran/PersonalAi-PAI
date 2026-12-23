@@ -8,12 +8,14 @@ import '../theme/theme.dart';
 import '../widgets/pai/pai.dart';
 import 'integration_page.dart';
 import 'integration_scaffold.dart';
+import 'integration_sign_in.dart';
 import 'integration_token_dialog.dart';
 
 /// The outside services PAI can use for the user: which are connected, and connecting one (PAI-PLG-019).
 class IntegrationsScreen extends StatefulWidget {
-  const IntegrationsScreen({super.key, required this.api});
+  const IntegrationsScreen({super.key, required this.api, this.openBrowser = openInBrowser});
   final IntegrationsApi api;
+  final BrowserLauncher openBrowser;
 
   @override
   State<IntegrationsScreen> createState() => _IntegrationsScreenState();
@@ -23,11 +25,19 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
   List<Integration>? _services; // null until the first answer
   String? _error;
   String? _connecting; // the service being connected without a token
+  late final AppLifecycleListener _lifecycle; // back from the browser, a sign-in may have finished
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_load()));
     unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -59,6 +69,11 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
       return;
     }
     setState(() => _connecting = service.id);
+    if (service.auth == IntegrationAuth.oauth) {
+      await signInToIntegration(context, widget.api, service, open: widget.openBrowser);
+      if (mounted) setState(() => _connecting = null);
+      return;
+    }
     String? problem;
     try {
       await widget.api.connect(service.id);
@@ -78,7 +93,8 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
   Future<void> _open(Integration service, IntegrationConnection connection) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => IntegrationPage(service: service, connection: connection, api: widget.api),
+        builder: (_) =>
+            IntegrationPage(service: service, connection: connection, api: widget.api, openBrowser: widget.openBrowser),
       ),
     );
     if (mounted) await _load(); // tools, token or the whole connection may have changed there
@@ -91,7 +107,8 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> {
     final subtitle = switch (connection) {
       null when service.auth == IntegrationAuth.unknown => 'Update the app to connect this one',
       null => service.description,
-      IntegrationConnection(needsReconnect: true) => 'Needs a new token',
+      IntegrationConnection(needsReconnect: true) =>
+        service.auth == IntegrationAuth.oauth ? 'Sign in again to keep using it' : 'Needs a new token',
       IntegrationConnection(:final account, :final toolsOn, :final toolsTotal) => [
         account.isEmpty ? 'Connected' : 'Connected as $account',
         '$toolsOn of $toolsTotal actions on',

@@ -205,10 +205,15 @@ async def test_a_sign_in_that_ended_asks_to_connect_again_and_that_brings_it_bac
     integrations = world.app.state.context.integrations
     await integrations.set_tool_enabled(world.ana_id, before["id"], "send", enabled=False)
     world.sign_in.forget()
-    with pytest.raises(ServiceCallError) as refused:
-        await world.search()
-    assert refused.value.problem is CallProblem.AUTH
+    refused = await asyncio.gather(*(world.search() for _ in range(3)), return_exceptions=True)
+    problems = [error.problem for error in refused if isinstance(error, ServiceCallError)]
+    assert problems == [CallProblem.AUTH] * 3
     assert (await world.connection())["status"] == ConnectionStatus.NEEDS_RECONNECT
+    async with world.browser() as pai:
+        told = (await pai.get(f"{API}/notifications", headers=world.ana)).json()["items"]
+    assert [(n["kind"], n["level"], n["title"], n["subject_id"]) for n in told] == [
+        ("integration", "attention", "Connect Demo again", "demo")
+    ]
 
     assert (await world.connect()).status_code == 200
     after = await world.connection()

@@ -30,6 +30,7 @@ from pai.integrations.wiring import build_integrations, build_sign_in
 from pai.llm.cost import CostTracker
 from pai.llm.router import LLMRouter, config_route_models, config_router_inputs
 from pai.memory.manager import MemoryManager
+from pai.notifications.feed import NotificationFeed
 from pai.notifications.push_service import PushService
 from pai.orchestration.builtin_capabilities import BuiltinCapabilityRegistry
 from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
@@ -380,6 +381,11 @@ def create_app_context(config: Config) -> PAIAppContext:
     # Executor — registered under the name the router will route to
     builtin_executor = BuiltinExecutor(builtin_registry)
     executor_manager.register(builtin_executor)
+    # The app's bell: entries recorded from events the server already publishes (pai.notifications.recorder) and
+    # from the pushes below; each push notifier also writes a feed entry.
+    notification_feed = NotificationFeed(
+        session_factory=database.sessionmaker, config=config.notification_feed, devices=device_manager
+    )
     integrations = build_integrations(
         config.integrations,
         database.sessionmaker,
@@ -387,6 +393,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         router=capability_router,
         security=security_manager,
         executors=executor_manager,
+        feed=notification_feed,
         api_prefix=config.api.prefix,
     )
 
@@ -462,17 +469,10 @@ def create_app_context(config: Config) -> PAIAppContext:
     # orchestrator.execute_action (so authorization/confirmation/audit are unchanged); their LLM
     # calls and everything they say are screened by the same PromptGuard as chat.
     observation_filter, response_filter = guard_filters(prompt_guard)
-    from pai.notifications.feed import NotificationFeed
-    from pai.notifications.recorder import RecordingNotifier
-    from pai.watch.notifier import PushNotifier
-
-    # The app's bell: entries recorded from events the server already publishes (pai.notifications.recorder) and
-    # from the pushes below; each push notifier also writes a feed entry.
-    notification_feed = NotificationFeed(
-        session_factory=database.sessionmaker, config=config.notification_feed, devices=device_manager
-    )
     # Fold status ("Compacting earlier messages...") goes to the chat owner's connected devices (PAI-MEM-008 UI status).
     from pai.memory.compaction import CompactionBusPublisher, CompactionFanout, CompactionPusher
+    from pai.notifications.recorder import RecordingNotifier
+    from pai.watch.notifier import PushNotifier
 
     session_summarizer.notifier = CompactionFanout(CompactionPusher(device_manager), CompactionBusPublisher(event_bus))
 
