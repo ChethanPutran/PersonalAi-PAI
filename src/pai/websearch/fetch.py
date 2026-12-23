@@ -3,8 +3,12 @@
 The URL is chosen by the user or the model, so this is an SSRF surface. Rules: http(s) only, no credentials in the URL,
 every hop (the first URL and each redirect) must resolve ONLY to public addresses (loopback, private, link-local, metadata,
 multicast and reserved ranges are refused), at most MAX_REDIRECTS hops, a hard byte cap and a timeout. Redirects are followed
-by hand so each hop is checked. Known limit: DNS is resolved by the check and again by the HTTP client, so a hostile DNS
-server could still answer differently the second time; keep the backend's egress firewall as the second layer.
+by hand so each hop is checked.
+
+The connection goes to the very address that was checked (``PinnedPublicTransport``): the name is resolved once per hop, every
+address it gives must be public, and the request is sent to that IP with the Host header and the TLS server name kept as the
+name. A hostile DNS server answering "public" for the check and "private" for the connection (DNS rebinding, ISS-0432) can
+therefore no longer reach an internal address. Keep the backend's egress firewall as a second layer anyway.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ import asyncio
 import ipaddress
 import re
 import socket
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from html import unescape
 from typing import Any
@@ -46,26 +51,80 @@ def is_public_address(ip: str) -> bool:
     return addr.is_global and not addr.is_multicast
 
 
+Resolve = Callable[[str, int], Awaitable[list[str]]]
+
+
+async def resolve_host(host: str, port: int) -> list[str]:
+    """Every address ``host`` resolves to (one DNS lookup); a literal IP is returned as is."""
+    try:
+        return [str(ipaddress.ip_address(host))]
+    except ValueError:
+        pass
+    infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return sorted({str(i[4][0]) for i in infos})
+
+
+async def public_address(host: str, port: int, resolve: Resolve | None = None) -> str:
+    """The address to connect to for ``host``: resolved ONCE, every answer must be public, else ``FetchError``.
+
+    Connect to the returned address (never to the name again): resolving twice is what DNS rebinding exploits."""
+    try:
+        addrs = await (resolve or resolve_host)(host, port)
+    except OSError:
+        raise FetchError(f"The address '{host}' could not be found.") from None
+    if not addrs or not all(is_public_address(a) for a in addrs):
+        raise FetchError("That link points to a private or internal address, so it is not opened.")
+    return addrs[0]
+
+
+class PinnedPublicTransport(httpx.AsyncBaseTransport):
+    """http(s) to public addresses only, sent to the address that was checked.
+
+    Each request (so each redirect hop, since redirects are followed by hand) resolves the name once, refuses it unless every
+    address is public, and sends the request to that IP. The Host header keeps the name and so does the TLS server name
+    (``sni_hostname``), so virtual hosts and certificates work as before."""
+
+    def __init__(self, *, network: httpx.AsyncBaseTransport | None = None, resolve: Resolve | None = None) -> None:
+        self._network = network or httpx.AsyncHTTPTransport()
+        self._resolve = resolve
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        """Send it to the checked address, or fail like an address nobody answers at."""
+        url = request.url
+        if url.scheme not in ("http", "https") or not url.host:
+            raise httpx.ConnectError("only http and https", request=request)
+        try:
+            address = await public_address(url.host, url.port or (443 if url.scheme == "https" else 80), self._resolve)
+        except FetchError as err:
+            raise httpx.ConnectError("not a public address", request=request) from err
+        pinned = httpx.Request(
+            request.method,
+            url.copy_with(host=address),
+            headers=request.headers,  # the Host header still has the name
+            stream=request.stream,
+            extensions={**request.extensions, "sni_hostname": url.host},  # and so has the certificate check
+        )
+        return await self._network.handle_async_request(pinned)
+
+    async def aclose(self) -> None:
+        """Close the connections."""
+        await self._network.aclose()
+
+
+def pinned_client(*, timeout: float, resolve: Resolve | None = None, **kwargs: Any) -> httpx.AsyncClient:
+    """A client that reaches public addresses only, at the address it checked. Redirects are NOT followed."""
+    return httpx.AsyncClient(
+        timeout=timeout, follow_redirects=False, transport=PinnedPublicTransport(resolve=resolve), **kwargs
+    )
+
+
 async def check_url(url: str) -> str:
     parts = urlsplit((url or "").strip())
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise FetchError("Only http and https links can be opened.")
     if parts.username or parts.password:
         raise FetchError("Links with a user name or password in them are not opened.")
-    host = parts.hostname
-    try:
-        literal = ipaddress.ip_address(host)
-        addrs = [str(literal)]
-    except ValueError:
-        try:
-            infos = await asyncio.get_running_loop().getaddrinfo(
-                host, parts.port or (443 if parts.scheme == "https" else 80), type=socket.SOCK_STREAM
-            )
-        except OSError:
-            raise FetchError(f"The address '{host}' could not be found.") from None
-        addrs = sorted({i[4][0] for i in infos})
-    if not addrs or not all(is_public_address(a) for a in addrs):
-        raise FetchError("That link points to a private or internal address, so it is not opened.")
+    await public_address(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
     return parts.geturl()
 
 
@@ -101,7 +160,8 @@ async def _fetch(
     url: str, *, timeout: float, max_bytes: int, want_body: bool, client: httpx.AsyncClient | None
 ) -> Fetched:
     own = client is None
-    client = client or httpx.AsyncClient(timeout=timeout, follow_redirects=False, headers={"User-Agent": USER_AGENT})
+    # Our own client connects to the address each hop's check approved (PinnedPublicTransport); an injected one is a test's.
+    client = client or pinned_client(timeout=timeout, headers={"User-Agent": USER_AGENT})
     chain: list[dict[str, Any]] = []
     try:
         current = await check_url(url)

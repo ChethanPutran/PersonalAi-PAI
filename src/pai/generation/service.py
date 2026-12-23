@@ -28,7 +28,7 @@ from loguru import logger
 from pai.common.enums.llm import LLMProviderName
 from pai.common.provider import ServiceProvider
 from pai.config.models.generation import GEN_KINDS, GenerationConfig, GenProvider
-from pai.websearch.fetch import FetchError, check_url
+from pai.websearch.fetch import FetchError, check_url, pinned_client
 from pai_providers import (
     ProviderChain,
     ProviderError,
@@ -528,7 +528,8 @@ class GenerationService:
             if self._client is not None:
                 r = await self._client.get(url, timeout=self.cfg.timeout_seconds)
                 return r.content[: limit + 1]
-            async with httpx.AsyncClient(timeout=self.cfg.timeout_seconds, follow_redirects=False) as c:
+            # connect to the address the check approved, not to whatever the name resolves to next (ISS-0432)
+            async with pinned_client(timeout=self.cfg.timeout_seconds) as c:
                 async with c.stream("GET", url) as r:
                     r.raise_for_status()
                     buf = b""

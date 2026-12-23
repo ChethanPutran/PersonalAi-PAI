@@ -70,8 +70,9 @@ MEDIUM risk in `security/risk/registry.py:98-99`:
 1. `check_url`: only `http`/`https`, a host, no user name or password; a literal IP or every address the host resolves to must be
    `ipaddress.is_global` (loopback, private, link-local, metadata, multicast, reserved all refused).
 2. Redirects are followed by hand (`follow_redirects=False`), each hop passes `check_url` again, at most 5 hops.
-3. 512 KiB body cap (64 KiB for `resolve_url`), 10 s timeout, body read only for html/xhtml/plain.
-4. `parse_metadata` reads `<meta>`/`<link>` with regexes from the first 200 KB; nothing is executed or rendered.
+3. The connection goes to the address that was checked (`PinnedPublicTransport`, `pinned_client`), never to a second lookup of the name.
+4. 512 KiB body cap (64 KiB for `resolve_url`), 10 s timeout, body read only for html/xhtml/plain.
+5. `parse_metadata` reads `<meta>`/`<link>` with regexes from the first 200 KB; nothing is executed or rendered.
 
 Evidence I produced: `check_url` refused `127.0.0.1`, `[::ffff:127.0.0.1]`, `169.254.169.254`, `10.0.0.1`, `0x7f.1`, `2130706433`
 (decimal), `user:p@` URLs and `file://`; it accepted `8.8.8.8`.
@@ -83,8 +84,11 @@ README: 111 passed, 4 skipped across the module. `tests/websearch/test_web_searc
 
 ## 5. Known limitations
 
-- **DNS is resolved twice** (once by `check_url`, again by httpx), so a hostile DNS server can answer differently the second time
-  (documented in `fetch.py:1-11`; the stated second layer is an egress firewall). Not mitigated in code.
+- **DNS rebinding: fixed 2026-12-23 (ISS-0437).** The name used to be resolved twice (once by `check_url`, again by httpx), so a
+  hostile DNS server could answer "public" for the check and an internal address (another container, the LAN) for the connection.
+  The reader's own client now uses `PinnedPublicTransport` (`fetch.py`): each request resolves the name once, refuses it unless every
+  address is public and connects to that IP, keeping the Host header and the TLS server name (`sni_hostname`). The generated-file
+  download (`generation/service.py` `_download`) uses the same client (`pinned_client`). An egress firewall stays a useful second layer.
 - **NAT64 prefix**: `64:ff9b::7f00:1` (the NAT64 form of 127.0.0.1) passes `_public` (Python 3.12 reports it global). Only
   reachable where the host has a NAT64 route; needs verification on a real network. Suggested: also refuse `64:ff9b::/96` or
   convert embedded IPv4 before the check.
@@ -111,3 +115,4 @@ README: 111 passed, 4 skipped across the module. `tests/websearch/test_web_searc
 | 2026-12-15 | 1.2 | `limit` described on every search; news/images/videos descriptions name the fields providers really add | ISS-0352 |
 | 2026-12-16 | 1.3 | `exa` and `firecrawl` providers; provider allowances and the weighted auto strategy | PAI-BIP-010 phase E |
 | 2026-12-16 | 1.4 | `pai-searxng` service in the dev stack (JSON output on, limiter off, settings file mounted read-only; secret `SEARXNG_SECRET` in .env) | SearXNG was never runnable out of the box |
+| 2026-12-23 | 1.5 | Page reader connects to the address it checked (`PinnedPublicTransport`); DNS rebinding closed | ISS-0437 |
