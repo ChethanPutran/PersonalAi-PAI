@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -193,6 +194,7 @@ class PluginService {
       registry.add(DevicePlugin(info: pluginInfo, capabilities: capabilities, state: PluginState.enabled));
 
       debugPrint('[PluginService] installed and enabled $id@$version');
+      if (onPermissionConsent != null) _offerLocationSwitch(pluginInfo.permissions);
 
       return pluginInfo;
     } on PluginPermissionPendingException {
@@ -446,6 +448,7 @@ class PluginService {
       }
 
       plugin.enabled = true;
+      if (onPermissionConsent != null) _offerLocationSwitch(info.permissions);
 
       debugPrint('[PluginService] enabled $pluginId');
 
@@ -637,6 +640,13 @@ class PluginService {
   // ---------------------------------------------------------------------------
   // Native loading and permission consent
   // ---------------------------------------------------------------------------
+
+  /// The user just switched on a plugin that reads the position: with the phone's Location off it could not find one, so
+  /// offer to turn it on. Never awaited: the plugin is installed whatever the answer. Not called when plugins are
+  /// restored at start (nobody to ask consent from), or every start would ask.
+  void _offerLocationSwitch(List<String> permissions) {
+    if (permissions.contains('location')) unawaited(runtime.turnOnLocation());
+  }
 
   /// Loads a native module and handles permission consent and OS requests.
   ///
