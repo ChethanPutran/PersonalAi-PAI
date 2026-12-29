@@ -49,6 +49,18 @@ test('visibleRows honours expansion state and the name filter', () => {
   assert.equal(collapseAllKeepRoots(flat).size, 1);
 });
 
+test('collapsing a row hides everything below it and opening it again restores what was expanded (ISS-0453)', () => {
+  const flat = buildFlatTree(EVENTS);
+  const names = (open) => visibleRows(flat, open).map((r) => r.node.name);
+  const open = expandAll(flat);
+  open.delete('root');
+  assert.deepEqual(names(open), ['run']);                                         // planner and dag are still expanded
+  open.add('root');
+  assert.equal(names(open).length, flat.length);
+  open.delete('exec');
+  assert.deepEqual(names(open), ['run', 'planner', 'llm:x', 'dag']);              // only that branch closes
+});
+
 test('barGeometry stays inside the track and has a minimum width', () => {
   const { start, totalMs } = traceBounds(EVENTS);
   assert.equal(start, 100); assert.ok(Math.abs(totalMs - 3100) < 1e-6);
