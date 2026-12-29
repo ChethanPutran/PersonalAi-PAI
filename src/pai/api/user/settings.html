@@ -26,6 +26,7 @@ button, input, select { font: inherit; color: inherit; }
   background: linear-gradient(135deg, var(--accent), var(--pai-azure)); color: var(--on-accent); font-weight: 700; font-size: 15px; }
 .auth h1 { margin: 22px 0 4px; font-size: 22px; letter-spacing: -.02em; }
 .auth p.sub { margin: 0 0 22px; color: var(--muted); }
+.code-links { display: flex; justify-content: space-between; margin-top: 14px; }
 
 /* ---------- shell ---------- */
 .shell { display: grid; grid-template-columns: 252px minmax(0, 1fr); min-height: 100vh; }
@@ -334,9 +335,17 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
       <input class="input" id="email" type="email" autocomplete="username" required></div>
     <div class="field"><label for="password">Password</label>
       <input class="input" id="password" type="password" autocomplete="current-password" required></div>
-    <div class="field" id="login-code-row" hidden><label for="login-code">Code from your authenticator app (or a recovery code)</label>
-      <input class="input" id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="9"></div>
     <button class="btn primary" style="width:100%" id="login-btn">Sign in</button>
+  </form>
+  <form class="auth-card" id="code-form" novalidate hidden>
+    <div class="brand"><div class="logo">P</div><span>PAI</span></div>
+    <h1>Two-step verification</h1>
+    <p class="sub" data-cs="sub"></p>
+    <div class="banner bad" role="alert" data-cs="error" hidden></div>
+    <div class="field"><label for="login-code" data-cs="label">Code</label>
+      <input class="input" id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" data-cs="input"></div>
+    <button class="btn primary" style="width:100%" data-cs="submit">Verify</button>
+    <div class="code-links"><button type="button" class="btn sm" data-cs="swap">Use a recovery code</button><button type="button" class="btn sm" data-cs="back">Back to sign in</button></div>
   </form>
 </div>
 
@@ -586,6 +595,7 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
   <div class="actions" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn" id="pcfg-cancel">Cancel</button><button type="button" class="btn primary" id="pcfg-save">Save</button></div></dialog>
 
 <script src="/web-device.js"></script>
+<script src="/code-step.js"></script>
 <script src="/voice-prefs.js"></script>
 <script src="/integrations-settings.js"></script>
 <script src="/todo-settings.js"></script>
@@ -1370,8 +1380,7 @@ const TF_WORDS = {
   two_factor_not_enabled: "Two-step verification is off.",
   two_factor_setup_not_started: "Start again: the setup was not found.",
 };
-let loginChallenge = null;
-function resetLoginCode() { loginChallenge = null; $("#login-code-row").hidden = true; $("#login-code").value = ""; }
+const codeStep = PAICodeStep.mount($("#code-form"), { onToken: signedIn, onBack: showAuth });
 function tfFail(x) { const e = $("#tf-error"); e.textContent = TF_WORDS[x.message] || x.message; e.hidden = false; }
 function tfField(id, label, attrs) {
   return h("div", { class: "field" }, h("label", { for: id }, label), h("input", { class: "input", id, ...attrs }));
@@ -1464,7 +1473,7 @@ function wireTheme() {
 
 /* ---- session ---- */
 function showAuth(msg) {
-  $("#app").hidden = true; $("#auth").hidden = false;
+  $("#app").hidden = true; $("#auth").hidden = false; $("#code-form").hidden = true; $("#login-form").hidden = false;
   const e = $("#login-error"); e.hidden = !msg; e.textContent = msg || "";
 }
 // End the token on the server (ISS-0443); best effort.
@@ -1483,29 +1492,22 @@ async function start() {
     openTab: () => { const tab = window.open("", "_blank"); if (tab) tab.opener = null; return tab; },
     onReturn: run => window.addEventListener("focus", run) });
 }
+async function signedIn(token) {
+  if (!token) throw new Error("Something went wrong. Please try again.");
+  store.set(TOKEN_KEY, token); await start();
+}
 $("#login-form").addEventListener("submit", async e => {
   e.preventDefault(); const b = $("#login-btn"); setBusy(b, true, "Signing in…"); $("#login-error").hidden = true;
   try {
-    let r;
-    if (loginChallenge) {   // second step: the code (PAI-SEC-014)
-      r = await fetch(API + "/auth/login/two-factor", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ challenge_token: loginChallenge, code: $("#login-code").value.trim() }) });
-    } else {
-      r = await fetch(API + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: $("#email").value.trim(), password: $("#password").value }) });
-    }
+    const r = await fetch(API + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: $("#email").value.trim(), password: $("#password").value }) });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      const d = data && data.detail;
-      if (loginChallenge && (d === "challenge_expired" || d === "too_many_attempts")) resetLoginCode();
-      throw new Error(TF_WORDS[d] || errText(data));
+    if (!r.ok) throw new Error(TF_WORDS[data && data.detail] || errText(data));
+    $("#password").value = "";
+    if (data.two_factor_required) {   // the password was right: from here on only the code is asked for (PAI-SEC-015)
+      $("#login-form").hidden = true; $("#code-form").hidden = false; codeStep.ask(data.challenge_token); return;
     }
-    if (data.two_factor_required) {
-      loginChallenge = data.challenge_token; $("#login-code-row").hidden = false; $("#login-code").value = "";
-      $("#password").value = ""; $("#login-code").focus(); return;
-    }
-    resetLoginCode();
-    if (!data.access_token) throw new Error("Something went wrong. Please try again."); store.set(TOKEN_KEY, data.access_token); $("#password").value = ""; await start();
+    await signedIn(data.access_token);
   } catch (x) { showAuth(x.message === "Failed to fetch" ? "Can't reach the server." : x.message); }
   finally { setBusy(b, false); }
 });
