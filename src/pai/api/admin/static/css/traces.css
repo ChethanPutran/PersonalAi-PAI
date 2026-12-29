@@ -159,3 +159,44 @@ pre.jt-multi { margin: var(--s-0) 0 var(--s-0) 0; padding: var(--s-2); border-le
 @media (max-width: 760px) { .trace-overview, .trace-views { padding-left: var(--s-4); padding-right: var(--s-4); } .ov-right { margin-left: 0; } }
 .ov-providers { font-size: var(--fs-sm); padding: var(--s-1) var(--s-2); border: 1px dashed var(--line); border-radius: var(--r-sm); }
 .ov-provider-steps { margin: var(--s-1) 0 0; padding-left: var(--s-5); font-size: var(--fs-xs); line-height: 1.6; }
+
+/* Latency chart (trace_latency.js). Three fixed hues, checked for colour-blind readers on the light and dark cards. */
+.lat { --lat-before: #3B82F6; --lat-planning: #EA580C; --lat-execution: #0D9488; display: flex; flex-direction: column; gap: var(--s-2); }
+.lat-before { --lat-c: var(--lat-before); } .lat-planning { --lat-c: var(--lat-planning); } .lat-execution { --lat-c: var(--lat-execution); }
+.lat button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.lat button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lat-total, .lat-after { font-size: var(--fs-xs); }
+.lat-bar { display: flex; gap: var(--s-0); height: 28px; }
+.lat .lat-seg { flex: 1 1 0; min-width: 6px; background: var(--lat-c); border-radius: 4px; }
+.lat .lat-seg:hover, .lat .lat-seg[aria-expanded="true"] { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 45%, transparent); }
+.lat-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
+.lat .lat-part { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.lat .lat-part:hover { border-color: var(--line-strong); }
+.lat .lat-part[aria-expanded="true"] { border-color: var(--lat-c); box-shadow: inset 0 0 0 1px var(--lat-c); }
+.lat-part b, .lat-step-ms { font-variant-numeric: tabular-nums; }
+.lat-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--lat-c); flex: none; }
+.lat-detail { padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.lat-axis, .lat .lat-step, .lat-other { display: grid; width: 100%; grid-template-columns: minmax(0, 300px) minmax(0, 1fr) 64px; gap: var(--s-3); align-items: center; }
+.lat-axis { padding-bottom: var(--s-1); font-size: var(--fs-xs); color: var(--text-dim); }
+.lat-axis-ends { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.lat .lat-step { padding: var(--s-1) 0; border-radius: var(--r-sm); }
+.lat .lat-step:hover { background: var(--bg-3); }
+.lat-step-name { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.lat-sub .lat-step-name { padding-left: var(--s-4); color: var(--text-dim); }
+.lat-note { font-size: var(--fs-xs); color: var(--text-dim); }
+.lat-step-track { position: relative; height: 14px; }
+.lat-step-bar { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 4px; background: var(--lat-c); overflow: hidden; }
+.lat-sub .lat-step-bar { top: 3px; bottom: 3px; }
+.lat-first-token { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--bg-2) 55%, transparent); }
+.lat-swatch-light { background: color-mix(in srgb, var(--bg-2) 55%, var(--lat-c)); }
+.lat-wait { background: repeating-linear-gradient(45deg, var(--lat-c) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--lat-c); }
+.lat-step-ms { text-align: right; }
+.lat-other { padding-top: var(--s-1); color: var(--text-dim); font-size: var(--fs-xs); }
+.lat-key { display: flex; flex-wrap: wrap; gap: var(--s-3); padding-top: var(--s-2); font-size: var(--fs-xs); color: var(--text-dim); }
+.lat-key > span { display: inline-flex; align-items: center; gap: var(--s-1); }
+@media (max-width: 760px) {
+  .lat-parts { grid-template-columns: minmax(0, 1fr); }
+  .lat-axis, .lat .lat-step, .lat-other { grid-template-columns: minmax(0, 1fr) 64px; row-gap: var(--s-0); }
+  .lat-other > span:empty, .lat-axis > span:empty { display: none; }
+  .lat-step-track, .lat-axis-ends { grid-column: 1 / -1; grid-row: 2; }
+}

@@ -9,6 +9,7 @@ import { jsonTree, prettyText } from '../pretty.js';
 import { fmtMs, fmtCost, fmtTokens } from '../format.js';
 import { STATUS_CHIP, PROVIDER_STEP, valueSize, isLongValue, memoryByOp, offeredFamilies } from '../trace_overview_model.js';
 import { isQuiet } from '../look.js';
+import { latencySection } from './trace_latency.js';
 import { shortValue, taskToolRows, taskToolHeadline } from '../quiet_views_model.js';
 
 const STATUS_LABEL = { awaiting_confirmation: 'awaiting approval' };
@@ -220,6 +221,7 @@ function tasksToolsSection(ov, onOpen) {
 /** Fill `container` with the overview. */
 export function renderOverview(container, ov, { onOpen, onOpenTrace, chainNote = null }) {
   const parts = [totalsStrip(ov.totals, ov.links, onOpenTrace), chainNote && h('div', { class: 'faint' }, chainNote),
+    ov.latency && section('ov-latency', 'Latency', null, latencySection(ov.latency, ov.traceId, onOpen)),
     routeSection(ov, onOpen), ...(isQuiet() ? [tasksToolsSection(ov, onOpen)] : [tasksSection(ov, onOpen), toolsSection(ov, onOpen)]),
     llmSection(ov, onOpen), memorySection(ov, onOpen)];
   container.append(...parts.filter(Boolean));

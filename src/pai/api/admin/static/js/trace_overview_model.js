@@ -4,6 +4,7 @@
 // carries {traceId, nodeId} so the view can open its span in the tree. Values are shown exactly as the trace stores
 // them (parameters and results were masked by the executors when recorded); nothing here fetches or re-reads anything.
 import { buildFlatTree, llmTiming } from './trace_tree.js';
+import { buildLatency } from './trace_latency_model.js';
 
 /** Status of a tool call / task row. */
 export const TOOL_STATUS = Object.freeze({
@@ -433,7 +434,7 @@ export function buildOverview(events, { traceId = null, linked = [] } = {}) {
   const root = main.ix.nodes.find((n) => n.kind === 'trace.start') || main.ix.nodes[0];
   const links = (linked || []).filter(Boolean).map((l) => ({ traceId: l.trace_id, relation: l.relation, label: l.label || l.relation, parentTraceId: l.parent_trace_id ?? null,
     status: l.summary?.status ?? null, name: l.summary?.name ?? null, followUp: l.follow_up ?? null }));
-  return { ...out, links, totals: totalsOf(out, root ? (isEnded(root) ? root.duration_ms : null) : null, links.length) };
+  return { ...out, traceId, latency: buildLatency(events), links, totals: totalsOf(out, root ? (isEnded(root) ? root.duration_ms : null) : null, links.length) };
 }
 
 /** Rows of the memory section split into reads and writes (the view shows them as two lists). */

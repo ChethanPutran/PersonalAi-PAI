@@ -16,6 +16,7 @@ from pai.common.enums.planning import CapabilityRetrievalMode, CapabilityWordRan
 from pai.planning.capability_index import CapabilityIndex
 from pai.planning.capability_select import Selection, restrict, select_capabilities
 from pai.planning.llm_capability_select import FAILED_REASONS, LLMCapabilitySelector
+from pai_trace.tracer import get_tracer
 
 
 class Chooser(StrEnum):
@@ -76,7 +77,8 @@ class CapabilityRetriever:
                 if self.index is None or depends_on_history:
                     notes["rag_reason"] = "rag_follow_up" if depends_on_history else "rag_unavailable"
                     continue
-                selection, by = await self.index.narrow(goal, capabilities, sticky=sticky), step
+                async with get_tracer().span("capability_selector.rag", offered=len(capabilities)):
+                    selection, by = await self.index.narrow(goal, capabilities, sticky=sticky), step
                 notes.update(rag_confident=selection.confident, rag_reason=selection.reason)
                 if selection.confident:
                     narrowed, pool = selection, restrict(capabilities, selection)
@@ -90,9 +92,10 @@ class CapabilityRetriever:
                     by = step
                     break  # the model did answer: it needs (nearly) all of them
             else:
-                selection = select_capabilities(
-                    goal, pool, top_families=self.keyword_families, sticky=sticky, ranking=self.ranking
-                )
+                async with get_tracer().span("capability_selector.keywords", offered=len(pool)):
+                    selection = select_capabilities(
+                        goal, pool, top_families=self.keyword_families, sticky=sticky, ranking=self.ranking
+                    )
                 notes.update(keywords_confident=selection.confident, keywords_reason=selection.reason)
             by = step
             if selection.confident:
