@@ -29,6 +29,7 @@ _PUBLIC_PATHS: set[str] = {
     "/chat",  # the web chat shell (no data; its API calls need a token)
     "/reset-password",  # the web "Reset your password" page (no data; it posts to /api/v1/auth/reset-password)
     "/web-device.js",
+    "/code-step.js",
     "/voice-prefs.js",
     "/voice-captions.js",  # the web voice call's live captions (no data)
     "/prompt-tools.js",
