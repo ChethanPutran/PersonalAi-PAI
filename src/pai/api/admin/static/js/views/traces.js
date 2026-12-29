@@ -17,7 +17,7 @@ import { buildOverview } from '../trace_overview_model.js';
 import { renderOverview } from './trace_overview.js';
 import { isQuiet } from '../look.js';
 import { fmtDayTime, filterTraces, traceSubline, stepSummary, traceHeadline, statusTile } from '../quiet_views_model.js';
-import { buildFlatTree, kindFamily, visibleRows, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, planVsReality } from '../trace_tree.js';
+import { buildFlatTree, kindFamily, visibleRows, toggleBranch, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, planVsReality } from '../trace_tree.js';
 
 const KIND_ICON = { trace: 'play', span: 'bolt', llm: 'chat', tool: 'wrench', error: 'xcircle', log: 'dot' };
 // Spans with their own icon (by span name), so speech-to-text / text-to-speech stand out from generic spans.
@@ -458,7 +458,7 @@ export async function mount(container, ctx) {
     tSearch.title = treeFilter.trim() ? `${rows.length} of ${flat.length} nodes match` : 'Matches span names and everything recorded in them (parameters, goal, plan, results, errors)';
     if (!rows.length) { tree.append(h('div', { class: 'empty-inline' }, 'No matches')); return; }
     const { start, totalMs } = traceBounds(events);
-    const toggle = (n) => { if (!n.children.length) return; expanded.has(n.id) ? expanded.delete(n.id) : expanded.add(n.id); renderTree(); };
+    const toggle = (n) => { toggleBranch(n, expanded); renderTree(); };
     for (const { node, depth } of rows) {
       const fam = famOf(node);
       const has = node.children.length > 0;
@@ -475,7 +475,7 @@ export async function mount(container, ctx) {
           else if (e.key === 'ArrowDown') { e.preventDefault(); row.nextElementSibling?.focus(); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); row.previousElementSibling?.focus(); }
         } },
-        chev, indent, h('span', { class: `tico k-${fam}` }, icon(iconFor(node, fam))), h('span', { class: 'name', title: node.name }, node.name),
+        indent, chev, h('span', { class: `tico k-${fam}` }, icon(iconFor(node, fam))), h('span', { class: 'name', title: node.name }, node.name),
         node.incomplete ? statusChip('failed', 'incomplete') : null, h('div', { class: 'bar-track' }, fill), h('span', { class: 'dur' }, fmtMs(node.duration_ms)));
       tree.append(row);
     }

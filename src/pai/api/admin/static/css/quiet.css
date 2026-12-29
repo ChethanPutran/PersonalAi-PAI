@@ -501,6 +501,9 @@ html[data-look="quiet"] .q-tasks .row-actions .btn.sm:hover { background: var(--
 html[data-look="quiet"] .q-tasks .row-actions .btn.warn { color: var(--warn); } html[data-look="quiet"] .q-tasks .row-actions .btn.ok { color: var(--ok); }
 html[data-look="quiet"] .q-tasks .row-actions .btn.danger { color: var(--danger); }
 html[data-look="quiet"] .q-tasks .card-head .right { display: flex; gap: var(--s-2); }
+/* the head of the Tasks and Events box starts where the rows below it start, as in the other lists */
+html[data-look="quiet"] :is(.q-tasks, .q-events) .fit-card > :is(.card-head, .toolbar) { padding-left: var(--s-3h); padding-right: var(--s-3h); }
+html[data-look="quiet"] .q-tasks .fit-card > .card-head { padding-top: var(--s-3); padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); }
 html[data-look="quiet"] .q-tasks .card-head .right .search { width: 180px; }
 html[data-look="quiet"] .q-tasks .chip, html[data-look="quiet"] .q-active .chip, html[data-look="quiet"] .q-dags .chip { text-transform: none; border-radius: 11px; }
 html[data-look="quiet"] .q-table-note { padding: var(--s-2h) var(--s-4); border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--text-dim); }

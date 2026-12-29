@@ -252,7 +252,7 @@ export async function mount(container, ctx) {
             const b = btn('Probe', { size: 'sm', ic: 'activity', title: `One real call to ${r.provider}`, onclick: (e) => probe(f.family, r.provider, e.currentTarget) });
             return h('tr', {}, h('td', {}, h('b', {}, r.provider), r.inUse ? h('span', { class: 'chip info' }, 'in use') : null),
               h('td', {}, h('span', { class: `chip ${r.chip.cls}`, title: r.chip.title }, r.chip.label), r.circuit ? h('span', { class: 'chip paused' }, `circuit ${r.circuit}`) : null,
-                r.chip.title ? h('div', { class: 'faint' }, r.chip.title) : null,
+                r.chip.title && r.chip.title !== r.chip.label ? h('div', { class: 'faint' }, r.chip.title) : null,
                 r.quota ? h('div', { class: 'faint' }, r.quota) : null),
               h('td', {}, r.lastFailure || '—'), h('td', {}, r.probe || '—'), h('td', {}, b));
           }))))))));
@@ -330,12 +330,12 @@ export async function mount(container, ctx) {
         ...resourceGroups(o.resources).map((g) => h('div', { class: 'kv-group' }, h('h3', { class: 'kv-title' }, g.title),
           h('dl', { class: 'kv' }, g.rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))))));
 
-    if (isQuiet()) {                                         // board AdminResources: database beside providers, voice beside health
-      stats.classList.add('rs-stats');
-      const pair = (cls, ...cards) => { const c = cards.filter(Boolean); return c.length ? h('div', { class: `grid ${cls}` }, c) : null; };
-      fresh.append(stats, ...[pair('rs-db', databaseCard(), providersCard()), pair('two', voiceCard(), healthCard())].filter(Boolean));
-    } else fresh.append(stats, ...[databaseCard(), voiceCard(), providersCard(), healthCard()].filter(Boolean));
-    fresh.append(h('div', { class: 'grid two' }, chart, dist), h('div', { class: 'grid two' }, [componentsCard(), llmCard()].filter(Boolean)), h('div', { class: 'grid two' }, [gpuCard()].filter(Boolean)), h('div', { class: 'grid two' }, comps, vit));
+    // The cards differ a lot in height (and some are absent), so they flow into two balanced columns: in rows, each short
+    // card left a gap as tall as its neighbour. Providers has wide rows, so it takes the full width.
+    const cards = [databaseCard(), healthCard(), voiceCard(), chart, dist, componentsCard(), llmCard(), gpuCard(), comps, vit].filter(Boolean);
+    const n = stats.children.length;
+    stats.classList.add('rs-stats', n % 4 && n % 3 === 0 ? 'by-3' : 'by-4');      // no half-empty last row where it can be helped
+    fresh.append(...[stats, h('div', { class: 'rs-flow' }, cards), providersCard()].filter(Boolean));
     morph(body, fresh);
     refreshDetail();
   }

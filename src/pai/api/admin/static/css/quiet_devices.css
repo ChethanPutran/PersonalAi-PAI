@@ -195,13 +195,12 @@ html[data-look="quiet"] .usage-page .ch-legend .sw.ch-s3 { background: var(--t-o
 
 /* ---------------------------------------------------------------- Resources (four figures a row, database beside providers) */
 html[data-look="quiet"] .resources-page .rs-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+html[data-look="quiet"] .resources-page .rs-stats.by-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 1100px) { html[data-look="quiet"] .resources-page .rs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 html[data-look="quiet"] .resources-page .stat-label svg { width: 15px; height: 15px; padding: 0; border-radius: 0; background: none; color: var(--accent); }
 html[data-look="quiet"] .resources-page .stat-value { font-size: var(--fs-h1); }
 html[data-look="quiet"] .resources-page .stat-value small { margin-left: var(--s-1); font-size: var(--fs-sm); font-weight: 400; color: var(--text-faint); }
 html[data-look="quiet"] .resources-page .stat-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s-2); }
-html[data-look="quiet"] .resources-page .rs-db { grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); align-items: start; }
-@media (max-width: 1100px) { html[data-look="quiet"] .resources-page .rs-db { grid-template-columns: minmax(0, 1fr); } }
 html[data-look="quiet"] .resources-page .kv { grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); gap: var(--s-1h) var(--s-4); font-size: var(--fs-ui); }
 html[data-look="quiet"] .resources-page .kv dt { color: var(--text-dim); }
 html[data-look="quiet"] .resources-page .kv dd { text-align: left; overflow-wrap: anywhere; }

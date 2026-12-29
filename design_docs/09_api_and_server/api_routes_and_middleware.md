@@ -24,7 +24,7 @@ Every route must be reachable only by the principal that may use it. The invento
 
 ### 3.1 Two layers of authentication
 
-1. `AuthMiddleware` (HTTP only). Public (no token): `/`, `/health`, `/docs`, `/redoc`, `/openapi.json`, `/favicon.ico`, `/chat` (web shell), `/web-device.js`, `/site.css`, `/settings`, and under `/api/v1`: `/health`, `/system/health`, `/devices/enroll`, `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/forgot-password`, `/auth/reset-password`, `/account/settings`, `/account/help`, `/system/admin`, `/system/admin/legacy`; prefixes `/admin/static/`, `/theme/`. `OPTIONS` passes. Token sources: `Authorization: Bearer`, then cookie `access_token`, then (GET `/tasks/{id}/events` only) `?token=`. Login JWT -> `request.state.user_id`; else a device-scoped JWT is accepted only if `device_path_allowed` -> sets `state.device_scope`. Else 401 `missing_token`/`invalid_token`, or 403 `device_scope`.
+1. `AuthMiddleware` (HTTP only). Public (no token): `/`, `/health`, `/docs`, `/redoc`, `/openapi.json`, `/favicon.ico`, `/chat` (web shell), `/web-device.js`, `/site.css`, `/settings`, and under `/api/v1`: `/health`, `/system/health`, `/devices/enroll`, `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/forgot-password`, `/auth/reset-password`, `/account/settings`, `/account/help`, `/system/admin`; prefixes `/admin/static/`, `/theme/`. `OPTIONS` passes. Token sources: `Authorization: Bearer`, then cookie `access_token`, then (GET `/tasks/{id}/events` only) `?token=`. Login JWT -> `request.state.user_id`; else a device-scoped JWT is accepted only if `device_path_allowed` -> sets `state.device_scope`. Else 401 `missing_token`/`invalid_token`, or 403 `device_scope`.
    `/auth/refresh`, `/auth/forgot-password`, `/auth/reset-password` are on the public list but **no such routes exist** (`grep` finds them only in the middleware): 404 today, a trap if one is added without thought (F8).
 2. Route dependencies: `get_current_user` (401 if `state.user_id` missing; does not consult the DB), `get_current_admin` (DB lookup of `users.is_admin` on every call, so demotion is immediate). WebSockets are not covered by the middleware and authenticate in the handler: `?token=<login JWT>` (agents, chat, tasks, voice, device WS; device WS also accepts a device token for its own device), single-use `?ticket=` (channels, terminal).
 
@@ -52,7 +52,7 @@ Every route must be reachable only by the principal that may use it. The invento
 | `servers.py` (`/servers`) | 12 | 8 U, 4 A (`/servers/admin/*`) | one server per user (`/servers/me`) |
 | `voice.py` (`/voice`) | 2 (1 WS) | `capabilities` U; WS token | |
 | `updates.py` (`/updates`) | 5 | `manifest` U (device-token allowed); `status|check|install|rollback` A | |
-| `system.py` (`/system`) | 35 | 30 A; public `health`, `admin`, `admin/legacy`; MW only `info`, `status` (F4) | users, devices, tasks, settings, reload, LLM usage/credits |
+| `system.py` (`/system`) | 35 | 30 A; public `health`, `admin`; MW only `info`, `status` (F4) | users, devices, tasks, settings, reload, LLM usage/credits |
 | `observability.py` (`/system/traces`) | 9 | A (router-level) | |
 | `admin_ai.py` (`/system/ai`) | 1 | A | SSE |
 | `admin.py` (`/admin`, only if `admin.enabled`) | 27 | A (router-level `dependencies=[Depends(get_current_admin)]`) | `AdminService`, 503 if disabled |

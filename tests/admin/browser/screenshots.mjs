@@ -55,14 +55,6 @@ const tab = async (name) => { await chrome.eval(`${q(`.nav-item[data-view="${nam
 const checks = [];
 const check = async (label, expr, timeout = 12000) => { try { await chrome.waitFor(expr, timeout); checks.push([label, true]); } catch { checks.push([label, false]); } };
 try {
-  // the previous single-file page must still work as a safety net: sign in through ITS form and load its data
-  await chrome.goto(`${PAGE}/legacy`); await chrome.eval(`localStorage.clear()`); await chrome.goto(`${PAGE}/legacy`);
-  await check('legacy page: login overlay renders', `!!${q('#login-overlay')} && !${q('#login-overlay')}.classList.contains('hidden')`, 4000);
-  await chrome.eval(`(() => { ${q('#login-email')}.value = 'admin@example.com'; ${q('#login-password')}.value = 'password123'; ${q('#login-btn')}.click(); })()`);
-  await check('legacy page: signs in and renders overview cards + traces tab', `${q('#app')}.classList.contains('visible') && document.querySelectorAll('#cards .card').length >= 5`, 8000);
-  await chrome.eval(`${q('.nav-item[data-view="traces"]')}.click()`);
-  await check('legacy page: traces list loads', `document.querySelectorAll('#trace-list .trace-row').length >= 1`, 6000); await snap('00-legacy-traces');
-  await chrome.eval(`localStorage.clear()`);
   await chrome.goto(PAGE);
   await chrome.eval(`localStorage.clear()`); await chrome.goto(PAGE);
   await check('login: form shown', `!!${q('#login-email')} && !!${q('#login-btn')}`); await chrome.sleep(500); await snap('01-login');

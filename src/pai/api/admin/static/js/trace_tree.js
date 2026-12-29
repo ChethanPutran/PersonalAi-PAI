@@ -134,12 +134,20 @@ export function visibleRows(flat, expanded, filter = '') {
   for (const { node, depth } of flat) {
     while (stack.length && stack[stack.length - 1].depth >= depth) stack.pop();
     // `open` = this row is on screen AND expanded, so a collapsed row hides everything below it, not only its direct
-    // children (their own expanded state is kept for when it is opened again)
+    // children
     const visible = stack.length === 0 || stack[stack.length - 1].open;
     if (visible) rows.push({ node, depth });
     stack.push({ open: visible && expanded.has(node.id), depth });
   }
   return rows;
+}
+
+/** Open a closed row, or close an open one together with everything below it (so it opens again one level at a time). */
+export function toggleBranch(node, expanded) {
+  if (!node.children.length) return;
+  if (!expanded.has(node.id)) { expanded.add(node.id); return; }
+  const close = (n) => { expanded.delete(n.id); n.children.forEach(close); };
+  close(node);
 }
 
 /** Waterfall bar geometry in percent of the whole trace. */

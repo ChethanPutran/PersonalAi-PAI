@@ -24,10 +24,10 @@ export async function mount(container) {
   const exportBtn = btn('Export', { ic: quiet ? '' : 'code', size: 'sm', title: 'Download the rows that match as JSON' });
   exportBtn.id = 'audit-export';
   const note = h('div', { class: 'au-note', id: 'audit-memory-note' });
-  const body = h('div', { class: 'card au-card' });
+  const body = h('div', { class: 'card fit-card au-card' });
   const foot = h('div', { class: 'au-foot' });
 
-  container.append(h('div', { class: 'page au-page', id: 'audit-page' },
+  container.append(h('div', { class: 'page fit au-page', id: 'audit-page' },
     pageHead('Audit log', 'Every change made from the admin panel and every security decision, newest first.', ...(quiet ? [] : [exportBtn])),
     h('div', { class: 'au-bar' }, segs, h('div', { class: 'au-tools' }, search, outcome, routine)),
     body, foot, note));
@@ -93,7 +93,7 @@ export async function mount(container) {
           ? 'No event matches these filters.' : 'Changes and security decisions appear here as they happen.', 'clipboard'));
         return;
       }
-      el.replaceChildren(h('div', { class: 'table-wrap' }, h('table', { class: 'data au-table', id: 'audit-table' },
+      el.replaceChildren(h('div', { class: 'table-wrap fit-scroll' }, h('table', { class: 'data au-table', id: 'audit-table' },
         h('thead', {}, h('tr', {}, ['When', 'Who', 'Action', 'Target'].map((c) => h('th', { scope: 'col' }, c)))),
         h('tbody', {}, page.rows.map(row)))));
     });

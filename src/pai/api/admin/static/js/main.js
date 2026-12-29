@@ -237,7 +237,6 @@ function renderShell() {
       h('span', { class: 'user-text' }, h('span', { id: 'admin-email' }, email), h('span', { class: 'user-sub', id: 'env-pill' }, '—')), icon('updown'))
     : h('button', { class: 'user-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', id: 'user-btn' }, h('span', { class: 'avatar' }, initials(email)), h('span', { id: 'admin-email' }, email));
   const menu = h('div', { class: 'menu hidden', role: 'menu' }, h('div', { class: 'menu-head' }, email),
-    h('a', { class: 'menu-item', role: 'menuitem', href: '/api/v1/system/admin/legacy' }, icon('code'), 'Legacy admin page'),
     h('button', { class: 'menu-item', role: 'menuitem', id: 'logout-btn', onclick: signOut }, icon('logout'), 'Sign out'));
   const closeMenu = () => { menu.classList.add('hidden'); menuBtn.setAttribute('aria-expanded', 'false'); };
   menuBtn.addEventListener('click', () => { const open = menu.classList.toggle('hidden') === false; menuBtn.setAttribute('aria-expanded', String(open)); if (open) menu.querySelector('a,button')?.focus(); });

@@ -38,7 +38,6 @@ PAGES = [
     f"{API_PREFIX}/auth/login",
     f"{API_PREFIX}/account/help",
     f"{API_PREFIX}/account/settings",
-    f"{API_PREFIX}/system/admin/legacy",
 ]
 
 _INLINE = re.compile(r"<script(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script\s*>", re.IGNORECASE | re.DOTALL)

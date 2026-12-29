@@ -23,7 +23,7 @@
 | `src/pai/app_context.py` (root file, read only) | `PAIAppContext` dataclass and `create_app_context(config)`: wires ~40 managers/services; `get_app_context`, `get_ws_app_context` |
 | `src/pai/api/dependencies.py`, `api/middleware/` | `get_db`, `get_current_user`, `get_current_admin`, `get_source_device_id`; `AuthMiddleware`, `LoggingMiddleware` |
 | `src/pai/api/routes/` | 29 modules: 24 mounted routers, 4 unmounted (`audio`, `builds`, `files`, `metrics`), 1 helper (`task_stream`) |
-| `src/pai/api/admin/` | admin service, history, events, demos, models, static SPA (`static/`), legacy page |
+| `src/pai/api/admin/` | admin service, history, events, demos, models, static SPA (`static/`) |
 | `src/pai/api/user/` | static HTML pages for end users (`login`, `settings`, `chat`, `help`, `home`) |
 | `src/pai/users/profile.py` | personalization model and prompt block |
 | `src/pai/storage/` | `database.py`, `models.py` (18 tables), `migrations.py`, `sqlite_to_postgres.py`, `repositories/` (7 repos) |
