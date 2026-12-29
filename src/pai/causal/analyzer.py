@@ -14,7 +14,14 @@ from __future__ import annotations
 
 import re
 
-from pai.causal.schema import CONFIRM_SPAN, CONFIRMATION_DENIED, PAI_SCHEMA, ROUTER_DECISION, TASK_CANCELLED
+from pai.causal.schema import (
+    CANCELLED_FROM_OUTSIDE,
+    CONFIRM_SPAN,
+    CONFIRMATION_DENIED,
+    PAI_SCHEMA,
+    ROUTER_DECISION,
+    TASK_CANCELLED,
+)
 from pai_causal.analyzer import (
     CIRCUMSTANTIAL_STRENGTH,
     VERIFIED_STRENGTH,
@@ -90,6 +97,11 @@ MESSAGES: dict[str, tuple[str, str]] = {
     ),
     "stopped": (
         "The step was stopped before it finished; it did not fail by itself.",
+        "Ask again if you still want it.",
+    ),
+    "request_ended": (
+        "The whole request was stopped while this step was running; the step did not fail by itself.",
+        "This happens when Stop is pressed, when the app or browser closes its connection, or when the server restarts. "
         "Ask again if you still want it.",
     ),
 }
@@ -172,7 +184,13 @@ def rule_router_rejections(graph: CausalGraph, node: CausalNode) -> list[Cause]:
 
 def rule_stopped(graph: CausalGraph, node: CausalNode) -> list[Cause]:
     """The step was stopped, not broken: say whether it was still waiting for an approval, and why if it was recorded."""
-    if node.kind != NodeKind.TASK or node.status != NodeStatus.FAILED or node.error != TASK_CANCELLED:
+    if node.kind != NodeKind.TASK or node.status != NodeStatus.FAILED:
+        return []
+    if (node.error or "").startswith(CANCELLED_FROM_OUTSIDE):
+        # The step's coroutine was cancelled from above (nobody cancelled the task itself): the request ended.
+        evidence = [f"{node.id} ({task_capability(node)}) was cancelled together with its request"]
+        return [_cause("request_ended", node.id, "stopped", VERIFIED_STRENGTH, evidence)]
+    if node.error != TASK_CANCELLED:
         return []
     below = subtree(graph, node.id)
     asked = next((n for n in below if n.name == CONFIRM_SPAN and n.attributes.get("outcome") == "cancelled"), None)

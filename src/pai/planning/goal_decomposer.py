@@ -69,7 +69,7 @@ from pai.planning.device_hint import (
 )
 from pai.planning.did_you_mean import did_you_mean
 from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreach
-from pai.planning.llm_capability_select import LLMCapabilitySelector
+from pai.planning.llm_capability_select import FAILED_REASONS, LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.plan_schema import capability_enum_schema, plan_shape_schema
@@ -788,6 +788,17 @@ class GoalDecomposer(Lifecycle):
                         selection = await self.capability_selector.select(
                             retrieval_goal, capabilities, history=history_block, sticky=sticky
                         )
+                        if selection.reason in FAILED_REASONS and not self.capability_selector_hybrid:
+                            # No answer in time: keywords choose (hybrid asked them first, and they could not tell).
+                            sel_span.set_attribute("fallback_from", selection.reason)
+                            span.set_attribute("retrieval_fallback_from", selection.reason)
+                            by = "keywords"
+                            selection = select_capabilities(
+                                retrieval_goal,
+                                capabilities,
+                                top_families=self.capability_retrieval_families,
+                                sticky=sticky,
+                            )
                     sel_span.set_attribute("by", by)
                     sel_span.set_attribute("reason", selection.reason)
                     sel_span.set_attribute("confident", selection.confident)

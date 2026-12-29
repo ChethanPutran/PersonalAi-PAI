@@ -3,6 +3,7 @@ the real ``TaskManager.cancel`` write the trace, and the analyzer reads it."""
 
 import asyncio
 
+import anyio
 import pytest
 
 from pai.causal import build_graph, diagnose, schema
@@ -56,6 +57,29 @@ async def test_a_step_cancelled_while_it_waits_says_it_was_waiting_for_approval(
     d = diagnose(build_graph(traces.get_trace("tr")))
     assert d.root_cause.code == "stopped_at_approval"
     assert any("Cancelled by user" in e for e in d.evidence)
+
+
+async def test_a_request_whose_connection_closed_is_not_an_unknown_failure(traces):
+    """Stop in the chat closes the connection; the web framework then cancels the request through a cancel scope."""
+    tracer = get_tracer()
+
+    async def request() -> None:
+        planned = [{"id": "task_1", "capability": "gmail.search_threads", "depends_on": []}]
+        with tracer.start_trace("chat", trace_id="tr"):
+            async with tracer.span("dag.execute", tasks=planned):
+                async with tracer.span(
+                    "dag.task:gmail.search_threads", task_id="task_1", capability="gmail.search_threads"
+                ):
+                    await anyio.sleep(30)
+
+    async with anyio.create_task_group() as group:
+        group.start_soon(request)
+        await anyio.sleep(0.05)
+        group.cancel_scope.cancel()
+
+    d = diagnose(build_graph(traces.get_trace("tr")))
+    assert d.root_cause.code == "request_ended" and d.confidence == "high" and not d.unknown
+    assert not any("cancel scope" in e for e in d.evidence)  # said in words, not as a framework message
 
 
 def test_the_analysis_uses_the_same_words_as_the_runtime():
