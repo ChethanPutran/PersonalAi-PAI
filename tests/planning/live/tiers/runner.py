@@ -14,13 +14,13 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field, replace
 
-from pai.common.enums.planning import IMPLEMENTED_PLANNING_STRATEGIES
+from pai.common.enums.planning import PlanningStrategyName
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.recovery import MAX_REPEAT_REASKS, repeat_refused_note, repeated_calls, replan_decision
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import stage_digest, stage_untrusted
-from pai.planning.strategies import PlanningStrategy, build_registry
+from pai.planning.strategies import AutoStrategy, PlanningStrategy, build_registry
 from pai.planning.strategies.hierarchical import HierarchicalStrategy, drive
 from tests.planning.live import fleet, harness
 from tests.planning.live.tiers import metering, paraphrase
@@ -62,8 +62,8 @@ def rate_limit_wait(error: str) -> float | None:
 
 async def _wait(seconds: float) -> None:
     await asyncio.sleep(seconds)  # a module function, so an offline test can replace it
-#: planning strategies the tiers can run under: every implemented one (PAI-ORCH-031 adds hierarchical and auto later)
-STRATEGIES = tuple(sorted(s.value for s in IMPLEMENTED_PLANNING_STRATEGIES))
+#: planning strategies the tiers can run under
+STRATEGIES = tuple(sorted(s.value for s in PlanningStrategyName))
 
 
 def strategy_named(name: str) -> PlanningStrategy:
@@ -192,6 +192,8 @@ async def run_once(
         out.wording, goal = paraphrase.goal_for(s.id, s.goal, run, paraphrases)
         s = replace(s, goal=goal)
     chosen = strategy_named(strategy)
+    if isinstance(chosen, AutoStrategy):
+        chosen = chosen.pick(s.goal)[0]  # as the orchestrator does once it knows the goal
     staged = s.flags.staged_planning or chosen.offers_continue  # `staged` offers plan.continue to every goal
     planner = await pool.get(s.fleet, s.flags.retrieval, staged)
     first_ctx = _context(s, run, **({"stage": 1, "max_stages": chosen.max_stages} if staged else {}))

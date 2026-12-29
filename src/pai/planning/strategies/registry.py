@@ -10,11 +10,11 @@ from dataclasses import dataclass
 from loguru import logger
 
 from pai.common.enums.planning import (
-    IMPLEMENTED_PLANNING_STRATEGIES,
     PlanningStrategyName,
     StrategyChosenBy,
 )
 from pai.config.models.orchestration import OrchestratorConfig
+from pai.planning.strategies.auto import AutoStrategy
 from pai.planning.strategies.base import PlanningStrategy, StrategyChoice
 from pai.planning.strategies.hierarchical import HierarchicalLimits, HierarchicalStrategy
 from pai.planning.strategies.single_shot import SingleShotStrategy
@@ -26,11 +26,9 @@ STRATEGY_OVERRIDE_KEY = "planning_strategy"
 
 #: Value of ``StrategyChoice.reason`` for the common cases.
 REASON_CONFIGURED = "configured"
-REASON_ALIAS = "staged_planning alias"
 REASON_OVERRIDE = "dev override"
 REASON_OVERRIDE_REFUSED = "override refused (needs dev tools, development environment and an admin)"
 REASON_OVERRIDE_INVALID = "override is not a strategy name"
-REASON_NOT_IMPLEMENTED = "not implemented yet, using single_shot"
 
 
 @dataclass(frozen=True)
@@ -42,12 +40,8 @@ class StrategyRegistry:
     default_reason: str = REASON_CONFIGURED
 
     def get(self, name: PlanningStrategyName) -> PlanningStrategy:
-        """The strategy called ``name``; a name that is not implemented yet falls back to single_shot with a warning."""
-        found = self.strategies.get(name)
-        if found is not None:
-            return found
-        logger.warning("planning strategy '{}' is not implemented yet; using single_shot", name)
-        return self.strategies[PlanningStrategyName.SINGLE_SHOT]
+        """The strategy called ``name`` (``build_registry`` holds one for every name)."""
+        return self.strategies[name]
 
     def choose(
         self, requested: object | None = None, *, override_allowed: bool = False
@@ -65,11 +59,6 @@ class StrategyRegistry:
             except ValueError:
                 logger.warning("planning strategy override ignored: '{}' is not a strategy name", str(requested)[:40])
                 return self._configured(REASON_OVERRIDE_INVALID)
-            if name not in self.strategies:
-                strategy = self.get(name)  # logs the warning
-                return strategy, StrategyChoice(
-                    strategy=strategy.name, chosen_by=StrategyChosenBy.OVERRIDE, reason=REASON_NOT_IMPLEMENTED
-                )
             return self.strategies[name], StrategyChoice(
                 strategy=name, chosen_by=StrategyChosenBy.OVERRIDE, reason=REASON_OVERRIDE
             )
@@ -81,13 +70,12 @@ class StrategyRegistry:
 
 
 def build_registry(config: OrchestratorConfig) -> StrategyRegistry:
-    """The registry for an orchestrator configuration (startup and every reload).
-
-    ``staged_planning: true`` with ``planning_strategy: single_shot`` selects ``staged`` and logs a deprecation line.
-    """
+    """The registry for an orchestrator configuration (startup and every reload)."""
+    single_shot, staged = SingleShotStrategy(), StagedStrategy(max_stages=config.staged_planning_max_stages)
     strategies: dict[PlanningStrategyName, PlanningStrategy] = {
-        PlanningStrategyName.SINGLE_SHOT: SingleShotStrategy(),
-        PlanningStrategyName.STAGED: StagedStrategy(max_stages=config.staged_planning_max_stages),
+        PlanningStrategyName.SINGLE_SHOT: single_shot,
+        PlanningStrategyName.STAGED: staged,
+        PlanningStrategyName.AUTO: AutoStrategy(single_shot, staged),
         PlanningStrategyName.HIERARCHICAL: HierarchicalStrategy(
             HierarchicalLimits(
                 max_steps=config.hierarchical_max_steps,
@@ -98,15 +86,4 @@ def build_registry(config: OrchestratorConfig) -> StrategyRegistry:
             )
         ),
     }
-    default = config.effective_planning_strategy()
-    reason = REASON_CONFIGURED
-    if config.uses_staged_planning_alias():
-        logger.warning(
-            "orchestration.staged_planning is deprecated: set orchestration.planning_strategy: staged instead"
-        )
-        reason = REASON_ALIAS
-    if default not in IMPLEMENTED_PLANNING_STRATEGIES:  # the config validator refuses it; a model_construct could not
-        logger.warning("planning strategy '{}' is not implemented yet; using single_shot", default)
-        default = PlanningStrategyName.SINGLE_SHOT
-        reason = REASON_NOT_IMPLEMENTED
-    return StrategyRegistry(strategies=strategies, default=default, default_reason=reason)
+    return StrategyRegistry(strategies=strategies, default=config.planning_strategy)

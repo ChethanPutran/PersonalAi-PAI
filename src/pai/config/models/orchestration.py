@@ -2,38 +2,43 @@
 generation, the fast chat path, capability retrieval, task references and related planner options.
 """
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from pai.common.enums.llm import LLMRouteName
 from pai.common.enums.planning import (
-    IMPLEMENTED_PLANNING_STRATEGIES,
     CapabilityRetrievalMode,
     CapabilityWordRanking,
     PlanningStrategyName,
 )
+from pai.config.models.orchestration_layout import add_layout
+
+#: The on/off switch that chose the staged strategy before `planning_strategy` existed. Read, never kept.
+_OLD_STAGED_SWITCH = "staged_planning"
+
+
+def convert_staged_switch(data: dict[str, Any]) -> dict[str, Any]:
+    """``data`` (a whole configuration) with the old ``orchestration.staged_planning`` switch turned into
+    ``planning_strategy``, so there is ONE setting and Settings shows what runs (ISS-0471).
+
+    ``true`` beside ``single_shot`` (or no strategy) meant ``staged`` and still does; any other strategy already won."""
+    section = data.get("orchestration")
+    if not isinstance(section, dict) or _OLD_STAGED_SWITCH not in section:
+        return data
+    section = dict(section)
+    switch = section.pop(_OLD_STAGED_SWITCH)
+    on = switch if isinstance(switch, bool) else str(switch).strip().lower() in ("true", "1", "yes", "on")
+    if on and section.get("planning_strategy", PlanningStrategyName.SINGLE_SHOT) == PlanningStrategyName.SINGLE_SHOT:
+        section["planning_strategy"] = PlanningStrategyName.STAGED.value
+    return {**data, "orchestration": section}
 
 
 class OrchestratorConfig(BaseModel):
-    """Orchestrator configuration."""
+    """How a request is planned, run, checked and answered."""
 
-    @field_validator("planning_strategy")
-    @classmethod
-    def _planning_strategy_is_built(cls, value: PlanningStrategyName) -> PlanningStrategyName:
-        """Refuse a strategy that is named but not implemented yet, instead of silently running something else."""
-        if value not in IMPLEMENTED_PLANNING_STRATEGIES:
-            built = ", ".join(sorted(s.value for s in IMPLEMENTED_PLANNING_STRATEGIES))
-            raise ValueError(f"planning strategy '{value.value}' is not implemented yet (available: {built})")
-        return value
-
-    def uses_staged_planning_alias(self) -> bool:
-        """True when the deprecated ``staged_planning: true`` is what selects the staged strategy."""
-        return self.staged_planning and self.planning_strategy is PlanningStrategyName.SINGLE_SHOT
-
-    def effective_planning_strategy(self) -> PlanningStrategyName:
-        """The configured strategy after applying the ``staged_planning`` compatibility alias."""
-        return PlanningStrategyName.STAGED if self.uses_staged_planning_alias() else self.planning_strategy
+    # A new setting also gets a place on the Settings page: orchestration_layout.py.
+    model_config = ConfigDict(json_schema_extra=add_layout)
 
     goal_tokens_trace_size: int = Field(default=200)
     memory_recall_limit: int = Field(default=5)
@@ -100,17 +105,18 @@ class OrchestratorConfig(BaseModel):
     # When a plan needed correcting and the corrected plan then worked, keep the kind of mistake (a code from a closed
     # set, never text) with the goal's procedure and warn the planner next time (planning/lessons.py). Off by default.
     plan_lessons: bool = Field(default=False)
-    # Let the planner stop at `plan.continue` when a later step depends on what an earlier one finds (which files,
-    # what a page says): the first stage runs, then the planner plans the rest from the real results
-    # (planning/staging.py). Costs one more planner call, only for goals that need it. Off by default.
-    # DEPRECATED alias of `planning_strategy: staged` (true with the default strategy = staged; logs a deprecation line).
-    staged_planning: bool = Field(default=False)
     # How a goal becomes a plan (PAI-ORCH-031, planning/strategies/): single_shot = one planner call (the default),
-    # staged = plan.continue stages (what staged_planning did), hierarchical = an outline first, then ONE step expanded
-    # and run at a time (planning/strategies/hierarchical.py; budgets below). `auto` is named but not built yet and is
-    # refused until it is. Reloadable from the Settings page (group `planning`); a request already running keeps
+    # staged = plan.continue stages (the old staged_planning switch, still read by convert_staged_switch), hierarchical = an outline first, then ONE step expanded
+    # and run at a time (planning/strategies/hierarchical.py; budgets below). `auto` = staged for a goal
+    # whose later step depends on what an earlier one finds, else single_shot (planning/strategies/auto.py: by the goal's
+    # words, no model call). Reloadable from the Settings page (group `planning`); a request already running keeps
     # the strategy it started with.
-    planning_strategy: PlanningStrategyName = Field(default=PlanningStrategyName.SINGLE_SHOT)
+    planning_strategy: PlanningStrategyName = Field(
+        default=PlanningStrategyName.SINGLE_SHOT,
+        description="single_shot: the whole plan at once. staged: run the first part, then plan the rest from its "
+        "results. hierarchical: an outline first, then one step at a time. auto: staged when a later step depends on "
+        "what an earlier one finds, else single_shot.",
+    )
     # Budgets of the `hierarchical` strategy (PAI-ORCH-031 4.3). Over any of them the plan stops cleanly and the reply
     # says what ran and what did not. Planner calls count one per outline, expansion or revision request (a call that
     # corrects its own plan may spend more model calls inside it). Reloadable (group `planning`).

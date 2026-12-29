@@ -61,7 +61,13 @@ from pai.orchestration.outcome_judge import OutcomeJudge
 from pai.orchestration.pending_question import PendingQuestions, resume_goal
 from pai.orchestration.recovery_flow import RecoveryFlow
 from pai.orchestration.reply_composer import ReplyComposer
-from pai.orchestration.request_strategy import REQUEST_STRATEGY, choose_strategy, legacy_strategy, own_steps
+from pai.orchestration.request_strategy import (
+    REQUEST_STRATEGY,
+    choose_strategy,
+    legacy_strategy,
+    own_steps,
+    settle_strategy,
+)
 from pai.orchestration.resume_flow import OnDone, ResumeFlow
 from pai.orchestration.retry_flow import RetryFlow
 from pai.orchestration.retry_request import (
@@ -284,9 +290,7 @@ class TaskOrchestrator(Manager):
             self.apply_tool_selection(orchestrator_config)
             decomposer.task_references = orchestrator_config.task_references
             decomposer.task_foreach = orchestrator_config.task_foreach
-            decomposer.staged_planning = (
-                orchestrator_config.effective_planning_strategy() is PlanningStrategyName.STAGED
-            )
+            decomposer.staged_planning = orchestrator_config.planning_strategy is PlanningStrategyName.STAGED
             decomposer.constrain_capability_ids = orchestrator_config.constrain_capability_ids
             decomposer.constrain_plan_output = orchestrator_config.constrain_plan_output
         verifier = getattr(self.planner, "verifier", None)
@@ -300,7 +304,7 @@ class TaskOrchestrator(Manager):
             self.dag_scheduler.resource_locks = orchestrator_config.resource_locks
             self.dag_scheduler.taint_tracking = orchestrator_config.task_reference_taint
         self.plan_lessons = orchestrator_config.plan_lessons
-        self.staged_planning = orchestrator_config.effective_planning_strategy() is PlanningStrategyName.STAGED
+        self.staged_planning = orchestrator_config.planning_strategy is PlanningStrategyName.STAGED
         # The live strategies (planning/strategies/): replaced as a whole by the settings reload (config/reload.py).
         self.strategies: StrategyRegistry = build_registry(orchestrator_config)
         logger.info(
@@ -849,14 +853,15 @@ class TaskOrchestrator(Manager):
                 record_follow_up(FollowUpKind.CORRECTION if pending.failed else FollowUpKind.ANSWER, pending.request_id)
             await self._snapshot_devices(user_id)
             await self._announce_goal(goal, execution_context, source_device_id)
-            strategy, planning_context = await self._planning_inputs(execution_context, context or {}, source_device_id)
-
             # ---- "try again" (PAI-ORCH-035 phase B): rerun the same plan, plan it again, or explain first ----
             retry_turn = None if own_steps else await RetryFlow(self).turn(goal, execution_context)
             if retry_turn is not None and retry_turn.planning_goal:
                 planning_goal = retry_turn.planning_goal
             elif retry_turn is not None and retry_turn.plan is not None:
                 planning_goal = retry_turn.plan.goal  # the request being rerun, not the words "try again"
+            strategy, planning_context = await self._planning_inputs(
+                execution_context, context or {}, source_device_id, planning_goal
+            )
 
             turn = RequestTurn(
                 goal=goal,
@@ -982,7 +987,11 @@ class TaskOrchestrator(Manager):
             self._emit_status(context, "planning", "Understanding your request...")
 
     async def _planning_inputs(
-        self, context: ExecutionContext, request_context: dict[str, Any], source_device_id: str | None
+        self,
+        context: ExecutionContext,
+        request_context: dict[str, Any],
+        source_device_id: str | None,
+        planning_goal: str,
     ) -> tuple[PlanningStrategy, dict[str, Any]]:
         """The strategy of this request and what its planner is told."""
         tracer = get_tracer()
@@ -990,7 +999,7 @@ class TaskOrchestrator(Manager):
         planning_context.update(request_context)
         planning_context["user_id"] = context.user_id
         planning_context["source_device_id"] = source_device_id
-        strategy = self._request_strategy()
+        strategy = settle_strategy(self._request_strategy(), planning_goal)
         planning_context[OFFER_CONTINUE_CONTEXT_KEY] = strategy.offers_continue  # the planner offers plan.continue
         planning_context.pop(STRATEGY_OVERRIDE_KEY, None)  # a request knob, not planner input
         pinned = REQUEST_STRATEGY.get()

@@ -48,7 +48,7 @@ from pai.config.models.maps import MapsConfig
 from pai.config.models.memory import MemoryConfig
 from pai.config.models.notification_feed import NotificationFeedConfig
 from pai.config.models.ocr import OcrConfig
-from pai.config.models.orchestration import OrchestratorConfig
+from pai.config.models.orchestration import OrchestratorConfig, convert_staged_switch
 from pai.config.models.plugin import PluginConfig
 from pai.config.models.prompts import PromptsConfig
 from pai.config.models.redis import RedisConfig
@@ -323,6 +323,7 @@ class Config(BaseSettings):
         if isinstance(data, dict):
             from pai.config.strict import format_unknown, unknown_keys
 
+            data = convert_staged_switch(data)
             bad = unknown_keys(data, cls)
             if bad:
                 raise ValueError(f"unknown setting(s) in the configuration: {format_unknown(bad)}")

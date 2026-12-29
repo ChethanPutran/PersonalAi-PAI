@@ -15,19 +15,12 @@ class PlanningStrategyName(StrEnum):
     AUTO = "auto"
 
 
-#: The strategies that exist today. ``auto`` is named so the setting and the traces already have their final
-#: vocabulary, but it is built in a later phase: the config refuses it until then.
-IMPLEMENTED_PLANNING_STRATEGIES: frozenset[PlanningStrategyName] = frozenset(
-    {PlanningStrategyName.SINGLE_SHOT, PlanningStrategyName.STAGED, PlanningStrategyName.HIERARCHICAL}
-)
-
-
 class StrategyChosenBy(StrEnum):
     """Who picked the strategy of a request (trace attribute ``chosen_by``)."""
 
     CONFIG = "config"  # orchestration.planning_strategy (or its staged_planning alias)
     OVERRIDE = "override"  # the dev-only per-request override
-    AUTO = "auto"  # the `auto` strategy's own rules (phase 4)
+    AUTO = "auto"  # the `auto` strategy's own rules
     SKILL = "skill"  # a skill run: the user's own steps are the outline, whatever the configured strategy is
 
 
