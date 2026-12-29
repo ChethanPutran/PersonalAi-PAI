@@ -1,7 +1,7 @@
 """Regression guard for the admin console at the EXISTING url (GET /api/v1/system/admin).
 
 The console was rebuilt in the HUD design as native ES modules. Every tab of the ORIGINAL single-file page
-must still exist, each backed by the same endpoints, and the original page stays reachable at /admin/legacy.
+must still exist, each backed by the same endpoints (the original page itself was removed, ISS-0459).
 Runs against a REAL uvicorn process (isolated temp DB). JS execution is covered by browser/screenshots.mjs.
 """
 
@@ -19,7 +19,6 @@ from pai.common.enums.appearance import AppLook
 
 ADMIN = Path(__file__).parent.parent.parent / "src" / "pai" / "api" / "admin"
 STATIC = ADMIN / "static"
-LEGACY_SRC = ADMIN / "admin_legacy.html"
 EMAIL, PASSWORD = "admin@example.com", "password123"
 P = "/api/v1/system"
 
@@ -67,13 +66,6 @@ KEPT_IDS = [
     "splitter-detail",
     "raw-pre",
 ]
-ORIGINAL_LEGACY_IDS = """admin-email app btn-collapse-all btn-create-user btn-expand-all btn-refresh-now btn-refresh-tasks
-btn-refresh-traces cards count-devices count-plugins count-tasks count-traces count-users devices-content filter-errors
-filter-live filter-status filter-user live-dot live-text login-btn login-email login-error login-overlay login-password
-logout-btn modal-backdrop modal-body plugins-content raw-pre refresh-interval splitter-aside splitter-detail
-task-filter-status task-filter-user tasks-content toast-container trace-detail-pane trace-header trace-list trace-stats
-tree-container tree-search users-content view-devices view-overview view-plugins view-raw view-tasks view-traces view-users""".split()
-
 
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
@@ -110,13 +102,9 @@ def test_console_is_served_at_the_original_url_with_a_strict_csp_and_no_token(se
     assert '<script type="module" src="/admin/static/js/main.js"></script>' in r.text
 
 
-def test_legacy_page_is_still_reachable_and_is_the_original_file(server):
-    r = httpx.get(server["url"] + f"{P}/admin/legacy")
-    assert r.status_code == 200 and r.text == LEGACY_SRC.read_text(encoding="utf-8")
-    for i in ORIGINAL_LEGACY_IDS:
-        assert f'id="{i}"' in r.text, f"legacy page lost #{i}"
-    for tab in ORIGINAL_TABS:
-        assert f'data-view="{tab}"' in r.text
+def test_the_old_single_file_page_is_gone(server):
+    assert httpx.get(server["url"] + f"{P}/admin/legacy").status_code in (401, 404)
+    assert "admin/legacy" not in (STATIC / "js" / "main.js").read_text() + (STATIC / "index.html").read_text()
 
 
 def test_every_original_tab_exists_in_the_new_console_and_loads_its_module(server):

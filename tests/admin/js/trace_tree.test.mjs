@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFlatTree, visibleRows, barGeometry, traceBounds, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, kindFamily, llmOther } from '../../../src/pai/api/admin/static/js/trace_tree.js';
+import { buildFlatTree, visibleRows, toggleBranch, barGeometry, traceBounds, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, kindFamily, llmOther } from '../../../src/pai/api/admin/static/js/trace_tree.js';
 import { fmtMs, fmtEpoch, humanDuration } from '../../../src/pai/api/admin/static/js/format.js';
 
 const ev = (span, parent, kind, name, ts, extra = {}) => ({ trace_id: 't', span_id: span, parent_span_id: parent, kind, name, timestamp: ts, attributes: {}, ...extra });
@@ -49,7 +49,7 @@ test('visibleRows honours expansion state and the name filter', () => {
   assert.equal(collapseAllKeepRoots(flat).size, 1);
 });
 
-test('collapsing a row hides everything below it and opening it again restores what was expanded (ISS-0453)', () => {
+test('a closed row hides everything below it (ISS-0453)', () => {
   const flat = buildFlatTree(EVENTS);
   const names = (open) => visibleRows(flat, open).map((r) => r.node.name);
   const open = expandAll(flat);
@@ -59,6 +59,18 @@ test('collapsing a row hides everything below it and opening it again restores w
   assert.equal(names(open).length, flat.length);
   open.delete('exec');
   assert.deepEqual(names(open), ['run', 'planner', 'llm:x', 'dag']);              // only that branch closes
+});
+
+test('closing a parent closes all its children: opened again, it shows one level (ISS-0460)', () => {
+  const flat = buildFlatTree(EVENTS);
+  const root = flat[0].node; const open = expandAll(flat);
+  toggleBranch(root, open);
+  assert.deepEqual(visibleRows(flat, open).map((r) => r.node.id), ['root']);
+  toggleBranch(root, open);
+  assert.deepEqual(visibleRows(flat, open).map((r) => r.node.id), ['root', ...root.children.map((c) => c.id)]);
+  const before = new Set(open); const leaf = flat.find(({ node }) => !node.children.length).node;
+  toggleBranch(leaf, open);
+  assert.deepEqual(open, before);                                                 // a row without children does nothing
 });
 
 test('barGeometry stays inside the track and has a minimum width', () => {

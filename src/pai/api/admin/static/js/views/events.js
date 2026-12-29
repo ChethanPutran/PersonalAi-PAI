@@ -14,7 +14,7 @@ export async function mount(container, ctx) {
   const kinds = new Set(); const filter = { text: '' };
   const sort = { key: 'time', dir: -1 };                  // newest first, as before; the column headers change it
   let found = []; let foundFor = ''; let searchTimer = 0;  // history rows matching the text filter beyond the loaded window
-  const list = h('div', { class: 'events', role: 'log', 'aria-live': 'off', 'aria-label': 'Live event log' });
+  const list = h('div', { class: 'events fit-scroll', role: 'log', 'aria-live': 'off', 'aria-label': 'Live event log' });
   const counter = h('span', { class: 'sub' });
   const text = h('input', { class: 'input', placeholder: 'Filter (type, id, device, plugin, user, capability, error…)', 'aria-label': 'Filter events', oninput: (e) => { filter.text = e.target.value.trim(); paint(); searchHistory(); } });
   const chip = (k, label) => { const b = h('button', { class: 'filter-chip', 'aria-pressed': 'false', onclick: () => { kinds.has(k) ? kinds.delete(k) : kinds.add(k); b.setAttribute('aria-pressed', String(kinds.has(k))); paint(); } }, label); return b; };
@@ -40,8 +40,8 @@ export async function mount(container, ctx) {
   const headRow = h('div', { class: 'ev ev-head', role: 'row' }, heads[0].cell, heads[1].cell, h('span', { role: 'columnheader', class: 'h-body' }, 'Details'));
   paintHeads();
 
-  container.append(h('div', { class: 'page q-obs q-events' }, pageHead('Events', 'Task, DAG, device, plugin, cloud server, agent, user and audit events from every session: recent history, then live as it happens.', range, pause, clr),
-    h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Stream'), counter, h('div', { class: 'right' }, h('span', { class: 'conn' }, h('span', { class: 'dot live' }), 'live'))),
+  container.append(h('div', { class: 'page fit q-obs q-events' }, pageHead('Events', 'Task, DAG, device, plugin, cloud server, agent, user and audit events from every session: recent history, then live as it happens.', range, pause, clr),
+    h('div', { class: 'card fit-card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Stream'), counter, h('div', { class: 'right' }, h('span', { class: 'conn' }, h('span', { class: 'dot live' }), 'live'))),
       h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search'), text), ...[['task', 'task.*'], ['dag', 'dag.*'], ['device', 'device.*'], ['plugin', 'plugin.*'], ['managed_server', 'server.*'], ['agent', 'agent.*'], ['user', 'user.*'], ['audit', 'audit.*']].map(([k, l]) => chip(k, l))), headRow, list)));
 
   function row(e) {

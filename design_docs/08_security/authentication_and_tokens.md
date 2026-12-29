@@ -132,7 +132,7 @@ cached 30 s; deletion forgets it at once. **Login tokens now die with the accoun
   notices within the 30 s cache (`LoginTokenGuard.jti_is_current`). The cookie is cleared. A token issued before tokens had
   a `jti` answers `revoked: false` and lives until it expires. `POST /auth/logout-all` ("sign out everywhere") sets
   `tokens_valid_after` like a password change and also ends the calling token by its id; audited `sessions_ended`. The
-  admin panel, the legacy admin page, the web chat and settings pages and the app call `/auth/logout` when the user signs out
+  admin panel, the web chat and settings pages and the app call `/auth/logout` when the user signs out
   (best effort; a 401 that already ended the session does not).
 - The `access_token` cookie is `SameSite=Strict`, and a request that authenticated with the COOKIE and is not
   GET/HEAD/OPTIONS must carry an `Origin` (else `Referer`) naming this server (`Host` or `integrations.public_base_url`),

@@ -19,10 +19,10 @@ export async function mount(container, ctx) {
   const user = h('input', { class: 'input', id: 'task-filter-user', placeholder: 'user_id', 'aria-label': 'Filter by user id', oninput: debounce(() => load(), 300) });
   const refresh = btn('Refresh', { ic: 'refresh', onclick: () => load() });
   refresh.id = 'btn-refresh-tasks';
-  const content = h('div', { id: 'tasks-content' });
+  const content = h('div', { class: 'fit-body', id: 'tasks-content' });
   const count = h('span', { class: 'sub' });
-  container.append(h('div', { class: 'page q-obs q-tasks' }, pageHead('Tasks', 'Every task the runtime has seen, across all users. Use Active Tasks for what is running now.', refresh),
-    h('div', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', {}, 'All tasks'), count,
+  container.append(h('div', { class: 'page fit q-obs q-tasks' }, pageHead('Tasks', 'Every task the runtime has seen, across all users. Use Active Tasks for what is running now.', refresh),
+    h('div', { class: 'card fit-card' }, h('div', { class: 'card-head' }, h('h2', {}, 'All tasks'), count,
       h('div', { class: 'right' }, status, h('div', { class: 'search' }, icon('search'), user))), content)));
 
   async function load() {
@@ -64,7 +64,7 @@ export async function mount(container, ctx) {
   function render(tasks) {
     patchInto(content, (content) => {
       if (!tasks.length) { content.append(h('div', { class: 'empty-inline' }, 'No tasks found.')); return; }
-      put(content, h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'tasks-table' },
+      put(content, h('div', { class: 'table-wrap fit-scroll' }, h('table', { class: 'data', id: 'tasks-table' },
         h('thead', {}, h('tr', {}, ['ID', 'Capability', 'User', 'Status', 'Device', 'Created', 'Actions'].map((c) => h('th', { scope: 'col' }, c)))),
         h('tbody', {}, tasks.map((t) => h('tr', {},
           h('td', {}, h('code', {}, t.id.slice(0, 12))), h('td', {}, t.capability || '—'), h('td', {}, h('code', {}, t.user_id ? t.user_id.slice(0, 8) : '—')),

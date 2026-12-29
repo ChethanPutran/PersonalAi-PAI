@@ -178,8 +178,8 @@ def test_admin_can_be_disabled_entirely(tmp_path):
     app = create_application(cfg)
     with TestClient(app) as c:
         assert c.get("/admin/static/js/main.js").status_code == 404  # no assets mounted
-        page = c.get("/api/v1/system/admin")  # the page route falls back to the self-contained legacy page
-        assert page.status_code == 200 and "inline" not in page.text[:0] and 'id="login-overlay"' in page.text
+        page = c.get("/api/v1/system/admin")  # says that it is off, and how to turn it on
+        assert page.status_code == 404 and "admin.enabled" in page.text
         r = c.get("/api/v1/admin/overview")  # no API mounted either
         assert r.status_code in (401, 404)  # (401 from auth middleware first)
         assert c.get("/openapi.json").status_code == 200

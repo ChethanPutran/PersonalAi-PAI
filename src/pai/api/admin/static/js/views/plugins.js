@@ -13,10 +13,10 @@ import { isBuiltin, versionLabel, platformsLabel, countsLine, userStates, enable
 
 export async function mount(container, ctx) {
   const quiet = isQuiet();
-  const body = h('div', { class: 'card plugins-card' });
+  const body = h('div', { class: 'card fit-card plugins-card' });
   const counts = h('span', { class: 'plugins-counts', id: 'plugins-counts' });
   const devNote = h('div', { class: 'plugins-dev-note' });
-  const listPage = h('div', { class: 'page' }, quiet
+  const listPage = h('div', { class: 'page fit' }, quiet
     ? pageHead('Plugins', 'Catalog, installations and where each plugin is enabled.', counts)
     : pageHead('Plugins', 'Catalog, installations and where each plugin is enabled.', btn('Refresh', { ic: 'refresh', onclick: () => ctx.adminData.refresh() })),
   quiet ? devNote : null, body);
@@ -138,7 +138,7 @@ export async function mount(container, ctx) {
       const plugins = data.plugins || [];
       if (!plugins.length) { body.append(h('div', { class: 'empty-inline' }, 'No plugins in catalog.')); return; }
       const clickable = devTools() || quiet;
-      body.append(h('div', { class: 'table-wrap' }, h('table', { class: 'data', id: 'plugins-table' },
+      body.append(h('div', { class: 'table-wrap fit-scroll' }, h('table', { class: 'data', id: 'plugins-table' },
         h('thead', {}, h('tr', {}, ['Plugin', 'Version', 'Platforms', 'Installs', 'Enabled', 'Details'].map((c) => h('th', { scope: 'col', class: c === 'Installs' || c === 'Enabled' ? 'num' : '' }, quiet && c === 'Details' ? h('span', { class: 'sr-only' }, c) : c)))),
         h('tbody', {}, plugins.map((p) => {
           const name = quiet

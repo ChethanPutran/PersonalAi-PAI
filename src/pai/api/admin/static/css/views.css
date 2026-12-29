@@ -79,7 +79,7 @@
 .row { display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; }
 
 /* ---- Events ---- */
-.events { font-family: var(--font-mono); font-size: var(--fs-xs); max-height: calc(100vh - 330px); min-height: 320px; overflow: auto; }
+.events { font-family: var(--font-mono); font-size: var(--fs-xs); overflow: auto; }
 .ev { display: grid; grid-template-columns: 92px 150px minmax(0, 1fr); gap: var(--s-3); padding: var(--s-2) var(--s-5); border-bottom: 1px solid var(--line); align-items: baseline; }
 .ev:hover { background: var(--bg-3); }
 .ev .time { color: var(--text-faint); } .ev .type { font-weight: 600; } .ev .body { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -414,3 +414,37 @@ tr.plab-row:hover, tr.plab-row:focus-visible { background: var(--bg-2); }
 .bk-note { margin: 0; color: var(--text-dim); }
 .bk-cmd { display: block; white-space: pre-wrap; word-break: break-all; }
 .bk-card > .btn { align-self: flex-start; }
+
+/* A list page that fits the window (Tasks, Events, Plugins, Audit log, Alerts): the page stands still and only the rows
+   scroll, under a head that stays. Phones keep one scrolling page (shell.css: one card per row). */
+.events.fit-scroll { min-height: 200px; }
+@media (min-width: 761px) {
+  .main:has(> .page.fit:not([hidden])) { padding-bottom: var(--s-5); }
+  .page.fit:not([hidden]) { height: 100%; min-height: 26rem; }   /* a very low window scrolls the page instead of hiding the list */
+  .page.fit > :not(.fit-card, .alerts-grid) { flex: none; }
+  .fit-card { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .fit-card > * { flex: none; }
+  .fit-card > .fit-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+  .page.fit .fit-scroll { flex: 1 1 0; min-height: 0; overflow: auto; }
+  .page.fit .fit-scroll::after { content: ""; display: block; height: var(--s-9); }   /* the last row scrolls clear of the Ask AI button */
+}
+@media (min-width: 1001px) {
+  .page.fit > .alerts-grid { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .alerts-rules.fit-card { align-self: start; max-height: 100%; }
+  .page.fit .alerts-rules .fit-scroll { flex: 0 1 auto; } .page.fit .alerts-rules .fit-scroll::after { display: none; }
+}
+@media (max-width: 1000px) {   /* rules above alerts: the page scrolls, the alerts keep their own box */
+  .page.fit.alerts-page { height: auto; }
+  .page.fit .alerts-rules .fit-scroll { flex: none; } .page.fit .alerts-rules .fit-scroll::after { display: none; }
+  .page.fit .alerts-recent .fit-scroll { flex: none; max-height: 70vh; overflow: auto; }
+}
+
+/* Resources: cards of very different heights in two balanced columns, Providers full width below */
+.rs-flow { columns: 2; column-gap: var(--s-4); }
+.rs-flow > .card { break-inside: avoid; margin-bottom: var(--s-4); }
+@media (max-width: 1000px) { .rs-flow { columns: 1; } }
+#providers-card table.data { table-layout: fixed; }
+#providers-card table.data th:nth-child(1) { width: 20%; }
+#providers-card table.data :is(th:nth-child(3), th:nth-child(4)) { width: 16%; }
+#providers-card table.data th:nth-child(5) { width: 100px; }
+#providers-card table.data td { white-space: normal; overflow-wrap: anywhere; }

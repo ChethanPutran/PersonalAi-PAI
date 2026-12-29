@@ -25,11 +25,11 @@ export async function mount(container, ctx) {
   const topActions = quiet ? h('div', { class: 'topbar-actions', id: 'alerts-actions' }, checkBtn) : null;
   if (topActions) document.querySelector('.topbar .q-live')?.before(topActions);
 
-  const rulesCard = h('section', { class: 'card alerts-rules', 'aria-label': 'Rules' });
-  const recentCard = h('section', { class: 'card alerts-recent', 'aria-label': 'Recent alerts' });
+  const rulesCard = h('section', { class: 'card fit-card alerts-rules', 'aria-label': 'Rules' });
+  const recentCard = h('section', { class: 'card fit-card alerts-recent', 'aria-label': 'Recent alerts' });
   const seg = h('div', { class: quiet ? 'seg q-seg' : 'seg', role: 'group', 'aria-label': 'Show' },
     ['open', 'all'].map((v) => h('button', { type: 'button', 'data-v': v, onclick: () => { state.filter = v; loadAlerts(); } }, v === 'open' ? 'Open' : 'All')));
-  const page = h('div', { class: 'page alerts-page' },
+  const page = h('div', { class: 'page fit alerts-page' },
     pageHead('Alerts', 'Choose what PAI tells you about, and where.', ...(topActions && topActions.isConnected ? [] : [checkBtn])),
     h('div', { class: 'alerts-grid' }, rulesCard, recentCard));
   container.append(page);
@@ -147,7 +147,7 @@ export async function mount(container, ctx) {
       const head = h('div', { class: 'card-head' }, h('h2', {}, 'Rules'));
       if (state.loading && !state.rules) { el.replaceChildren(head, h('div', { class: 'empty-inline' }, 'Loading…')); return; }
       if (state.error && !state.rules) { el.replaceChildren(head, errorState(state.error, load)); return; }
-      el.replaceChildren(head, h('div', { class: 'alert-rules' }, (state.rules?.rules || []).map(ruleRow)));
+      el.replaceChildren(head, h('div', { class: 'alert-rules fit-scroll' }, (state.rules?.rules || []).map(ruleRow)));
     });
     patchInto(recentCard, (el) => {
       const n = openCount(state.alerts);
@@ -160,7 +160,7 @@ export async function mount(container, ctx) {
           state.filter === 'open' ? 'Nothing needs you right now.' : 'No alerts yet.'));
         return;
       }
-      el.replaceChildren(head, h('div', { class: 'alert-list' }, items.map(alertRow)));
+      el.replaceChildren(head, h('div', { class: 'alert-list fit-scroll' }, items.map(alertRow)));
     });
   }
 

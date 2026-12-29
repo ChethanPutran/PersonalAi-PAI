@@ -18,7 +18,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_admin, get_db
-from pai.api.security_headers import page_response
 from pai.app_context import PAIAppContext, get_app_context
 from pai.appearance import current_look, stamp_look
 from pai.common.enums.account import AccountStatus
@@ -51,7 +50,6 @@ router = APIRouter(prefix="/system", tags=["system"])
 _STARTED_AT = time.time()
 _ADMIN_DIR = Path(__file__).resolve().parent.parent / "admin"
 _ADMIN_HTML = _ADMIN_DIR / "static" / "index.html"  # the HUD admin console (strict CSP, ES modules)
-_ADMIN_LEGACY_HTML = _ADMIN_DIR / "admin_legacy.html"  # the previous single-file page, kept as a safety net
 
 
 # ============================================================
@@ -952,8 +950,11 @@ async def admin_panel(context: PAIAppContext = Depends(get_app_context)) -> HTML
     from pai.api.admin.static_app import CSP, SECURITY_HEADERS
 
     if context.admin is None:
-        # admin.enabled=false: the console's assets/API are not mounted, so serve the self-contained legacy page.
-        return _legacy_page(host=None)
+        # admin.enabled=false: the console's assets and API are not mounted, so there is nothing to serve.
+        return HTMLResponse(
+            "<h1>Admin panel is off</h1><p>Set <code>admin.enabled: true</code> in the configuration and restart.</p>",
+            status_code=404,
+        )
     if not _ADMIN_HTML.exists():
         return HTMLResponse(
             f"<h1>Admin panel not installed</h1><p>Expected file: {_ADMIN_HTML}</p>",
@@ -965,18 +966,6 @@ async def admin_panel(context: PAIAppContext = Depends(get_app_context)) -> HTML
         page,
         headers={"Content-Security-Policy": CSP, "Cache-Control": "no-cache", **SECURITY_HEADERS},
     )
-
-
-@router.get("/admin/legacy", response_class=HTMLResponse)
-async def admin_panel_legacy(request: Request) -> HTMLResponse:
-    """The previous single-file admin page — a safety net. Its one inline script is allowed by hash (ISS-0441)."""
-    return _legacy_page(host=request.headers.get("host"))
-
-
-def _legacy_page(*, host: str | None) -> HTMLResponse:
-    if not _ADMIN_LEGACY_HTML.exists():
-        return HTMLResponse("<h1>Legacy admin page not installed</h1>", status_code=404)
-    return page_response(_ADMIN_LEGACY_HTML.read_text(encoding="utf-8"), host=host)
 
 
 # ============================================================

@@ -11,10 +11,10 @@
 | Implementation status | Implemented. Verified: `tests/admin` Python tests (included in 297 passed / 1 env failure) and `node --test tests/admin/js/*.test.mjs` (140 tests, 134 pass, 0 fail) on 2026-12-11 |
 | Owner | API / server |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Version | 1.3 |
 | Related Documents | [api_routes_and_middleware.md](api_routes_and_middleware.md), [authorization_review.md](authorization_review.md), [../07_observability/README.md](../07_observability/README.md) |
 | Related ADRs | none yet |
-| Implementation References | `src/pai/api/admin/` (`service.py`, `history.py`, `events.py`, `demos.py`, `models.py`, `static_app.py`, `audit_bridge.py`, `test_capabilities.py`, `static/`, `admin_legacy.html`), `src/pai/api/routes/{admin,system,observability,admin_ai}.py` |
+| Implementation References | `src/pai/api/admin/` (`service.py`, `history.py`, `events.py`, `demos.py`, `models.py`, `static_app.py`, `audit_bridge.py`, `test_capabilities.py`, `static/`), `src/pai/api/routes/{admin,system,observability,admin_ai}.py` |
 
 ## 2. Problem Statement
 
@@ -27,7 +27,7 @@ Goals: admin-only, re-checked against the DB; strict CSP; no CDN. Non-goals: mul
 ## 4. Current Implementation
 
 ### 4.1 Pages and assets
-- `GET /api/v1/system/admin` (public shell, `routes/system.py:593`): serves `static/index.html` with `Content-Security-Policy` (default-src none, script/style self, connect-src self, frame-ancestors none), `X-Frame-Options: DENY`, `nosniff`. If `admin.enabled` is false the legacy single-file page (`admin_legacy.html`, inline script, **no CSP**) is served instead. `GET /system/admin/legacy` is public and always available.
+- `GET /api/v1/system/admin` (public shell, `routes/system.py:593`): serves `static/index.html` with `Content-Security-Policy` (default-src none, script/style self, connect-src self, frame-ancestors none), `X-Frame-Options: DENY`, `nosniff`. If `admin.enabled` is false it answers 404 with a line saying how to turn the panel on. The previous single-file page (`/system/admin/legacy`) was removed (ISS-0459).
 - `/admin/static/*` (`AdminStaticFiles`, mounted only when `admin.enabled`; public prefix in the middleware): per-file CSP, `Cache-Control: no-cache`. Only `terminal.html` gets `style-src 'unsafe-inline'` (xterm.js). Contents: `index.html`, `terminal.html`, `css/` (9), `fonts/` (OFL licenced), `js/` (~35 ES modules + `views/` 18), `vendor/` (xterm).
 - The shell holds no data; every API call needs a bearer token. The SPA keeps the token in `localStorage` (`static/js/api.js:6-29`), although the file's header comment says "memory + sessionStorage only" (stale comment). A script injection on an admin-origin page would therefore read it; CSP (no inline script) is the mitigation.
 - `/theme/*` (home router) serves 8 whitelisted fonts/CSS to the public site, independent of `admin.enabled`.
@@ -54,7 +54,7 @@ Confirmed: admin routes require the admin dependency (route inventory: `admin` 2
 - Admin SPA token in `localStorage`; no idle timeout (token lives 7 days).
 - `POST /system/actions/execute` and the admin "run goal" let an admin act as any user: intended, but the admin identity is only in the audit entry; audit log is in memory (ISS-0010).
 - Demoting yourself / the last admin is allowed (`admin_update_user`: no guard), as is promoting by `PAI_ADMIN_EMAILS` at next login.
-- With `admin.enabled: false` the `/admin/*` API and static assets are not mounted, but all `/system/*` admin routes and the public legacy page remain.
+- With `admin.enabled: false` the `/admin/*` API and static assets are not mounted, but all `/system/*` admin routes remain.
 - Test gaps: no test that every `/system/*` and `/admin/*` route rejects a non-admin (only a sample); `test_admin_ai_live.py` is live-only and not run.
 
 ## 7. Tests
@@ -67,6 +67,8 @@ Confirmed: admin routes require the admin dependency (route inventory: `admin` 2
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial audit document | Design documentation pass |
 | 2026-12-11 | 1.1 | Plugins tab: dev-only Plugin Lab (row click opens manifest viewer, manual test, LLM test); `overview.dev_tools_enabled`; see [PAI-PLG-014](../02_plugin_system/admin_plugin_lab.md) | New feature |
+| 2026-12-29 | 1.2 | Long lists (Tasks, Events, Plugins, Audit log, Alerts) fit the window: `page fit` / `fit-card` / `fit-scroll` in `css/views.css`, only the rows scroll and the head stays (phones keep one scrolling page). Resources: cards of different heights flow into two balanced columns, Providers takes the full width so its Probe column shows. The legacy page and its menu entry are gone. | ISS-0459 |
+| 2026-12-29 | 1.3 | Closing a row of the trace tree closes all its children too (`toggleBranch`), and its triangle sits beside the row, after the indent | ISS-0460 |
 
 ## Deep audit 2026-12-11
 
