@@ -8,9 +8,9 @@
 | Title | Selectable planning strategies: `single_shot`, `staged`, `hierarchical`, `auto` (`orchestrator.planning_strategy`) |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
-| Implementation status | Phase 1 done (interface and no-op move): `PlanningStrategyName`, the `PlanningStrategy` protocol, `StrategyRegistry`, `SingleShotStrategy` and `StagedStrategy` wrapping today's code, `orchestration.planning_strategy` (+ the `staged_planning` alias), the `planning` live reload group, the dev-only per-request override and the `orchestrator.strategy` trace span. `hierarchical` and `auto` are named in the enum but refused by the config until phases 3 and 4. Phase 2 done: the tier runner compares strategies (`--strategy all`, calls, tokens, latency, rejections, replans, cost per pass; section 10.2). Phase 3 done: `hierarchical` is built and selectable (outline, expand one step at a time, run, revise, re-expand once, budgets, persistence, resume, cancel; section 10.3); `auto` is still refused. Tests: `tests/planning/test_planning_strategies.py`, `test_hierarchical_outline.py`, `test_hierarchical_run.py`, `tests/orchestration/test_hierarchical_orchestrator.py`, `tests/prompts/test_hierarchical_prompts.py`, `tests/security/test_hierarchical_security.py` |
-| Created / Updated | 2026-12-14 / 2026-12-14 |
-| Version | 0.5 |
+| Implementation status | Phase 1 done (interface and no-op move): `PlanningStrategyName`, the `PlanningStrategy` protocol, `StrategyRegistry`, `SingleShotStrategy` and `StagedStrategy` wrapping today's code, `orchestration.planning_strategy` (+ the `staged_planning` alias), the `planning` live reload group, the dev-only per-request override and the `orchestrator.strategy` trace span. `hierarchical` and `auto` are named in the enum but refused by the config until phases 3 and 4. Phase 2 done: the tier runner compares strategies (`--strategy all`, calls, tokens, latency, rejections, replans, cost per pass; section 10.2). Phase 3 done: `hierarchical` is built and selectable (outline, expand one step at a time, run, revise, re-expand once, budgets, persistence, resume, cancel; section 10.3); Phase 4 done: `auto` (section 4.4, measured in 11.6); a strategy name is never refused any more. Tests: `tests/planning/test_planning_strategies.py`, `test_hierarchical_outline.py`, `test_hierarchical_run.py`, `tests/orchestration/test_hierarchical_orchestrator.py`, `tests/prompts/test_hierarchical_prompts.py`, `tests/security/test_hierarchical_security.py` |
+| Created / Updated | 2026-12-14 / 2026-12-29 |
+| Version | 0.7 |
 | 0.6 | 2026-12-15 | Added the optimisation framing, targets and budget (section 11.5), proposed for the owner to confirm |
 | 0.4 | 2026-12-14 | Phase 2 built: strategy comparison in the tier runner (section 10.2) |
 | Related | [staged_planning.md](staged_planning.md) (PAI-ORCH-018, the data channel, taint and `plan.continue`), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [plan_scenarios_live.md](plan_scenarios_live.md) (tier A), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033, tiers 0, B and C and the baseline), [builtin_switching_and_text.md](../../12_builtin_plugins/builtin_switching_and_text.md) (`text.render_list`, list to text), [invented_capability_ids.md](invented_capability_ids.md) (PAI-ORCH-032),  [task_references_design.md](task_references_design.md) (PAI-ORCH-013, `$ref`, taint), [plan_checks.md](plan_checks.md) (PAI-ORCH-017), [../execution_engine/plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020), [../../11_agents_and_automation/README.md](../../11_agents_and_automation/README.md) (long-running agents, a different mechanism) |
@@ -70,17 +70,15 @@ Two levels, and the plan is built over time:
 
 Best for: long goals (about six steps or more), goals mixing devices and plugins, goals with several data-dependent steps. Costs more planner calls (outline + one per step + occasional revise) but each call is small, which is the point: a short prompt with a short job.
 
-### 4.4 `auto` (new)
+### 4.4 `auto`
 
-Chooses `single_shot`, `staged` or `hierarchical` for one request, deterministically, before planning, and records the choice and the reason in the trace (`orchestrator.strategy`: `strategy`, `how`, `features`). Rules, in order (thresholds are config, set from comparison data, not guessed once):
+Chooses `staged` or `single_shot` for one request, deterministically and without a model call, and records it in the trace (`orchestrator.strategy`: `strategy`, `chosen_by: auto`, `reason`). Built as phase 4 (`strategies/auto.py`), from the measurements in section 11 and not from the first proposal, which sent such goals to `hierarchical`:
 
-1. Chat or small talk (the fast router already says CHAT): `single_shot`.
-2. Goal features: number of distinct action verbs and conjunctions ("and then", "after that", "for each"), number of named plugins or devices the capability retrieval picked, presence of data-dependent wording ("the largest", "whichever", "if it says"), goal length. Few features: `single_shot`.
-3. Many features, or a feature that marks a data-dependent choice: `hierarchical`.
-4. `staged` is chosen only where the comparison data shows it winning (for example data-dependent goals with few steps). Until such data exists, `auto` never returns it.
-5. If a strategy's own prerequisite flag is off (for example `task_references` off), or the strategy is disabled in `auto_allowed_strategies`, fall back to `single_shot`.
+1. A goal whose later step depends on what an earlier one FINDS is `staged`: a choice by comparison ("the newest PDF", "the container using the most memory"), "find X and ...", "whichever failed", "the one that ...", "it names a file", "if it is full".
+2. Any other goal is `single_shot`.
+3. `hierarchical` is never picked: 2 to 4 times the planner calls and tokens, and better on no class of goal. It stays selectable by name.
 
-No model call in `auto` v1. A classifier model call may be added later, only if the rules prove too coarse, with a hard timeout and a fallback to rule 2 (same pattern as `FastRouter`).
+The wording rule is English and errs toward `staged`: a needless `staged` costs next to nothing (the planner ends with `plan.continue` only when it needs to), a missed one loses the plan. The pick is made when the goal to plan is known (`request_strategy.settle_strategy`): the answer to a question or "try again" is judged by the request it stands for, and the pick is pinned so that later stages and replans of the request use it. A skill run and a named strategy are never changed. The settings proposed earlier (`auto_allowed_strategies`, `auto_hierarchical_min_features`) were not needed and do not exist.
 
 ## 5. Architecture
 
@@ -108,8 +106,6 @@ TaskOrchestrator.run -> strategy = registry.get(config.planning_strategy | reque
 | Setting | Type, default | Reloadable | Meaning |
 |---|---|---|---|
 | `orchestrator.planning_strategy` | enum `single_shot \| staged \| hierarchical \| auto`, `single_shot` | yes (group `planning` in `config/reload.py` `LIVE_GROUPS`) | The strategy for new requests |
-| `orchestrator.auto_allowed_strategies` | list of enum, `["single_shot", "hierarchical"]` | yes | What `auto` may pick |
-| `orchestrator.auto_hierarchical_min_features` | int, set from data | yes | `auto` threshold |
 | `orchestrator.hierarchical_max_steps` / `_max_tasks_per_step` / `_max_total_tasks` / `_max_planner_calls` | ints | yes | Budget (section 4.3, item 6) |
 | `orchestrator.hierarchical_revise` | bool, true | yes | Allow the revise call |
 | `orchestrator.staged_planning` | bool (existing) | restart | Kept for compatibility: `true` with `planning_strategy: single_shot` behaves as `staged` and logs a one-line deprecation notice. Removed one release later |

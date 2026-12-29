@@ -9,7 +9,7 @@ from loguru import logger
 from pydantic import ValidationError
 
 import pai.orchestration.builtin_plugin_list  # noqa: F401
-from pai.common.enums.planning import IMPLEMENTED_PLANNING_STRATEGIES, PlanningStrategyName, StrategyChosenBy
+from pai.common.enums.planning import PlanningStrategyName, StrategyChosenBy
 from pai.config.app import Config
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.config.reload import LIVE_GROUPS, _group_of, _reload_planning
@@ -101,32 +101,9 @@ def test_staged_stage_budget_comes_from_the_config():
     assert registry(planning_strategy="staged", staged_planning_max_stages=4).choose()[0].max_stages == 4
 
 
-@pytest.mark.parametrize("name", ["auto"])  # `hierarchical` was unbuilt until phase 3
-def test_an_unbuilt_strategy_is_refused_by_the_config_not_silently_replaced(name):
-    with pytest.raises(ValidationError, match="not implemented yet"):
-        OrchestratorConfig(planning_strategy=name)
-    assert {PlanningStrategyName(name)}.isdisjoint(IMPLEMENTED_PLANNING_STRATEGIES)
-
-
 def test_an_unknown_strategy_name_is_refused():
     with pytest.raises(ValidationError):
         OrchestratorConfig(planning_strategy="fastest")
-
-
-def test_a_default_that_slipped_past_the_validator_falls_back_to_single_shot_with_a_warning():
-    lines = []
-    sink = logger.add(lambda m: lines.append(str(m)), level="WARNING")
-    try:
-        reg = build_registry(
-            OrchestratorConfig.model_construct(
-                planning_strategy="auto", staged_planning=False, staged_planning_max_stages=2
-            )
-        )
-    finally:
-        logger.remove(sink)
-    strategy, choice = reg.choose()
-    assert strategy.name is SINGLE and "not implemented" in choice.reason
-    assert any("not implemented yet" in line for line in lines)
 
 
 def test_the_settings_editor_schema_offers_the_strategies_as_an_enum():
@@ -136,12 +113,12 @@ def test_the_settings_editor_schema_offers_the_strategies_as_an_enum():
     assert schema["$defs"][enum_name]["enum"] == [s.value for s in PlanningStrategyName]
 
 
-def test_pai_validate_config_accepts_the_key_and_refuses_an_unbuilt_value(tmp_path):
+def test_pai_validate_config_accepts_every_strategy_and_refuses_an_unknown_one(tmp_path):
     from pai.config.strict import validate_files
 
     ok, bad = tmp_path / "ok.yaml", tmp_path / "bad.yaml"
-    ok.write_text("orchestration:\n  planning_strategy: staged\n")
-    bad.write_text("orchestration:\n  planning_strategy: auto\n")
+    ok.write_text("orchestration:\n  planning_strategy: auto\n")
+    bad.write_text("orchestration:\n  planning_strategy: fastest\n")
     assert validate_files([ok]) == 0
     assert validate_files([bad]) != 0
 
@@ -149,8 +126,8 @@ def test_pai_validate_config_accepts_the_key_and_refuses_an_unbuilt_value(tmp_pa
 def test_the_shipped_config_files_accept_the_key():
     from pai.config import settings_admin as S
 
-    assert S.validate_settings(Config, {"orchestration": {"planning_strategy": "staged"}}, {}) == []
-    assert S.validate_settings(Config, {"orchestration": {"planning_strategy": "auto"}}, {})  # refused
+    assert S.validate_settings(Config, {"orchestration": {"planning_strategy": "auto"}}, {}) == []
+    assert S.validate_settings(Config, {"orchestration": {"planning_strategy": "fastest"}}, {})  # refused
 
 
 # ---------------------------------------------------------------- the per-request override
@@ -164,7 +141,7 @@ def test_the_shipped_config_files_accept_the_key():
         ("staged", False, SINGLE, StrategyChosenBy.CONFIG),  # not allowed: ignored
         ("nonsense", True, SINGLE, StrategyChosenBy.CONFIG),  # not a name: ignored
         ("hierarchical", True, HIER, StrategyChosenBy.OVERRIDE),  # built in phase 3
-        ("auto", True, SINGLE, StrategyChosenBy.OVERRIDE),  # named, not built: single_shot, says so
+        ("auto", True, PlanningStrategyName.AUTO, StrategyChosenBy.OVERRIDE),  # picks once the goal is known
     ],
 )
 def test_the_registry_honours_an_override_only_when_allowed_and_valid(override, allowed, expected, chosen_by):

@@ -4,11 +4,10 @@ generation, the fast chat path, capability retrieval, task references and relate
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
 from pai.common.enums.llm import LLMRouteName
 from pai.common.enums.planning import (
-    IMPLEMENTED_PLANNING_STRATEGIES,
     CapabilityRetrievalMode,
     CapabilityWordRanking,
     PlanningStrategyName,
@@ -17,15 +16,6 @@ from pai.common.enums.planning import (
 
 class OrchestratorConfig(BaseModel):
     """Orchestrator configuration."""
-
-    @field_validator("planning_strategy")
-    @classmethod
-    def _planning_strategy_is_built(cls, value: PlanningStrategyName) -> PlanningStrategyName:
-        """Refuse a strategy that is named but not implemented yet, instead of silently running something else."""
-        if value not in IMPLEMENTED_PLANNING_STRATEGIES:
-            built = ", ".join(sorted(s.value for s in IMPLEMENTED_PLANNING_STRATEGIES))
-            raise ValueError(f"planning strategy '{value.value}' is not implemented yet (available: {built})")
-        return value
 
     def uses_staged_planning_alias(self) -> bool:
         """True when the deprecated ``staged_planning: true`` is what selects the staged strategy."""
@@ -107,8 +97,9 @@ class OrchestratorConfig(BaseModel):
     staged_planning: bool = Field(default=False)
     # How a goal becomes a plan (PAI-ORCH-031, planning/strategies/): single_shot = one planner call (the default),
     # staged = plan.continue stages (what staged_planning did), hierarchical = an outline first, then ONE step expanded
-    # and run at a time (planning/strategies/hierarchical.py; budgets below). `auto` is named but not built yet and is
-    # refused until it is. Reloadable from the Settings page (group `planning`); a request already running keeps
+    # and run at a time (planning/strategies/hierarchical.py; budgets below). `auto` = staged for a goal
+    # whose later step depends on what an earlier one finds, else single_shot (planning/strategies/auto.py: by the goal's
+    # words, no model call). Reloadable from the Settings page (group `planning`); a request already running keeps
     # the strategy it started with.
     planning_strategy: PlanningStrategyName = Field(default=PlanningStrategyName.SINGLE_SHOT)
     # Budgets of the `hierarchical` strategy (PAI-ORCH-031 4.3). Over any of them the plan stops cleanly and the reply

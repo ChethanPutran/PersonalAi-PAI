@@ -8,6 +8,7 @@ from typing import Any
 
 from pai.planning.strategies import (
     STRATEGY_OVERRIDE_KEY,
+    AutoStrategy,
     PlanningStrategy,
     StagedStrategy,
     StrategyChoice,
@@ -49,6 +50,16 @@ async def choose_strategy(
     if requested is not None and orchestrator.dev_tools_enabled() and orchestrator.is_admin_user is not None:
         allowed = await orchestrator.is_admin_user(user_id)
     return registry.choose(requested, override_allowed=allowed)
+
+
+def settle_strategy(strategy: PlanningStrategy, goal: str) -> PlanningStrategy:
+    """What the request runs with, now that the goal to plan is known (an answer or "try again" stands for an earlier
+    one): ``auto`` picks here and its pick is pinned for the rest of the request. Any other strategy is returned as is."""
+    if not isinstance(strategy, AutoStrategy):
+        return strategy
+    picked = strategy.pick(goal)
+    REQUEST_STRATEGY.set(picked)  # `run` resets it to what was there before the request
+    return picked[0]
 
 
 def own_steps(strategy: HierarchicalStrategy) -> tuple[PlanningStrategy, StrategyChoice]:

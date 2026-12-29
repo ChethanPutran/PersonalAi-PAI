@@ -38,14 +38,12 @@ def test_an_outline_cannot_be_cyclic_or_forward_looking_or_too_large():
         raise AssertionError("an invalid outline was accepted")
 
 
-def test_hierarchical_is_built_but_auto_is_still_refused():
-    registry = build_registry(OrchestratorConfig(planning_strategy="hierarchical"))
+def test_auto_never_picks_hierarchical():
+    registry = build_registry(OrchestratorConfig(planning_strategy="auto"))
     assert isinstance(registry.get(PlanningStrategyName.HIERARCHICAL), HierarchicalStrategy)
-    try:
-        OrchestratorConfig(planning_strategy="auto")
-    except ValueError:
-        return
-    raise AssertionError("auto must stay refused")
+    auto = registry.get(PlanningStrategyName.AUTO)
+    for goal in ("Take a photo", "Find the newest log, then restart whichever service failed and tell me"):
+        assert auto.pick(goal)[0].name is not PlanningStrategyName.HIERARCHICAL
 
 
 def test_outline_model_has_no_field_that_can_carry_a_capability():
