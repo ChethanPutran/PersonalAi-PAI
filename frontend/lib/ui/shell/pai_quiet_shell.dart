@@ -11,6 +11,7 @@ import '../widgets/pai/pai.dart';
 import '../search/pai_search.dart';
 import '../search/quiet_search.dart';
 import 'pai_shell.dart';
+import 'tab_navigator.dart';
 
 /// The quiet look's app frame, as in the reviewed mockups (design PAI-FE-011):
 ///  * desktop (>= 1100 px): a 240 px sidebar with the PAI mark, a search field (Ctrl/Cmd K) that opens the app-wide
@@ -71,6 +72,8 @@ class _PaiQuietShellState extends State<PaiQuietShell> {
   /// Desktop: the search is drawn over the content area.
   bool _searchOpen = false;
 
+  final _tabStack = PaiTabStack();
+
   bool get _isApple => defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
@@ -109,7 +112,9 @@ class _PaiQuietShellState extends State<PaiQuietShell> {
     return i < 0 ? null : i;
   }
 
+  /// Opens a destination at its own screen; the one already showing closes the pages it has open.
   void _select(int i) {
+    if (i == widget.index) _tabStack.showRoot();
     setState(() {
       _moreOpen = false;
       _searchOpen = false;
@@ -117,8 +122,28 @@ class _PaiQuietShellState extends State<PaiQuietShell> {
     widget.onSelect(i);
   }
 
+  /// The phone's system back, one level at a time: a page open in the tab (the tab closes it itself), then More for a
+  /// screen opened from there, then Home; only Home leaves the app.
+  void _onPhoneBack(bool didPop, Object? _) {
+    if (didPop || _tabStack.hasOpenPages) return;
+    if (!_moreOpen && !widget.destinations[widget.index].primaryOnPhone) {
+      setState(() => _moreOpen = true);
+    } else {
+      _select(0);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PaiTabStackScope(
+    stack: _tabStack,
+    child: PopScope<Object?>(
+      canPop: widget.wide || (widget.index == 0 && !_moreOpen),
+      onPopInvokedWithResult: _onPhoneBack,
+      child: _frame(context),
+    ),
+  );
+
+  Widget _frame(BuildContext context) {
     final d = context.design;
     if (!widget.wide) return _phone(context);
     return HudBackground(

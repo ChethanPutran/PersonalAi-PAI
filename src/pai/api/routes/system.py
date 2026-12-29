@@ -947,7 +947,7 @@ async def admin_execute_action(
 
 @router.get("/admin", response_class=HTMLResponse)
 async def admin_panel(context: PAIAppContext = Depends(get_app_context)) -> HTMLResponse:
-    from pai.api.admin.static_app import CSP, SECURITY_HEADERS
+    from pai.api.admin.static_app import CSP, SECURITY_HEADERS, asset_version, version_assets
 
     if context.admin is None:
         # admin.enabled=false: the console's assets and API are not mounted, so there is nothing to serve.
@@ -963,7 +963,7 @@ async def admin_panel(context: PAIAppContext = Depends(get_app_context)) -> HTML
     # The look goes on <html> before any script runs, so the quiet look never flashes the HUD (PAI-FE-011 phase 8).
     page = stamp_look(_ADMIN_HTML.read_text(encoding="utf-8"), current_look(context.running_settings))
     return HTMLResponse(
-        page,
+        version_assets(page, asset_version()),
         headers={"Content-Security-Policy": CSP, "Cache-Control": "no-cache", **SECURITY_HEADERS},
     )
 

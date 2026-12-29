@@ -11,6 +11,7 @@ import { createAdminData, fmtInterval } from './admindata.js';
 import { installSelects } from './select.js';
 import { isQuiet } from './look.js';
 import { enableTableSorting } from './table_sort.js';
+import { shouldReload } from './stale_page.js';
 
 let aiWidget = null;   // the floating Ask AI bot (js/ai_widget.js), mounted once per signed-in shell
 export const ROUTES = [
@@ -287,6 +288,17 @@ function paintStatus(st) {
 // ------------------------------------------------------------------ router
 export function navigate(path) { location.hash = `#/${path}`; }
 
+const RELOADED_AT = 'pai.admin.reloadedAt';
+// This tab still runs the code from before a server update: load the page again, at most once a minute.
+function reloadIfStale(error) {
+  try {
+    if (!shouldReload(error, sessionStorage.getItem(RELOADED_AT), Date.now())) return false;
+    sessionStorage.setItem(RELOADED_AT, String(Date.now()));
+  } catch { return false; }   // no session storage: a reload could loop
+  location.reload();
+  return true;
+}
+
 async function route() {
   const [id, ...rest] = (location.hash.replace(/^#\/?/, '') || 'overview').split('/');
   const def = PAGES.find((r) => r.id === id) || PAGES[0];
@@ -304,6 +316,7 @@ async function route() {
     current = view;
     container.focus({ preventScroll: true });
   } catch (e) {
+    if (reloadIfStale(e)) return;
     console.error('[admin] view failed to load', def.id, e);
     container.append(h('div', { class: 'state error', role: 'alert' }, icon('alert'), h('h3', {}, 'This view failed to load'), h('p', {}, String(e.message || e))));
   }
