@@ -651,3 +651,19 @@ HUD layout rules at the end of `views.css`.
 
 - The quiet phone shell used `extendBody: true` with `SafeArea(bottom: false)`, so the page ran under the translucent tab bar and the last rows / bottom inputs were hidden. It is now `extendBody: false` (the page ends above the bar; the blur no longer shows scrolling content).
 - A screen opened from the More page is the shell's body, not a pushed route, so `Navigator.canPop()` was false and it drew no back button. `_withMoreBack` adds a 44 px "‹ More" row above such a screen (key `more-back`). Pushed screens keep their own back buttons. A screen that already draws its own title bar may now show two headers; revisit when those screens get an `embedded` header.
+
+## Change 2026-12-29 (a tab always opens at its own screen, ISS-0464)
+
+- **Cause:** in the quiet look every tab has its own page stack (`PaiTabNavigator`) and nothing ever emptied it, so a
+  tab chosen again showed the page left open in it. Tapping the open tab did nothing. On phones a screen opened from
+  More is not a pushed route, so the system back button closed the app (Settings included). Not run on a phone or
+  emulator (no KVM on the build machine): proven by widget tests with the Android back messages.
+- **Change:** `PaiTabNavigator` closes a tab's pages when the tab is left; the shell closes them when the open tab is
+  tapped again (`PaiTabStack`, handed down by `PaiTabStackScope`). They are removed without an animation, because a
+  hidden tab's tickers are paused. System back on a phone goes from the page to its screen, then More, then Home, and
+  only then out of the app; in the HUD look it goes to Home first.
+- **Stay open on purpose:** a page that refuses to pop (unsaved skill changes) and a `PaiKeptPageRoute` (the
+  terminal opened from a device: closing it would end the shell). A new page that must outlive a tab change uses that route.
+- **Known limit:** on phones, opening More, or moving between a tab bar screen and a More screen, still rebuilds every
+  tab, so a kept page does not survive that (as before this change).
+- **Tests:** `flutter test test/ui/shell_navigation_test.dart` (every tab, tab bar, More, links, system back, desktop).
