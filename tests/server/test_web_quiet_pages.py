@@ -3,6 +3,7 @@ the public "Reset your password" page for an admin-issued code."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -97,7 +98,6 @@ TOKEN_PAGES = ("login.html", "home.html", "chat.html", "settings.html", "help.ht
 @pytest.mark.parametrize("name", TOKEN_PAGES)
 def test_the_sign_in_is_kept_where_every_tab_of_the_browser_sees_it(name):
     """A new tab used to ask for the password again: the token was in sessionStorage, which is per tab."""
-    import re
 
     page = (USER_DIR / name).read_text(encoding="utf-8")
     assert not re.search(r"sessionStorage\.setItem\(\s*(TOKEN_KEY|KEY|k)\b", page), "token written per tab"
@@ -117,10 +117,24 @@ def test_the_home_page_sign_in_asks_for_the_two_step_code():
     """The home page's form stored a missing token when two-step verification was on (ISS-0447)."""
     page = (USER_DIR / "home.html").read_text(encoding="utf-8")
     assert "d.two_factor_required" in page and "askCode(d.challenge_token)" in page
-    assert "/api/v1/auth/login/two-factor" in page and 'id="code"' in page
     assert "if(!token)throw" in page, "a missing token must never be stored"
     assert "localStorage.setItem(TOKEN_KEY,d.access_token)" not in page
     assert "tok==='undefined'" in page, "a token stored as 'undefined' by the old form is dropped"
+
+
+@pytest.mark.parametrize(
+    ("name", "password_form"), [("home.html", "auth-form"), ("login.html", "auth-form"), ("settings.html", "login-form")]
+)
+def test_the_code_step_replaces_the_password_form(name, password_form):
+    """After a right password only the code is asked for: Settings asked for the password again (ISS-0472)."""
+    page = (USER_DIR / name).read_text(encoding="utf-8")
+    assert '<script src="/code-step.js"></script>' in page and "PAICodeStep.mount(" in page
+    code_form = re.search(r'<form[^>]*id="code-form".*?</form>', page, re.S)
+    first_form = re.search(rf'<form[^>]*id="{password_form}".*?</form>', page, re.S)
+    assert code_form and first_form
+    assert 'type="password"' not in code_form.group(0) and "one-time-code" not in first_form.group(0)
+    parts = set(re.findall(r'data-cs="(\w+)"', code_form.group(0)))
+    assert parts == {"sub", "label", "input", "submit", "error", "swap", "back"}
 
 
 def test_the_chat_page_leaves_before_it_is_painted_when_signed_out():

@@ -27,6 +27,7 @@ async def home_page(request: Request) -> HTMLResponse:
 
 _CHAT_PAGE = _PAGE.with_name("chat.html")
 _WEB_DEVICE_JS = _PAGE.with_name("web-device.js")
+_CODE_STEP_JS = _PAGE.with_name("code-step.js")
 _VOICE_PREFS_JS = _PAGE.with_name("voice-prefs.js")
 _APPROVAL_DIALOG_JS = _PAGE.with_name("approval-dialog.js")
 _VOICE_CAPTIONS_JS = _PAGE.with_name("voice-captions.js")
@@ -67,6 +68,18 @@ async def web_device_script() -> Response:
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
     return Response(
         _WEB_DEVICE_JS.read_text(encoding="utf-8"),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.get("/code-step.js", include_in_schema=False)
+async def code_step_script() -> Response:
+    """The code step of a two-step sign-in, shared by the home, sign-in and Settings pages. Static, public."""
+    if not _CODE_STEP_JS.is_file():
+        return Response("/* not installed */", media_type="application/javascript", status_code=500)
+    return Response(
+        _CODE_STEP_JS.read_text(encoding="utf-8"),
         media_type="application/javascript",
         headers={"Cache-Control": "no-cache"},
     )

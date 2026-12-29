@@ -39,6 +39,17 @@ export function resourceBars(latest) {
   if (mem.total) out.push({ label: 'Memory', pct: mem.used_pct, text: `${fmtPct(mem.used_pct)} of ${fmtBytes(mem.total)} (${fmtBytes(mem.available)} free)`, tone: barTone(mem.used_pct) });
   const disk = latest.disk || {};
   if (disk.total) out.push({ label: 'Disk', pct: disk.used_pct, text: `${fmtPct(disk.used_pct)} of ${fmtBytes(disk.total)} (${fmtBytes(disk.free)} free)`, tone: barTone(disk.used_pct) });
+  (latest.gpus || []).forEach((g, i, all) => {
+    if (g.util == null) return;
+    const memory = g.mem_total ? ` · ${fmtBytes(g.mem_used)} of ${fmtBytes(g.mem_total)}` : '';
+    out.push({ label: all.length > 1 ? `GPU ${i + 1}` : 'GPU', pct: g.util, text: `${fmtPct(g.util)}${memory}${g.name ? ` · ${g.name}` : ''}`, tone: barTone(g.util) });
+  });
+  const battery = latest.battery || {};
+  if (battery.percent != null) {
+    // A battery is bad when it is LOW, the other way round from the meters above.
+    const low = battery.charging ? 'ok' : battery.percent <= 10 ? 'danger' : battery.percent <= 20 ? 'warn' : 'ok';
+    out.push({ label: 'Battery', pct: battery.percent, text: `${fmtPct(battery.percent)}${battery.charging ? ' · charging' : ''}${battery.power_save ? ' · power saver on' : ''}`, tone: low });
+  }
   return out;
 }
 
