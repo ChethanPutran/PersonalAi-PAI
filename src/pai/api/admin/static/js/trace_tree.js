@@ -186,12 +186,18 @@ export function expandAll(flat) {
   return new Set(flat.map(({ node }) => node.id));
 }
 
+/** When the tokens of a model call arrived (null = not known: an answer that came whole, a call from before 2026-12-29). */
+export function llmTiming(res) {
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return { ttftMs: num(res?.ttft_ms), firstTextMs: num(res?.first_text_ms), avgTokenMs: num(res?.avg_token_ms), tokensPerSecond: num(res?.tokens_per_second) };
+}
+
 /** Legacy "other attributes" bags for an LLM node (request/response keys not shown elsewhere). */
 export function llmOther(req, res) {
   const other = {};
   for (const [k, v] of Object.entries(req)) if (k !== 'prompt' && k !== 'provider' && k !== 'model') other[`req.${k}`] = v;
   // usage, cost and the prompt breakdown have their own sections in the detail pane
-  const shown = ['response', 'provider', 'model', 'usage', 'prompt_tokens', 'completion_tokens', 'total_tokens', 'cost_usd', 'cost_source', 'route', 'prompt_breakdown'];
+  const shown = ['response', 'provider', 'model', 'usage', 'prompt_tokens', 'completion_tokens', 'total_tokens', 'cost_usd', 'cost_source', 'route', 'prompt_breakdown', 'ttft_ms', 'first_text_ms', 'avg_token_ms', 'tokens_per_second'];
   for (const [k, v] of Object.entries(res)) if (!shown.includes(k)) other[`res.${k}`] = v;
   return other;
 }

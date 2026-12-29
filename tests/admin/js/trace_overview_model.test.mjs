@@ -21,7 +21,7 @@ function writer(traceId, t0 = 1000) {
       const name = `llm:${provider}:${model}`;
       events.push({ trace_id: traceId, span_id: spanId, parent_span_id: null, kind: 'llm.request', name, timestamp: tick(), attributes: { provider, model, route, prompt } });
       events.push({ trace_id: traceId, span_id: spanId, parent_span_id: null, kind: 'llm.response', name, timestamp: tick(), duration_ms: 800, error,
-        attributes: { provider, model, route, prompt, response, prompt_tokens: tokens[0], completion_tokens: tokens[1], total_tokens: tokens[0] + tokens[1], cost_usd: cost, cost_source: 'configured', ttft_ms: ttft, finish_reason: finish } });
+        attributes: { provider, model, route, prompt, response, prompt_tokens: tokens[0], completion_tokens: tokens[1], total_tokens: tokens[0] + tokens[1], cost_usd: cost, cost_source: 'configured', ttft_ms: ttft, avg_token_ms: 12.5, tokens_per_second: 40, finish_reason: finish } });
     },
     tool(spanId, { capability, plugin, device_id, parameters, result, error = null }) {
       const name = `tool:${capability}`;
@@ -187,7 +187,7 @@ test('llm: every model call with purpose, route, tokens, cost, ttft; prompt and 
   const planner = ov.llm[1];
   assert.equal(planner.route, 'planner'); assert.equal(planner.model, 'sonnet'); assert.equal(planner.provider, 'airouter');
   assert.equal(planner.promptTokens, 3600); assert.equal(planner.completionTokens, 70); assert.equal(planner.costUsd, 0.0079);
-  assert.equal(planner.ttftMs, 120); assert.equal(planner.finishReason, 'stop'); assert.equal(planner.prompt.length, 5000);
+  assert.equal(planner.ttftMs, 120); assert.equal(planner.avgTokenMs, 12.5); assert.equal(planner.tokensPerSecond, 40); assert.equal(planner.finishReason, 'stop'); assert.equal(planner.prompt.length, 5000);
   assert.ok(isLongValue(planner.prompt)); assert.ok(!isLongValue(planner.response));
 });
 
