@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fieldsOf, leaves, resolve, parseInput, toInput, effective, defaultFor, isOverridden, buildChange, matches, errorsByPath, showDefault, getAt, sameValue,
-  deepMerge, llmProblems }
+  deepMerge, llmProblems, isVisible, shownValues }
   from '../../../src/pai/api/admin/static/js/settings_model.js';
 
 const FILE = process.env.PAI_SCHEMA_JSON;
@@ -222,4 +222,27 @@ test('auto_order is a ranked multi of real providers only, with readiness for th
     assert.equal(byPath[`${family}.provider`].providerFamily, family);
     assert.ok(byPath[`${family}.provider`].options.includes('auto'));
   }
+});
+
+// ---------- orchestration: sub-groups, and settings shown only while they matter
+test('orchestration is split into titled groups and shows a strategy only its own settings', needsSchema, () => {
+  const section = fieldsOf(real.schema, real.secret_paths).find((s) => s.key === 'orchestration');
+  assert.ok(section.children.length >= 8 && section.children.every((g) => g.kind === 'group' && g.titleOnly));
+  assert.ok(!section.children.some((g) => g.label === 'Other'));
+  const fields = new Map(leaves(section.children).map((f) => [f.path, f]));
+  const shown = (set) => {
+    const get = shownValues(fields, (path) => (path in set ? set[path] : fields.get(path).default));
+    return (name) => isVisible(fields.get(`orchestration.${name}`), get);
+  };
+  const strategy = (s) => shown({ 'orchestration.planning_strategy': s });
+  const table = { single_shot: [false, false], staged: [true, false], hierarchical: [false, true], auto: [true, false] };
+  for (const [name, [staged, hier]] of Object.entries(table)) {
+    assert.equal(strategy(name)('staged_planning_max_stages'), staged, name);
+    assert.equal(strategy(name)('hierarchical_max_steps'), hier, name);
+  }
+  const mode = (on, m) => shown({ 'orchestration.capability_retrieval': on, 'orchestration.capability_retrieval_mode': m });
+  assert.equal(mode(true, 'keywords')('capability_keyword_ranking'), true);
+  assert.equal(mode(true, 'keywords')('capability_selector_timeout_seconds'), false);
+  assert.equal(mode(true, 'rag_llm_keywords')('capability_rag_families'), true);
+  assert.equal(mode(false, 'rag_llm_keywords')('capability_rag_families'), false);   // its decider is hidden too
 });

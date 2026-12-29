@@ -75,6 +75,19 @@ function kindOf(schema, node) {
   }
 }
 
+/** `x-groups`: [{ label, description, fields: [names] }]. The section's settings under titled sub-groups, in that order; the
+ *  settings keep their own paths. One that is in no group goes last, under "Other", so it can never disappear. */
+function subGroups(groups, children, path) {
+  if (!Array.isArray(groups) || !groups.length) return children;
+  const byName = new Map(children.map((c) => [c.path.slice(path.length + 1), c]));
+  const out = groups.map((g) => {
+    const mine = g.fields.filter((name) => byName.has(name)).map((name) => { const c = byName.get(name); byName.delete(name); return c; });
+    return { path, label: g.label, description: g.description || '', kind: 'group', titleOnly: true, children: mine };
+  });
+  if (byName.size) out.push({ path, label: 'Other', description: '', kind: 'group', titleOnly: true, children: [...byName.values()] });
+  return out.filter((g) => g.children.length);
+}
+
 function build(schema, node, path, secrets, depth) {
   const { node: n, nullable } = resolve(schema, node);
   const label = n['x-label'] || titleCase(path.split('.').pop());
@@ -85,7 +98,7 @@ function build(schema, node, path, secrets, depth) {
   if (secrets.has(path)) return { path, label, description, kind: 'secret', secret: true, nullable, visibleWhen };
   if (n.properties && depth < MAX_DEPTH && !n.__union) {
     const children = Object.entries(n.properties).map(([k, v]) => build(schema, v, `${path}.${k}`, secrets, depth + 1));
-    return { path, label, description, kind: 'group', children, visibleWhen };
+    return { path, label, description, kind: 'group', children: subGroups(n['x-groups'], children, path), visibleWhen };
   }
   const { kind, options, itemKind } = kindOf(schema, n);
   const f = { path, label, description, kind, nullable, secret: false, default: n.default, visibleWhen };
@@ -353,6 +366,12 @@ export function isVisible(node, valueOf) {
   const conds = node && node.visibleWhen;
   if (!Array.isArray(conds) || !conds.length) return true;
   return conds.some((c) => (c.in || []).map(String).includes(String(valueOf(c.path))));
+}
+
+/** `valueOf` for conditions: a setting that is hidden itself decides nothing, so what depends on it is hidden too. */
+export function shownValues(fields, valueOf) {
+  const get = (path) => { const f = fields.get(path); return f && isVisible(f, get) ? valueOf(path) : undefined; };
+  return get;
 }
 
 /** Every setting path some section's visibility depends on (changing one of them must redraw the form). */

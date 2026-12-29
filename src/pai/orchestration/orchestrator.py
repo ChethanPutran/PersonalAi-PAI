@@ -290,9 +290,7 @@ class TaskOrchestrator(Manager):
             self.apply_tool_selection(orchestrator_config)
             decomposer.task_references = orchestrator_config.task_references
             decomposer.task_foreach = orchestrator_config.task_foreach
-            decomposer.staged_planning = (
-                orchestrator_config.effective_planning_strategy() is PlanningStrategyName.STAGED
-            )
+            decomposer.staged_planning = orchestrator_config.planning_strategy is PlanningStrategyName.STAGED
             decomposer.constrain_capability_ids = orchestrator_config.constrain_capability_ids
             decomposer.constrain_plan_output = orchestrator_config.constrain_plan_output
         verifier = getattr(self.planner, "verifier", None)
@@ -306,7 +304,7 @@ class TaskOrchestrator(Manager):
             self.dag_scheduler.resource_locks = orchestrator_config.resource_locks
             self.dag_scheduler.taint_tracking = orchestrator_config.task_reference_taint
         self.plan_lessons = orchestrator_config.plan_lessons
-        self.staged_planning = orchestrator_config.effective_planning_strategy() is PlanningStrategyName.STAGED
+        self.staged_planning = orchestrator_config.planning_strategy is PlanningStrategyName.STAGED
         # The live strategies (planning/strategies/): replaced as a whole by the settings reload (config/reload.py).
         self.strategies: StrategyRegistry = build_registry(orchestrator_config)
         logger.info(

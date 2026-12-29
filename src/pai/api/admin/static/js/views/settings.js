@@ -7,7 +7,7 @@ import { icon } from '../icons.js';
 import { get, post, api } from '../api.js';
 import { btn, busy, toast, confirmDialog, errorState, pageHead, callout, skeletonRows } from '../ui.js';
 import { modelPicker, describe } from '../model_picker.js';
-import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, readView, writeView, sectionIcon, isVisible, controllingPaths } from '../settings_model.js';
+import { fieldsOf, leaves, effective, defaultFor, isOverridden, parseInput, toInput, showDefault, buildChange, matches, errorsByPath, sameValue, getAt, readView, writeView, sectionIcon, isVisible, shownValues, controllingPaths } from '../settings_model.js';
 import { readinessChip, readinessByProvider, moveItem, toggleOrdered } from '../providers_model.js';
 import { routeGroups, modelOptions, newProviderId, setRoute, llmProblems, routesUsing } from '../settings_model.js';
 
@@ -367,15 +367,16 @@ export async function mount(container, ctx) {
 
   /** The value a setting has right now (edited, else saved, else default): what a section's `x-visible-when` looks at. */
   const valueNow = (path) => { const f = fields.get(path); return f ? current(f) : undefined; };
+  const conditionValue = (path) => shownValues(fields, valueNow)(path);
   function renderGroup(children, depth) {
     const out = [];
     for (const c of children) {
       // a section that belongs to another provider than the selected one is hidden; searching shows it, marked as not in use
-      const inactive = !isVisible(c, valueNow);
+      const inactive = !isVisible(c, conditionValue);
       if (inactive && !query) continue;
       if (c.kind === 'group') {
         const inner = renderGroup(c.children, depth + 1);
-        if (inner.length) out.push(h('div', { class: `set-group${inactive ? ' inactive' : ''}` }, h('h4', {}, c.label, inactive ? h('span', { class: 'faint' }, ' (not the selected provider)') : null, h('code', { class: 'set-path' }, c.path)), c.description ? h('p', { class: 'faint' }, c.description) : null, ...inner));
+        if (inner.length) out.push(h('div', { class: `set-group${inactive ? ' inactive' : ''}` }, h('h4', {}, c.label, inactive ? h('span', { class: 'faint' }, ' (not used with the current settings)') : null, c.titleOnly ? null : h('code', { class: 'set-path' }, c.path)), c.description ? h('p', { class: 'faint' }, c.description) : null, ...inner));
       } else if (matches(c, query)) out.push(buildRow(c));
     }
     return out;

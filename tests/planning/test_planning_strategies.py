@@ -1,15 +1,15 @@
-"""Planning strategies (PAI-ORCH-031 phase 1): the registry, the config alias and gate, the live swap, and that
+"""Planning strategies (PAI-ORCH-031 phase 1): the registry, the one setting and its gate, the live swap, and that
 `single_shot` / `staged` are the same behaviour as before (no model)."""
 
 import asyncio
 from types import SimpleNamespace
 
 import pytest
-from loguru import logger
 from pydantic import ValidationError
 
 import pai.orchestration.builtin_plugin_list  # noqa: F401
 from pai.common.enums.planning import PlanningStrategyName, StrategyChosenBy
+from pai.config import settings_admin
 from pai.config.app import Config
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.config.reload import LIVE_GROUPS, _group_of, _reload_planning
@@ -77,24 +77,28 @@ def test_the_first_plan_is_one_unchanged_planner_call(strategy):
 # ---------------------------------------------------------------- configuration
 
 
-def test_the_staged_planning_alias_selects_staged_and_logs_one_deprecation_line():
-    lines = []
-    sink = logger.add(lambda m: lines.append(str(m)), level="WARNING")
-    try:
-        reg = registry(staged_planning=True)
-    finally:
-        logger.remove(sink)
-    strategy, choice = reg.choose()
-    assert strategy.name is STAGED and strategy.offers_continue
-    assert choice.reason == "staged_planning alias"
-    assert sum("staged_planning is deprecated" in line for line in lines) == 1
+@pytest.mark.parametrize(
+    ("saved", "runs"),
+    [
+        ({"staged_planning": True}, STAGED),
+        ({"staged_planning": True, "planning_strategy": "single_shot"}, STAGED),  # what it meant before (ISS-0471)
+        ({"staged_planning": True, "planning_strategy": "auto"}, PlanningStrategyName.AUTO),
+        ({"staged_planning": False}, SINGLE),
+        ({}, SINGLE),
+    ],
+)
+def test_the_old_staged_switch_is_read_as_the_one_strategy_setting(saved, runs):
+    config = Config(orchestration=saved).orchestration
+    assert config.planning_strategy is runs and "staged_planning" not in config.model_dump()
+    strategy, choice = build_registry(config).choose()
+    assert strategy.name is runs and choice.reason == "configured"
 
 
-def test_an_explicit_strategy_needs_no_alias_and_the_alias_does_not_override_it():
-    assert registry(planning_strategy="staged").choose()[0].name is STAGED
-    cfg = OrchestratorConfig(planning_strategy="staged", staged_planning=True)
-    assert not cfg.uses_staged_planning_alias() and cfg.effective_planning_strategy() is STAGED
-    assert OrchestratorConfig().effective_planning_strategy() is SINGLE
+def test_settings_show_the_strategy_that_runs_and_a_new_choice_wins_over_the_old_switch():
+    schema, old = Config.model_json_schema(), {"orchestration": {"staged_planning": True}}
+    assert settings_admin.snapshot(Config, {}, {}, old)["overrides"] == {"orchestration": {"planning_strategy": "staged"}}
+    new = settings_admin.apply_changes(Config, schema, {}, old, {"orchestration.planning_strategy": "single_shot"})
+    assert new == {"orchestration": {"planning_strategy": "single_shot"}}  # the old switch is gone from the file
 
 
 def test_staged_stage_budget_comes_from_the_config():
@@ -196,7 +200,7 @@ def test_the_chat_route_cannot_carry_an_override():
 
 def test_planning_is_a_live_settings_group():
     assert "planning" in LIVE_GROUPS
-    for path in ("orchestration.planning_strategy", "orchestration.staged_planning"):
+    for path in ("orchestration.planning_strategy", "orchestration.staged_planning_max_stages"):
         assert _group_of(path) == "planning"
 
 

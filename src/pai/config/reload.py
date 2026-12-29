@@ -9,7 +9,7 @@ swapped safely and says plainly what cannot:
                           admin.history_retention_days                                                      -> AdminHistory
                           web_search, maps, generation (providers, keys, auto order)                       -> their services
                           tracing.*, context.summary, memory.curation, appearance, alerts, backups schedule   -> their owners (see LIVE_GROUPS)
-                          orchestration.planning_strategy (+ the staged_planning alias, staged_planning_max_stages)      -> TaskOrchestrator.strategies
+                          orchestration.planning_strategy (+ staged_planning_max_stages)      -> TaskOrchestrator.strategies
                           orchestration.capability_* (how the planner's tools are chosen)  -> GoalDecomposer.capability_retriever
   needs a restart         everything else (ports, database, storage, security, executors, ...)
 
@@ -47,7 +47,6 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
                "skills.max_offered", "skills.max_offered_chars"),
     "planning": (
         "orchestration.planning_strategy",
-        "orchestration.staged_planning",
         "orchestration.staged_planning_max_stages",
         "orchestration.hierarchical_max_steps",
         "orchestration.hierarchical_max_tasks_per_step",
