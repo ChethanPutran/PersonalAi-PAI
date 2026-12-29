@@ -1876,7 +1876,10 @@ class GoalDecomposer(Lifecycle):
                 spec_kwargs["preferred_device"] = preferred
             params = GoalDecomposer._place_paths(task_id, params, preferred, entry, folders)
 
-            depends_on = list(raw.get("depends_on") or [])
+            depends_on: list[Any] = []
+            for dep in raw.get("depends_on") or []:  # each once; the model's order is kept
+                if dep not in depends_on:
+                    depends_on.append(dep)
             depends_on += [t for t in dict.fromkeys(reply_waits_for) if t not in depends_on]
             if refs:
                 # Reading another task's output means waiting for it; and the schema's declared type per

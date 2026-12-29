@@ -16,7 +16,9 @@ cannot happen. Two levels, each behind its own switch:
 What the schema deliberately does NOT constrain (the code decides, with a message the model can act on):
 ``required`` parameters (a missing value is a question for the user, never a value the grammar forces the model to
 invent), free text (a pattern on text also blocks newlines on vLLM's grammar backend), and which ids ``depends_on``
-names (a schema cannot refer to sibling values; ``_normalize_tasks`` refuses an unknown id). A capability whose own
+names (a schema cannot refer to sibling values; ``_normalize_tasks`` refuses an unknown id), nor that a list has no
+duplicates: vLLM's grammar backend refuses the WHOLE schema over ``uniqueItems`` (ISS-0451), and the code drops
+duplicates in ``depends_on`` and ``covers`` anyway. A capability whose own
 parameter schema is large is given an open parameter object, so the grammar stays small to compile.
 """
 
@@ -169,14 +171,13 @@ def _task_schema(
         "name": {"type": "string", "maxLength": _LABEL_MAX},
         "capability": {"const": capability},
         "parameters": parameters,
-        "depends_on": {"type": "array", "items": {"type": "string", "pattern": TASK_ID_PATTERN}, "uniqueItems": True},
+        "depends_on": {"type": "array", "items": {"type": "string", "pattern": TASK_ID_PATTERN}},
         "milestone": {"type": "string", "maxLength": _LABEL_MAX},
         # the requirement ids the step does (PAI-ORCH-035 4.1); optional, checked by code
         "covers": {
             "type": "array",
             "items": {"type": "string", "pattern": REQUIREMENT_ID_PATTERN},
             "maxItems": MAX_REQUIREMENTS,
-            "uniqueItems": True,
         },
     }
     if devices:
