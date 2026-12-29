@@ -124,7 +124,7 @@ export async function mount(container, ctx) {
   const crumb = quiet ? h('nav', { class: 'q-crumb', 'aria-label': 'Breadcrumb' },
     h('button', { type: 'button', class: 'linkish', id: 'trace-back', onclick: () => closeTrace() }, icon('chevron'), 'Traces'), h('span', { class: 'faint' }, '/'), h('code', { id: 'trace-crumb-id' })) : null;
   const detailPanel = h('div', { class: 'card traces-detail' }, crumb, head, stats, whyPanel, viewTabs, overviewPanel, planPanel, rawPanel, traceBody);
-  const root = h('div', { class: `traces${quiet ? ' q-traces q-list-mode' : ''}`, id: 'view-traces-root' }, listPanel, sp1, detailPanel);
+  const root = h('div', { class: quiet ? 'page fit traces q-traces q-list-mode' : 'traces', id: 'view-traces-root' }, listPanel, sp1, detailPanel);
   if (quiet) {
     // One filter bar above the table: search, status segments (they drive the same #filter-status select), user, errors only.
     fStatus.classList.add('hidden'); fLive.closest?.('label')?.classList.add('hidden');
@@ -139,6 +139,7 @@ export async function mount(container, ctx) {
       h('label', { class: 'q-userfield' }, h('span', { class: 'faint' }, 'User'), fUser), h('label', { class: 'check q-check', for: 'filter-errors' }, fErrors, 'With errors only'),
       fStatus, h('label', { class: 'check hidden', for: 'filter-live' }, fLive, 'live'), count);
     listPanel.replaceChildren(list);
+    listPanel.classList.add('fit-card'); list.classList.add('fit-scroll');   // only the rows scroll, as on Tasks
     root.prepend(bar);
     list.removeAttribute('role');
   }
@@ -205,7 +206,7 @@ export async function mount(container, ctx) {
   /** Quiet look: back from a trace's page to the list. */
   function closeTrace() {
     selectedTraceId = null; summary = null; events = []; flat = [];
-    root.classList.add('q-list-mode'); root.classList.remove('q-detail-mode');
+    root.classList.add('fit', 'q-list-mode'); root.classList.remove('q-detail-mode');
     ctx.replace?.('traces'); renderList();
   }
 
@@ -217,7 +218,7 @@ export async function mount(container, ctx) {
   async function selectTrace(id) {
     selectedTraceId = id; selectedNodeId = null;
     if (quiet) {
-      root.classList.remove('q-list-mode'); root.classList.add('q-detail-mode'); ctx.replace?.(`traces/${id}`);
+      root.classList.remove('fit', 'q-list-mode'); root.classList.add('q-detail-mode'); ctx.replace?.(`traces/${id}`);
       const c = document.getElementById('trace-crumb-id'); if (c) c.textContent = id;
       clear(rawPanel); rawPanel.classList.add('hidden');
     }
