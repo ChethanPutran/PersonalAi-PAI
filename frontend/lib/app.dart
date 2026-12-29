@@ -11,6 +11,7 @@ import 'cloud_server/cloud_server.dart';
 import 'channels/channel_api.dart';
 import 'channels/log_streaming.dart';
 import 'device/known_folders_reporter.dart';
+import 'device/linux_resource_probe.dart';
 import 'device/resource_reporter.dart';
 import 'device/resource_sharing.dart';
 import 'terminal/terminal_api.dart';
@@ -280,9 +281,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   void _openDocuments() {
     final context = _navigatorKey.currentContext;
     if (context == null || !context.mounted) return;
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(api: HttpDocumentUploadsApi(api))));
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => DocumentsScreen(api: HttpDocumentUploadsApi(api))));
   }
 
   /// "Live log": the user picks a device and a file; nothing else starts a channel.
@@ -580,7 +580,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       final logStreaming = LogStreamingController(api: channelApi, deviceId: id);
       unawaited(logStreaming.refresh());
       _resourceSharing?.dispose();
-      final resourceReporter = ResourceReporter();
+      final resourceReporter = ResourceReporter(linux: !kIsWeb && Platform.isLinux ? LinuxResourceProbe() : null);
       final resourceSharing = ResourceSharingController(
         api: ResourceSharingApi(api),
         deviceId: id,

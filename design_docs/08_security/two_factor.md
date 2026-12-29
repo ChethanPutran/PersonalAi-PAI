@@ -11,7 +11,7 @@
 | Implementation status | Implemented |
 | Owner | Security module (no named owner) |
 | Created / Updated | 2026-12-17 / 2026-12-17 |
-| Version | 1.0 |
+| Version | 1.4 |
 | Related Documents | [authentication_and_tokens.md](authentication_and_tokens.md), [admin_password_reset.md](admin_password_reset.md), [audit_log.md](audit_log.md), [admin_audit_log_screen.md](admin_audit_log_screen.md), [../03_device_management/device_enrollment_and_credentials.md](../03_device_management/device_enrollment_and_credentials.md), [../13_frontend/ui_redesign.md](../13_frontend/ui_redesign.md) |
 | Related ADRs | none |
 | Implementation References | `src/pai/security/two_factor.py`, `src/pai/api/routes/two_factor.py`, `src/pai/api/routes/auth.py` (`login`, `login_two_factor`), `src/pai/api/routes/system.py` (`admin_two_factor_reset`), `src/pai/api/dependencies.py` (`get_current_admin`), `src/pai/security/tokens/auth.py` (`decode_access_token`), `src/pai/api/admin/static/js/main.js`, `js/two_factor_model.js`, `js/views/users.js`, `src/pai/api/user/login.html`, `src/pai/api/user/settings.html`, `frontend/lib/auth/two_factor.dart`, `frontend/lib/ui/auth/two_factor_code_screen.dart`, `frontend/lib/ui/profile/two_factor_section.dart` |
@@ -132,6 +132,7 @@ keep the real user's code step locked; that needs the password, so the owner cha
 | 2026-12-23 | 1.1 | Persistent wrong-code back-off at sign-in (doubling locks up to 24 h, audited), ISS-0443 |
 | 2026-12-23 | 1.2 | QR code on the web Settings page: `qr_image` in the setup answer (`two_factor.qr_image`, `segno`, error correction M, 4-module border, black on white). Test: `tests/security/test_two_factor.py` (picture = the link's QR, shown in the setup answer). ISS-0377 narrowed to device sign-in |
 | 2026-12-29 | 1.3 | Devices sign in with a one-time code from the web Settings page (ISS-0377) |
+| 2026-12-29 | 1.4 | Web sign-in: after a right password the home, `/auth/login` and Settings pages show only the code step, like the admin panel. One shared script (`api/user/code-step.js`, served at `/code-step.js`); six digits are sent without pressing Verify (ISS-0472) |
 
 ## 12. References
 
