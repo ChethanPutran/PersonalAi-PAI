@@ -38,16 +38,18 @@ class CoverageRule:
 _SAVE_VERB = r"(?:save|saved|saving|write|store|put|export|dump|persist)"
 _SAVE_TARGET = r"(?:file|folder|director(?:y|ies)|disk|path|/[\w.~-]+)"
 
+SAVE_TO_FILE_ISSUE = (
+    "The goal asks to save something to a file or folder, but no step in the plan writes a file "
+    "(expected one of: files.write, artifact.create, transfer.send). Plan the write as its own step."
+)
+
 RULES: tuple[CoverageRule, ...] = (
     CoverageRule(
         name="save_to_file",
         # "save ... in a file", "write it to /tmp/x", "store the summary under /home/pai/..." (same sentence-ish span)
         wanted=re.compile(rf"\b{_SAVE_VERB}\b[^.\n]{{0,120}}?(?:{_SAVE_TARGET})", re.I),
         capabilities=("files.write", "artifact.create", "files.copy", "files.move", "transfer.send", "shell.exec"),
-        issue=(
-            "The goal asks to save something to a file or folder, but no step in the plan writes a file "
-            "(expected one of: files.write, artifact.create, transfer.send). Plan the write as its own step."
-        ),
+        issue=SAVE_TO_FILE_ISSUE,
     ),
     CoverageRule(
         name="web_search",

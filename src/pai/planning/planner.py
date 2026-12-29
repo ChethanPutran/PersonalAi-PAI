@@ -39,6 +39,7 @@ from pai.planning.goal_decomposer import (
 )
 from pai.planning.held_events import HELD_PLANNER_EVENTS, HeldEvents
 from pai.planning.lessons import classify
+from pai.planning.missing_tools import MissingToolsError, files_by_device, missing_files_message, needs_files
 from pai.planning.models import (
     Plan,
     PlanStatus,
@@ -284,6 +285,7 @@ class Planner(Lifecycle):
                     # tell it what and plan again. After MAX_REPLANS corrections the last failure is raised as it is.
                     is_file_choice = FILE_FROM_TEXT in str(exc) or LISTING_AS_FILES in str(exc)
                     if replans >= MAX_REPLANS and not is_file_choice:
+                        await self._raise_if_files_missing(goal, context, [str(exc)], span)
                         raise
                     if is_file_choice:
                         # A path cannot come from a listing's text. Saying the same thing again does not change the
@@ -497,6 +499,7 @@ class Planner(Lifecycle):
                         "request_id": context.get("request_id"),
                     },
                 )
+                await self._raise_if_files_missing(goal, context, verification["issues"], span)
                 span.set_error("invalid_plan: " + "; ".join(verification["issues"]))
                 raise ValueError("Invalid plan: " + "; ".join(verification["issues"]))
 
@@ -659,6 +662,20 @@ class Planner(Lifecycle):
         """The capability ids this user can use now, or None when that cannot be told (checks that need it then skip)."""
         entries = await self._capability_entries(user_id)
         return None if entries is None else set(entries)
+
+    async def _raise_if_files_missing(self, goal: str, context: dict[str, Any], issues: list[str], span: Any) -> None:
+        """Raise `MissingToolsError` when a plan is rejected only because no device offers the Files plugin.
+
+        Otherwise return: the caller raises its own error."""
+        user_id = context.get("user_id")
+        if not user_id or not needs_files(issues, await self._offered_capabilities(user_id)):
+            return
+        router = self.goal_decomposer.capability_router
+        online = {d["id"] for d in await self.goal_decomposer._online_devices(user_id)}
+        devices = await files_by_device(router.device_manager, router.plugin_manager, user_id, online)
+        span.set_attribute("files_missing", {d.id: d.state.value for d in devices})
+        span.set_error("missing_tools: " + "; ".join(issues))
+        raise MissingToolsError(missing_files_message(goal, devices))
 
     async def _capability_entries(self, user_id: str | None) -> dict[str, dict[str, Any]] | None:
         """capability id -> its description as the planner is shown it (``requires_confirmation`` ...), or None when
