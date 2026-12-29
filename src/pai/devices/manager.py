@@ -263,6 +263,7 @@ class DeviceManager(Manager):
                         else DeviceArchitecture.UNKNOWN,
                         hostname=r.hostname or "",
                         capabilities=r.capabilities or [],
+                        metadata=dict(r.metadata_json or {}),  # holds `name_locked`: the owner's name must outlive a restart
                         allow_remote_install=bool(r.allow_remote_install),
                         allow_remote_invoke=bool(r.allow_remote_invoke),
                         allow_log_streaming=bool(r.allow_log_streaming),
@@ -1055,6 +1056,7 @@ class DeviceManager(Manager):
             app_version=row.app_version or "",
             runtime_version=row.runtime_version or "",
             capabilities=row.capabilities or [],
+            metadata=dict(row.metadata_json or {}),
         )
         await self.registry.register(info)
         logger.info("Restored device {} from DB", device_id)

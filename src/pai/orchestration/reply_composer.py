@@ -20,6 +20,7 @@ from pai.llm.context_window import PromptTooLarge
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.memory.manager import MemoryManager
 from pai.memory.summary import HISTORY_WINDOW, compose_history
+from pai.orchestration.abilities import abilities_block, ability_detail
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.result_block import fit_json
@@ -194,7 +195,8 @@ class ReplyComposer:
         """Generate a natural-language reply via the LLM (streamed).
 
         Injects:
-        • Live capabilities   — ground truth about what's installable
+        • Live capabilities   — one line per family; all of them only when
+                                the user asks what PAI can do (`abilities`)
         • Chat history        — recent turns in this session
         • Memory              — past sessions; on retry, this session's
                                 failed turn is included too (with its error)
@@ -231,16 +233,9 @@ class ReplyComposer:
                     caps_by_id = await self.host.capability_router.describe_capabilities_with_schema(context.user_id)
                     current_capabilities = set(caps_by_id.keys())
                     if caps_by_id:
-                        lines = [
-                            "YOUR LIVE CAPABILITIES — verified, currently "
-                            "installed and enabled for this user. You CAN "
-                            "use them on the user's devices:",
-                        ]
-                        for cap_id in sorted(caps_by_id):
-                            info = caps_by_id[cap_id] or {}
-                            desc = (info.get("description") or "").strip()
-                            lines.append(f"- {cap_id}: {desc}" if desc else f"- {cap_id}")
-                        capability_block = "\n".join(lines)
+                        detail = ability_detail(goal)
+                        capability_block = abilities_block(caps_by_id, detail)
+                        span.set_attribute("capability_detail", detail.value)
                         span.set_attribute("capability_count", len(caps_by_id))
                         set_attribute_once(
                             span,

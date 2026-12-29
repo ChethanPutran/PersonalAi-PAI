@@ -360,3 +360,19 @@ def test_device_plugins_lists_ids_from_online_devices_only(world):
     got = client.get("/api/v1/account/device-plugins", headers=alice).json()["plugin_ids"]
     assert "camera" in got
     assert client.get("/api/v1/account/device-plugins", headers=mallory).json() == {"plugin_ids": []}
+
+
+def test_a_renamed_device_keeps_its_name_after_backend_restarts(tmp_path):
+    """The lock on a chosen name was saved but not read back, so the app's default name returned (ISS-0455)."""
+    with TestClient(create_application(isolated_config(tmp_path))) as client:
+        auth = signup(client, "rename@example.com")
+        dev = add_device(client, auth)
+        assert client.patch(f"/api/v1/devices/{dev}", json={"name": "Lab laptop"}, headers=auth).status_code == 200
+    for _ in range(2):  # twice: the first registration after a restart must not erase the saved lock either
+        with TestClient(create_application(isolated_config(tmp_path))) as client:
+            login = {"email": "rename@example.com", "password": "correct-horse-1"}
+            auth = {"Authorization": "Bearer " + client.post("/api/v1/auth/login", json=login).json()["access_token"]}
+            again = client.post("/api/v1/devices/register", json={"device": DEVICE, "device_id": dev}, headers=auth)
+            assert again.json()["device_id"] == dev
+            listed = client.get("/api/v1/account/devices", headers=auth).json()["devices"]
+            assert [d["name"] for d in listed if d["id"] == dev] == ["Lab laptop"]

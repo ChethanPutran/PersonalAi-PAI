@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](README.md) |
 | Status | Approved (documents the system as built) |
 | Implementation status | Implemented; partially Verified (see Deep audit); one High defect (F1) |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-29 |
+| Version | 1.4 |
 | Related | [capability_routing.md](capability_routing.md), [task_graph_design.md](dag_planner/task_graph_design.md), [task_lifecycle.md](execution_engine/task_lifecycle.md) |
 | Implementation references | `src/pai/orchestration/orchestrator.py` (`TaskOrchestrator.run`, `_run`, `_execute_plan`, `execute_action`), `fast_route.py`, `commands.py`, `slash_commands.py`, `idempotency.py`, `pending_question.py`, `streaming.py`, `result_block.py` |
 
@@ -89,6 +89,7 @@ Full list with reproductions: [deep_audit_findings.md](deep_audit_findings.md); 
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
 | 2026-12-11 | 1.2 | A `chat.reply` with explicit `raw: false` is said directly (no model call) when every tool succeeded; `Planner._mark_reports_raw` keeps it | A second model call after `schedule.create` for a reply the planner had already written (ISS-0217, #232) |
 | 2026-12-22 | 1.3 | Test fix: `test_run_queues_a_message_behind_an_acting_goal` waits on events instead of a 40 ms wall-clock window | ISS-0396 |
+| 2026-12-29 | 1.4 | The reply prompt lists what PAI can do as one line per family (`orchestration/abilities.py`, summaries from ISS-0452); every capability with its description only when the user asks about PAI's abilities. Measured with 175 capabilities on the local `Qwen/Qwen3-32B-AWQ`, uncached prompt, 3 runs each: 9,315 -> 1,809 prompt tokens, first word 6.5 s -> 1.2 s. Trace: `capability_detail` on `orchestrator.chat_reply` | ISS-0454 |
 
 ## A new message while an earlier goal of the session is running (ISS-0253)
 
