@@ -14,6 +14,7 @@ import httpx
 import pytest
 from admin_helpers import start_isolated_server, stop_server
 
+from pai.api.admin.static_app import asset_version, version_assets
 from pai.appearance import stamp_look
 from pai.common.enums.appearance import AppLook
 
@@ -88,7 +89,8 @@ def test_console_is_served_at_the_original_url_with_a_strict_csp_and_no_token(se
     r = httpx.get(server["url"] + f"{P}/admin")
     assert r.status_code == 200 and "text/html" in r.headers["content-type"]
     # the page as shipped, with the configured look stamped on <html> (PAI-FE-011 phase 8; default quiet)
-    assert r.text == stamp_look((STATIC / "index.html").read_text(encoding="utf-8"), AppLook.QUIET)
+    shipped = stamp_look((STATIC / "index.html").read_text(encoding="utf-8"), AppLook.QUIET)
+    assert r.text == version_assets(shipped, asset_version())
     csp = r.headers["content-security-policy"]
     assert (
         "script-src 'self'" in csp
@@ -99,7 +101,7 @@ def test_console_is_served_at_the_original_url_with_a_strict_csp_and_no_token(se
     assert r.headers["x-frame-options"] == "DENY" and r.headers["x-content-type-options"] == "nosniff"
     assert not re.search(r"<script(?![^>]*\bsrc=)", r.text) and "<style" not in r.text and ' style="' not in r.text
     assert not re.search(r"(src|href)=\"https?://", r.text)  # no CDN
-    assert '<script type="module" src="/admin/static/js/main.js"></script>' in r.text
+    assert f'<script type="module" src="/admin/static/v/{asset_version()}/js/main.js"></script>' in r.text
 
 
 def test_the_old_single_file_page_is_gone(server):

@@ -69,7 +69,7 @@ Confirmed: admin routes require the admin dependency (route inventory: `admin` 2
 | 2026-12-11 | 1.1 | Plugins tab: dev-only Plugin Lab (row click opens manifest viewer, manual test, LLM test); `overview.dev_tools_enabled`; see [PAI-PLG-014](../02_plugin_system/admin_plugin_lab.md) | New feature |
 | 2026-12-29 | 1.2 | Long lists (Tasks, Events, Plugins, Audit log, Alerts) fit the window: `page fit` / `fit-card` / `fit-scroll` in `css/views.css`, only the rows scroll and the head stays (phones keep one scrolling page). Resources: cards of different heights flow into two balanced columns, Providers takes the full width so its Probe column shows. The legacy page and its menu entry are gone. | ISS-0459 |
 | 2026-12-29 | 1.3 | Closing a row of the trace tree closes all its children too (`toggleBranch`), and its triangle sits beside the row, after the indent | ISS-0460 |
-| 2026-12-29 | 1.4 | A tab open during a deploy reloads itself once when a new view cannot link to its old modules (`js/stale_page.js`) | ISS-0463 |
+| 2026-12-29 | 1.4 | Pages load their scripts and styles from `/admin/static/v/<version>/...` (`static_app.version_assets`): the version changes with any file, so no browser, proxy or CDN cache can hand out old files after an update. A tab open during a deploy reloads itself once when a new view cannot link to its old modules (`js/stale_page.js`) | ISS-0463 |
 
 ## Deep audit 2026-12-11
 
