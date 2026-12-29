@@ -53,14 +53,14 @@ test('the three parts follow each other and add up to the whole wait', () => {
 test('before planning: devices, memory, tool selection with its own steps, building the prompt', () => {
   const p = part(buildLatency(REQUEST), PHASE.BEFORE);
   assert.deepEqual(names(p), ['Reading your devices', 'Recalling memory', 'Choosing the tools', '-Search by meaning (RAG)', '-Model picks the tool families', 'Building the prompt']);
-  assert.deepEqual(p.steps[4].model, { firstTokenMs: 1200, thinkingMs: null, promptTokens: 500, completionTokens: 4 });
+  assert.deepEqual(p.steps[4].model, { firstTokenMs: 1200, reasoningMs: null, reasoningTokens: null, reasoningEstimated: null, promptTokens: 500, completionTokens: 4 });
   assert.equal(Math.round(p.otherMs), 0);
 });
 
 test('planning: the model call with its thinking time, then the check', () => {
   const p = part(buildLatency(REQUEST), PHASE.PLANNING);
   assert.deepEqual(names(p), ['Model writes the plan', 'Checking the plan']);
-  assert.equal(p.steps[0].model.thinkingMs, 2000);
+  assert.equal(p.steps[0].model.reasoningMs, 2000);
 });
 
 test('execution: each tool with the wait for approval marked, tasks side by side counted once', () => {

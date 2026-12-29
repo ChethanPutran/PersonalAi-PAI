@@ -80,6 +80,35 @@ async def test_thinking_counts_as_the_first_token(traced):
     assert traced[0]["first_text_ms"] > traced[0]["ttft_ms"]
 
 
+async def test_reasoning_time_and_the_servers_own_token_count(traced):
+    usage = {**USAGE, "usage": {**USAGE["usage"], "completion_tokens_details": {"reasoning_tokens": 2}}}
+    body = Body(
+        delta(reasoning_content="hm "), delta(reasoning_content="hm"), delta(content="yes", finish="stop"), usage, "[DONE]"
+    )
+    p, _ = provider(httpx.Response(200, stream=body, headers=SSE))
+    await p.generate(ask())
+    assert traced[0]["reasoning_tokens"] == 2 and "reasoning_tokens_estimated" not in traced[0]
+    assert traced[0]["reasoning_ms"] >= 30
+
+
+async def test_reasoning_tokens_are_estimated_when_the_server_sends_no_count(traced):
+    body = Body(delta(reasoning_content="aaaaaa"), delta(content="bbb", finish="stop"), USAGE, "[DONE]")
+    p, _ = provider(httpx.Response(200, stream=body, headers=SSE))
+    [c async for c in p.stream(ask())]
+    assert (traced[0]["reasoning_tokens"], traced[0]["reasoning_tokens_estimated"]) == (2, True)
+
+
+async def test_no_reasoning_gives_no_reasoning_figures(traced):
+    p, _ = provider(httpx.Response(200, stream=Body(delta(content="a", finish="stop"), USAGE, "[DONE]"), headers=SSE))
+    await p.generate(ask())
+    assert not [k for k in traced[0] if k.startswith("reasoning")]
+
+
+def test_a_model_cut_off_while_thinking_still_has_its_reasoning_time():
+    t = TokenTiming(started=0.0, first=1.0, first_thinking=1.0, last=4.0, pieces=9, thinking_chars=90)
+    assert t.attributes(30, 4000)["reasoning_ms"] == 3000.0 and t.attributes(30, 4000)["reasoning_tokens"] == 30
+
+
 async def test_the_chat_stream_is_timed_the_same_way(traced):
     body = Body(delta(reasoning="hm"), delta(content="a"), delta(content="b", finish="stop"), USAGE, "[DONE]")
     p, _ = provider(httpx.Response(200, stream=body, headers=SSE))

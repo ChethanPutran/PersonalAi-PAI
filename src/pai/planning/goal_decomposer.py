@@ -51,7 +51,7 @@ from pai.planning.artifacts import (
 )
 from pai.planning.attachment_names import ATTACHMENTS_CONTEXT_KEY, attachment_names_block
 from pai.planning.capability_retrieval import CapabilityRetriever, Chooser
-from pai.planning.capability_select import missing_from, named_in, restrict, widen
+from pai.planning.capability_select import ALWAYS_PREFIXES, missing_from, named_in, restrict, widen
 from pai.planning.data_ops import (
     accepts_named_values,
     format_outline,
@@ -780,6 +780,8 @@ class GoalDecomposer(Lifecycle):
                     selection, by = choice.selection, choice.by
                     for note, value in choice.notes.items():
                         sel_span.set_attribute(note, value)
+                    sel_span.set_attribute("steps", [step.trace() for step in choice.steps])
+                    sel_span.set_attribute("always_offered", [prefix.rstrip(".") for prefix in ALWAYS_PREFIXES])
                     if "fallback_from" in choice.notes:
                         span.set_attribute("retrieval_fallback_from", choice.notes["fallback_from"])
                     sel_span.set_attribute("by", by)

@@ -189,7 +189,18 @@ export function expandAll(flat) {
 /** When the tokens of a model call arrived (null = not known: an answer that came whole, a call from before 2026-12-29). */
 export function llmTiming(res) {
   const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  return { ttftMs: num(res?.ttft_ms), firstTextMs: num(res?.first_text_ms), avgTokenMs: num(res?.avg_token_ms), tokensPerSecond: num(res?.tokens_per_second) };
+  const ttftMs = num(res?.ttft_ms), firstTextMs = num(res?.first_text_ms);
+  // Traces from before `reasoning_ms`: the first token was reasoning whenever the answer began later than it.
+  const reasoningMs = num(res?.reasoning_ms) ?? (ttftMs != null && firstTextMs != null ? Math.max(0, firstTextMs - ttftMs) : null);
+  return { ttftMs, firstTextMs, avgTokenMs: num(res?.avg_token_ms), tokensPerSecond: num(res?.tokens_per_second),
+    reasoningMs, reasoningTokens: num(res?.reasoning_tokens), reasoningEstimated: res?.reasoning_tokens_estimated === true ? true : null };
+}
+
+/** "reasoning 6.07s, about 150 tokens" ('' when the model did none, or nobody said). `fmtMs` is passed in: no import here. */
+export function reasoningText(t, fmtMs) {
+  if (!t?.reasoningMs && !t?.reasoningTokens) return '';
+  const tokens = t.reasoningTokens == null ? null : `${t.reasoningEstimated ? 'about ' : ''}${t.reasoningTokens} tokens`;
+  return `reasoning ${[t.reasoningMs ? fmtMs(t.reasoningMs) : null, tokens].filter(Boolean).join(', ')}`;
 }
 
 /** Legacy "other attributes" bags for an LLM node (request/response keys not shown elsewhere). */
@@ -197,7 +208,7 @@ export function llmOther(req, res) {
   const other = {};
   for (const [k, v] of Object.entries(req)) if (k !== 'prompt' && k !== 'provider' && k !== 'model') other[`req.${k}`] = v;
   // usage, cost and the prompt breakdown have their own sections in the detail pane
-  const shown = ['response', 'provider', 'model', 'usage', 'prompt_tokens', 'completion_tokens', 'total_tokens', 'cost_usd', 'cost_source', 'route', 'prompt_breakdown', 'ttft_ms', 'first_text_ms', 'avg_token_ms', 'tokens_per_second'];
+  const shown = ['response', 'provider', 'model', 'usage', 'prompt_tokens', 'completion_tokens', 'total_tokens', 'cost_usd', 'cost_source', 'route', 'prompt_breakdown', 'ttft_ms', 'first_text_ms', 'avg_token_ms', 'tokens_per_second', 'reasoning_ms', 'reasoning_tokens', 'reasoning_tokens_estimated'];
   for (const [k, v] of Object.entries(res)) if (!shown.includes(k)) other[`res.${k}`] = v;
   return other;
 }

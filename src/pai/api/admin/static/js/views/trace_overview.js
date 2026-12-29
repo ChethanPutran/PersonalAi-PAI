@@ -10,6 +10,8 @@ import { fmtMs, fmtCost, fmtTokens } from '../format.js';
 import { STATUS_CHIP, PROVIDER_STEP, valueSize, isLongValue, memoryByOp, offeredFamilies } from '../trace_overview_model.js';
 import { isQuiet } from '../look.js';
 import { latencySection } from './trace_latency.js';
+import { selectionBlock } from './tool_selection.js';
+import { reasoningText } from '../trace_tree.js';
 import { shortValue, taskToolRows, taskToolHeadline } from '../quiet_views_model.js';
 
 const STATUS_LABEL = { awaiting_confirmation: 'awaiting approval' };
@@ -82,6 +84,7 @@ function routeSection(ov, onOpen) {
       h('div', { class: 'ov-kv' }, h('b', {}, 'Shown '), `${p.offeredCount}${p.ofCount && p.ofCount !== p.offeredCount ? ` of ${p.ofCount}` : ''} capabilities`,
         h('span', { class: 'faint' }, p.offeredFrom === 'retrieval' ? ` (retrieval: ${p.retrieval || '?'}${p.retrievalBy ? ` by ${p.retrievalBy}` : ''})` : ' (all available)'),
         p.hiddenFamilies.length ? [h('b', { class: 'ov-gap' }, 'Left out '), h('span', { class: 'mono' }, p.hiddenFamilies.join(', '))] : null),
+      selectionBlock(p.selection),
       fams.length ? h('details', { class: 'ov-value' }, h('summary', {}, h('span', { class: 'ov-value-title' }, 'Capabilities shown'), h('span', { class: 'faint' }, ` · ${p.offeredCount}`)),
         h('div', { class: 'ov-families' }, fams.map((g) => h('div', {}, h('b', {}, g.family), ' ', h('span', { class: 'mono faint' }, g.ids.map((id) => id.slice(g.family.length + 1)).join(', ')))))) : null,
       valueBlock('Plan produced', p.plan, { open: false }),
@@ -158,7 +161,7 @@ function llmSection(ov, onOpen) {
     h('div', { class: 'ov-call-head' }, c.error ? chip('failed') : null, h('b', {}, c.purpose || 'model call'), c.route ? h('span', { class: 'faint' }, ` route ${c.route}`) : null,
       h('code', {}, `${dash(c.provider)}/${dash(c.model)}`),
       h('span', { class: 'mono' }, `${fmtTokens(c.promptTokens)} in · ${fmtTokens(c.completionTokens)} out`), h('span', { class: 'mono' }, c.costUsd == null ? 'cost —' : fmtCost(c.costUsd)),
-      h('span', { class: 'faint' }, [c.durationMs == null ? null : fmtMs(c.durationMs), c.ttftMs == null ? null : `first token ${fmtMs(c.ttftMs)}`,
+      h('span', { class: 'faint' }, [c.durationMs == null ? null : fmtMs(c.durationMs), c.ttftMs == null ? null : `first token ${fmtMs(c.ttftMs)}`, reasoningText(c, fmtMs),
         c.avgTokenMs == null ? null : `${c.avgTokenMs} ms between tokens`, c.tokensPerSecond == null ? null : `${c.tokensPerSecond} tokens/s`, c.finishReason ? `finish ${c.finishReason}` : null,
         c.retries ? `${c.retries} retr${c.retries === 1 ? 'y' : 'ies'}` : null].filter(Boolean).join(' · ')),
       h('span', { class: 'faint ov-right' }, [c.via, c.scope !== 'initial' ? c.scope : null].filter(Boolean).join(' · '))),

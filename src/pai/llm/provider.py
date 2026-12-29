@@ -159,6 +159,11 @@ wire_capture: contextvars.ContextVar[dict[str, Any] | None] = contextvars.Contex
 # `data:` payloads) are parsed into these models once, at the wire boundary.
 
 
+class _OATokenDetails(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    reasoning_tokens: int | None = None
+
+
 class _OAUsage(BaseModel):
     model_config = ConfigDict(extra="ignore")
     prompt_tokens: int | None = 0
@@ -166,19 +171,20 @@ class _OAUsage(BaseModel):
     total_tokens: int | None = 0
     total_cost: Any = None  # AIRouter: cost of the call in USD
     cost: Any = None  # OpenRouter: same
+    completion_tokens_details: _OATokenDetails | None = None
 
 
 class _OADelta(BaseModel):
     model_config = ConfigDict(extra="ignore")
     content: str | None = None  # may be null (role-only / reasoning chunks)
     # Hidden reasoning, by server: vLLM and DeepSeek send `reasoning_content`, OpenRouter `reasoning`. Only its arrival
-    # is used (for the timing); the text is dropped.
+    # and length are used (timing, tokens); the text is dropped.
     reasoning_content: str | None = None
     reasoning: str | None = None
 
     @property
-    def thinking(self) -> bool:
-        return bool(self.reasoning_content or self.reasoning)
+    def thinking_chars(self) -> int:
+        return len(self.reasoning_content or self.reasoning or "")
 
 
 class _OAChoice(BaseModel):
@@ -208,7 +214,7 @@ class _RawEvent:
     text: str = ""
     finish_reason: str | None = None
     usage: LLMUsage | None = None
-    thinking: bool = False  # hidden reasoning arrived (its text is dropped)
+    thinking_chars: int = 0  # length of the hidden reasoning that arrived (its text is dropped)
 
 
 _STREAM_END = object()
@@ -228,6 +234,12 @@ async def _aclose_quietly(it: Any) -> None:
         logger.debug("stream close failed: {}", exc)
 
 
+def _reasoning_count(details: Any) -> int | None:
+    """``reasoning_tokens`` of an answer's ``completion_tokens_details`` (a mapping or an SDK object); None = not told."""
+    count = details.get("reasoning_tokens") if isinstance(details, dict) else getattr(details, "reasoning_tokens", None)
+    return count if isinstance(count, int) else None
+
+
 def _usage_from(u: _OAUsage | None) -> LLMUsage | None:
     if u is None:
         return None
@@ -236,18 +248,19 @@ def _usage_from(u: _OAUsage | None) -> LLMUsage | None:
         completion_tokens=u.completion_tokens or 0,
         total_tokens=u.total_tokens or 0,
         provider_cost_usd=as_cost(u.total_cost if u.total_cost is not None else u.cost),
+        reasoning_tokens=_reasoning_count(u.completion_tokens_details),
     )
 
 
 def _events_from_oa_chunk(chunk: _OAChunk) -> list[_RawEvent]:
     events: list[_RawEvent] = []
     for choice in chunk.choices[:1]:
-        if choice.delta.content or choice.finish_reason or choice.delta.thinking:
+        if choice.delta.content or choice.finish_reason or choice.delta.thinking_chars:
             events.append(
                 _RawEvent(
                     text=choice.delta.content or "",
                     finish_reason=choice.finish_reason,
-                    thinking=choice.delta.thinking,
+                    thinking_chars=choice.delta.thinking_chars,
                 )
             )
     if chunk.usage is not None:
@@ -575,8 +588,8 @@ class LLMProvider(ABC):
         try:
             event: Any = first
             while event is not _STREAM_END:
-                if event.text or event.thinking:
-                    timing.mark(thinking=not event.text)
+                if event.text or event.thinking_chars:
+                    timing.mark(text_chars=len(event.text), thinking_chars=event.thinking_chars)
                 if event.text:
                     text_parts.append(event.text)
                     yield LLMStreamChunk(delta=event.text)
@@ -721,7 +734,11 @@ class LLMProvider(ABC):
             extra["retries"] = retries
         # An answer that came whole has only the throughput.
         if response is not None:
-            extra.update((timing or TokenTiming()).attributes(usage.completion_tokens if usage else None, duration_ms))
+            extra.update(
+                (timing or TokenTiming()).attributes(
+                    usage.completion_tokens if usage else None, duration_ms, usage.reasoning_tokens if usage else None
+                )
+            )
 
         tracer.log_llm_call(
             provider=self.name,
@@ -871,6 +888,7 @@ class OpenAIProvider(LLMProvider):
                 prompt_tokens=response.usage.prompt_tokens or 0,
                 completion_tokens=response.usage.completion_tokens or 0,
                 total_tokens=response.usage.total_tokens or 0,
+                reasoning_tokens=_reasoning_count(getattr(response.usage, "completion_tokens_details", None)),
             )
 
         content = (choice.message.content or "") if choice.message else ""
@@ -1066,6 +1084,7 @@ class GeminiProvider(LLMProvider):
                 prompt_tokens=getattr(um, "prompt_token_count", 0) or 0,
                 completion_tokens=(getattr(um, "candidates_token_count", 0) or 0),
                 total_tokens=getattr(um, "total_token_count", 0) or 0,
+                reasoning_tokens=getattr(um, "thoughts_token_count", None),
             )
 
         finish_reason = getattr(response, "finish_reason", None)
@@ -1139,6 +1158,7 @@ class GeminiProvider(LLMProvider):
                             prompt_tokens=getattr(um, "prompt_token_count", 0) or 0,
                             completion_tokens=getattr(um, "candidates_token_count", 0) or 0,
                             total_tokens=getattr(um, "total_token_count", 0) or 0,
+                            reasoning_tokens=getattr(um, "thoughts_token_count", None),
                         )
                     if text or finish or usage:
                         yield _RawEvent(text=text, finish_reason=finish, usage=usage)
@@ -1217,8 +1237,8 @@ async def _whole_answer(r: Any, label: str, timing: TokenTiming) -> dict[str, An
         usage = chunk.usage or usage
         answer_id = answer_id or chunk.id
         for choice in chunk.choices[:1]:
-            if choice.delta.content or choice.delta.thinking:
-                timing.mark(thinking=not choice.delta.content)
+            if choice.delta.content or choice.delta.thinking_chars:
+                timing.mark(text_chars=len(choice.delta.content or ""), thinking_chars=choice.delta.thinking_chars)
             parts.append(choice.delta.content or "")
             finish = choice.finish_reason or finish
     if not done and finish is None:  # half an answer must not pass for a whole one
@@ -1377,6 +1397,7 @@ class OpenRouterProvider(LLMProvider):
                 completion_tokens=u.get("completion_tokens", 0),
                 total_tokens=u.get("total_tokens", 0),
                 provider_cost_usd=as_cost(u.get("total_cost", u.get("cost"))),
+                reasoning_tokens=_reasoning_count(u.get("completion_tokens_details")),
             )
 
         if raw_content is None:
@@ -1611,6 +1632,7 @@ class KimiProvider(LLMProvider):
                 prompt_tokens=u.get("prompt_tokens", 0),
                 completion_tokens=u.get("completion_tokens", 0),
                 total_tokens=u.get("total_tokens", 0),
+                reasoning_tokens=_reasoning_count(u.get("completion_tokens_details")),
             )
 
         raw_content = choice["message"].get("content")

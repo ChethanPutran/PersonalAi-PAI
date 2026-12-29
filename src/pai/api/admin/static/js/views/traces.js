@@ -15,6 +15,8 @@ import { diagnosisRows } from '../diagnosis.js';
 import { highlightRows, repeatSummary, retrievalSummary, shownGroups } from '../span_highlights.js';
 import { buildOverview } from '../trace_overview_model.js';
 import { renderOverview } from './trace_overview.js';
+import { selectionBlock } from './tool_selection.js';
+import { selectionSteps } from '../tool_selection_model.js';
 import { isQuiet } from '../look.js';
 import { fmtDayTime, filterTraces, traceSubline, stepSummary, traceHeadline, statusTile } from '../quiet_views_model.js';
 import { buildFlatTree, kindFamily, visibleRows, toggleBranch, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, llmTiming, planVsReality } from '../trace_tree.js';
@@ -554,9 +556,11 @@ export async function mount(container, ctx) {
     const t = llmTiming(res);
     if (Object.values(t).some((v) => v != null)) detail.append(h('div', { class: 'detail-section' }, h('div', { class: 'section-title' }, 'Speed'),
       h('div', { class: 'usage-grid four' }, [['First token', t.ttftMs == null ? '—' : fmtMs(t.ttftMs)], ['Between tokens', t.avgTokenMs == null ? '—' : `${t.avgTokenMs} ms`],
-        ['Throughput', t.tokensPerSecond == null ? '—' : `${t.tokensPerSecond} tok/s`], ['Total', fmtMs(n.duration_ms)]].map(([l, v]) =>
+        ['Throughput', t.tokensPerSecond == null ? '—' : `${t.tokensPerSecond} tok/s`], ['Total', fmtMs(n.duration_ms)],
+        ['Reasoning time', t.reasoningMs == null ? '—' : fmtMs(t.reasoningMs)], ['Reasoning tokens', t.reasoningTokens == null ? '—' : `${t.reasoningEstimated ? '≈ ' : ''}${t.reasoningTokens}`]].map(([l, v]) =>
         h('div', { class: 'usage-chip' }, h('div', { class: 'u-label' }, l), h('div', { class: 'u-value' }, v)))),
-      h('div', { class: 'faint' }, [t.firstTextMs == null ? null : `The model thought first: its answer began after ${fmtMs(t.firstTextMs)}.`,
+      h('div', { class: 'faint' }, [t.reasoningMs == null && t.reasoningTokens == null ? 'No reasoning was seen or reported.' : null,
+        t.reasoningEstimated ? 'The server sent no count of its reasoning tokens: this is its share of the output.' : null, t.firstTextMs == null ? null : `The model thought first: its answer began after ${fmtMs(t.firstTextMs)}.`,
         'Throughput is output tokens over the whole call, waiting included.', t.ttftMs == null ? 'This answer did not arrive as a stream, so its first token is not known.' : null].filter(Boolean).join(' '))));
     const parts = sectionShares(res.prompt_breakdown);
     if (parts.length) {
@@ -569,15 +573,15 @@ export async function mount(container, ctx) {
     if (req.prompt) detail.append(section('Prompt', req.prompt, { cls: 'prompt' }));
     if (res.response) detail.append(section('Response', res.response, { cls: 'response' }));
     const other = llmOther(req, res);
-    if (Object.keys(other).length) detail.append(section('Other attributes', json(other)));
+    if (Object.keys(other).length) detail.append(section('Other attributes', other));
   }
   function toolSections(n) {
     const call = n.attributes?.call || {}; const result = n.attributes?.result || {};
     detail.append(h('div', { class: 'detail-section' }, kvs([['Capability', call.capability || result.capability || '(unknown)'], ['Plugin', call.plugin || result.plugin || '(unknown)'],
       ['Device', h('code', {}, call.device_id || result.device_id || '(unknown)')]])));
-    if (Object.keys(call.parameters || {}).length) detail.append(section('Parameters (input)', json(call.parameters)));
-    if (call.frame && Object.keys(call.frame).length) detail.append(section('Frame sent to device', json(call.frame)));
-    if (result.result != null && (typeof result.result !== 'object' || Object.keys(result.result).length)) detail.append(section('Result (output)', json(result.result)));
+    if (Object.keys(call.parameters || {}).length) detail.append(section('Parameters (input)', call.parameters));
+    if (call.frame && Object.keys(call.frame).length) detail.append(section('Frame sent to device', call.frame));
+    if (result.result != null && (typeof result.result !== 'object' || Object.keys(result.result).length)) detail.append(section('Result (output)', result.result));
   }
   // Attributes worth their own section (what went in, what came out, the plan), the rest under "Attributes".
   const FEATURED = [['goal', 'Goal'], ['plan', 'Plan'], ['task', 'Task'], ['tasks', 'Tasks'], ['parameters', 'Parameters (input)'],
@@ -591,6 +595,8 @@ export async function mount(container, ctx) {
       kvs(rows.map(([k, v, tone]) => [k, tone ? h('span', { class: `hl-${tone}` }, v) : v])),
       shown.length ? h('details', { class: 'shown-caps', id: 'shown-capabilities' }, h('summary', {}, `Capabilities shown to the planner (${shown.reduce((n2, g) => n2 + g.ids.length, 0)})`),
         shown.map((g) => h('div', { class: 'shown-family' }, h('b', {}, g.family), ' ', h('span', { class: 'mono faint' }, g.ids.map((id) => id.slice(g.family.length + 1)).join(', '))))) : null));
+    const steps = selectionSteps(attrs);
+    if (steps.length) { detail.append(h('div', { class: 'detail-section', id: 'tool-selection' }, selectionBlock(steps, { open: true }))); delete attrs.steps; }
     for (const [key, title] of FEATURED) {
       if (attrs[key] == null || attrs[key] === '' || (typeof attrs[key] === 'object' && !Object.keys(attrs[key]).length)) continue;
       detail.append(section(title, attrs[key])); delete attrs[key];

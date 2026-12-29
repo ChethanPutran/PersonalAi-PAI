@@ -125,6 +125,7 @@ class LLMUsage:
     breakdown: dict[str, int] | None = (
         None  # prompt tokens per part (system_prompt, memory, history...); sums to prompt_tokens
     )
+    reasoning_tokens: int | None = None  # hidden reasoning, as the server counted it (None = it did not say)
     recorded: bool = False  # set once the call has been added to the cost tracker (never twice)
 
     def __post_init__(self) -> None:

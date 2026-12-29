@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (Verified: `tests/admin/js/trace_overview_model.test.mjs`, `tests/admin/js/trace_latency_model.test.mjs`, `tests/admin/test_trace_chain.py`, `tests/orchestration/test_retry_request.py`, `tests/plans/test_resume.py`, headless Chromium run) |
 | Created / Updated | 2026-12-15 / 2026-12-30 |
-| Version | 1.7 |
+| Version | 1.8 |
 | Related | [provider_auto_failover.md](../12_builtin_plugins/provider_auto_failover.md) (PAI-BIP-010), [goal_checks.md](../01_orchestration/dag_planner/goal_checks.md) ("try again"), [plan_persistence.md](../01_orchestration/execution_engine/plan_persistence.md) (resume), [execution_trace.md](execution_trace.md), [trace_diagnostics.md](trace_diagnostics.md), [tracing_architecture.md](tracing_architecture.md), [redaction_and_sensitive_data.md](redaction_and_sensitive_data.md) |
 | Implementation references | `src/pai/api/admin/static/js/trace_overview_model.js`, `js/trace_latency_model.js`, `js/views/trace_overview.js`, `js/views/trace_latency.js`, `js/views/traces.js`, `css/traces.css`, `src/pai/observability/chain.py`, `GET /system/traces/{id}/chain` in `src/pai/api/routes/observability.py`, `tests/admin/admin_helpers.py::seed_overview_traces` |
 
@@ -138,12 +138,24 @@ The wait is cut into three parts that follow each other and add up to the whole:
 
 One bar shows the shares; clicking a part (in the bar or its named button) opens its steps on a time line of their own,
 clicking it again closes it, and a step opens its span in the tree. A model step shows its first-token wait as the lighter
-start of its bar, plus thinking time and tokens; waiting for the user's approval is striped. Steps under 5 ms and time between
+start of its bar, plus reasoning time and tokens; waiting for the user's approval is striped. Steps under 5 ms and time between
 steps are one line ("Small steps and time between steps"), so a part always adds up; steps side by side are counted once. A
 span the table `STEPS` does not know is looked through to its children, or shown under its own name when it has none.
 Saving to memory happens after the answer and is listed apart. A request without a planning call (small talk) has no planning
 part; one still running is measured up to its last event. `capability_selector.rag` and `capability_selector.keywords` are
 spans of their own since this version; for an older trace the RAG time is the gap before the selector's model call.
+
+### 4.5 How the tools were chosen, and reasoning
+- **Selection steps** (`tool_selection_model.js`, `views/tool_selection.js`): `capability_selector.select` carries `steps`, one
+  entry per chooser that ran (`by` rag | llm | keywords): `offered`, `ms`, `reason`, `confident` and, when it filtered, the ids it
+  `kept` and `left_out` (`capability_retrieval.FilterStep`). One that could not tell passed every tool on: it says why and lists
+  nothing. `always_offered` names the families shown for every request whatever a step chose. Shown under the planner row of the
+  Overview and in the span's detail. Traces from before 1.8 have no `steps` and show nothing here.
+- **Reasoning** (`llm/timing.py`, on every `llm.response`): `reasoning_ms` is the time from the first hidden-reasoning piece to
+  the first piece of the answer; `reasoning_tokens` is the server's own count (`completion_tokens_details.reasoning_tokens`,
+  Gemini `thoughts_token_count`). A server that sends the reasoning without a count (vLLM) gets an estimate, its share of the
+  output by length, marked `reasoning_tokens_estimated` and shown as "about". A provider that reasons without sending it has
+  tokens but no time. The reasoning text itself is never stored.
 
 ## 8. Implementation Status
 
@@ -164,6 +176,8 @@ call, clicking it opens the span, the follow-up button is listed and opens a tra
 - `node --test tests/admin/js/trace_latency_model.test.mjs` (10): the parts add up, the steps of each part, overlapping tasks
   counted once, the approval wait, work after the answer left out, older traces, streamed reply timing, small talk, a running
   request, other traces. Looked at in headless Chromium with the timings of two real requests (1300 and 390 px, light, dark, HUD).
+- `node --test tests/admin/js/tool_selection_model.test.mjs`, `tests/planning/test_capability_retrieval.py` (steps kept and left
+  out), `tests/llm/test_call_timing.py` (reasoning time, counted and estimated tokens).
 - `.venv/bin/python -m pytest tests/admin/test_trace_chain.py -q` (12): agent run -> tool calls, tool call -> parent run, request
   -> agent run and resumed run, missing linked traces skipped, no links, the bound, the route is admin only (401/403/200/404),
   the demo seed (with its follow-up); an answer linked both ways (ids only in the span), correction / retry / resume listed
@@ -199,6 +213,7 @@ call, clicking it opens the span, the follow-up button is listed and opens a tra
 | 2026-12-29 | 1.5 | Quiet look: the traces LIST always fits its page (fixed column shares, long goals and user ids cut with an ellipsis and shown in full in the tooltip; the User column is hidden between 761 and 1150 px) | ISS-0458 |
 | 2026-12-29 | 1.6 | Model calls show time to first token, average time between tokens and throughput, in the Overview and the span detail; calls that are not streamed to the user are measured too (`tests/llm/test_call_timing.py`) | Owner request |
 | 2026-12-30 | 1.7 | Latency chart (4.4): before planning, planning and execution in one bar, each opening its detailed steps; spans for the RAG and keyword steps of tool selection | Owner request |
+| 2026-12-30 | 1.8 | The tools each selection step kept and left out; reasoning time and tokens of every model call (4.5); the span detail of a tool call shows its input and result again (ISS-0476) | Owner request |
 
 ## 12. References
 

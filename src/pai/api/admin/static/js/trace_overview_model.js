@@ -5,6 +5,7 @@
 // them (parameters and results were masked by the executors when recorded); nothing here fetches or re-reads anything.
 import { buildFlatTree, llmTiming } from './trace_tree.js';
 import { buildLatency } from './trace_latency_model.js';
+import { selectionSteps } from './tool_selection_model.js';
 
 /** Status of a tool call / task row. */
 export const TOOL_STATUS = Object.freeze({
@@ -116,6 +117,7 @@ function plannerSection(ix) {
     return {
       traceId: ix.traceId, nodeId: n.id, scope: scopeLabel(ix.scopeOf(n)), isRetry: a.is_retry === true,
       promptId: a['prompt.id'] ?? null, promptVersion: a['prompt.version'] ?? null, promptSha: a['prompt.sha256'] ?? null,
+      selection: selectionSteps(ix.descendants(n).find((d) => d.name === 'capability_selector.select')?.attributes),
       retrieval: a.retrieval ?? null, retrievalBy: a.retrieval_by ?? null,
       offered, offeredFrom: shownIds ? 'retrieval' : 'all', offeredCount: offered.length,
       ofCount: num(a.retrieval_of) ?? num(a.capability_count) ?? (offered.length || null),
