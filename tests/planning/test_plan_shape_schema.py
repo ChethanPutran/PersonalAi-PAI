@@ -131,9 +131,33 @@ def test_without_task_references_no_reference_fits():
 def test_ids_and_dependencies_have_the_prompt_shape():
     _bad([{**_task(1, "time.now"), "id": "first"}])
     _bad([_task(1, "time.now", deps=["step one"])])
-    _bad([_task(1, "time.now", deps=["task_2", "task_2"])])
     _bad([{k: v for k, v in _task(1, "time.now").items() if k != "depends_on"}])
     _bad([{**_task(1, "time.now"), "type": "one_shot"}])  # no field outside the task shape
+
+
+def _keywords(schema):
+    """Every key used anywhere in a schema."""
+    if isinstance(schema, dict):
+        return set(schema).union(*(_keywords(v) for v in schema.values()))
+    if isinstance(schema, list):
+        return set().union(*(_keywords(v) for v in schema))
+    return set()
+
+
+def test_no_keyword_the_vllm_grammar_backend_refuses_ISS_0451():
+    # One such keyword and the server refuses the whole schema (HTTP 400), so nothing is constrained at all.
+    assert "uniqueItems" not in _keywords(_schema(allow_foreach=True))
+
+
+def test_a_dependency_written_twice_is_kept_once_by_the_code():
+    plan = [
+        _task(1, "time.now"),
+        _task(2, "files.list", {"path": "/tmp"}),
+        _task(3, "chat.reply", deps=["task_2", "task_1", "task_2"]),
+    ]
+    _ok(plan)
+    tasks = GoalDecomposer._normalize_tasks(plan, CAPS)
+    assert tasks[-1].depends_on == ["task_2", "task_1"]
 
 
 def test_device_is_one_online_device_that_offers_the_capability():
