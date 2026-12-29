@@ -290,6 +290,19 @@ class PluginRuntime {
     }
   }
 
+  /// Android: offers to turn the phone's Location on when it is off (the system's own box, or a notification while PAI
+  /// is in the background). True when it is on afterwards. Other platforms have no such switch: false, never throws.
+  Future<bool> turnOnLocation() async {
+    try {
+      return await _channel.invokeMethod<bool>('turnOnLocation') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException catch (e) {
+      debugPrint('$_tag turnOnLocation error: code=${e.code} message=${e.message}');
+      return false;
+    }
+  }
+
   /// Computer control on Android needs PAI's Accessibility Service, which only the user can switch on in
   /// Android Settings. `enabled`: switched on; `connected`: running, so plugins can use it. Null when the
   /// platform has no such service (every non-Android platform) or the native side cannot answer.

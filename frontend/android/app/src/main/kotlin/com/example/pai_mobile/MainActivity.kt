@@ -15,6 +15,8 @@ import com.example.pai_mobile.voice.VoiceCallBridge
 import com.example.pai_mobile.voice.VoiceCallService
 import com.example.pai_mobile.wake.WakeBridge
 import com.example.pai_mobile.wake.WakeWordService
+import androidx.lifecycle.Lifecycle
+import com.pai.agent.permissions.LocationSwitch
 import com.pai.agent.permissions.PermissionManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -27,19 +29,21 @@ class MainActivity : FlutterActivity() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var permissionManager: PermissionManager
+    private lateinit var locationSwitch: LocationSwitch
     private var updateInstaller: UpdateInstaller? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
         permissionManager = PermissionManager(this)
+        locationSwitch = LocationSwitch(this) { lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
 
         val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             PluginChannel.CHANNEL,
         )
         channel.setMethodCallHandler(
-            PluginChannel(this, scope, permissionManager)
+            PluginChannel(this, scope, permissionManager, locationSwitch)
         )
 
         // Floating-button bridge: Flutter pushes what to show; the service sends the user's taps back.
@@ -176,6 +180,13 @@ class MainActivity : FlutterActivity() {
         updateInstaller?.dispose()
         updateInstaller = null
         super.onDestroy()
+    }
+
+    @Deprecated("FlutterActivity has no activity result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (::locationSwitch.isInitialized) locationSwitch.onActivityResult(requestCode)
     }
 
     override fun onRequestPermissionsResult(
