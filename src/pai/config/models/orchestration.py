@@ -7,7 +7,12 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from pai.common.enums.llm import LLMRouteName
-from pai.common.enums.planning import IMPLEMENTED_PLANNING_STRATEGIES, PlanningStrategyName
+from pai.common.enums.planning import (
+    IMPLEMENTED_PLANNING_STRATEGIES,
+    CapabilityRetrievalMode,
+    CapabilityWordRanking,
+    PlanningStrategyName,
+)
 
 
 class OrchestratorConfig(BaseModel):
@@ -52,11 +57,19 @@ class OrchestratorConfig(BaseModel):
     # costs plan quality.
     capability_retrieval: bool = Field(default=False)
     capability_retrieval_families: int = Field(default=4, ge=1, le=12)
-    # How capability_retrieval chooses: "keywords" (planning/capability_select.py, no model) or "llm" (planning/
-    # llm_capability_select.py: a small model picks the families, then the tools of each large family; when it fails or takes
-    # too long, keywords choose instead), or "hybrid" (keywords first, free and instant; only when they are not confident the model decides).
-    # The model is llm_routes.planner_capability_select. When neither can tell, the full list is shown.
-    capability_retrieval_mode: Literal["keywords", "llm", "hybrid"] = Field(default="keywords")
+    # Who chooses, in this order (planning/capability_retrieval.py). "keywords": word matching, no model. "llm": a small
+    # model (llm_routes.planner_capability_select) picks the families, then the tools of each large family; keywords
+    # when it fails or takes too long. "hybrid": keywords, the model only when they cannot tell. "rag": the closest
+    # families by meaning (the memory embedding model). "rag_keywords" / "rag_llm_keywords": rag narrows the list, then
+    # the others choose from it. When nobody can tell, the narrowed list (or everything) is shown.
+    capability_retrieval_mode: CapabilityRetrievalMode = Field(default=CapabilityRetrievalMode.KEYWORDS)
+    # How word matching scores a tool wherever keywords are used: "weighted" or "bm25".
+    capability_keyword_ranking: CapabilityWordRanking = Field(default=CapabilityWordRanking.WEIGHTED)
+    # How many tool families rag keeps for the whole request (each part of it adds a third of that). It is a filter:
+    # fewer than about 14 hides needed tools.
+    capability_rag_families: int = Field(default=14, ge=2, le=60)
+    # For looking a request up. The first one after a start may find the index unbuilt; it is then passed over.
+    capability_rag_timeout_seconds: float = Field(default=2.0, gt=0)
     # Deprecated: the selector uses llm_routes.planner_capability_select. A value here names a route to use instead.
     capability_selector_route: LLMRouteName | None = Field(default=None)
     # For the model's whole choice (up to two rounds of calls), not per call.

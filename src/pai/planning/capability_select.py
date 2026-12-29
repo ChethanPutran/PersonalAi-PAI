@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from pai.common.enums.planning import CapabilityWordRanking
 from pai.orchestration.builtin_metadata import family_keywords
 
 # Always offered: replying, the things any request may end with ("remind me", "what's running"), and the shell,
@@ -73,11 +75,15 @@ ALSO_WHEN: dict[str, str] = {
     "notifications": "notify notified notification alert know",
 }
 
-_MIN_GOAL_TOKENS = 2  # fewer words than this is a follow-up whose meaning is in the history
+MIN_GOAL_TOKENS = 2  # fewer words than this is a follow-up whose meaning is in the history
 # A family with a rare id/synonym hit scores well above this (weight 2-3 x the IDF factor); a family matched only
 # by a common description word stays below it. Those strong families join the top-ranked ones, so a multi-action
 # goal does not hide files.write or notes.create behind four higher-scoring topic families.
 _STRONG_FAMILY_SCORE = 6.0
+# BM25 has its own scale: a family joins the top ones when its best tool scores this share of the best tool.
+_BM25_STRONG_SHARE = 0.35
+_BM25_MIN_SCORE = 1.0
+_BM25_K1, _BM25_B = 1.5, 0.75  # the usual values
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP = frozenset(
     "a an the to of in on at for and or is it me my i you your do does did can could would please "
@@ -127,6 +133,55 @@ def _capability_words(cap_id: str, entry: Mapping[str, Any]) -> dict[str, float]
     return words
 
 
+def _capability_text(cap_id: str, entry: Mapping[str, Any]) -> list[str]:
+    """The words BM25 counts for one capability: the same sources as ``_capability_words``, unweighted."""
+    synonyms = {**SYNONYMS, **family_keywords()}
+    params = entry.get("parameters")
+    props = params.get("properties") if isinstance(params, dict) else None
+    parts = [
+        re.sub(r"[._]", " ", cap_id),
+        synonyms.get(cap_id, ""),
+        synonyms.get(_family(cap_id), ""),
+        str(entry.get("description") or ""),
+        " ".join(str(k) for k in props) if isinstance(props, dict) else "",
+    ]
+    return tokens(" ".join(parts))
+
+
+def _weighted_scores(goal_tokens: set[str], capabilities: Mapping[str, Mapping[str, Any]]) -> dict[str, float]:
+    """Sum over the goal's words of (where the word stands in the capability) x (how rare it is)."""
+    # Inverse document frequency over capability descriptions: "file" in 8 of 50 matters less than "torch".
+    bags = {cid: _capability_words(cid, entry) for cid, entry in capabilities.items()}
+    df = Counter(w for bag in bags.values() for w in bag)
+    n = len(bags)
+    scores: dict[str, float] = {}
+    for cid, bag in bags.items():
+        s = sum(bag[w] * (1.0 + math.log((n + 1) / (df[w] + 0.5))) for w in goal_tokens if w in bag)
+        if s:
+            scores[cid] = s
+    return scores
+
+
+def _bm25_scores(goal_tokens: set[str], capabilities: Mapping[str, Mapping[str, Any]]) -> dict[str, float]:
+    """Okapi BM25, each capability being one document."""
+    docs = {cid: Counter(_capability_text(cid, entry)) for cid, entry in capabilities.items()}
+    lengths = {cid: sum(doc.values()) for cid, doc in docs.items()}
+    average = sum(lengths.values()) / max(1, len(docs)) or 1.0
+    df = Counter(w for doc in docs.values() for w in doc)
+    n = len(docs)
+    scores: dict[str, float] = {}
+    for cid, doc in docs.items():
+        norm = _BM25_K1 * (1 - _BM25_B + _BM25_B * lengths[cid] / average)
+        s = sum(
+            math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5)) * doc[w] * (_BM25_K1 + 1) / (doc[w] + norm)
+            for w in goal_tokens
+            if w in doc
+        )
+        if s:
+            scores[cid] = s
+    return scores
+
+
 @dataclass(frozen=True)
 class Selection:
     ids: list[str]  # capabilities to show the planner (sorted)
@@ -143,6 +198,7 @@ def select_capabilities(
     min_total: int = 12,
     sticky: Iterable[str] = (),
     min_score: float = 2.0,
+    ranking: CapabilityWordRanking = CapabilityWordRanking.WEIGHTED,
 ) -> Selection:
     """Choose which of ``capabilities`` to show the planner for ``goal``.
 
@@ -154,31 +210,16 @@ def select_capabilities(
         return Selection(all_ids, False, "few_capabilities")
 
     goal_tokens = set(tokens(goal))
-    if len(goal_tokens) < _MIN_GOAL_TOKENS:
+    if len(goal_tokens) < MIN_GOAL_TOKENS:
         # "again", "yes", "do it": the meaning is in the history, not the words.
         return Selection(all_ids, False, "too_short")
 
-    # Inverse document frequency over capability descriptions: "file" in 8 of 50 matters less than "torch".
-    bags = {cid: _capability_words(cid, capabilities[cid]) for cid in all_ids}
-    df: dict[str, int] = {}
-    for bag in bags.values():
-        for w in bag:
-            df[w] = df.get(w, 0) + 1
-    n = len(all_ids)
-
-    scores: dict[str, float] = {}
-    for cid, bag in bags.items():
-        s = 0.0
-        for w in goal_tokens:
-            weight = bag.get(w)
-            if weight:
-                s += weight * (1.0 + math.log((n + 1) / (df[w] + 0.5)))
-        if s:
-            scores[cid] = s
-
+    bm25 = ranking is CapabilityWordRanking.BM25
+    scores = (_bm25_scores if bm25 else _weighted_scores)(goal_tokens, capabilities)
     ranked = sorted(scores, key=lambda c: (-scores[c], c))
-    if not ranked or scores[ranked[0]] < min_score:
+    if not ranked or scores[ranked[0]] < (_BM25_MIN_SCORE if bm25 else min_score):
         return Selection(all_ids, False, "no_match", scores)
+    strong = _BM25_STRONG_SHARE * scores[ranked[0]] if bm25 else _STRONG_FAMILY_SCORE
 
     # Keep the best few FAMILIES (plugins), with every sibling that matched anything: a plan that needs
     # files.list before files.read is never cut in half, and one plugin cannot crowd out the others.
@@ -193,7 +234,7 @@ def select_capabilities(
     for cid, score in scores.items():
         family = _family(cid)
         family_scores[family] = max(family_scores.get(family, 0.0), score)
-    families.extend(f for f, score in family_scores.items() if score >= _STRONG_FAMILY_SCORE and f not in families)
+    families.extend(f for f, score in family_scores.items() if score >= strong and f not in families)
     family_set = set(families)
     chosen: set[str] = {cid for cid in all_ids if _family(cid) in family_set}
     for cid in all_ids:

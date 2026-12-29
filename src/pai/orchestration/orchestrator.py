@@ -71,6 +71,8 @@ from pai.orchestration.retry_request import (
 from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
 from pai.orchestration.state_snapshot import capture_state_snapshot
 from pai.orchestration.streaming import ReplySink
+from pai.planning.capability_index import CapabilityIndex
+from pai.planning.capability_retrieval import STEPS, CapabilityRetriever, Chooser
 from pai.planning.dag_models import DagResult, DagStatus, KillRunResult
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS
@@ -280,14 +282,9 @@ class TaskOrchestrator(Manager):
         decomposer = getattr(self.planner, "goal_decomposer", None)
         if decomposer is not None:
             decomposer.capability_retrieval = orchestrator_config.capability_retrieval
-            decomposer.capability_retrieval_families = orchestrator_config.capability_retrieval_families
-            if orchestrator_config.capability_retrieval_mode in ("llm", "hybrid"):
-                decomposer.capability_selector_hybrid = orchestrator_config.capability_retrieval_mode == "hybrid"
-                decomposer.capability_selector = LLMCapabilitySelector(
-                    getattr(decomposer, "llm", None),
-                    route=orchestrator_config.capability_selector_route or LLMRouteName.PLANNER_CAPABILITY_SELECT,
-                    timeout_seconds=orchestrator_config.capability_selector_timeout_seconds,
-                )
+            decomposer.capability_retriever = self._capability_retriever(
+                orchestrator_config, getattr(decomposer, "llm", None)
+            )
             decomposer.task_references = orchestrator_config.task_references
             decomposer.task_foreach = orchestrator_config.task_foreach
             decomposer.staged_planning = (
@@ -523,6 +520,30 @@ class TaskOrchestrator(Manager):
     # =============================================================
     # PUBLIC API
     # =============================================================
+
+    def _capability_retriever(self, orchestrator_config: OrchestratorConfig, llm: Any) -> CapabilityRetriever:
+        """Who chooses the tools the planner is shown, with only the choosers the configured mode uses."""
+        steps = STEPS[orchestrator_config.capability_retrieval_mode]
+        store = getattr(self.memory_manager, "vector_store", None)  # it owns the embedding model
+        return CapabilityRetriever(
+            mode=orchestrator_config.capability_retrieval_mode,
+            ranking=orchestrator_config.capability_keyword_ranking,
+            keyword_families=orchestrator_config.capability_retrieval_families,
+            llm=LLMCapabilitySelector(
+                llm,
+                route=orchestrator_config.capability_selector_route or LLMRouteName.PLANNER_CAPABILITY_SELECT,
+                timeout_seconds=orchestrator_config.capability_selector_timeout_seconds,
+            )
+            if Chooser.LLM in steps
+            else None,
+            index=CapabilityIndex(
+                store.embed,
+                families=orchestrator_config.capability_rag_families,
+                timeout_seconds=orchestrator_config.capability_rag_timeout_seconds,
+            )
+            if Chooser.RAG in steps and store is not None
+            else None,
+        )
 
     @staticmethod
     def _superseded_result(request_id: str | None) -> dict[str, Any]:

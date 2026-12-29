@@ -50,7 +50,8 @@ from pai.planning.artifacts import (
     templated_path_problem,
 )
 from pai.planning.attachment_names import ATTACHMENTS_CONTEXT_KEY, attachment_names_block
-from pai.planning.capability_select import missing_from, named_in, restrict, select_capabilities, widen
+from pai.planning.capability_retrieval import CapabilityRetriever, Chooser
+from pai.planning.capability_select import missing_from, named_in, restrict, widen
 from pai.planning.data_ops import (
     accepts_named_values,
     format_outline,
@@ -69,7 +70,6 @@ from pai.planning.device_hint import (
 )
 from pai.planning.did_you_mean import did_you_mean
 from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreach
-from pai.planning.llm_capability_select import FAILED_REASONS, LLMCapabilitySelector
 from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.plan_schema import capability_enum_schema, plan_shape_schema
@@ -529,9 +529,7 @@ class GoalDecomposer(Lifecycle):
         # orchestrator.constrain_plan_output: the whole plan shape instead (plan_schema.plan_shape_schema; PAI-ORCH-034 4.6).
         self.constrain_plan_output = False
         self._shown_cache: dict[Any, Any] = {}  # (user, session, goal) -> ids shown, for the widened re-plan
-        self.capability_retrieval_families = 4
-        self.capability_selector_hybrid = False  # True: keywords first, the model only when they are not confident
-        self.capability_selector: LLMCapabilitySelector | None = None  # set => the model selects (mode "llm")
+        self.capability_retriever = CapabilityRetriever()  # who chooses, in which order
         # Set by the orchestrator from config (orchestrator.task_references): the planner may pass one task's
         # output to a later task (planning/references.py). Off: a plan containing a reference is rejected.
         self.task_references = False
@@ -760,45 +758,29 @@ class GoalDecomposer(Lifecycle):
             elif self.capability_retrieval and not _show_all and not is_retry:
                 select_t0 = time.perf_counter()
                 sticky = list(context.get("last_capabilities") or self._last_capabilities.get(session_id or "", ()))
-                mode = (
-                    ("hybrid" if self.capability_selector_hybrid else "llm") if self.capability_selector else "keywords"
+                follow_up = (
+                    bool(earlier_turns or summary_text) and len(retrieval_goal.split()) < _SHORT_FOLLOWUP_WORDS
                 )
                 # One span for the whole choice; the model calls (families, tools of a family) are its children.
                 async with tracer.span(
                     "capability_selector.select",
-                    mode=mode,
+                    mode=self.capability_retriever.mode,
                     total=len(capabilities),
                     sticky=sticky,
                     goal=(goal or "")[:200],
                 ) as sel_span:
-                    selection = None
-                    by = "keywords"
-                    if self.capability_selector is None or self.capability_selector_hybrid:
-                        selection = select_capabilities(
-                            retrieval_goal,
-                            capabilities,
-                            top_families=self.capability_retrieval_families,
-                            sticky=sticky,
-                        )
-                        sel_span.set_attribute("keywords_confident", selection.confident)
-                        sel_span.set_attribute("keywords_reason", selection.reason)
-                    if self.capability_selector is not None and (selection is None or not selection.confident):
-                        # keywords could not tell (or are not used): ask the model, which also reads the history
-                        by = "llm"
-                        selection = await self.capability_selector.select(
-                            retrieval_goal, capabilities, history=history_block, sticky=sticky
-                        )
-                        if selection.reason in FAILED_REASONS and not self.capability_selector_hybrid:
-                            # No answer in time: keywords choose (hybrid asked them first, and they could not tell).
-                            sel_span.set_attribute("fallback_from", selection.reason)
-                            span.set_attribute("retrieval_fallback_from", selection.reason)
-                            by = "keywords"
-                            selection = select_capabilities(
-                                retrieval_goal,
-                                capabilities,
-                                top_families=self.capability_retrieval_families,
-                                sticky=sticky,
-                            )
+                    choice = await self.capability_retriever.choose(
+                        retrieval_goal,
+                        capabilities,
+                        history=history_block,
+                        sticky=sticky,
+                        depends_on_history=follow_up,
+                    )
+                    selection, by = choice.selection, choice.by
+                    for note, value in choice.notes.items():
+                        sel_span.set_attribute(note, value)
+                    if "fallback_from" in choice.notes:
+                        span.set_attribute("retrieval_fallback_from", choice.notes["fallback_from"])
                     sel_span.set_attribute("by", by)
                     sel_span.set_attribute("reason", selection.reason)
                     sel_span.set_attribute("confident", selection.confident)
@@ -807,13 +789,7 @@ class GoalDecomposer(Lifecycle):
                 # A short follow-up ("and another one") means what the history says, not what it spells. With the
                 # last plan's capabilities kept, that is covered; without them, show everything. Only for a KEYWORD
                 # match, which never sees the history: the model selector read it before it chose (ISS-0450).
-                if (
-                    by == "keywords"
-                    and selection.confident
-                    and (earlier_turns or summary_text)
-                    and not sticky
-                    and len(retrieval_goal.split()) < _SHORT_FOLLOWUP_WORDS
-                ):
+                if by is Chooser.KEYWORDS and selection.confident and follow_up and not sticky:
                     selection = type(selection)(sorted(capabilities), False, "short_followup")
                 shown = restrict(capabilities, selection)
                 if selection.confident:
@@ -1484,7 +1460,7 @@ class GoalDecomposer(Lifecycle):
     ) -> None:
         """Trace how much capability text the planner was spared, so the effect of retrieval can be judged:
         `retrieval_tokens_full` / `_shown` / `_saved` (estimated, the capability block only), `retrieval_saved_pct`,
-        `retrieval_by` (keywords | llm | none) and `retrieval_select_ms` (what choosing cost in time)."""
+        `retrieval_by` (keywords | llm | rag | none) and `retrieval_select_ms` (what choosing cost in time)."""
         full_tokens = estimate_tokens(self._render_capabilities(full))
         shown_tokens = full_tokens if shown is full else estimate_tokens(self._render_capabilities(shown))
         saved = max(0, full_tokens - shown_tokens)

@@ -231,13 +231,16 @@ async def build_planner(
     # Diagnostic: constrained decoding of the whole plan (orchestrator.constrain_plan_output; local provider only).
     planner.goal_decomposer.constrain_plan_output = os.environ.get("PAI_LIVE_CONSTRAIN_PLAN", "") == "1"
     if retrieval != "off":
+        from pai.common.enums.planning import CapabilityRetrievalMode
+        from pai.planning.capability_retrieval import CapabilityRetriever
         from pai.planning.llm_capability_select import LLMCapabilitySelector
 
         decomposer = planner.goal_decomposer
         decomposer.capability_retrieval = True
         if retrieval == "hybrid":
-            decomposer.capability_selector_hybrid = True
-            decomposer.capability_selector = LLMCapabilitySelector(llm, route="chat", timeout_seconds=15.0)
+            decomposer.capability_retriever = CapabilityRetriever(
+                CapabilityRetrievalMode.HYBRID, llm=LLMCapabilitySelector(llm, route="chat", timeout_seconds=15.0)
+            )
     await planner.goal_decomposer.initialize()
     return planner
 

@@ -29,3 +29,24 @@ class StrategyChosenBy(StrEnum):
     OVERRIDE = "override"  # the dev-only per-request override
     AUTO = "auto"  # the `auto` strategy's own rules (phase 4)
     SKILL = "skill"  # a skill run: the user's own steps are the outline, whatever the configured strategy is
+
+
+class CapabilityRetrievalMode(StrEnum):
+    """Who chooses the tools the planner is shown (``orchestration.capability_retrieval_mode``).
+
+    The names say the order. ``rag`` narrows the list by meaning, the others choose from what it left; ``keywords`` is
+    word matching (``CapabilityWordRanking``), ``llm`` a small model. When one cannot tell, the next one is asked."""
+
+    KEYWORDS = "keywords"
+    LLM = "llm"  # keywords choose when the model does not
+    HYBRID = "hybrid"  # keywords first; the model only when they cannot tell
+    RAG = "rag"
+    RAG_KEYWORDS = "rag_keywords"
+    RAG_LLM_KEYWORDS = "rag_llm_keywords"
+
+
+class CapabilityWordRanking(StrEnum):
+    """How word matching scores a tool, in every mode that uses keywords."""
+
+    WEIGHTED = "weighted"  # rare words count more, words of the tool's own name most
+    BM25 = "bm25"  # the usual text-search ranking
