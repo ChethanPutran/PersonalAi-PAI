@@ -246,3 +246,31 @@ def test_the_document_index_pseudo_device_id_cannot_be_registered(world):
     """ISS-0074: "server" names the user's own uploads in the document index, so no device may take it."""
     _, client, _, alice, _, _ = world
     assert _register(client, alice, "server").status_code == 400
+
+
+def new_code(client, headers, device_id=None):
+    return client.post(f"{API}/devices/enrollment-token", json={"device_id": device_id}, headers=headers)
+
+
+def test_the_owner_gets_a_code_for_a_new_device_and_again_for_the_same_one(world):
+    _, client, uid, alice, _, _ = world
+    code = new_code(client, alice)
+    assert code.status_code == 200 and code.json()["expires_in_minutes"] == 15
+    token = enroll(client, code.json()["enroll_token"]).json()
+    assert (token["user_id"], token["device_id"]) == (uid, code.json()["device_id"])
+    h = {"Authorization": f"Bearer {token['access_token']}"}
+    device_id = token["device_id"]
+    assert client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": device_id}, headers=h).is_success
+    again = new_code(client, alice, device_id)
+    assert again.json()["device_id"] == device_id and enroll(client, again.json()["enroll_token"]).status_code == 200
+    assert new_code(client, h, device_id).status_code in (401, 403)  # a device cannot make codes
+
+
+def test_nobody_gets_a_code_for_someone_elses_or_an_unknown_device(world):
+    _, client, _, alice, _, mallory = world
+    token = enroll(client, new_code(client, alice).json()["enroll_token"]).json()
+    h = {"Authorization": f"Bearer {token['access_token']}"}
+    client.post(f"{API}/devices/register", json={"device": DEVICE, "device_id": token["device_id"]}, headers=h)
+    assert new_code(client, mallory, token["device_id"]).status_code == 404
+    assert new_code(client, alice, "nope").status_code == 404
+    assert client.post(f"{API}/devices/enrollment-token", json={}).status_code == 401

@@ -113,7 +113,7 @@ Implemented 2026-12-17.
 
 ## 10. Known Limitations and Future Work
 
-See ISS-0377 (device password sign-in). Passkeys.
+A device cannot use a password when two-step verification is on: it signs in with a one-time code from the web page Settings > Devices ([device enrollment](../03_device_management/device_enrollment_and_credentials.md)); the app does not show that code yet (ISS-0377). Passkeys.
 
 **Wrong-code back-off kept on the account (ISS-0443, 2026-12-23).** Besides the in-memory 5-per-5-minutes counter, the
 sign-in code step counts wrong codes on the user row (`users.two_factor_failures`, `two_factor_locked_until`): every 5th
@@ -131,6 +131,7 @@ keep the real user's code step locked; that needs the password, so the owner cha
 | 2026-12-17 | 1.0 | First version, implemented |
 | 2026-12-23 | 1.1 | Persistent wrong-code back-off at sign-in (doubling locks up to 24 h, audited), ISS-0443 |
 | 2026-12-23 | 1.2 | QR code on the web Settings page: `qr_image` in the setup answer (`two_factor.qr_image`, `segno`, error correction M, 4-module border, black on white). Test: `tests/security/test_two_factor.py` (picture = the link's QR, shown in the setup answer). ISS-0377 narrowed to device sign-in |
+| 2026-12-29 | 1.3 | Devices sign in with a one-time code from the web Settings page (ISS-0377) |
 
 ## 12. References
 

@@ -495,6 +495,12 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
       </div>
       <div id="cloud-server"></div>
       <div id="devices-list"></div>
+      <div class="card" style="padding:18px 22px;margin-top:14px">
+        <div class="setting" style="padding:0;border:0"><div class="grow"><div class="t">Add a computer or server</div>
+          <div class="d">For a machine that runs the device agent (<code>pai-device</code>). It signs in with a one-time code, never your password.</div></div>
+          <button class="btn sm" type="button" id="new-device-code">Get a sign-in code</button></div>
+        <div id="new-device-code-box" hidden></div>
+      </div>
     </section>
 
     <!-- Plugins -->
@@ -1094,6 +1100,24 @@ function nameEditor(d) {
   });
   return wrap;
 }
+/* A one-time code for the device agent (PAI_ENROLL_TOKEN). It is shown once and never stored in the page's storage. */
+async function showSignInCode(box, button, deviceId) {
+  if (!box.hidden) { box.hidden = true; box.replaceChildren(); return; }
+  button.disabled = true;
+  try {
+    const r = await api("/devices/enrollment-token", { method: "POST", body: { device_id: deviceId } });
+    const line = `PAI_ENROLL_TOKEN=${r.enroll_token}`;
+    const copy = h("button", { class: "btn sm", type: "button" }, "Copy");
+    copy.addEventListener("click", async () => toast(await copyText(line) ? "Copied" : "Copy failed: select the text instead"));
+    box.replaceChildren(h("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px" },
+      h("code", { style: "overflow-wrap:anywhere;user-select:all" }, line), copy),
+      h("div", { class: "meta", style: "margin:8px 0 12px" }, `Works once, for ${r.expires_in_minutes} minutes. Set it in the environment of pai-device (for Docker: the .env file next to the compose file), then start the device. `
+        + "It wins over an e-mail and password set there. After the first start you can delete the line."));
+    box.hidden = false;
+  } catch (e) { toast(e.message, true); }
+  button.disabled = false;
+}
+$("#new-device-code").addEventListener("click", e => showSignInCode($("#new-device-code-box"), e.currentTarget, null));
 function deviceCard(d) {
   const mobile = ["android", "ios"].includes(d.platform);
   // opts.path: the owner route that holds the switch (default remote-access); opts.defaultOn: a switch that is ON unless the
@@ -1148,6 +1172,12 @@ function deviceCard(d) {
     catch (e) { toast(e.message, true); }
   });
   const foot = [toggleDetails, toggleInstalled];
+  const codeBox = h("div", { hidden: true });
+  if (!mobile && d.platform !== "web" && !isCloud) {    // phones and browsers sign in by themselves; a cloud server gets its code from PAI
+    const code = h("button", { class: "btn sm", type: "button" }, "Sign-in code");
+    code.addEventListener("click", () => showSignInCode(codeBox, code, d.id));
+    foot.push(code);
+  }
   if (d.connected && d.platform !== "web") {      // a browser has no socket to close; it goes offline when it stops sending heartbeats
     const dc = h("button", { class: "btn sm", type: "button" }, "Disconnect");
     dc.addEventListener("click", async () => { try { await api(`/devices/${encodeURIComponent(d.id)}/disconnect`, { method: "POST" }); toast("Disconnected"); loadDevices(); } catch (e) { toast(e.message, true); } });
@@ -1167,7 +1197,7 @@ function deviceCard(d) {
       setting("allow_resource_reporting", "Share resource usage", "Lets this device tell PAI its CPU, memory, battery and network figures (never app or file names), kept for a limited time, so PAI can later pick the best device for a task. On by default.",
         { path: "resource-reporting", defaultOn: true, confirmOff: "PAI will stop receiving this device's usage figures and delete the ones it kept. You can turn it back on any time." })),
     h("div", { class: "device-foot" }, ...foot),
-    h("div", { style: "padding:0 22px" }, detailsBox, installedBox));
+    h("div", { style: "padding:0 22px" }, codeBox, detailsBox, installedBox));
 }
 
 /* ---- plugin settings (generated from the plugin's configSchema; the server validates and enforces) ---- */

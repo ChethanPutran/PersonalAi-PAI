@@ -104,3 +104,33 @@ def test_config_restart_with_saved_device_token_needs_no_env_secret(monkeypatch,
     (tmp_path / "state").mkdir()
     (tmp_path / "state" / "device_token").write_text("t")
     assert DeviceConfig.load().email is None
+
+
+@pytest.fixture
+def with_password(monkeypatch, tmp_path):
+    """A device set up with an e-mail and password, as before two-step verification."""
+    for name, value in {
+        "PAI_BACKEND_URL": "http://x",
+        "PAI_SERVER_EMAIL": "me@example.com",
+        "PAI_SERVER_PASSWORD": "secret",
+        "PAI_HOME": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("PAI_ENROLL_TOKEN", raising=False)
+    monkeypatch.delenv("PAI_STATE_DIR", raising=False)
+    (tmp_path / "state").mkdir()
+    return tmp_path / "state" / "device_token"
+
+
+def test_a_sign_in_code_wins_over_a_password(with_password, monkeypatch):
+    assert DeviceConfig.load().password == "secret"
+    monkeypatch.setenv("PAI_ENROLL_TOKEN", "pai_enr_abc")
+    cfg = DeviceConfig.load()
+    assert cfg.enroll_token == "pai_enr_abc" and cfg.email is None and cfg.password is None
+
+
+def test_after_enrolling_the_saved_credential_is_used_until_it_expires(with_password):
+    with_password.write_text(jwt_with_exp(time.time() + 3600))
+    assert DeviceConfig.load().password is None
+    with_password.write_text(jwt_with_exp(time.time() - 5))
+    assert DeviceConfig.load().password == "secret"

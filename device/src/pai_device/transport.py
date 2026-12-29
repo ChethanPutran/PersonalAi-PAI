@@ -44,7 +44,7 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def _token_expired(token: str, leeway: float = 60.0) -> bool:
+def token_expired(token: str, leeway: float = 60.0) -> bool:
     """
     Return True if the JWT is expired, unparseable, has no `exp`, or
     expires within `leeway` seconds. We never trust a token that's about
@@ -157,14 +157,15 @@ class APIClient:
         """Refresh the saved device token if it still works, else spend the enrollment token (once)."""
         saved = self._token or self._read_saved_token()
         attempts = []
-        if saved and not _token_expired(saved, leeway=0):
+        if saved and not token_expired(saved, leeway=0):
             attempts.append(("/devices/token/refresh", None, saved))
         if self._enroll_token:
             attempts.append(("/devices/enroll", {"enroll_token": self._enroll_token}, None))
         if not attempts:
             raise RuntimeError(
                 "No usable credential: the device token is missing or expired and there is no enrollment token "
-                "(PAI_ENROLL_TOKEN). Start the server again from the app to get a new one."
+                "(PAI_ENROLL_TOKEN). Get a new sign-in code on the web page Settings > Devices; for a PAI cloud server, "
+                "start it again from the app."
             )
         last_error: Exception | None = None
         for path, body, bearer in attempts:
@@ -294,7 +295,7 @@ class APIClient:
                     logger.error("Login needs a two-step code: add this device with an enrollment token instead")
                     raise RuntimeError(
                         "This account uses two-step verification, so this device cannot sign in with a password. "
-                        "Add it from the app (Devices > Add a device) and start it with PAI_ENROLL_TOKEN."
+                        "Get a sign-in code on the web page Settings > Devices and start it with PAI_ENROLL_TOKEN=<code>."
                     )
                 token = data.get("access_token")
                 if not token:
@@ -316,7 +317,7 @@ class APIClient:
         """Return a valid token, logging in if the current one is missing/expired."""
         # A device token lasts days: renew it when a day is left, not in its last minute.
         leeway = 86400.0 if self.device_mode and self._token else 60.0
-        if self._token is None or _token_expired(self._token, leeway=leeway):
+        if self._token is None or token_expired(self._token, leeway=leeway):
             return await self.login()
         return self._token
 

@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from .config_file import DeviceFile, find_config_file, load_config_file
+from .transport import token_expired
 
 
 class StorageNotWritable(RuntimeError):
@@ -33,6 +34,14 @@ def pai_home() -> Path:
             "Cannot work out a home directory for this user. Set PAI_HOME to a writable "
             "directory (for Docker: -e PAI_HOME=/data -v pai-device:/data)."
         ) from exc
+
+
+def _saved_device_token(state_dir: Path) -> str | None:
+    """The device credential an earlier enrollment left in ``state_dir``, if any."""
+    try:
+        return (state_dir / "device_token").read_text().strip() or None
+    except OSError:
+        return None
 
 
 def ensure_writable_dir(path: Path, what: str) -> Path:
@@ -152,8 +161,11 @@ class DeviceConfig:
             or f.paths.state_dir
             or (Path(home_for_token).expanduser() if home_for_token else pai_home()) / "state"
         )
-        has_device_token = (state_for_token / "device_token").is_file()  # a restart after a successful enrollment
-        by_credential = bool(enroll_token or has_device_token) and not (email and password)
+        # A device credential wins over an e-mail and password that are also set: it is the newer choice, and the only
+        # one that works with two-step verification. An expired saved token does not count while there is a password.
+        saved = _saved_device_token(state_for_token)
+        has_device_token = saved is not None and not (email and password and token_expired(saved, leeway=0))
+        by_credential = bool(enroll_token or has_device_token)
 
         missing = [
             name
