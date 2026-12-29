@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  pickDevice, fmtBits, netLine, extraLines, sparkSlots, sparkCaption, uptimeFigures, shortDuration, appendLivePoint, liveLabel, utcIso,
+  pickDevice, fmtBits, figureRows, sparkSlots, sparkCaption, uptimeFigures, shortDuration, appendLivePoint, liveLabel, utcIso,
 } from '../../../src/pai/api/admin/static/js/device_pane_model.js';
 import { barTone } from '../../../src/pai/api/admin/static/js/admin_quiet_model.js';
 
@@ -36,12 +36,25 @@ const latest = {
   gpus: [{ name: 'RTX', util: 30, mem_total: 1024, mem_used: 512 }], thermal: 'moderate',
 };
 
-test('the line under the meters: network, latency and PAI itself; a stale report says so', () => {
-  assert.equal(netLine(latest), 'ethernet · down 3.1 Mbit/s · up 420 kbit/s · 4 ms to PAI. PAI itself: CPU 1.2% · memory 186 MB · 1 task running');
-  assert.match(netLine({ ...latest, stale: true }, () => 'yesterday'), /^Reported yesterday \(stale/);
-  assert.match(netLine({ ...latest, battery: { percent: 64, charging: true } }), /Battery 64%, charging/);
-  assert.equal(netLine(null), '');
-  assert.deepEqual(extraLines(latest), ['GPU 1: RTX · 30% · 512 B of 1.0 KB', 'Thermal: moderate']);
+test('the rows under the meters: network, temperature and PAI itself, each with its own label', () => {
+  assert.deepEqual(figureRows({ ...latest, cpu: { percent: 5 } }, { hasBattery: false }), [
+    ['Network', 'ethernet · down 3.1 Mbit/s · up 420 kbit/s · 4 ms to PAI'],
+    ['Battery', 'This device has no battery'],
+    ['Temperature', 'moderate throttling'],
+    ['PAI itself', 'CPU 1.2% · memory 186 MB · 1 task running'],
+  ]);
+  assert.deepEqual(figureRows(null), []);
+});
+
+test('a figure the device could not give says why', () => {
+  const phone = new Map(figureRows({ cpu: { percent: null }, network: { kind: 'none' }, battery: { percent: 64 } }, { platform: 'android' }));
+  assert.match(phone.get('CPU'), /Android does not let apps/);
+  assert.equal(phone.get('Network'), 'not connected');
+  assert.equal(phone.has('Battery'), false); // it has a meter
+  const desktop = new Map(figureRows({ cpu: { percent: null }, network: { kind: 'unknown' } }, { platform: 'linux' }));
+  assert.equal(desktop.get('CPU'), 'Not reported yet');
+  assert.equal(desktop.get('Network'), 'Not reported');
+  assert.equal(desktop.get('Battery'), 'Not reported');
 });
 
 test('24 slots over the range; an hour with no figures stays empty, never 0', () => {

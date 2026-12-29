@@ -1,20 +1,25 @@
 // lib/device/resource_reporter.dart
 //
 // Builds the `resources` / `profile` objects that ride on the heartbeat frame (wire contract v1: the backend
-// keeps the latest sample and 5-minute aggregates). Figures come from the Android `pai/resources` channel; on
-// platforms without it (Linux, web, tests) every call returns null and nothing is sent. Never throws.
+// keeps the latest sample and 5-minute aggregates). Figures come from the Android `pai/resources` channel, on a Linux
+// desktop from `LinuxResourceProbe`; elsewhere (web, tests) every call returns null and nothing is sent. Never throws.
 //
 // The owner's `allow_resource_reporting` switch (default ON until the backend says otherwise) decides whether
 // anything is attached at all. Only aggregate numbers leave the device: no app, file or process names.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'linux_resource_probe.dart';
+
 class ResourceReporter {
-  ResourceReporter({MethodChannel? channel, DateTime Function()? clock, this.profileEvery = 30})
+  ResourceReporter({MethodChannel? channel, this.linux, DateTime Function()? clock, this.profileEvery = 30})
     : _channel = channel ?? const MethodChannel('pai/resources'),
       _clock = clock ?? DateTime.now;
 
   final MethodChannel _channel;
+
+  /// Measures instead of the channel on a Linux desktop; null everywhere else.
+  final LinuxResourceProbe? linux;
   final DateTime Function() _clock;
 
   /// Send the static profile again every N beats (and always on the first beat after a (re)connect).
@@ -61,7 +66,7 @@ class ResourceReporter {
     final network = _map(raw['network']) ?? <String, dynamic>{};
     final rtt = lastRttMs;
     if (rtt != null) network['rtt_ms'] = rtt;
-    final out = <String, dynamic>{'v': 1, 'sampled_at': _clock().toUtc().toIso8601String(), 'gpus': const <dynamic>[]};
+    final out = <String, dynamic>{'v': 1, 'sampled_at': _clock().toUtc().toIso8601String(), 'gpus': _list(raw['gpus'])};
     void put(String k, Object? v) {
       if (v != null) out[k] = v;
     }
@@ -85,7 +90,7 @@ class ResourceReporter {
       'cores': raw['cores'],
       'ram_total': raw['ram_total'],
       'disk_total': raw['disk_total'],
-      'gpus': const <dynamic>[],
+      'gpus': _list(raw['gpus']),
       'has_battery': raw['has_battery'] == true,
       'os': raw['os'],
     };
@@ -93,14 +98,18 @@ class ResourceReporter {
 
   Future<Map<String, dynamic>?> _call(String method) async {
     try {
+      final probe = linux;
+      if (probe != null) return method == 'sample' ? await probe.sample() : await probe.profile();
       return _map(await _channel.invokeMethod<Object?>(method));
     } on MissingPluginException {
-      return null; // not Android
+      return null; // no probe on this platform
     } catch (e) {
       debugPrint('[ResourceReporter] $method failed: $e');
       return null;
     }
   }
+
+  static List<dynamic> _list(Object? v) => v is List ? v : const <dynamic>[];
 
   static Map<String, dynamic>? _map(Object? v) {
     if (v is! Map) return null;
