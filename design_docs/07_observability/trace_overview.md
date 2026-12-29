@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (Verified: `tests/admin/js/trace_overview_model.test.mjs`, `tests/admin/test_trace_chain.py`, `tests/orchestration/test_retry_request.py`, `tests/plans/test_resume.py`, headless Chromium run) |
 | Created / Updated | 2026-12-15 / 2026-12-29 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Related | [provider_auto_failover.md](../12_builtin_plugins/provider_auto_failover.md) (PAI-BIP-010), [goal_checks.md](../01_orchestration/dag_planner/goal_checks.md) ("try again"), [plan_persistence.md](../01_orchestration/execution_engine/plan_persistence.md) (resume), [execution_trace.md](execution_trace.md), [trace_diagnostics.md](trace_diagnostics.md), [tracing_architecture.md](tracing_architecture.md), [redaction_and_sensitive_data.md](redaction_and_sensitive_data.md) |
 | Implementation references | `src/pai/api/admin/static/js/trace_overview_model.js`, `js/views/trace_overview.js`, `js/views/traces.js`, `css/traces.css`, `src/pai/observability/chain.py`, `GET /system/traces/{id}/chain` in `src/pai/api/routes/observability.py`, `tests/admin/admin_helpers.py::seed_overview_traces` |
 
@@ -165,6 +165,7 @@ call, clicking it opens the span, the follow-up button is listed and opens a tra
 | 2026-12-15 | 1.2 | ISS-0357: provider chains (`provider.chain`, PAI-BIP-010) under each tool call: tried / skipped (state) / failed (kind) / answered / not tried, plus totals. TODO F: follow-up links (`orchestrator.follow_up`: answer, correction, retry, resume) both ways in `/system/traces/{id}/chain`, listed not merged; resumed plans traced (`orchestrator.resume`, ISS-0390). Proof: `node --test tests/admin/js/trace_overview_model.test.mjs` (16), `tests/admin/test_trace_chain.py` (12), the trace-link cases in `tests/orchestration/test_retry_request.py` and `tests/plans/test_resume.py`, headless Chromium on `seed_overview_traces` | ISS-0357; TODO.md F |
 | 2026-12-15 | 1.1 | Fix ISS-0353: the chain route test installs its own tracer store (it read whatever process-wide tracer an earlier test left, `None` in the full CI run). Proof: `tests/admin` + `tests/server` in one process pass | CI "backend tests (main)" failed since #437 |
 | 2026-12-29 | 1.3 | Trace tree (`trace_tree.js` `visibleRows`): collapsing a row hides its whole branch, not only its direct children; what was expanded inside comes back when it is opened again | ISS-0453 |
+| 2026-12-29 | 1.4 | Quiet look: one box per row at every width (Route and planner sat beside the much taller Memory box, leaving a large empty area). Order: route, tasks and tools, model calls, memory | ISS-0456 |
 
 ## 12. References
 

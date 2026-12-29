@@ -6,11 +6,6 @@
   html[data-look="quiet"] .q-traces .trace-stats.q-statstrip { grid-template-columns: repeat(3, 1fr); row-gap: var(--s-2); }
   html[data-look="quiet"] .q-statstrip .q-stat-cell { border-left-width: 1px; border-radius: 10px; }
 }
-@media (max-width: 1000px) {
-  /* the trace overview's Route and planner / Memory pair stacks: two columns leave each table a few letters wide */
-  html[data-look="quiet"] .q-traces .trace-overview { grid-template-columns: minmax(0, 1fr); }
-  html[data-look="quiet"] .q-traces .trace-overview > :is(#ov-route, #ov-memory) { grid-column: 1; grid-row: auto; }
-}
 
 /* Phone */
 @media (max-width: 760px) {
