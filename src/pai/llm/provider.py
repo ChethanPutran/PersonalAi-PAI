@@ -32,6 +32,7 @@ from .models import (
     LLMStreamChunk,
     LLMUsage,
 )
+from .timing import TokenTiming
 
 if TYPE_CHECKING:
     from google.genai.types import GenerateContentConfigOrDict
@@ -170,6 +171,14 @@ class _OAUsage(BaseModel):
 class _OADelta(BaseModel):
     model_config = ConfigDict(extra="ignore")
     content: str | None = None  # may be null (role-only / reasoning chunks)
+    # Hidden reasoning, by server: vLLM and DeepSeek send `reasoning_content`, OpenRouter `reasoning`. Only its arrival
+    # is used (for the timing); the text is dropped.
+    reasoning_content: str | None = None
+    reasoning: str | None = None
+
+    @property
+    def thinking(self) -> bool:
+        return bool(self.reasoning_content or self.reasoning)
 
 
 class _OAChoice(BaseModel):
@@ -180,6 +189,7 @@ class _OAChoice(BaseModel):
 
 class _OAChunk(BaseModel):
     model_config = ConfigDict(extra="ignore")
+    id: str | None = None
     choices: list[_OAChoice] = Field(default_factory=list)  # empty on the usage-only chunk
     usage: _OAUsage | None = None
 
@@ -198,6 +208,7 @@ class _RawEvent:
     text: str = ""
     finish_reason: str | None = None
     usage: LLMUsage | None = None
+    thinking: bool = False  # hidden reasoning arrived (its text is dropped)
 
 
 _STREAM_END = object()
@@ -231,8 +242,14 @@ def _usage_from(u: _OAUsage | None) -> LLMUsage | None:
 def _events_from_oa_chunk(chunk: _OAChunk) -> list[_RawEvent]:
     events: list[_RawEvent] = []
     for choice in chunk.choices[:1]:
-        if choice.delta.content or choice.finish_reason:
-            events.append(_RawEvent(text=choice.delta.content or "", finish_reason=choice.finish_reason))
+        if choice.delta.content or choice.finish_reason or choice.delta.thinking:
+            events.append(
+                _RawEvent(
+                    text=choice.delta.content or "",
+                    finish_reason=choice.finish_reason,
+                    thinking=choice.delta.thinking,
+                )
+            )
     if chunk.usage is not None:
         events.append(_RawEvent(usage=_usage_from(chunk.usage)))
     return events
@@ -523,7 +540,8 @@ class LLMProvider(ABC):
         * Exactly one final chunk is emitted, carrying finish_reason (+usage if known).
         """
         self._trace_llm(model=model, prompt=prompt)
-        t0 = time.perf_counter()
+        timing = TokenTiming()
+        t0 = timing.started
         raw: Any = None
 
         async def _attempt() -> tuple[Any, Any]:
@@ -553,14 +571,13 @@ class LLMProvider(ABC):
         text_parts: list[str] = []
         finish_reason: str | None = None
         usage: LLMUsage | None = None
-        ttft_ms: float | None = None
         completed = False
         try:
             event: Any = first
             while event is not _STREAM_END:
+                if event.text or event.thinking:
+                    timing.mark(thinking=not event.text)
                 if event.text:
-                    if ttft_ms is None:
-                        ttft_ms = (time.perf_counter() - t0) * 1000
                     text_parts.append(event.text)
                     yield LLMStreamChunk(delta=event.text)
                 if event.finish_reason:
@@ -586,7 +603,7 @@ class LLMProvider(ABC):
                         error=redact_secrets(str(exc)),
                         duration_ms=(time.perf_counter() - t0) * 1000,
                         retries=retries,
-                        ttft_ms=ttft_ms,
+                        timing=timing,
                     )
                     raise LLMProviderError(f"{label} stream failed: {exc}") from exc
             completed = True
@@ -599,7 +616,7 @@ class LLMProvider(ABC):
                 duration_ms=(time.perf_counter() - t0) * 1000,
                 finish_reason=finish_reason,
                 retries=retries,
-                ttft_ms=ttft_ms,
+                timing=timing,
             )
             yield LLMStreamChunk(delta="", finish_reason=finish_reason, usage=usage)
         finally:
@@ -677,7 +694,7 @@ class LLMProvider(ABC):
         duration_ms: float | None = None,
         finish_reason: str | None = None,
         retries: int | None = None,
-        ttft_ms: float | None = None,
+        timing: TokenTiming | None = None,
     ) -> None:
         tracer = get_tracer()
         extra: dict[str, Any] = {}
@@ -702,8 +719,9 @@ class LLMProvider(ABC):
         # when the value is available rather than only on >0.
         if retries is not None:
             extra["retries"] = retries
-        if ttft_ms is not None:  # streaming: time to first token
-            extra["ttft_ms"] = round(ttft_ms, 1)
+        # An answer that came whole has only the throughput.
+        if response is not None:
+            extra.update((timing or TokenTiming()).attributes(usage.completion_tokens if usage else None, duration_ms))
 
         tracer.log_llm_call(
             provider=self.name,
@@ -1142,6 +1160,76 @@ class GeminiProvider(LLMProvider):
 # ---------------------------------------------------------------------------
 
 
+_SSE_DONE = object()
+
+
+def _parse_sse_line(line: str, label: str) -> Any:
+    """One line of an OpenAI-compatible stream: an ``_OAChunk``, ``_SSE_DONE``, or None for a line without data.
+
+    Raises ``LLMProviderError`` for an in-band ``{"error": ...}``."""
+    line = line.strip()
+    if not line.startswith("data:"):  # blank, `: keep-alive`, `event:`
+        return None
+    data = line[5:].strip()
+    if data == "[DONE]":
+        return _SSE_DONE
+    try:
+        err = _StreamError.model_validate_json(data)
+        chunk = _OAChunk.model_validate_json(data)
+    except ValueError:
+        logger.debug("{} stream: ignoring unparsable data line", label)
+        return None
+    if err.error:
+        raise LLMProviderError(f"{label} stream error: {err.error}")
+    return chunk
+
+
+async def _raise_for_status(r: Any, label: str) -> None:
+    """The error of a refused request, with its body: only that says which parameter was wrong."""
+    if r.status_code < HTTP_BAD_REQUEST:
+        return
+    body = _truncate_for_log((await r.aread()).decode("utf-8", "replace"))
+    if r.status_code >= HTTP_SERVER_ERROR or r.status_code == HTTP_TOO_MANY_REQUESTS:
+        raise LLMProviderError(f"{label} HTTP {r.status_code}: {body}")  # transient: retried
+    # The marker keeps `_is_transient` from retrying a 400.
+    raise LLMProviderError(f"{label} HTTP {r.status_code} (invalid request or auth): {body}")
+
+
+async def _whole_answer(r: Any, label: str, timing: TokenTiming) -> dict[str, Any]:
+    """Read a streamed completion to its end and return it in the shape of a whole one, noting when tokens came.
+
+    A server that ignores ``stream`` and answers with one JSON body is read as such."""
+    if "text/event-stream" not in r.headers.get("content-type", ""):
+        await r.aread()
+        return cast(dict[str, Any], r.json())
+    parts: list[str] = []
+    finish: str | None = None
+    usage: _OAUsage | None = None
+    answer_id: str | None = None
+    done = False
+    async for line in r.aiter_lines():
+        chunk = _parse_sse_line(line, label)
+        if chunk is _SSE_DONE:
+            done = True
+            break
+        if chunk is None:
+            continue
+        usage = chunk.usage or usage
+        answer_id = answer_id or chunk.id
+        for choice in chunk.choices[:1]:
+            if choice.delta.content or choice.delta.thinking:
+                timing.mark(thinking=not choice.delta.content)
+            parts.append(choice.delta.content or "")
+            finish = choice.finish_reason or finish
+    if not done and finish is None:  # half an answer must not pass for a whole one
+        raise LLMProviderError(f"{label} connection error: the answer stopped before its end")
+    return {
+        "id": answer_id,
+        "choices": [{"message": {"content": "".join(parts) or None}, "finish_reason": finish}],
+        "usage": usage.model_dump(exclude_none=True) if usage else None,
+    }
+
+
 def _sse_events(
     http: Any, endpoint: str, headers: dict[str, str], payload: dict[str, Any], label: str
 ) -> AsyncIterator[_RawEvent]:
@@ -1154,26 +1242,13 @@ def _sse_events(
 
     async def _gen() -> AsyncIterator[_RawEvent]:
         async with http.stream("POST", endpoint, headers=headers, json=payload) as r:
-            if r.status_code >= HTTP_BAD_REQUEST:
-                body = _truncate_for_log((await r.aread()).decode("utf-8", "replace"))
-                if r.status_code >= HTTP_SERVER_ERROR or r.status_code == HTTP_TOO_MANY_REQUESTS:
-                    raise LLMProviderError(f"{label} HTTP {r.status_code}: {body}")
-                raise LLMProviderError(f"{label} HTTP {r.status_code} (invalid request or auth): {body}")
+            await _raise_for_status(r, label)
             async for line in r.aiter_lines():
-                line = line.strip()
-                if not line or line.startswith(":") or not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
+                chunk = _parse_sse_line(line, label)
+                if chunk is _SSE_DONE:
                     return
-                try:
-                    err = _StreamError.model_validate_json(data)
-                    chunk = _OAChunk.model_validate_json(data)
-                except ValueError:
-                    logger.debug("{} stream: ignoring unparsable data line", label)
+                if chunk is None:
                     continue
-                if err.error:
-                    raise LLMProviderError(f"{label} stream error: {err.error}")
                 for out in _events_from_oa_chunk(chunk):
                     yield out
 
@@ -1251,28 +1326,29 @@ class OpenRouterProvider(LLMProvider):
 
         self._trace_llm(model=model, prompt=prompt)
 
-        async def _call() -> Any:
-            r = await http.post(
-                self._endpoint,
-                headers=headers,
-                json=payload,
-            )
-            # Capture the body — `raise_for_status()` produces messages
-            # like "Client error '400 Bad Request'" with no explanation
-            # of *which* parameter was wrong. The body carries it.
-            if r.status_code >= HTTP_BAD_REQUEST:
-                body = _truncate_for_log(r.text)
-                if r.status_code >= HTTP_SERVER_ERROR or r.status_code == HTTP_TOO_MANY_REQUESTS:
-                    # Transient — retry helper will handle it
-                    raise LLMProviderError(f"{self._label} HTTP {r.status_code}: {body}")
-                # Permanent — raise with a distinguishing marker so
-                # `_is_transient` doesn't retry a 400.
-                raise LLMProviderError(f"{self._label} HTTP {r.status_code} (invalid request or auth): {body}")
-            return r
+        timing = TokenTiming()
+        # The caller gets a whole answer either way; it is read as a stream so the trace knows when its tokens came.
+        # Not while the admin LLM test captures the wire: it shows the server's raw reply.
+        body = (
+            payload if capture is not None else {**payload, "stream": True, "stream_options": {"include_usage": True}}
+        )
 
-        t0 = time.perf_counter()
+        async def _call() -> dict[str, Any]:
+            timing.restart_pieces()
+            # A stream's read timeout restarts with every token: this keeps the limit on the whole call.
+            async with (
+                asyncio.timeout(self.timeout),
+                http.stream("POST", self._endpoint, headers=headers, json=body) as r,
+            ):
+                await _raise_for_status(r, self._label)
+                answer = await _whole_answer(r, self._label, timing)
+                if capture is not None:
+                    capture["response"] = {"status": r.status_code, "body": answer}
+                return answer
+
+        t0 = timing.started
         try:
-            response = await self._call_with_retry(
+            data = await self._call_with_retry(
                 _call,
                 operation="chat.completions",
             )
@@ -1288,9 +1364,6 @@ class OpenRouterProvider(LLMProvider):
             raise LLMProviderError(f"{self._label} request failed: {redact_secrets(str(exc))}") from exc
 
         duration_ms = (time.perf_counter() - t0) * 1000
-        data = response.json()
-        if capture is not None:
-            capture["response"] = {"status": response.status_code, "body": data}
         choice = data["choices"][0]
 
         raw_content = choice["message"].get("content")
@@ -1328,6 +1401,7 @@ class OpenRouterProvider(LLMProvider):
             duration_ms=duration_ms,
             finish_reason=finish_reason,
             retries=self._retries_so_far,
+            timing=timing,
         )
 
         # Downgraded from INFO to DEBUG: full reply bodies at INFO

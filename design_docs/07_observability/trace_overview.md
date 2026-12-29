@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (Verified: `tests/admin/js/trace_overview_model.test.mjs`, `tests/admin/test_trace_chain.py`, `tests/orchestration/test_retry_request.py`, `tests/plans/test_resume.py`, headless Chromium run) |
 | Created / Updated | 2026-12-15 / 2026-12-29 |
-| Version | 1.5 |
+| Version | 1.6 |
 | Related | [provider_auto_failover.md](../12_builtin_plugins/provider_auto_failover.md) (PAI-BIP-010), [goal_checks.md](../01_orchestration/dag_planner/goal_checks.md) ("try again"), [plan_persistence.md](../01_orchestration/execution_engine/plan_persistence.md) (resume), [execution_trace.md](execution_trace.md), [trace_diagnostics.md](trace_diagnostics.md), [tracing_architecture.md](tracing_architecture.md), [redaction_and_sensitive_data.md](redaction_and_sensitive_data.md) |
 | Implementation references | `src/pai/api/admin/static/js/trace_overview_model.js`, `js/views/trace_overview.js`, `js/views/traces.js`, `css/traces.css`, `src/pai/observability/chain.py`, `GET /system/traces/{id}/chain` in `src/pai/api/routes/observability.py`, `tests/admin/admin_helpers.py::seed_overview_traces` |
 
@@ -28,7 +28,7 @@ copy ids between traces.
 ### Goals
 - One "Overview" tab, the default when a trace opens, showing at a glance: tool calls (capability, plugin, device, input,
   output or error, status, duration), memory reads and writes with counts, model calls (route, provider/model, tokens, cost,
-  latency, ttft, finish reason, prompt and response collapsed), the plan's tasks per planning round (stages, replans), and
+  latency, time to first token, time between tokens, throughput, finish reason, prompt and response collapsed), the plan's tasks per planning round (stages, replans), and
   what the planner was shown (prompt id/version, capabilities offered, families left out, plan produced) plus the route
   decision and strategy.
 - Every row opens its span in the existing tree; the tree and detail pane are unchanged ("Spans" tab).
@@ -63,6 +63,14 @@ returns `{route, planner, tasks, tools, llm, memory, links, totals}`; every row 
   `orchestrator.strategy`, `orchestrator.planner.fast_chat_path`.
 - **LLM**: every `llm.request`/`llm.response` pair; purpose from the nearest non-`router.*` ancestor (route, planner, reply,
   agent, capability selection); tokens from flat attributes or `usage`.
+  **Timing** (`src/pai/llm/timing.py`, attributes of the `llm.response` event): `ttft_ms` (until the first token, thinking
+  included), `first_text_ms` (until the first token of the answer, only when the model thought first), `avg_token_ms`
+  (average time between two tokens after the first), `tokens_per_second` (output tokens over the whole call, waiting
+  included). The clock starts with the call, so retries count. On `openrouter`, `airouter` and `local` a call that wants a
+  whole answer is read as a stream inside the provider (`_whole_answer`), so planner and selector calls are timed too; the
+  provider's `timeout` still limits the whole call, a stream cut before its end is an error and is retried, and a server
+  that answers with one JSON body still works. `openai`, `gemini` and `kimi` have the first-token figures only for streamed
+  calls, else `tokens_per_second` alone. No figure is guessed: an answer that came in one piece has no `avg_token_ms`.
 - **Provider chains** (PAI-BIP-010 auto mode): every `provider.chain` span, under the tool call it ran in (`tools[i].providers`)
   and as a flat `providers` list (`tool` = the capability, null when the chain ran outside every tool call). Built only from
   the span's stored attributes (`family`, `operation`, `order`, `pinned`, `tried[{provider, failure, message}]`,
@@ -167,6 +175,7 @@ call, clicking it opens the span, the follow-up button is listed and opens a tra
 | 2026-12-29 | 1.3 | Trace tree (`trace_tree.js` `visibleRows`): collapsing a row hides its whole branch, not only its direct children; what was expanded inside comes back when it is opened again | ISS-0453 |
 | 2026-12-29 | 1.4 | Quiet look: one box per row at every width (Route and planner sat beside the much taller Memory box, leaving a large empty area). Order: route, tasks and tools, model calls, memory | ISS-0456 |
 | 2026-12-29 | 1.5 | Quiet look: the traces LIST always fits its page (fixed column shares, long goals and user ids cut with an ellipsis and shown in full in the tooltip; the User column is hidden between 761 and 1150 px) | ISS-0458 |
+| 2026-12-29 | 1.6 | Model calls show time to first token, average time between tokens and throughput, in the Overview and the span detail; calls that are not streamed to the user are measured too (`tests/llm/test_call_timing.py`) | Owner request |
 
 ## 12. References
 

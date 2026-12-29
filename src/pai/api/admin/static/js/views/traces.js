@@ -17,7 +17,7 @@ import { buildOverview } from '../trace_overview_model.js';
 import { renderOverview } from './trace_overview.js';
 import { isQuiet } from '../look.js';
 import { fmtDayTime, filterTraces, traceSubline, stepSummary, traceHeadline, statusTile } from '../quiet_views_model.js';
-import { buildFlatTree, kindFamily, visibleRows, toggleBranch, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, planVsReality } from '../trace_tree.js';
+import { buildFlatTree, kindFamily, visibleRows, toggleBranch, traceBounds, barGeometry, traceStats, defaultExpanded, collapseAllKeepRoots, expandAll, llmOther, llmTiming, planVsReality } from '../trace_tree.js';
 
 const KIND_ICON = { trace: 'play', span: 'bolt', llm: 'chat', tool: 'wrench', error: 'xcircle', log: 'dot' };
 // Spans with their own icon (by span name), so speech-to-text / text-to-speech stand out from generic spans.
@@ -550,6 +550,13 @@ export async function mount(container, ctx) {
         ['Cost', cost == null ? '—' : fmtCost(cost)]].map(([l, v]) =>
         h('div', { class: 'usage-chip' }, h('div', { class: 'u-label' }, l), h('div', { class: 'u-value' }, v ?? '—')))),
       res.cost_source || res.route ? h('div', { class: 'faint' }, [res.route ? `role: ${res.route}` : null, res.cost_source ? `cost: ${res.cost_source === 'configured' ? 'tokens × configured price' : 'reported by the provider'}` : (cost == null ? 'cost unknown (no price configured)' : null)].filter(Boolean).join(' · ')) : null));
+    const t = llmTiming(res);
+    if (Object.values(t).some((v) => v != null)) detail.append(h('div', { class: 'detail-section' }, h('div', { class: 'section-title' }, 'Speed'),
+      h('div', { class: 'usage-grid four' }, [['First token', t.ttftMs == null ? '—' : fmtMs(t.ttftMs)], ['Between tokens', t.avgTokenMs == null ? '—' : `${t.avgTokenMs} ms`],
+        ['Throughput', t.tokensPerSecond == null ? '—' : `${t.tokensPerSecond} tok/s`], ['Total', fmtMs(n.duration_ms)]].map(([l, v]) =>
+        h('div', { class: 'usage-chip' }, h('div', { class: 'u-label' }, l), h('div', { class: 'u-value' }, v)))),
+      h('div', { class: 'faint' }, [t.firstTextMs == null ? null : `The model thought first: its answer began after ${fmtMs(t.firstTextMs)}.`,
+        'Throughput is output tokens over the whole call, waiting included.', t.ttftMs == null ? 'This answer did not arrive as a stream, so its first token is not known.' : null].filter(Boolean).join(' '))));
     const parts = sectionShares(res.prompt_breakdown);
     if (parts.length) {
       const bar = h('div', { class: 'bd-bar', role: 'img', 'aria-label': 'Prompt tokens by part' });

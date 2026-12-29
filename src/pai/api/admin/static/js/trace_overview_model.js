@@ -3,7 +3,7 @@
 // orchestrator traces under their own id). Output: {route, planner, tasks, tools, providers, llm, memory, links, totals}; every row
 // carries {traceId, nodeId} so the view can open its span in the tree. Values are shown exactly as the trace stores
 // them (parameters and results were masked by the executors when recorded); nothing here fetches or re-reads anything.
-import { buildFlatTree } from './trace_tree.js';
+import { buildFlatTree, llmTiming } from './trace_tree.js';
 
 /** Status of a tool call / task row. */
 export const TOOL_STATUS = Object.freeze({
@@ -345,7 +345,7 @@ function llmSection(ix) {
       provider: first(res.provider, req.provider) ?? null, model: first(res.model, req.model) ?? null,
       promptTokens: num(res.prompt_tokens) ?? num(usage.prompt_tokens), completionTokens: num(res.completion_tokens) ?? num(usage.completion_tokens),
       totalTokens: num(res.total_tokens) ?? num(usage.total_tokens), costUsd: num(res.cost_usd), costSource: res.cost_source ?? null,
-      durationMs: n.incomplete ? null : n.duration_ms, ttftMs: num(res.ttft_ms), finishReason: res.finish_reason ?? null, retries: num(res.retries),
+      durationMs: n.incomplete ? null : n.duration_ms, ...llmTiming(res), finishReason: res.finish_reason ?? null, retries: num(res.retries),
       prompt: first(req.prompt, res.prompt) ?? null, response: res.response ?? null, error,
       status: error ? TOOL_STATUS.FAILED : n.incomplete ? TOOL_STATUS.RUNNING : TOOL_STATUS.COMPLETED,
     };
