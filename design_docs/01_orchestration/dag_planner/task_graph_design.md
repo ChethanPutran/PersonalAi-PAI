@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented; Verified for decomposer/verifier/retrieval behaviour; defects F7, F27 |
-| Created / Updated | 2026-12-11 / 2026-12-20 |
-| Version | 1.12 |
+| Created / Updated | 2026-12-11 / 2026-12-29 |
+| Version | 1.13 |
 | Related | [dependency_resolution.md](dependency_resolution.md), [task_output_transfer.md](task_output_transfer.md), [request_pipeline.md](../request_pipeline.md) |
 | Implementation references | `src/pai/planning/models.py` (`TaskSpec`, `Plan`), `goal_decomposer.py` (`GoalDecomposer`), `planner.py` (`Planner`), `plan_verifier.py` (`PlanVerifier`), `coverage.py`, `capability_select.py`, `llm_capability_select.py`, `device_hint.py`; prompt `prompts/planning/goal_decomposition` |
 
@@ -85,4 +85,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-23 | 1.10 | A denied step keeps the user's reason and `cancel_outcome` (`TaskManager.cancel` alone stores the end) | ISS-0425 |
 | 2026-12-23 | 1.11 | The same when `cancel()` finishes while the stopping step reads the task: the step asks who stores the end before it reads | ISS-0429 |
 | 2026-12-23 | 1.12 | A stopped step is `cancelled` in the plan at every point of its start (`TaskManager._submit_step`), also when it was not handed over yet or the stop surfaced as an ordinary error | ISS-0440 |
-
+| 2026-12-29 | 1.13 | The short follow-up rule (fewer than 4 words, nothing used before in the chat: show every capability) no longer counts the message being planned as history and applies to keyword matches only; the model selector's choice is kept (`goal_decomposer.has_earlier_turns`) | ISS-0450 |
