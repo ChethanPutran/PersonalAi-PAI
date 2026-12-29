@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented; Verified for decomposer/verifier/retrieval behaviour; defects F7, F27 |
 | Created / Updated | 2026-12-11 / 2026-12-29 |
-| Version | 1.13 |
+| Version | 1.14 |
 | Related | [dependency_resolution.md](dependency_resolution.md), [task_output_transfer.md](task_output_transfer.md), [request_pipeline.md](../request_pipeline.md) |
 | Implementation references | `src/pai/planning/models.py` (`TaskSpec`, `Plan`), `goal_decomposer.py` (`GoalDecomposer`), `planner.py` (`Planner`), `plan_verifier.py` (`PlanVerifier`), `coverage.py`, `capability_select.py`, `llm_capability_select.py`, `device_hint.py`; prompt `prompts/planning/goal_decomposition` |
 
@@ -86,3 +86,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-23 | 1.11 | The same when `cancel()` finishes while the stopping step reads the task: the step asks who stores the end before it reads | ISS-0429 |
 | 2026-12-23 | 1.12 | A stopped step is `cancelled` in the plan at every point of its start (`TaskManager._submit_step`), also when it was not handed over yet or the stop surfaced as an ordinary error | ISS-0440 |
 | 2026-12-29 | 1.13 | The short follow-up rule (fewer than 4 words, nothing used before in the chat: show every capability) no longer counts the message being planned as history and applies to keyword matches only; the model selector's choice is kept (`goal_decomposer.has_earlier_turns`) | ISS-0450 |
+| 2026-12-29 | 1.14 | The family selector describes each family as a whole: `BuiltinPlugin.summaries` for built-ins, the connector file's `description` for connected services, the tools' names for the rest (`describe_family`, 140 characters), instead of the first 70 characters of its alphabetically first tool. Offline catalogue plus 10 connected services, 316 tier goals and paraphrases, `Qwen/Qwen3-32B-AWQ` at temperature 0, one run: every needed family chosen for 300 goals against 274 (5 goals got worse) | ISS-0452 |

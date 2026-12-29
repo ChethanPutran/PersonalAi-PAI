@@ -14,6 +14,9 @@ from pai.orchestration.builtin_plugins import BuiltinPlugin
 PLUGIN = BuiltinPlugin(
     id="data_ops",
     title="Plan data operations",
+    summaries={
+        "data": "Filter, sort or pick items out of a list an earlier step returned (the largest, the newest, the first 3)",
+    },
     prefixes=(SELECT_ID, FORMAT_ID),
     build=lambda deps: build_dataops_capabilities(),
 )

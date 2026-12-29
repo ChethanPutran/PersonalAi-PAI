@@ -12,6 +12,7 @@ from collections.abc import Iterable
 _TRUSTED_IDS: set[str] = set()
 _TRUSTED_PREFIXES: set[str] = set()
 _KEYWORDS: dict[str, str] = {}
+_SUMMARIES: dict[str, str] = {}
 _READ_ONLY_IDS: set[str] = set()
 _PRIVATE_IDS: set[str] = set()
 _LITERAL: dict[str, frozenset[str]] = {}
@@ -35,6 +36,16 @@ def output_trusted(capability: str) -> bool:
 
 def family_keywords() -> dict[str, str]:
     return dict(_KEYWORDS)
+
+
+def register_family_summary(family: str, summary: str) -> None:
+    """One line on what the whole family is for: what the model that chooses families is shown."""
+    _SUMMARIES[family] = summary
+
+
+def family_summary(family: str) -> str:
+    """The line registered with `register_family_summary`; "" for a family without one (a device plugin's)."""
+    return _SUMMARIES.get(family, "")
 
 
 def register_read_only(capability: str) -> None:

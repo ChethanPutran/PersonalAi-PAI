@@ -8,6 +8,9 @@ from pai.watch.handlers import build_watch_capabilities
 PLUGIN = BuiltinPlugin(
     id="watch",
     title="Watchers",
+    summaries={
+        "watch": "Watch a running job (training, build, download) on a device, say how it is going and notify when it ends or fails",
+    },
     requires=("watch_service",),
     # No trusted_output (ISS-0081): a sample carries text read from a watched log (`matched`, `progress`, `detail`),
     # which whoever writes that log controls, so every watch.* result stays untrusted for `$ref` taint.

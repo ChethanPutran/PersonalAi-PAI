@@ -90,6 +90,7 @@ def build_device_capabilities(device_manager: DeviceManager) -> list[BuiltinCapa
 PLUGIN = BuiltinPlugin(
     id="device",
     title="Devices",
+    summaries={"device": "List the user's devices (phones, computers, servers) and whether they are online"},
     requires=("device_manager",),
     trusted_output=("device.list",),
     build=lambda deps: build_device_capabilities(deps["device_manager"]),
