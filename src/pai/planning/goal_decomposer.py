@@ -378,6 +378,21 @@ _SHOWN_CACHE_MAX = 64
 _SHORT_FOLLOWUP_WORDS = 4
 
 
+def has_earlier_turns(messages: Sequence[Any], goal: str) -> bool:
+    """Whether the chat holds anything besides ``goal`` itself.
+
+    The chat route stores the user's message before planning, so the newest message of a brand-new chat is the request
+    being planned: that alone is not a conversation the request could be following up on (ISS-0450)."""
+    if not messages:
+        return False
+    newest = messages[-1]
+    is_current = (
+        getattr(newest, "role", None) == "user"
+        and str(getattr(newest, "content", "") or "").strip() == (goal or "").strip()
+    )
+    return len(messages) > 1 or not is_current
+
+
 class DeviceCannotDo(PlanValidationError):
     """The goal names a device that does not offer a capability the plan needs there.
 
@@ -620,6 +635,7 @@ class GoalDecomposer(Lifecycle):
             # the previous turn, and a follow-up like "and another one"
             # needs to know what was just produced.
             history_block = ""
+            earlier_turns = False  # is there anything in the history besides the request being planned?
             if self.chat_repo is not None and session_id:
                 try:
                     msgs = await self.chat_repo.recent_messages(
@@ -627,6 +643,7 @@ class GoalDecomposer(Lifecycle):
                         user_id=user_id,
                         limit=HISTORY_WINDOW,
                     )
+                    earlier_turns = has_earlier_turns(msgs, goal)
                     if msgs:
                         history_block = "\n".join(
                             f"{getattr(m, 'role', 'unknown')}: {str(getattr(m, 'content', '') or '')[:300]}"
@@ -771,10 +788,12 @@ class GoalDecomposer(Lifecycle):
                     sel_span.set_attribute("selected", len(selection.ids))
                 span.set_attribute("retrieval_sticky", sticky)
                 # A short follow-up ("and another one") means what the history says, not what it spells. With the
-                # last plan's capabilities kept, that is covered; without them, show everything.
+                # last plan's capabilities kept, that is covered; without them, show everything. Only for a KEYWORD
+                # match, which never sees the history: the model selector read it before it chose (ISS-0450).
                 if (
-                    selection.confident
-                    and history_block
+                    by == "keywords"
+                    and selection.confident
+                    and (earlier_turns or summary_text)
                     and not sticky
                     and len(retrieval_goal.split()) < _SHORT_FOLLOWUP_WORDS
                 ):

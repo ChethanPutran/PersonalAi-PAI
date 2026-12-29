@@ -212,6 +212,58 @@ async def test_llm_selector_mode_narrows_the_planner_prompt_and_replans_on_a_mis
     assert "flashlight.set" in prompts[-1]  # re-planned with the missed family added (not the full list)
 
 
+class _Chat:
+    """The chat store as the chat route leaves it: the message being planned is already the newest one."""
+
+    def __init__(self, *messages):
+        self.messages = [SimpleNamespace(role=role, content=content) for role, content in messages]
+
+    async def recent_messages(self, session_id, *, user_id=None, limit=10):
+        return self.messages[-limit:]
+
+
+EARLIER = (("user", "tell me about lenses"), ("assistant", "A lens bends light."))
+
+
+async def test_a_short_first_message_keeps_the_selected_capabilities_ISS_0450(monkeypatch):
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)
+    d.chat_repo = _Chat(("user", "Take a photo"))
+    await d.decompose("Take a photo", {"user_id": "u", "session_id": "new"})
+    assert "- camera.capture" in prompts[0] and "- flashlight.set" not in prompts[0]
+
+
+async def test_a_short_keyword_match_after_earlier_talk_still_shows_everything(monkeypatch):
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)
+    d.chat_repo = _Chat(*EARLIER, ("user", "another photo"))
+    await d.decompose("another photo", {"user_id": "u", "session_id": "s"})
+    assert "- flashlight.set" in prompts[0]
+
+
+async def test_the_model_selectors_choice_is_kept_for_a_short_message_ISS_0450(monkeypatch):
+    from pai.planning.llm_capability_select import LLMCapabilitySelector
+
+    prompts: list = []
+    d = _decomposer(monkeypatch, ['["camera"]', _plan("camera.capture")], prompts)
+    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    d.chat_repo = _Chat(*EARLIER, ("user", "Take a photo"))
+    await d.decompose("Take a photo", {"user_id": "u", "session_id": "s"})
+    assert "A lens bends light." in prompts[0]  # the selector read the conversation before choosing
+    assert "- camera.capture" in prompts[1] and "- flashlight.set" not in prompts[1]
+
+
+def test_the_message_being_planned_is_not_an_earlier_turn():
+    def turns(*messages):
+        return _Chat(*messages).messages
+
+    assert not gd.has_earlier_turns([], "hi")
+    assert not gd.has_earlier_turns(turns(("user", " Take a photo ")), "Take a photo")
+    assert gd.has_earlier_turns(turns(("user", "something else")), "Take a photo")
+    assert gd.has_earlier_turns(turns(("assistant", "Take a photo")), "Take a photo")
+    assert gd.has_earlier_turns(turns(*EARLIER, ("user", "Take a photo")), "Take a photo")
+
+
 async def test_hybrid_uses_keywords_when_confident_and_the_model_when_not(monkeypatch):
     from pai.planning.llm_capability_select import LLMCapabilitySelector
 
