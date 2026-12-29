@@ -30,7 +30,7 @@ from pai.planning.dag_models import CancelOutcome
 from pai.security.consent.models import ConsentError, GrantRequest
 from pai.security.tokens.stream_ticket import authenticate_stream
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError
-from pai.tasks.models import Task, TaskStatus
+from pai.tasks.models import CONFIRMATION_DENIED, Task, TaskStatus
 from pai.tasks.store import TaskNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -453,7 +453,7 @@ async def deny_task(
         raise HTTPException(404, "Task not found")
     if task.user_id != user_id:
         raise HTTPException(404, "Task not found")
-    await tm.cancel(task_id, reason="User denied confirmation")
+    await tm.cancel(task_id, reason=CONFIRMATION_DENIED)
     return {"task_id": task_id, "status": "denied"}
 
 
