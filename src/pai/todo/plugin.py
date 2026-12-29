@@ -35,6 +35,9 @@ def todo_plugin_info() -> PluginInfo:
 PLUGIN = BuiltinPlugin(
     id=TODO_PLUGIN_ID,
     title="To-do",
+    summaries={
+        "todo": "Add, list, change, complete or delete things on the user's to-do and shopping lists, with due dates and reminders",
+    },
     requires=("todo_store",),
     info=todo_plugin_info,
     keywords="todo todos to-do due overdue tick ticked shopping grocery groceries errand errands chore chores",

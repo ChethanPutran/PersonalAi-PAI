@@ -480,6 +480,17 @@ from pai.orchestration.builtin_plugins import BuiltinPlugin  # noqa: E402  (decl
 PLUGIN = BuiltinPlugin(
     id="assist",
     title="Assistant helpers",
+    summaries={
+        "plugin": "List the plugins and which are enabled or installed",
+        "capability": "List everything PAI can do for the user",
+        "account": "Recent plugin installs and removals on the user's devices",
+        "usage": "The user's AI usage and spending this month",
+        "request": "Explain why one of the user's earlier requests failed",
+        "memory": "Search what PAI remembers about the user and past conversations",
+        "calc": "Exact arithmetic and unit conversion",
+        "time": "The current time, and converting times between time zones",
+        "plan": "Continue planning after the first steps have run, when later steps depend on their results",
+    },
     prefixes=("plugin.", "capability.", "account.", "usage.", "request.", "memory.", "calc.", "time.", "plan."),
     requires=("plugin_manager", "capability_router", "device_manager", "memory_manager", "session_factory"),
     trusted_output=("calc.eval", "capability.list", "plugin.list", "account.activity", "usage.get", "time."),

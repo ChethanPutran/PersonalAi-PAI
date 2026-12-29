@@ -55,6 +55,9 @@ def documents_plugin_info() -> PluginInfo:
 PLUGIN = BuiltinPlugin(
     id="document",
     title="Documents",
+    summaries={
+        "document": "Read, search, create, edit or summarize uploaded documents (PDF, Word, Excel, text), OCR, and generate images, audio or video",
+    },
     requires=("document_service",),
     info=documents_plugin_info,
     build=lambda deps: build_document_capabilities(

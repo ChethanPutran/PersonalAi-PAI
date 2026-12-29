@@ -13,14 +13,19 @@ the same contract checks run over built-ins and device plugins. Nothing is writt
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from loguru import logger
 from pydantic import ValidationError
 
 from pai.orchestration.builtin_capabilities import BuiltinCapability, BuiltinCapabilityRegistry
-from pai.orchestration.builtin_metadata import family_keywords, register_keywords, register_trusted_output
+from pai.orchestration.builtin_metadata import (
+    family_keywords,
+    register_family_summary,
+    register_keywords,
+    register_trusted_output,
+)
 from pai.plugins.manifest import PluginManifest
 from pai.plugins.manifest_enums import PluginLanguage, RuntimeKind
 from pai.security.risk.registry import classify_risk
@@ -44,12 +49,16 @@ class BuiltinPlugin:
     prefixes: tuple[str, ...] = ()  # capability id prefixes it may own (default: "<id>.")
     trusted_output: tuple[str, ...] = ()  # ids / "prefix." whose RESULT is the user's own data (taint allow-list)
     keywords: str = ""  # extra words that point the capability selector at this family
+    #: what each id prefix is for, in one line ("maps" -> "Find places, ..."): shown to the model that picks families
+    summaries: Mapping[str, str] = field(default_factory=dict)
     info: Callable[[], Any] | None = None  # PluginInfo factory: a USER-SWITCHED family (off until the user enables it)
 
     def __post_init__(self) -> None:
         register_trusted_output(self.trusted_output)
         if self.keywords:
             register_keywords(self.id, self.keywords)
+        for family, summary in self.summaries.items():
+            register_family_summary(family, summary)
 
     @property
     def user_switched(self) -> bool:

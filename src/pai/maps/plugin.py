@@ -46,6 +46,7 @@ def maps_plugin_info() -> PluginInfo:
 PLUGIN = BuiltinPlugin(
     id="maps",
     title="Maps",
+    summaries={"maps": "Find places and addresses, places nearby, directions, distances and travel times"},
     requires=("maps",),
     info=maps_plugin_info,
     build=lambda deps: build_maps_capabilities(deps["maps"], timezone=deps.get("timezone", "UTC")),

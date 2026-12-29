@@ -25,6 +25,7 @@ def _only(prefix: str) -> Callable[[Mapping[str, Any]], list[BuiltinCapability]]
 TRANSFER_PLUGIN = BuiltinPlugin(
     id="transfer",
     title="File transfer",
+    summaries={"transfer": "Send files between the user's devices and the server, and check or cancel a transfer"},
     requires=("transfer_service",),
     build=_only("transfer."),
     keywords="transfer send move copy file files share deliver upload download sync phone laptop desktop server device model checkpoint log from to between",
@@ -32,6 +33,9 @@ TRANSFER_PLUGIN = BuiltinPlugin(
 ARTIFACT_PLUGIN = BuiltinPlugin(
     id="artifact",
     title="Server-held files",
+    summaries={
+        "artifact": "Create a text file on the server (a report, script or list) that later steps can send to a device",
+    },
     requires=("transfer_service", "artifact_store"),
     build=_only("artifact."),
     keywords="create make write generate compose draft report summary summarize notes text file save produce",

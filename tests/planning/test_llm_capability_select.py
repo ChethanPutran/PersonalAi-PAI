@@ -1,11 +1,26 @@
 """LLM capability selector: family stage, capability stage, and every way it must fall back to the full list."""
 
 import asyncio
+import re
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
-from pai.planning.llm_capability_select import LLMCapabilitySelector, group_by_family, parse_names
+from pai.integrations.catalog import load_connectors
+from pai.integrations.wiring import register_connector
+from pai.orchestration.builtin_metadata import family_summary
+from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
+from pai.planning.llm_capability_select import (
+    MAX_BLURB,
+    LLMCapabilitySelector,
+    describe_family,
+    group_by_family,
+    parse_names,
+)
+
+CONNECTORS = Path(__file__).parents[2] / "connectors"
 
 P = {"type": "object", "properties": {}}
 
@@ -46,8 +61,8 @@ class FakeLLM:
         return SimpleNamespace(content=self.answers.pop(0))
 
 
-def run(llm, goal="Give me atleast 5 papers", **kw):
-    return asyncio.run(LLMCapabilitySelector(llm, timeout_seconds=0.2).select(goal, CAPS, **kw))
+def run(llm, goal="Give me atleast 5 papers", caps=CAPS, **kw):
+    return asyncio.run(LLMCapabilitySelector(llm, timeout_seconds=0.2).select(goal, caps, **kw))
 
 
 def test_family_stage_picks_research_and_keeps_always_offered():
@@ -108,3 +123,40 @@ def test_few_capabilities_or_no_llm_skip_selection():
 
 def test_group_by_family():
     assert group_by_family(["a.x", "a.y", "b.z"]) == {"a": ["a.x", "a.y"], "b": ["b.z"]}
+
+
+def test_a_family_is_described_as_a_whole_not_by_its_first_tool_ISS_0452():
+    llm = FakeLLM('["transfer"]')
+    caps = {
+        **CAPS,
+        "transfer.cancel": cap("Cancel one of the user's file transfers that is still in progress"),
+        "transfer.send": cap("Send a file from one device to another"),
+    }
+    run(llm, "send this file to my laptop", caps=caps)
+    line = next(row for row in llm.prompts[0].splitlines() if row.startswith("- transfer"))
+    assert line.startswith("- transfer (2): Send files between the user's devices")
+
+
+def test_a_family_without_a_summary_lists_its_tools():
+    assert describe_family("gadget", ["gadget.start", "gadget.stop"]) == "tools: start, stop"
+
+
+def test_a_long_family_line_is_cut_between_words():
+    line = describe_family("gadget", [f"gadget.operation_{i}" for i in range(40)])
+    assert len(line) <= MAX_BLURB + len(" ...") and re.search(r"operation_\d+ \.\.\.$", line)
+
+
+def test_every_builtin_family_says_what_it_is_for():
+    families = {
+        prefix.split(".", 1)[0]
+        for plugin in ALL_BUILTIN_PLUGINS
+        if plugin.id != "admin_test"  # offered to admins only, for testing
+        for prefix in (plugin.prefixes or (f"{plugin.id}.",))
+    }
+    assert {f for f in families if not 20 <= len(family_summary(f)) <= MAX_BLURB} == set()
+
+
+def test_a_connected_service_is_described_by_its_connector_file():
+    spec = load_connectors(CONNECTORS)["github"]
+    register_connector(spec, MagicMock())
+    assert describe_family("github", ["github.get_me"]).startswith("GitHub: Read your repositories, issues")
