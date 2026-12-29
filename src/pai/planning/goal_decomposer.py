@@ -84,6 +84,7 @@ from pai.planning.references import (
     ref_denied,
 )
 from pai.planning.requirements import COVERS_METADATA_KEY, REQUIREMENTS_BLOCK_CONTEXT_KEY, parse_covers
+from pai.planning.schedule_checks import local_time_text, schedule_note
 from pai.planning.stage_first import stage_first_feedback, tried_stage_first
 from pai.planning.staging import (
     CONTINUE_CAPABILITY_ID,
@@ -1026,6 +1027,16 @@ class GoalDecomposer(Lifecycle):
                     folders=folder_map,
                     goal=goal,
                 )
+                schedule_fix = schedule_note(
+                    tasks,
+                    goal=goal,
+                    history=history_block,
+                    now=datetime.now(UTC),
+                    tz_name=user_tz,
+                    told=[str(f) for f in context.get("plan_feedback") or ()],
+                )
+                if schedule_fix:
+                    raise PlanValidationError(schedule_fix)
                 ungrounded = self._ungrounded_destructive(
                     tasks, f"{goal}\n{history_block}", folder_map, goal
                 ) or self._ungrounded_content(tasks, goal, history_block)
@@ -1370,6 +1381,7 @@ class GoalDecomposer(Lifecycle):
                 {CAPABILITIES: capabilities_block, HISTORY: history_block, MEMORY: memory_block, USER_PROMPT: goal}
             )
 
+        now = datetime.now(UTC)
         rendered = template.render(
             goal=goal,
             capabilities_block=capabilities_block,
@@ -1377,7 +1389,8 @@ class GoalDecomposer(Lifecycle):
             history_block=history_block,
             is_retry=is_retry,
             user_tz=user_tz,
-            current_time=datetime.now(UTC).isoformat(),
+            current_time=now.isoformat(),
+            local_time=local_time_text(now, user_tz),
             chat_capability_id=CHAT_CAPABILITY_ID,
             chat_ask_capability_id=CHAT_ASK_CAPABILITY_ID,
             task_references=self.task_references,

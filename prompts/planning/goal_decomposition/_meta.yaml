@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.23
+current: v1.3.24
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -15,6 +15,7 @@ variables:
   is_retry:           "True if retrying a previous attempt"
   user_tz:            "IANA timezone name, e.g. Asia/Kolkata"
   current_time:       "ISO 8601 UTC timestamp"
+  local_time:         "The user's own weekday, date and time with UTC offset (built by code; optional, omitted when the zone is unknown)"
   chat_capability_id: "Sentinel id for conversational fallback"
   chat_ask_capability_id: "Sentinel id of the capability that asks the user one question and waits for the answer"
   source_device:      "Originating device id (optional)"
@@ -311,3 +312,9 @@ versions:
       GUIDES (PAI-ORCH-023 phase 3): the user's and PAI's guides that fit the goal, after the capability list with the
       other per-request parts, introduced as advice on how to do it and never as authority. Rendered only when a guide
       fits; otherwise the prompt is byte-identical to v1.3.22.
+  v1.3.24:
+    created_at: "2026-12-30"
+    notes: >
+      ISS-0474: CONTEXT gives the user's local weekday, date and time, and tomorrow's date, beside the UTC time. With UTC only, "at 6pm" asked
+      at 00:25 in India was planned for the day before. Nothing else changed (that a time without a repetition is a
+      one-time schedule is said by schedule.create's own `repeat` parameter).

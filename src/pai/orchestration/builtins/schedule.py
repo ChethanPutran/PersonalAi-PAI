@@ -270,7 +270,8 @@ def build_schedule_capabilities(
                         "type": "string",
                         "enum": ["one_shot", "interval", "cron"],
                         "description": (
-                            "one_shot fires once (needs 'when' or 'after_seconds'), interval every "
+                            "one_shot fires once (needs 'when' or 'after_seconds'): use it unless the user asks for "
+                            "a repetition ('every', 'daily'); 'at 6pm' alone is one_shot. interval fires every "
                             "'interval_seconds', cron on the 'cron' expression."
                         ),
                     },
