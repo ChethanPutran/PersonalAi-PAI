@@ -297,8 +297,8 @@ async def _run_chat_turn(
         request.device_id,
         request.message,
     )
-    session_id = request.session_id or uuid.uuid4().hex
     repo = ChatRepository(db_session)
+    session_id = await repo.usable_session_id(request.session_id)
 
     # 0. Attached files (the user's own uploads): resolved BEFORE anything is stored, so a bad id is a plain error.
     try:
@@ -491,7 +491,8 @@ async def _run_chat_turn(
         plan_id=result.get("plan_id"),
         task_id=primary_task_id,
         status=status,
-        metadata={"tasks": [t.model_dump() for t in tasks]},
+        # request_id: which trace, attempts and events belong to this message (needed when the chat is deleted)
+        metadata={"tasks": [t.model_dump() for t in tasks], "request_id": result.get("request_id")},
     )
     await db_session.commit()
 
@@ -1158,10 +1159,8 @@ async def rename_session(
 async def delete_session(
     session_id: str,
     user_id: str = Depends(get_current_user),
-    db_session: AsyncSession = Depends(get_db_session),
+    context: PAIAppContext = Depends(get_app_context),
 ) -> None:
-    repo = ChatRepository(db_session)
-    ok = await repo.delete_session(session_id, user_id)
-    if not ok:
+    """Delete a chat and everything PAI kept because of it, what it learned included (``pai.chat_deletion``)."""
+    if not await context.chat_deletion.delete(user_id, session_id):
         raise HTTPException(status_code=404, detail="Session not found")
-    await db_session.commit()

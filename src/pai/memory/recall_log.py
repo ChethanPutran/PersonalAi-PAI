@@ -77,6 +77,12 @@ class RecallLog:
     def get(self, record_id: str) -> RecallRecord | None:
         return next((r for r in self._records if r.id == record_id), None)
 
+    def forget_user(self, user_id: str) -> int:
+        """Drop every record of one user: any of them may show a memory that was just deleted."""
+        before = len(self._records)
+        self._records = deque((r for r in self._records if r.user_id != user_id), maxlen=self._records.maxlen)
+        return before - len(self._records)
+
     def clear(self) -> int:
         n = len(self._records)
         self._records.clear()

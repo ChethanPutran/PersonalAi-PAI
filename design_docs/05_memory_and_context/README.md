@@ -36,6 +36,7 @@ block of it. Also owns the per-request working context (sessions, recent turns).
 | [plan_lessons.md](plan_lessons.md) (PAI-MEM-009) | plan mistakes remembered as closed-set pitfall codes and shown as fixed hints | Approved | Implemented, off by default (verified against fakes) |
 | [memory_inspector.md](memory_inspector.md) (PAI-MEM-010) | dev-only admin tab: every layer per account plus what each recall returned | Approved | Implemented |
 | [memory_curation.md](memory_curation.md) (PAI-MEM-011) | a model decides, per turn, which facts / entities / gist to keep; code checks the user's own words | Approved | Implemented, on by default (fakes + live local model) |
+| [memory_provenance.md](memory_provenance.md) (PAI-MEM-012) | which chats each fact, graph element and workflow came from; forgetting one chat | Approved | Implemented (real Neo4j and Chroma tests) |
 
 ## Related ADRs
 

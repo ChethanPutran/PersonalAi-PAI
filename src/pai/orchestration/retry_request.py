@@ -342,6 +342,10 @@ class RetryOffers:
         while len(self._items) > self.max_entries:
             self._items.popitem(last=False)
 
+    def forget(self, user_id: str, session_id: str) -> int:
+        """Drop the offer of this chat (the chat was deleted)."""
+        return int(self._items.pop((user_id, session_id), None) is not None)
+
     def take(self, user_id: str, session_id: str | None) -> RetryOffer | None:
         item = self._items.pop((user_id, session_id or ""), None)
         if item is None or time.monotonic() - item.at > self.ttl:

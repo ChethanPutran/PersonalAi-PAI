@@ -197,8 +197,11 @@ class VectorStore:
     # Batch delete
     # ------------------------------------------------------------------
 
-    async def delete_many(self, ids: list[str]) -> int:
+    async def delete_many(self, ids: list[str], *, strict: bool = False) -> int:
         """
+        ``strict``: raise ``RuntimeError`` when the backend refuses, instead of reporting 0 deleted
+        (a caller that must know the data is gone).
+
         Delete documents by id. Returns the number of ids attempted
         (Chroma doesn't return a count, so we report the input size).
 
@@ -223,8 +226,10 @@ class VectorStore:
                     )
                     span.set_attribute("deleted", len(ids))
                     return len(ids)
-                except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
+                except Exception as exc:
                     span.set_error(f"{type(exc).__name__}: {exc}")
+                    if strict:
+                        raise RuntimeError(f"vector store delete failed: {exc}") from exc
                     return 0
 
             # Fallback path
@@ -238,8 +243,12 @@ class VectorStore:
     async def delete_by_metadata(
         self,
         where: dict[str, Any],
+        *,
+        strict: bool = False,
     ) -> int:
         """
+        ``strict``: as in ``delete_many``.
+
         Delete documents matching a metadata filter.
 
         Uses Chroma's native `where` support when available (O(1) scan
@@ -275,8 +284,10 @@ class VectorStore:
                     removed = int(max(0, before - after))
                     span.set_attribute("deleted", removed)
                     return removed
-                except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
+                except Exception as exc:
                     span.set_error(f"{type(exc).__name__}: {exc}")
+                    if strict:
+                        raise RuntimeError(f"vector store delete failed: {exc}") from exc
                     return 0
 
             # Fallback path — evaluate where-clause in Python
@@ -427,6 +438,7 @@ class VectorStore:
             t0 = time.perf_counter()
 
             if self.collection is None:
+                self._fallback_documents = [d for d in self._fallback_documents if d["id"] != document_id]
                 self._fallback_documents.append(
                     {
                         "id": document_id,
@@ -443,7 +455,7 @@ class VectorStore:
             try:
                 await self._ensure_embedder()
                 await self._in_thread(
-                    self.collection.add,
+                    self.collection.upsert,  # `add` silently keeps the OLD text of an id that exists (ISS-0462)
                     documents=[text],
                     metadatas=[metadata],
                     ids=[document_id],

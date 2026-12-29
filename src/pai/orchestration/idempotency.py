@@ -152,6 +152,17 @@ class IdempotencyRegistry[T]:
             if not guard._finished:  # owner never published: don't leave joiners hanging
                 self._abort(key, entry, IdempotentRunAborted("run finished without a result"))
 
+    def forget_session(self, user_id: str, session_id: str) -> int:
+        """Drop the stored responses of one chat (it was deleted); a request still running keeps its entry."""
+        gone = [
+            k
+            for k, e in self._entries.items()
+            if k.user_id == user_id and k.session_id == session_id and e.future.done()
+        ]
+        for k in gone:
+            del self._entries[k]
+        return len(gone)
+
     # ---- internals -------------------------------------------------------
 
     def _complete(self, key: IdempotencyKey, entry: _Entry, value: Any, success: bool) -> None:

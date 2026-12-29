@@ -148,3 +148,21 @@ def test_history_endpoints_are_admin_only(harness):
         assert c.get(path, headers=harness.user["h"]).status_code == 403
     info = c.get("/api/v1/admin/history/info", headers=harness.H).json()
     assert info["retention_days"] >= 1 and info["writable"] is True
+
+
+def test_forgetting_a_chat_removes_its_lines_and_no_one_elses(tmp_path):
+    h = hist(tmp_path)
+    h.append_event("chat.status", {"user_id": "u", "session_id": "s1", "message": "gone"}, ts=NOW)
+    h.append_event("task.started", {"user_id": "u", "task_id": "t1", "title": "gone"}, ts=NOW - DAY)
+    h.append_event("task.started", {"user_id": "u", "task_id": "t2", "title": "kept s1 t1"}, ts=NOW)  # only mentions them
+    h.append_event("chat.status", {"user_id": "other", "session_id": "s1", "message": "kept"}, ts=NOW)
+    h.append_dag(dag("r1", NOW), ts=NOW)
+    h.append_dag(dag("r2", NOW), ts=NOW)
+
+    assert h.forget("u", "s1", {"r1", "t1"}) == 3
+    assert h.forget("u", "s1", {"r1", "t1"}) == 0
+    text = "".join(p.read_text() for p in (tmp_path / "h").glob("*"))
+    assert "gone" not in text and text.count("kept") == 2 and '"r2"' in text and '"r1"' not in text
+
+    h.append_event("task.started", {"user_id": "u", "task_id": "t3"}, ts=NOW)  # still writable afterwards
+    assert len(h.read_events(now=NOW)) == 3

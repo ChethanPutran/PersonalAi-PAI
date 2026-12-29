@@ -49,11 +49,11 @@ class FakeGraph:
 
     async def initialize(self): ...
     async def close(self): ...
-    async def add_entity(self, t, i, props=None):
+    async def add_entity(self, t, i, props=None, *, session_id=None):
         self.entities.append((t, i, props or {}))
         return True
 
-    async def add_relationship(self, st, si, rel, ot, oi, props=None):
+    async def add_relationship(self, st, si, rel, ot, oi, props=None, *, session_id=None):
         self.rels.append((st, si, rel, ot, oi))
         return True
 

@@ -105,4 +105,5 @@ class QuarantineRecord(BaseModel):
     risk: float
     content_sha256: str
     preview: str  # sanitized, ≤120 chars
+    session_id: str | None = None  # the chat it came from: the record goes when that chat is deleted
     at: datetime = Field(default_factory=lambda: datetime.now(UTC))

@@ -9,6 +9,7 @@ import re
 import shutil
 import time
 from collections import OrderedDict, deque
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,7 @@ _BLOB_CACHE_BYTES = 8_000_000
 _SAFE = re.compile(r"[A-Za-z0-9_\-]{1,80}")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _SWEEP_INTERVAL_S = 3600.0
+_MAX_DELETED_IDS = 10_000
 _CUT_REF = re.compile(r"…\[\+\d+, full:([0-9a-f]{16})\]$")
 _REF = re.compile(r"[0-9a-f]{16}")
 
@@ -55,6 +57,7 @@ class TraceStore:
         self.retention_days = retention_days
 
         self._last_sweep = 0.0
+        self._deleted: OrderedDict[str, None] = OrderedDict()  # ids whose late events are dropped (see `delete`)
         self._blob_cache: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._blob_cache_bytes = 0
         self._events: OrderedDict[str, deque[TraceEvent]] = OrderedDict()
@@ -233,6 +236,8 @@ class TraceStore:
 
     def append(self, event: TraceEvent) -> None:
         """Record a live event — in memory, to subscribers, and to disk."""
+        if event.trace_id in self._deleted:
+            return
         if event.error:
             event.error = redact_text(event.error)  # error text can carry tokens/passwords (ISS-0056)
         self._record_event(event, fan_out=True)
@@ -366,6 +371,54 @@ class TraceStore:
             logger.info("Trace retention: removed {} day folder(s) older than {} days", removed, self.retention_days)
         return removed
 
+    def find(self, **attributes: Any) -> list[str]:
+        """Ids of the traces held in memory whose start carries all these attributes."""
+        return [
+            trace_id
+            for trace_id, events in self._events.items()
+            if any(
+                e.kind == "trace.start" and all(e.attributes.get(k) == v for k, v in attributes.items()) for e in events
+            )
+        ]
+
+    async def delete(self, trace_ids: Collection[str], *, prefixes: Collection[str] = ()) -> int:
+        """Delete these traces, and every trace whose id starts with one of ``prefixes``: memory, files and full values.
+
+        A trace that is still being written stays deleted: its later events are dropped. Returns the traces removed.
+        Raises ``OSError`` when a file cannot be removed (call again)."""
+        wanted = {t for t in trace_ids if _SAFE.fullmatch(t or "")}
+        starts = tuple(p for p in prefixes if _SAFE.fullmatch(p or ""))
+        if starts:
+            wanted |= {t for t in self._events if t.startswith(starts)}
+        for trace_id in wanted:
+            self._deleted[trace_id] = None
+            self._events.pop(trace_id, None)
+            self._summaries.pop(trace_id, None)
+        while len(self._deleted) > _MAX_DELETED_IDS:
+            self._deleted.popitem(last=False)
+        for key in [k for k in self._blob_cache if k[0] in wanted or (starts and k[0].startswith(starts))]:
+            self._blob_cache_bytes -= len(self._blob_cache.pop(key))
+        on_disk = await asyncio.to_thread(self._delete_files, wanted, starts)
+        return len(wanted | on_disk) if starts else len(wanted)
+
+    def _delete_files(self, wanted: set[str], starts: tuple[str, ...]) -> set[str]:
+        found: set[str] = set()
+        if (not wanted and not starts) or not self.persist_dir or not self.persist_dir.exists():
+            return found
+        for day in self.persist_dir.iterdir():
+            if not day.is_dir() or not _DAY.fullmatch(day.name):
+                continue
+            for path in day.iterdir():
+                if path.suffix not in (".jsonl", ".blobs"):
+                    continue
+                if path.stem in wanted or (starts and path.stem.startswith(starts)):
+                    found.add(path.stem)
+                    if path.is_dir():
+                        shutil.rmtree(path)
+                    else:
+                        path.unlink(missing_ok=True)
+        return found
+
     async def _maybe_sweep(self) -> None:
         if self.persist_dir and time.monotonic() - self._last_sweep >= _SWEEP_INTERVAL_S:
             await asyncio.to_thread(self.sweep)
@@ -375,6 +428,8 @@ class TraceStore:
     def put_blob(self, trace_id: str, text: str) -> str | None:
         """Keep the complete text of a value the event stores cut; returns its reference (None if unsafe id)."""
         if not _SAFE.fullmatch(trace_id or ""):
+            return None
+        if trace_id in self._deleted:
             return None
         text = redact_text(text[:_BLOB_MAX_CHARS])  # the tracer redacts first; this keeps a direct caller honest too
         ref = hashlib.sha1(text.encode("utf-8", "replace"), usedforsecurity=False).hexdigest()[:16]
@@ -574,7 +629,7 @@ class TraceStore:
         trace_id: str,
         events: list[TraceEvent],
     ) -> None:
-        if not self.persist_dir:
+        if not self.persist_dir or trace_id in self._deleted:
             return
         day = time.strftime("%Y-%m-%d", time.gmtime(events[0].timestamp))
         day_dir = self.persist_dir / day

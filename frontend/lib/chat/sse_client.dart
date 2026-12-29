@@ -139,7 +139,7 @@ class SseClient {
 
   /// A controller, not an `async*` body: cancelling an `async*` stream only takes effect at its next `yield`, and a
   /// quiet server sends nothing but keep-alives, which are no events. The connection then stayed open, and the server
-  /// went on working, long after the user pressed Stop (ISS-0464).
+  /// went on working, long after the user pressed Stop (ISS-0465).
   Stream<SseEvent> _stream(http.Request req, {void Function()? onOpen, void Function()? onActivity}) {
     final client = _clientFactory();
     StreamSubscription<SseEvent>? events;

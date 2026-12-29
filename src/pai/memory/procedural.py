@@ -29,12 +29,41 @@ class ProcedureStep(BaseModel):
     capability: str = Field(pattern=_CAPABILITY_ID.pattern)
 
 
+class WorkflowSource(BaseModel):
+    """What the runs of one chat session taught about a workflow (PAI-MEM-012)."""
+
+    session_id: str = ""  # "" = unknown: learned before sessions were recorded, or outside a chat
+    steps: list[ProcedureStep]
+    successes: int = 0
+    failures: int = 0
+    pitfalls: list[Pitfall] = Field(default_factory=list)
+
+
 class Workflow(BaseModel):
     goal_pattern: str
     steps: list[ProcedureStep]
     successes: int = 0
     failures: int = 0
     pitfalls: list[Pitfall] = Field(default_factory=list)  # what an earlier plan for this goal got wrong (a closed set)
+    #: One entry per session, the latest run last. Empty for a workflow stored before sessions were recorded.
+    sources: list[WorkflowSource] = Field(default_factory=list)
+
+    def ensure_sources(self) -> None:
+        """Give a workflow stored before sessions were recorded one entry of unknown origin."""
+        if not self.sources and self.successes + self.failures:
+            self.sources = [
+                WorkflowSource(
+                    steps=self.steps, successes=self.successes, failures=self.failures, pitfalls=list(self.pitfalls)
+                )
+            ]
+
+    def rebuild(self) -> None:
+        """Set the totals, steps and pitfalls from the sources (the latest source says the steps)."""
+        self.steps = self.sources[-1].steps
+        self.successes = sum(s.successes for s in self.sources)
+        self.failures = sum(s.failures for s in self.sources)
+        seen = dict.fromkeys(code for s in self.sources for code in s.pitfalls)
+        self.pitfalls = list(seen)[-MAX_PITFALLS:]
 
     @property
     def success_rate(self) -> float:
@@ -49,6 +78,7 @@ class WorkflowFile(BaseModel):
     users: dict[str, dict[str, Workflow]] = Field(default_factory=dict)
 
 
+_MAX_SOURCES = 50  # sessions remembered per workflow; the oldest go first
 _MIN_SHARED_WORDS = 2
 _MIN_SHARED_RATIO = 0.8
 
@@ -90,6 +120,7 @@ class ProceduralMemory:
         *,
         success: bool = True,
         pitfalls: list[Pitfall] | None = None,
+        session_id: str | None = None,
     ) -> None:
         if not user_id:
             raise ValueError("user_id is required")
@@ -111,15 +142,19 @@ class ProceduralMemory:
                     oldest = next(iter(mine))  # insertion order = age
                     del mine[oldest]
                 wf = mine.setdefault(goal_pattern, Workflow(goal_pattern=goal_pattern, steps=steps))
-                wf.steps = steps
-                for code in codes:
-                    if code not in wf.pitfalls:
-                        wf.pitfalls.append(code)
-                wf.pitfalls = wf.pitfalls[-MAX_PITFALLS:]
+                wf.ensure_sources()
+                sid = session_id or ""
+                source = next((s for s in wf.sources if s.session_id == sid), None) or WorkflowSource(
+                    session_id=sid, steps=steps
+                )
+                source.steps = steps
+                source.pitfalls += [c for c in dict.fromkeys(codes) if c not in source.pitfalls]
                 if success:
-                    wf.successes += 1
+                    source.successes += 1
                 else:
-                    wf.failures += 1
+                    source.failures += 1
+                wf.sources = [*(s for s in wf.sources if s is not source), source][-_MAX_SOURCES:]
+                wf.rebuild()
                 await self._save()
             span.set_attribute("persist_ms", round((time.perf_counter() - t0) * 1000, 1))
 
@@ -148,6 +183,42 @@ class ProceduralMemory:
             if removed is not None:
                 await self._save()
             return len(removed or {})
+
+    async def forget_session(self, user_id: str, session_id: str, legacy_patterns: list[str]) -> int:
+        """Take back what one chat session taught; a workflow no other session taught is deleted.
+
+        ``legacy_patterns``: the goal patterns the session ran, one per run. They are subtracted from runs of unknown
+        origin, so a workflow stored before sessions were recorded goes too when only this session ran it. Returns the
+        number of workflows changed or deleted."""
+        if not user_id or not session_id:
+            raise ValueError("user_id and session_id are required")
+        async with self._lock:
+            mine = self.data.users.get(user_id, {})
+            changed = 0
+            for pattern, wf in list(mine.items()):
+                wf.ensure_sources()
+                kept = [s for s in wf.sources if s.session_id != session_id]
+                touched = len(kept) != len(wf.sources)
+                runs = 0 if touched else legacy_patterns.count(pattern)
+                unknown = next((s for s in kept if not s.session_id), None)
+                if runs and unknown is not None:
+                    touched = True
+                    unknown.successes -= runs
+                    if unknown.successes + unknown.failures <= 0:
+                        kept.remove(unknown)
+                    else:
+                        unknown.successes = max(0, unknown.successes)
+                if not touched:
+                    continue
+                changed += 1
+                if kept:
+                    wf.sources = kept
+                    wf.rebuild()
+                else:
+                    del mine[pattern]
+            if changed:
+                await self._save()
+            return changed
 
     async def shutdown(self) -> None:
         async with self._lock:

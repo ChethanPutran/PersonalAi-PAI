@@ -31,6 +31,9 @@ pytestmark = pytest.mark.asyncio
 
 
 class EchoRunner:
+    async def usable_session_id(self, session_id):
+        return session_id or "new-chat"
+
     async def ensure_chat_session(self, user_id, session_id): ...
     async def run_turn(self, *, user_id, session_id, device_id, text, turn_id, sink, on_status):
         await sink.on_delta("Hello there. ")

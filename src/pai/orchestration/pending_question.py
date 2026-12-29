@@ -96,6 +96,10 @@ class PendingQuestions:
         except Exception as exc:  # noqa: BLE001
             logger.warning("could not remember the failed run: {}", exc)
 
+    def forget(self, user_id: str, session_id: str) -> int:
+        """Drop what this chat was waiting for (the chat was deleted)."""
+        return int(self._items.pop((user_id, session_id), None) is not None)
+
     def is_asking(self, user_id: str | None, session_id: str | None) -> bool:
         """Whether this session waits for the answer to a question. Looks only: nothing is consumed."""
         item = self._items.get((user_id or "", session_id or ""))

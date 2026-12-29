@@ -269,6 +269,17 @@ class ArtifactStore:
             self._unverified.discard(art_id)
             self._forget_files(art_id, art.path)
 
+    def forget_requests(self, user_id: str, request_ids: set[str]) -> int:
+        """Delete the user's held files made by these requests (their chat was deleted)."""
+        mine = [
+            a.id
+            for a in self._items.values()
+            if a.user_id == user_id and (a.origin or {}).get("request_id") in request_ids
+        ]
+        for art_id in mine:
+            self.remove(user_id, art_id)
+        return len(mine)
+
     def sweep(self) -> None:
         now = self._clock()
         for art_id, art in list(self._items.items()):

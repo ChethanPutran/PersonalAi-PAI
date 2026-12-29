@@ -45,6 +45,7 @@ class LongTermMemory:
         ) as span:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
             self._conn = await aiosqlite.connect(str(self.db_path))
+            await self._conn.execute("PRAGMA secure_delete = ON")  # a forgotten memory must not stay in free pages
 
             try:
                 await self._conn.execute(
@@ -479,6 +480,21 @@ class LongTermMemory:
         cursor = await self._conn.execute("DELETE FROM memories WHERE user_id = ?", (user_id,))
         await self._conn.commit()
         return int(cursor.rowcount or 0)
+
+    async def all_for_user(self, user_id: str) -> list[MemoryRecord]:
+        """Every fact of one user, oldest first (maintenance: who taught what)."""
+        _require_user(user_id)
+        conn = await self._check_connection()
+        cursor = await conn.execute("SELECT * FROM memories WHERE user_id = ? ORDER BY created_at", (user_id,))
+        return [self._row_to_record(row) for row in await cursor.fetchall()]
+
+    async def delete(self, memory_id: str, *, user_id: str) -> bool:
+        """Delete one fact of one user. ``False`` when there is no such row."""
+        _require_user(user_id)
+        conn = await self._check_connection()
+        cursor = await conn.execute("DELETE FROM memories WHERE id = ? AND user_id = ?", (memory_id, user_id))
+        await conn.commit()
+        return bool(cursor.rowcount)
 
     async def shutdown(self) -> None:
         if self._conn:

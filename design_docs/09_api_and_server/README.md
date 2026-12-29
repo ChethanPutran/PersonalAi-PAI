@@ -40,6 +40,7 @@
 | [authorization_review.md](authorization_review.md) | PAI-API-006 | Audit record | Findings, see doc |
 | [saved_prompts.md](saved_prompts.md) | PAI-API-007 | Approved | Backend implemented |
 | [backups.md](backups.md) | PAI-API-008 | Approved | Implemented (Verified: round-trip, route and node tests) |
+| [chat_deletion.md](chat_deletion.md) | PAI-API-009 | Approved | Implemented (end-to-end test on the real app) |
 
 ## Related ADRs
 

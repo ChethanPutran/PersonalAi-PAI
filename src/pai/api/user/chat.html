@@ -687,7 +687,7 @@ async function renameSession(s){
     s.title = t.trim(); if (s.id === sessionId) setTitle(s.title); refreshList(); } catch (e) { showBanner(e.message); }
 }
 async function deleteSession(s){
-  if (!await PAIDialogs.ask({ title: "Delete this conversation?", body: "“" + (s.title || "Untitled") + "” will be removed. This can't be undone.", yes: "Delete", danger: true })) return;
+  if (!await PAIDialogs.ask({ title: "Delete this conversation?", body: "“" + (s.title || "Untitled") + "” will be deleted with everything PAI kept from it: messages, tasks, and what it learned about you in this chat. Anything still running in it is stopped. This can't be undone.", yes: "Delete", danger: true })) return;
   try { await api("/chat/sessions/" + encodeURIComponent(s.id), { method: "DELETE" });
     sessions = sessions.filter(x => x.id !== s.id); if (s.id === sessionId) { busy = false; newChat(); } refreshList(); } catch (e) { showBanner(e.message); }
 }

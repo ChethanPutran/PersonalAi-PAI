@@ -1308,6 +1308,25 @@ class DAGScheduler(Lifecycle):
                     out.already_finished += 1
         return out
 
+    def live_requests(self, user_id: str, session_id: str) -> list[str]:
+        """Request ids of the runs this chat has going."""
+        return [
+            rid
+            for rid, run in self._runs.items()
+            if run.context.user_id == user_id and getattr(run.context, "session_id", None) == session_id
+        ]
+
+    def forget_runs(self, request_ids: set[str]) -> int:
+        """Drop finished runs from the in-memory history (their chat was deleted)."""
+        kept = [s for s in self._history if s.request_id not in request_ids]
+        removed = len(self._history) - len(kept)
+        self._history.clear()
+        self._history.extend(kept)
+        self._stored_cache.clear()
+        for request_id in request_ids:
+            self._recovered_final.pop(request_id, None)
+        return removed
+
     def owner_of(self, request_id: str) -> str | None:
         """user_id that started this live DAG (for ownership checks), else None."""
         run = self._runs.get(request_id)

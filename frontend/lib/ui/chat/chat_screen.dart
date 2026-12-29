@@ -856,7 +856,9 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!await confirmDestructive(
       context,
       title: 'Delete this chat?',
-      message: '"${s.title}" and its messages will be deleted.',
+      message:
+          '"${s.title}" will be deleted with everything PAI kept from it: messages, tasks, and what it learned about you '
+          'in this chat. Anything still running in it is stopped.',
       confirmLabel: 'Delete',
     )) {
       return;

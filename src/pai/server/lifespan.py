@@ -135,6 +135,7 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
         skills = getattr(context, "skills", None)
         if skills is not None:
             await skills.initialize()  # reads the built-in skills, closes runs a stopped server left open
+        await context.chat_deletion.start()  # finishes purges a restart interrupted
         backups = getattr(context, "backups", None)
         if backups is not None:
             await backups.start()  # admin Backups: recovers an interrupted run, starts the schedule
@@ -202,6 +203,7 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
             )  # tells viewers, stops devices reading
         if getattr(context, "transfers", None) is not None:
             await run_step(report, "transfers", context.transfers.shutdown, timeout=5.0)
+        await run_step(report, "chat_deletion", context.chat_deletion.shutdown, timeout=5.0)
         if backups is not None:
             await run_step(report, "backups", backups.shutdown, timeout=5.0)
         uploads = getattr(getattr(context.orchestrator, "documents", None), "uploads", None)

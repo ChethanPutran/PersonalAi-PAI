@@ -77,5 +77,15 @@ class SessionRuns:
         if self._active.get(run.key) is run:
             del self._active[run.key]
 
+    def is_active(self, user_id: str, session_id: str) -> bool:
+        """Whether a request of this chat is still running."""
+        return (user_id, session_id) in self._active
+
+    def stop_planning(self, user_id: str, session_id: str) -> None:
+        """End a request that has not acted yet, as if a newer message had replaced it (its chat was deleted)."""
+        run = self._active.get((user_id, session_id))
+        if run is not None and run.replaceable:
+            run.superseded.set()
+
     def active_count(self) -> int:
         return len(self._active)

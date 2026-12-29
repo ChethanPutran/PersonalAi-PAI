@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import hashlib
 import re
-import sqlite3
 import time
 from collections import deque
 from collections.abc import Iterable
@@ -44,7 +43,18 @@ from pai.memory.safety import (
     Verdict,
     WriteVerdict,
 )
+from pai.memory.session_forget import forget_session
 from pai.memory.short_term import create_short_term_memory
+from pai.memory.sources import (
+    NO_SESSION,
+    PURGE_ERRORS,
+    FactSource,
+    add_source,
+    fact_node_id,
+    goal_pattern_of,
+    slug,
+    with_sources,
+)
 from pai.memory.vector_store import VectorStore, create_vector_store
 from pai.planning.lessons import Pitfall
 from pai.planning.lessons import hints as lesson_hints
@@ -364,10 +374,6 @@ def _epoch(ts: Any) -> float | None:
         return None
 
 
-def _slug(text: str, limit: int = 40) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:limit]
-
-
 # Fixed graph vocabulary — labels and relationship types are interpolated into Cypher,
 # so they must never come from user, LLM or tool text.
 _GRAPH_MAP = {
@@ -406,8 +412,6 @@ def _valid_pitfalls(codes: Iterable[str] | None) -> list[Pitfall]:
             continue
     return out
 
-#: What a memory layer may raise while purging a user: bad input, a closed store, disk and SQLite errors.
-_PURGE_ERRORS = (ValueError, RuntimeError, OSError, sqlite3.Error)
 
 
 class MemoryManager(Manager):
@@ -469,6 +473,8 @@ class MemoryManager(Manager):
         self.quarantine_log: deque[QuarantineRecord] = deque(maxlen=500)
         self.recall_log = RecallLog()  # what each recall returned; read only by the dev-only admin Memory tab
         self._writes_since_maintenance = 0
+        self._deleted_sessions: set[str] = set()  # chats the user deleted: nothing is written for them any more
+        self._fact_lock = asyncio.Lock()  # a fact is read, merged and written back; a deletion rewrites facts too
         self._initialized = False
 
     async def sweep_stale_capability_memories(
@@ -670,6 +676,8 @@ class MemoryManager(Manager):
         if not user_id:
             logger.warning("remember_interaction without user_id — not stored (memory is per-user)")
             return None
+        if self.session_is_deleted(session_id):
+            return None
 
         tracer = get_tracer()
         async with tracer.span(
@@ -739,6 +747,9 @@ class MemoryManager(Manager):
                 if not digest.keep:
                     meta["exclude_from_recall"] = True
                     meta["curator_skipped"] = True
+
+            if self.session_is_deleted(session_id):  # deleted while the curator was reading the turn
+                return None
 
             content: dict[str, Any] = {"query": qv.text, "response": rv.text}
             if gist:
@@ -870,6 +881,7 @@ class MemoryManager(Manager):
                         [ProcedureStep(capability=c) for c in steps],
                         success=True,
                         pitfalls=_valid_pitfalls(pitfalls),
+                        session_id=session_id,
                     )
                 except Exception as exc:  # noqa: BLE001 - an unusual capability id must not fail the write
                     logger.debug("procedure not stored: {}", exc)
@@ -907,6 +919,14 @@ class MemoryManager(Manager):
         importance: float | None = None,
         curated: bool = False,
     ) -> bool:
+        if self.session_is_deleted(provenance.session_id):
+            return False
+        async with self._fact_lock:
+            return await self._store_fact_locked(fact, provenance, importance=importance, curated=curated)
+
+    async def _store_fact_locked(
+        self, fact: ExtractedFact, provenance: Provenance, *, importance: float | None, curated: bool
+    ) -> bool:
         user_id = provenance.user_id or ""
         verdict = self.guard.inspect_preference(
             fact.key,
@@ -925,43 +945,55 @@ class MemoryManager(Manager):
             ):
                 logger.warning("preference quota reached for user {}", user_id)
                 return False
+            metadata = {
+                "source": provenance.source.value,
+                "trust": verdict.trust.value,
+                "inferred": not fact.explicit,
+                "kind": fact.kind.value,
+                "content_sha256": verdict.content_sha256,
+                "extracted_by": "model" if curated else "rules",
+                "evidence": fact.evidence,
+            }
+            said = FactSource(
+                session_id=provenance.session_id or NO_SESSION,
+                value=verdict.text,
+                importance=verdict.importance,
+                metadata=metadata,
+            )
             record = await self.long_term.set_preference(
                 fact.key,
                 verdict.text,
                 user_id=user_id,
                 importance=verdict.importance,
-                metadata={
-                    "source": provenance.source.value,
-                    "trust": verdict.trust.value,
-                    "inferred": not fact.explicit,
-                    "kind": fact.kind.value,
-                    "content_sha256": verdict.content_sha256,
-                    "extracted_by": "model" if curated else "rules",
-                    "evidence": fact.evidence,
-                },
+                metadata=with_sources(metadata, add_source(existing, said)),
             )
         except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
             logger.warning("long_term set_preference failed: {}", exc)
             return False
 
-        if self.vector_store is not None:
-            try:
-                await self.vector_store.add_document(
-                    text=f"{fact.key}{_FACT_SEPARATOR}{verdict.text}",
-                    metadata={
-                        "memory_type": "long_term",
-                        "memory_id": record.id,
-                        "user_id": user_id,
-                        "trust": verdict.trust.value,
-                    },
-                    document_id=record.id,
-                )
-            except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
-                logger.warning("vector_store add for preference failed: {}", exc)
-        await self._mirror_to_graph(fact, verdict, provenance)
+        await self.index_fact(record.id, fact.key, verdict, user_id)
+        await self.mirror_to_graph(fact, verdict, provenance)
         return True
 
-    async def _mirror_to_graph(self, fact: ExtractedFact, verdict: WriteVerdict, provenance: Provenance) -> None:
+    async def index_fact(self, memory_id: str, key: str, verdict: WriteVerdict, user_id: str) -> None:
+        """Put a stored fact into the semantic index (replaces its earlier text)."""
+        if self.vector_store is None:
+            return
+        try:
+            await self.vector_store.add_document(
+                text=f"{key}{_FACT_SEPARATOR}{verdict.text}",
+                metadata={
+                    "memory_type": "long_term",
+                    "memory_id": memory_id,
+                    "user_id": user_id,
+                    "trust": verdict.trust.value,
+                },
+                document_id=memory_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
+            logger.warning("vector_store add for preference failed: {}", exc)
+
+    async def mirror_to_graph(self, fact: ExtractedFact, verdict: WriteVerdict, provenance: Provenance) -> None:
         """Same fact into the knowledge graph. Node ids are namespaced per user so two
         users' facts can never MERGE into one node; labels/relations are a fixed set."""
         kg = self.knowledge_graph
@@ -969,7 +1001,8 @@ class MemoryManager(Manager):
             return
         user_id = provenance.user_id or ""
         label, relation = _GRAPH_MAP[fact.kind]
-        node_id = f"{user_id}:{fact.kind.value}:{_slug(fact.key)}"
+        node_id = fact_node_id(user_id, fact.kind.value, fact.key)
+        session_id = provenance.session_id or NO_SESSION
         try:
             await kg.add_entity("User", user_id, {"user_id": user_id})
             await kg.add_entity(
@@ -983,8 +1016,9 @@ class MemoryManager(Manager):
                     "source": provenance.source.value,
                     "updated_at": datetime.now(UTC).isoformat(),
                 },
+                session_id=session_id,
             )
-            await kg.add_relationship("User", user_id, relation, label, node_id)
+            await kg.add_relationship("User", user_id, relation, label, node_id, session_id=session_id)
         except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
             logger.warning("knowledge_graph mirror failed: {}", exc)
 
@@ -992,8 +1026,9 @@ class MemoryManager(Manager):
         """A person / place / thing the user named, into the knowledge graph (user-namespaced node, closed label and
         relation). The curator already checked the user's own words state it; the guard still vets the name."""
         kg = self.knowledge_graph
-        if kg is None:
+        if kg is None or self.session_is_deleted(provenance.session_id):
             return False
+        session_id = provenance.session_id or NO_SESSION
         verdict = self.guard.inspect_write(
             entity.name, provenance=provenance, layer=MemoryLayer.KNOWLEDGE_GRAPH, max_chars=_ENTITY_NAME_CHARS
         )
@@ -1003,7 +1038,7 @@ class MemoryManager(Manager):
             return False
         user_id = provenance.user_id or ""
         label = _ENTITY_LABELS[entity.type.value]
-        node_id = f"{user_id}:{entity.type.value}:{_slug(entity.name)}"
+        node_id = f"{user_id}:{entity.type.value}:{slug(entity.name)}"
         try:
             await kg.add_entity("User", user_id, {"user_id": user_id})
             await kg.add_entity(
@@ -1016,8 +1051,11 @@ class MemoryManager(Manager):
                     "source": provenance.source.value,
                     "updated_at": datetime.now(UTC).isoformat(),
                 },
+                session_id=session_id,
             )
-            await kg.add_relationship("User", user_id, entity.relation.value.upper(), label, node_id)
+            await kg.add_relationship(
+                "User", user_id, entity.relation.value.upper(), label, node_id, session_id=session_id
+            )
         except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
             logger.warning("knowledge_graph entity write failed: {}", exc)
             return False
@@ -1054,9 +1092,12 @@ class MemoryManager(Manager):
         *,
         success: bool = True,
         pitfalls: list[Pitfall] | None = None,
+        session_id: str | None = None,
     ) -> bool:
         await self._ensure_initialized()
-        provenance = Provenance(source=MemorySource.USER, user_id=user_id)
+        if self.session_is_deleted(session_id):
+            return False
+        provenance = Provenance(source=MemorySource.USER, user_id=user_id, session_id=session_id)
         verdict = self.guard.inspect_write(
             goal_pattern, provenance=provenance, layer=MemoryLayer.PROCEDURAL, max_chars=120
         )
@@ -1064,8 +1105,9 @@ class MemoryManager(Manager):
             if verdict.verdict != Verdict.ALLOW:
                 self._quarantine(verdict, provenance=provenance, layer=MemoryLayer.PROCEDURAL)
             return False
-        pattern = re.sub(r"\s+", " ", verdict.text.lower()).strip()[:80]
-        await self.procedural.add_workflow(user_id, pattern, steps, success=success, pitfalls=pitfalls)
+        await self.procedural.add_workflow(
+            user_id, goal_pattern_of(verdict.text), steps, success=success, pitfalls=pitfalls, session_id=session_id
+        )
         return True
 
     # ------------------------------------------------------------------
@@ -1420,6 +1462,22 @@ class MemoryManager(Manager):
         except Exception as exc:  # noqa: BLE001 - boundary: logged or fallback returned
             logger.warning("clear_session failed: {}", exc)
 
+    def session_is_deleted(self, session_id: str | None) -> bool:
+        """Whether the user deleted this chat: a turn still being processed then leaves nothing behind."""
+        return bool(session_id) and session_id in self._deleted_sessions
+
+    def mark_sessions_deleted(self, session_ids: Iterable[str]) -> None:
+        """Refuse every later memory write for these chats (called before the purge, and at start for older ones)."""
+        self._deleted_sessions.update(session_ids)
+
+    async def forget_session(self, user_id: str, session_id: str) -> dict[str, int]:
+        """Delete what one chat session left in every layer and take back the facts, graph entries and procedures it
+        taught (PAI-MEM-012; ``pai.memory.session_forget``). Safe to repeat. A layer that failed is ``-1``."""
+        await self._ensure_initialized()
+        self.mark_sessions_deleted([session_id])
+        async with self._fact_lock:
+            return await forget_session(self, user_id, session_id)
+
     async def forget_user(self, user_id: str) -> dict[str, int | bool]:
         """Delete everything remembered about one user, in every layer (account deletion, ISS-0180).
 
@@ -1442,13 +1500,13 @@ class MemoryManager(Manager):
         for name, call in steps:
             try:
                 result[name] = int(await call(user_id))
-            except _PURGE_ERRORS as exc:  # one failing layer must not keep the rest from being purged
+            except PURGE_ERRORS as exc:  # one failing layer must not keep the rest from being purged
                 logger.warning("forget_user: {} purge failed: {}", name, exc)
                 result[name] = -1
         if self.knowledge_graph is not None:
             try:
                 result["knowledge_graph"] = await self.knowledge_graph.forget_user(user_id)
-            except _PURGE_ERRORS as exc:
+            except PURGE_ERRORS as exc:
                 logger.warning("forget_user: knowledge_graph purge failed: {}", exc)
                 result["knowledge_graph"] = False
         return result

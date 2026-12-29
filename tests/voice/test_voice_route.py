@@ -29,6 +29,9 @@ class Runner:
     def __init__(self):
         self.sessions, self.calls = [], []
 
+    async def usable_session_id(self, session_id):
+        return session_id or "new-chat"
+
     async def ensure_chat_session(self, user_id, session_id):
         if session_id == "not-yours":
             raise PermissionError("nope")
