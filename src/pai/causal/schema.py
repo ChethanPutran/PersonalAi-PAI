@@ -25,6 +25,7 @@ REPLAN_SPAN = "orchestrator.replan"
 CONFIRM_SPAN = "task.confirm"
 # Copies of pai.tasks.models' texts (the analysis imports nothing of the runtime; a test keeps them equal).
 TASK_CANCELLED = "Task cancelled"
+CANCELLED_FROM_OUTSIDE = "CancelledError"  # how a span records an asyncio cancellation (`<type>: <text>`)
 CONFIRMATION_DENIED = "User denied confirmation"
 TASK_CREATE, TASK_SUBMIT, TASK_EXECUTE = "task.create", "task.submit", "task.execute"
 RUNTIME_STAGE = (TASK_CREATE, TASK_SUBMIT, TASK_EXECUTE)  # spans whose `task_id` is the RUNTIME task id

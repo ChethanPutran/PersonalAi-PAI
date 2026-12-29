@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (Verified: `tests/causal`, 56 passed) |
 | Created / Updated | 2026-12-11 / 2026-12-29 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Related | [execution_trace.md](execution_trace.md), [admin_ai_assistant.md](admin_ai_assistant.md); package README `src/pai/causal/README.md` |
 | Implementation references | engine `packages/pai-causal/src/pai_causal/{schema,builder,graph,models,analyzer,compare,patterns,proposals,view}.py` ([PAI-OBS-012](pai_causal_package.md)); PAI side `src/pai/causal/{schema,analyzer,compare,patterns,replay,proposals}.py`, `orchestration/builtins/assist.py` (`request.diagnose`), `api/routes/observability.py` |
 
@@ -47,6 +47,7 @@ Implemented. `.venv/bin/python -m pytest tests/causal -q -p no:cacheprovider`: *
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-29 | 1.4 | A step cancelled together with its request (Stop in the chat, a closed connection, a server restart) is explained as `request_ended`; it was "Unknown" with a raw `CancelledError` | ISS-0466 |
 | 2026-12-29 | 1.3 | A step that was stopped is explained (`rule_stopped`): `approval_declined`, `stopped_at_approval`, `stopped`. `TaskManager.cancel` passes its reason to the task's own spans (`cancel_reason` on `task.confirm` / `task.execute`); before, only the `task.cancel` span of the denying request had it | ISS-0457 |
 | 2026-12-11 | 1.0 | Replaced the placeholder with an audited design | Design docs system |
 | 2026-12-22 | 1.2 | The engine (graph, builder, analyzer core, compare, patterns, ledger, view) moved to the standalone `pai-causal` package with a pluggable span schema and rule list; PAI's schema (`PAI_SCHEMA`), rules, router replay and proposals stay in `pai.causal`, behaviour unchanged ([PAI-OBS-012](pai_causal_package.md)) | ISS-0397 |
