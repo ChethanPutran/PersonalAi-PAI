@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented; Verified for decomposer/verifier/retrieval behaviour; defects F7, F27 |
 | Created / Updated | 2026-12-11 / 2026-12-29 |
-| Version | 1.15 |
+| Version | 1.16 |
 | Related | [dependency_resolution.md](dependency_resolution.md), [task_output_transfer.md](task_output_transfer.md), [request_pipeline.md](../request_pipeline.md) |
 | Implementation references | `src/pai/planning/models.py` (`TaskSpec`, `Plan`), `goal_decomposer.py` (`GoalDecomposer`), `planner.py` (`Planner`), `plan_verifier.py` (`PlanVerifier`), `coverage.py`, `capability_select.py`, `llm_capability_select.py`, `device_hint.py`; prompt `prompts/planning/goal_decomposition` |
 
@@ -23,7 +23,35 @@ rejected up front.
 
 - **`TaskSpec`** (planner currency, deliberately not the runtime `Task`): `id`, `capability`, `parameters`, `depends_on`, `timeout` (default 10 s), `retry_count`, `preferred_device`, `metadata`, plus `requires_confirmation`, `confirmation_reason`, `retryable` filled from the capability manifest, never from model output. **`Plan`** holds specs, `task_map()` and `dependencies()`.
 - **`GoalDecomposer`**: renders the versioned prompt (`planning.goal_decomposition`, variables declared in `_meta.yaml`, checked at `initialize()`), calls the LLM through `PromptGuard`, normalizes the JSON (`_normalize_tasks`), fills manifest-derived fields, can raise `ClarificationNeeded`, `DeviceCannotDo`, `PlanValidationError`.
-- **Capability retrieval** (`orchestration.capability_retrieval`, default off; modes `keywords|llm|hybrid`): shows the planner only the matching capability families — the top-ranked `capability_retrieval_families` plus every family with a strong rare id/synonym match, so multi-action goals do not hide action families; `%` in the goal is the token `percent`. Any failure shows the full list; a plan naming an unshown capability is re-planned with everything. Trace attributes on `decomposer.decompose`.
+- **Capability retrieval** (`orchestration.capability_retrieval`, default off; default mode `keywords`): shows the planner only the matching capability families — the top-ranked `capability_retrieval_families` plus every family with a strong rare id/synonym match, so multi-action goals do not hide action families; `%` in the goal is the token `percent`. Any failure shows the full list; a plan naming an unshown capability is re-planned with everything. Trace attributes on `decomposer.decompose`.
+- **Retrieval modes** (`capability_retrieval_mode`, `planning/capability_retrieval.py`, one table `STEPS`): the choosers of a mode run in order and the first confident one decides.
+
+  | Mode | Order |
+  | --- | --- |
+  | `keywords` (default) | word matching |
+  | `llm` | model, then keywords |
+  | `hybrid` | keywords, then model |
+  | `rag` | index |
+  | `rag_keywords` | index narrows, then keywords |
+  | `rag_llm_keywords` | index narrows, then model, then keywords |
+
+  When none is confident the list the index narrowed is shown, or every tool if nothing narrowed it. `capability_keyword_ranking` picks how word matching scores in every mode with keywords: `weighted` (default) or `bm25`.
+- **Index** (`planning/capability_index.py`): short texts per tool (name, first sentence, search words) and one per family summary, embedded with the memory embedding model (`VectorStore.embed`), kept in memory per text. The request and each of its parts are compared; `capability_rag_families` (14) families are kept, a third of that per part. It is passed over when there is no embedding model, nothing is close, it is not built within `capability_rag_timeout_seconds` (it goes on in the background), or the request is a short follow-up. Tool texts are only compared here, never shown to a model.
+- **Comparison** (`scripts/compare_capability_retrieval.py`, 2026-12-29, 169 tools, about 26k tokens; "missing" = goals whose list lacks a tool they need). The words behind `keywords` and `bm25` were written while looking at these goals (held-out ones included), so their numbers are flattering; the model's sample is small.
+
+  | Mode | Missing, 216 dev goals | Tool text shown | Missing, 40 of them | Tool text shown | Median time |
+  | --- | --- | --- | --- | --- | --- |
+  | `keywords` | 0 | 37% | 0 | 36% | 8 ms |
+  | `keywords`, bm25 | 7 | 29% | 2 | 26% | 7 ms |
+  | `llm` | not run | | 1 | 8% | 524 ms |
+  | `hybrid` | not run | | 0 | 33% | 11 ms |
+  | `hybrid`, bm25 | not run | | 2 | 24% | 11 ms |
+  | `rag` | 12 | 49% | 0 | 50% | 128 ms |
+  | `rag_keywords` | 13 | 26% | 0 | 25% | 125 ms |
+  | `rag_keywords`, bm25 | 17 | 25% | 1 | 22% | 109 ms |
+  | `rag_llm_keywords` | not run | | 2 | 9% | 707 ms |
+
+  The index misses tools a request implies without naming (`files.read` for "Show /data/pai/report.txt"). A missed tool costs one more planner call, not a wrong action.
 - **`Planner`**: wraps decomposer + verifier (it no longer keeps plans: `active_plans`, `replan`, `get_plan` and `cancel_plan` were dead and leaked, ISS-0231), offers `chat_only_plan` for the fast route.
 - **`PlanVerifier.verify`**: capabilities exist for the user, parameters match the schema, references legal (`_validate_references`; with `task_references` off any reference is an issue), coverage check (`coverage.py`: a deterministic "does the plan contain the kind of step the goal asks for" test), device suitability.
 - Confirmation is never taken from the plan: `requires_confirmation` is re-read from the manifest (security note in CLAUDE.md).
@@ -88,3 +116,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-29 | 1.13 | The short follow-up rule (fewer than 4 words, nothing used before in the chat: show every capability) no longer counts the message being planned as history and applies to keyword matches only; the model selector's choice is kept (`goal_decomposer.has_earlier_turns`) | ISS-0450 |
 | 2026-12-29 | 1.14 | The family selector describes each family as a whole: `BuiltinPlugin.summaries` for built-ins, the connector file's `description` for connected services, the tools' names for the rest (`describe_family`, 140 characters), instead of the first 70 characters of its alphabetically first tool. Offline catalogue plus 10 connected services, 316 tier goals and paraphrases, `Qwen/Qwen3-32B-AWQ` at temperature 0, one run: every needed family chosen for 300 goals against 274 (5 goals got worse) | ISS-0452 |
 | 2026-12-29 | 1.15 | `llm` mode: when the model does not choose in time (or at all), the keyword selector does; `capability_selector_timeout_seconds` covers the whole choice; a failed second round keeps the chosen families whole. `hybrid` is unchanged | ISS-0467 |
+| 2026-12-29 | 1.16 | New retrieval modes `rag`, `rag_keywords`, `rag_llm_keywords`, the `bm25` word ranking and a script that compares every mode; the choice moved from `GoalDecomposer` to `CapabilityRetriever`. The default stays `keywords`; `config-dev.yaml` uses it too (was `hybrid`) | Try which way of choosing tools works best |

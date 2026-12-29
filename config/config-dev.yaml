@@ -35,7 +35,7 @@ orchestration:
   task_reference_file_staging: true
   task_references: true
   capability_retrieval: true
-  capability_retrieval_mode: hybrid
+  capability_retrieval_mode: keywords
 devices:
   allow_remote_access: true
 tracing:

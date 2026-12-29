@@ -7,7 +7,7 @@ import contextvars
 import functools
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -192,6 +192,16 @@ class VectorStore:
                 self.embedding_model,
                 (time.perf_counter() - t0) * 1000,
             )
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """Vectors of ``texts`` from the memory embedding model, for a caller that keeps them itself.
+
+        Raises ``RuntimeError`` when there is no embedding model (the store runs on its word-overlap fallback)."""
+        await self._ensure_embedder()
+        if self.embed_fn is None:
+            raise RuntimeError("no embedding model")
+        vectors = await self._in_thread(self.embed_fn, list(texts))
+        return [list(v) for v in vectors]
 
     # ------------------------------------------------------------------
     # Batch delete

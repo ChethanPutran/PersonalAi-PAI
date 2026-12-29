@@ -8,7 +8,9 @@ import pytest
 
 import pai.orchestration.builtin_plugin_list  # noqa: F401
 import pai.planning.goal_decomposer as gd
+from pai.common.enums.planning import CapabilityRetrievalMode
 from pai.config.models.prompts import PromptRegistryConfig
+from pai.planning.capability_retrieval import CapabilityRetriever
 from pai.planning.capability_select import missing_from, restrict, select_capabilities
 from pai.planning.goal_decomposer import GoalDecomposer
 from pai.prompts.registry import PromptRegistry
@@ -203,14 +205,14 @@ async def test_llm_selector_mode_narrows_the_planner_prompt_and_replans_on_a_mis
     prompts: list = []
     # replies are consumed in order: selector (families), planner, [planner again after a miss]
     d = _decomposer(monkeypatch, ['["camera"]', _plan("camera.capture")], prompts)
-    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    d.capability_retriever = CapabilityRetriever(CapabilityRetrievalMode.LLM, llm=LLMCapabilitySelector(d.llm, timeout_seconds=1.0))
     tasks = await d.decompose("snap something for me please", {"user_id": "u"})
     assert [t.capability for t in tasks] == ["camera.capture"]
     assert len(prompts) == 2 and "flashlight.set" not in prompts[1]  # prompts[0] was the selector's
 
     prompts.clear()
     d = _decomposer(monkeypatch, ['["camera"]', _plan("flashlight.set"), _plan("flashlight.set")], prompts)
-    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    d.capability_retriever = CapabilityRetriever(CapabilityRetrievalMode.LLM, llm=LLMCapabilitySelector(d.llm, timeout_seconds=1.0))
     await d.decompose("snap something for me please", {"user_id": "u"})
     assert "flashlight.set" in prompts[-1]  # re-planned with the missed family added (not the full list)
 
@@ -249,7 +251,7 @@ async def test_the_model_selectors_choice_is_kept_for_a_short_message_ISS_0450(m
 
     prompts: list = []
     d = _decomposer(monkeypatch, ['["camera"]', _plan("camera.capture")], prompts)
-    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    d.capability_retriever = CapabilityRetriever(CapabilityRetrievalMode.LLM, llm=LLMCapabilitySelector(d.llm, timeout_seconds=1.0))
     d.chat_repo = _Chat(*EARLIER, ("user", "Take a photo"))
     await d.decompose("Take a photo", {"user_id": "u", "session_id": "s"})
     assert "A lens bends light." in prompts[0]  # the selector read the conversation before choosing
@@ -272,15 +274,13 @@ async def test_hybrid_uses_keywords_when_confident_and_the_model_when_not(monkey
 
     prompts: list = []
     d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)  # no selector reply queued: it must not be called
-    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
-    d.capability_selector_hybrid = True
+    d.capability_retriever = CapabilityRetriever(CapabilityRetrievalMode.HYBRID, llm=LLMCapabilitySelector(d.llm, timeout_seconds=1.0))
     await d.decompose("take my photo", {"user_id": "u"})
     assert len(prompts) == 1 and "flashlight.set" not in prompts[0]
 
     prompts.clear()
     d = _decomposer(monkeypatch, ['["contacts"]', _plan("contacts.search")], prompts)
-    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
-    d.capability_selector_hybrid = True
+    d.capability_retriever = CapabilityRetriever(CapabilityRetrievalMode.HYBRID, llm=LLMCapabilitySelector(d.llm, timeout_seconds=1.0))
     await d.decompose("zzz qqq www", {"user_id": "u"})  # keywords match nothing -> model
     assert len(prompts) == 2 and "Families" in prompts[0] and "flashlight.set" not in prompts[1]
 
@@ -299,7 +299,7 @@ async def test_llm_mode_falls_back_to_keywords_when_the_model_does_not_choose(mo
             return SimpleNamespace(content=answer)
 
     spans = _spans(monkeypatch)
-    d.capability_selector = LLMCapabilitySelector(Selector(), timeout_seconds=0.3)
+    d.capability_retriever = CapabilityRetriever(CapabilityRetrievalMode.LLM, llm=LLMCapabilitySelector(Selector(), timeout_seconds=0.3))
     await d.decompose("take my photo", {"user_id": "u"})
     assert "- camera.capture" in prompts[0] and "- flashlight.set" not in prompts[0]
     sel = next(sp.attrs for n, sp in spans if n == "capability_selector.select")
@@ -307,7 +307,7 @@ async def test_llm_mode_falls_back_to_keywords_when_the_model_does_not_choose(mo
 
     prompts.clear()
     d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)
-    d.capability_selector = LLMCapabilitySelector(Selector(), timeout_seconds=0.3)
+    d.capability_retriever = CapabilityRetriever(CapabilityRetrievalMode.LLM, llm=LLMCapabilitySelector(Selector(), timeout_seconds=0.3))
     await d.decompose("zzz qqq www", {"user_id": "u"})  # keywords cannot tell either: everything is shown
     assert "- flashlight.set" in prompts[0]
 
@@ -372,7 +372,7 @@ async def test_trace_lists_the_shown_capabilities_and_the_selector_spans(monkeyp
 
     prompts: list = []
     d = _decomposer(monkeypatch, ['["camera"]', _plan("camera.capture")], prompts)
-    d.capability_selector = LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    d.capability_retriever = CapabilityRetriever(CapabilityRetrievalMode.LLM, llm=LLMCapabilitySelector(d.llm, timeout_seconds=1.0))
     spans = _spans(monkeypatch)
     await d.decompose("snap something for me please", {"user_id": "u"})
     a = next(sp.attrs for n, sp in spans if n == "decomposer.decompose")
