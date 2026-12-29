@@ -10,9 +10,9 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (Verified: `tests/planning`) |
 | Created / Updated | 2026-12-11 / 2026-12-30 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Related | [task_graph_design.md](task_graph_design.md), [task_references_design.md](task_references_design.md), [dependency_resolution.md](dependency_resolution.md) |
-| Implementation references | `src/pai/planning/{coverage,planner,goal_decomposer,artifacts,schedule_checks}.py`; PRs #207 and #209 |
+| Implementation references | `src/pai/planning/{coverage,planner,goal_decomposer,artifacts,schedule_checks,missing_tools}.py`; PRs #207 and #209 |
 
 ## 2. Problem Statement
 
@@ -51,6 +51,18 @@ All run in `Planner.create_plan` (`planner.py`); a gap triggers one re-plan (`MA
   and `schedule.create` itself still refuses a past time.
 - The wording rules read English; a text with other characters is never judged for a missing repetition.
 
+### No device can work with files (ISS-0477)
+
+- When a plan is finally rejected (after the corrections above) and every issue is either the save-to-file gap or an unavailable
+  `files.*` capability, while no `files.*` capability is offered to the user, `Planner._raise_if_files_missing` raises
+  `MissingToolsError` (`missing_tools.py`) instead of `Invalid plan: ...`.
+- Its message lists each of the user's devices (browser tabs left out) with what stands in the way: Files not installed, turned
+  off, device offline, or installed but unusable; the advice is about the device the goal names, when it names one.
+- It is a `ValueError`, so other callers are unchanged. Text chat and voice give the message as it is (status `failed`,
+  `metadata.error = missing_tools`). The planner span has `files_missing` (device id -> state).
+- Any other issue in the same plan, or an unknown list of offered capabilities, keeps the original error. Nothing is installed,
+  enabled or re-planned because of it. Only the Files family is covered.
+
 ## 8. Implementation Status
 
 Implemented and merged (#207), #209 open at the time of writing (file-parameter message, retry, `files_server` 1.1.4).
@@ -61,6 +73,7 @@ Not done: the planner's 36 to 46 s latency on this model (ISS-0204); a unit-leve
 `.venv/bin/python -m pytest tests/planning tests/prompts -q`
 - `test_planning_safety_checks.py`: destructive targets in both directions (invented destination asks; a named path, folder, folder word on the device, new name or `$ref` passes; plain saves never ask), `askIfUnspecified` (asks, keeps a stated value, uses a resumed answer, no loop, unmarked defaults unchanged), named device kinds (asks for "on my phone" / "my server's" with none online; never for "my phone number"; multi-target sends), every live tier goal against the full fleet (no question) and with the phone offline (`b_phone_photo_to_laptop` asks), and the `resource_locks` default.
 - `test_plan_checks_trace_194f5523.py` (10): notify limit, device parameters, kind check, question plan, redundant listing, live-connection device list, "Not done" note.
+- `test_missing_tools.py`: the message per device, both ways a plan ends there, and the cases that keep the original error (ISS-0477).
 - `test_plan_coverage.py`: one targeted retry then ask for a whole-listing reference; one hint then ask for text paths.
 - `test_task_references_files.py`: hint names `files.grep` and `/entries/0`; one entry still accepted.
 
@@ -76,6 +89,7 @@ Not done: the planner's 36 to 46 s latency on this model (ISS-0204); a unit-leve
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | 1.3 | A goal that needs files with no device offering them is answered with which device lacks the Files plugin | ISS-0477 |
 | 2026-12-30 | 1.2 | Reminders: local date in the prompt, past time, "tomorrow" and unasked repetition sent back once | ISS-0474 |
 | 2026-12-15 | 1.1 | Destructive destinations/overwrite targets, `askIfUnspecified`, named device kinds for any goal (prompt-only rules ASK-06, ASK-02, DEV-03/DEV-05 now checked in code) | ISS-0331, ISS-0332, ISS-0333 |
 | 2026-12-11 | 1.0 | Initial document | Record the planner checks added after traces 194f5523 and 6faad075 |

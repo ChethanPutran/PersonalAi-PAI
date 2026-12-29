@@ -39,6 +39,7 @@ from pai.orchestration.orchestrator import (
 )
 from pai.orchestration.streaming import ReplySink
 from pai.planning.dag_models import DagStartedEvent
+from pai.planning.missing_tools import MissingToolsError
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.security.tokens.stream_ticket import authenticate_stream
 from pai.storage.models import ChatSessionModel
@@ -441,6 +442,14 @@ async def _run_chat_turn(
             session_id=session_id,
             tasks=[],
         )
+    except MissingToolsError as exc:  # expected condition, already worded for the user: no traceback
+        message = str(exc)
+        logger.info("chat: no device can do this request: {}", message)
+        await repo.append_message(
+            session_id, "assistant", message, status="failed", metadata={"error": "missing_tools"}
+        )
+        await db_session.commit()
+        return ChatResponse(message=message, status="failed", session_id=session_id, tasks=[])
     except Exception as exc:  # noqa: BLE001 - any orchestrator failure is logged and returned as a failed chat message
         logger.exception("chat: unexpected failure: {}", exc)
         message = f"Orchestrator failed: {exc}"
