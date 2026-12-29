@@ -332,6 +332,29 @@ html[data-look="quiet"] .q-userfield .input { height: 28px; width: 110px; border
 html[data-look="quiet"] .q-check { height: 32px; padding: 0 var(--s-2h); border: 1px solid var(--line); border-radius: 8px; gap: var(--s-2); }
 html[data-look="quiet"] .q-count { margin-left: auto; font-size: var(--fs-sm); }
 html[data-look="quiet"] .q-trace-table td { vertical-align: middle; }
+/* The list always fits its page: fixed column shares, long text is cut with an ellipsis (whole text in the tooltip).
+   Phones show each row as a card instead (shell.css), so this stops at 760px. */
+@media (min-width: 761px) {
+  html[data-look="quiet"] .q-trace-table { table-layout: fixed; }
+  html[data-look="quiet"] table.data.q-trace-table :is(th, td) { overflow: hidden; text-overflow: ellipsis; padding-left: var(--s-2h); padding-right: var(--s-2h); }
+  html[data-look="quiet"] .q-trace-table :is(.q-goal, .q-sub) { overflow: hidden; text-overflow: ellipsis; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(1) { width: 12%; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(3) { width: 13%; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(4) { width: 15%; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(5) { width: 10%; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(6) { width: 11%; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(7) { width: 9%; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(8) { width: 36px; }
+}
+/* Narrow window: the user id gives its place to the time columns (it is still in the search and on the trace's page). */
+@media (min-width: 761px) and (max-width: 1150px) {
+  html[data-look="quiet"] .q-trace-table :is(th, td):nth-child(3) { display: none; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(1) { width: 15%; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(4) { width: 20%; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(5) { width: 13%; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(6) { width: 14%; }
+  html[data-look="quiet"] .q-trace-table th:nth-child(7) { width: 11%; }
+}
 html[data-look="quiet"] .q-trace-table tr.trace-row { display: table-row; width: auto; padding: 0; border: 0; background: none; box-shadow: none; text-align: left; }
 html[data-look="quiet"] .q-trace-table tr.trace-row[aria-selected="true"] { box-shadow: none; }
 html[data-look="quiet"] .q-trace-table tr.trace-row[aria-selected="true"] { background: var(--q-sel); }
