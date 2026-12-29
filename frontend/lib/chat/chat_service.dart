@@ -69,7 +69,7 @@ class ChatService {
         if (attachments.isNotEmpty) 'attachments': attachments,
       },
     );
-    // Not `async*`: that would hold back a cancel (Stop) until the next event (ISS-0464).
+    // Not `async*`: that would hold back a cancel (Stop) until the next event (ISS-0465).
     return events
         .asyncMap((raw) async {
           final ev = ChatStreamEvent.fromSse(raw);

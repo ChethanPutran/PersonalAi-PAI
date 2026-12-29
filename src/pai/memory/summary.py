@@ -196,6 +196,12 @@ class SessionSummarizer:
         task.add_done_callback(self._tasks.discard)
         return True
 
+    def forget(self, user_id: str, session_id: str) -> None:
+        """Drop the bookkeeping of a deleted chat. A fold still running cannot save: its chat is gone."""
+        key = (user_id, session_id)
+        self._failures.pop(key, None)
+        self._last_phase.pop(key, None)
+
     def _paused(self, key: tuple[str, str]) -> bool:
         entry = self._failures.get(key)
         return bool(entry and entry[0] >= FAILURES_BEFORE_PAUSE and time.monotonic() < entry[1])

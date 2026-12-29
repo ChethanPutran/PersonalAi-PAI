@@ -230,6 +230,7 @@ class MemoryGuard:
             risk=min(1.0, sum(f.weight for f in verdict.findings)),
             content_sha256=verdict.content_sha256,
             preview=(verdict.text or "")[:120],
+            session_id=provenance.session_id,
         )
 
     # ----------------------------------------------------------------- helpers

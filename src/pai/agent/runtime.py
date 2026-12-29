@@ -435,6 +435,16 @@ class AgentRuntime(Manager):
             await run.mark_cancelled()
         return run.info()
 
+    async def forget_session(self, user_id: str, session_id: str) -> builtins.list[str]:
+        """Stop and delete the agents one chat started (the chat was deleted). Returns their ids."""
+        mine = [r.id for r in self._runs.values() if r.user_id == user_id and r.session_id == session_id]
+        for agent_id in mine:
+            await self.cancel(user_id, agent_id)
+            self._runs.pop(agent_id, None)
+            if self._store is not None:
+                await self._store.delete(agent_id)
+        return mine
+
     # ── housekeeping ─────────────────────────────────────────────────────
     def _reap(self) -> None:
         now = time.time()

@@ -14,10 +14,14 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from pai.storage.models import ChatMessageModel, ChatSessionModel
+from pai.storage.models import ChatMessageModel, ChatSessionModel, DeletedSessionModel
 
 #: How much of a message the sessions list reads for its preview line (the preview itself is shorter).
 LAST_MESSAGE_HEAD_CHARS = 400
+
+
+class SessionDeletedError(PermissionError):
+    """The chat with this id was deleted: the id is not used again."""
 
 
 def _json_default(value: Any) -> Any:
@@ -125,6 +129,9 @@ class ChatRepository:
                     raise PermissionError(f"session {session_id} does not belong to user")
                 return existing
 
+            if await session.get(DeletedSessionModel, session_id) is not None:
+                raise SessionDeletedError(session_id)
+
             new_session = ChatSessionModel(
                 id=session_id,
                 user_id=user_id,
@@ -136,6 +143,15 @@ class ChatRepository:
             session.add(new_session)
             await session.flush()
             return new_session
+
+    async def usable_session_id(self, session_id: str | None) -> str:
+        """The id to store a message under: the given one, or a new one when there is none or its chat was deleted
+        (another device can still have the deleted chat open)."""
+        if session_id:
+            async with self._session() as session:
+                if await session.get(DeletedSessionModel, session_id) is None:
+                    return session_id
+        return uuid.uuid4().hex
 
     async def list_sessions(
         self,
@@ -343,13 +359,13 @@ class ChatRepository:
                 metadata_json=_json_safe(metadata or {}),
                 created_at=_now(),
             )
-            session.add(msg)
-            # bump the session's counters
             result = await session.execute(select(ChatSessionModel).where(ChatSessionModel.id == session_id))
             chat_session = result.scalar_one_or_none()
-            if chat_session is not None:
-                chat_session.message_count = (chat_session.message_count or 0) + 1
-                chat_session.last_message_at = msg.created_at
+            if chat_session is None:  # deleted while the request ran: nothing of it is stored
+                return msg
+            session.add(msg)
+            chat_session.message_count = (chat_session.message_count or 0) + 1
+            chat_session.last_message_at = msg.created_at
 
             await session.flush()
             return msg

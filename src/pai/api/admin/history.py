@@ -13,10 +13,11 @@ into the caller: history is a convenience and must not break a run.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,9 @@ _KEEP = (
     "device_id",
     "executor_id",
 )
+
+
+_ID_VALUE = re.compile(r'"(?:session_id|request_id|task_id)": ?"([^"]*)"')
 
 
 def _day(ts: float) -> str:
@@ -162,6 +166,55 @@ class AdminHistory:
             return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp()
         except ValueError:
             return None
+
+    # ------------------------------------------------------------- deletion
+
+    def forget(self, user_id: str, session_id: str, ids: set[str]) -> int:
+        """Remove the lines about one of the user's chat sessions: its session id, or one of its request / task ids.
+
+        Blocking (it rewrites day files), so call it in a thread. Events keep being appended meanwhile: only the
+        lines that arrived since are handled under the lock. Returns lines removed; raises ``OSError``."""
+        wanted = {session_id, *ids}
+
+        def tells(raw: str) -> bool:
+            if wanted.isdisjoint(_ID_VALUE.findall(raw)):  # cheap; the exact check follows
+                return False
+            try:
+                rec = json.loads(raw)
+            except ValueError:
+                return False
+            data = rec.get("data") if isinstance(rec.get("data"), dict) else rec
+            if data.get("user_id") not in (None, user_id):
+                return False
+            return data.get("session_id") == session_id or data.get("request_id") in ids or data.get("task_id") in ids
+
+        removed = 0
+        for path in sorted(self.dir.glob("*.jsonl")) if self.dir.exists() else []:
+            removed += self._filter_file(path, tells)
+        return removed
+
+    def _filter_file(self, path: Path, drop: Callable[[str], bool]) -> int:
+        tmp = path.with_suffix(".tmp")
+        removed = 0
+        with path.open(encoding="utf-8") as src, tmp.open("w", encoding="utf-8") as out:
+
+            def copy(until: int | None) -> None:
+                nonlocal removed
+                while (until is None or src.tell() < until) and (raw := src.readline()):
+                    if drop(raw):
+                        removed += 1
+                    else:
+                        out.write(raw)
+
+            copy(path.stat().st_size)
+            if not removed and src.tell() >= path.stat().st_size:
+                tmp.unlink()
+                return 0
+            with self._lock:
+                copy(None)
+                out.flush()
+                tmp.replace(path)
+        return removed
 
     # ------------------------------------------------------------ retention
 

@@ -16,11 +16,14 @@ from pai.agent.store import SqlAgentStore
 from pai.agents.manager import AgentManager
 from pai.api.admin.history import AdminHistory
 from pai.api.admin.service import AdminService
+from pai.chat_deletion.service import ChatDeletionService
+from pai.chat_deletion.steps import build_chat_deletion
 from pai.common.enums.llm import LLMProviderName, LLMRouteName
 from pai.config.app import Config
 from pai.config.model_registry import ModelRegistry, check_configured, load_registry
 from pai.config.settings_admin import BASE_FILE, OVERRIDES_FILE
 from pai.devices.manager import DeviceManager
+from pai.event_bus.task_log import TaskEventLog
 from pai.executors.builtin import BuiltinExecutor
 from pai.executors.manager import ExecutorManager
 from pai.executors.scheduler import ExecutorScheduler
@@ -122,11 +125,20 @@ class PAIAppContext:
     session_id: str | None = None
     request_id: str | None = None
     source_device_id: str | None = None
-    task_events: object | None = None  # TaskEventLog (per-user SSE replay log)
+    task_events: TaskEventLog | None = None  # TaskEventLog (per-user SSE replay log)
+    _chat_deletion: ChatDeletionService | None = None  # deleting a chat with all it left (pai.chat_deletion)
     _task_event_subscription: object | None = None  # subscription handle for cleanup
     # Set at the start of shutdown so long-lived streams (SSE / WS / voice) end promptly
     # instead of holding the server open until the force-kill timeout.
     shutting_down: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+    @property
+    def chat_deletion(self) -> ChatDeletionService:
+        """Deletes a chat and everything kept because of it (always wired by ``create_app_context``)."""
+        if self._chat_deletion is None:
+            raise RuntimeError("chat deletion is not wired")
+        return self._chat_deletion
 
 
 def create_app_context(config: Config) -> PAIAppContext:
@@ -779,7 +791,7 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     skills = _build_skills(config, database, orchestrator, builtin_registry, event_bus, agent_runtime)
 
-    return PAIAppContext(
+    context = PAIAppContext(
         orchestrator=orchestrator,
         skills=skills,
         integrations=integrations,
@@ -813,6 +825,8 @@ def create_app_context(config: Config) -> PAIAppContext:
         running_settings=running_settings,
         model_roles={**model_roles, "stt": air_stt.model or "", "tts": air_tts.model or ""},
     )
+    context._chat_deletion = build_chat_deletion(context, history=admin_history, artifacts=artifact_store)
+    return context
 
 
 def _build_skills(

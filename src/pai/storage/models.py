@@ -92,6 +92,20 @@ class ChatSessionModel(Base):
     __table_args__ = (Index("ix_chat_sessions_user_last", "user_id", "last_message_at"),)
 
 
+class DeletedSessionModel(Base):
+    """A chat the user deleted (PAI-API-009): random ids only, no content. It keeps the chat's id from being used
+    again, stops work that was still running from writing to it, and lets the purge be retried until it is complete."""
+
+    __tablename__ = "deleted_sessions"
+
+    session_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    ids: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)  # request, task and agent ids
+    deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True, nullable=True)
+
+
 class SessionSummaryModel(Base):
     """One guard-checked running summary per chat session (PAI-MEM-008). Data, never instructions."""
 

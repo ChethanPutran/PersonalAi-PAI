@@ -27,6 +27,11 @@ class OrchestratorTurnRunner:
 
     # ------------------------------------------------------------------ chat session
 
+    async def usable_session_id(self, session_id: str | None) -> str:
+        """The chat to talk in: the one asked for, or a new one when there is none or it was deleted."""
+        async with self.database.session() as db:
+            return await ChatRepository(db).usable_session_id(session_id)
+
     async def ensure_chat_session(self, user_id: str, session_id: str) -> None:
         """Create/validate the chat session (raises PermissionError if it is someone else's)."""
         async with self.database.session() as db:

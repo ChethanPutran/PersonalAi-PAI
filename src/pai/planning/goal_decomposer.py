@@ -545,6 +545,12 @@ class GoalDecomposer(Lifecycle):
         # follow-up ("do that again"), whose words say nothing about what to use.
         self._last_capabilities: OrderedDict[str, list[str]] = OrderedDict()
 
+    def forget_session(self, session_id: str) -> None:
+        """Drop what is kept per chat (the chat was deleted)."""
+        self._last_capabilities.pop(session_id, None)
+        for key in [k for k in self._shown_cache if isinstance(k, tuple) and session_id in k]:
+            del self._shown_cache[key]
+
     async def initialize(self) -> None:
         logger.info("GoalDecomposer initialized")
 

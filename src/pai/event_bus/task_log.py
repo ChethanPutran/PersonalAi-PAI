@@ -89,6 +89,11 @@ class TaskEventLog(abc.ABC):
     async def subscribe(self, user_id: str) -> LogSubscription: ...
 
     @abc.abstractmethod
+    async def forget(self, user_id: str, session_id: str, ids: set[str]) -> int:
+        """Delete the user's events of one chat session: its id, or one of its request / task ids. A client that
+        reconnects across the hole is told to resync."""
+
+    @abc.abstractmethod
     async def latest_seq(self, user_id: str) -> int: ...
 
     @abc.abstractmethod
@@ -100,6 +105,15 @@ class TaskEventLog(abc.ABC):
 
 
 # --------------------------------------------------------------------------- in-memory
+
+
+#: Written after events were deleted. It carries nothing: a client only sees that the numbers went on.
+EVENTS_FORGOTTEN = "events.forgotten"
+
+
+def _about(event: UserTaskEvent, session_id: str, ids: set[str]) -> bool:
+    data = event.data
+    return data.get("session_id") == session_id or data.get("request_id") in ids or data.get("task_id") in ids
 
 
 class _MemorySubscription(LogSubscription):
@@ -238,6 +252,17 @@ class InMemoryTaskEventLog(TaskEventLog):
             sub = _MemorySubscription(self, user_id, self._queue_size)
             self._buf(user_id).subs.add(sub)
             return sub
+
+    async def forget(self, user_id: str, session_id: str, ids: set[str]) -> int:
+        async with self._lock:
+            buf = self._users.get(user_id)
+            if buf is None:
+                return 0
+            kept = [e for e in buf.events if not _about(e, session_id, ids)]
+            removed = len(buf.events) - len(kept)
+            buf.events.clear()
+            buf.events.extend(kept)
+            return removed
 
     async def latest_seq(self, user_id: str) -> int:
         buf = self._users.get(user_id)
@@ -447,6 +472,38 @@ class JetStreamTaskEventLog(TaskEventLog):
             with contextlib.suppress(Exception):
                 await sub.unsubscribe()
         return ReplayResult(events=events, latest_seq=latest)
+
+    async def forget(self, user_id: str, session_id: str, ids: set[str]) -> int:
+        from nats.js.api import ConsumerConfig, DeliverPolicy
+
+        latest = await self.latest_seq(user_id)
+        if not latest:
+            return 0
+        sub = await self._js.subscribe(
+            self._subject(user_id), config=ConsumerConfig(deliver_policy=DeliverPolicy.ALL), ordered_consumer=True
+        )
+        doomed: list[int] = []
+        try:
+            while True:
+                try:
+                    msg = await sub.next_msg(timeout=2.0)
+                except TimeoutError:
+                    break
+                event = self.decode(msg)
+                if event is not None and _about(event, session_id, ids):
+                    doomed.append(event.seq)
+                if msg.metadata.sequence.stream >= latest:
+                    break
+        finally:
+            with contextlib.suppress(Exception):
+                await sub.unsubscribe()
+        for seq in doomed:
+            await self._js.delete_msg(self._cfg.stream, seq)
+        if doomed:
+            # NATS answers "no message found" for a subject whose newest message was deleted, even while older ones are
+            # left, and the log would look empty. A new newest message keeps it readable.
+            await self.append(user_id, EVENTS_FORGOTTEN, {})
+        return len(doomed)
 
     async def subscribe(self, user_id: str) -> LogSubscription:
         from nats.js.api import ConsumerConfig, DeliverPolicy

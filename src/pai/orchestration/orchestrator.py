@@ -442,6 +442,7 @@ class TaskOrchestrator(Manager):
             trace_id=execution_context.request_id,
             attributes={
                 "user_id": user_id,
+                "session_id": execution_context.session_id,
                 "command": cmd.name,
                 "args": args,
             },
@@ -1859,6 +1860,7 @@ class TaskOrchestrator(Manager):
             trace_id=context.request_id,
             attributes={
                 "user_id": user_id,
+                "session_id": context.session_id,
                 "capability": capability,
                 "device_id": device_id,
                 "source_device_id": source_device_id,

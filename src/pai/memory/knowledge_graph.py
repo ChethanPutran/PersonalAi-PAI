@@ -9,7 +9,7 @@ from typing import Any
 
 from loguru import logger
 from neo4j import AsyncGraphDatabase
-from neo4j.exceptions import AuthError, Neo4jError, ServiceUnavailable
+from neo4j.exceptions import AuthError, DriverError, Neo4jError, ServiceUnavailable
 
 from pai.config.models.memory import KnowledgeGraphBackend, KnowledgeGraphConfig
 from pai_trace.tracer import get_tracer
@@ -18,6 +18,20 @@ _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # A graph that was down when the backend started (Neo4j still booting) is tried again on the next write, at most this
 # often, instead of staying off until a restart. A refused password is not retried: it will not fix itself.
 RECONNECT_SECONDS = 30.0
+
+# Follows a MERGE: adds $session_id to the element's ``sessions`` (PAI-MEM-012). An element written before sessions were
+# recorded starts with "" (unknown), so deleting a chat never deletes what it did not add. At most 50, newest kept.
+_SESSIONS_OF = """ON CREATE SET {var}.sessions = [$session_id]
+            ON MATCH SET {var}.sessions = [s IN coalesce({var}.sessions, [""]) WHERE s <> $session_id][-49..]
+                                          + [$session_id]"""
+_FORGET_SESSION = (
+    "MATCH (:User {id: $user_id})-[r]->() WHERE $session_id IN r.sessions "
+    "SET r.sessions = [s IN r.sessions WHERE s <> $session_id]",
+    "MATCH (:User {id: $user_id})-[r]->() WHERE size(r.sessions) = 0 DELETE r",
+    "MATCH (n) WHERE n.user_id = $user_id AND $session_id IN n.sessions "
+    "SET n.sessions = [s IN n.sessions WHERE s <> $session_id]",
+    "MATCH (n) WHERE n.user_id = $user_id AND size(n.sessions) = 0 AND NOT n:User DETACH DELETE n",
+)
 
 
 class KnowledgeGraph:
@@ -173,7 +187,16 @@ class KnowledgeGraph:
     # Reads / writes — unchanged
     # ------------------------------------------------------------------
 
-    async def add_entity(self, entity_type: str, entity_id: str, properties: dict[str, Any] | None = None) -> bool:
+    async def add_entity(
+        self,
+        entity_type: str,
+        entity_id: str,
+        properties: dict[str, Any] | None = None,
+        *,
+        session_id: str | None = None,
+    ) -> bool:
+        """Create or update a node. ``session_id`` (``""`` = no chat) is added to the node's ``sessions``: the chats that
+        named it, so deleting one can take it back. ``None`` leaves the list alone (the user's own node)."""
         tracer = get_tracer()
         async with tracer.span(
             "knowledge_graph.add_entity",
@@ -187,11 +210,12 @@ class KnowledgeGraph:
             entity_type = self._validate_identifier(entity_type, "entity type")
             query = f"""
             MERGE (e:{entity_type} {{id: $id}})
+            {_SESSIONS_OF.format(var="e") if session_id is not None else ""}
             SET e += $properties
             """
             try:
                 async with self.driver.session() as session:
-                    await session.run(query, id=entity_id, properties=properties or {})
+                    await session.run(query, id=entity_id, properties=properties or {}, session_id=session_id)
                 span.set_attribute("success", True)
                 return True
             except Neo4jError as exc:
@@ -207,7 +231,10 @@ class KnowledgeGraph:
         object_type: str,
         object_id: str,
         properties: dict[str, Any] | None = None,
+        *,
+        session_id: str | None = None,
     ) -> bool:
+        """Create or update an edge; ``session_id`` as in :meth:`add_entity`."""
         tracer = get_tracer()
         async with tracer.span(
             "knowledge_graph.add_relationship",
@@ -226,11 +253,18 @@ class KnowledgeGraph:
             MATCH (a:{subject_type} {{id: $subject_id}})
             MATCH (b:{object_type} {{id: $object_id}})
             MERGE (a)-[r:{relation}]->(b)
+            {_SESSIONS_OF.format(var="r") if session_id is not None else ""}
             SET r += $properties
             """
             try:
                 async with self.driver.session() as session:
-                    await session.run(query, subject_id=subject_id, object_id=object_id, properties=properties or {})
+                    await session.run(
+                        query,
+                        subject_id=subject_id,
+                        object_id=object_id,
+                        properties=properties or {},
+                        session_id=session_id,
+                    )
                 span.set_attribute("success", True)
                 return True
             except Neo4jError as exc:
@@ -273,6 +307,51 @@ class KnowledgeGraph:
             return True
         except Neo4jError as exc:
             logger.error("Failed to purge knowledge graph for a deleted user: {}", exc)
+            return False
+
+    async def forget_session(self, user_id: str, session_id: str) -> bool:
+        """Take one chat session off the user's edges and nodes and delete those no other session named. ``False`` when
+        the graph is unavailable or a call failed (logged): the caller tries again later."""
+        if not user_id or not session_id:
+            raise ValueError("user_id and session_id are required")
+        return await self._run_all(_FORGET_SESSION, "forget a chat session", user_id=user_id, session_id=session_id)
+
+    async def delete_nodes(self, user_id: str, node_ids: list[str]) -> bool:
+        """Delete these nodes of one user (never the user's own node). ``False`` as in :meth:`forget_session`."""
+        if not user_id:
+            raise ValueError("user_id is required")
+        if not node_ids:
+            return True
+        statement = "MATCH (n) WHERE n.user_id = $user_id AND n.id IN $ids AND NOT n:User DETACH DELETE n"
+        return await self._run_all((statement,), "delete nodes", user_id=user_id, ids=node_ids)
+
+    async def fact_nodes(self, user_id: str) -> list[dict[str, Any]]:
+        """The user's nodes that mirror a long-term fact: ``id`` and ``value``."""
+        return await self.query(
+            "MATCH (n) WHERE n.user_id = $user_id AND n.key IS NOT NULL RETURN n.id AS id, n.value AS value",
+            {"user_id": user_id},
+        )
+
+    async def nodes_without_session(self, user_id: str) -> list[dict[str, Any]]:
+        """The user's nodes written before sessions were recorded: ``id``, ``name`` and ``updated_at``."""
+        return await self.query(
+            """
+            MATCH (n) WHERE n.user_id = $user_id AND n.sessions IS NULL AND NOT n:User
+            RETURN n.id AS id, n.name AS name, n.updated_at AS updated_at
+            """,
+            {"user_id": user_id},
+        )
+
+    async def _run_all(self, statements: tuple[str, ...], what: str, **params: Any) -> bool:
+        if not await self._ensure_available():
+            return False
+        try:
+            async with self.driver.session() as session:
+                for statement in statements:
+                    await (await session.run(statement, **params)).consume()
+            return True
+        except (Neo4jError, DriverError) as exc:
+            logger.error("Knowledge graph: could not {}: {}", what, exc)
             return False
 
     async def get_user_graph(self, user_id: str, *, limit: int = 100) -> list[dict[str, Any]]:

@@ -54,11 +54,11 @@ class FakeGraph:
     async def initialize(self) -> None: ...
     async def close(self) -> None: ...
 
-    async def add_entity(self, t: str, i: str, props: dict[str, Any] | None = None) -> bool:
+    async def add_entity(self, t: str, i: str, props: dict[str, Any] | None = None, **_: Any) -> bool:
         self.entities.append((t, i, props or {}))
         return True
 
-    async def add_relationship(self, st: str, si: str, rel: str, ot: str, oi: str, props: Any = None) -> bool:
+    async def add_relationship(self, st: str, si: str, rel: str, ot: str, oi: str, props: Any = None, **_: Any) -> bool:
         self.rels.append((st, si, rel, ot, oi))
         return True
 

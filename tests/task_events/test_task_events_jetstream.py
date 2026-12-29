@@ -129,3 +129,17 @@ async def test_factory_uses_jetstream_and_falls_back_to_memory_when_unreachable(
     conf = TaskEventsConfig(backend=TaskEventsBackend.JETSTREAM, jetstream=cfg(connect_timeout_seconds=0.5))
     fallback = await build_task_event_log(conf, ["nats://127.0.0.1:1"])
     assert isinstance(fallback, InMemoryTaskEventLog)
+
+
+async def test_forgetting_a_chat_deletes_its_messages_and_only_those(log):
+    await log.append("alice", "task.created", {"session_id": "s1"})
+    await log.append("alice", "task.created", {"session_id": "s2"})
+    await log.append("alice", "task.started", {"request_id": "r1"})
+    await log.append("bob", "task.created", {"session_id": "s1"})
+
+    assert await log.forget("alice", "s1", {"r1"}) == 2
+    assert await log.forget("alice", "s1", {"r1"}) == 0
+    assert (await log.replay("alice", 0)).gap  # a client that would step over the hole loads everything again
+    assert len((await log.replay("bob", 0)).events) == 1
+    info = await log._js.stream_info(log._cfg.stream)
+    assert info.state.messages == 3  # alice's other chat, the marker and bob's

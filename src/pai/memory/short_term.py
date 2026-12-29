@@ -153,6 +153,17 @@ class ShortTermMemory:
             self._store = deque((r for r in self._store if r.user_id != user_id), maxlen=self.max_size)
             return before - len(self._store)
 
+    async def forget_session(self, user_id: str, session_id: str) -> int:
+        """Drop one user's records of one chat session. Returns how many."""
+        if not user_id or not session_id:
+            raise ValueError("user_id and session_id are required")
+        async with self._lock:
+            before = len(self._store)
+            self._store = deque(
+                (r for r in self._store if r.user_id != user_id or r.session_id != session_id), maxlen=self.max_size
+            )
+            return before - len(self._store)
+
     async def clear(
         self,
         *,

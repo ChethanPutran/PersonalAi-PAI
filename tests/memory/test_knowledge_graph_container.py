@@ -121,3 +121,40 @@ async def test_a_wrong_password_leaves_the_graph_unavailable_and_every_call_harm
         assert await kg.get_user_graph("u1") == []
     finally:
         await kg.close()
+
+
+async def test_forgetting_a_session_deletes_what_only_it_named(graph: KnowledgeGraph) -> None:
+    """PAI-MEM-012: shared nodes and edges stay, someone else's are untouched, the user's own node stays."""
+    for user in ("u1", "u2"):
+        await graph.add_entity("User", user, {"user_id": user})
+    for user, node, relation, session in (
+        ("u1", "both", "KNOWS", "s1"),
+        ("u1", "both", "KNOWS", "s2"),
+        ("u1", "both", "WORKS_WITH", "s1"),
+        ("u1", "only", "KNOWS", "s1"),
+        ("u2", "theirs", "KNOWS", "s1"),
+    ):
+        await graph.add_entity("Person", node, {"user_id": user, "name": node}, session_id=session)
+        await graph.add_relationship("User", user, relation, "Person", node, session_id=session)
+
+    assert await graph.forget_session("u1", "s1") is True
+
+    rows = await graph.get_user_graph("u1")
+    assert [(r["entity_id"], r["relation"]) for r in rows] == [("both", "KNOWS")]
+    assert rows[0]["properties"]["sessions"] == ["s2"]
+    assert await graph.query("MATCH (n {id: 'only'}) RETURN n.id AS id") == []
+    assert [r["entity_id"] for r in await graph.get_user_graph("u2")] == ["theirs"]
+    assert await graph.forget_session("u1", "s2") is True
+    assert await graph.query("MATCH (n) WHERE n.user_id = 'u1' RETURN n.id AS id") == [{"id": "u1"}]
+
+
+async def test_a_node_older_than_sessions_is_never_deleted_by_a_later_chat(graph: KnowledgeGraph) -> None:
+    await graph.add_entity("User", "u1", {"user_id": "u1"})
+    await graph.add_entity("Person", "old", {"user_id": "u1", "name": "Ravi", "updated_at": "2026-12-01T00:00:00+00:00"})
+    assert [n["name"] for n in await graph.nodes_without_session("u1")] == ["Ravi"]
+    await graph.add_entity("Person", "old", {"key": "k", "value": "v"}, session_id="s1")
+    assert await graph.nodes_without_session("u1") == []
+    await graph.forget_session("u1", "s1")
+    assert await graph.fact_nodes("u1") == [{"id": "old", "value": "v"}]
+    assert await graph.delete_nodes("u1", ["old", "u1"]) is True
+    assert await graph.query("MATCH (n) RETURN n.id AS id") == [{"id": "u1"}]

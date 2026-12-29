@@ -334,7 +334,7 @@ async def voice_stream(websocket: WebSocket) -> None:
         start = await _read_start(websocket, wire)
         if start is None:
             return
-        chat_session_id = start.session_id or uuid.uuid4().hex
+        chat_session_id = await svc.runner.usable_session_id(start.session_id)  # type: ignore[union-attr]
         try:
             await svc.runner.ensure_chat_session(user_id, chat_session_id)  # type: ignore[union-attr]
         except PermissionError:

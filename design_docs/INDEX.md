@@ -153,6 +153,7 @@
 | PAI-MEM-009 | [Plan Lessons](05_memory_and_context/plan_lessons.md) | Approved | Implemented, off by default (verified against fakes) |
 | PAI-MEM-010 | [Memory Inspector (dev-only admin tab)](05_memory_and_context/memory_inspector.md) | Approved | Implemented (page not rendered in a browser) |
 | PAI-MEM-011 | [Memory Curation (model decides what to remember, code checks)](05_memory_and_context/memory_curation.md) | Approved | Implemented, on by default (fakes + live local model) |
+| PAI-MEM-012 | [Memory Provenance (which chats a fact came from)](05_memory_and_context/memory_provenance.md) | Approved | Implemented |
 
 ### 06 Executors
 | ID | Document | Design status | Implementation status |
@@ -209,6 +210,7 @@
 | PAI-API-006 | [API Authorization Review](09_api_and_server/authorization_review.md) | Audit record | n/a |
 | PAI-API-007 | [Saved Prompts](09_api_and_server/saved_prompts.md) | Approved | Backend implemented |
 | PAI-API-008 | [Backups](09_api_and_server/backups.md) | Approved | Implemented |
+| PAI-API-009 | [Chat Deletion](09_api_and_server/chat_deletion.md) | Approved | Implemented |
 
 ### 10 Llm And Voice
 | ID | Document | Design status | Implementation status |

@@ -49,6 +49,7 @@ class EpisodicMemory:
         ) as span:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
             self._conn = await aiosqlite.connect(str(self.db_path))
+            await self._conn.execute("PRAGMA secure_delete = ON")  # a forgotten memory must not stay in free pages
 
             try:
                 await self._conn.execute(
@@ -278,6 +279,27 @@ class EpisodicMemory:
         _require_user(user_id)
         conn = await self._check_connection()
         cursor = await conn.execute("DELETE FROM episodes WHERE user_id = ?", (user_id,))
+        await conn.commit()
+        return int(cursor.rowcount or 0)
+
+    async def for_session(self, user_id: str, session_id: str) -> list[MemoryRecord]:
+        """Every episode of one of the user's chat sessions, oldest first."""
+        _require_user(user_id)
+        conn = await self._check_connection()
+        cursor = await conn.execute(
+            "SELECT * FROM episodes WHERE user_id = ? AND session_id = ? ORDER BY created_at", (user_id, session_id)
+        )
+        return [self._row_to_record(row) for row in await cursor.fetchall()]
+
+    async def forget_session(self, user_id: str, session_id: str) -> int:
+        """Delete every episode of one of the user's chat sessions. Returns rows deleted."""
+        _require_user(user_id)
+        if not session_id:
+            raise ValueError("session_id is required")
+        conn = await self._check_connection()
+        cursor = await conn.execute(
+            "DELETE FROM episodes WHERE user_id = ? AND session_id = ?", (user_id, session_id)
+        )
         await conn.commit()
         return int(cursor.rowcount or 0)
 
