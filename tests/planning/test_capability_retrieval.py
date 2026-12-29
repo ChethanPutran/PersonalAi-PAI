@@ -85,7 +85,9 @@ async def test_keywords_choose_from_what_rag_left_when_the_model_fails():
 
 
 async def test_when_nobody_can_tell_the_narrowed_list_is_shown():
-    choice = await retriever(Mode.RAG_KEYWORDS).choose("a selfie outside today", CAPS)  # too few tools left for keywords
+    choice = await retriever(Mode.RAG_KEYWORDS).choose(
+        "a selfie outside today", CAPS
+    )  # too few tools left for keywords
     assert choice.by is Chooser.RAG and families(choice) == {"camera"}
 
 
