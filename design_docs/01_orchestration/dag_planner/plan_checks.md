@@ -9,10 +9,10 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented (Verified: `tests/planning`) |
-| Created / Updated | 2026-12-11 / 2026-12-15 |
-| Version | 1.1 |
+| Created / Updated | 2026-12-11 / 2026-12-30 |
+| Version | 1.2 |
 | Related | [task_graph_design.md](task_graph_design.md), [task_references_design.md](task_references_design.md), [dependency_resolution.md](dependency_resolution.md) |
-| Implementation references | `src/pai/planning/{coverage,planner,goal_decomposer,artifacts}.py`; PRs #207 and #209 |
+| Implementation references | `src/pai/planning/{coverage,planner,goal_decomposer,artifacts,schedule_checks}.py`; PRs #207 and #209 |
 
 ## 2. Problem Statement
 
@@ -40,6 +40,17 @@ All run in `Planner.create_plan` (`planner.py`); a gap triggers one re-plan (`MA
 - **File parameters** (`artifacts.file_reference_problem`): a listing gives one entry at a time (`/entries/N`). Any other reference into a `files.list` for a file or path-like parameter (`/entries`, `/entries/*`, `/details`) now gets a message (`LISTING_AS_FILES`) that says what works: one entry at a time, or ONE `files.grep` with `glob`, `sort`, `max_files`, otherwise written paths. The planner retries once with that text, then asks the user (`chat.ask`, `asked: file_choice`), as it already did for a path taken from text.
 - **List parameters**: `/entries/*` of a `files.list` is accepted for `files.read_many` `paths` ([task_references_design.md](task_references_design.md) section 32); the hint message names it. `files_server` 1.1.5 describes it.
 
+### Reminders on the user's calendar (ISS-0474)
+
+- The prompt's CONTEXT (`goal_decomposition` v1.3.24) gives the user's local weekday, date and time and tomorrow's date beside
+  the UTC time (`schedule_checks.local_time_text`; left out when the zone is unknown).
+- `schedule_checks.schedule_note` runs on every planned `schedule.create`. It sends the plan back, once per kind of mistake, when
+  a one-time `when` is more than 2 minutes in the past (with the next such time on the user's clock), when the goal says
+  "tomorrow" and names no other day but `when` is on another date, and when the schedule repeats although neither the goal nor
+  the conversation names a repetition. The notes are advice for one more planner call: a repetition the planner insists on is kept,
+  and `schedule.create` itself still refuses a past time.
+- The wording rules read English; a text with other characters is never judged for a missing repetition.
+
 ## 8. Implementation Status
 
 Implemented and merged (#207), #209 open at the time of writing (file-parameter message, retry, `files_server` 1.1.4).
@@ -65,6 +76,7 @@ Not done: the planner's 36 to 46 s latency on this model (ISS-0204); a unit-leve
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | 1.2 | Reminders: local date in the prompt, past time, "tomorrow" and unasked repetition sent back once | ISS-0474 |
 | 2026-12-15 | 1.1 | Destructive destinations/overwrite targets, `askIfUnspecified`, named device kinds for any goal (prompt-only rules ASK-06, ASK-02, DEV-03/DEV-05 now checked in code) | ISS-0331, ISS-0332, ISS-0333 |
 | 2026-12-11 | 1.0 | Initial document | Record the planner checks added after traces 194f5523 and 6faad075 |
 
