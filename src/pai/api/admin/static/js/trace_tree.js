@@ -109,7 +109,6 @@ export function traceBounds(events) {
   return { start: lo, totalMs: Math.max(1, (hi - lo) * 1000) };
 }
 
-/** Rows to display: a node shows if its parent is expanded and (when filtering) its name/id matches. */
 /** Lower-cased text a search looks in: name, id, kind, error and every attribute value (cached on the node). */
 export function searchText(node) {
   if (node._hay === undefined) {
@@ -121,7 +120,7 @@ export function searchText(node) {
 }
 
 /**
- * Rows to show. Without a filter: the tree as expanded. With one: every node whose name, id, error or attributes
+ * Rows to show. Without a filter: the tree as expanded (a row shows when every ancestor is expanded). With one: every node whose name, id, error or attributes
  * (parameters, goal, plan, results, prompts…) contain it, wherever it sits (collapsed parents do not hide a match).
  */
 export function visibleRows(flat, expanded, filter = '') {
@@ -134,9 +133,11 @@ export function visibleRows(flat, expanded, filter = '') {
   const stack = [];
   for (const { node, depth } of flat) {
     while (stack.length && stack[stack.length - 1].depth >= depth) stack.pop();
-    const parentVisible = stack.length === 0 || (stack[stack.length - 1].id && expanded.has(stack[stack.length - 1].id));
-    if (parentVisible) rows.push({ node, depth });
-    stack.push({ id: node.id, depth });
+    // `open` = this row is on screen AND expanded, so a collapsed row hides everything below it, not only its direct
+    // children (their own expanded state is kept for when it is opened again)
+    const visible = stack.length === 0 || stack[stack.length - 1].open;
+    if (visible) rows.push({ node, depth });
+    stack.push({ open: visible && expanded.has(node.id), depth });
   }
   return rows;
 }
