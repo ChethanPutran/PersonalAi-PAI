@@ -118,6 +118,8 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-analytics")
     implementation(project(":plugin-api"))
+    // The system's own "turn on Location" box (LocationSwitch.kt); a phone without Play services gets the settings page.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 
     // JVM unit tests (./gradlew :app:testDebugUnitTest): native result handling (src/test/kotlin/.../NativeResultsTest.kt).
     // The Android SDK's org.json is stubbed in unit tests, so the real library is added for them.

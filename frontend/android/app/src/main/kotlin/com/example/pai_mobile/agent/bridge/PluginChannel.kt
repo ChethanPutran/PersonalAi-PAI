@@ -1,5 +1,6 @@
 package com.pai.agent.bridge
 
+import com.pai.agent.permissions.LocationSwitch
 import com.pai.agent.permissions.PermissionManager
 import com.pai.agent.plugins.BlobStore
 import com.pai.agent.plugins.CAbiPluginModule
@@ -21,6 +22,7 @@ class PluginChannel(
     private val activity: Activity,
     private val scope: CoroutineScope,
     private val permissionManager: PermissionManager,
+    private val locationSwitch: LocationSwitch,
 ) : MethodChannel.MethodCallHandler {
 
     companion object {
@@ -28,7 +30,7 @@ class PluginChannel(
     }
 
     private val registry = NativeModuleRegistry()
-    private val manager = PluginManager(registry, permissionManager)
+    private val manager = PluginManager(registry, permissionManager, locationSwitch)
     private val kotlinLoader = KotlinPluginLoader(activity.applicationContext)
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -102,6 +104,9 @@ class PluginChannel(
                 }
             }
             
+            // The user installed or enabled a plugin that reads the position: offer to turn Location on.
+            "turnOnLocation" -> scope.launch { result.success(locationSwitch.ensureOn(userStarted = true)) }
+
             // ---- Computer control: the Accessibility Service the user must switch on in Android Settings ----
             "accessibilityStatus" -> result.success(accessibilityStatus())
 

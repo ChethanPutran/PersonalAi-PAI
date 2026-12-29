@@ -10,8 +10,8 @@
 | Status | Implemented |
 | Owner | Chethan |
 | Created | 2026-12-17 |
-| Last Updated | 2026-12-17 |
-| Version | 1.0 |
+| Last Updated | 2026-12-30 |
+| Version | 1.1 |
 | Related Documents | [plugin catalogue](plugin_catalogue.md), [native C ABI v2](native_abi_v2.md), [manifest and schema](manifest_and_schema.md), [plugin versioning](plugin_versioning_and_release.md), [computer control](computer_control_plugin.md) (the other portal client) |
 | Related ADRs | none |
 | Implementation References | `plugin_registry/plugins/location/1.0.4/linux/src/location_plugin.cpp`, `plugin_registry/plugins/device_info/1.0.3/linux/src/device_info_plugin.cpp`, `plugin_registry/shared/pai_portal.{h,cpp}` (`pai::portal::Location`), `plugin_registry/shared/testing/mock_portal.cpp` (Location interface), `plugin_registry/contracts/location.json`, `plugin_registry/contracts/device.json` |
@@ -60,6 +60,20 @@ Non-goals: continuous tracking (one fix per call), Wi-Fi network names or MAC ad
 **Android manifest-only versions** (`location` 1.0.4 android, `device_info` 1.0.3 android): the same dex, with `error`
 and `message` declared in the output schema (the code always returned them), so both platforms meet the new contracts.
 
+### Android: the phone's Location switch (ISS-0475)
+Android has two separate things: the location *permission* (may PAI use the position) and the Location *switch* (does the
+phone find one at all). Granting the first never offers the second. `LocationSwitch.kt` (app, not the plugin: only an
+activity may show the box) offers it:
+
+- **Installing or enabling** a plugin with the `location` permission: `PluginService` calls `turnOnLocation` after it loaded.
+  Not when plugins are restored at start, and never awaited: the plugin is installed whatever the answer.
+- **A request** (`PluginManager.invoke`): before the plugin runs, waiting at most 20 s for the answer (the capability's limit
+  is 40 s). After a "no" the plugin runs and answers `location_off` as before, and requests do not ask again for a minute.
+- With PAI on the screen it is the system's own box (Play services `SettingsClient`); a phone without Play services gets the
+  Location page of the settings. In the background Android allows no box: a notification opens that page instead.
+
+An app cannot turn Location on by itself; the user always decides.
+
 ## 5. Proposed Design
 
 As implemented (section 4).
@@ -100,12 +114,14 @@ the Linux app on a live stack (install + enable per device).
   and other desktops without it answer `portal_unavailable` with a hint.
 - `last_known` is kept only while the plugin process lives (no fix is written to disk).
 - `network.metered` and the Android `system.android`/`sdk` fields are not filled on Linux (optional in the contract).
+- Android: the box itself needs a real phone; the tests cover when it is asked and that the app offers it, not the system's box.
 
 ## 11. Change History
 
 | Date | Version | Change |
 |---|---|---|
 | 2026-12-17 | 1.0 | Linux `location` 1.0.4 and `device_info` 1.0.3, Android manifest-only versions, contracts `location` and `device`, Location interface in the shared portal client and the mock portal (ISS-0385). |
+| 2026-12-30 | 1.1 | Android: offer to turn the phone's Location on, at install and when a request needs it (ISS-0475). |
 
 ## 12. References
 
