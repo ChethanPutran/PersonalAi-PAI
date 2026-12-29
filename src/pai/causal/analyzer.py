@@ -4,7 +4,7 @@ The ranking, verified paths and confidence live in ``pai_causal.analyzer``; this
   * ``MESSAGES``: code -> plain message and what to do, worded for PAI's app. The codes and wording mirror
     ``pai.plugins.operations.describe_failure`` (device_offline, device_timeout, permission_needed, incompatible_version,
     no_space) but are copied, not imported: the analysis stays free of the runtime.
-  * the rules: the step's own error (``rule_error_text``), what the router recorded when it found no target
+  * the rules: the step's own error (``rule_error_text``), a step someone stopped (``rule_stopped``), what the router recorded when it found no target
     (``rule_router_rejections``), device state in the snapshot (``rule_device_state``), task-reference failures
     (``rule_reference_error``) and an upstream device step that finished in under 5 ms (``rule_instant_upstream``).
   * ``PAI_RULES`` (the set ``diagnose`` runs) and ``diagnose`` itself, wired with them.
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from pai.causal.schema import PAI_SCHEMA, ROUTER_DECISION
+from pai.causal.schema import CONFIRM_SPAN, CONFIRMATION_DENIED, PAI_SCHEMA, ROUTER_DECISION, TASK_CANCELLED
 from pai_causal.analyzer import (
     CIRCUMSTANTIAL_STRENGTH,
     VERIFIED_STRENGTH,
@@ -79,6 +79,18 @@ MESSAGES: dict[str, tuple[str, str]] = {
     "declined": (
         "The step needed your approval and it was declined or timed out.",
         "Approve it when asked, or ask again.",
+    ),
+    "approval_declined": (
+        "PAI asked for your approval and you declined, so the step did not run.",
+        "Nothing is broken: ask again and approve it if you do want it.",
+    ),
+    "stopped_at_approval": (
+        "The step was still waiting for your approval when it was declined or stopped, so it did not run.",
+        "Nothing is broken: ask again and approve it when PAI asks.",
+    ),
+    "stopped": (
+        "The step was stopped before it finished; it did not fail by itself.",
+        "Ask again if you still want it.",
     ),
 }
 
@@ -158,6 +170,24 @@ def rule_router_rejections(graph: CausalGraph, node: CausalNode) -> list[Cause]:
     return out
 
 
+def rule_stopped(graph: CausalGraph, node: CausalNode) -> list[Cause]:
+    """The step was stopped, not broken: say whether it was still waiting for an approval, and why if it was recorded."""
+    if node.kind != NodeKind.TASK or node.status != NodeStatus.FAILED or node.error != TASK_CANCELLED:
+        return []
+    below = subtree(graph, node.id)
+    asked = next((n for n in below if n.name == CONFIRM_SPAN and n.attributes.get("outcome") == "cancelled"), None)
+    reason = next((str(n.attributes["cancel_reason"]) for n in below if n.attributes.get("cancel_reason")), "")
+    evidence = [f"{node.id} ({task_capability(node)}) ended with: {node.error}"]
+    if reason:
+        evidence.append(f"recorded reason: {reason}")
+    if asked is None:
+        return [_cause("stopped", node.id, "stopped", VERIFIED_STRENGTH, evidence)]
+    waited = f" after {asked.duration_ms / 1000:.0f} s" if asked.duration_ms is not None else ""
+    evidence.append(f"it was waiting for approval, which ended without one{waited}")
+    code = "approval_declined" if reason == CONFIRMATION_DENIED else "stopped_at_approval"
+    return [_cause(code, node.id, "stopped", VERIFIED_STRENGTH, evidence)]
+
+
 def rule_device_state(graph: CausalGraph, node: CausalNode) -> list[Cause]:
     """Device state at planning time. Plausible, not proof: nothing recorded it as the reason, so circumstantial."""
     if node.kind != NodeKind.TASK or node.status != NodeStatus.FAILED:
@@ -235,7 +265,7 @@ def _device_of_task(node: CausalNode) -> bool:
     return bool(node.attributes.get("device_id") or (node.attributes.get("result") or {}).get("device_id"))
 
 
-FAILURE_RULES = (rule_error_text, rule_router_rejections, rule_device_state, rule_reference_error)
+FAILURE_RULES = (rule_error_text, rule_stopped, rule_router_rejections, rule_device_state, rule_reference_error)
 PAI_RULES = RuleSet(failure=FAILURE_RULES, upstream=(rule_instant_upstream,), temporal=(rule_error_text,))
 
 

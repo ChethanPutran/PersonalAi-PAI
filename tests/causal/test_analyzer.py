@@ -318,6 +318,19 @@ def test_only_temporal_evidence_is_low_and_never_the_root_cause():
     assert sorted(n.id for n in failure_origins(g)) == ["task:a", "task:b"]
 
 
+def test_a_stopped_step_is_explained_also_from_a_trace_without_the_reason():
+    """Traces written before the reason was recorded still have the confirmation span (ISS-0457)."""
+    step = [{"id": "t1", "cap": "camera.capture", "ok": False, "error": "Task cancelled"}]
+    asked = span("c1", "task.confirm", 2.1, 2.9, "s_t1", {"task_id": "r1"}, {"outcome": "cancelled"}, dur=345000)
+    _, d = dx(step, extra=asked)
+    assert d.root_cause.code == "stopped_at_approval" and d.confidence == "high"
+    assert any("after 345 s" in e for e in d.evidence)
+
+    approved = span("c1", "task.confirm", 2.1, 2.2, "s_t1", {"task_id": "r1"}, {"outcome": "approved"})
+    _, d = dx(step, extra=approved)
+    assert d.root_cause.code == "stopped"  # approved, then stopped while it ran
+
+
 def test_nothing_in_the_evidence_is_unknown_and_nothing_failed_is_said_plainly():
     _, d = dx([{"id": "t1", "cap": "x.y", "ok": False, "error": "something odd"}])
     assert d.unknown and d.root_cause is None and d.confidence == "unknown" and d.evidence

@@ -220,6 +220,8 @@ class TaskSource(StrEnum):
 
 #: the error of a task the user stopped; plans show such a step as cancelled, not failed
 TASK_CANCELLED = "Task cancelled"
+#: the reason stored with (and traced for) a task whose approval the user refused
+CONFIRMATION_DENIED = "User denied confirmation"
 
 
 class TaskResult(BaseModel):

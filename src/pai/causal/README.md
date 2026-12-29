@@ -40,7 +40,7 @@ d = diagnose(g)  # the failure nearest the root; diagnose(g, "task:t3") for a sp
 d.root_cause.code, d.confidence, d.summary, d.evidence, d.alternatives
 ```
 
-Deterministic, no model (ranking and confidence in `pai_causal.analyzer`; PAI's rules in `analyzer.py` here, `PAI_RULES`). Anomaly rules, one small function each: the step's own error (`rule_error_text`), what the router
+Deterministic, no model (ranking and confidence in `pai_causal.analyzer`; PAI's rules in `analyzer.py` here, `PAI_RULES`). Anomaly rules, one small function each: the step's own error (`rule_error_text`), a step someone declined or stopped (`rule_stopped`), what the router
 recorded when it found no target (`rule_router_rejections`: permission not allowed, not installed, incompatible, none),
 device state in the snapshot (`rule_device_state`: offline, remote use off), task-reference failures
 (`rule_reference_error`), an upstream device step that finished in under 5 ms (`rule_instant_upstream`), retries (added

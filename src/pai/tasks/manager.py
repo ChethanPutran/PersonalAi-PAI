@@ -1407,9 +1407,17 @@ class TaskManager(Manager):
         ) as span:
             try:
                 await self._confirm_gate(task, pause_event, span)
-            except asyncio.CancelledError:
+            except asyncio.CancelledError as stop:
                 span.set_attribute("outcome", "cancelled")  # the user cancelled while the task waited
+                self._trace_cancel_reason(span, stop)
                 raise
+
+    @staticmethod
+    def _trace_cancel_reason(span: Span | NoOpSpan, stop: asyncio.CancelledError) -> None:
+        """Keep why ``cancel()`` stopped the task in the task's OWN trace: the ``task.cancel`` span belongs to the
+        request that asked for it, so "why did this fail?" could not see it (ISS-0457)."""
+        if stop.args and stop.args[0]:
+            span.set_attribute("cancel_reason", str(stop.args[0]))
 
     async def _confirm_gate(self, task: Task, pause_event: asyncio.Event, span: Span | NoOpSpan) -> None:
         """Confirmation gate. Called inside _execute between checkpoints.
@@ -1751,7 +1759,8 @@ class TaskManager(Manager):
                     timed_out=True,
                 )
 
-            except asyncio.CancelledError:
+            except asyncio.CancelledError as stop:
+                self._trace_cancel_reason(span, stop)
                 # Looked up before the read: cancel() may finish during it, and then the copy we get is outdated (ISS-0429).
                 being_cancelled = task_id in self._being_cancelled
                 # cancel()/pause() may have saved a newer copy than our local one: decide on that.
@@ -2038,11 +2047,12 @@ class TaskManager(Manager):
             # 2. Stop waiting right now — this unwinds the wrapper coroutine, which leaves storing the end to us.
             self._being_cancelled.add(task_id)
             try:
+                reason = reason or "Cancelled by user"
                 if running and not running.done():
-                    running.cancel()
+                    running.cancel(reason)  # the message reaches the task's own spans (_trace_cancel_reason)
                 self._paused.discard(task_id)
 
-                TaskLifecycle.cancel(task, reason or "Cancelled by user")
+                TaskLifecycle.cancel(task, reason)
                 task.paused_from = None
                 task.cancel_outcome = None if dispatched else CancelOutcomeKind.NOT_STARTED
                 await self.store.save(task)

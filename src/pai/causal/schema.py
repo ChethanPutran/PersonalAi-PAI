@@ -22,6 +22,10 @@ ROUTER_DECISION = "router.resolve"
 STATE_SPAN = "state.snapshot"
 PLAN_SPAN = "dag.execute"
 REPLAN_SPAN = "orchestrator.replan"
+CONFIRM_SPAN = "task.confirm"
+# Copies of pai.tasks.models' texts (the analysis imports nothing of the runtime; a test keeps them equal).
+TASK_CANCELLED = "Task cancelled"
+CONFIRMATION_DENIED = "User denied confirmation"
 TASK_CREATE, TASK_SUBMIT, TASK_EXECUTE = "task.create", "task.submit", "task.execute"
 RUNTIME_STAGE = (TASK_CREATE, TASK_SUBMIT, TASK_EXECUTE)  # spans whose `task_id` is the RUNTIME task id
 
