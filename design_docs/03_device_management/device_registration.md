@@ -10,8 +10,8 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented |
 | Owner | Device management |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-29 |
+| Version | 1.2 |
 | Related Documents | [device_architecture.md](device_architecture.md), [device_enrollment_and_credentials.md](device_enrollment_and_credentials.md), [device_agent_package.md](device_agent_package.md) |
 | Related ADRs | none yet |
 | Implementation References | `DeviceManager.register`, `_find_stale_twin`, `_register_new_device`, `rename`, `refresh_metadata`, `assign_user`, `unregister` in `src/pai/devices/manager.py`; `POST /devices/register` in `src/pai/api/routes/devices.py`; agent side `DeviceAgent._register` in `device/src/pai_device/agent/agent.py` |
@@ -54,7 +54,7 @@ Registering marks the device ONLINE even though no WebSocket exists yet; real co
 
 ### 4.3 Names and metadata
 
-- `PATCH /devices/{id}` renames (1 to 80 chars, whitespace collapsed) and sets `metadata.name_locked`, after which `refresh_metadata` drops the `name` the app re-sends on each launch.
+- `PATCH /devices/{id}` renames (1 to 80 chars, whitespace collapsed) and sets `metadata.name_locked`, after which `refresh_metadata` drops the `name` the app re-sends on each launch. Both places that load a device from the database read the saved metadata, so the lock survives a backend restart.
 - `refresh_metadata` never changes the owner; `assign_user` does, deliberately, in DB then registry.
 - `DELETE /devices/{id}`: if the device belongs to a managed cloud server the whole server is destroyed; otherwise `unregister` (disconnect, DB delete, registry delete, event, router invalidation).
 
@@ -84,3 +84,4 @@ Implemented. `tests/devices/test_reinstall_dedupe.py` (offline twin reused, onli
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-23 | 1.1 | The list reload no longer puts other devices offline | ISS-0408 |
+| 2026-12-29 | 1.2 | A chosen device name survives a backend restart: `_load_from_db` and `_resolve_device_or_reload` load `metadata_json` (`name_locked`) | ISS-0455 |
