@@ -137,27 +137,63 @@ class SseClient {
     return _stream(req, onOpen: onOpen, onActivity: onActivity);
   }
 
-  Stream<SseEvent> _stream(http.Request req, {void Function()? onOpen, void Function()? onActivity}) async* {
+  /// A controller, not an `async*` body: cancelling an `async*` stream only takes effect at its next `yield`, and a
+  /// quiet server sends nothing but keep-alives, which are no events. The connection then stayed open, and the server
+  /// went on working, long after the user pressed Stop (ISS-0464).
+  Stream<SseEvent> _stream(http.Request req, {void Function()? onOpen, void Function()? onActivity}) {
     final client = _clientFactory();
-    try {
-      final resp = await client.send(req);
-      if (resp.statusCode != 200) {
-        final text = await resp.stream.bytesToString();
-        throw SseHttpException(resp.statusCode, text);
-      }
-      onOpen?.call();
-      yield* parseSse(
-        onActivity == null
+    StreamSubscription<SseEvent>? events;
+    var cancelled = false;
+    late final StreamController<SseEvent> out;
+
+    Future<void> open() async {
+      try {
+        final resp = await client.send(req);
+        if (resp.statusCode != 200) {
+          throw SseHttpException(resp.statusCode, await resp.stream.bytesToString());
+        }
+        if (cancelled) return;
+        onOpen?.call();
+        final bytes = onActivity == null
             ? resp.stream
             : resp.stream.map((chunk) {
                 onActivity();
                 return chunk;
-              }),
-      );
-    } finally {
-      // Cancelling the listener (or leaving the loop) closes the connection, which
-      // tells the server to stop generating / to drop this subscriber.
-      client.close();
+              });
+        events = parseSse(bytes).listen(
+          out.add,
+          // The first error ends the stream, as it does for any `await for` over it.
+          onError: (Object e, StackTrace st) {
+            out.addError(e, st);
+            client.close();
+            unawaited(out.close());
+          },
+          onDone: () {
+            client.close();
+            unawaited(out.close());
+          },
+          cancelOnError: true,
+        );
+        if (out.isPaused) events!.pause();
+      } catch (e, st) {
+        client.close();
+        if (cancelled) return; // closing the connection is what made it fail
+        out.addError(e, st);
+        unawaited(out.close());
+      }
     }
+
+    out = StreamController<SseEvent>(
+      onListen: () => unawaited(open()),
+      onPause: () => events?.pause(),
+      onResume: () => events?.resume(),
+      onCancel: () {
+        // Closes the connection now, which tells the server to stop the run / to drop this subscriber.
+        cancelled = true;
+        client.close();
+        unawaited(events?.cancel());
+      },
+    );
+    return out.stream;
   }
 }

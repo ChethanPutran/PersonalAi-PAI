@@ -49,6 +49,8 @@ records them.
 
 - "dag.* frames are ignored by the task stream": **confirmed**. `task_events.dart:91` ignores anything not `task.*`, and `ParsedFrame.seq` still advances `Last-Event-ID` (`:58`).
 
+**Cancelling a stream (ISS-0464).** `SseClient` and `ChatService.sendMessageStream` must not be `async*`: a cancel would wait for the next event, and a server that is planning sends only keep-alives. Cancelling closes the connection at once, which is how the server learns that the user pressed Stop.
+
 ## 5. Known Limitations
 
 - Fixed 5 s WebSocket reconnect (no backoff/jitter) can synchronize many devices after a backend restart; the SSE feed does use backoff.

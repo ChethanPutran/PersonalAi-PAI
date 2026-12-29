@@ -56,7 +56,7 @@ class ChatService {
     String? idempotencyKey,
     List<String> attachments = const [],
     SseClient? client,
-  }) async* {
+  }) {
     final sse = client ?? SseClient();
     final events = sse.post(
       api.urlFor('/chat/stream'),
@@ -69,14 +69,17 @@ class ChatService {
         if (attachments.isNotEmpty) 'attachments': attachments,
       },
     );
-    await for (final raw in events) {
-      final ev = ChatStreamEvent.fromSse(raw);
-      if (ev == null) continue;
-      if (ev is ChatStreamDone && ev.response.sessionId.isNotEmpty) {
-        await setSessionId(ev.response.sessionId);
-      }
-      yield ev;
-    }
+    // Not `async*`: that would hold back a cancel (Stop) until the next event (ISS-0464).
+    return events
+        .asyncMap((raw) async {
+          final ev = ChatStreamEvent.fromSse(raw);
+          if (ev is ChatStreamDone && ev.response.sessionId.isNotEmpty) {
+            await setSessionId(ev.response.sessionId);
+          }
+          return ev;
+        })
+        .where((ev) => ev != null)
+        .cast<ChatStreamEvent>();
   }
 
   Future<ChatResponse> sendMessage({
