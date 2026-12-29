@@ -36,6 +36,13 @@ test('resource bars keep only the figures a device reported', () => {
   assert.deepEqual(resourceBars(null), []);
 });
 
+test('GPUs and a battery get meters too; a battery is a warning when it is low', () => {
+  const rows = resourceBars({ gpus: [{ name: 'RTX', util: 30, mem_total: 1024, mem_used: 512 }, { name: 'B', util: null }], battery: { percent: 15, charging: false } });
+  assert.deepEqual(rows.map((r) => [r.label, r.text, r.tone]), [['GPU 1', '30% · 512 B of 1.0 KB · RTX', 'ok'], ['Battery', '15%', 'warn']]);
+  assert.equal(resourceBars({ battery: { percent: 8, charging: true } })[0].tone, 'ok');
+  assert.equal(resourceBars({ battery: { percent: 95, charging: false } })[0].tone, 'ok');
+});
+
 test('a user row shows plugins as enabled / total', () => {
   assert.equal(pluginCount({ plugins_enabled: 5, plugins_total: 8 }), '5 / 8');
   assert.equal(pluginCount({}), '0 / 0');

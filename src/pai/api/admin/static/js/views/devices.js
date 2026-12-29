@@ -12,7 +12,7 @@ import { fmtDateTime, fmtTime, humanDuration, fmtAgo } from '../format.js';
 import { icon } from '../icons.js';
 import { isQuiet } from '../look.js';
 import { deviceTile, switchChips, resourceBars } from '../admin_quiet_model.js';
-import { pickDevice, netLine, extraLines, sparkSlots, sparkCaption, uptimeFigures, shortDuration, appendLivePoint, liveLabel, utcIso } from '../device_pane_model.js';
+import { pickDevice, figureRows, sparkSlots, sparkCaption, uptimeFigures, shortDuration, appendLivePoint, liveLabel, utcIso } from '../device_pane_model.js';
 import { createLiveFeed } from '../device_live.js';
 
 // The terminal opens in its own tab (its own page: xterm.js needs a slightly different CSP than the panel).
@@ -68,7 +68,7 @@ function tile(d, size = 'sm') {
   return h('span', { class: `q-mark ${size} tone-${t.tone}`, 'aria-hidden': 'true' }, icon(t.ic));
 }
 
-/** CPU / memory / disk as labelled meters (quiet look). */
+/** CPU / memory / disk / GPU / battery as labelled meters (quiet look). */
 function bars(latest) {
   const rows = resourceBars(latest);
   if (!rows.length) return null;
@@ -161,8 +161,9 @@ function resourcesSection(d, ctx, mode) {
     box.append(l ? bars(l) || empty('This device reports no CPU, memory or disk figures.') : empty('No figures received since the backend started.'));
     if (l) {
       // Element.append(null) would print "null" (tests/admin/js/no_null_append.test.mjs): leave absent parts out.
-      box.append(...[h('div', { class: 'dv-net' }, netLine(l, fmtDateTime)), ...extraLines(l).map((t) => h('div', { class: 'dv-net' }, t)),
-        l.stale ? null : h('div', { class: 'dv-reported' }, `Reported ${fmtAgo(l.received_at)} · ${fmtDateTime(l.received_at)}`)].filter(Boolean));
+      box.append(...[kvCard(figureRows(l, { platform: d.platform || p.os || '', hasBattery: p.has_battery ?? null })),
+        h('div', { class: 'dv-reported' }, l.stale ? `Reported ${fmtDateTime(l.received_at)} (stale: no recent heartbeat with figures)`
+          : `Reported ${fmtAgo(l.received_at)} · ${fmtDateTime(l.received_at)}`)]);
     }
     if (mode === 'pane') {
       const w = span();

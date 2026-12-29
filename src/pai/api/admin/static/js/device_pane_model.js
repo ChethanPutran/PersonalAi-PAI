@@ -30,36 +30,30 @@ export function fmtBits(bytesPerSec) {
   return `${v >= 100 || i === 0 ? Math.round(v) : Math.round(v * 10) / 10} ${u[i]}`;
 }
 
-/** The line under the meters: network, latency, battery and PAI's own use; a stale report says so instead. */
-export function netLine(latest, fmtWhen = (iso) => iso) {
-  if (!latest) return '';
-  if (latest.stale) return `Reported ${fmtWhen(latest.received_at)} (stale: no recent heartbeat with figures)`;
-  const n = latest.network || {};
-  const parts = [];
-  if (n.kind) {
-    parts.push(`${n.kind}${n.metered ? ' (metered)' : ''}`);
-    if (n.rx_bps != null) parts.push(`down ${fmtBits(n.rx_bps)}`);
-    if (n.tx_bps != null) parts.push(`up ${fmtBits(n.tx_bps)}`);
-    if (n.rtt_ms != null) parts.push(`${Math.round(n.rtt_ms)} ms to PAI`);
+/** The labelled rows under the meters, `[label, text]`: what is no share of a whole (network, temperature, PAI's own use),
+ *  and the figures the device could not give, each with the reason, so a missing one never looks like a fault of the page. */
+export function figureRows(latest, { platform = '', hasBattery = null } = {}) {
+  if (!latest) return [];
+  const rows = [];
+  if (latest.cpu?.percent == null) {
+    rows.push(['CPU', /android/i.test(platform) ? 'Not available: Android does not let apps read the whole device\'s CPU use' : 'Not reported yet']);
   }
-  const out = [parts.join(' · ')];
-  const b = latest.battery;
-  if (b && b.percent != null) out.push(`Battery ${fmtPct(b.percent)}${b.charging ? ', charging' : ''}${b.power_save ? ', power saver on' : ''}`);
+  const n = latest.network || {};
+  const net = [];
+  if (n.kind && n.kind !== 'unknown') net.push(`${n.kind === 'none' ? 'not connected' : n.kind}${n.metered ? ' (metered)' : ''}`);
+  if (n.rx_bps != null) net.push(`down ${fmtBits(n.rx_bps)}`);
+  if (n.tx_bps != null) net.push(`up ${fmtBits(n.tx_bps)}`);
+  if (n.rtt_ms != null) net.push(`${Math.round(n.rtt_ms)} ms to PAI`);
+  rows.push(['Network', net.join(' · ') || 'Not reported']);
+  if (latest.battery?.percent == null) rows.push(['Battery', hasBattery === false ? 'This device has no battery' : 'Not reported']);
+  if (latest.thermal) rows.push(['Temperature', latest.thermal === 'none' ? 'normal' : `${latest.thermal} throttling`]);
   const p = latest.pai || {};
   const pai = [];
   if (p.cpu_percent != null) pai.push(`CPU ${fmtPct(p.cpu_percent)}`);
   if (p.rss != null) pai.push(`memory ${fmtBytes(p.rss)}`);
   if (p.tasks_running != null) pai.push(`${p.tasks_running} task${p.tasks_running === 1 ? '' : 's'} running`);
-  if (pai.length) out.push(`PAI itself: ${pai.join(' · ')}`);
-  return out.filter(Boolean).join('. ');
-}
-
-/** GPUs and temperature, one short line each (the board's meters cover CPU, memory and disk). */
-export function extraLines(latest) {
-  if (!latest) return [];
-  const out = (latest.gpus || []).map((g, i) => `GPU ${i + 1}: ${g.name || 'GPU'} · ${fmtPct(g.util)}${g.mem_total ? ` · ${fmtBytes(g.mem_used)} of ${fmtBytes(g.mem_total)}` : ''}`);
-  if (latest.thermal && latest.thermal !== 'none') out.push(`Thermal: ${latest.thermal}`);
-  return out;
+  rows.push(['PAI itself', pai.join(' · ') || 'Not reported']);
+  return rows;
 }
 
 /** The board's small bar chart: `n` equal time slots from `since` to `until`, each the mean of the stored points in it
