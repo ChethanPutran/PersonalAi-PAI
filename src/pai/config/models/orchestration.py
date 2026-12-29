@@ -53,12 +53,13 @@ class OrchestratorConfig(BaseModel):
     capability_retrieval: bool = Field(default=False)
     capability_retrieval_families: int = Field(default=4, ge=1, le=12)
     # How capability_retrieval chooses: "keywords" (planning/capability_select.py, no model) or "llm" (planning/
-    # llm_capability_select.py: a small model picks the families, then the tools of each large family; any failure shows
-    # the full list), or "hybrid" (keywords first, free and instant; only when they are not confident the model decides).
-    # The model is llm_routes.planner_capability_select; a timeout means the full list.
+    # llm_capability_select.py: a small model picks the families, then the tools of each large family; when it fails or takes
+    # too long, keywords choose instead), or "hybrid" (keywords first, free and instant; only when they are not confident the model decides).
+    # The model is llm_routes.planner_capability_select. When neither can tell, the full list is shown.
     capability_retrieval_mode: Literal["keywords", "llm", "hybrid"] = Field(default="keywords")
     # Deprecated: the selector uses llm_routes.planner_capability_select. A value here names a route to use instead.
     capability_selector_route: LLMRouteName | None = Field(default=None)
+    # For the model's whole choice (up to two rounds of calls), not per call.
     capability_selector_timeout_seconds: float = Field(default=4.0, gt=0.2)
     # Let a plan pass one task's output to a later task as a parameter ({"$ref": {"task": ..., "path": ...}}; see
     # planning/references.py and design_docs/01_orchestration/dag_planner/task_references_design.md). Inline values only (text, json, numbers, lists);
