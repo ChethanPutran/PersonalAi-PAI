@@ -316,11 +316,17 @@ html[data-look="quiet"] .q-obs .toolbar .search { flex: none; width: 212px; }
 html[data-look="quiet"] .q-obs .card-head .right :is(.select, .input) { width: auto; min-width: 0; }
 
 /* Traces: list page */
-html[data-look="quiet"] .traces.q-traces { display: flex; flex-direction: column; gap: var(--s-4); height: auto; min-height: calc(100vh - var(--topbar-h) - 2 * var(--s-5)); }
+html[data-look="quiet"] .traces.q-traces { display: flex; flex-direction: column; gap: var(--s-4); height: auto; min-height: calc(100vh - var(--topbar-h) - 2 * var(--s-5)); max-width: none; }
 html[data-look="quiet"] .q-traces.q-list-mode :is(.traces-detail, .splitter) { display: none; }
 html[data-look="quiet"] .q-traces.q-detail-mode :is(.traces-list, .q-filterbar, #splitter-aside) { display: none; }
 html[data-look="quiet"] .q-traces .traces-list { width: 100% !important; flex: 1; padding: 0; overflow: auto; }
 html[data-look="quiet"] .q-traces .trace-scroll { overflow: visible; }
+/* The list fits the window like Tasks (views.css, .page.fit): the filter bar and the head stay, only the rows scroll. */
+@media (min-width: 761px) {
+  html[data-look="quiet"] .traces.q-traces.fit { height: 100%; min-height: 26rem; }
+  html[data-look="quiet"] .q-traces.fit .traces-list { flex: 1 1 0; min-height: 0; max-height: none; overflow: hidden; }
+  html[data-look="quiet"] .q-traces.fit .trace-scroll { overflow: auto; }
+}
 html[data-look="quiet"] .q-filterbar { display: flex; align-items: center; gap: var(--s-2h); flex-wrap: wrap; }
 html[data-look="quiet"] .q-filterbar .q-search { flex: none; width: 320px; }
 html[data-look="quiet"] .q-filterbar .q-search .input { width: 100%; }

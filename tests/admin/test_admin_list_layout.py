@@ -10,7 +10,7 @@ import pytest
 STATIC = Path(__file__).parents[2] / "src" / "pai" / "api" / "admin" / "static"
 
 
-@pytest.mark.parametrize("view", ["alltasks", "events", "plugins", "audit", "alerts"])
+@pytest.mark.parametrize("view", ["alltasks", "events", "plugins", "audit", "alerts", "traces"])
 def test_a_list_view_uses_the_shared_fit_layout(view: str) -> None:
     source = (STATIC / "js" / "views" / f"{view}.js").read_text(encoding="utf-8")
     assert "'page fit" in source and "fit-card" in source and "fit-scroll" in source
