@@ -8,13 +8,13 @@
 | Title | Resource figures devices report to PAI (CPU, memory, GPU, network, battery, PAI's own use) |
 | Module | [03 Device management](README.md) |
 | Status | Approved (as built) |
-| Implementation status | Implemented for Linux/desktop/server agents (tests); Android code written, Dart side tested, Kotlin NOT compiled or run on a device; routing does not use the figures yet |
+| Implementation status | Implemented for Linux/desktop/server agents (tests); Linux desktop app implemented (tests); Android code written, Dart side tested, Kotlin NOT compiled or run on a device; routing does not use the figures yet |
 | Owner | Device management |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.4 |
+| Created / Updated | 2026-12-11 / 2026-12-30 |
+| Version | 1.5 |
 | Related Documents | [presence_history.md](presence_history.md), [remote_access_switches.md](remote_access_switches.md), [device_architecture.md](device_architecture.md) |
 | Related ADRs | none yet |
-| Implementation References | `src/pai/devices/resources.py` (`sanitize_sample`, `sanitize_profile`, `DeviceResourceService`), `storage/models.py` (`DeviceResourceSampleModel`, `DeviceModel.allow_resource_reporting`, `resource_profile`), `storage/repositories/device.py` (`upsert_resource_bucket`, `prune_resource_samples`), `api/routes/devices.py` (`_ingest_resources`, `/devices/{id}/resource-reporting`), `api/routes/system.py` (`/system/devices/{id}`, `/resources`), `config/models/devices.py`; device: `device/src/pai_device/resources.py`, `agent/agent.py` (`_resource_extra`); app: `frontend/lib/device/resource_reporter.dart`, `resource_sharing.dart`, `android/.../resources/ResourceProbe.kt`; admin: `static/js/device_resources.js`, `views/devices.js` |
+| Implementation References | `src/pai/devices/resources.py` (`sanitize_sample`, `sanitize_profile`, `DeviceResourceService`), `storage/models.py` (`DeviceResourceSampleModel`, `DeviceModel.allow_resource_reporting`, `resource_profile`), `storage/repositories/device.py` (`upsert_resource_bucket`, `prune_resource_samples`), `api/routes/devices.py` (`_ingest_resources`, `/devices/{id}/resource-reporting`), `api/routes/system.py` (`/system/devices/{id}`, `/resources`), `config/models/devices.py`; device: `device/src/pai_device/resources.py`, `agent/agent.py` (`_resource_extra`); app: `frontend/lib/device/resource_reporter.dart`, `linux_resource_probe.dart`, `resource_sharing.dart`, `android/.../resources/ResourceProbe.kt`; admin: `static/js/device_resources.js`, `views/devices.js` |
 
 ## 2. Problem Statement
 
@@ -61,6 +61,17 @@ status, network kind/metered/rates and the app's own CPU/memory. Machine-wide CP
 `cpu.percent` is `null` there (the app's own figure is `pai.cpu_percent`). The Dart `ResourceReporter` adds the figures to the
 heartbeat while the switch is on; Profile has a "Share resource usage" switch.
 
+**Linux desktop (Flutter app, v1.5).** `LinuxResourceProbe` (`frontend/lib/device/linux_resource_probe.dart`) gives the same
+figures as `pai-device`, read from `/proc` and `/sys` without a new dependency: CPU and load, memory, the disk that holds the home
+folder (`df`), network rates of the interface with the default route only (VPN and container interfaces would count traffic twice),
+the machine's battery (a mouse's is skipped), NVIDIA GPUs (`nvidia-smi`, 3 s limit, asked again after 10 minutes when absent) and
+the app's own CPU and memory. CPU and network rates need two samples, so the first beat has `null` there. Before 1.5 the desktop
+app sent no figures at all (ISS-0473).
+
+**Admin rows (v1.5).** On the quiet device page and column, CPU, memory, disk, each GPU and the battery are meters
+(`resourceBars`); network, temperature and PAI's own use are labelled rows (`figureRows`). A figure that is missing keeps its row
+with the reason (Android does not let apps read the whole device's CPU use; this device has no battery; not reported).
+
 **Admin.** `GET /system/devices/{id}` adds the latest sample, the profile and the switch; `GET /system/devices/{id}/resources?range=
 
 **Admin live view (v1.4).** While a device is open on the admin Devices page (the column beside the list or the device's own
@@ -88,6 +99,7 @@ latest route), `node --test tests/admin/js/device_live.test.mjs tests/admin/js/d
 - Nothing routes on these figures yet; a shadow-mode scorer only records what it would pick ([PAI-ORCH-016](../01_orchestration/resource_aware_routing.md)). Planned: manifest hints, ranking after the hard checks, in-flight task counts kept on the
   server, a shadow mode that only logs the choice.
 - The Kotlin probe was reviewed but not compiled or run on a device; no test drives the real heartbeat timer in the app.
+- The macOS and Windows apps report no figures; the Linux app finds the network only through an IPv4 default route.
 - Desktop agents report `network.kind: unknown` and `metered: null`; no thermal data; GPUs only for NVIDIA.
 - The latest sample lives in memory: after a backend restart it is empty until the next heartbeat.
 - The live view is per backend instance: with several instances behind a balancer the event travels over NATS only when it is
@@ -111,6 +123,7 @@ the switch (including server-side enforcement and deletion), the admin endpoints
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-30 | 1.5 | The Linux desktop app reports its figures; every figure has its own labelled meter or row on the admin device page, a missing one says why (ISS-0473) |
 | 2026-12-17 | 1.4 | Admin live view: throttled admin-only `device.resources` event, `GET /system/devices/{id}/resources/latest`, the quiet Devices column and device page from the AdminDevices / AdminDeviceDetail boards (ISS-0386) |
 | 2026-12-13 | 1.3 | Added the owner-readable `GET /devices/{id}/resources/latest` (summary, switch honoured, stale and unavailable states) |
 | 2026-12-11 | 1.0 | Created |
