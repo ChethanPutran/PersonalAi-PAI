@@ -281,10 +281,7 @@ class TaskOrchestrator(Manager):
         self.speculative_planning = orchestrator_config.speculative_planning
         decomposer = getattr(self.planner, "goal_decomposer", None)
         if decomposer is not None:
-            decomposer.capability_retrieval = orchestrator_config.capability_retrieval
-            decomposer.capability_retriever = self._capability_retriever(
-                orchestrator_config, getattr(decomposer, "llm", None)
-            )
+            self.apply_tool_selection(orchestrator_config)
             decomposer.task_references = orchestrator_config.task_references
             decomposer.task_foreach = orchestrator_config.task_foreach
             decomposer.staged_planning = (
@@ -520,6 +517,16 @@ class TaskOrchestrator(Manager):
     # =============================================================
     # PUBLIC API
     # =============================================================
+
+    def apply_tool_selection(self, orchestrator_config: OrchestratorConfig) -> None:
+        """Use the configured way to choose the planner's tools, at startup and when the settings are reloaded."""
+        decomposer = getattr(self.planner, "goal_decomposer", None)
+        if decomposer is None:
+            return
+        # Built first, then swapped: a request being planned keeps the retriever it already asked.
+        retriever = self._capability_retriever(orchestrator_config, getattr(decomposer, "llm", None))
+        decomposer.capability_retriever = retriever
+        decomposer.capability_retrieval = orchestrator_config.capability_retrieval
 
     def _capability_retriever(self, orchestrator_config: OrchestratorConfig, llm: Any) -> CapabilityRetriever:
         """Who chooses the tools the planner is shown, with only the choosers the configured mode uses."""

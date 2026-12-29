@@ -10,6 +10,7 @@ swapped safely and says plainly what cannot:
                           web_search, maps, generation (providers, keys, auto order)                       -> their services
                           tracing.*, context.summary, memory.curation, appearance, alerts, backups schedule   -> their owners (see LIVE_GROUPS)
                           orchestration.planning_strategy (+ the staged_planning alias, staged_planning_max_stages)      -> TaskOrchestrator.strategies
+                          orchestration.capability_* (how the planner's tools are chosen)  -> GoalDecomposer.capability_retriever
   needs a restart         everything else (ports, database, storage, security, executors, ...)
 
 Nothing is half-applied: the new configuration is loaded and validated first, each live group either applies or reports
@@ -56,6 +57,16 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "orchestration.requirement_checklist",
         "orchestration.plan_check_llm",
         "orchestration.outcome_check_judge",
+    ),
+    "tool_selection": (
+        "orchestration.capability_retrieval",
+        "orchestration.capability_retrieval_mode",
+        "orchestration.capability_retrieval_families",
+        "orchestration.capability_keyword_ranking",
+        "orchestration.capability_rag_families",
+        "orchestration.capability_rag_timeout_seconds",
+        "orchestration.capability_selector_route",
+        "orchestration.capability_selector_timeout_seconds",
     ),
 }
 
@@ -253,6 +264,15 @@ def _reload_planning(context: Any, config: Any) -> str:
     return f"planning strategy: {registry.default.value}"
 
 
+def _reload_tool_selection(context: Any, config: Any) -> str:
+    """Swap how the tools the planner is shown are chosen (PAI-ORCH-003 section on capability retrieval)."""
+    context.orchestrator.apply_tool_selection(config.orchestration)
+    o = config.orchestration
+    if not o.capability_retrieval:
+        return "tool selection off: the planner is shown every tool"
+    return f"tool selection: {o.capability_retrieval_mode.value}, {o.capability_keyword_ranking.value} keywords"
+
+
 def _reload_alerts(context: Any, config: Any) -> str:
     """Hand the new rules to the running alert checks (PAI-OBS-010); the next check uses them."""
     service = getattr(context, "alerts", None)
@@ -274,6 +294,7 @@ _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "summary": _reload_summary,
     "memory_curation": _reload_memory_curation,
     "planning": _reload_planning,
+    "tool_selection": _reload_tool_selection,
     "appearance": _reload_appearance,
     "alerts": _reload_alerts,
     "backups": _reload_backups,
