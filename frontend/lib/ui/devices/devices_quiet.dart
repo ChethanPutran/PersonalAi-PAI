@@ -15,6 +15,7 @@ import '../../device/device_switches.dart';
 import '../../home/home_overview.dart';
 import '../../models/device.dart';
 import '../../models/device_state.dart';
+import '../shell/tab_navigator.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud_states.dart';
 import '../widgets/pai/pai.dart';
@@ -170,7 +171,8 @@ class _QuietDevicesState extends State<QuietDevices> {
     if (page == null) return widget.onOpenTerminal;
     return (d) {
       final nav = Navigator.of(context);
-      nav.push(MaterialPageRoute<void>(builder: (_) => page(d, () => nav.maybePop())));
+      // Kept while another tab is used: closing the page would end the shell.
+      nav.push(PaiKeptPageRoute<void>(builder: (_) => page(d, () => nav.maybePop())));
     };
   }
 

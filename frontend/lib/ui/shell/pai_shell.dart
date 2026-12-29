@@ -167,41 +167,48 @@ class PaiShell extends StatelessWidget {
       final hasMore = more.isNotEmpty;
       // On a tab that lives in More, the More item is the highlighted one.
       final selected = primary.contains(index) ? primary.indexOf(index) : (hasMore ? primary.length : 0);
-      return HudBackground(
-        animate: animateBackground,
-        child: HudBackdropScope(
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            body: SafeArea(bottom: false, child: body),
-            bottomNavigationBar: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: PaiColors.border)),
-              ),
-              child: NavigationBar(
-                selectedIndex: selected,
-                onDestinationSelected: (i) {
-                  if (i < primary.length) {
-                    onSelect(primary[i]);
-                  } else {
-                    _openMore(context, more);
-                  }
-                },
-                labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-                destinations: [
-                  for (final i in primary)
-                    NavigationDestination(
-                      icon: Icon(destinations[i].icon),
-                      selectedIcon: Icon(destinations[i].selectedIcon),
-                      label: destinations[i].label,
-                    ),
-                  if (hasMore)
-                    const NavigationDestination(
-                      key: Key('nav-more'),
-                      icon: Icon(Icons.apps_outlined),
-                      selectedIcon: Icon(Icons.apps),
-                      label: 'More',
-                    ),
-                ],
+      // System back goes to Home first; only Home leaves the app.
+      return PopScope<Object?>(
+        canPop: index == 0,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) onSelect(0);
+        },
+        child: HudBackground(
+          animate: animateBackground,
+          child: HudBackdropScope(
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              body: SafeArea(bottom: false, child: body),
+              bottomNavigationBar: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: PaiColors.border)),
+                ),
+                child: NavigationBar(
+                  selectedIndex: selected,
+                  onDestinationSelected: (i) {
+                    if (i < primary.length) {
+                      onSelect(primary[i]);
+                    } else {
+                      _openMore(context, more);
+                    }
+                  },
+                  labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                  destinations: [
+                    for (final i in primary)
+                      NavigationDestination(
+                        icon: Icon(destinations[i].icon),
+                        selectedIcon: Icon(destinations[i].selectedIcon),
+                        label: destinations[i].label,
+                      ),
+                    if (hasMore)
+                      const NavigationDestination(
+                        key: Key('nav-more'),
+                        icon: Icon(Icons.apps_outlined),
+                        selectedIcon: Icon(Icons.apps),
+                        label: 'More',
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
