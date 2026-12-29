@@ -24,6 +24,7 @@ class AuditEventType(StrEnum):
     DEVICE_RESOURCE_REPORTING_CHANGED = "device_resource_reporting_changed"
     WATCH_FAILURE_CONTEXT_CHANGED = "watch_failure_context_changed"
     DEVICE_TERMINAL_CHANGED = "device_terminal_changed"
+    DEVICE_SIGN_IN_CODE_ISSUED = "device_sign_in_code_issued"
     MANAGED_SERVER_CHANGED = (
         "managed_server_changed"  # a cloud server was created, started, stopped, changed or removed
     )

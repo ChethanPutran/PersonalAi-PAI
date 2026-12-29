@@ -90,6 +90,53 @@ class DeviceTokenResponse(BaseModel):
     device_id: str
 
 
+class EnrollmentTokenRequest(BaseModel):
+    """``device_id``: one of your devices that should sign in again; left out = a device that is new to PAI."""
+
+    device_id: str | None = None
+
+
+class EnrollmentTokenResponse(BaseModel):
+    """The code itself, shown once: the server keeps only its hash."""
+
+    enroll_token: str
+    device_id: str
+    expires_in_minutes: int
+
+
+@router.post("/enrollment-token", response_model=EnrollmentTokenResponse)
+async def create_enrollment_token(
+    payload: EnrollmentTokenRequest,
+    context: PAIAppContext = Depends(get_app_context),
+    user_id: str = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> EnrollmentTokenResponse:
+    """A sign-in code for a device you run yourself (``PAI_ENROLL_TOKEN``), so it never needs your password.
+
+    One use, 15 minutes; a newer code for the same device replaces it. The only way in for ``pai-device`` when the
+    account uses two-step verification (ISS-0377). Needs a login: a device credential cannot make codes."""
+    from pai.devices.enrollment import mint_enrollment
+    from pai.security.tokens.device_scope import ENROLLMENT_TTL
+
+    if payload.device_id is None:
+        device_id = str(uuid4())
+    else:
+        device_id = (await _owned_device(context, payload.device_id, user_id)).id
+    secret = await mint_enrollment(session, user_id, device_id)
+    await session.commit()
+    context.orchestrator.security_manager.audit_logger.record(
+        AuditEventType.DEVICE_SIGN_IN_CODE_ISSUED,
+        user_id=user_id,
+        device_id=device_id,
+        allowed=True,
+        reason="device sign-in code created",
+        metadata={"new_device": payload.device_id is None},
+    )
+    return EnrollmentTokenResponse(
+        enroll_token=secret, device_id=device_id, expires_in_minutes=int(ENROLLMENT_TTL.total_seconds() // 60)
+    )
+
+
 @router.post("/enroll", response_model=DeviceTokenResponse)
 async def enroll_device(payload: EnrollRequest, session: AsyncSession = Depends(get_db)) -> DeviceTokenResponse:
     """Public route (the device has no token yet). One secret, one use, 15 minutes; answers the same 401 for

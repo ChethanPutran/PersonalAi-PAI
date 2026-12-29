@@ -130,8 +130,9 @@ pai-server                                       # or: pai-server --config /path
 | YAML key | Environment variable | Default |
 |---|---|---|
 | `backend.url` | `PAI_BACKEND_URL` | required, e.g. `http://localhost:8000` |
-| `account.email` | `PAI_SERVER_EMAIL` (alias `PAI_USERNAME`) | required |
-| `account.password` | `PAI_SERVER_PASSWORD` | required (prefer the env var; if it is in a file, `chmod 600` it) |
+| | `PAI_ENROLL_TOKEN` | one-time sign-in code, see below; with it no e-mail or password is needed |
+| `account.email` | `PAI_SERVER_EMAIL` (alias `PAI_USERNAME`) | required without a sign-in code |
+| `account.password` | `PAI_SERVER_PASSWORD` | required without a sign-in code (prefer the env var; if it is in a file, `chmod 600` it) |
 | `device.name` / `device.type` | `PAI_DEVICE_NAME` / `PAI_DEVICE_TYPE` | hostname / `server` |
 | `paths.home` | `PAI_HOME` | `~/.pai` |
 | `paths.state_dir` / `plugin_dir` / `log_dir` | `PAI_STATE_DIR` / `PAI_PLUGIN_DIR` / `PAI_LOG_DIR` | `<home>/state`, `/plugins`, `/logs` |
@@ -139,6 +140,13 @@ pai-server                                       # or: pai-server --config /path
 | `timing.reconnect_min` / `reconnect_max` | | `1` / `60` seconds |
 | `timing.progress_keepalive` | | `20` seconds (keep well under the backend's 120 s stall limit) |
 | `remote_access.install` / `.invoke` | `PAI_REMOTE_INSTALL` / `PAI_REMOTE_INVOKE` | unset (`null`) |
+
+**Sign-in code (the only way in when the account uses two-step verification).** On the web page Settings > Devices press
+*Get a sign-in code* (a new machine) or *Sign-in code* on the device's own card (it keeps its name and switches). Start the
+agent with `PAI_ENROLL_TOKEN=<code>` within 15 minutes; in Docker, put the line in the `.env` file next to the compose file and
+run `docker compose up -d pai-device`. The code works once: the agent trades it for its own credential in
+`<state>/device_token`, which it renews by itself and which wins over an e-mail and password that are also set. Afterwards you
+can delete the line. A device that was off for more than 7 days needs a new code.
 
 `remote_access.*`: what other devices may do to **this** one. `true` / `false` means *this file decides*: when the
 agent starts it applies the value to the backend for this device (it signs in as the device's owner, the same
@@ -154,6 +162,7 @@ each device separately: turning them on for your phone does not turn them on for
 | Path | Contains | Deletable? |
 |---|---|---|
 | `~/.pai/state/device_id` | Persisted device id — reuse across restarts | Yes; new id will be minted on next start |
+| `~/.pai/state/device_token` | The credential from a sign-in code, renewed by the agent | Yes; the agent then needs a new code (or a password) |
 | `~/.pai/plugins/<id>/<version>/` | Installed plugin files, manifest, sha256 | Yes (agent re-downloads on next sync) |
 | `~/.pai/plugins/_downloads/` | Transient download staging | Yes, always safe |
 | `~/.cache/ms-playwright/` | Chromium binaries (Playwright plugins) | Yes; re-downloaded on next plugin install |
