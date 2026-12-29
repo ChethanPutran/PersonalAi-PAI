@@ -220,3 +220,21 @@ async def test_the_credit_currency_follows_the_config_live(tmp_path):
     assert "credits" in [a["group"] for a in (await run(ctx, new))["applied"]]
     summary = tracker.credits_summary()
     assert summary["currency"] == "INR" and summary["usd_exchange_rate"] == 85.5
+
+
+async def test_how_the_planners_tools_are_chosen_applies_live(tmp_path):
+    from pai.common.enums.planning import CapabilityRetrievalMode, CapabilityWordRanking
+
+    ctx, new = make(tmp_path)
+    decomposer = ctx.orchestrator.planner.goal_decomposer
+    new.orchestration.capability_retrieval = True
+    new.orchestration.capability_retrieval_mode = CapabilityRetrievalMode.LLM
+    r = await run(ctx, new)
+    assert r["ok"] and r["restart_required"] == [] and r["applied"][0]["group"] == "tool_selection"
+    assert decomposer.capability_retrieval and decomposer.capability_retriever.llm is not None
+    new.orchestration.capability_retrieval_mode = CapabilityRetrievalMode.KEYWORDS
+    new.orchestration.capability_keyword_ranking = CapabilityWordRanking.BM25
+    r = await run(ctx, new)
+    assert r["applied"][0]["detail"] == "tool selection: keywords, bm25 keywords" and r["restart_required"] == []
+    assert decomposer.capability_retriever.llm is None  # no model can be asked any more
+    assert S.get_path(ctx.running_settings, "orchestration.capability_retrieval_mode") == "keywords"

@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented; Verified for decomposer/verifier/retrieval behaviour; defects F7, F27 |
 | Created / Updated | 2026-12-11 / 2026-12-29 |
-| Version | 1.16 |
+| Version | 1.17 |
 | Related | [dependency_resolution.md](dependency_resolution.md), [task_output_transfer.md](task_output_transfer.md), [request_pipeline.md](../request_pipeline.md) |
 | Implementation references | `src/pai/planning/models.py` (`TaskSpec`, `Plan`), `goal_decomposer.py` (`GoalDecomposer`), `planner.py` (`Planner`), `plan_verifier.py` (`PlanVerifier`), `coverage.py`, `capability_select.py`, `llm_capability_select.py`, `device_hint.py`; prompt `prompts/planning/goal_decomposition` |
 
@@ -117,3 +117,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-29 | 1.14 | The family selector describes each family as a whole: `BuiltinPlugin.summaries` for built-ins, the connector file's `description` for connected services, the tools' names for the rest (`describe_family`, 140 characters), instead of the first 70 characters of its alphabetically first tool. Offline catalogue plus 10 connected services, 316 tier goals and paraphrases, `Qwen/Qwen3-32B-AWQ` at temperature 0, one run: every needed family chosen for 300 goals against 274 (5 goals got worse) | ISS-0452 |
 | 2026-12-29 | 1.15 | `llm` mode: when the model does not choose in time (or at all), the keyword selector does; `capability_selector_timeout_seconds` covers the whole choice; a failed second round keeps the chosen families whole. `hybrid` is unchanged | ISS-0467 |
 | 2026-12-29 | 1.16 | New retrieval modes `rag`, `rag_keywords`, `rag_llm_keywords`, the `bm25` word ranking and a script that compares every mode; the choice moved from `GoalDecomposer` to `CapabilityRetriever`. The default stays `keywords`; `config-dev.yaml` uses it too (was `hybrid`) | Try which way of choosing tools works best |
+| 2026-12-29 | 1.17 | The tool selection settings (`orchestration.capability_*`) apply with Reload system, without a restart (`TaskOrchestrator.apply_tool_selection`, group `tool_selection`) | ISS-0470 |
