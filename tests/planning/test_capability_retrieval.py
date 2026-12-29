@@ -84,6 +84,22 @@ async def test_keywords_choose_from_what_rag_left_when_the_model_fails():
     assert families(choice) <= {"camera", "torch"}
 
 
+async def test_every_step_says_what_it_kept_and_left_out():
+    choice = await retriever(Mode.RAG_LLM_KEYWORDS, Model("camera")).choose("take a selfie with the torch on", CAPS)
+    rag, llm = (step.trace() for step in choice.steps)
+    assert (rag["by"], rag["offered"], llm["by"], llm["offered"]) == ("rag", len(CAPS), "llm", len(rag["kept"]))
+    assert "music.get" in rag["left_out"] and "torch.get" in rag["kept"]
+    assert llm["kept"] == ["camera.get", "camera.set"] and "torch.get" in llm["left_out"]
+    assert set(rag["kept"]) | set(rag["left_out"]) == set(CAPS)
+
+
+async def test_a_step_that_could_not_tell_lists_nothing():
+    choice = await retriever(Mode.LLM, Model()).choose("take a photo with the camera", CAPS)
+    model, keywords = (step.trace() for step in choice.steps)
+    assert (model["reason"], model["confident"]) == ("llm_failed", False) and "kept" not in model
+    assert keywords["by"] == "keywords" and keywords["offered"] == len(CAPS)
+
+
 async def test_when_nobody_can_tell_the_narrowed_list_is_shown():
     choice = await retriever(Mode.RAG_KEYWORDS).choose(
         "a selfie outside today", CAPS

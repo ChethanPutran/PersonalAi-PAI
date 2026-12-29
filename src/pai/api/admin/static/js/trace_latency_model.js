@@ -64,7 +64,7 @@ function stepOf(node, parents) {
   return Object.hasOwn(STEPS, node.name) ? STEPS[node.name] : null;
 }
 
-/** First-token and thinking time of the one model call of `node`; null when there is none or several. A streamed call is
+/** First-token and reasoning time of the one model call of `node`; null when there is none or several. A streamed call is
  *  recorded next to its router span (under the same `parent`), any other call inside it. */
 function modelTiming(node, parent) {
   const calls = [];
@@ -75,7 +75,7 @@ function modelTiming(node, parent) {
   const res = calls[0].attributes?.response || {};
   const t = llmTiming(res);
   return {
-    firstTokenMs: t.ttftMs, thinkingMs: t.ttftMs != null && t.firstTextMs != null ? Math.max(0, t.firstTextMs - t.ttftMs) : null,
+    firstTokenMs: t.ttftMs, reasoningMs: t.reasoningMs, reasoningTokens: t.reasoningTokens, reasoningEstimated: t.reasoningEstimated,
     promptTokens: res.prompt_tokens ?? null, completionTokens: res.completion_tokens ?? null,
   };
 }

@@ -200,3 +200,5 @@ pre.jt-multi { margin: var(--s-0) 0 var(--s-0) 0; padding: var(--s-2); border-le
   .lat-other > span:empty, .lat-axis > span:empty { display: none; }
   .lat-step-track, .lat-axis-ends { grid-column: 1 / -1; grid-row: 2; }
 }
+.ov-select { display: flex; flex-direction: column; gap: var(--s-1); margin: var(--s-1) 0; }
+.ov-select-step { font-size: var(--fs-sm); }

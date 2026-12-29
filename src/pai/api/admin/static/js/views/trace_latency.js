@@ -2,17 +2,18 @@
 // steps inside it on their own time line. Numbers come from trace_latency_model.js. A step opens its span in the tree.
 import { h } from '../dom.js';
 import { fmtMs } from '../format.js';
+import { reasoningText } from '../trace_tree.js';
 
 let opened = { traceId: null, phase: null }; // the overview is drawn again while a request runs: keep the open part open
 
 const percent = (share) => (share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`);
 const sized = (el, style) => { Object.assign(el.style, style); return el; };
 
-/** What a model call spent its time on: "first token 5.28s · thinking 6.07s · 535 in, 170 out". */
+/** What a model call spent its time on: "first token 0.57s · reasoning 6.07s, about 150 tokens · 535 tokens in, 170 out". */
 function modelNote(m) {
   if (!m) return '';
   const tokens = m.promptTokens != null && m.completionTokens != null ? `${m.promptTokens} tokens in, ${m.completionTokens} out` : null;
-  return [m.firstTokenMs == null ? null : `first token ${fmtMs(m.firstTokenMs)}`, m.thinkingMs > 1 ? `thinking ${fmtMs(m.thinkingMs)}` : null, tokens].filter(Boolean).join(' · ');
+  return [m.firstTokenMs == null ? null : `first token ${fmtMs(m.firstTokenMs)}`, reasoningText(m, fmtMs), tokens].filter(Boolean).join(' · ');
 }
 
 function stepRow(step, phase, onOpen) {

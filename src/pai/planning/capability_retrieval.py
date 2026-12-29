@@ -7,6 +7,7 @@ narrowed list is shown, or everything if nothing narrowed it: a doubt never hide
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -38,12 +39,38 @@ STEPS: dict[CapabilityRetrievalMode, tuple[Chooser, ...]] = {
 
 
 @dataclass(frozen=True)
+class FilterStep:
+    """What one chooser did with the tools it was given."""
+
+    by: Chooser
+    selection: Selection
+    offered: tuple[str, ...]
+    ms: float
+
+    def trace(self) -> dict[str, Any]:
+        """For the trace. A chooser that could not tell filtered nothing: its list is not repeated."""
+        out: dict[str, Any] = {
+            "by": self.by,
+            "reason": self.selection.reason,
+            "confident": self.selection.confident,
+            "offered": len(self.offered),
+            "ms": round(self.ms, 1),
+        }
+        if self.selection.confident:
+            kept = set(self.selection.ids)
+            out["kept"] = sorted(kept)
+            out["left_out"] = sorted(set(self.offered) - kept)
+        return out
+
+
+@dataclass(frozen=True)
 class Choice:
     """The tools to show, who chose them, and what each chooser said (for the trace)."""
 
     selection: Selection
     by: Chooser
     notes: dict[str, Any] = field(default_factory=dict)
+    steps: tuple[FilterStep, ...] = ()
 
 
 @dataclass
@@ -72,13 +99,16 @@ class CapabilityRetriever:
         selection = Selection(sorted(capabilities), False, "no_chooser")
         by = Chooser.KEYWORDS
         failed = ""
+        steps: list[FilterStep] = []
         for step in STEPS[self.mode]:
+            started, offered = time.perf_counter(), tuple(pool)
             if step is Chooser.RAG:
                 if self.index is None or depends_on_history:
                     notes["rag_reason"] = "rag_follow_up" if depends_on_history else "rag_unavailable"
                     continue
                 async with get_tracer().span("capability_selector.rag", offered=len(capabilities)):
                     selection, by = await self.index.narrow(goal, capabilities, sticky=sticky), step
+                steps.append(FilterStep(step, selection, offered, (time.perf_counter() - started) * 1000))
                 notes.update(rag_confident=selection.confident, rag_reason=selection.reason)
                 if selection.confident:
                     narrowed, pool = selection, restrict(capabilities, selection)
@@ -88,6 +118,7 @@ class CapabilityRetriever:
                 if self.llm is None:
                     continue
                 selection = await self.llm.select(goal, pool, history=history, sticky=sticky)
+                steps.append(FilterStep(step, selection, offered, (time.perf_counter() - started) * 1000))
                 if not selection.confident and selection.reason not in FAILED_REASONS:
                     by = step
                     break  # the model did answer: it needs (nearly) all of them
@@ -96,6 +127,7 @@ class CapabilityRetriever:
                     selection = select_capabilities(
                         goal, pool, top_families=self.keyword_families, sticky=sticky, ranking=self.ranking
                     )
+                steps.append(FilterStep(step, selection, offered, (time.perf_counter() - started) * 1000))
                 notes.update(keywords_confident=selection.confident, keywords_reason=selection.reason)
             by = step
             if selection.confident:
@@ -105,4 +137,4 @@ class CapabilityRetriever:
             notes["fallback_from"] = failed
         if not selection.confident and narrowed is not None:
             selection, by = narrowed, Chooser.RAG
-        return Choice(selection, by, notes)
+        return Choice(selection, by, notes, tuple(steps))
