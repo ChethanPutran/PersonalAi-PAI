@@ -16,3 +16,4 @@ html[data-look="quiet"] .q-traces .q-tt-table td .chip { max-width: 100%; overfl
 html[data-look="quiet"] .q-traces .q-tt-detail[hidden] { display: none !important; }
 html[data-look="quiet"] .q-traces .q-tt-detail td::before { content: none !important; }
 html[data-look="quiet"] .q-traces .q-tt-detail .ov-io { width: 100%; text-align: left; }
+@media (prefers-color-scheme: light) { html[data-look="quiet"] .lat { --lat-before: #2563EB; } }
