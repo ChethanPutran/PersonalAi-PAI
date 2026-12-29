@@ -20,8 +20,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
-from numpy.typing import NDArray
 from loguru import logger
+from numpy.typing import NDArray
 
 from pai.orchestration.builtin_metadata import family_keywords, family_summary
 from pai.planning.capability_select import ALWAYS_PREFIXES, MIN_GOAL_TOKENS, SYNONYMS, Selection, tokens
