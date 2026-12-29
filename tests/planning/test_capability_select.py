@@ -1,7 +1,10 @@
 """Capability retrieval: the planner is shown the capabilities that fit the request, or everything."""
 
+import asyncio
 import json
 from types import SimpleNamespace
+
+import pytest
 
 import pai.orchestration.builtin_plugin_list  # noqa: F401
 import pai.planning.goal_decomposer as gd
@@ -280,6 +283,33 @@ async def test_hybrid_uses_keywords_when_confident_and_the_model_when_not(monkey
     d.capability_selector_hybrid = True
     await d.decompose("zzz qqq www", {"user_id": "u"})  # keywords match nothing -> model
     assert len(prompts) == 2 and "Families" in prompts[0] and "flashlight.set" not in prompts[1]
+
+
+@pytest.mark.parametrize("answer", ["I do not know", "slow"])
+async def test_llm_mode_falls_back_to_keywords_when_the_model_does_not_choose(monkeypatch, answer):
+    from pai.planning.llm_capability_select import LLMCapabilitySelector
+
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)
+
+    class Selector:
+        async def generate_request(self, request, route=None):
+            if answer == "slow":
+                await asyncio.sleep(5)
+            return SimpleNamespace(content=answer)
+
+    spans = _spans(monkeypatch)
+    d.capability_selector = LLMCapabilitySelector(Selector(), timeout_seconds=0.3)
+    await d.decompose("take my photo", {"user_id": "u"})
+    assert "- camera.capture" in prompts[0] and "- flashlight.set" not in prompts[0]
+    sel = next(sp.attrs for n, sp in spans if n == "capability_selector.select")
+    assert sel["by"] == "keywords" and sel["confident"] and sel["fallback_from"].startswith("llm_")
+
+    prompts.clear()
+    d = _decomposer(monkeypatch, [_plan("camera.capture")], prompts)
+    d.capability_selector = LLMCapabilitySelector(Selector(), timeout_seconds=0.3)
+    await d.decompose("zzz qqq www", {"user_id": "u"})  # keywords cannot tell either: everything is shown
+    assert "- flashlight.set" in prompts[0]
 
 
 class _RecSpan(_Span):

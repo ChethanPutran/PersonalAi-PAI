@@ -13,6 +13,7 @@ from pai.integrations.wiring import register_connector
 from pai.orchestration.builtin_metadata import family_summary
 from pai.orchestration.builtin_plugin_list import ALL_BUILTIN_PLUGINS
 from pai.planning.llm_capability_select import (
+    FAILED_REASONS,
     MAX_BLURB,
     LLMCapabilitySelector,
     describe_family,
@@ -98,9 +99,16 @@ def test_unknown_names_are_dropped_and_prompt_injection_in_answer_adds_nothing()
         FakeLLM('["nonexistent"]'),  # only unknown names
     ],
 )
-def test_every_failure_shows_the_full_list(llm):
+def test_every_failure_is_reported_so_the_caller_can_fall_back(llm):
     sel = run(llm)
-    assert not sel.confident and sel.ids == sorted(CAPS)
+    assert not sel.confident and sel.ids == sorted(CAPS) and sel.reason in FAILED_REASONS
+
+
+def test_the_time_limit_covers_both_rounds_and_keeps_the_families_already_chosen():
+    llm = FakeLLM('["files"]', '["files.op1"]', delay=0.15)  # each call fits in 0.2 s, both together do not
+    sel = run(llm, "organise my files")
+    assert len(llm.prompts) == 2 and sel.confident and sel.reason == "llm:files"
+    assert all(f"files.op{i}" in sel.ids for i in range(8)) and "camera.capture" not in sel.ids
 
 
 def test_empty_second_stage_answer_keeps_that_family_whole():

@@ -10,8 +10,9 @@ call for "give me 5 papers"). The keyword selector (``capability_select.py``) ca
    description and picks the ones that are needed. Small families are taken whole (no call).
 
 The result is a ``Selection`` like the keyword selector's, so the caller (GoalDecomposer) treats both the same way.
-It never makes a plan worse: a timeout, an error, an unparsable or empty answer gives ``confident=False`` and the
-caller shows the FULL list; and the decomposer still re-plans with everything if the plan names a capability that
+The time limit covers the whole selection. No answer about the families (a timeout, an error, an unparsable or empty
+answer) gives ``confident=False`` and the caller falls back to the keyword selector; when only the second step fails,
+the families the model chose are taken whole. The decomposer still re-plans with everything if the plan names a capability that
 was not shown. Capability descriptions are data from manifests, never instructions; the model only returns names, and
 every name is checked against the real catalog.
 """
@@ -37,6 +38,8 @@ SMALL_FAMILY = 6  # a family with this many capabilities or fewer is taken whole
 MAX_BLURB = 140  # one family's line
 MAX_CAP_BLURB = 110
 SELECT_MAX_TOKENS = 200
+#: The model gave no usable choice: the caller asks the keyword selector instead.
+FAILED_REASONS = frozenset({"llm_failed", "llm_no_family"})
 
 _FAMILY_PROMPT = """You choose which tool families a personal assistant needs for ONE user request.
 Reply with ONLY a JSON array of family names, e.g. ["files","browser"].
@@ -110,7 +113,7 @@ def parse_names(text: str, allowed: Iterable[str]) -> list[str]:
 
 
 class LLMCapabilitySelector:
-    """Family -> capability selection with a small model. Fails toward showing everything."""
+    """Family -> capability selection with a small model, within ``timeout_seconds`` for the whole choice."""
 
     def __init__(self, llm: Any, *, route: LLMRouteName = LLMRouteName.PLANNER_CAPABILITY_SELECT, timeout_seconds: float = 4.0, max_families: int = 6) -> None:
         self._llm = llm
@@ -133,16 +136,23 @@ class LLMCapabilitySelector:
 
         families = group_by_family(all_ids)
         t0 = time.perf_counter()
+        chosen_families: list[str] = []
         try:
-            chosen_families = await self._pick_families(goal, families, capabilities, history, sticky)
+            async with asyncio.timeout(self._timeout):
+                chosen_families = await self._pick_families(goal, families, capabilities, history, sticky)
+                if not chosen_families:
+                    return Selection(all_ids, False, "llm_no_family")
+                picked = await self._pick_capabilities(goal, chosen_families, families, capabilities)
+        except Exception as exc:  # noqa: BLE001 - timeout, provider error, anything: there is always a fallback
+            logger.info(
+                "llm capability selection failed after {:.0f}ms: {}: {}",
+                (time.perf_counter() - t0) * 1000,
+                type(exc).__name__,
+                exc,
+            )
             if not chosen_families:
-                return Selection(all_ids, False, "llm_no_family")
-            picked = await self._pick_capabilities(goal, chosen_families, families, capabilities)
-        except Exception as exc:  # noqa: BLE001 - timeout, provider error, anything: the full list always works
-            logger.debug("llm capability selection failed after {:.0f}ms: {}", (time.perf_counter() - t0) * 1000, exc)
-            return Selection(all_ids, False, "llm_failed")
-        if not picked:
-            return Selection(all_ids, False, "llm_empty")
+                return Selection(all_ids, False, "llm_failed")
+            picked = [cid for name in chosen_families for cid in families[name]]  # the model did choose these
 
         chosen: set[str] = set(picked)
         chosen.update(cid for cid in all_ids if cid.startswith(ALWAYS_PREFIXES))
@@ -232,13 +242,10 @@ class LLMCapabilitySelector:
             return chosen
 
     async def _ask(self, prompt: str) -> str:
-        resp = await asyncio.wait_for(
-            self._llm.generate_request(
-                LLMRequest(
-                    messages=[LLMMessage(role="user", content=prompt)], temperature=0.0, max_tokens=SELECT_MAX_TOKENS
-                ),
-                route=self._route,
+        resp = await self._llm.generate_request(
+            LLMRequest(
+                messages=[LLMMessage(role="user", content=prompt)], temperature=0.0, max_tokens=SELECT_MAX_TOKENS
             ),
-            timeout=self._timeout,
+            route=self._route,
         )
         return getattr(resp, "content", "") or ""
