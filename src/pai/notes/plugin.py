@@ -45,6 +45,7 @@ def notes_plugin_info() -> PluginInfo:
 PLUGIN = BuiltinPlugin(
     id="notes",
     title="Notes",
+    summaries={"notes": "Create, find, read, change or delete the user's notes kept in PAI"},
     requires=("note_store",),
     info=notes_plugin_info,
     keywords="note notes memo jot journal",

@@ -43,6 +43,9 @@ def agent_plugin_info() -> PluginInfo:
 PLUGIN = BuiltinPlugin(
     id="agent",
     title="Agents",
+    summaries={
+        "agent": "Start, message, check or stop a long-running AI agent that works through a big or open-ended job by itself",
+    },
     requires=("agent_runtime",),
     info=agent_plugin_info,
     keywords="agent background autonomous long running monitor watch keep working",

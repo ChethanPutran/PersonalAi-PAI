@@ -25,6 +25,7 @@ from pai.integrations.servers.local import LocalServers
 from pai.integrations.service import IntegrationService
 from pai.notifications.feed import NewNotification, NotificationFeed, NotificationKind, NotificationLevel, SubjectType
 from pai.orchestration.builtin_metadata import (
+    register_family_summary,
     register_keywords,
     register_literal,
     register_private,
@@ -42,6 +43,7 @@ def register_connector(spec: ConnectorSpec, plugins: PluginManager) -> None:
     """Tell the safety and planning code what a service's tools are, from its connector file."""
     plugins.register_service(service_manifest(spec))
     register_keywords(spec.id, spec.keywords)
+    register_family_summary(spec.id, f"{spec.name}: {spec.description}")
     for tool, rule in spec.tools.items():
         capability = spec.capability_id(tool)
         register_risk(capability, EFFECT_POLICIES[rule.effect].risk)

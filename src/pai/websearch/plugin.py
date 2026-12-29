@@ -44,6 +44,10 @@ def web_search_plugin_info() -> PluginInfo:
 PLUGIN = BuiltinPlugin(
     id="web_search",
     title="Web search",
+    summaries={
+        "web": "Search the web, news and images, and read what a web page is about",
+        "research": "Search academic papers (arXiv, Google Scholar)",
+    },
     prefixes=("web.", "research."),
     requires=("web_search",),
     info=web_search_plugin_info,

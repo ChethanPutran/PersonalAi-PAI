@@ -29,11 +29,12 @@ from loguru import logger
 
 from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
+from pai.orchestration.builtin_metadata import family_summary
 from pai.planning.capability_select import ALWAYS_PREFIXES, Selection
 from pai_trace.tracer import get_tracer
 
 SMALL_FAMILY = 6  # a family with this many capabilities or fewer is taken whole
-MAX_BLURB = 70
+MAX_BLURB = 140  # one family's line
 MAX_CAP_BLURB = 110
 SELECT_MAX_TOKENS = 200
 
@@ -76,6 +77,17 @@ def group_by_family(capabilities: Iterable[str]) -> dict[str, list[str]]:
 
 def _one_line(text: Any, limit: int) -> str:
     return " ".join(str(text or "").split())[:limit]
+
+
+def describe_family(name: str, ids: Sequence[str]) -> str:
+    """What a family is for, in one line: its registered summary, else the names of its tools.
+
+    Never one tool's description: the first of ``transfer`` is "Cancel one of the user's file transfers", which hides
+    the family from "send this file to my laptop" (ISS-0452)."""
+    text = _one_line(family_summary(name), MAX_BLURB + 1) or "tools: " + ", ".join(i.split(".", 1)[-1] for i in ids)
+    if len(text) <= MAX_BLURB:
+        return text
+    return text[:MAX_BLURB].rsplit(" ", 1)[0].rstrip(" ,;:") + " ..."
 
 
 def parse_names(text: str, allowed: Iterable[str]) -> list[str]:
@@ -151,8 +163,7 @@ class LLMCapabilitySelector:
     ) -> list[str]:
         lines = []
         for name, ids in families.items():
-            blurb = _one_line((capabilities[ids[0]] or {}).get("description"), MAX_BLURB)
-            lines.append(f"- {name} ({len(ids)}): {blurb}")
+            lines.append(f"- {name} ({len(ids)}): {describe_family(name, ids)}")
         prev = sorted({family_of(c) for c in sticky if c in capabilities})
         prompt = _FAMILY_PROMPT.format(
             families="\n".join(lines),

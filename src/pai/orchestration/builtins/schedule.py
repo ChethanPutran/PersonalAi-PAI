@@ -379,6 +379,7 @@ def build_schedule_capabilities(
 PLUGIN = BuiltinPlugin(
     id="schedule",
     title="Schedules",
+    summaries={"schedule": "Reminders and actions that run later or repeatedly: create, list, cancel"},
     requires=("session_factory", "scheduler_service"),
     trusted_output=("schedule.",),
     build=lambda deps: build_schedule_capabilities(
