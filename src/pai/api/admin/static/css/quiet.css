@@ -373,11 +373,8 @@ html[data-look="quiet"] .q-traces .tabs.trace-views.hidden { display: none; }
 html[data-look="quiet"] .q-traces .trace-views .tab { height: 30px; padding: 0 var(--s-4); border: 0; border-radius: 7px; }
 html[data-look="quiet"] .q-traces .trace-views .tab[aria-selected="true"] { background: var(--q-card); color: var(--text); box-shadow: var(--shadow-1); }
 html[data-look="quiet"] .q-traces .trace-views .tab[aria-selected="true"]::after { display: none; }
-html[data-look="quiet"] .q-traces .trace-overview { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); padding: 0; }
+html[data-look="quiet"] .q-traces .trace-overview { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); padding: 0; }
 html[data-look="quiet"] .q-traces .trace-overview.hidden { display: none; }
-html[data-look="quiet"] .q-traces .trace-overview > * { grid-column: 1 / -1; }
-html[data-look="quiet"] .q-traces .trace-overview > #ov-route { grid-column: 1; grid-row: 1; }
-html[data-look="quiet"] .q-traces .trace-overview > #ov-memory { grid-column: 2; grid-row: 1; }
 html[data-look="quiet"] .q-traces .ov-totals .stat-chip { display: none; }
 html[data-look="quiet"] .q-traces .ov-totals:not(:has(.ov-links)) { display: none; }
 html[data-look="quiet"] .q-traces .ov-section { margin: 0; padding: var(--s-4) var(--s-4h); border: 1px solid var(--line); border-radius: 12px; background: var(--q-card); min-width: 0; overflow-x: auto; }
