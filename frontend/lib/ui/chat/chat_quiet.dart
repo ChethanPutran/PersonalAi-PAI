@@ -663,7 +663,10 @@ class QuietDayStamp extends StatelessWidget {
 
 /// What the user wrote: files sent with it as small cards, then the text in an accent bubble at the right.
 class QuietUserMessage extends StatelessWidget {
-  const QuietUserMessage({super.key, required this.message});
+  const QuietUserMessage({super.key, required this.message, this.actions});
+
+  /// Copy and Edit, under the bubble.
+  final Widget? actions;
   final ChatMessage message;
 
   @override
@@ -736,6 +739,7 @@ class QuietUserMessage extends StatelessWidget {
                     style: TextStyle(fontSize: phone ? 15 : 14.5, height: phone ? 1.4 : 1.45, color: d.onAccent),
                   ),
                 ),
+                ?actions,
               ],
             ),
           ),
@@ -772,8 +776,12 @@ class QuietAssistantMessage extends StatelessWidget {
     this.progress,
     this.onShowSteps,
     this.approval,
+    this.actions,
     this.footer,
   });
+
+  /// Copy, under the finished reply.
+  final Widget? actions;
 
   /// Shown under the finished reply ("Save as skill").
   final Widget? footer;
@@ -834,6 +842,7 @@ class QuietAssistantMessage extends StatelessWidget {
                       child: BlinkingCursor(color: context.design.accentText, width: 2),
                     ),
                   ),
+                ?actions,
                 ?footer,
               ],
             ),
