@@ -71,6 +71,7 @@ Confirmed: admin routes require the admin dependency (route inventory: `admin` 2
 | 2026-12-29 | 1.3 | Closing a row of the trace tree closes all its children too (`toggleBranch`), and its triangle sits beside the row, after the indent | ISS-0460 |
 | 2026-12-29 | 1.4 | Pages load their scripts and styles from `/admin/static/v/<version>/...` (`static_app.version_assets`): the version changes with any file, so no browser, proxy or CDN cache can hand out old files after an update. A tab open during a deploy reloads itself once when a new view cannot link to its old modules (`js/stale_page.js`) | ISS-0463 |
 | 2026-12-29 | 1.5 | The Traces list uses the same `fit` layout as Tasks: the filter bar and the column heads stay, only the rows scroll; back from a trace the list is where it was | ISS-0469 |
+| 2026-12-30 | 1.5.1 | The admin policy allows `media-src blob:` (ISS-0509) | Voice samples and the speech test could not be played |
 
 ## Deep audit 2026-12-11
 

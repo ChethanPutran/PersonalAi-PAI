@@ -28,7 +28,7 @@ export function streamAndVoiceCards(voice) {
   const ttsBtn = btn('Speak', { ic: 'speaker', variant: 'primary', disabled: !voice.available, onclick: () => busy(ttsBtn, async () => {
     try {
       const res = await api('POST', '/admin/test/tts', { body: { text: ttsText.value }, raw: true });
-      const blob = await res.blob(); audio.src = URL.createObjectURL(blob); audio.classList.remove('hidden'); await audio.play().catch(() => {});
+      const blob = await res.blob(); audio.src = URL.createObjectURL(blob); audio.classList.remove('hidden'); await audio.play().catch((e) => { if (e.name !== 'NotAllowedError') throw e; });  // not allowed = press play yourself
     } catch (e) { toast(e.message, 'error', { title: 'TTS failed' }); }
   }) });
   const file = h('input', { type: 'file', accept: '.wav,audio/wav', class: 'input', 'aria-label': 'Audio file to transcribe', disabled: !voice.available });
