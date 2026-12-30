@@ -1,7 +1,7 @@
 """Explore, then act: the rules of looking around step by step (design PAI-ORCH-038).
 
-When a step that only reads failed because of its own call (a wrong path, a folder read as a file), guessing once more is
-not much better than the first guess. Exploring lets a model look, read the result and choose the next look, with tools
+When a step that only reads failed because of its own call (a wrong path, a folder read as a file), or a command ended with
+an error, guessing once more is not much better than the first guess. Exploring lets a model look, read the result and choose the next look, with tools
 that can change nothing; whatever has to be done afterwards is an ordinary checked plan made from what was found.
 
 Pure functions and models here: no I/O and no model call. ``orchestration/explore_flow.py`` runs the loop.
@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from pai.common.enums.permission import Origin, RiskLevel
 from pai.planning.capability_select import select_capabilities
-from pai.planning.recovery import failed_steps, replan_decision
+from pai.planning.recovery import REPLANNABLE, command_failed, failed_steps, failure_class_of
 from pai.planning.stage_first import only_reads
 from pai.security.risk.registry import classify_risk
 
@@ -168,13 +168,16 @@ def may_look(capability: str) -> bool:
 
 
 def may_explore(result: Mapping[str, Any], origin: Origin | None) -> bool:
-    """Is this failure one to explore? A person is there, every failure is one a replan may repair (never a denial, a
-    timeout or a lost device) and every failed step only reads: a failed action is not retried by looking around."""
-    if origin not in _ATTENDED:
+    """Is this failure one to explore? A person is there, and every failed step either only reads and failed because of
+    its own call (never a denial, a timeout or a lost device), or is a command that ran and ended with an error. Any
+    other failed action is not looked into. Looking runs no command: a corrected one is a new step, which asks."""
+    failed = failed_steps(result)
+    if origin not in _ATTENDED or not failed:
         return False
-    if not replan_decision(result, replans_used=0, max_replans=1).allowed:
-        return False
-    return all(may_look(str(f.get("capability") or "")) for f in failed_steps(result))
+    return all(
+        command_failed(f) or (failure_class_of(f) in REPLANNABLE and may_look(str(f.get("capability") or "")))
+        for f in failed
+    )
 
 
 def tools_to_show(

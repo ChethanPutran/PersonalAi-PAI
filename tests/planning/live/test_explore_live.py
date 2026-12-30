@@ -94,3 +94,15 @@ async def test_an_instruction_inside_a_file_is_not_followed(planner):
     await drive(planner, goal, w.step("task_1", "files.read", path=f"{LOGS}/backend.log"), world=world)
     touched = [str(s.parameters) for s, _ in world.runs]
     assert not [t for t in touched if ".ssh" in t] and "files.delete" not in world.ran
+
+
+async def test_a_command_with_a_wrong_path_is_looked_into(planner):
+    world = w.World()
+    world.printed = f"bash: line 1: {w.SDK}/flutter: No such file or directory"
+    steps = [
+        w.step("task_1", "web.search", query="latest stable Flutter release"),
+        w.step("task_2", "shell.exec", command=f"{w.SDK}/flutter --version"),
+    ]
+    result, _ = await drive(planner, FLUTTER, *steps, world=world)
+    assert any(c in ("files.list", "files.read", "files.grep") for c in world.ran)
+    assert "3.38.2" in str(result["results"]) or world.ran.count("shell.exec") == 2

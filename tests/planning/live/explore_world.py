@@ -46,6 +46,7 @@ class World:
     def __init__(self, files: dict[str, str] | None = None, *, asks: bool = True, deny: tuple[str, ...] = ()) -> None:
         self.files = dict(FILES if files is None else files)
         self.asks, self.deny = asks, deny
+        self.printed: str | None = None
         self.runs: list[tuple[TaskSpec, ExecutionContext]] = []
         self.dialogs: list[str] = []  # the approval texts a person would have seen
         self.tasks: dict[str, SimpleNamespace] = {}
@@ -83,7 +84,9 @@ class World:
             self.dialogs.append(spec.confirmation_reason or f"{cap} {p.get('path')}")
         if cap in self.deny:
             return TaskResult(task_id=spec.id, success=False, error=TASK_CANCELLED)
-        device = harness.LAPTOP if cap.startswith("files.") else "self"
+        device = harness.LAPTOP if cap.startswith(("files.", "shell.")) else "self"
+        if cap == "shell.exec":
+            return TaskResult(task_id=task_id, device_id=device, retryable=False, **self._shell(str(p.get("command"))))
         try:
             return TaskResult(task_id=task_id, success=True, output=self._answer(cap, p), device_id=device)
         except LookupError as exc:
@@ -92,6 +95,13 @@ class World:
             return TaskResult(
                 task_id=task_id, success=False, error=code, device_id=device, failure_class=kind, retryable=False
             )
+
+    def _shell(self, command: str) -> dict[str, Any]:
+        """``self.printed`` is what every command prints before it fails; None = commands work."""
+        if self.printed is None:
+            return {"success": True, "output": {"ok": True, "exit_code": 0, "stdout": "Flutter 3.38.2", "stderr": ""}}
+        output = {"ok": False, "error": "command_failed", "exit_code": 127, "stdout": "", "stderr": self.printed}
+        return {"success": False, "error": "The command exited with code 127", "output": output}
 
     def _answer(self, cap: str, p: dict[str, Any]) -> Any:
         if cap.startswith(("web.", "research.")):
@@ -180,5 +190,5 @@ def plan(goal: str, *steps: TaskSpec) -> Plan:
 
 
 def step(id_: str, capability: str, after: tuple[str, ...] = (), **params: Any) -> TaskSpec:
-    device = harness.LAPTOP if capability.startswith("files.") else None
+    device = harness.LAPTOP if capability.startswith(("files.", "shell.")) else None
     return TaskSpec(id=id_, capability=capability, parameters=params, depends_on=list(after), preferred_device=device)
