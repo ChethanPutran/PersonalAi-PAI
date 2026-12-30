@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pai.planning.models import TaskSpec
+from pai.tasks.command_output import COMMAND_FAILED_CODE, without_start_failures
 from pai.tasks.failure import FailureClass, classify_failure
 
 REPLANNABLE = frozenset(
@@ -35,8 +36,8 @@ REPLANNABLE = frozenset(
     }
 )
 COMMAND_CAPABILITY_ID = "shell.exec"
-COMMAND_FAILED_CODE = "command_failed"  # the Shell plugins' code: the command ran and ended with an error
-#: The system said no to the command. That is a denial like any other: never worked around.
+#: A program was refused something. That is a denial like any other: never worked around. The shell not being able to
+#: START a program is not one (it says "Permission denied" for a folder): ``command_output.without_start_failures``.
 _COMMAND_DENIED = re.compile(
     r"permission denied|not permitted|password is required|not in the sudoers|\bdenied\b", re.I
 )
@@ -84,7 +85,8 @@ def command_failed(entry: Mapping[str, Any]) -> bool:
         return False
     if output.get("ok") is not False or output.get("error") != COMMAND_FAILED_CODE:
         return False
-    return not _COMMAND_DENIED.search(f"{output.get('stderr') or ''}\n{output.get('stdout') or ''}")
+    refusals = without_start_failures(str(output.get("stderr") or ""))
+    return not _COMMAND_DENIED.search(f"{refusals}\n{output.get('stdout') or ''}")
 
 
 def replan_decision(result: Mapping[str, Any], *, replans_used: int, max_replans: int) -> ReplanDecision:

@@ -23,6 +23,7 @@ from pai.planning.capability_select import select_capabilities
 from pai.planning.recovery import REPLANNABLE, command_failed, failed_steps, failure_class_of
 from pai.planning.stage_first import only_reads
 from pai.security.risk.registry import classify_risk
+from pai.tasks.failure import FailureClass
 
 MAX_PARALLEL_LOOKS = 3
 MAX_TOOLS_SHOWN = 15
@@ -35,6 +36,8 @@ EXPLORE_STAGE = 50  # keeps the looks' runtime tasks apart from stages (1..4) an
 EXPLORE_TAINT_PARAM = "explore"
 #: A person has to be there to answer an approval, so nothing that runs unattended explores.
 _ATTENDED = frozenset({Origin.USER_DIRECT, Origin.VOICE})
+#: Opening something that is not there did nothing, so finding it first is safe. Opening it again asks again.
+_OPENING = frozenset({"app.open"})
 _TOO_RISKY = frozenset({RiskLevel.HIGH, RiskLevel.CRITICAL})
 
 
@@ -169,13 +172,16 @@ def may_look(capability: str) -> bool:
 
 def may_explore(result: Mapping[str, Any], origin: Origin | None) -> bool:
     """Is this failure one to explore? A person is there, and every failed step either only reads and failed because of
-    its own call (never a denial, a timeout or a lost device), or is a command that ran and ended with an error. Any
-    other failed action is not looked into. Looking runs no command: a corrected one is a new step, which asks."""
+    its own call (never a denial, a timeout or a lost device), or is a command that ran and ended with an error, or tried
+    to open something that is not there. Any other failed action is not looked into. Looking runs no command and opens
+    nothing: a corrected step is a new one, which asks."""
     failed = failed_steps(result)
     if origin not in _ATTENDED or not failed:
         return False
     return all(
-        command_failed(f) or (failure_class_of(f) in REPLANNABLE and may_look(str(f.get("capability") or "")))
+        command_failed(f)
+        or (failure_class_of(f) in REPLANNABLE and may_look(str(f.get("capability") or "")))
+        or (f.get("capability") in _OPENING and failure_class_of(f) is FailureClass.MISSING_DEPENDENCY)
         for f in failed
     )
 
