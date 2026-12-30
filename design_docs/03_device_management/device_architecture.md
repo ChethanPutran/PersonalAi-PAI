@@ -10,8 +10,8 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (core covered by few tests, see section 7) |
 | Owner | Device management |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2026-12-30 |
+| Version | 1.1 |
 | Related Documents | [device_registration.md](device_registration.md), [remote_execution.md](remote_execution.md), [device_agent_package.md](device_agent_package.md), [capability_routing.md](../01_orchestration/capability_routing.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/devices/manager.py` (`DeviceManager`), `registry.py` (`DeviceRegistry`), `models.py` (`DeviceInfo`, `DeviceFrame`, `DeviceMessage`, `DeviceStatus`), `websocket.py` (`WebSocketDeviceConnection`), `connection.py`, `capabilities.py`, `src/pai/api/routes/devices.py`, `src/pai/storage/repositories/device.py` |
@@ -51,7 +51,7 @@ receive results. The device that receives a request is not necessarily the one t
 
 1. Token from the query string must decode as a login token (`decode_access_token`) or as a device token for exactly this device id. Failure: the socket is accepted, an `error` frame is sent, then close 4401 (`missing_token` / `invalid_token`).
 2. Unknown device id: `error` `device_register_failed`, close 4500. Device owned by another user: close 4003 (`device_not_owned`).
-3. `WebSocketDeviceConnection.connect()` then `DeviceManager.attach_connection()`: an older connection for the same id is closed, status ONLINE (registry and DB), events `DEVICE_STATUS` and `DEVICE_CONNECTED`, router cache invalidated, and `device.presence` pushed to the owner's other connected devices.
+3. `WebSocketDeviceConnection.connect()` then `DeviceManager.attach_connection()`: an older connection for the same id is closed with code 4409 ("replaced", `WS_CLOSE_REPLACED`), status ONLINE (registry and DB), events `DEVICE_STATUS` and `DEVICE_CONNECTED`, router cache invalidated, and `device.presence` pushed to the owner's other connected devices.
 4. The server sends one `connected` frame: `device_id`, `remote_access` {install, invoke}, `device_switches` {allow_log_streaming, allow_terminal}. Then it syncs watches and re-opens waiting channels.
 5. Loop: each frame is validated into `DeviceFrame` and dispatched by `dispatch_device_frame` (`ping`, `heartbeat`, `result`, `control_ack`, `stream.*`, `plugin.progress`, `channel.*`, `terminal.*`, `event` incl. `agent_ready` and `watch.report`). Unknown types are logged. A malformed frame is skipped, not fatal.
 6. No frame for 90 s ends the loop (`HEARTBEAT_TIMEOUT_SECONDS`); the agent sends a heartbeat every `heartbeat_interval` (device `config.py`).
@@ -96,5 +96,6 @@ Implemented. Run on 2026-12-11: `tests/devices tests/managed_servers tests/secur
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-30 | 1.1 | A replaced connection is closed with 4409. The app then stays off until the user picks "Use here"; before, two copies of the app with one device id closed each other for ever. App versions before this, and `pai-device`, treat 4409 as any other close and reconnect | ISS-0506 |
 
 **Change 2026-12-22 (low-severity issue pass):** ISS-0023/0024/0026: stale docstrings and READMEs corrected; `STREAME_FRAME` -> `STREAM_FRAME` (wire value unchanged) and `DeviceMessage.sucess` -> `success`; tests `tests/devices/test_registry_and_isolation.py` (no-`pai`-import AST test, `DeviceRegistry`).

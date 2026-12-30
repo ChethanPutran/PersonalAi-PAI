@@ -8,7 +8,13 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../protocol/device_enums.dart';
 
-enum DeviceConnectionState { disconnected, connecting, connected, reconnecting }
+/// [replaced]: another copy of the app took over this device's connection. This one waits for the user
+/// ([DeviceConnectionService.retryNow]) instead of taking it back by itself.
+enum DeviceConnectionState { disconnected, connecting, connected, reconnecting, replaced }
+
+/// Close code of a connection that a newer one for the same device replaced (`WS_CLOSE_REPLACED` in
+/// `pai/devices/websocket.py`).
+const int kWsCloseReplaced = 4409;
 
 /// Handler invoked when the backend sends an `invoke` frame.
 /// Must return the payload to put into `result`.
@@ -39,6 +45,9 @@ class DeviceConnectionService {
   // Log a warning after this many consecutive failures, but keep retrying.
   static const _maxConsecutiveFailures = 5;
   int _consecutiveFailures = 0;
+
+  /// Wait before connecting again after the link was lost.
+  final Duration reconnectDelay;
 
   StreamSubscription? _streamSub;
 
@@ -90,6 +99,7 @@ class DeviceConnectionService {
     this.streamAuth,
     RemoteAccessController? remoteAccess,
     ResourceReporter? resources,
+    this.reconnectDelay = const Duration(seconds: 5),
   }) : remoteAccess = remoteAccess ?? RemoteAccessController(),
        resources = resources ?? ResourceReporter();
 
@@ -674,6 +684,13 @@ class DeviceConnectionService {
 
     if (_manualDisconnect || _disposed) return;
 
+    // Reconnecting would close the other copy's socket, which would reconnect and close this one, for ever (ISS-0506).
+    if (closeCode == kWsCloseReplaced) {
+      debugPrint('[DeviceConnection] another copy of the app uses this device; not reconnecting');
+      _setState(DeviceConnectionState.replaced);
+      return;
+    }
+
     _consecutiveFailures++;
     if (_consecutiveFailures >= _maxConsecutiveFailures) {
       debugPrint(
@@ -757,9 +774,9 @@ class DeviceConnectionService {
     }
 
     _setState(DeviceConnectionState.reconnecting);
-    debugPrint('[DeviceConnection] Reconnecting in 5 seconds...');
+    debugPrint('[DeviceConnection] Reconnecting in ${reconnectDelay.inSeconds} seconds...');
 
-    _reconnectTimer = Timer(const Duration(seconds: 5), () {
+    _reconnectTimer = Timer(reconnectDelay, () {
       _reconnectTimer = null;
       if (!_disposed && !_manualDisconnect) {
         connect();

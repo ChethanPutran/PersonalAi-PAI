@@ -114,6 +114,22 @@ async def test_a_new_version_that_keeps_crashing_is_rolled_back_and_the_old_one_
     assert "1.1.0" in st.bad and st.pending is None
 
 
+async def test_starting_the_app_again_while_it_runs_does_no_update_work(tmp_path):
+    """The second start only shows the open window: it must not install, count a start of, or roll back a version."""
+    w = World(tmp_path, max_boot_attempts=2)
+    started = tmp_path / "started"
+    w.publish("1.1.0", f"echo x >> {started}; exit 0")
+    await w.stage()
+    with w.updater()._only_launcher() as first:
+        assert first is True
+        for _ in range(5):
+            assert await w.updater().launch() == 0
+        assert await w.updater().installer.current_version() == "1.0.0" and not started.exists()
+    assert await w.updater().launch() == 0  # the first one ended: the staged version is applied as usual
+    assert await w.updater().installer.current_version() == "1.1.0"
+    assert started.read_text(encoding="utf-8").count("x") == 1
+
+
 async def test_a_tampered_download_is_never_applied(tmp_path):
     w = World(tmp_path)
     w.publish("1.1.0", "exit 0")

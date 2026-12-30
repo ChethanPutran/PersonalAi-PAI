@@ -39,6 +39,17 @@ static gchar* find_bundled_icon() {
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
+  // The app was started again while it is running (a single instance, see my_application_new): show the open window.
+  // A window that is still hidden is waiting for its first frame and shows itself.
+  GList* windows = gtk_application_get_windows(GTK_APPLICATION(application));
+  if (windows != nullptr) {
+    GtkWidget* open_window = GTK_WIDGET(windows->data);
+    if (gtk_widget_get_visible(open_window)) {
+      gtk_window_present(GTK_WINDOW(open_window));
+    }
+    return;
+  }
+
    // Flutter's Linux embedder only supports X11. Force GDK to use it
   // so we don't hit the GNOME 40+ Wayland schema crash
   // (org.gnome.settings-daemon.plugins.xsettings:antialiasing).
@@ -190,7 +201,9 @@ MyApplication* my_application_new() {
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
 
+  // No flags, so one instance per desktop session: a second start only activates the first (over the session bus; without
+  // a bus it runs on its own). Two copies share one device id and would close each other's connection (ISS-0506).
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     static_cast<GApplicationFlags>(0), nullptr));
 }

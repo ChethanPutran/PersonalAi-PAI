@@ -13,6 +13,9 @@ import '../widgets/pai/pai.dart';
 /// session (so a slow first connect does not flash it) and only once it has been down for [grace]. Retry asks the
 /// connection to try now instead of waiting for its next backoff step. The HUD look shows nothing: it keeps its own
 /// status indicators.
+///
+/// When another copy of the app took over this device's connection it says that instead, in both looks (nothing
+/// reconnects by itself then), and the button takes the connection back.
 class QuietOfflineBanner extends StatefulWidget {
   const QuietOfflineBanner({
     super.key,
@@ -32,6 +35,8 @@ class QuietOfflineBanner extends StatefulWidget {
 }
 
 class _QuietOfflineBannerState extends State<QuietOfflineBanner> {
+  static const _replacedHint = 'Only one copy can be connected on this device.';
+
   bool _shown = false;
   bool _retrying = false;
   Timer? _grace;
@@ -68,7 +73,11 @@ class _QuietOfflineBannerState extends State<QuietOfflineBanner> {
       if (_shown && mounted) setState(() => _shown = false);
       return;
     }
-    if (_shown || _grace != null) return;
+    if (_shown) {
+      setState(() {}); // the reason may have changed (lost, then replaced)
+      return;
+    }
+    if (_grace != null) return;
     _grace = Timer(widget.grace, () {
       _grace = null;
       if (mounted && widget.state.value != DeviceConnectionState.connected) setState(() => _shown = true);
@@ -87,7 +96,9 @@ class _QuietOfflineBannerState extends State<QuietOfflineBanner> {
   @override
   Widget build(BuildContext context) {
     final d = context.design;
-    if (d.brackets || !_shown) return const SizedBox.shrink();
+    final replaced = widget.state.value == DeviceConnectionState.replaced;
+    if (!_shown || (d.brackets && !replaced)) return const SizedBox.shrink();
+    final title = replaced ? 'PAI is open in another window' : 'Can’t reach your PAI server';
     final p = context.pai;
     final phone = paiIsPhone(context);
     final at = widget.lastConnectedAt();
@@ -95,7 +106,7 @@ class _QuietOfflineBannerState extends State<QuietOfflineBanner> {
     final tint = Color.alphaBlend(p.amber.withValues(alpha: d.isDark ? 0.16 : 0.13), d.base);
     final retry = PaiPillButton(
       key: const Key('offline-retry'),
-      label: _retrying ? 'Trying…' : 'Retry',
+      label: _retrying ? 'Trying…' : (replaced ? 'Use here' : 'Retry'),
       filled: false,
       outlined: true,
       radius: phone ? 18 : 8,
@@ -123,10 +134,12 @@ class _QuietOfflineBannerState extends State<QuietOfflineBanner> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Can’t reach your PAI server',
+                          title,
                           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.strong),
                         ),
-                        if (since != null)
+                        if (replaced)
+                          Text(_replacedHint, style: TextStyle(fontSize: 13, color: p.muted))
+                        else if (since != null)
                           Text('Using saved data from $since', style: TextStyle(fontSize: 13, color: p.muted)),
                       ],
                     )
@@ -134,14 +147,16 @@ class _QuietOfflineBannerState extends State<QuietOfflineBanner> {
                       TextSpan(
                         children: [
                           TextSpan(
-                            text: 'Can’t reach your PAI server. ',
+                            text: '$title. ',
                             style: TextStyle(fontWeight: FontWeight.w600, color: p.strong),
                           ),
                           TextSpan(
-                            text: [
-                              if (since != null) 'Using saved data from $since.',
-                              'New requests will wait until it’s back.',
-                            ].join(' '),
+                            text: replaced
+                                ? _replacedHint
+                                : [
+                                    if (since != null) 'Using saved data from $since.',
+                                    'New requests will wait until it’s back.',
+                                  ].join(' '),
                           ),
                         ],
                       ),

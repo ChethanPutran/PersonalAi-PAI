@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import fcntl
 import json
 import logging
 import os
@@ -32,7 +33,8 @@ import shutil
 import signal
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -53,6 +55,7 @@ ICON_NAME = "pai.svg"  # shipped inside this package
 BINARY = "pai_mobile"  # BINARY_NAME in frontend/linux/CMakeLists.txt
 COMMAND = "pai-desktop-update"  # the console script (device/pyproject.toml)
 WM_CLASS = "com.example.pai_mobile"  # APPLICATION_ID in frontend/linux/CMakeLists.txt: lets the dock match the window
+LAUNCH_LOCK = "launch.lock"  # held by the launcher that supervises the app
 
 
 def default_root() -> Path:
@@ -208,7 +211,41 @@ class DesktopUpdater:
         if self._child and self._child.returncode is None:
             self._child.send_signal(signum)
 
+    @contextmanager
+    def _only_launcher(self) -> Iterator[bool]:
+        """True while this is the only running launcher of this install. The kernel drops the lock with the process, so
+        a crash leaves nothing behind."""
+        self.root.mkdir(parents=True, exist_ok=True)
+        with (self.root / LAUNCH_LOCK).open("w", encoding="utf-8") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                yield False
+                return
+            yield True
+
     async def launch(self, extra_args: Sequence[str] = ()) -> int:
+        """Run the app until it ends (see the module docstring).
+
+        While another launcher runs, only start the app, which shows the window that is already open and exits. No update
+        work: that instant exit would count as a failed start of a new version, and a few of them roll it back.
+        """
+        with self._only_launcher() as only:
+            if only:
+                return await self._supervise(extra_args)
+            cur = self.installer.current_path()
+            if cur is None:
+                return self._nothing_installed()
+            second = await asyncio.create_subprocess_exec(
+                str(cur / BINARY), *extra_args, env={**os.environ, LAUNCHER_ENV: "1"}, cwd=str(cur)
+            )
+            return await second.wait()
+
+    def _nothing_installed(self) -> int:
+        print(f"nothing installed at {self.installer.current}; run `pai-desktop-update setup`", file=sys.stderr)
+        return 2
+
+    async def _supervise(self, extra_args: Sequence[str]) -> int:
         for s in (signal.SIGINT, signal.SIGTERM):
             signal.signal(s, self._on_signal)
         streak = 0
@@ -219,8 +256,7 @@ class DesktopUpdater:
                 logger.warning("rolled back %s before starting", ", ".join(rolled))
             cur = self.installer.current_path()
             if cur is None:
-                print(f"nothing installed at {self.installer.current}; run `pai-desktop-update setup`", file=sys.stderr)
-                return 2
+                return self._nothing_installed()
             started = time.monotonic()
             self._child = await asyncio.create_subprocess_exec(
                 str(cur / BINARY), *extra_args, env={**os.environ, LAUNCHER_ENV: "1"}, cwd=str(cur)

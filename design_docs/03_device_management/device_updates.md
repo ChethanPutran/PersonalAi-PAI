@@ -11,7 +11,7 @@
 | Implementation status | Implemented (trust model Verified by running adversarial manifests and archives; plugin artifacts are unsigned; no end-to-end install against a real release was run) |
 | Owner | Device management |
 | Created / Updated | 2026-12-11 / 2026-12-30 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related Documents | [device_agent_package.md](device_agent_package.md), [device_enrollment_and_credentials.md](device_enrollment_and_credentials.md), `device/src/pai_update/README.md` (trust model, key setup) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/updates/service.py` (`UpdateService`), `plugin_installer.py` (`PluginRegistryInstaller`), `src/pai/api/routes/updates.py`, `src/pai/config/models/update.py`, `device/src/pai_device/updater.py` (`DeviceUpdater`, `silent_update`, `cli`), `device/src/pai_update/` (`manager.py`, `source.py`, `verify.py`, `launcher.py`, `sidecar.py`, `trusted_keys.json`) |
@@ -84,6 +84,7 @@ Evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) section 4.3
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2026-12-30 | 1.1 | Desktop launcher: only the first launcher updates and counts starts (a file lock). The app is single instance, so a second start exits at once, which must not count as a failed start and roll a good update back | ISS-0506 |
 
 **Change 2026-12-30 (ISS-0503):** `pai-desktop-update install` on a machine where the app was never set up printed "already up to date" and did nothing. Cause: `select_updates` (`policy.py`) skips a component whose installed version is `None`, so there was never a candidate. Change: `_oneshot` calls `_first_install` (`UpdateManager.bootstrap`) when `SlotInstaller.current_version()` is `None`, confirms it at once (nothing to roll back to; pending, it blocked the next `install`), then writes the menu entry; the entry falls back to the running script when the command is not on PATH, keeps a non-default channel in `Exec=` and sets `StartupWMClass`. Tests: `device/tests/update/test_desktop.py` (`test_install_with_nothing_installed_does_the_first_install`, `test_install_after_the_first_install_updates_as_before`, `test_an_update_right_after_the_first_install_is_not_blocked`, `test_first_install_with_no_release_for_this_machine_says_so`, `test_menu_entry_falls_back_to_the_running_script_when_not_on_path`, `test_desktop_entry_keeps_a_non_default_channel`).
 
