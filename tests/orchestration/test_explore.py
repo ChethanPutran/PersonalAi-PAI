@@ -268,6 +268,24 @@ def test_a_command_that_was_refused_or_lost_is_not_explored(entry):
     assert not may_explore({"results": [ran]}, Origin.SCHEDULED)
 
 
+async def test_a_folder_run_as_a_program_is_a_wrong_path_not_a_refusal(planner):
+    """The Flutter request of 2026-12-30: ``sh`` says "Permission denied" when it is given a folder to run (ISS-0511)."""
+    shell = broken_shell(f"/bin/sh: 1: {w.SDK}: Permission denied")
+    _, world, model = await run(planner, LIST, READ, {"finish": "answered", "note": "n"}, plan=command_plan(), world=shell)
+    assert len(model.calls) == 3 and world.ran.count("shell.exec") == 1
+
+
+def test_a_file_to_open_that_is_not_there_is_looked_for():
+    def opened(capability: str, error: str) -> dict[str, Any]:
+        return {"results": [{"capability": capability, "success": False, "error": error}]}
+
+    assert may_explore(opened("app.open", "File not found"), Origin.USER_DIRECT)
+    assert not may_explore(opened("app.open", "File not found"), Origin.SCHEDULED)
+    assert not may_explore(opened("app.open", "permission denied"), Origin.USER_DIRECT)
+    assert not may_explore(opened("app.open", "timed out"), Origin.USER_DIRECT)
+    assert not may_explore(opened("files.delete", "File not found"), Origin.USER_DIRECT)
+
+
 async def test_it_looks_around_once_per_request_whatever_stage_fails(planner):
     model = w.ScriptedModel(LIST, READ, {"finish": "answered", "note": "n"})
     planner.goal_decomposer.llm = model

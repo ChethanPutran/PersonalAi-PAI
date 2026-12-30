@@ -329,9 +329,7 @@ class TaskOrchestrator(Manager):
         self.busy_session_policy = orchestrator_config.busy_session_policy
         self.busy_session_wait_seconds = orchestrator_config.busy_session_wait_seconds
         self.staged_max_stages = orchestrator_config.staged_planning_max_stages
-        self.replan_on_failure = orchestrator_config.replan_on_failure
-        self.replan_max_attempts = orchestrator_config.replan_max_attempts
-        self.apply_explore_settings(orchestrator_config)
+        self.apply_repair_settings(orchestrator_config)
         self.outcome_check_enabled = orchestrator_config.outcome_check
         # PAI-ORCH-035: the checklist, the model plan check and the model outcome judge (all off by default; the
         # settings reload keeps them in step, config/reload.py `_reload_planning`)
@@ -1447,8 +1445,11 @@ class TaskOrchestrator(Manager):
         self.planner.requirement_checklist = bool(orchestrator_config.requirement_checklist)
         self.planner.plan_check_llm = bool(orchestrator_config.plan_check_llm)
 
-    def apply_explore_settings(self, orchestrator_config: OrchestratorConfig) -> None:
-        """Looking around after a failed reading step (PAI-ORCH-038), at start and by the settings reload."""
+    def apply_repair_settings(self, orchestrator_config: OrchestratorConfig) -> None:
+        """What happens after a step failed because of its own call: replacing it (``replan_on_failure``) and looking
+        around first (PAI-ORCH-038). At start and by the settings reload."""
+        self.replan_on_failure = orchestrator_config.replan_on_failure
+        self.replan_max_attempts = orchestrator_config.replan_max_attempts
         self.explore_limits = (
             ExploreLimits(
                 max_steps=orchestrator_config.explore_max_steps,

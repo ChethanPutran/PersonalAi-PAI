@@ -224,6 +224,16 @@ async def test_the_credit_currency_follows_the_config_live(tmp_path):
     assert summary["currency"] == "INR" and summary["usd_exchange_rate"] == 85.5
 
 
+async def test_replacing_failed_steps_applies_live(tmp_path):
+    """Saved as on, it stayed off until a restart, so a request whose step failed was never replanned (ISS-0511)."""
+    ctx, new = make(tmp_path)
+    assert ctx.orchestrator.replan_on_failure is False
+    new.orchestration.replan_on_failure, new.orchestration.replan_max_attempts = True, 2
+    r = await run(ctx, new)
+    assert r["ok"] and r["restart_required"] == [] and [a["group"] for a in r["applied"]] == ["planning"]
+    assert ctx.orchestrator.replan_on_failure is True and ctx.orchestrator.replan_max_attempts == 2
+
+
 async def test_how_the_planners_tools_are_chosen_applies_live(tmp_path):
     from pai.common.enums.planning import CapabilityRetrievalMode, CapabilityWordRanking
 

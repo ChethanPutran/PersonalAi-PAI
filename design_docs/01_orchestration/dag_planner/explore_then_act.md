@@ -11,7 +11,7 @@
 | Implementation status | Partial: after a failure (on by default); not by name, not from `auto` |
 | Owner | Chethan |
 | Created / Updated | 2026-12-30 / 2026-12-30 |
-| Version | 1.1 |
+| Version | 1.4 |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [staged_planning.md](staged_planning.md) (PAI-ORCH-018), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [react_agent_runtime.md](../../11_agents_and_automation/react_agent_runtime.md) (PAI-AGT-001) |
 | Implementation references | `src/pai/planning/explore.py`, `src/pai/orchestration/{explore_flow,explore_repair,recovery_flow}.py`, `src/pai/tasks/private_data.py`, `prompts/planning/explore` |
 
@@ -85,7 +85,7 @@ Then one plan writes the checklist and opens it, or, when the version is current
 Built in this order; each step is useful alone.
 
 1. **By name:** `orchestration.planning_strategy: explore`, for tests and comparison.
-2. **After a failure:** when `RecoveryFlow` may replan and the failed step only reads, explore instead of guessing once more. The same after an approved `shell.exec` that ran and ended with an error (`command_failed`, ISS-0498): the model sees the end of what it printed and looks with the same read-only tools. Not when the system refused the command ("permission denied", a sudo password), it timed out, was not allowed, or the device was lost. A normal request pays nothing; only one that would otherwise fail pays more. **This is the recommended first use in production.**
+2. **After a failure:** when `RecoveryFlow` may replan and the failed step only reads, explore instead of guessing once more. The same after an approved `shell.exec` that ran and ended with an error (`command_failed`, ISS-0498): the model sees the end of what it printed and looks with the same read-only tools. Not when the system refused the command ("permission denied", a sudo password), it timed out, was not allowed, or the device was lost. Two cases look different and are explored (ISS-0511): a command whose failure a pipe hid (exit code 0, nothing printed but an error: `tasks/command_output.py` turns it into `command_failed` where the device's answer is read, so the steps after it are skipped too), and "Permission denied" said by the SHELL about a program it could not start, which is what it says for a folder. Also after an `app.open` of a file that is not there (`missing_dependency`): opening nothing changed nothing. A normal request pays nothing; only one that would otherwise fail pays more. **This is the recommended first use in production.**
 3. **Up front, from `auto`:** only for kinds of goals where the live comparison (section 9) shows it beats `staged`. Until then `auto` keeps its two choices.
 
 Never for: a goal the fast route calls chat, a skill run (the user's own steps), a "try again" rerun, or a scheduled run.
@@ -287,7 +287,7 @@ With 2 runs per scenario these differences are noise. Four scenarios fail with e
 
 - Web page readers ask first and are not on the read-only list, so the loop sees search results, not whole pages.
 - A shell command (`flutter --version`) is never a look: it is HIGH risk. It can be a step of ACT, and then asks like any command, also when it corrects one that failed.
-- A command that failed half way may already have changed something. Looking changes nothing more; the user sees every command before it runs. A refusal is recognised by English words in the output.
+- A command that failed half way may already have changed something. Looking changes nothing more; the user sees every command before it runs. A refusal is recognised by English words in the output. So is a hidden failure, and only when the command printed nothing else: `cat /wrong | wc -l` prints `0` and still counts as done.
 - A goal that must act, look and act again gets one exploration, then one plan.
 - The quality of the loop depends on the model of the new route.
 
@@ -304,6 +304,7 @@ With 2 runs per scenario these differences are noise. Four scenarios fail with e
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | 1.4 | Also after a command whose failure a pipe hid, a folder run as a program, and an `app.open` of a missing file | ISS-0511 |
 | 2026-12-30 | 1.3 | Also after a command that ended with an error (`recovery.command_failed`, prompt `planning.explore` v1.1.0) | ISS-0498, owner |
 | 2026-12-30 | 1.2 | A plan that ends with `plan.continue` leaves acting to its next stage; a question ends it (ISS-0488) | Staged runs failed after a good exploration |
 | 2026-12-30 | 1.1 | Built for failed reading steps, on by default; section 8 | Owner |

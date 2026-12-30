@@ -21,6 +21,7 @@ from pai.executors.base import BaseExecutor
 from pai.observability import frames as frame_trace
 from pai.observability.frames import mask_frame
 from pai.observability.views import error_view, task_result_view
+from pai.tasks.command_output import hidden_command_failure
 from pai.tasks.models import Task, TaskResult, get_task_timeout
 from pai_trace.sensitive import mask_parameters
 from pai_trace.tracer import get_tracer
@@ -87,15 +88,16 @@ def plugin_failure(result: Any) -> dict[str, Any] | None:
     Android and the other native apps put it at the top of the reply. ``pai-device`` wraps every plugin result in an
     envelope, ``{"ok": true, "data": <what the plugin returned>}``, so a Python plugin's failure sits one level down:
     reading only the top level counted a missing folder as a success (trace a701556a: ``files.list`` "completed" with
-    ``file_not_found`` inside, and the steps after it ran on that)."""
+    ``file_not_found`` inside, and the steps after it ran on that). A shell command whose failure a pipe hid is one
+    too (``pai.tasks.command_output``)."""
     if not isinstance(result, dict):
         return None
     if result.get("ok") is False:
         return result
     inner = result.get("data")
-    if "ok" in result and isinstance(inner, dict) and inner.get("ok") is False:
-        return inner
-    return None
+    if "ok" in result and isinstance(inner, dict):
+        return inner if inner.get("ok") is False else hidden_command_failure(inner)
+    return hidden_command_failure(result)
 
 
 def device_result_retryable(result: dict[str, Any]) -> bool | None:
