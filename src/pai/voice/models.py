@@ -29,6 +29,13 @@ class VoiceState(StrEnum):
     SPEAKING = "speaking"  # assistant audio is being streamed
 
 
+class SpeechPlace(StrEnum):
+    """Where speech is turned into text: here (the microphone is streamed to us) or on the user's device."""
+
+    SERVER = "server"
+    DEVICE = "device"
+
+
 class InterruptReason(StrEnum):
     BARGE_IN = "barge_in"
     CANCEL = "cancel"
@@ -67,6 +74,17 @@ class SessionUpdate(_Msg):
     vad_sensitivity: VadSensitivity | None = None
     vad_pause: VadPause | None = None
     spoken_status: bool | None = None
+    listening: SpeechPlace | None = None  # `device`: the client sends `input.speech`, no microphone audio
+
+
+class InputSpeech(_Msg):
+    """Something the user SAID, turned into text on their device. Treated like our own transcript: echo is dropped,
+    `transcript.final` follows, and it can no more approve an action than any other spoken words (Origin.VOICE)."""
+
+    type: Literal["input.speech"] = "input.speech"
+    text: str = Field(min_length=1, max_length=4000)
+    speech_ms: int = Field(default=0, ge=0, le=600_000)  # how long the user talked
+    finalize_ms: int = Field(default=0, ge=0, le=60_000)  # end of speech -> this message
 
 
 class InputText(_Msg):
@@ -92,7 +110,7 @@ class SessionEnd(_Msg):
 
 
 ClientMessage = Annotated[
-    SessionStart | SessionUpdate | InputText | ResponseCancel | Ping | SessionEnd,
+    SessionStart | SessionUpdate | InputText | InputSpeech | ResponseCancel | Ping | SessionEnd,
     Field(discriminator="type"),
 ]
 client_message_adapter: TypeAdapter[Any] = TypeAdapter(ClientMessage)
@@ -112,6 +130,7 @@ class Capabilities(BaseModel):
     tts: str
     partial_transcripts: bool
     barge_in: bool
+    device_listening: bool = True  # this server takes `input.speech`; older ones do not send the field
 
 
 class SessionReady(_Msg):

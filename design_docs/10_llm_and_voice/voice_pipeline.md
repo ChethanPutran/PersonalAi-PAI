@@ -11,7 +11,7 @@
 | Implementation status | Verified against fakes and local test doubles; live OpenAI/AIRouter/Vosk/Piper not exercised |
 | Owner | Voice |
 | Created / Updated | 2026-12-11 / 2026-12-30 |
-| Version | 3.1 |
+| Version | 3.2 |
 | Related Documents | [usage_limits_and_cost_tracking.md](usage_limits_and_cost_tracking.md), [llm_router_and_providers.md](llm_router_and_providers.md), `src/pai/voice/README.md` (wire protocol; linked, not copied), [orchestrator](../01_orchestration/README.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/voice/` (`session.py`, `service.py`, `runner.py`, `models.py`, `vad.py`, `chunker.py`, `usage.py`, `providers/`), `src/pai/api/routes/voice.py`, `src/pai/config/models/voice.py`, `src/pai/orchestration/orchestrator.py:464-465`, `src/pai/orchestration/streaming.py`, `src/pai/security/guards/stream_guard.py` |
@@ -29,7 +29,7 @@ sentence to approve a risky action.
   The first message must be `session.start` within 10 s; the session is bound to a chat session (created or checked by
   `OrchestratorTurnRunner.ensure_chat_session`, `PermissionError` => 4403). Per-user concurrent sessions are limited
   (`limits.max_sessions_per_user`, default 2; 4429). Close codes 4401/4403/4429/4503 are in `api/routes/voice.py:23-34`.
-- Frames are typed in `voice/models.py` (client: `session.start|update`, `input.text`, `response.cancel`, `ping`, `session.end`, binary PCM16LE;
+- Frames are typed in `voice/models.py` (client: `session.start|update`, `input.text`, `input.speech`, `response.cancel`, `ping`, `session.end`, binary PCM16LE;
   server: `session.ready`, `state`, `speech.started|stopped`, `transcript.partial|final`, `assistant.status`, `assistant.text.delta|done`,
   `assistant.audio.start|end`, `assistant.interrupted`, `error`, `pong`, `session.ended`). The README of the package is the wire reference.
 - `VoiceSession` is transport-agnostic (callbacks `send_event`, `send_audio`); `_Wire` serialises socket writes. Limits: utterance 30 s,
@@ -96,12 +96,34 @@ download code was not read line by line).
 - `voice.speech_to_text.provider: moonshine` (`voice.speech_to_text.moonshine.model`, default `medium-streaming-en`) is `MoonshineSTT`: one loaded
   model, one library stream per utterance, recognition on worker threads, a caption update for every 0.3 s of audio (less often on a slow machine).
 - Only the streaming models are offered: they give live captions and are MIT licensed. No Hindi or Kannada.
-- **Pinned files.** `config/models/moonshine_catalog.json` lists every model (and the voices for speech on the device, a later change) with URL, size and
+- **Pinned files.** `config/models/moonshine_catalog.json` lists every model (and the voices for speaking on the device, a later change) with URL, size and
   SHA-256. A file whose hash differs is deleted, never loaded. The library version is pinned to the one the catalogue was made with; a test checks it.
 - Measured on 10 synthetic (Kokoro) English sentences, on 4 CPU cores: word errors 6.8 % (tiny), 4.5 % (small), 3.0 % (medium), counting
   "ten" written as "10"; final text 37 to 76 ms after the end of speech; 10 to 30 % of real time. NOT measured with real microphones or accents,
   and not compared with Vosk or Whisper on the same audio.
 - Tests: `tests/voice/providers/test_moonshine_stt.py` (a fake library; the last test runs the real one when it is installed).
+
+### 3.5.3 Listening on the device (2026-12-30)
+
+- **The user's choice, per device, default server.** "Where PAI listens" (Settings -> Speech, and the microphone sheet of a call): *Server* streams the
+  microphone as before; *This device* turns speech into text there and sends only finished requests. Android and Linux.
+- **Models.** `GET /voice/device-models` (signed-in users) returns the catalogue of section 3.5.2. The picker lists the models already on the device
+  (used without downloading) apart from those that can be downloaded; picking one downloads it from download.moonshine.ai, checks size and SHA-256 file by
+  file, and then uses it. A stopped download goes on with the next missing file. Deleting the model in use returns to the server.
+- **Wire.** `session.ready.capabilities.device_listening` says the server knows this; the app then sends `session.update {listening: "device"}` and
+  `input.speech {text, speech_ms, finalize_ms}` instead of audio. Old app + new server and new app + old server both keep the server listening. The
+  server drops the half-heard utterance on a switch, applies its echo check, answers with `transcript.final`, traces `voice.stt` (`provider: device`) and
+  keeps `Origin.VOICE`: recognized speech still approves nothing. Pings count as activity while the device listens (no audio arrives).
+- **App.** `frontend/lib/services/voice/device/`: `moonshine_ffi.dart` (the C API), `device_listener.dart` (a worker isolate), `utterance_tracker.dart`
+  (end of a request: quiet for the user's pause, 0.4 / 0.6 / 1.2 s, on top of the recognizer's own line ends), `speech_models.dart` (catalogue, files,
+  choice). Live captions are local. Cutting in while PAI talks needs two words that are not mostly PAI's own.
+- **Fallback.** Model missing, library not loadable, a library error or recognition more than 4 s behind: the server listens again and the call says so.
+- **Packaging.** The library comes from Maven Central (AAR) and the GitHub release (Linux), pinned by SHA-256, at build time. The AAR carries its own
+  `libonnxruntime.so`, which cannot load the wake word's models, and the wake word's plugin has one of the same name: the build renames Moonshine's to
+  `libmoonshineor.so` (`android/app/build.gradle.kts`).
+- The server still needs a working speech-to-text engine of its own: a call does not start without one.
+- Tests: `tests/voice/test_device_listening.py`; `flutter test test/voice/device_listening_test.dart test/ui/speech_place_picker_test.dart` (two of them run
+  the real library when `PAI_MOONSHINE_LIB`, `PAI_MOONSHINE_MODEL`, `PAI_MOONSHINE_WAV` are set).
 
 ### 3.6 Wake words (2026-12-12)
 
@@ -193,6 +215,7 @@ Captions (ISS-0387): `frontend/test/voice/voice_captions_test.dart`, `voice_cont
 | 2026-12-23 | 2.9 | A user's voice slot is freed also when the connection ends while its session is closing | ISS-0430 |
 | 2026-12-30 | 3.0 | **Kokoro** text-to-speech on the self-hosted speech server (section 3.5.1) | A more natural free voice than Piper |
 | 2026-12-30 | 3.1 | **Moonshine** speech-to-text on the server (section 3.5.2) | A free engine with live captions that a CPU keeps up with |
+| 2026-12-30 | 3.2 | **Listening on the device** (section 3.5.3) | Lower latency, live words, the audio stays on the device |
 
 ## 8. Deep audit 2026-12-11
 

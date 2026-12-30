@@ -114,6 +114,37 @@ foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
     COMPONENT Runtime)
 endforeach(bundled_library)
 
+# Speech recognition on this computer (lib/services/voice/device): Moonshine's C library and the ONNX runtime it needs,
+# called from Dart over FFI. Pinned; the wake word's runtime has another file name, so the two do not meet.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+  set(MOONSHINE_PACKAGE "moonshine-voice-linux-arm64")
+  set(MOONSHINE_SHA256 "1e0a88f27c428cab43590ce1635fe122406ef9e70236b58d077daf4b95cf162c")
+else()
+  set(MOONSHINE_PACKAGE "moonshine-voice-linux-x86_64")
+  set(MOONSHINE_SHA256 "0e6074838d47f174b0188533f1819d502f376e77dccb771df5c09380737b76ec")
+endif()
+set(MOONSHINE_ARCHIVE "${CMAKE_BINARY_DIR}/${MOONSHINE_PACKAGE}.tar.gz")
+set(MOONSHINE_URL "https://github.com/moonshine-ai/moonshine/releases/download/v0.1.6/${MOONSHINE_PACKAGE}.tar.gz")
+set(MOONSHINE_HAVE "")
+foreach(attempt RANGE 1 4) # a release server that hiccups once must not fail the build
+  if(EXISTS "${MOONSHINE_ARCHIVE}")
+    file(SHA256 "${MOONSHINE_ARCHIVE}" MOONSHINE_HAVE)
+  endif()
+  if(MOONSHINE_HAVE STREQUAL MOONSHINE_SHA256)
+    break()
+  endif()
+  if(attempt EQUAL 4)
+    message(FATAL_ERROR "Could not download ${MOONSHINE_URL} with SHA-256 ${MOONSHINE_SHA256}: ${MOONSHINE_STATUS}")
+  endif()
+  file(DOWNLOAD "${MOONSHINE_URL}" "${MOONSHINE_ARCHIVE}" STATUS MOONSHINE_STATUS TLS_VERIFY ON)
+endforeach()
+execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xzf "${MOONSHINE_ARCHIVE}"
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+install(FILES
+  "${CMAKE_BINARY_DIR}/${MOONSHINE_PACKAGE}/lib/libmoonshine.so"
+  "${CMAKE_BINARY_DIR}/${MOONSHINE_PACKAGE}/lib/libonnxruntime.so.1"
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"

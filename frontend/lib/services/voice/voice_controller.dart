@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import '../../chat/chat_service.dart';
 import '../../core/api/api_client.dart';
 import 'audio_io.dart';
+import 'device/device_listener.dart';
+import 'device/speech_models.dart';
 import 'voice_captions.dart';
 import 'voice_events.dart';
 import 'voice_socket.dart';
@@ -33,10 +35,12 @@ class VoiceController extends ChangeNotifier {
     required AudioOutput player,
     Duration pingEvery = const Duration(seconds: 20),
     this.onChatSession,
+    SpeechListenerOpener? openListener,
   }) : _socket = socket,
        _mic = mic,
        _player = player,
-       _pingEvery = pingEvery;
+       _pingEvery = pingEvery,
+       _openListener = openListener;
 
   /// Production wiring from the app's [ApiClient] / [ChatService].
   factory VoiceController.create({
@@ -67,8 +71,19 @@ class VoiceController extends ChangeNotifier {
       // Voice turns are stored in the same chat session; adopt its id so the
       // text chat shows them and keeps going from there.
       onChatSession: (id) => chat.setSessionId(id),
+      openListener: openChosenListener,
     )..tuning = tuning;
   }
+
+  /// Starts listening on this device when the user chose that (null = the server listens).
+  final SpeechListenerOpener? _openListener;
+  SpeechListener? _listener;
+  StreamSubscription<HeardEvent>? _heardSub;
+  bool _serverTakesSpeech = false;
+  int _heardCount = 0;
+
+  /// The user's words are recognized on this device and no microphone audio leaves it.
+  bool listeningOnDevice = false;
 
   /// Called with the chat session id the server attached this voice session to.
   final void Function(String chatSessionId)? onChatSession;
@@ -131,7 +146,10 @@ class VoiceController extends ChangeNotifier {
       ..add(
         _socket.connection.listen((c) {
           connection = c;
-          if (c != VoiceConnection.connected) ready = false;
+          if (c != VoiceConnection.connected) {
+            ready = false;
+            listeningOnDevice = false; // a new connection starts with the server listening
+          }
           _notify();
         }),
       );
@@ -162,6 +180,7 @@ class VoiceController extends ChangeNotifier {
         ready = true;
         chatSessionId = ev.chatSessionId;
         bargeInSupported = ev.bargeIn;
+        _serverTakesSpeech = ev.deviceListening;
         if (ev.chatSessionId.isNotEmpty) onChatSession?.call(ev.chatSessionId);
         // Set the speaker up NOW, not when the first reply arrives: opening the native audio output
         // takes 50-300 ms on a phone, and doing it at `assistant.audio.start` put that delay in front of
@@ -189,6 +208,7 @@ class VoiceController extends ChangeNotifier {
       case TranscriptFinal():
         userText = ev.text;
         userPartial = '';
+        captions.dropLiveUser(); // the same words recognized on this device
         assistantText = ''; // a new turn begins: clear the previous reply caption
         statusMessage = '';
         captions.userFinal(ev.turnId, ev.text);
@@ -233,8 +253,95 @@ class VoiceController extends ChangeNotifier {
   }
 
   Future<void> _onReady(SessionReady ev) async {
+    unawaited(refreshListening());
     if (_micSub != null || muted || _disposed) return; // already streaming (reconnect) or muted
     await _startMic();
+  }
+
+  // ---- listening on this device --------------------------------------------------
+
+  /// Applies the user's choice of where to listen: at the start of a call, after a reconnect and when it is changed
+  /// during one. The server listens until this device is ready, and again when it cannot go on.
+  Future<void> refreshListening({bool reopen = false}) async {
+    if (reopen) await _closeListener();
+    if (!active || _disposed) return;
+    if (_listener == null && _serverTakesSpeech) {
+      try {
+        final opened = await _openListener?.call(tuning.pause);
+        if (opened != null && (_disposed || !_started || _listener != null)) {
+          await opened.close(); // the call ended, or another start won, while the model was loading
+        } else if (opened != null) {
+          _listener = opened;
+          _heardSub = opened.events.listen(_onHeard);
+        }
+      } catch (e) {
+        debugPrint('[Voice] listening on the device failed: $e');
+        error = "$e PAI's server is listening instead.";
+      }
+    }
+    if (_disposed) return;
+    final onDevice = _listener != null && active && _serverTakesSpeech;
+    if (onDevice != listeningOnDevice) {
+      listeningOnDevice = onDevice;
+      _socket.send(SessionUpdateMsg(listening: onDevice ? SpeechPlace.device : SpeechPlace.server));
+    }
+    _notify();
+  }
+
+  Future<void> _closeListener() async {
+    final listener = _listener;
+    _listener = null;
+    await _heardSub?.cancel();
+    _heardSub = null;
+    captions.dropLiveUser();
+    await listener?.close();
+  }
+
+  void _onHeard(HeardEvent ev) {
+    switch (ev) {
+      case HeardPartial():
+        if (!active) return;
+        final talking = state == VoiceState.speaking || state == VoiceState.thinking;
+        if (talking) {
+          // PAI's own voice from the speaker is not the user cutting in.
+          if (!bargeInSupported || _wordsOf(ev.text).length < 2 || _repeatsAssistant(ev.text)) return;
+          interrupt();
+        }
+        if (state == VoiceState.idle) state = VoiceState.listening;
+        userPartial = ev.text;
+        captions.userPartial('device-$_heardCount', ev.text);
+      case HeardFinal():
+        _heardCount++;
+        userPartial = '';
+        if (active && !_repeatsAssistant(ev.text)) {
+          _socket.send(InputSpeechMsg(ev.text, speechMs: ev.speechMs, finalizeMs: ev.finalizeMs));
+        } else {
+          captions.dropLiveUser();
+          if (state == VoiceState.listening) state = VoiceState.idle;
+        }
+      case ListeningFailed():
+        error = "${ev.message} PAI's server is listening instead.";
+        unawaited(
+          _closeListener().then((_) {
+            if (!active) return;
+            listeningOnDevice = false;
+            _socket.send(const SessionUpdateMsg(listening: SpeechPlace.server));
+            _notify();
+          }),
+        );
+    }
+    _notify();
+  }
+
+  static List<String> _wordsOf(String text) =>
+      RegExp(r"[\p{L}\p{N}']+", unicode: true).allMatches(text.toLowerCase()).map((m) => m[0]!).toList();
+
+  /// While PAI talks: are these (mostly) its own words? The server checks finished requests again.
+  bool _repeatsAssistant(String text) {
+    if (state != VoiceState.speaking) return false;
+    final said = _wordsOf(assistantText).toSet();
+    final heard = _wordsOf(text);
+    return heard.isNotEmpty && heard.where(said.contains).length >= heard.length * 0.6;
   }
 
   Future<void> _startMic() async {
@@ -243,7 +350,8 @@ class VoiceController extends ChangeNotifier {
       _micSub = frames.listen(
         (f) {
           _inLevel = math.max(_inLevel * 0.5, math.min(1.0, pcmLevel(f) * 6));
-          if (active && !muted) _socket.sendAudio(f);
+          if (!active || muted) return;
+          listeningOnDevice ? _listener?.add(f) : _socket.sendAudio(f);
         },
         onError: (Object e) {
           error = 'Microphone error: $e';
@@ -269,6 +377,7 @@ class VoiceController extends ChangeNotifier {
       _micSub = null;
       await _mic.stop();
       _inLevel = 0;
+      if (listeningOnDevice) _listener?.flush();
     } else if (ready) {
       await _startMic();
     }
@@ -283,6 +392,7 @@ class VoiceController extends ChangeNotifier {
   void setTuning(VoiceTuning t) {
     if (t == tuning) return;
     tuning = t;
+    _listener?.setPause(t.pause);
     _socket.setTuning(sensitivity: t.sensitivity.name, pause: t.pause.name, spokenStatus: t.spokenStatus);
     _socket.send(
       SessionUpdateMsg(vadSensitivity: t.sensitivity.name, vadPause: t.pause.name, spokenStatus: t.spokenStatus),
@@ -317,6 +427,8 @@ class VoiceController extends ChangeNotifier {
     await _micSub?.cancel();
     _micSub = null;
     await _mic.stop();
+    await _closeListener();
+    listeningOnDevice = false;
     for (final s in _subs) {
       await s.cancel();
     }
