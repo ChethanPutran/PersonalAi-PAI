@@ -72,6 +72,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "orchestration.capability_rag_timeout_seconds",
         "orchestration.capability_selector_route",
         "orchestration.capability_selector_timeout_seconds",
+        "orchestration.compact_tool_text",
     ),
 }
 

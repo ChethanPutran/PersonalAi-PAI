@@ -539,6 +539,7 @@ class TaskOrchestrator(Manager):
         retriever = self._capability_retriever(orchestrator_config, getattr(decomposer, "llm", None), known)
         decomposer.capability_retriever = retriever
         decomposer.capability_retrieval = orchestrator_config.capability_retrieval
+        decomposer.compact_tool_text = orchestrator_config.compact_tool_text
         if getattr(self, "_initialized", False):  # a reload; the first time, `initialize` does it
             self._warm_tool_index()
 

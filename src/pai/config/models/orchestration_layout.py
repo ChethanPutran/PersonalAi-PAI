@@ -59,6 +59,7 @@ GROUPS: tuple[SettingsGroup, ...] = (
         label="Capability retrieval",
         description="Which tools the planner is shown. Off: all of them.",
         fields=(
+            "compact_tool_text",
             "capability_retrieval",
             "capability_retrieval_mode",
             "capability_keyword_ranking",

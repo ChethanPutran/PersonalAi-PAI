@@ -66,6 +66,9 @@ class OrchestratorConfig(BaseModel):
     # rest of the outline still holds. A smooth step costs no extra call.
     hierarchical_revise: bool = Field(default=True)
 
+    # Show the planner each tool in a short form (planning/tool_text.py) instead of every word of its manifest. The plan
+    # checker is unchanged, and a refused plan is corrected with the full text.
+    compact_tool_text: bool = Field(default=False)
     # --- Capability retrieval ---
     # Show the planner only the capabilities that fit the request (planning/capability_select.py): a shorter
     # prompt and a faster planning call. Any doubt, or a plan naming a capability that was not shown, re-plans

@@ -97,6 +97,7 @@ from pai.planning.staging import (
     EXPAND_MAX_TASKS_CONTEXT_KEY,
     continue_offered,
 )
+from pai.planning.tool_text import ASK_IF_UNSPECIFIED_KEY, compact_tools
 from pai.prompts.shrink import planner_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import PromptGuard
@@ -251,11 +252,10 @@ DESTRUCTIVE_PARAMETERS: dict[str, tuple[DestructiveTarget, ...]] = {
         ),
     ),
 }
+#: where the planner prompt (v1.4.0 and later) starts, and where its per-request part does
+SYSTEM_START = "## 1. ROLE"
+CONTEXT_HEADING = "\n## CONTEXT\n"
 _MIN_NAMED_SEGMENT = 2  # a one-letter folder or file name would match ordinary words
-# Parameter-schema flag (manifest `askIfUnspecified`, an open JSON-Schema keyword the manifest schema already accepts on a
-# parameter; typing it would change the manifest structure and need a new schemaVersion): the user must choose this value
-# (which camera lens). Its `default` only applies at run time; at plan time a missing value is a question.
-ASK_IF_UNSPECIFIED_KEY = "askIfUnspecified"
 
 
 def capability_families(capabilities: Iterable[str]) -> list[str]:
@@ -269,6 +269,22 @@ def _mentions(text: str, word: str) -> bool:
     """`word` appears in the (case-folded) `text` on its own, not inside a longer word or file name."""
     w = word.casefold()
     return len(w) >= _MIN_NAMED_SEGMENT and re.search(rf"(?<![\w.]){re.escape(w)}(?![\w])", text) is not None
+
+
+def _messages(prompt: str) -> list[LLMMessage]:
+    """The rules and the tools as the system message, what this request brings as the user's (prompt v1.4.0 and later;
+    an older version stays one user message). Split at the FIRST heading: no later text can move into the system part."""
+    rules, heading, request = prompt.partition(CONTEXT_HEADING)
+    if not heading or not rules.startswith(SYSTEM_START):
+        return [LLMMessage(role="user", content=prompt)]
+    return [LLMMessage(role="system", content=rules.rstrip()), LLMMessage(role="user", content=heading.lstrip() + request)]
+
+
+def _takes_a_path(capabilities: Mapping[str, Mapping[str, Any]]) -> bool:
+    """Whether a shown tool has a folder or file parameter; without one the devices' folders are of no use to the plan."""
+    return any(
+        key in ((spec.get("parameters") or {}).get("properties") or {}) for spec in capabilities.values() for key in PATH_KEYS
+    )
 
 
 def _named_folder_paths(text: str, folders: Mapping[str, DeviceFolders] | None) -> set[str]:
@@ -506,6 +522,8 @@ class GoalDecomposer(Lifecycle):
     #: Set by the orchestrator (orchestration.task_foreach, with task_references): a step may run once per item of an
     #: earlier step's list (planning/foreach.py). Off: a plan with `foreach` is rejected. Caps set by the app context.
     task_foreach = False
+    #: Set by the orchestrator (orchestration.compact_tool_text): show the tools in their short form (tool_text.py).
+    compact_tool_text = False
     foreach_limits = ForeachLimits()
 
     def __init__(
@@ -1406,7 +1424,9 @@ class GoalDecomposer(Lifecycle):
         sections: dict[str, str] | None = None,
     ) -> tuple[str, PromptTemplate]:
         template = self.prompts.get("planning.goal_decomposition")
-        capabilities_block = self._render_capabilities(capabilities)
+        # a refused plan is corrected with every detail in front of the planner
+        compact = self.compact_tool_text and not plan_feedback
+        capabilities_block = self._tool_text(capabilities, compact=compact)
         if sections is not None:  # the parts inserted verbatim, for the per-part token breakdown
             sections.update(
                 {CAPABILITIES: capabilities_block, HISTORY: history_block, MEMORY: memory_block, USER_PROMPT: goal}
@@ -1429,7 +1449,7 @@ class GoalDecomposer(Lifecycle):
             foreach_max_items=self.foreach_limits.max_items,
             plan_feedback=plan_feedback,
             devices_block=devices_block,
-            folders_block=folders_block,
+            folders_block=folders_block if _takes_a_path(capabilities) else "",
             staged_planning=staged_planning,
             stage_results=stage_results,
             recovery=bool(context.get("recovery")),  # replanning after a failure (orchestrator.replan_on_failure)
@@ -1471,7 +1491,7 @@ class GoalDecomposer(Lifecycle):
         elif self.constrain_capability_ids:
             schema = capability_enum_schema(self._constrained_ids(shown, offer_continue))
         return LLMRequest(
-            messages=[LLMMessage(role="user", content=prompt)],
+            messages=_messages(prompt),
             temperature=0.1,
             max_tokens=budget,
             breakdown=breakdown,
@@ -1517,8 +1537,8 @@ class GoalDecomposer(Lifecycle):
         """Trace how much capability text the planner was spared, so the effect of retrieval can be judged:
         `retrieval_tokens_full` / `_shown` / `_saved` (estimated, the capability block only), `retrieval_saved_pct`,
         `retrieval_by` (keywords | llm | rag | none) and `retrieval_select_ms` (what choosing cost in time)."""
-        full_tokens = estimate_tokens(self._render_capabilities(full))
-        shown_tokens = full_tokens if shown is full else estimate_tokens(self._render_capabilities(shown))
+        full_tokens = estimate_tokens(self._tool_text(full, compact=self.compact_tool_text))
+        shown_tokens = full_tokens if shown is full else estimate_tokens(self._tool_text(shown, compact=self.compact_tool_text))
         saved = max(0, full_tokens - shown_tokens)
         shown_families = {cid.split(".", 1)[0] for cid in shown}
         span.set_attribute("retrieval_shown_ids", sorted(shown))  # exactly what the planner was offered
@@ -1531,6 +1551,11 @@ class GoalDecomposer(Lifecycle):
         span.set_attribute("retrieval_saved_pct", round(100.0 * saved / full_tokens, 1) if full_tokens else 0.0)
         if reason:
             span.set_attribute("retrieval", reason)
+
+    @classmethod
+    def _tool_text(cls, capabilities: dict[str, dict[str, Any]], *, compact: bool) -> str:
+        """The tool list as the prompt shows it: the short form (``tool_text``) or every word of the manifests."""
+        return compact_tools(capabilities) if compact else cls._render_capabilities(capabilities)
 
     @staticmethod
     def _render_capabilities(capabilities: dict[str, dict[str, Any]]) -> str:

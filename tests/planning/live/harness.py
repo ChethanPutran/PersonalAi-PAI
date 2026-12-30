@@ -231,6 +231,10 @@ async def build_planner(
     planner.verifier.task_foreach = True
     # Diagnostic: constrained decoding of the whole plan (orchestrator.constrain_plan_output; local provider only).
     planner.goal_decomposer.constrain_plan_output = os.environ.get("PAI_LIVE_CONSTRAIN_PLAN", "") == "1"
+    # Diagnostics: the short tool text (orchestration.compact_tool_text) and the single-tool choice, to compare.
+    planner.goal_decomposer.compact_tool_text = os.environ.get("PAI_LIVE_COMPACT_TOOLS", "") == "1"
+    if retrieval != "off" and os.environ.get("PAI_LIVE_TOOL_PICK", "") == "1":
+        retrieval = "tools"
     if retrieval != "off":
         from pai.common.enums.planning import CapabilityRetrievalMode
         from pai.planning.capability_retrieval import CapabilityRetriever
@@ -242,6 +246,8 @@ async def build_planner(
             decomposer.capability_retriever = CapabilityRetriever(
                 CapabilityRetrievalMode.HYBRID, llm=LLMCapabilitySelector(llm, route="chat", timeout_seconds=15.0)
             )
+        if retrieval == "tools":  # by its words alone: these runs load no embedding model
+            decomposer.capability_retriever = CapabilityRetriever(CapabilityRetrievalMode.TOOLS)
     await planner.goal_decomposer.initialize()
     return planner
 
