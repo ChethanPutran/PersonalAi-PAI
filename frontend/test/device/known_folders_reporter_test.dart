@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pai_mobile/core/api/api_client.dart';
 import 'package:pai_mobile/device/known_folders_reporter.dart';
+import 'package:pai_mobile/device/linux_known_folders.dart';
 
 class _Api extends ApiClient {
   _Api() : super(baseUrl: 'http://test', apiPrefix: '/api/v1');
@@ -104,6 +107,39 @@ void main() {
     expect(await make(android: false).report(), isFalse);
     expect(reads, 0);
     expect(api.posts, isEmpty);
+  });
+
+  group('Linux desktop', () {
+    late Directory home;
+    setUp(() => home = Directory.systemTemp.createTempSync('pai_home_'));
+    tearDown(() => home.deleteSync(recursive: true));
+
+    test('reports its home and the folders that exist', () async {
+      Directory('${home.path}/Documents').createSync();
+      Directory('${home.path}/Hämtningar').createSync();
+      File('${home.path}/.config/user-dirs.dirs')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('# comment\nXDG_DOWNLOAD_DIR="\$HOME/Hämtningar"\nXDG_MUSIC_DIR="\$HOME/gone"\n');
+      final reporter = KnownFoldersReporter(
+        api: api,
+        deviceId: 'dev-1',
+        store: store,
+        isAndroid: false,
+        readFolders: () => readLinuxKnownFolders(home: home.path),
+      );
+      expect(await reporter.report(), isTrue);
+      expect(reads, 0);
+      expect(api.posts.single.value['folders'], {
+        'home': home.path,
+        'downloads': '${home.path}/Hämtningar',
+        'documents': '${home.path}/Documents',
+      });
+    });
+
+    test('an unknown home reports nothing', () async {
+      expect(await readLinuxKnownFolders(home: '/'), isNull);
+      expect(await readLinuxKnownFolders(home: '${home.path}/gone'), isNull);
+    });
   });
 
   test('an empty or missing answer sends nothing', () async {

@@ -38,3 +38,36 @@ def test_ambiguous_home_is_not_guessed():
 def test_denied_tilde_folder_applies_on_the_device_home():
     r = _eval("/home/chethan/Desktop/secret/a", ["/home/chethan"], denied=["~/Desktop/secret"])
     assert not r.allowed
+
+
+DESKTOP_DEFAULTS = ["~/Documents", "~/Downloads", "~/Desktop", "/tmp/pai", "/data/pai"]
+FLUTTER_VERSION = "/home/chethan/Desktop/flutter_sdk/flutter/version"
+
+
+def test_default_folders_use_the_home_the_device_reported():
+    """ISS-0485: with only `~` entries the desktop's own Desktop folder counted as outside."""
+    r = _eval(FLUTTER_VERSION, DESKTOP_DEFAULTS, known_folders={"home": "/home/chethan"})
+    assert r.allowed, r.reason
+
+
+def test_reported_home_allows_only_the_owners_folders():
+    known = {"home": "/home/chethan"}
+    assert not _eval("/home/chethan/private/a", DESKTOP_DEFAULTS, known_folders=known).allowed
+    assert not _eval("/home/other/Desktop/a", DESKTOP_DEFAULTS, known_folders=known).allowed
+    assert not _eval("/home/chethan/Desktop/.ssh/k", DESKTOP_DEFAULTS, ["~/Desktop/.ssh"], known_folders=known).allowed
+
+
+def test_the_owners_entries_win_over_the_report():
+    roots = ["~/Desktop", "/home/chethan/Documents"]
+    assert not _eval("/home/other/Desktop/a", roots, known_folders={"home": "/home/other"}).allowed
+
+
+def test_a_root_home_is_ignored():
+    assert not _eval("/etc/passwd", ["~"], known_folders={"home": "/"}).allowed
+
+
+def test_unknown_home_says_what_to_do():
+    r = _eval(FLUTTER_VERSION, DESKTOP_DEFAULTS)
+    assert not r.allowed
+    assert "home folder" in r.reason
+    assert "full path" in r.reason

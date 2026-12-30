@@ -67,7 +67,7 @@ from .policies.repository import PolicyRepository
 from .risk.classifier import RiskClassifier
 from .risk.registry import RiskRegistry
 from .scopes.evaluator import ScopeEvaluator
-from .scopes.filesystem import PATH_KEYS, infer_device_home, known_folders_from, request_paths
+from .scopes.filesystem import PATH_KEYS, device_home_from, known_folders_from, request_paths
 from .tokens.issuer import TokenIssuer
 from .tokens.validator import TokenValidator
 
@@ -560,7 +560,7 @@ class SecurityManager(Manager):
         policy = await self._device_path_policy(device_id, plugin_id)
         roots = list(scope.filesystem_roots or (policy or {}).get("allowed") or _manifest_filesystem_roots(manifest))
         known = known_folders_from(scope.known_folders or await self._device_known(device_id))
-        home = infer_device_home([*roots, *((policy or {}).get("denied") or [])])
+        home = device_home_from([*roots, *((policy or {}).get("denied") or [])], known)
         return roots, known, home
 
     async def place_device_path(self, device_id: str, text: str) -> ResolvedPath | PathProblem:

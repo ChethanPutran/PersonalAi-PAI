@@ -11,7 +11,7 @@
 | Owner | Chethan |
 | Created | 2026-12-14 |
 | Last Updated | 2026-12-14 |
-| Version | 1.6 |
+| Version | 1.10 |
 | Related Documents | [PAI-PLG-009](files_plugins.md), [PAI-PLG-007](device_plugin_state.md), [PAI-SEC permissions and scopes](../08_security/permissions_and_scopes.md), [goal decomposition](../01_orchestration/dag_planner/task_graph_design.md), [resource ordering](../01_orchestration/dag_planner/resource_locking.md) |
 | Related ADRs | none |
 | Implementation References | Planned: `src/pai/files/resolver.py`, `src/pai/security/scopes/filesystem.py`, `src/pai/security/manager.py`, `src/pai/planning/goal_decomposer.py`, `prompts/planning/goal_decomposition/`, `device/src/pai_device/` (known folders report), the Android `files` plugin. Today: `FilesystemScope.evaluate`, `infer_device_home`, `SecurityManager._device_path_policy` |
@@ -83,6 +83,7 @@ known_folders: {
 ```
 - Android: `Environment.getExternalStoragePublicDirectory(...)` and the primary external storage directory; also lists extra volumes (SD card) as `volumes: [...]`.
 - Linux / server: XDG user dirs (`xdg-user-dir`, falling back to `~/Downloads`...), `home`, and for a server device the first allowed root as `root`.
+- The reported `home` also places the owner's own `~` folders (allowed and denied) in the backend's folder check, when the owner's entries name no absolute home (`device_home_from`). It adds no folder, `/` is ignored, and the device checks its own rules again.
 - A model-visible value is never taken from device text unchecked: paths are bounded, must be absolute, and a name must be one of the fixed alias keys above (a `StrEnum` `KnownFolder`). Unknown keys are dropped.
 - Stored per device (`device_plugins` state, next to `permissions`), refreshed on connect and when the device says it changed.
 
@@ -307,6 +308,7 @@ Planned:
 - A device that has not reported (old app, offline at connect) falls back to the platform defaults with low confidence; the denial message says the layout is a guess.
 - Several volumes (SD card, work profile) need an explicit choice; the first version asks the user ("which one?") through `chat.ask`.
 - Windows and macOS folder names are not covered.
+- A Linux app older than ISS-0485 reports no home: with only `~` entries its home folders are refused until the owner adds a full path or updates the app.
 - Case folding is lexical; a case-sensitive file system with two names differing in case is left to the device.
 - Places are per device; "the same folder on my phone and laptop" is two places with one name (named or asked each time).
 - Whether a suggestion should also be offered after a successful `transfer` destination is open.
@@ -319,6 +321,7 @@ Planned:
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | 1.10 | The Linux desktop app reports its folders; the reported home places the owner's `~` folders in the scope check | ISS-0485 |
 | 2026-12-14 | 1.9 | Step 11 built: the device ladder for steps with a path parameter (named, requester, only candidate, otherwise ask), requester-first tie-break in `DeviceSelector`, run-time pin in `TaskManager`, goal matching by device name | Implementation |
 | 2026-12-14 | 1.8 | Steps 7 (backend messages per path problem code) and 8 (`transfer.send`, `watch.create`, log channels place folder names through `SecurityManager.place_device_path`) built | Implementation |
 | 2026-12-14 | 1.7 | Step 4 built: `pai-device` reports known folders to `POST /devices/{id}/known-folders` | Implementation |
