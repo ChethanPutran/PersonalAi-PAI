@@ -130,6 +130,11 @@ def test_file_reference_problems_use_only_capability_ids():
     assert file_reference_problem("camera.capture", "files.stat", "path", "/path") is None
     assert "does not take a file" in file_reference_problem("camera.capture", "notes.add", "content", "")
     assert "takes a file" in file_reference_problem("web.search", "files.stat", "path", "/text")
+
+
+def test_opening_a_server_made_file_says_how_to_make_it_on_the_device():
+    assert "files.write" in file_reference_problem("artifact.create", "app.open", "url", "")
+    assert "files.write" not in file_reference_problem("artifact.create", "notes.add", "content", "")
     assert file_reference_problem("web.search", "files.write", "content", "/text") is None
     assert file_reference_problem("camera.capture", "notes.add", "content", "/width") is None
 

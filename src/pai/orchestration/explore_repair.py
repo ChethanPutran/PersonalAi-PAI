@@ -17,6 +17,8 @@ from pai.planning.explore import ExploreEnd, ExploreLimits, ExploreOutcome, Expl
 from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID
 from pai.planning.models import TaskSpec
 from pai.planning.recovery import REPLAN_NOTE_CAPABILITY, carried_after_failure, failed_steps
+from pai.planning.staging import CONTINUE_CAPABILITY_ID, has_continue
+from pai.planning.strategies import PlanningStrategy
 
 EXPLORE_NOTE_ID = "explore"
 _MAX_MISSES = 5  # failed looks named in the note
@@ -40,6 +42,8 @@ class ExploreRepairHost(ExploreHost, RecoveryHost, Protocol):
     """What the repair needs from ``TaskOrchestrator``."""
 
     explore_limits: ExploreLimits | None
+
+    def _request_strategy(self) -> PlanningStrategy: ...
 
 
 class ExploreRepair:
@@ -76,6 +80,11 @@ class ExploreRepair:
         run.replanned = True  # the planner's pre-written answer no longer fits
         run.results.extend(outcome.results)
         run.completed.extend(str(r["spec_id"]) for r in outcome.results)
+        if outcome.should_act and self._another_stage_follows(run):
+            # That stage plans the rest from the findings. Acting here as well would plan the same actions twice.
+            self._replace_failed(run, failed)
+            run.results.append(self._note(outcome))
+            return True
         if outcome.end in (ExploreEnd.ANSWERED, ExploreEnd.NEEDS_USER):
             self._replace_failed(run, failed)
             run.results.append(self._note(outcome))
@@ -102,8 +111,15 @@ class ExploreRepair:
                 self._replace_failed(run, failed)
                 asks = next((t for t in flow.said if t.capability == CHAT_ASK_CAPABILITY_ID), None)
                 if asks is not None:
-                    run.chat_tasks[:] = [asks]
+                    self._ask_instead(run, str(asks.parameters.get("question") or ""))
         return True
+
+    def _another_stage_follows(self, run: ExploreRun) -> bool:
+        """Staged planning: does this plan end by asking to be continued, now that its failure is made good?"""
+        if not has_continue(run.plan.tasks):
+            return False  # a wave of a hierarchical run goes on too, but with its next step, not with this one
+        mended = {"status": "completed", "failed": []}
+        return self.host._request_strategy().wants_next_stage(run.plan.tasks, mended, stage=run.stage)
 
     @staticmethod
     def _note(outcome: ExploreOutcome) -> dict[str, Any]:
@@ -130,7 +146,8 @@ class ExploreRepair:
 
     @staticmethod
     def _ask_instead(run: ExploreRun, question: str) -> None:
-        """The reply becomes the one question only the user can answer."""
+        """The reply becomes the one question only the user can answer; no stage runs before they did."""
+        run.plan.tasks[:] = [t for t in run.plan.tasks if t.capability != CONTINUE_CAPABILITY_ID]
         step = run.chat_tasks[-1].id if run.chat_tasks else "ask"
         run.chat_tasks[:] = [TaskSpec(id=step, capability=CHAT_ASK_CAPABILITY_ID, parameters={"question": question})]
 
