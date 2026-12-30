@@ -1,8 +1,10 @@
 """A user's own assistant voice: Piper with several voices, the /voice/voices routes, and the voice a new session starts with."""
 
+import asyncio
 import base64
 import json
 import sys
+import threading
 import types
 from pathlib import Path
 
@@ -16,8 +18,10 @@ from pai.api.routes import voice as voice_routes
 from pai.config.models.voice import VoiceConfig
 from pai.server.factory import create_application
 from pai.voice import user_voice as uv
+from pai.voice.models import SessionUpdate
 from pai.voice.providers.fake import FakeSTT
 from pai.voice.service import VoiceService
+from pai.voice.session import VoiceSession
 from tests.server.test_account_and_remote_access_api import signup
 
 # ----------------------------------------------------------------------------- Piper with several voices
@@ -62,19 +66,64 @@ async def _say(tts, voice=None) -> bytes:
     return b"".join([c async for c in tts.synthesize("hello there", voice=voice)])
 
 
-async def test_a_chosen_voice_is_loaded_in_the_background_and_the_default_speaks_until_then(tmp_path, fake_piper):
+async def test_the_first_sentence_already_has_the_chosen_voice(tmp_path, fake_piper):
+    """ISS-0504: the default voice began the reply while the chosen one, already on disk, was loading."""
     from pai.voice.providers.piper_tts import PiperTTS
 
     _voice_files(tmp_path, "en_US-lessac-medium", "en_US-ryan-high")
     tts = PiperTTS(tmp_path / "en_US-lessac-medium.onnx", allowed_voices=["en_US-ryan-high"], max_loaded=2)
     default_audio = await _say(tts)
     assert tts.status("en_US-ryan-high") == "preparing"  # installed, not loaded yet
-    assert await _say(tts, "en_US-ryan-high") == default_audio  # first ask: default speaks, the other loads
-    assert await tts.ready("en_US-ryan-high", timeout=5)
-    assert tts.status("en_US-ryan-high") == "ready"
-    assert await _say(tts, "en_US-ryan-high") != default_audio  # now it is the other voice
-    assert await _say(tts, "en_US-ryan-high") == await _say(tts, "en_US-ryan-high")
+    first = await _say(tts, "en_US-ryan-high")
+    assert first != default_audio
+    assert first == await _say(tts, "en_US-ryan-high")
     await tts.aclose()
+
+
+async def test_the_default_speaks_while_the_chosen_voice_is_downloaded(tmp_path, fake_piper, monkeypatch):
+    from pai.voice.providers import local_models
+    from pai.voice.providers.piper_tts import PiperTTS
+
+    downloaded = threading.Event()
+
+    def download(folder: str, name: str, *, download: bool) -> Path:
+        assert downloaded.wait(5)
+        _voice_files(Path(folder), name)
+        return Path(folder) / f"{name}.onnx"
+
+    monkeypatch.setattr(local_models, "ensure_piper_voice", download)
+    _voice_files(tmp_path, "en_US-lessac-medium")
+    tts = PiperTTS(tmp_path / "en_US-lessac-medium.onnx", allowed_voices=["en_US-ryan-high"], auto_download=True)
+    default_audio = await _say(tts)
+    assert await asyncio.wait_for(_say(tts, "en_US-ryan-high"), 2) == default_audio  # nobody waits for a download
+    downloaded.set()
+    assert await tts.ready("en_US-ryan-high", timeout=5)
+    assert await _say(tts, "en_US-ryan-high") != default_audio
+    await tts.aclose()
+
+
+async def test_a_call_loads_the_voice_when_it_starts_and_when_it_is_changed():
+    async def ignore(_: object) -> None: ...
+
+    tts = _ListTTS()
+    session = VoiceSession(
+        config=VoiceConfig(),
+        stt=FakeSTT(["x"]),
+        tts=tts,
+        runner=None,
+        user_id="u1",
+        chat_session_id="c1",
+        device_id=None,
+        voice="en_US-ryan-high",
+        send_event=ignore,
+        send_audio=ignore,
+    )
+    await session.start()
+    assert tts.prepared == ["en_US-ryan-high"]
+    await session.on_message(SessionUpdate(voice="en_US-joe-medium"))
+    await session.on_message(SessionUpdate(language="en"))
+    assert tts.prepared == ["en_US-ryan-high", "en_US-joe-medium"]
+    await session.close()
 
 
 async def test_a_name_that_is_not_on_offer_never_loads_or_downloads(tmp_path, fake_piper):

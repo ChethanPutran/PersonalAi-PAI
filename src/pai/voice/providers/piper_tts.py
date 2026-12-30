@@ -6,8 +6,8 @@ a worker thread; cancelling the consumer stops it at the next sentence boundary.
 
 Several voices: the configured voice is loaded at start (and always stays loaded); any other voice from ``allowed_voices`` (the
 catalog a user may pick from) is downloaded if needed and loaded in the background the first time somebody asks for it, up to
-``max_loaded`` of them at once (the least recently used is dropped). Until a voice is ready the reply is spoken with the default
-voice, so nobody waits for a download. A name outside ``allowed_voices`` is ignored (it can never trigger a download).
+``max_loaded`` of them at once (the least recently used is dropped). A voice whose files are here is waited for (a second or two), so a
+reply never begins in another voice; only while it is still being downloaded does the default voice speak. A name outside ``allowed_voices`` is ignored (it can never trigger a download).
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from pai.voice.providers.errors import VoiceConfigurationError, VoiceProviderErr
 from pai_providers import ProviderFailure
 
 _CHUNK_MS = 60
+_LOAD_WAIT_SECONDS = 15.0  # longest wait for a chosen voice that is on disk; then the default speaks
 
 
 class PiperTTS:
@@ -180,8 +181,7 @@ class PiperTTS:
         return False
 
     def _voice_for(self, name: str | None) -> Any:
-        """The loaded voice to speak with: the requested one when it is ready (else it is prepared in the background and the
-        default speaks meanwhile)."""
+        """The loaded voice to speak with: the requested one, or the default while that one is not usable."""
         if not name or name == self.default_voice or not self.is_allowed(name):
             return self._voice
         with self._extra_lock:
@@ -209,6 +209,8 @@ class PiperTTS:
             raise VoiceProviderError(
                 f"Piper voice is not available: {self._load_error}", failure=ProviderFailure.NOT_CONFIGURED
             )
+        if voice and self.status(voice) == "preparing" and self.is_installed(voice):
+            await self.ready(voice, timeout=_LOAD_WAIT_SECONDS)
         speaker = self._voice_for(voice)
         queue: asyncio.Queue[object] = asyncio.Queue(maxsize=8)  # backpressure on the worker
         stop = threading.Event()
