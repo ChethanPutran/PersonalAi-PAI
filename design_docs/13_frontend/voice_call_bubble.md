@@ -10,11 +10,11 @@
 | Status | Approved |
 | Implementation status | Implemented (app); Android service and bubble over other apps compiled, not run on a device; web: limitation |
 | Owner | Frontend |
-| Created / Updated | 2026-12-17 / 2026-12-17 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-17 / 2026-12-30 |
+| Version | 1.1 |
 | Related Documents | [Realtime Voice Pipeline](../10_llm_and_voice/voice_pipeline.md) (PAI-LLM-004, live captions ISS-0387), [UI Redesign](ui_redesign.md) (PAI-FE-011), [Android Native Audit](android_native_audit.md) (PAI-FE-006) |
 | Related ADRs | none |
-| Implementation References | `frontend/lib/services/voice/voice_call.dart`, `frontend/lib/ui/voice/voice_call_bubble.dart`, `frontend/lib/ui/voice/voice_screen.dart`, `frontend/lib/app.dart`, `frontend/lib/services/voice/wake/wake_word_controller.dart`, `frontend/android/app/src/main/kotlin/com/example/pai_mobile/voice/VoiceCallService.kt`, `frontend/android/app/src/main/kotlin/com/example/pai_mobile/MainActivity.kt`, `frontend/android/app/src/main/AndroidManifest.xml` |
+| Implementation References | `frontend/lib/services/voice/voice_call.dart`, `frontend/lib/ui/voice/voice_call_bubble.dart`, `frontend/lib/ui/voice/voice_approval_prompts.dart`, `frontend/lib/tasks/confirmation_service.dart`, `frontend/lib/ui/voice/voice_screen.dart`, `frontend/lib/app.dart`, `frontend/lib/services/voice/wake/wake_word_controller.dart`, `frontend/android/app/src/main/kotlin/com/example/pai_mobile/voice/VoiceCallService.kt`, `.../voice/VoiceApprovalPopup.kt`, `frontend/android/app/src/main/kotlin/com/example/pai_mobile/MainActivity.kt`, `frontend/android/app/src/main/AndroidManifest.xml` |
 
 ## 2. Problem Statement
 
@@ -78,12 +78,40 @@ shown there instead (`OverlayController.showVoice`, End wired to `VoiceCall.end`
 dialog ("Keep the call bubble over other apps?", Not now / Open settings → `ACTION_MANAGE_OVERLAY_PERMISSION`) and
 stores `pai.voice.overlay_asked`; it never asks again. Declining leaves the notification.
 
+**Approvals of the call (ISS-0508).** The voice socket already sent `approval.requested` / `approval.resolved`; the app
+dropped them as unknown events. `VoiceController.approvals` now keeps the open questions and `VoiceApprovalPrompts` (one per
+sign-in, made in `app.dart`) asks them where the user is:
+- App in front: the shared approval dialog above any screen. It closes by itself when the question is answered elsewhere
+  (`answeredElsewhere`). In the HUD look the chat leaves its own dialog out while a call of the same chat runs.
+- App in the background, Android: `VoiceApprovalPopup` over other apps with the question, the masked details, the warning
+  about untrusted text, and Open PAI / Deny / Allow once. Wider scopes are chosen in the app only. The tap goes to Flutter,
+  which checks that the server still waits for that task and answers through the tasks API; a refusal is shown in the
+  pop-up. Without "Display over other apps", or with the phone locked, a high-priority notification opens PAI instead.
+- The accessibility panel leaves out the task the pop-up is asking about (`OverlayController.askedElsewhere`).
+- After a reconnect the waiting tasks of the chat are looked up, because the server does not repeat a question.
+
+**The chat's own prompt** was missed for the same reason: its socket was never reopened after it dropped (the app in the
+background). `ConfirmationService` now reconnects (1 s, doubling to 30 s), looks up what waits on each connect and when the
+app returns, and clears a question answered elsewhere.
+
+**Caption over other apps.** The native bubble has the newest caption beside it (two lines, towards the middle of the
+screen, hidden while dragged, tap opens PAI), like the bubble in the app.
+
+**Say steps aloud.** First switch of the voice screen's settings (the sliders button, now "Voice settings"), and in the web
+Settings. Besides the steps, the server says that an approval is still waiting after `voice.approval_reminder_seconds` (10,
+0 = never), then after twice as long, three times at most. The sentence is fixed (`approval_reminder_text`): what is being
+approved stays on the screen.
+
 ## 5. Security
 
-- Nothing new reaches the server; the call is the same `WS /voice/stream` session. Voice still never approves: the bubble,
-  notification and panel offer only open and End.
-- `SYSTEM_ALERT_WINDOW` is requested only after the explanation dialog and is optional. The overlay view is not focusable
-  and carries no text the user typed, only the state colour.
+- Nothing new reaches the server; the call is the same `WS /voice/stream` session. Voice still never approves: the
+  spoken reminder only points to the screen, and every answer is a tap that the server checks again.
+- The approval pop-up shows the server's masked summary only. An agent cannot press it: the accessibility service refuses
+  gestures on the call's windows (`VoiceCallService.coversPoint`). A tap through another window lying on top is ignored
+  (`filterTouchesWhenObscured`), and the buttons do nothing for the first 0.7 s, so a tap meant for the app underneath
+  approves nothing. The lock screen does not show what the notification is about.
+- `SYSTEM_ALERT_WINDOW` is requested only after the explanation dialog and is optional. The overlay windows are not
+  focusable. The caption shows the newest words of the call over other apps, as the notification always did.
 - The microphone service runs only while a call the user started is active, and stops with it.
 
 ## 6. Error Handling
@@ -105,6 +133,10 @@ stores `pai.voice.overlay_asked`; it never asks again. Declining leaves the noti
   asked once.
 - `frontend/test/voice/wake/wake_word_controller_test.dart`: the detector stays off during a call.
 - Android: `flutter build apk --debug` compiles the service and the activity changes; not run on a device here.
+- `frontend/test/voice/voice_approval_test.dart`: dialog above any screen in both looks, closed when answered elsewhere, the
+  pop-up's Allow once / Deny sent once, stale and refused answers, moving between pop-up and dialog, look-up after a
+  reconnect. `frontend/test/permissions/confirmation_service_test.dart`: the chat's look-up and `confirmation_resolved`.
+- `tests/voice/test_approval_prompt.py`: the spoken reminder comes only with steps spoken, stops when answered, can be off.
 
 ## 8. Known Limitations
 
@@ -117,10 +149,12 @@ stores `pai.voice.overlay_asked`; it never asks again. Declining leaves the noti
   the app is visible, which `begin` respects.
 - Linux desktop has no background service: the call keeps running while the window is open (minimised included), with
   the in-app bubble.
-- The native bubble shows the state colour only, not the caption text.
+- A question of a wake-word turn (no call) is still shown by the accessibility panel only.
+- The spoken reminder is in English whatever the call's language, unless `approval_reminder_text` is changed.
 
 ## 9. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-17 | 1.0 | First version: `VoiceCall`, in-app bubble, Android `VoiceCallService` with notification and bubble over other apps, wake word off during a call | User request: leaving the voice screen stopped the call |
+| 2026-12-30 | 1.1 | Approvals asked above any screen and over other apps, caption beside the native bubble, spoken approval reminder, "Say steps aloud" first in the voice settings | ISS-0508 |

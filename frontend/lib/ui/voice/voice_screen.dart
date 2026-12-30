@@ -200,6 +200,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
     }
     if (_c.muted) return 'Muted';
     if (!_c.ready) return 'Getting ready…';
+    if (_c.approvals.isNotEmpty) return VoiceCall.approvalText;
     return switch (_c.state) {
       VoiceState.idle => 'Listening',
       VoiceState.listening => 'Listening…',
@@ -267,12 +268,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
                           const Spacer(),
                           Text(
                             'VOICE LINK',
-                            style: Theme.of(
-                              context,
-                            ).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 4),
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 4),
                           ),
                           const Spacer(),
-                          HudIconButton(tooltip: 'Microphone settings', icon: Icons.tune, onPressed: _openTuning),
+                          HudIconButton(tooltip: 'Voice settings', icon: Icons.tune, onPressed: _openTuning),
                           HudIconButton(
                             tooltip: 'Type instead',
                             icon: _showKeyboard ? Icons.keyboard_hide_outlined : Icons.keyboard_outlined,
@@ -436,7 +436,7 @@ class _RoundButton extends StatelessWidget {
   }
 }
 
-/// Two plain choices; each change applies to the live call at once and is remembered on this device.
+/// The voice screen's own settings; each change applies to the live call at once and is remembered on this device.
 class _TuningSheet extends StatefulWidget {
   final VoiceTuning initial;
   final ValueChanged<VoiceTuning> onChanged;
@@ -479,6 +479,21 @@ class _TuningSheetState extends State<_TuningSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text('Voice settings', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            SwitchListTile(
+              key: const Key('voice-spoken-status'),
+              contentPadding: EdgeInsets.zero,
+              title: Text('Say steps aloud', style: label),
+              subtitle: Text(
+                'Speaks each step, like "Searching the web", and reminds you when PAI is still waiting for your '
+                'approval. You approve on the screen, never by voice.',
+                style: hint,
+              ),
+              value: _t.spokenStatus,
+              onChanged: (v) => _set(_t.copyWith(spokenStatus: v)),
+            ),
+            const SizedBox(height: 12),
             Text('Microphone sensitivity', style: label),
             Text('High hears a quiet voice or a far microphone. Low ignores a noisy room.', style: hint),
             const SizedBox(height: 8),
@@ -505,18 +520,6 @@ class _TuningSheetState extends State<_TuningSheet> {
               ],
               selected: {_t.pause},
               onSelectionChanged: (s) => _set(_t.copyWith(pause: s.first)),
-            ),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              key: const Key('voice-spoken-status'),
-              contentPadding: EdgeInsets.zero,
-              title: Text('Say what PAI is doing', style: label),
-              subtitle: Text(
-                'Speaks each step aloud, like "Searching the web". Steps always show on screen.',
-                style: hint,
-              ),
-              value: _t.spokenStatus,
-              onChanged: (v) => _set(_t.copyWith(spokenStatus: v)),
             ),
             for (final MapEntry(key: kind, value: models) in widget.models.entries) ...[
               const SizedBox(height: 12),

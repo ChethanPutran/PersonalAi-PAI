@@ -29,6 +29,21 @@ class FakeCallBackground implements VoiceCallBackground {
   Future<void> showBubble() async => calls.add('showBubble');
   @override
   Future<void> hideBubble() async => calls.add('hideBubble');
+  void Function(String taskId, bool allow)? answer;
+  final approvals = <OutsideApproval>[];
+  final errors = <String?>[];
+  @override
+  set onApproval(void Function(String taskId, bool allow)? callback) => answer = callback;
+  @override
+  Future<bool> showApproval(OutsideApproval approval, {String? error}) async {
+    calls.add('showApproval');
+    approvals.add(approval);
+    errors.add(error);
+    return overlay;
+  }
+
+  @override
+  Future<void> hideApproval() async => calls.add('hideApproval');
   @override
   bool get supportsOverlay => overlaySupported;
   @override

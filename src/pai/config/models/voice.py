@@ -370,6 +370,12 @@ class VoiceConfig(BaseModel):
     # Say each tool step aloud while the assistant works ("Searching the web"). Off by default; a client can turn it on
     # for its own session (`spoken_status` in session.start / session.update). The steps always show as text.
     spoken_status: bool = False
+    # With the steps spoken: an approval nobody has answered for this long is mentioned aloud (again after twice as long,
+    # three times in all). 0 = never. It only reminds: approving stays a tap on the screen.
+    approval_reminder_seconds: float = Field(default=10.0, ge=0, le=300)
+    approval_reminder_text: str = Field(
+        default="I need your approval to go on. Please check your screen.", min_length=1, max_length=200
+    )
     # First speakable chunk is released early (low latency) once it has this many characters.
     first_chunk_min_chars: int = Field(default=24, ge=8)
     # Segments synthesized at the same time while an earlier one is playing (playback stays in order).

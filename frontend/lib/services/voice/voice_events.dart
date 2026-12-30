@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../plugins/permissions/permission_models.dart';
+
 /// Typed mirror of the backend voice wire protocol
 /// (`src/pai/voice/models.py`). Binary frames are raw PCM16LE mono and are
 /// handled by [VoiceSocket]; everything here is the JSON text frames.
@@ -103,6 +105,16 @@ sealed class VoiceServerEvent {
         return VoiceError(code: s('code'), message: s('message'), fatal: j['fatal'] == true);
       case 'pong':
         return Pong(sn('id'));
+      case 'approval.requested':
+        return ApprovalRequested(
+          VoiceApproval(
+            taskId: s('task_id'),
+            // Without the server's summary (an older one) the strictest reading: this one time only.
+            request: ConfirmationRequest.fromJson(j['confirmation'], fallbackCapability: s('capability')),
+          ),
+        );
+      case 'approval.resolved':
+        return ApprovalResolved(s('task_id'));
       case 'session.ended':
         return SessionEnded(s('reason'));
       default:
@@ -241,6 +253,26 @@ class Pong extends VoiceServerEvent {
 class SessionEnded extends VoiceServerEvent {
   final String reason;
   const SessionEnded(this.reason);
+}
+
+/// A step of this conversation that waits for the user. Answered by a tap only: nothing said can approve it.
+class VoiceApproval {
+  final String taskId;
+
+  /// What the server says about it (masked values, the scopes it allows).
+  final ConfirmationRequest request;
+  const VoiceApproval({required this.taskId, required this.request});
+}
+
+class ApprovalRequested extends VoiceServerEvent {
+  final VoiceApproval approval;
+  const ApprovalRequested(this.approval);
+}
+
+/// Answered, here or on another device: the question can go.
+class ApprovalResolved extends VoiceServerEvent {
+  final String taskId;
+  const ApprovalResolved(this.taskId);
 }
 
 class UnknownVoiceEvent extends VoiceServerEvent {

@@ -55,7 +55,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
 
-    await tester.tap(find.byTooltip('Microphone settings'));
+    await tester.tap(find.byTooltip('Voice settings'));
     // The HUD backdrop animates forever, so no pumpAndSettle: a few fixed pumps let the sheet finish sliding in.
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 200));

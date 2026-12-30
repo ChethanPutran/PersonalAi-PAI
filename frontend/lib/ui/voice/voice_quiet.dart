@@ -146,7 +146,7 @@ extension _QuietVoice on _VoiceScreenState {
           ),
           IconButton(
             key: const Key('voice-tuning'),
-            tooltip: 'Microphone settings',
+            tooltip: 'Voice settings',
             onPressed: _openTuning,
             icon: Icon(Icons.tune, size: 20, color: p.muted),
           ),

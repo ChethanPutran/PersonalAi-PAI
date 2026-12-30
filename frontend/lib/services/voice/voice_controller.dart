@@ -117,6 +117,35 @@ class VoiceController extends ChangeNotifier {
   String? chatSessionId;
   bool bargeInSupported = true;
 
+  /// Steps of this conversation that wait for the user's tap, oldest first.
+  List<VoiceApproval> get approvals => List.unmodifiable(_approvals);
+  final List<VoiceApproval> _approvals = [];
+
+  /// Raised with each connection: what was asked or answered while it was down is not repeated by the server, so
+  /// whoever shows the approvals looks them up again.
+  int connections = 0;
+
+  void _ask(VoiceApproval a) {
+    final at = _approvals.indexWhere((x) => x.taskId == a.taskId);
+    // A step can ask twice: the newer question replaces the older one.
+    at < 0 ? _approvals.add(a) : _approvals[at] = a;
+  }
+
+  /// The question was answered or is no longer open.
+  void approvalAnswered(String taskId) {
+    final before = _approvals.length;
+    _approvals.removeWhere((a) => a.taskId == taskId);
+    if (_approvals.length != before) _notify();
+  }
+
+  /// What the server says is waiting now (after a reconnect).
+  void setApprovals(List<VoiceApproval> waiting) {
+    _approvals
+      ..clear()
+      ..addAll(waiting);
+    _notify();
+  }
+
   /// Both speakers' words, live (call captions). Read [VoiceCaptions.lines].
   final VoiceCaptions captions = VoiceCaptions();
 
@@ -200,6 +229,7 @@ class VoiceController extends ChangeNotifier {
     switch (ev) {
       case SessionReady():
         ready = true;
+        connections++;
         chatSessionId = ev.chatSessionId;
         bargeInSupported = ev.bargeIn;
         _serverTakesSpeech = ev.deviceListening;
@@ -266,6 +296,10 @@ class VoiceController extends ChangeNotifier {
       case SessionEnded():
         ready = false;
         unawaited(stop());
+      case ApprovalRequested():
+        _ask(ev.approval);
+      case ApprovalResolved():
+        _approvals.removeWhere((a) => a.taskId == ev.taskId);
       case Pong():
       case UnknownVoiceEvent():
         break;
@@ -534,6 +568,7 @@ class VoiceController extends ChangeNotifier {
     _live.remove(this);
     ready = false;
     state = VoiceState.idle;
+    _approvals.clear(); // still answerable from the chat and Activity
     _notify();
   }
 

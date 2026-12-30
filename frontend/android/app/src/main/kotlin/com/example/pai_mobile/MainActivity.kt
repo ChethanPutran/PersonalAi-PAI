@@ -128,6 +128,10 @@ class MainActivity : FlutterActivity() {
                 "stop" -> { VoiceCallService.stop(applicationContext); result.success(null) }
                 "showBubble" -> { VoiceCallService.showBubble(applicationContext); result.success(null) }
                 "hideBubble" -> { VoiceCallService.hideBubble(applicationContext); result.success(null) }
+                "showApproval" -> result.success(
+                    VoiceCallService.showApproval(applicationContext, call.arguments<Map<String, Any?>>() ?: emptyMap())
+                )
+                "hideApproval" -> { VoiceCallService.hideApproval(applicationContext); result.success(null) }
                 "canDrawOverlays" -> result.success(VoiceCallService.canDrawOverlays(applicationContext))
                 "requestOverlay" -> {
                     try {

@@ -42,6 +42,9 @@ class VoiceCall extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get active => _controller != null;
 
+  /// The app is not in front (another app, the home screen, a locked phone).
+  bool get inBackground => _inBackground;
+
   /// Whether a voice screen of this call is on screen (then the bubble hides).
   bool get screenVisible => _screens > 0;
 
@@ -128,9 +131,13 @@ class VoiceCall extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       if (_inBackground) unawaited(background.hideBubble());
       _inBackground = false;
+      if (active) _changed();
     } else if (away && !_inBackground) {
       _inBackground = true;
-      if (active) unawaited(background.showBubble());
+      if (active) {
+        unawaited(background.showBubble());
+        _changed();
+      }
     }
   }
 
@@ -144,8 +151,11 @@ class VoiceCall extends ChangeNotifier with WidgetsBindingObserver {
     };
   }
 
+  static const approvalText = 'Waiting for your approval';
+
   /// One line for the notification and the bubble: the state, then the newest caption.
   static String statusText(VoiceController c) {
+    if (c.approvals.isNotEmpty) return approvalText;
     final phase = switch (phaseOf(c)) {
       'muted' => 'Muted',
       'thinking' => 'PAI is thinking',
@@ -193,10 +203,44 @@ abstract class VoiceCallBackground {
   Future<void> showBubble();
   Future<void> hideBubble();
 
+  /// The user tapped Allow once / Deny on the approval shown over other apps.
+  set onApproval(void Function(String taskId, bool allow)? callback);
+
+  /// Asks for an approval outside the app: a pop-up over other apps, or a notification that opens PAI when that is
+  /// not allowed. True when the pop-up is what the user sees. [error] says why the last answer did not count.
+  Future<bool> showApproval(OutsideApproval approval, {String? error});
+  Future<void> hideApproval();
+
   /// Whether the bubble over other apps can be shown, and asking for it (opens Android's settings page).
   bool get supportsOverlay;
   Future<bool> canDrawOverlays();
   Future<void> requestOverlay();
+}
+
+/// The words of an approval as the pop-up over other apps shows them (the server's masked summary, never raw values).
+@immutable
+class OutsideApproval {
+  const OutsideApproval({
+    required this.taskId,
+    required this.title,
+    required this.detail,
+    required this.risk,
+    this.warning = '',
+  });
+
+  final String taskId;
+  final String title;
+  final String detail;
+  final String risk;
+  final String warning;
+
+  Map<String, Object?> toMap() => {
+    'taskId': taskId,
+    'title': title,
+    'detail': detail,
+    'risk': risk,
+    'warning': warning,
+  };
 }
 
 class NoVoiceCallBackground implements VoiceCallBackground {
@@ -216,6 +260,12 @@ class NoVoiceCallBackground implements VoiceCallBackground {
   @override
   Future<void> hideBubble() async {}
   @override
+  set onApproval(void Function(String taskId, bool allow)? callback) {}
+  @override
+  Future<bool> showApproval(OutsideApproval approval, {String? error}) async => false;
+  @override
+  Future<void> hideApproval() async {}
+  @override
   bool get supportsOverlay => false;
   @override
   Future<bool> canDrawOverlays() async => false;
@@ -232,6 +282,9 @@ class AndroidVoiceCallBackground implements VoiceCallBackground {
           _onEnd?.call();
         case 'open':
           _onOpen?.call();
+        case 'approval':
+          final a = call.arguments;
+          if (a is Map && a['taskId'] is String) _onApproval?.call(a['taskId'] as String, a['allow'] == true);
       }
       return null;
     });
@@ -241,6 +294,7 @@ class AndroidVoiceCallBackground implements VoiceCallBackground {
   final MethodChannel _channel;
   VoidCallback? _onEnd;
   VoidCallback? _onOpen;
+  void Function(String taskId, bool allow)? _onApproval;
 
   @override
   set onEnd(VoidCallback? callback) => _onEnd = callback;
@@ -268,6 +322,13 @@ class AndroidVoiceCallBackground implements VoiceCallBackground {
   Future<void> showBubble() => _call<void>('showBubble');
   @override
   Future<void> hideBubble() => _call<void>('hideBubble');
+  @override
+  set onApproval(void Function(String taskId, bool allow)? callback) => _onApproval = callback;
+  @override
+  Future<bool> showApproval(OutsideApproval approval, {String? error}) async =>
+      (await _call<bool>('showApproval', {...approval.toMap(), 'error': error})) ?? false;
+  @override
+  Future<void> hideApproval() => _call<void>('hideApproval');
   @override
   bool get supportsOverlay => true;
   @override

@@ -625,6 +625,7 @@ voice:
   barge_in_min_speech_ms: 400
   thinking_filler: ""          # e.g. "One moment." — spoken if a turn needs tools and is slow
   spoken_status: false         # say each tool step aloud ("Searching the web"); a client can turn it on for its own session
+  approval_reminder_seconds: 10   # with spoken_status on: say that an approval is waiting when nobody answers it for this long; 0 = never
   vad:
     end_silence_ms: 700
     min_speech_ms: 120

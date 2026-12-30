@@ -19,3 +19,11 @@ test("unknown or corrupt values fall back to normal", () => {
   assert.equal(prefs.load(s).vad_pause, "normal");
   assert.deepEqual(prefs.clean({ vad_sensitivity: "max", vad_pause: 3 }), prefs.DEFAULTS);
 });
+
+test("saying steps aloud is sent only once the user chose it", () => {
+  assert.equal("spoken_status" in prefs.load(mem()), false);
+  const s = mem();
+  prefs.save({ ...prefs.load(s), spoken_status: true }, s);
+  assert.equal(prefs.load(s).spoken_status, true);
+  assert.equal("spoken_status" in prefs.clean({ spoken_status: "yes" }), false);
+});
