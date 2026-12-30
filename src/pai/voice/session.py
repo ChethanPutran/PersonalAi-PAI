@@ -240,7 +240,14 @@ class VoiceSession:
                 ]
             except Exception as exc:  # noqa: BLE001 - no prompts on screen, voice itself keeps working
                 logger.warning("voice: approval prompts unavailable: {}", exc)
+        self._prepare_voice()
         await self._emit(StateChanged(state=self.state))  # tell the client where we start
+
+    def _prepare_voice(self) -> None:
+        """Load the user's voice now, while they talk, so the first sentence does not wait for it."""
+        prepare = getattr(self.tts, "prepare", None)
+        if self.voice and prepare is not None:
+            prepare(self.voice)
 
     async def close(self, reason: str = "closed") -> None:
         if self._closed:
@@ -341,7 +348,9 @@ class VoiceSession:
             await self.interrupt(InterruptReason.CANCEL)
         elif isinstance(msg, SessionUpdate):
             self.language = msg.language or self.language
-            self.voice = msg.voice or self.voice
+            if msg.voice and msg.voice != self.voice:
+                self.voice = msg.voice
+                self._prepare_voice()
             if msg.listening is not None:
                 await self._set_listening(msg.listening)
             if msg.spoken_status is not None:

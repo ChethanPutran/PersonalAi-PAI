@@ -216,6 +216,7 @@ Captions (ISS-0387): `frontend/test/voice/voice_captions_test.dart`, `voice_cont
 | 2026-12-30 | 3.0 | **Kokoro** text-to-speech on the self-hosted speech server (section 3.5.1) | A more natural free voice than Piper |
 | 2026-12-30 | 3.1 | **Moonshine** speech-to-text on the server (section 3.5.2) | A free engine with live captions that a CPU keeps up with |
 | 2026-12-30 | 3.2 | **Listening on the device** (section 3.5.3) | Lower latency, live words, the audio stays on the device |
+| 2026-12-30 | 3.2.1 | **The first sentence has the user's voice** (ISS-0504): `VoiceSession.start` prepares it and `PiperTTS.synthesize` waits for a voice that is on disk; the default speaks only during a download | Calls began in the default voice and changed after a sentence |
 
 ## 8. Deep audit 2026-12-11
 
