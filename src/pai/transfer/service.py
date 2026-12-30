@@ -11,7 +11,7 @@ import os
 import re
 import shutil
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast
@@ -396,6 +396,46 @@ class TransferService:
             raise TransferError(f"{what} device not found", 404)
         return d
 
+    async def _not_ready(
+        self, user_id: str, devices: Sequence[Any], source_device_id: str | None
+    ) -> tuple[TransferError, ...]:
+        """Everything that keeps these devices from taking part, the most basic first; empty = they can."""
+        from pai.security.remote_access import remote_access_denial
+
+        denied, offline, no_files = [], [], []
+        for dev in devices:
+            name = getattr(dev, "name", None) or "the device"
+            denial = await remote_access_denial(
+                self._devices,
+                user_id=user_id,
+                target_device_id=dev.id,
+                source_device_id=source_device_id,
+                kind="invoke",
+            )
+            if denial is not None:
+                denied.append(TransferError(denial.message, 403))
+            if not await self._devices.is_connected(dev.id):
+                offline.append(
+                    TransferError(f"{name} is offline: open PAI there. A device must be online for a transfer.", 409)
+                )
+            if self._has_files_plugin is not None and not await self._has_files_plugin(dev.id):
+                no_files.append(
+                    TransferError(
+                        f"{name} does not have the Files plugin, which file sharing needs. "
+                        "Install and enable it there first (Plugins > Files).",
+                        409,
+                    )
+                )
+        return (*denied, *offline, *no_files)
+
+    async def missing_for(
+        self, user_id: str, *, from_device: str, to_device: str, source_device_id: str | None
+    ) -> tuple[str, ...]:
+        """What must be fixed on the devices before this transfer could start, in words (nothing is created)."""
+        ids = [i for i in (from_device, to_device) if i != SERVER]
+        devices = [await self._device(user_id, i, "transfer") for i in ids]
+        return tuple(str(problem) for problem in await self._not_ready(user_id, devices, source_device_id))
+
     async def create(
         self,
         user_id: str,
@@ -406,8 +446,6 @@ class TransferService:
         dest_path: str | None = None,
         source_device_id: str | None = None,
     ) -> dict[str, Any]:
-        from pai.security.remote_access import remote_access_denial
-
         if from_device == SERVER:
             return await self._create_from_server(
                 user_id, art_id=path, to_device=to_device, dest_path=dest_path, source_device_id=source_device_id
@@ -435,29 +473,9 @@ class TransferService:
             raise TransferError("the path must be absolute (or start with ~) and must not contain '..'")
         # Reading on one device and writing on another is acting on both: each needs its own owner's opt-in
         # unless the request comes from that very device.
-        for dev_id in (from_device,) if to_server else (from_device, to_device):
-            denial = await remote_access_denial(
-                self._devices,
-                user_id=user_id,
-                target_device_id=dev_id,
-                source_device_id=source_device_id,
-                kind="invoke",
-            )
-            if denial is not None:
-                raise TransferError(denial.message, 403)
-        for dev, role in ((src, "source"),) if to_server else ((src, "source"), (dst, "destination")):
-            if not await self._devices.is_connected(dev.id):
-                raise TransferError(
-                    f"{getattr(dev, 'name', role)} is offline: both devices must be online to transfer", 409
-                )
-        if self._has_files_plugin is not None:
-            for dev, role in ((src, "source"),) if to_server else ((src, "source"), (dst, "destination")):
-                if not await self._has_files_plugin(dev.id):
-                    raise TransferError(
-                        f"{getattr(dev, 'name', role)} does not have the Files plugin: file sharing needs it on both "
-                        "devices. Install and enable it there first (Plugins > Files).",
-                        409,
-                    )
+        problems = await self._not_ready(user_id, [src] if dst is None else [src, dst], source_device_id)
+        if problems:
+            raise problems[0]
         async with self._lock:
             if (
                 sum(1 for r in self._t.values() if r["user_id"] == user_id and r["status"] in ACTIVE)
@@ -507,7 +525,6 @@ class TransferService:
         self, user_id: str, *, art_id: str, to_device: str, dest_path: str | None, source_device_id: str | None
     ) -> dict[str, Any]:
         """A file the server holds (an ArtifactStore entry) goes to one of the user's devices: only the download leg."""
-        from pai.security.remote_access import remote_access_denial
         from pai.transfer.artifacts import ArtifactError
 
         if self._artifacts is None:
@@ -521,21 +538,9 @@ class TransferService:
         except ArtifactError as exc:
             raise TransferError(str(exc), 404) from exc
         dst = await self._device(user_id, to_device, "destination")
-        denial = await remote_access_denial(
-            self._devices, user_id=user_id, target_device_id=to_device, source_device_id=source_device_id, kind="invoke"
-        )
-        if denial is not None:
-            raise TransferError(denial.message, 403)
-        if not await self._devices.is_connected(dst.id):
-            raise TransferError(
-                f"{getattr(dst, 'name', 'destination')} is offline: it must be online to receive a file", 409
-            )
-        if self._has_files_plugin is not None and not await self._has_files_plugin(dst.id):
-            raise TransferError(
-                f"{getattr(dst, 'name', 'destination')} does not have the Files plugin: receiving a file needs it. "
-                "Install and enable it there first (Plugins > Files).",
-                409,
-            )
+        problems = await self._not_ready(user_id, [dst], source_device_id)
+        if problems:
+            raise problems[0]
         async with self._lock:
             if (
                 sum(1 for r in self._t.values() if r["user_id"] == user_id and r["status"] in ACTIVE)

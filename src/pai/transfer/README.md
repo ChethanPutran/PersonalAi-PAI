@@ -30,6 +30,9 @@ The same view is pushed live to ALL of the owner's connected devices as `{"type"
 * **The Files plugin must be installed and enabled on BOTH devices.** The server checks this when the transfer is
   created (`TransferService(has_files_plugin=...)`, 409 naming the device) and each device checks again
   (`pai_device.transfer.handler.transfer_refusal`, `TransferPolicy` in the app).
+* **Asked before the plan runs** (`preflight.py`, ISS-0495): when a chat or voice plan holds a `transfer.send`, what its devices
+  lack (remote use, online, Files plugin) becomes ONE question before any step or approval; "done" plans the whole request again.
+  Not for schedules, agents, reruns, skills, hierarchical plans or later stages: there the transfer itself refuses, as before.
 * Each device decides for itself what it reads/writes: ONLY the folders allowed in its Files plugin (minus denied
   folders, nothing written when read-only), never ~/.ssh, ~/.aws, /etc, /proc ...; symlinks are resolved first.
   There is no default-folder fallback (watches still have one). The only exception is PAI's own storage: the inbox

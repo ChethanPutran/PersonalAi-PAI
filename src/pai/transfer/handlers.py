@@ -17,6 +17,16 @@ async def _device_id(service: TransferService, user_id: str, wanted: str | None,
         raise ValueError(str(exc).replace("watch it on", f"use as the {what}")) from exc
 
 
+async def resolve_transfer_devices(
+    service: TransferService, user_id: str, params: dict[str, Any], source_device_id: str | None
+) -> tuple[str, str]:
+    """The ids a ``transfer.send`` means: (source, destination); the source may be ``SERVER``. ValueError: unknown."""
+    to_device = await _device_id(service, user_id, params.get("to_device"), None, "destination")
+    if str(params.get("from_device") or "").strip().lower() == SERVER:
+        return SERVER, to_device
+    return await _device_id(service, user_id, params.get("from_device"), source_device_id, "source"), to_device
+
+
 _S = {"type": "string"}
 # The view the service returns for one transfer (see TransferService.view).
 _TRANSFER = {
@@ -50,13 +60,7 @@ def build_transfer_capabilities(
 ) -> list[BuiltinCapability]:
     async def _send(params: dict[str, Any], *, user_id: str, task: Any = None, **_: Any) -> dict[str, Any]:
         source = (getattr(task, "metadata", None) or {}).get("source_device_id")
-        to_device = await _device_id(service, user_id, params.get("to_device"), None, "destination")
-        wanted_from = str(params.get("from_device") or "").strip().lower()
-        from_device = (
-            SERVER
-            if wanted_from == SERVER
-            else await _device_id(service, user_id, params.get("from_device"), source, "source")
-        )
+        from_device, to_device = await resolve_transfer_devices(service, user_id, params, source)
         try:
             view = await service.create(
                 user_id,
