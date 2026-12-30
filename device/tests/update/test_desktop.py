@@ -139,21 +139,31 @@ async def test_install_with_nothing_installed_does_the_first_install(tmp_path, m
     assert await up.installer.current_version() == "1.1.0"
     assert (up.installer.current_path() / BINARY).is_file()
     assert (tmp_path / "home/.local/share/applications/pai.desktop").is_file()
-    # the first launch confirms it like any update
-    assert await w.updater(confirm_after=0.2).launch() == 0
     st = w.updater().manager(online=False).state.read().components["app"]
-    assert st.pending is None and st.installed == "1.1.0"
+    assert st.pending is None and st.installed == "1.1.0"  # nothing to roll back to: confirmed at once
+    assert await w.updater(confirm_after=0.2).launch() == 0
+
+
+async def test_an_update_right_after_the_first_install_is_not_blocked(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    w = FreshWorld(tmp_path)
+    w.publish("1.1.0", "exit 0")
+    assert await _oneshot(w.updater(), "install") == 0
+    w.publish("1.2.0", "exit 0")
+    assert await _oneshot(w.updater(), "install") == 0  # no launch in between
+    assert await w.updater().installer.current_version() == "1.2.0"
+    st = w.updater().manager(online=False).state.read().components["app"]
+    assert st.pending.version == "1.2.0" and st.pending.previous == "1.1.0"  # an update still waits for its launch
 
 
 async def test_install_after_the_first_install_updates_as_before(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     w = FreshWorld(tmp_path)
-    w.publish("1.1.0", "sleep 0.6; exit 0")
+    w.publish("1.1.0", "exit 0")
     assert await _oneshot(w.updater(), "install") == 0
     assert await _oneshot(w.updater(), "install") == 0
     assert "already up to date" in capsys.readouterr().out
     w.publish("1.2.0", "exit 0")
-    assert await w.updater(confirm_after=0.2).launch() == 0  # confirms 1.1.0
     assert await _oneshot(w.updater(), "install") == 0
     assert await w.updater().installer.current_version() == "1.2.0"
 

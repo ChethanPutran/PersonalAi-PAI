@@ -317,6 +317,9 @@ async def _first_install(up: DesktopUpdater, mgr: UpdateManager) -> int:
     if res.status == "rolled_back":
         print(f"{res.version}: could not be activated ({res.detail})", file=sys.stderr)
         return 1
+    # Confirm at once: with no earlier version there is nothing to roll back to, and an unconfirmed first install
+    # would only block the next `install` ("still awaiting confirmation") until the app had been started.
+    await mgr.confirm(COMPONENT)
     entry = up.write_desktop_entry()
     print(f"installed {res.version}. Start it from the app menu (PAI) or `{COMMAND} launch`; menu entry: {entry}")
     return 0
