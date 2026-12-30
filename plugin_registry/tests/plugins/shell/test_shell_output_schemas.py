@@ -1,8 +1,8 @@
 """The native Shell plugin (``shell``, newest version): ``shell.exec`` runs through the C ABI, and every real result,
 success and failure, fits its declared ``outputSchema`` with real types (integer ``exit_code``, boolean ``timed_out``).
 
-Only harmless programs run (``echo``, ``ls``, ``sleep``) in a throw-away home folder. Hostile commands are refused by the
-plugin before anything is executed; the tests prove that by checking that no marker file appears.
+Only harmless programs run, in a throw-away home folder. Any command may run (the person approved it); what is refused is
+refused before anything is executed, which the tests prove by checking that no marker file appears.
 """
 
 from __future__ import annotations
@@ -77,31 +77,77 @@ def test_cwd_inside_the_allowed_folders_is_where_the_command_runs(shell) -> None
 
 
 @pytest.mark.parametrize(
+    "command,stdout",
+    [
+        ("printf 'a\\nb\\n' | wc -l", "2"),
+        ("mkdir -p x && cd x && basename $PWD", "x"),
+        ("echo one > f; cat f", "one"),
+        ("echo $(echo inner)", "inner"),
+        ("echo a\necho b", "a\nb"),
+        ("awk 'BEGIN { print 6 * 7 }'", "42"),
+    ],
+)
+def test_any_command_line_runs_without_a_list(shell, command, stdout) -> None:
+    call, _ = shell
+    r = fits(call({"command": command}))
+    assert r["ok"] is True and r["stdout"].strip() == stdout
+
+
+def test_it_is_declared_high_risk_and_asks_first() -> None:
+    assert MANIFEST_CAP["risk"] == "high" and MANIFEST_CAP["requireConfirmation"] is True
+    assert "precondition" not in MANIFEST_CAP
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["touch MARKER", "echo hi; touch MARKER", "echo hi && touch MARKER", "echo $(touch MARKER)", "echo `touch MARKER`",
+     "echo hi > MARKER", "echo hi | tee MARKER", "echo hi\ntouch MARKER"],
+)
+def test_the_owners_list_still_limits_the_commands(shell, command) -> None:
+    call, tmp = shell
+    r = fits(call({"command": command}, PAI_SHELL_WHITELIST="echo;ls"))
+    assert r["ok"] is False and r["_error"] == "command_not_whitelisted" and "exit_code" not in r
+    assert not (tmp / "home" / "MARKER").exists()
+    assert fits(call({"command": "echo hi"}, PAI_SHELL_WHITELIST="echo;ls"))["ok"] is True
+
+
+@pytest.mark.parametrize("empty", ["", " ; ;"])
+def test_an_empty_list_allows_nothing(shell, empty) -> None:
+    call, _ = shell
+    assert call({"command": "echo hi"}, PAI_SHELL_WHITELIST=empty)["_error"] == "command_not_whitelisted"
+
+
+def test_the_longest_command_an_approval_shows_runs_and_a_longer_one_does_not(shell) -> None:
+    call, tmp = shell
+    head = "touch MARKER; : "
+    assert call({"command": head + "é" * (4001 - len(head))})["_error"] == "command_too_long"
+    assert not (tmp / "home" / "MARKER").exists()
+    assert call({"command": head + "é" * (4000 - len(head))})["ok"] is True
+
+
+@pytest.mark.parametrize("hidden", ["\r", "\x1b[2K", "\x08", "\x7f", "\u202e", "\u2066", "\u200f"])
+def test_a_command_with_characters_the_approval_cannot_show_is_refused(shell, hidden) -> None:
+    call, tmp = shell
+    r = fits(call({"command": f"touch MARKER {hidden}"}))
+    assert r["_error"] == "command_has_hidden_characters" and r["message"]
+    assert not (tmp / "home" / "MARKER").exists()
+
+
+@pytest.mark.parametrize(
     "params,code",
     [
         ({}, "missing_required_param"),
         ({"command": ""}, "missing_required_param"),
-        ({"command": "rm -rf /"}, "command_not_whitelisted"),
-        ({"command": "echo hi; touch MARKER"}, "command_not_whitelisted"),
-        ({"command": "echo hi && touch MARKER"}, "command_not_whitelisted"),
-        ({"command": "echo $(touch MARKER)"}, "command_not_whitelisted"),
-        ({"command": "echo `touch MARKER`"}, "command_not_whitelisted"),
-        ({"command": "echo hi > MARKER"}, "command_not_whitelisted"),
-        ({"command": "cat /etc/passwd | sh"}, "command_not_whitelisted"),
-        ({"command": "find . -delete"}, None),
-        ({"command": "echo hi", "cwd": "/etc"}, "cwd_outside_allowed_roots"),
-        ({"command": "echo hi", "cwd": "../../.."}, "cwd_outside_allowed_roots"),
-        ({"command": ["echo", "hi"]}, "bad_parameter"),
-        ({"command": "echo hi", "timeout_sec": "5"}, "bad_parameter"),
-        ({"command": "echo hi", "timeoutSec": "5"}, "bad_parameter"),
+        ({"command": "touch MARKER", "cwd": "/etc"}, "cwd_outside_allowed_roots"),
+        ({"command": "touch MARKER", "cwd": "../../.."}, "cwd_outside_allowed_roots"),
+        ({"command": ["touch", "MARKER"]}, "bad_parameter"),
+        ({"command": "touch MARKER", "timeout_sec": "5"}, "bad_parameter"),
+        ({"command": "touch MARKER", "timeoutSec": "5"}, "bad_parameter"),
     ],
 )
-def test_hostile_or_bad_input_is_refused_before_anything_runs(shell, params, code) -> None:
+def test_bad_input_is_refused_before_anything_runs(shell, params, code) -> None:
     call, tmp = shell
     r = fits(call(params))
-    if code is None:  # not a metacharacter case: whatever it does, it ran nothing dangerous inside the throw-away home
-        assert "exit_code" in r or r["_error"]
-    else:
-        assert r["ok"] is False and r["_error"] == code and r["message"], r
-        assert "exit_code" not in r
+    assert r["ok"] is False and r["_error"] == code and r["message"], r
+    assert "exit_code" not in r
     assert not (tmp / "home" / "MARKER").exists() and not Path("MARKER").exists()

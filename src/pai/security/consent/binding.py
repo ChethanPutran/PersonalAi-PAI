@@ -25,6 +25,9 @@ if TYPE_CHECKING:
 
 _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-]{0,63}$")
 MAX_BOUND_KEYS = 20
+# Pinning the first also pins the others when the call has them: `rm -rf build` approved in one folder is not
+# approved in another. A call without them keeps the hash it always had.
+_PINNED_WITH: dict[str, tuple[str, ...]] = {"command": ("cwd",)}
 
 
 def canonical_parameters(parameters: Mapping[str, Any] | None) -> str:
@@ -67,7 +70,11 @@ class ParamBinding(BaseModel):
         params = dict(parameters or {})
         if self.mode == BindingMode.ANY:
             return ""
-        subject = params if self.mode == BindingMode.EXACT else {k: params.get(k) for k in self.keys}
+        if self.mode == BindingMode.EXACT:
+            subject = params
+        else:
+            also = {c for k in self.keys for c in _PINNED_WITH.get(k, ()) if params.get(c)}
+            subject = {k: params.get(k) for k in {*self.keys, *also}}
         return hashlib.sha256(canonical_parameters(subject).encode("utf-8")).hexdigest()
 
     def unknown_keys(self, parameters: Mapping[str, Any] | None) -> list[str]:
