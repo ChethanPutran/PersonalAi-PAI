@@ -543,6 +543,9 @@ The differences in correct plans can be chance (Fisher p 0.77, held out 0.48), b
 scenarios, so v1.3.25 stays `current` and `compact_tool_text` stays off. Open for v1.4.1: it asks where it could act, and replies
 instead of planning again when a name was nearly right.
 
+These runs were made before ISS-0516 was fixed: each process could show its prompt other tools for the same request, so part of the
+difference is noise. The comparison is being repeated.
+
 ## 8. Known Limitations
 
 - `data.select` cannot express "the one whose log mentions X" (that needs reading each item: `foreach` plus a `data.select` over the collected results, or staged planning).

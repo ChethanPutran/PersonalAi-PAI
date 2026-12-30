@@ -582,7 +582,11 @@ class CapabilityRouter(Manager):
                 [pid for pid in enabled_ids if pid not in catalog],
             )
 
-            capable = {pid: catalog[pid] for pid in enabled_ids if pid in catalog and catalog[pid].capabilities}
+            # In id order, like the devices below: the FIRST target of a capability gives the planner its description and
+            # parameters, and a set (or a query without an order) made that another device's after every restart.
+            capable = {
+                pid: catalog[pid] for pid in sorted(enabled_ids) if pid in catalog and catalog[pid].capabilities
+            }
             span.set_attribute("capable_plugins", sorted(capable.keys()))
             if not capable:
                 span.set_attribute("stage", "no_capable_plugins")
@@ -593,7 +597,7 @@ class CapabilityRouter(Manager):
             online: dict[str, Any] = {}
             offline_reasons: dict[str, str] = {}
 
-            for d in devices:
+            for d in sorted(devices, key=lambda device: str(device.id)):
                 status = getattr(d, "status", "unknown")
                 if status == DeviceStatus.ONLINE:
                     online[d.id] = d
