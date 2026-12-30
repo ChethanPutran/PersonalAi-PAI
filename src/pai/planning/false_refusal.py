@@ -1,0 +1,45 @@
+"""A reply that says "I can't" although a tool for it was offered: look again, once (ISS-0493).
+
+The planner may answer that something cannot be done while the tools chosen for this very request are in front of it
+("I can't send messages to your phone", with `notifications.send` offered). Nothing checked such a plan: a reply is
+always a valid one. The rule reads only the words of the plan's own reply and what capability retrieval chose, so it
+costs a model call only when both disagree, and a second "I can't" is believed. Pure: no model, no I/O.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Collection, Sequence
+
+from pai.planning.capability_select import ALWAYS_PREFIXES
+from pai.planning.models import TaskSpec
+
+#: how much of the reply is read: a refusal opens with it; further on, "I can't" is usually about a detail
+_OPENING_CHARS = 200
+_REPLY = "chat.reply"
+_REFUSAL = re.compile(
+    r"\b(?:i|we)(?:\s+(?:can\s?not|can't|am\s+(?:not\s+able|unable)\s+to|do\s+not\s+have|don't\s+have)"
+    r"|'m\s+(?:not\s+able|unable)\s+to)\b",
+    re.IGNORECASE,
+)
+
+
+def chosen_for_request(selected: Collection[str], sticky: Collection[str]) -> list[str]:
+    """The tools retrieval chose for this request: not the ones always offered, nor those kept from the last one."""
+    return sorted(c for c in selected if not c.startswith(ALWAYS_PREFIXES) and c not in sticky)
+
+
+def refusal_feedback(tasks: Sequence[TaskSpec], chosen: Sequence[str]) -> str | None:
+    """What to tell the planner when its whole plan is an "I can't" and ``chosen`` holds tools; None = nothing odd.
+
+    The reply's own text is not repeated: it may quote content from elsewhere."""
+    if not chosen or not tasks or any(task.capability != _REPLY for task in tasks):
+        return None
+    words = " ".join(value for task in tasks for value in task.parameters.values() if isinstance(value, str))
+    if not _REFUSAL.search(words[:_OPENING_CHARS].replace("\u2019", "'")):
+        return None
+    return (
+        "The plan only replies that this cannot be done, but tools chosen for this request are in the capability list: "
+        f"{', '.join(chosen)}. If one of them does what the user asks, or a useful part of it, plan that step. "
+        "If none does, reply again and say what is missing."
+    )
