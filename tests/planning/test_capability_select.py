@@ -392,6 +392,23 @@ async def test_a_wrong_name_brings_in_the_family_of_the_suggested_one(monkeypatc
     assert "- contacts.search" in prompts[1] and "- flashlight.set" not in prompts[1]
 
 
+async def test_the_tools_the_file_rules_name_come_with_the_family(monkeypatch):
+    """The model kept only `files.copy`; the prompt's file rules say to use `files.list`, so it is offered too."""
+    from pai.planning import llm_capability_select as lcs
+
+    monkeypatch.setattr(lcs, "SMALL_FAMILY", 1)
+    prompts: list = []
+    d = _decomposer(monkeypatch, ['["files"]', '["files.copy"]', _plan("files.list")], prompts)
+    d.task_references = True
+    d.capability_retriever = CapabilityRetriever(
+        CapabilityRetrievalMode.LLM, llm=lcs.LLMCapabilitySelector(d.llm, timeout_seconds=1.0)
+    )
+    tasks = await d.decompose("tidy up the old papers in my folder", {"user_id": "u"})
+    assert [t.capability for t in tasks] == ["files.list"]
+    assert len(prompts) == 3  # family, tools, ONE plan: naming `files.list` used to cost a second planner call
+    assert "- files.list" in prompts[2] and "- flashlight.set" not in prompts[2]
+
+
 async def test_trace_lists_the_shown_capabilities_and_the_selector_spans(monkeypatch):
     from pai.planning.llm_capability_select import LLMCapabilitySelector
 

@@ -179,7 +179,7 @@ skills/                — Built-in skills, one folder each (`SKILL.md` + `steps
 
 prompts/
   chat/reply/       — versioned, current v1.8.0 (see its _meta.yaml)
-  planning/goal_decomposition/  — versioned, current v1.3.24
+  planning/goal_decomposition/  — versioned, current v1.3.25
   agent/react/      — versioned, current v1.3.0
   admin/assistant/  — versioned, current v1.2.0
 
