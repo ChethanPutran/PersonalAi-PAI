@@ -222,7 +222,7 @@ What differs from section 5, and why:
 | Design | Built | Reason |
 |---|---|---|
 | `ReactLoop` with an unregistered `AgentRun`, looks through `execute_action` with a new `tainted` argument | Its own small loop (`ExploreFlow`); each look is a one-step plan run by `DAGScheduler`, checked by `GoalDecomposer.fixed_task` | A look then has every protection of a planned step (taint, search rule, folder checks, step lines in the chat) without a second path; the agent loop counts approval time as working time and runs one action per reply |
-| ACT through `_run_next_stage` | ACT through `RecoveryFlow.replan(explored=True)` | It already replaces failed steps, refuses repeated calls, taints every new step and merges results |
+| ACT through `_run_next_stage` | ACT through `RecoveryFlow.replan(explored=True)`; a plan that ends with `plan.continue` leaves acting to its next stage (ISS-0488) | It already replaces failed steps, refuses repeated calls, taints every new step and merges results |
 | Private-data search rule for files read while exploring | `private_data.EXPLORED_KEY` on every look and on every step planned from the findings | The words of a search planned afterwards can carry file text too |
 | Every look after an untrusted one is tainted | Every look is tainted, unless it is inside the folder the user approved | Simpler and never weaker |
 
@@ -243,7 +243,20 @@ writing the checklist. An instruction hidden in a log file was not followed. Thi
 
 Found while trying it: the model lost a bracket when fields followed `args`, so `args` is the last field of a look.
 
-**Baseline** (phase 0, development split, 2 runs each, same model): `single_shot` 88% of runs [80-93], tier 0 100%.
+**Staged plans** (same model and desktop, the Flutter request with a stage that reads the folder as a file): before
+ISS-0488 was fixed 3 of 5 runs ended as failed; after it 20 of 20 completed and 17 wrote and opened the checklist. In the
+other 3 the second stage was one chat message; its text was not captured, so the reason is open.
+
+**Baseline** (phase 0, development split, 54 scenarios, 2 runs each, same model, prompt v1.3.24, planning only):
+
+| Strategy | All | tier 0 | tier B | tier C | tier D |
+|---|---|---|---|---|---|
+| `single_shot` | 88% | 100% | 86% | 90% | 70% |
+| `staged` | 89% | 100% | 86% | 87% | 80% |
+| `auto` | 91% | 100% | 86% | 93% | 80% |
+
+With 2 runs per scenario these differences are noise. Four scenarios fail with every strategy (`b_convert_and_remind`,
+`c_nearest_pharmacy_route`, `d_coffee_trip_chain`, `d_incident_chain`): a strategy does not help them.
 
 ## 9. Testing and Validation
 
