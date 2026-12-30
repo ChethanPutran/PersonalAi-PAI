@@ -59,6 +59,7 @@ from pai.planning.data_ops import (
     selection_output_shape,
     superlative_pick_problem,
 )
+from pai.planning.coverage import TRANSFER_CAPABILITY
 from pai.planning.data_ops import normalize_parameters as normalize_data_op_parameters
 from pai.planning.data_ops import plan_problem as data_op_problem
 from pai.planning.device_hint import (
@@ -67,6 +68,7 @@ from pai.planning.device_hint import (
     device_named_by_name,
     device_named_in,
     devices_of_kind_named,
+    source_device_name,
 )
 from pai.planning.did_you_mean import did_you_mean
 from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreach
@@ -1855,6 +1857,10 @@ class GoalDecomposer(Lifecycle):
             if entry.get("retryable") is not None:
                 spec_kwargs["retryable"] = bool(entry["retryable"])
 
+            if capability == TRANSFER_CAPABILITY and "path" not in refs and "path" not in item_refs:
+                source = source_device_name(params, default_device, devices or [])
+                if source:
+                    params["from_device"] = source
             preferred = GoalDecomposer._resolve_device(task_id, capability, wanted_device, entry, devices or [])
             if not preferred and default_device and not wanted_device:
                 # The goal said where the work runs ("on my server") and the model left the device out: use that device

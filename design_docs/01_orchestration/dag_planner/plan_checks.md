@@ -89,7 +89,7 @@ Not done: the planner's 36 to 46 s latency on this model (ISS-0204); a unit-leve
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
-| 2026-12-30 | 1.4 | A device kind that is not connected is also checked on the corrected plan, not only on the first one | ISS-0480 |
+| 2026-12-30 | 1.4 | A device kind that is not connected is also checked on the corrected plan, not only on the first one; a transfer without a source takes the device the goal says the file is on | ISS-0480, ISS-0481 |
 | 2026-12-30 | 1.3 | A goal that needs files with no device offering them is answered with which device lacks the Files plugin | ISS-0477 |
 | 2026-12-30 | 1.2 | Reminders: local date in the prompt, past time, "tomorrow" and unasked repetition sent back once | ISS-0474 |
 | 2026-12-15 | 1.1 | Destructive destinations/overwrite targets, `askIfUnspecified`, named device kinds for any goal (prompt-only rules ASK-06, ASK-02, DEV-03/DEV-05 now checked in code) | ISS-0331, ISS-0332, ISS-0333 |

@@ -108,4 +108,24 @@ def device_in_parameters(
     return None
 
 
-__all__ = ["KINDS", "device_in_parameters", "device_named_by_name", "device_named_in", "devices_of_kind_named"]
+def source_device_name(params: Mapping[str, Any], named: str | None, devices: list[dict[str, str]]) -> str | None:
+    """The ``from_device`` of a transfer that has none, when the goal says where the file is ("send it from my server
+    to my phone"): the name of the device ``named`` (an id, see ``device_named_in``). None when the plan names a source,
+    the goal names no single device, or that device is the destination. The user sees it in the approval (ISS-0481)."""
+    if not named or str(params.get("from_device") or "").strip():
+        return None
+    device = next((d for d in devices if d.get("id") == named), None)
+    to = " ".join(str(params.get("to_device") or "").split()).casefold()
+    if device is None or to in {named.casefold(), " ".join((device.get("name") or "").split()).casefold()}:
+        return None
+    return device.get("name") or named
+
+
+__all__ = [
+    "KINDS",
+    "device_in_parameters",
+    "device_named_by_name",
+    "device_named_in",
+    "devices_of_kind_named",
+    "source_device_name",
+]
