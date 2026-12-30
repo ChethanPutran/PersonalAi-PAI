@@ -143,4 +143,36 @@ void main() {
     expect(api.calls.single.path, '/tasks/t-1/deny');
     expect(svc.pending, isNull);
   });
+
+  Map<String, dynamic> paused(String id, {String session = 's1', String? by}) => {
+    'id': id,
+    'status': 'paused',
+    'session_id': session,
+    'capability': 'camera.capture',
+    'confirmation': {...confirmationJson(), 'requested_by_device': ?by},
+  };
+
+  test('what was asked while the socket was down is found; other chats and devices are left out', () async {
+    final api = FakeApi()..deviceId = 'phone';
+    api.routes['GET /tasks'] = (_) => {
+      'tasks': [paused('a', session: 'other'), paused('b', by: 'desktop'), paused('c')],
+    };
+    final svc = make(api);
+    await svc.lookUp();
+    expect(svc.pending!.taskId, 'c');
+    final same = svc.pending;
+    await svc.lookUp();
+    expect(svc.pending, same); // the same question is not asked again
+    api.routes['GET /tasks'] = (_) => {'tasks': <Object>[]};
+    await svc.lookUp();
+    expect(svc.pending, isNull); // answered elsewhere meanwhile
+  });
+
+  test('an answer given on another screen or device clears the question', () {
+    final svc = make(FakeApi())..handleMessage(jsonEncode(event()));
+    svc.handleMessage(jsonEncode({'type': 'task.confirmation_resolved', 'task_id': 'other'}));
+    expect(svc.pending, isNotNull);
+    svc.handleMessage(jsonEncode({'type': 'task.confirmation_resolved', 'task_id': 't-1', 'outcome': 'approved'}));
+    expect(svc.pending, isNull);
+  });
 }

@@ -112,6 +112,7 @@ class OverlayController {
     required this.openVoice,
     this.thisDeviceId,
     this.appInForeground = _defaultForeground,
+    this.askedElsewhere,
     MethodChannel? channel,
     this.activeEvery = const Duration(seconds: 3),
     this.idleEvery = const Duration(seconds: 10),
@@ -126,6 +127,9 @@ class OverlayController {
   /// This device's id (to ignore approvals other devices asked for) and whether the app is in front.
   final String? Function()? thisDeviceId;
   final bool Function() appInForeground;
+
+  /// The task a voice call's own pop-up is already asking about: the panel does not ask a second time.
+  final String? Function()? askedElsewhere;
   static bool _defaultForeground() {
     final s = WidgetsBinding.instance.lifecycleState;
     return s == null || s == AppLifecycleState.resumed;
@@ -239,7 +243,10 @@ class OverlayController {
       final results = await Future.wait([agents.list(), tasks.getTasks(status: 'paused')]);
       final s = summarize(
         results[0] as List<AgentRunInfo>,
-        results[1] as List<Task>,
+        [
+          for (final t in results[1] as List<Task>)
+            if (t.id != askedElsewhere?.call()) t,
+        ],
         thisDeviceId: thisDeviceId?.call(),
         appInForeground: appInForeground(),
       );

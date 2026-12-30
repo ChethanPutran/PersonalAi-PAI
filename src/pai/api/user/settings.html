@@ -477,6 +477,10 @@ dialog.wide { max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: aut
             <div class="seg" id="vc-pause" role="group" aria-label="Pause length">
               <button type="button" data-v="quick">Quick</button><button type="button" data-v="normal">Normal</button><button type="button" data-v="relaxed">Relaxed</button></div>
             <span class="hint">How long you can stop talking before PAI decides you are done.</span></div>
+          <div class="field"><label>Say steps aloud</label>
+            <div class="seg" id="vc-steps" role="group" aria-label="Say steps aloud">
+              <button type="button" data-v="off">Off</button><button type="button" data-v="on">On</button></div>
+            <span class="hint">Speaks each step, like "Searching the web", and reminds you when PAI is still waiting for your approval.</span></div>
         </div>
       </div>
       <div class="card pad" style="margin-top:14px" id="vc-wake">
@@ -1519,13 +1523,14 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && st
 /* ---- voice ---- */
 const VPREF = window.PAIVoicePrefs;
 function wireVoicePrefs() {
-  const bind = (id, key) => {
-    const seg = $(id), cur = () => VPREF.load()[key];
+  const bind = (id, key, read = v => v, show = v => v) => {
+    const seg = $(id), cur = () => show(VPREF.load()[key]);
     const paint = () => { for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.v === cur())); };
-    for (const b of seg.children) b.addEventListener("click", () => { VPREF.save({ ...VPREF.load(), [key]: b.dataset.v }); paint(); toast("Saved for this browser"); });
+    for (const b of seg.children) b.addEventListener("click", () => { VPREF.save({ ...VPREF.load(), [key]: read(b.dataset.v) }); paint(); toast("Saved for this browser"); });
     paint();
   };
   bind("#vc-sens", "vad_sensitivity"); bind("#vc-pause", "vad_pause");
+  bind("#vc-steps", "spoken_status", v => v === "on", v => v ? "on" : "off");
 }
 let voiceInfo = null, sampleAudio = null;
 async function loadVoice() {

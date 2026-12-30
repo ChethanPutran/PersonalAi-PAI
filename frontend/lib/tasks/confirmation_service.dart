@@ -1,6 +1,7 @@
 // lib/tasks/confirmation_service.dart
 
 import '../core/redact.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -9,6 +10,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../core/api/api_client.dart';
 import '../plugins/permissions/permission_models.dart';
+import 'task_service.dart';
 
 class PendingConfirmation {
   final String taskId;
@@ -43,7 +45,11 @@ Uri confirmationSocketUri({
   String? ticket,
 }) => Uri.parse(
   '$wsBase$apiPrefix/tasks/${Uri.encodeComponent(sessionId)}/stream'
-  '${ticket != null ? '?ticket=${Uri.encodeComponent(ticket)}' : token != null ? '?token=${Uri.encodeComponent(token)}' : ''}',
+  '${ticket != null
+      ? '?ticket=${Uri.encodeComponent(ticket)}'
+      : token != null
+      ? '?token=${Uri.encodeComponent(token)}'
+      : ''}',
 );
 
 class ConfirmationService extends ChangeNotifier {
@@ -70,6 +76,51 @@ class ConfirmationService extends ChangeNotifier {
     final isSecure = uri.scheme == 'https';
     final scheme = isSecure ? 'wss' : 'ws';
     return uri.replace(scheme: scheme).toString();
+  }
+
+  /// The socket does not repeat what was asked while it was down (the app in the background, a lost network), and it
+  /// used to stay down: the approval was then never shown in the chat. It is opened again, and [lookUp] asks what waits.
+  Timer? _retry;
+  int _failures = 0;
+  static const _longestRetry = Duration(seconds: 30);
+
+  /// The server refused this socket (signed out, someone else's session): trying again cannot help.
+  static const _refused = {4401, 4403};
+
+  void _lost() {
+    final refused = _refused.contains(_ws?.closeCode);
+    _ws = null;
+    if (_disposed || refused || (_retry?.isActive ?? false)) return;
+    final wait = Duration(seconds: 1 << (_failures++).clamp(0, 5));
+    _retry = Timer(wait < _longestRetry ? wait : _longestRetry, () => unawaited(connect()));
+  }
+
+  /// Shows what already waits for approval in this chat and drops a question that was answered meanwhile.
+  Future<void> lookUp() async {
+    final before = _pending;
+    try {
+      final waiting = [
+        for (final t in await TaskService(api).getTasks(status: 'paused'))
+          if (t.awaitingConfirmation && t.sessionId == sessionId && t.confirmation!.isForDevice(api.deviceId)) t,
+      ];
+      // Anything that arrived or was answered during the request is newer than this list.
+      if (_disposed || _answering || !identical(before, _pending)) return;
+      if (before != null && waiting.any((t) => t.id == before.taskId)) return;
+      if (before == null && waiting.isEmpty) return;
+      final next = waiting.firstOrNull;
+      _pending = next == null
+          ? null
+          : PendingConfirmation(
+              taskId: next.id,
+              capability: next.confirmation!.capability,
+              parameters: const {},
+              reason: next.confirmation!.reason ?? '',
+              request: next.confirmation,
+            );
+      notifyListeners();
+    } on Object catch (e) {
+      debugPrint('[ConfirmationService] Could not look up what waits for approval: $e');
+    }
   }
 
   Future<void> connect() async {
@@ -104,13 +155,17 @@ class ConfirmationService extends ChangeNotifier {
         handleMessage,
         onError: (error) {
           debugPrint('[ConfirmationService] WebSocket error: $error');
+          _lost();
         },
         onDone: () {
           debugPrint('[ConfirmationService] WebSocket connection closed.');
+          _lost();
         },
       );
+      unawaited(lookUp());
     } catch (e) {
       debugPrint('[ConfirmationService] Failed to connect WebSocket: $e');
+      _lost();
     }
   }
 
@@ -118,7 +173,16 @@ class ConfirmationService extends ChangeNotifier {
   @visibleForTesting
   void handleMessage(dynamic raw) {
     try {
+      _failures = 0;
       final data = raw is String ? jsonDecode(raw) : raw;
+      if (data is Map && (data['type'] ?? data['event']) == 'task.confirmation_resolved') {
+        // Answered on another screen or device (the pop-up over other apps, the web).
+        if (!_answering && _pending != null && _pending!.taskId == (data['task_id'] ?? data['id'])) {
+          _pending = null;
+          notifyListeners();
+        }
+        return;
+      }
       if (data is Map &&
           (data['type'] == 'task.confirmation_requested' || data['event'] == 'task.confirmation_requested')) {
         final capability = data['capability'] as String? ?? 'Unknown Capability';
@@ -204,6 +268,7 @@ class ConfirmationService extends ChangeNotifier {
   }
 
   Future<void> disposeConnection() async {
+    _retry?.cancel();
     await _sub?.cancel();
     _sub = null;
     await _ws?.sink.close();

@@ -1,4 +1,5 @@
 import '../widgets/confirm_dialog.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -27,7 +28,9 @@ import 'chat_drop_zone.dart';
 import 'chat_quiet.dart';
 import 'message_actions.dart';
 import 'rename_chat_dialog.dart';
+
 import 'package:cross_file/cross_file.dart' show XFile;
+
 import '../../documents/uploads_api.dart';
 import '../documents/documents_screen.dart' show PickedUpload, browseForDocument;
 import '../../integrations/integration.dart';
@@ -37,6 +40,7 @@ import '../shell/pai_shell.dart' show PaiBrandMark;
 import '../theme/theme.dart';
 import '../integrations/connect_offers.dart';
 import '../skills/skill_checklist_card.dart';
+import '../voice/voice_call_bubble.dart';
 import '../voice/voice_screen.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/markdown/markdown.dart';
@@ -136,9 +140,15 @@ class _ChatScreenState extends State<ChatScreen> {
   // Lifecycle
   // -------------------------------------------------------------------
 
+  /// Back in front: what was asked while the app was away may never have reached the socket.
+  late final AppLifecycleListener _lifecycle = AppLifecycleListener(
+    onResume: () => unawaited(_confirmationService?.lookUp()),
+  );
+
   @override
   void initState() {
     super.initState();
+    _lifecycle; // created now, so it listens from the start
     // Load (and validate) the session before opening a WS to it.
     // If the stored id is stale, _loadSessionsAndCurrent clears it and
     // _initStatusService becomes a no-op.
@@ -183,6 +193,9 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     final pending = _confirmationService?.pending;
     if (pending == null) return;
+    // A running voice call of this chat asks by itself, above every screen (VoiceApprovalPrompts): never two dialogs.
+    final call = VoiceCallScope.maybeOf(context)?.controller;
+    if (call != null && call.chatSessionId == widget.service.sessionId) return;
     _showConfirmationDialog(pending);
   }
 
@@ -211,11 +224,25 @@ class _ChatScreenState extends State<ChatScreen> {
     if (svc == null || !mounted) return;
     // The same approval dialog the plugin tester uses: what will run, how risky it is, and
     // (when the server allows) "once / this session / always" with parameter binding.
-    await showConfirmationDialog(context, request: p.request, onConfirm: svc.confirmWith, onDeny: svc.deny);
+    final answered = Completer<void>();
+    void check() {
+      if (!identical(svc.pending, p) && !answered.isCompleted) answered.complete();
+    }
+
+    svc.addListener(check);
+    await showConfirmationDialog(
+      context,
+      request: p.request,
+      onConfirm: svc.confirmWith,
+      onDeny: svc.deny,
+      answeredElsewhere: answered.future,
+    );
+    svc.removeListener(check);
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _recovery?.stop();
     _authListener?.removeListener(_onAuthChanged);
     widget.handoff?.removeListener(_onHandoff);
@@ -763,9 +790,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final attach = _attachments;
     if (attach == null || loading) return;
     if (!attach.canAddMore) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('You can attach up to $kMaxChatAttachments files to a message.')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('You can attach up to $kMaxChatAttachments files to a message.')));
       return;
     }
     PickedUpload? f;
@@ -1634,9 +1660,8 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (!await _dictation.init()) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(_dictation.lastError ?? 'Dictation is not available.')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_dictation.lastError ?? 'Dictation is not available.')));
       return;
     }
     _dictationBase = controller.text.isEmpty || controller.text.endsWith(' ') ? controller.text : '${controller.text} ';

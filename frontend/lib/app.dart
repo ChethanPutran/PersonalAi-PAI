@@ -38,6 +38,7 @@ import 'ui/documents/documents_screen.dart';
 import 'documents/uploads_api.dart';
 import 'overlay/overlay_controller.dart';
 import 'ui/agents/agents_screen.dart';
+import 'ui/voice/voice_approval_prompts.dart';
 import 'ui/voice/voice_screen.dart';
 import 'ui/voice/voice_call_bubble.dart';
 import 'services/voice/voice_call.dart';
@@ -169,6 +170,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   BackgroundVoiceSession? _backgroundVoice; // a wake-word conversation running without opening the app
   // The voice call outlives its screen: a floating bubble returns to it (PAI-FE-012).
   final VoiceCall _voiceCall = VoiceCall();
+  VoiceApprovalPrompts? _voiceApprovals; // asks for the call's approvals on any screen and over other apps
   WakeBackground? _wakeBackground;
   OverlayController? _overlay;
   TaskService? _taskService;
@@ -802,6 +804,13 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         service: AgentService(api: api),
         navigatorKey: _navigatorKey,
       );
+      _voiceApprovals?.dispose();
+      _voiceApprovals = VoiceApprovalPrompts(
+        call: _voiceCall,
+        tasks: taskService,
+        navigator: _navigatorKey,
+        thisDeviceId: () => deviceId,
+      );
       if (Platform.isAndroid) {
         // the floating PAI button (Accessibility Service overlay)
         _overlay = OverlayController(
@@ -809,6 +818,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
           tasks: taskService,
           openVoice: _openVoiceFromOverlay,
           thisDeviceId: () => deviceId,
+          askedElsewhere: () => _voiceApprovals?.popUpTaskId,
         )..start();
       }
       unawaited(_agentRecovery!.check()); // an agent left running / paused while the app was closed
@@ -1398,6 +1408,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
     _connectionService = null;
     _agentRecovery = null;
+    _voiceApprovals?.dispose();
+    _voiceApprovals = null;
     _transfers = null;
     _transferTracker?.dispose();
     _transferTracker = null;
@@ -1557,6 +1569,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _voiceCall.removeListener(_onVoiceCallChanged);
+    _voiceApprovals?.dispose();
     _voiceCall.dispose();
     _settingsService.removeListener(_onSettingsChanged);
     _appearance.removeListener(_onSettingsChanged);

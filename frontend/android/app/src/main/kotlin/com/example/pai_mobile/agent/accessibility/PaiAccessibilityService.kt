@@ -1,5 +1,6 @@
 package com.pai.agent.accessibility
 
+import com.example.pai_mobile.voice.VoiceCallService
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Bitmap
@@ -86,9 +87,9 @@ class PaiAccessibilityService : AccessibilityService(), AccessibilityBridge {
 
     override suspend fun dispatchGesture(strokes: List<GestureStroke>): Boolean = suspendCancellableCoroutine { cont ->
         // The agent must never be able to press PAI's own Approve / Deny / Stop: refuse any gesture that
-        // touches the floating button or its panel.
-        val o = overlay
-        if (o != null && strokes.any { s -> s.points.any { (x, y) -> o.coversPoint(x, y) } }) {
+        // touches the floating button or its panel, or the windows of a voice call (its approval pop-up).
+        val own = { x: Float, y: Float -> overlay?.coversPoint(x, y) == true || VoiceCallService.coversPoint(x, y) }
+        if (strokes.any { s -> s.points.any { (x, y) -> own(x, y) } }) {
             cont.resume(false); return@suspendCancellableCoroutine
         }
         val builder = GestureDescription.Builder()

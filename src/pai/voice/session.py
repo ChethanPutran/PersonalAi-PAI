@@ -74,6 +74,7 @@ from pai.voice.vad_presets import VadPause, VadSensitivity, tuned_vad
 
 _SLOWEST_CHARS_PER_SECOND = 6
 _MIN_TRANSCRIPT_CHARS = 2  # a shorter transcript is noise, not a request
+_APPROVAL_REMINDERS = 3  # how often one unanswered approval is mentioned aloud
 STEP_STAGE = "step"  # `assistant.status` stage for "a tool step started"; its message is the step's title
 _FEED_LAG_WARN_FRAMES = 50  # ~2 s of 40 ms frames waiting for the recognizer
 _MIN_ECHO_WORDS = 2  # fewer heard words cannot be judged as an echo
@@ -123,6 +124,7 @@ class _Turn:
         self.task: asyncio.Task[Any] | None = None
         self.spoken: list[str] = []  # segments whose audio has started going out
         self.playback: _DevicePlayback | None = None  # set while the user's device speaks the reply
+        self.segments: asyncio.Queue[str | None] | None = None  # what is spoken in this turn, in order
         self.audio_started = False
         self.finished = False
         self.speech_ended_at: float | None = None  # when the user stopped talking (VAD)
@@ -165,6 +167,7 @@ class _SegAudio:
     def __init__(self, text: str) -> None:
         self.text = text
         self.chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
+        self.said = False  # its sound has started going out
         self.failed = False
         self.task: asyncio.Task[Any] | None = None
 
@@ -226,6 +229,7 @@ class VoiceSession:
         self._send_event, self._send_audio, self._on_close = send_event, send_audio, on_close
         self._bus = event_bus
         self._bus_subs: list[Any] = []  # approval prompts of this conversation (see _on_approval_*)
+        self._reminders: dict[str, asyncio.Task[Any]] = {}  # task id waiting for approval -> its spoken reminder
         self.input_rate = input_sample_rate or config.input_sample_rate
         self.language = language or config.language
         self.voice = voice  # None = each engine uses the voice from its own settings
@@ -304,9 +308,12 @@ class VoiceSession:
         d = event.data
         if self._closed or not self._mine(d):
             return
+        task_id = str(d.get("task_id") or "")
+        self._stop_reminding(task_id)  # a step can ask twice: the second question starts its own wait
+        self._reminders[task_id] = self._spawn(self._remind_of_approval(), "voice.approval_reminder")
         await self._emit(
             ApprovalRequested(
-                task_id=str(d.get("task_id") or ""),
+                task_id=task_id,
                 capability=str(d.get("capability") or ""),
                 reason=str(d.get("reason") or ""),
                 confirmation=d.get("confirmation"),
@@ -317,7 +324,33 @@ class VoiceSession:
         d = event.data
         if self._closed or not self._mine(d):
             return
-        await self._emit(ApprovalResolved(task_id=str(d.get("task_id") or ""), outcome=str(d.get("outcome") or "")))
+        task_id = str(d.get("task_id") or "")
+        self._stop_reminding(task_id)
+        await self._emit(ApprovalResolved(task_id=task_id, outcome=str(d.get("outcome") or "")))
+
+    def _stop_reminding(self, task_id: str) -> None:
+        reminder = self._reminders.pop(task_id, None)
+        if reminder is not None:
+            reminder.cancel()
+
+    async def _remind_of_approval(self) -> None:
+        """Say that an approval is waiting while nobody answers it (PAI-FE-012). Only a reminder: the answer is a tap.
+
+        Spoken for users who have the steps spoken (``spoken_status``, read each time, so switching it on during the
+        wait works), after ``approval_reminder_seconds`` and then at twice the wait each time. The sentence is fixed:
+        what is being approved stays on the screen, since others may hear the speaker.
+        """
+        wait = self.config.approval_reminder_seconds
+        turn = self._turn
+        if not wait or turn is None:
+            return
+        for _ in range(_APPROVAL_REMINDERS):
+            await asyncio.sleep(wait)
+            if turn is not self._turn or turn.finished or turn.segments is None:
+                return  # the turn that asked is over
+            if self.spoken_status:
+                turn.segments.put_nowait(self.config.approval_reminder_text)
+            wait *= 2
 
     async def _watch(self) -> None:
         lim = self.config.limits
@@ -610,6 +643,7 @@ class VoiceSession:
 
     async def _run_turn(self, turn: _Turn) -> None:
         segments: asyncio.Queue[str | None] = asyncio.Queue()
+        turn.segments = segments
         sink = _TurnSink(self, turn, segments)
         speaker = asyncio.create_task(self._speak(turn, segments), name="voice.speak")
         filler = self._spawn(self._filler(turn, segments), "voice.filler") if self.config.thinking_filler else None
@@ -847,7 +881,8 @@ class VoiceSession:
                             await self._set_state(VoiceState.SPEAKING, turn.turn_id)
                         else:
                             await self._first_sound(turn)
-                    if item.text not in turn.spoken:
+                    if not item.said:  # per piece, not per text: a repeated sentence must count for the echo check too
+                        item.said = True
                         self._said(turn, item.text)
                     await self._send_audio(pcm)
                 if item.failed:

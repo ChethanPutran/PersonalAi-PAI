@@ -12,7 +12,8 @@ class VoiceTuning {
   final VoiceSensitivity sensitivity;
   final VoicePause pause;
 
-  /// Say each tool step aloud while PAI works ("Searching the web"). The steps always show as text.
+  /// Say each tool step aloud while PAI works ("Searching the web") and remind the user of an approval nobody has
+  /// answered. The steps always show as text.
   final bool spokenStatus;
   const VoiceTuning({
     this.sensitivity = VoiceSensitivity.normal,

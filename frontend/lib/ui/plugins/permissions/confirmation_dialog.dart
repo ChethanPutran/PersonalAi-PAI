@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -17,13 +18,15 @@ typedef DenyCallback = Future<void> Function();
 ///
 /// Returns true if the user approved (and [onConfirm] succeeded), false if they denied.
 /// It never approves on its own: the safest action (Deny) has the initial focus, "Allow once"
-/// is preselected, and only scopes the server allows are ever offered.
+/// is preselected, and only scopes the server allows are ever offered. When [answeredElsewhere] completes, it closes
+/// without answering (false).
 Future<bool> showConfirmationDialog(
   BuildContext context, {
   required ConfirmationRequest request,
   required ConfirmCallback onConfirm,
   required DenyCallback onDeny,
   Set<ConfirmationScope>? limitScopes,
+  Future<void>? answeredElsewhere,
 }) async {
   final shown = limitScopes == null ? request : request.restrictedTo(limitScopes);
   // The quiet look on a phone: a bottom sheet (board PhoneApproval). It cannot be swiped away: the user answers.
@@ -39,7 +42,13 @@ Future<bool> showConfirmationDialog(
       backgroundColor: context.design.base,
       barrierColor: Colors.black.withValues(alpha: 0.38),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
-      builder: (_) => ConfirmationDialog(request: shown, onConfirm: onConfirm, onDeny: onDeny, sheet: true),
+      builder: (_) => ConfirmationDialog(
+        request: shown,
+        onConfirm: onConfirm,
+        onDeny: onDeny,
+        sheet: true,
+        answeredElsewhere: answeredElsewhere,
+      ),
     );
     return result == true;
   }
@@ -48,7 +57,12 @@ Future<bool> showConfirmationDialog(
     barrierDismissible: false,
     barrierColor: context.design.brackets ? null : Colors.black.withValues(alpha: 0.32),
     builder: (dialogContext) {
-      final dialog = ConfirmationDialog(request: shown, onConfirm: onConfirm, onDeny: onDeny);
+      final dialog = ConfirmationDialog(
+        request: shown,
+        onConfirm: onConfirm,
+        onDeny: onDeny,
+        answeredElsewhere: answeredElsewhere,
+      );
       if (dialogContext.design.brackets) return dialog;
       // The quiet look softens the page behind (the Approval board), so only the decision is in focus.
       return Stack(
@@ -70,7 +84,11 @@ class ConfirmationDialog extends StatefulWidget {
     required this.onConfirm,
     required this.onDeny,
     this.sheet = false,
+    this.answeredElsewhere,
   });
+
+  /// Completes when the question was answered on another screen or device: the dialog closes without answering.
+  final Future<void>? answeredElsewhere;
 
   final ConfirmationRequest request;
   final ConfirmCallback onConfirm;
@@ -97,12 +115,19 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
   @override
   void initState() {
     super.initState();
+    unawaited(widget.answeredElsewhere?.then((_) => _closeUnanswered()));
     // Start from the server's suggested binding (usually "exact").
     _bindingMode = _r.defaultBinding.mode;
     _keys.addAll(_r.defaultBinding.keys);
     _keys.addAll(_r.requiredBindingKeys);
     if (_pinned && _bindingMode == BindingMode.any) _bindingMode = BindingMode.keys;
     if (_bindingMode == BindingMode.keys && _r.parameterNames.isEmpty) _bindingMode = BindingMode.exact;
+  }
+
+  void _closeUnanswered() {
+    if (!mounted || _busy) return; // busy: the answer given here closes it
+    final route = ModalRoute.of(context);
+    if (route != null && route.isActive) Navigator.of(context).removeRoute(route, false);
   }
 
   bool get _showBinding => _scope != ConfirmationScope.once && _r.canBindParams;
