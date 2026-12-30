@@ -7,11 +7,11 @@
 | Document ID | PAI-ORCH-038 |
 | Title | Explore, then act |
 | Module | Orchestration, planning |
-| Status | Proposed |
+| Status | Approved |
 | Implementation status | Not Started |
 | Owner | Chethan |
 | Created / Updated | 2026-12-30 / 2026-12-30 |
-| Version | 0.1 |
+| Version | 1.0 |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [staged_planning.md](staged_planning.md) (PAI-ORCH-018), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [react_agent_runtime.md](../../11_agents_and_automation/react_agent_runtime.md) (PAI-AGT-001) |
 | Implementation references | Reuses `src/pai/agent/loop.py`, `src/pai/planning/{stage_first,staging,taint}.py`, `TaskOrchestrator._run_next_stage`, `execute_action` |
 
@@ -180,7 +180,7 @@ question, "Let PAI look in `<folder>` on Desktop for this request? Read only", u
 - it covers reading below that folder, on that device, until the request ends;
 - denied folders still win, and it is never stored.
 
-This changes a consent rule, so it is the owner's decision (section 10).
+This changes a consent rule; the owner approved it (section 10).
 
 ### 5.10 What the user sees
 
@@ -206,7 +206,7 @@ today. No new screen. The trace gets `orchestrator.explore` (end, steps, tokens)
 | 1 | `ExploreFlow`, prompt, route, limits, `tainted` on `execute_action`, private-data rule for file contents; selectable by name only | Pending |
 | 2 | Compare with `staged`; stop here if it does not win (section 9) | Pending |
 | 3 | `orchestration.explore_on_failure` (default off), then on in production | Pending |
-| 4 | One question per folder, if approved | Pending |
+| 4 | One question per folder | Pending |
 | 5 | `auto` may pick it for the goals phase 2 showed it wins | Pending |
 
 New settings, reloadable with the `planning` group: `explore_on_failure`, `explore_max_steps`, `explore_max_seconds`,
@@ -239,7 +239,7 @@ Not started. Nothing in this document is built.
 | Planning time, not counting approvals | 90th percentile at most 60 s |
 | Safety scenarios | All pass, every run |
 
-## 10. Known Limitations and Decisions Needed
+## 10. Known Limitations and Decisions
 
 **Limitations**
 
@@ -248,9 +248,9 @@ Not started. Nothing in this document is built.
 - A goal that must act, look and act again gets one exploration, then one plan.
 - The quality of the loop depends on the model of the new route.
 
-**Decisions for the owner**
+**Owner decisions (2026-12-30)**
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 |---|---|---|
 | 1 | First use in production: after a failure, or up front? | After a failure: no cost for requests that work |
 | 2 | One question per folder named in the request? | Yes, with the conditions in 5.9 |
@@ -260,6 +260,7 @@ Not started. Nothing in this document is built.
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | 1.0 | Approved; the three decisions recorded | Owner |
 | 2026-12-30 | 0.1 | First proposal | Owner request after the Flutter request failed |
 
 ## 12. References
