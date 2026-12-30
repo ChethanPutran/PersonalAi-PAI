@@ -246,3 +246,41 @@ test('orchestration is split into titled groups and shows a strategy only its ow
   assert.equal(mode(true, 'rag_llm_keywords')('capability_rag_families'), true);
   assert.equal(mode(false, 'rag_llm_keywords')('capability_rag_families'), false);   // its decider is hidden too
 });
+
+test('settings of other sections about the same thing are shown with the orchestration ones, under their own path', needsSchema, () => {
+  const tree = fieldsOf(real.schema, real.secret_paths);
+  const section = (key) => tree.find((s) => s.key === key);
+  const group = section('orchestration').children.find((g) => g.label === 'Capability retrieval');
+  assert.equal(group.children.at(-1).path, 'llm_reasoning.planner_capability_select');
+  assert.equal(group.children.at(-1).label, 'Llm reasoning: Planner capability select');
+  assert.equal(group.links[0].section, 'llm_routes');
+  const all = tree.flatMap((s) => leaves(s.children)).map((f) => f.path);
+  assert.equal(new Set(all).size, all.length);                                    // moved, never shown twice
+  assert.ok(!leaves(section('llm_reasoning').children).some((f) => f.path === 'llm_reasoning.planner_capability_select'));
+  assert.ok(leaves(section('llm_reasoning').children).some((f) => f.path === 'llm_reasoning.chat'));   // the rest stays
+  const moved = section('llm_reasoning').movedTo.find((m) => m.group === 'Capability retrieval');
+  assert.deepEqual([moved.key, moved.fields.length], ['orchestration', 1]);
+  const authorization = section('security').children.find((c) => c.path === 'security.authorization');
+  assert.equal(authorization.movedTo[0].fields.length, 3);                        // a nested section says so itself
+});
+
+test('a borrowed setting follows the switch it depends on, and keeps the order of its group', needsSchema, () => {
+  const tree = fieldsOf(real.schema, real.secret_paths);
+  const fields = new Map(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
+  const shown = (set, path) => isVisible(fields.get(path), shownValues(fields, (p) => (p in set ? set[p] : fields.get(p).default)));
+  const items = 'security.authorization.foreach_max_items';
+  assert.equal(shown({ 'orchestration.task_references': true, 'orchestration.task_foreach': true }, items), true);
+  assert.equal(shown({}, items), false);
+  const failures = tree.find((s) => s.key === 'orchestration').children.find((g) => g.label === 'Results and failures').children.map((f) => f.path);
+  assert.ok(failures.indexOf('tasks.retry_attempts') < failures.indexOf('orchestration.replan_on_failure'));
+});
+
+test('a borrowed path that does not exist is skipped, and one with the same name elsewhere is untouched', () => {
+  const schema = { properties: {
+    a: { properties: { x: { type: 'integer' } }, 'x-groups': [{ label: 'G', fields: ['x', 'b.y', 'b.gone'] }] },
+    b: { properties: { y: { type: 'integer' }, z: { type: 'integer' } } },
+  } };
+  const [a, b] = fieldsOf(schema);
+  assert.deepEqual(leaves(a.children).map((f) => f.path), ['a.x', 'b.y']);
+  assert.deepEqual(leaves(b.children).map((f) => f.path), ['b.z']);
+});

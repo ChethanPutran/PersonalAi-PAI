@@ -118,6 +118,7 @@ html[data-look="quiet"] .set-content > .empty-inline { padding: var(--s-4) var(-
 html[data-look="quiet"] .set-group { border-left: 0; padding: 0; gap: 0; }
 html[data-look="quiet"] .set-group > h4 { margin: 0; padding: var(--s-3h) var(--s-5) var(--s-1); font-size: var(--fs-ui); font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--text); border-top: 1px solid var(--line); }
 html[data-look="quiet"] .set-group > p.faint { margin: 0; padding: 0 var(--s-5) var(--s-2); font-size: var(--fs-sm); }
+html[data-look="quiet"] .set-pointer { padding: var(--s-2) var(--s-5) var(--s-3); }
 /* one setting = one ruled row: name, key, description and badges on the left, the control on the right */
 html[data-look="quiet"] .set-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--s-5h); row-gap: var(--s-1); align-items: start; padding: var(--s-3h) var(--s-5); border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
 html[data-look="quiet"] .set-field > .set-head { grid-column: 1; grid-row: 1; }

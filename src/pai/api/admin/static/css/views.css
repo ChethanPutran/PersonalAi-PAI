@@ -367,6 +367,7 @@ tr.plab-row:hover, tr.plab-row:focus-visible { background: var(--bg-2); }
 @media (max-width: 720px) { .rs-head { flex-direction: column; } .rs-pen-note { margin-left: 0; flex-basis: 100%; } }
 .choice { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .set-group.inactive { opacity: .6; }
+.set-pointer { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; justify-content: space-between; }
 
 /* ---------------------------------------------------------------- Audit log (PAI-SEC-014; the quiet look is in quiet_audit.css) */
 .au-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-3); }
