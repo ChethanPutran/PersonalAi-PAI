@@ -693,3 +693,10 @@ HUD layout rules at the end of `views.css`.
   `test/ui/shell_navigation_test.dart` ("More opens again where it was scrolled to"),
   `test/ui/quiet_settings_pages_test.dart` ("a link from Devices opens its section", phone and desktop). Each fails
   without its change. Tried on the phone (Redmi Note 9 Pro Max, profile build).
+
+## Change 2026-12-30 (snackbars no longer span the window, ISS-0502)
+
+- **Cause:** both looks' `snackBarTheme` gave a floating snackbar margins only, so it was as wide as the window.
+- **Change:** `PaiSnackBarWidth` (`lib/ui/theme/pai_snack_bar.dart`), placed in the signed-in app's and the login screen's `MaterialApp.builder`,
+  sets the width for every snackbar: at most 400 px and at most 85 % of the screen, centred. A longer message wraps.
+- **Test:** `flutter test test/ui/snack_bar_width_test.dart` (both looks, phone and desktop, with an action and a long message).
