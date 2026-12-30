@@ -52,6 +52,7 @@ from pai.planning.artifacts import (
 from pai.planning.attachment_names import ATTACHMENTS_CONTEXT_KEY, attachment_names_block
 from pai.planning.capability_retrieval import CapabilityRetriever, Chooser
 from pai.planning.capability_select import ALWAYS_PREFIXES, missing_from, named_in, restrict, widen
+from pai.planning.coverage import TRANSFER_CAPABILITY
 from pai.planning.data_ops import (
     accepts_named_values,
     format_outline,
@@ -59,7 +60,6 @@ from pai.planning.data_ops import (
     selection_output_shape,
     superlative_pick_problem,
 )
-from pai.planning.coverage import TRANSFER_CAPABILITY
 from pai.planning.data_ops import normalize_parameters as normalize_data_op_parameters
 from pai.planning.data_ops import plan_problem as data_op_problem
 from pai.planning.device_hint import (
