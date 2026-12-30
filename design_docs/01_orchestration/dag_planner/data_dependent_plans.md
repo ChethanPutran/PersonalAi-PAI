@@ -530,21 +530,21 @@ Prompt v1.4.1 (v1.4.0 is unchanged) shows a chain with a passed result and all f
 pages, sending files and names that were not found. The short tool text keeps each tool's own description whole and a default that is
 only said in words.
 
-Both prompts on the code above, all 79 scenarios, two runs each (Qwen3-32B-AWQ, one planning call, tools chosen by words):
+Both prompts on the code above with ISS-0516 fixed (so both are shown the same tools), all 79 scenarios, two runs each
+(Qwen3-32B-AWQ, one planning call, tools chosen by words):
 
 | | v1.3.25, full tool text | v1.4.1, short tool text |
 | --- | --- | --- |
-| Correct plans | 132 of 158 | 129 of 158 |
-| Development / held out | 92 of 108 / 40 of 50 | 93 of 108 / 36 of 50 |
-| Prompt tokens per plan (mean) | 7573 | 5256 |
-| Planning time (median, shared server) | 34.4 s | 33.3 s |
+| Correct plans | 128 of 158 | 129 of 158 |
+| Development / held out | 90 of 108 / 38 of 50 | 90 of 108 / 39 of 50 |
+| Prompt tokens per plan (mean) | 7579 | 5270 |
+| Planning time (median, shared server) | 33.3 s | 35.1 s |
 
-The differences in correct plans can be chance (Fisher p 0.77, held out 0.48), but v1.4.1 does not reach v1.3.25 on the held-out
-scenarios, so v1.3.25 stays `current` and `compact_tool_text` stays off. Open for v1.4.1: it asks where it could act, and replies
-instead of planning again when a name was nearly right.
-
-These runs were made before ISS-0516 was fixed: each process could show its prompt other tools for the same request, so part of the
-difference is noise. The comparison is being repeated.
+A run before that fix gave 132 and 129 (held out 40 and 36). The two prompts plan about equally well; 50 held-out runs cannot show a
+difference of a few points. They fail at different things: v1.4.1 replies instead of planning again when a name was nearly right
+(`c_replan_container_name`, 0 of 2 in every full run) and asks a needless question in `c_watch_training_and_daily_review`. v1.3.25 stays `current`
+and `compact_tool_text` off until those are fixed. `constrain_plan_output` made both worse (development: 92 to 79 and 93 to 82
+of 108, before ISS-0516), so it stays off.
 
 ## 8. Known Limitations
 
