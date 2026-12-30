@@ -378,21 +378,9 @@ class Planner(Lifecycle):
                 else []
             )
             offered = None if asked else await self._offered_capabilities((context or {}).get("user_id"))
-            missing_kind = None if asked else missing_device_kind(check_goal, plan.tasks, devices)
-            if missing_kind:
-                # "send it to my phone" and no phone is connected: another device would put the file where the user did
-                # not ask (trace 194f5523). Re-planning cannot invent a phone: ask.
-                span.set_attribute("device_kind_missing", missing_kind)
-                offline = []
-                if hasattr(self.goal_decomposer, "_offline_devices"):
-                    offline = await self.goal_decomposer._offline_devices(
-                        (context or {}).get("user_id"), {d["id"] for d in devices}
-                    )
-                plan, verification, asked = (
-                    self._ask_device_kind(goal, context, missing_kind, devices, offline),
-                    {"valid": True, "issues": []},
-                    True,
-                )
+            question = None if asked else await self._missing_kind_question(goal, check_goal, context, plan, devices, span)
+            if question is not None:
+                plan, verification, asked = question, {"valid": True, "issues": []}, True
             gaps = [] if asked else coverage_issues(check_goal, plan.tasks, offered)
             device_gaps = (
                 []
@@ -476,6 +464,12 @@ class Planner(Lifecycle):
                 if after < before:
                     plan, verification, device_gaps = retry_plan, retry_verification, retry_device_gaps
                     plan.context = context
+                    # The first plan may only have replied ("your phone is offline"), so nothing was checked above; the
+                    # corrected plan acts, and must not leave the missing device out without a word (ISS-0480).
+                    question = await self._missing_kind_question(goal, check_goal, context, plan, devices, span)
+                    if question is not None:
+                        plan, verification, asked = question, {"valid": True, "issues": []}, True
+                        device_gaps = []
             if not asked:
                 self._add_reply_notes(plan.tasks, unmet_requests(check_goal, plan.tasks, offered))
             if mapping is not None and requirements and not asked:
@@ -747,6 +741,29 @@ class Planner(Lifecycle):
             "raw": True,
             "answer": "\n".join(x for x in (have, *notes) if x),
         }
+
+    async def _missing_kind_question(
+        self,
+        goal: str,
+        check_goal: str,
+        context: dict[str, Any],
+        plan: Plan,
+        devices: list[dict[str, str]],
+        span: Any,
+    ) -> Plan | None:
+        """The question to ask instead of ``plan`` when it acts although no connected device is of a kind the goal
+        names. "send it to my phone" and no phone is connected: another device would put the file where the user did
+        not ask (trace 194f5523), and re-planning cannot invent a phone. None: nothing is missing."""
+        kind = missing_device_kind(check_goal, plan.tasks, devices)
+        if not kind:
+            return None
+        span.set_attribute("device_kind_missing", kind)
+        offline: list[dict[str, str]] = []
+        if hasattr(self.goal_decomposer, "_offline_devices"):
+            offline = await self.goal_decomposer._offline_devices(
+                (context or {}).get("user_id"), {d["id"] for d in devices}
+            )
+        return self._ask_device_kind(goal, context, kind, devices, offline)
 
     @staticmethod
     def _ask_device_kind(

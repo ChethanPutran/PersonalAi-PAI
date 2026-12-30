@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (Verified: `tests/planning`) |
 | Created / Updated | 2026-12-11 / 2026-12-30 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Related | [task_graph_design.md](task_graph_design.md), [task_references_design.md](task_references_design.md), [dependency_resolution.md](dependency_resolution.md) |
 | Implementation references | `src/pai/planning/{coverage,planner,goal_decomposer,artifacts,schedule_checks,missing_tools}.py`; PRs #207 and #209 |
 
@@ -89,6 +89,7 @@ Not done: the planner's 36 to 46 s latency on this model (ISS-0204); a unit-leve
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | 1.4 | A device kind that is not connected is also checked on the corrected plan, not only on the first one | ISS-0480 |
 | 2026-12-30 | 1.3 | A goal that needs files with no device offering them is answered with which device lacks the Files plugin | ISS-0477 |
 | 2026-12-30 | 1.2 | Reminders: local date in the prompt, past time, "tomorrow" and unasked repetition sent back once | ISS-0474 |
 | 2026-12-15 | 1.1 | Destructive destinations/overwrite targets, `askIfUnspecified`, named device kinds for any goal (prompt-only rules ASK-06, ASK-02, DEV-03/DEV-05 now checked in code) | ISS-0331, ISS-0332, ISS-0333 |
