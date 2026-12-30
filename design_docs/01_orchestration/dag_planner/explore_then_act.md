@@ -85,7 +85,7 @@ Then one plan writes the checklist and opens it, or, when the version is current
 Built in this order; each step is useful alone.
 
 1. **By name:** `orchestration.planning_strategy: explore`, for tests and comparison.
-2. **After a failure:** when `RecoveryFlow` may replan and the failed step only reads, explore instead of guessing once more. A normal request pays nothing; only one that would otherwise fail pays more. **This is the recommended first use in production.**
+2. **After a failure:** when `RecoveryFlow` may replan and the failed step only reads, explore instead of guessing once more. The same after an approved `shell.exec` that ran and ended with an error (`command_failed`, ISS-0498): the model sees the end of what it printed and looks with the same read-only tools. Not when the system refused the command ("permission denied", a sudo password), it timed out, was not allowed, or the device was lost. A normal request pays nothing; only one that would otherwise fail pays more. **This is the recommended first use in production.**
 3. **Up front, from `auto`:** only for kinds of goals where the live comparison (section 9) shows it beats `staged`. Until then `auto` keeps its two choices.
 
 Never for: a goal the fast route calls chat, a skill run (the user's own steps), a "try again" rerun, or a scheduled run.
@@ -286,7 +286,8 @@ With 2 runs per scenario these differences are noise. Four scenarios fail with e
 **Limitations**
 
 - Web page readers ask first and are not on the read-only list, so the loop sees search results, not whole pages.
-- A shell command (`flutter --version`) is never a look: it is HIGH risk. It can be a step of ACT.
+- A shell command (`flutter --version`) is never a look: it is HIGH risk. It can be a step of ACT, and then asks like any command, also when it corrects one that failed.
+- A command that failed half way may already have changed something. Looking changes nothing more; the user sees every command before it runs. A refusal is recognised by English words in the output.
 - A goal that must act, look and act again gets one exploration, then one plan.
 - The quality of the loop depends on the model of the new route.
 
@@ -303,6 +304,7 @@ With 2 runs per scenario these differences are noise. Four scenarios fail with e
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | 1.3 | Also after a command that ended with an error (`recovery.command_failed`, prompt `planning.explore` v1.1.0) | ISS-0498, owner |
 | 2026-12-30 | 1.2 | A plan that ends with `plan.continue` leaves acting to its next stage; a question ends it (ISS-0488) | Staged runs failed after a good exploration |
 | 2026-12-30 | 1.1 | Built for failed reading steps, on by default; section 8 | Owner |
 | 2026-12-30 | 1.0 | Approved; the three decisions recorded | Owner |

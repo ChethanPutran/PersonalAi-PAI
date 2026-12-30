@@ -81,6 +81,19 @@ def _tried(spec: TaskSpec | None) -> str:
     return f"; the call was {spec.capability} {text[:MAX_CALL_CHARS]}{'…' if len(text) > MAX_CALL_CHARS else ''}"
 
 
+MAX_PRINTED_CHARS = 400  # what a failed command printed, in the digest
+
+
+def _printed(output: Any) -> str:
+    """The end of what a failed command printed: the reason is there, not in "exited with code 1"."""
+    if not isinstance(output, Mapping):
+        return ""
+    text = " ".join(str(output.get("stderr") or output.get("stdout") or "").split())
+    if not text:
+        return ""
+    return f"; it printed: {'…' if len(text) > MAX_PRINTED_CHARS else ''}{text[-MAX_PRINTED_CHARS:]}"
+
+
 def stage_digest(results: Iterable[Mapping[str, Any]], specs: Iterable[TaskSpec] | None = None) -> str:
     """What the finished stage produced, as plain bounded text (one block per task). Untrusted DATA.
 
@@ -92,7 +105,8 @@ def stage_digest(results: Iterable[Mapping[str, Any]], specs: Iterable[TaskSpec]
         if r.get("success") is False or r.get("status") in ("failed", "skipped", "cancelled"):
             kind = f" ({r['failure_class']})" if r.get("failure_class") else ""  # what kind of failure, when known
             call = _tried(by_id.get(str(r.get("spec_id") or r.get("task_id"))))
-            lines.append(f"- {who}: did not succeed{kind}: {str(r.get('error') or r.get('status') or '')[:200]}{call}")
+            why = str(r.get("error") or r.get("status") or "")[:200]
+            lines.append(f"- {who}: did not succeed{kind}: {why}{_printed(r.get('output'))}{call}")
             continue
         out = r.get("output")
         text = out if isinstance(out, str) else json.dumps(out, default=str, ensure_ascii=False)

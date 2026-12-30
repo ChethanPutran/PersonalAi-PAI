@@ -18,6 +18,7 @@ from pai.planning.explore import (
     ExploreReplyError,
     folder_of_look,
     folders_named,
+    may_explore,
     may_look,
     parse_explore_reply,
 )
@@ -25,6 +26,7 @@ from pai.planning.models import TaskSpec
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.planning.strategies import build_registry
 from pai.planning.taint import TAINTED_INPUTS_KEY
+from pai.tasks.models import TASK_CANCELLED
 from tests.planning.live import explore_world as w
 from tests.planning.live import harness
 
@@ -204,6 +206,66 @@ async def test_a_plan_that_works_and_a_failed_action_cost_no_model_call(planner)
 
     result, _, model = await run(planner, plan=acting, world=Broken())
     assert result["status"] == "failed" and model.calls == []
+
+
+def command_plan() -> Any:
+    return w.plan(GOAL, w.step("task_1", "shell.exec", command=f"{w.SDK}/flutter --version"))
+
+
+def broken_shell(printed: str = f"bash: {w.SDK}/flutter: No such file or directory") -> w.World:
+    world = w.World()
+    world.printed = printed
+    return world
+
+
+async def test_a_command_that_failed_is_looked_into_without_running_another(planner):
+    done = {"finish": "answered", "note": "installed 3.38.2"}
+    result, world, model = await run(planner, LIST, READ, done, plan=command_plan(), world=broken_shell())
+    assert result["status"] == "completed" and world.ran == ["shell.exec", "files.list", "files.read"]
+    assert "it printed: bash:" in model.calls[0][1].messages[-1].content  # the reason, not only the exit code
+
+
+async def test_a_corrected_command_is_a_new_step_that_asks_again(planner):
+    fixed = json.dumps(
+        [
+            {
+                "id": "task_1",
+                "name": "Checking",
+                "capability": "shell.exec",
+                "parameters": {"command": f"{w.SDK}/bin/flutter --version"},
+                "device": "PAI Chethan-Aspire-A514-53G",
+            }
+        ]
+    )
+    act = {"finish": "needs_action", "note": f"the program is {w.SDK}/bin/flutter"}
+    _, world, _ = await run(planner, LIST, act, fixed, plan=command_plan(), world=broken_shell())
+    spec, ctx = world.runs[-1]
+    assert spec.capability == "shell.exec" and "/bin/flutter" in spec.parameters["command"]
+    assert spec.metadata[TAINTED_INPUTS_KEY] and not ctx.pre_approved
+
+
+@pytest.mark.parametrize("printed", ["cat: /etc/shadow: Permission denied", "sudo: a password is required"])
+async def test_a_command_the_system_refused_is_not_worked_around(planner, printed):
+    result, world, model = await run(planner, plan=command_plan(), world=broken_shell(printed))
+    assert model.calls == [] and world.ran == ["shell.exec"] and result["status"] == "failed"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"error": "command_not_whitelisted", "output": {"ok": False, "error": "command_not_whitelisted"}},
+        {"error": "timeout", "output": {"ok": False, "error": "timeout", "timed_out": True}},
+        {"error": TASK_CANCELLED, "status": "cancelled"},
+        {"error": "device disconnected"},
+    ],
+)
+def test_a_command_that_was_refused_or_lost_is_not_explored(entry):
+    failed = {"capability": "shell.exec", "success": False, **entry}
+    ran = {"capability": "shell.exec", "success": False, "output": {"ok": False, "error": "command_failed"}}
+    assert may_explore({"results": [ran]}, Origin.USER_DIRECT)
+    assert not may_explore({"results": [failed]}, Origin.USER_DIRECT)
+    assert not may_explore({"results": [ran, failed]}, Origin.USER_DIRECT)
+    assert not may_explore({"results": [ran]}, Origin.SCHEDULED)
 
 
 async def test_it_looks_around_once_per_request_whatever_stage_fails(planner):

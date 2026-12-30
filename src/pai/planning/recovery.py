@@ -18,6 +18,7 @@ narrow, because a failure must never become a way around a decision:
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -32,6 +33,12 @@ REPLANNABLE = frozenset(
         FailureClass.VERIFICATION_FAILED,
         FailureClass.PLAN_ERROR,
     }
+)
+COMMAND_CAPABILITY_ID = "shell.exec"
+COMMAND_FAILED_CODE = "command_failed"  # the Shell plugins' code: the command ran and ended with an error
+#: The system said no to the command. That is a denial like any other: never worked around.
+_COMMAND_DENIED = re.compile(
+    r"permission denied|not permitted|password is required|not in the sudoers|\bdenied\b", re.I
 )
 REPLAN_NOTE_CAPABILITY = "plan.replan"  # the note the reply sees (a result entry, not a runnable capability)
 
@@ -67,6 +74,17 @@ def failure_class_of(entry: Mapping[str, Any]) -> FailureClass:
         except ValueError:
             pass
     return classify_failure(str(entry.get("error") or "")).failure_class
+
+
+def command_failed(entry: Mapping[str, Any]) -> bool:
+    """An approved command that ran and ended with an error, without the system refusing it (a wrong path, a missing
+    program). A command that was not allowed, or that timed out, is not one."""
+    output = entry.get("output")
+    if entry.get("capability") != COMMAND_CAPABILITY_ID or not isinstance(output, Mapping):
+        return False
+    if output.get("ok") is not False or output.get("error") != COMMAND_FAILED_CODE:
+        return False
+    return not _COMMAND_DENIED.search(f"{output.get('stderr') or ''}\n{output.get('stdout') or ''}")
 
 
 def replan_decision(result: Mapping[str, Any], *, replans_used: int, max_replans: int) -> ReplanDecision:
