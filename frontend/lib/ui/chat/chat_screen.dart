@@ -111,6 +111,8 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _dictating = false;
   String _dictationBase = '';
   ChatAttachmentController? _attachments;
+  ChatMessage? _editing; // the sent message being edited: sending replaces it and everything after it
+  String _draftBeforeEdit = '';
   List<SlashCommand> _commands = kLocalSlashCommands;
   int _commandSel = 0;
   final scrollController = ScrollController();
@@ -363,6 +365,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _showSession(String id) async {
+    _endEdit(restoreDraft: true);
     await widget.service.setSessionId(id);
     final detail = await widget.service.loadSession(id);
     if (!mounted) return;
@@ -384,6 +387,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _newChat() async {
     await widget.service.startNewSession();
     if (!mounted) return;
+    _endEdit(restoreDraft: true);
     setState(() => messages.clear());
     await _reconnectStatusService();
     if (mounted) Navigator.of(context).pop();
@@ -393,7 +397,10 @@ class _ChatScreenState extends State<ChatScreen> {
   // Send
   // -------------------------------------------------------------------
 
-  Future<void> _send() async {
+  /// What the composer sends: the message being edited, if any, is replaced. Everything else that sends uses [_send].
+  Future<void> _submit() => _send(edited: _editing);
+
+  Future<void> _send({ChatMessage? edited}) async {
     final attach = _attachments;
     final attached = attach != null && !attach.isEmpty;
     // Files still uploading, or one that failed (remove it), keep the message from going out half-prepared.
@@ -401,6 +408,24 @@ class _ChatScreenState extends State<ChatScreen> {
     var text = controller.text.trim();
     if (text.isEmpty && attached) text = 'Please read the attached file${attach.items.length > 1 ? 's' : ''}.';
     if (text.isEmpty || loading) return;
+    String? replaces;
+    if (edited != null) {
+      final at = messages.indexOf(edited);
+      setState(() => loading = true);
+      try {
+        if (at >= 0) replaces = await widget.service.editTarget(messages.sublist(at));
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => loading = false); // nothing was changed: the edit stays open for another try
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text("Couldn't send the edit: $e")));
+        return;
+      }
+      if (!mounted) return;
+      if (at >= 0) setState(() => messages.removeRange(at, messages.length));
+      if (_compaction.summarizedMessages > messages.length) _compaction.reset();
+    }
+    _endEdit(restoreDraft: false);
+    final messageId = ChatService.newMessageId();
     final attachmentIds = attached ? attach.ids : const <String>[];
     final attachmentNames = attached ? [for (final a in attach.items) a.name] : const <String>[];
     final attachmentSizes = attached ? {for (final a in attach.items) a.name: a.size} : const <String, int>{};
@@ -412,7 +437,7 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       messages.add(
         ChatMessage(
-          id: 'local-${DateTime.now().microsecondsSinceEpoch}',
+          id: messageId,
           role: 'user',
           content: text,
           createdAt: PaiClock.now(),
@@ -436,7 +461,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
       // The reply streams in token-by-token; `_runTurn` falls back to the
       // plain POST /chat if streaming is unavailable.
-      await _runTurn(text, attachments: attachmentIds);
+      await _runTurn(text, attachments: attachmentIds, messageId: messageId, editMessageId: replaces);
       if (attached) await attach.discard(sentFiles); // the files were for this message: drop the uploads
 
       // Clear the status bubble now that the reply has arrived. The
@@ -468,6 +493,8 @@ class _ChatScreenState extends State<ChatScreen> {
       _statusService?.clear();
       if (attached) attach.restore(sentFiles); // not sent: the files go back in the box for another try
       if (!mounted) return;
+      if (replaces != null) await _showWhatIsSaved(messageId, text);
+      if (!mounted) return;
       setState(() {
         messages.add(
           ChatMessage(
@@ -482,6 +509,26 @@ class _ChatScreenState extends State<ChatScreen> {
     } finally {
       if (mounted) setState(() => loading = false);
       _onHandoff();
+    }
+  }
+
+  /// After an edit that failed: the messages were taken off the screen, so show what the server really holds. The new
+  /// text goes back in the composer when it was not stored.
+  Future<void> _showWhatIsSaved(String messageId, String text) async {
+    final sid = widget.service.sessionId;
+    if (sid == null) return;
+    try {
+      final detail = await widget.service.loadSession(sid);
+      if (!mounted) return;
+      setState(
+        () => messages
+          ..clear()
+          ..addAll(detail.messages),
+      );
+      _compaction.applyContext(detail.context);
+      if (!messages.any((m) => m.id == messageId)) controller.text = text;
+    } catch (e) {
+      debugPrint('[ChatScreen] could not reload after a failed edit: $e');
     }
   }
 
@@ -531,7 +578,12 @@ class _ChatScreenState extends State<ChatScreen> {
   /// producing anything; both calls carry the same Idempotency-Key, so the goal
   /// can never run twice. If the stream breaks mid-reply, the partial text stays
   /// and an error note is appended (re-sending would duplicate the turn).
-  Future<void> _runTurn(String text, {List<String> attachments = const []}) async {
+  Future<void> _runTurn(
+    String text, {
+    required String messageId,
+    List<String> attachments = const [],
+    String? editMessageId,
+  }) async {
     final key = const Uuid().v4();
     final msgId = 'local-${DateTime.now().microsecondsSinceEpoch}';
     final buf = StringBuffer();
@@ -575,6 +627,8 @@ class _ChatScreenState extends State<ChatScreen> {
         message: text,
         idempotencyKey: key,
         attachments: attachments,
+        messageId: messageId,
+        editMessageId: editMessageId,
       ),
     );
     ChatMessage? recovered;
@@ -686,6 +740,8 @@ class _ChatScreenState extends State<ChatScreen> {
         message: text,
         idempotencyKey: key,
         attachments: attachments,
+        messageId: messageId,
+        editMessageId: editMessageId,
       );
       totalMs = res.elapsedMs;
       _offersByMessage[msgId] = res.connect;
@@ -1025,13 +1081,27 @@ class _ChatScreenState extends State<ChatScreen> {
     return MessageActions(text: m.content, onEdit: mine ? () => _editMessage(m) : null, alignEnd: mine);
   }
 
-  /// Puts a sent message back in the composer, under a draft if there is one. It is never sent from here.
+  /// Puts a sent message in the composer; a draft waits until the edit is sent or cancelled.
   void _editMessage(ChatMessage m) {
-    final draft = controller.text.trim();
-    controller.text = draft.isEmpty ? m.content : '$draft\n${m.content}';
+    if (_editing == null) _draftBeforeEdit = controller.text;
+    setState(() => _editing = m);
+    controller.text = m.content;
     controller.selection = TextSelection.collapsed(offset: controller.text.length);
     _inputFocus.requestFocus();
   }
+
+  void _endEdit({required bool restoreDraft}) {
+    if (_editing == null) return;
+    setState(() => _editing = null);
+    if (restoreDraft) controller.text = _draftBeforeEdit;
+    _draftBeforeEdit = '';
+  }
+
+  /// The bar above the composer while a message is edited, else nothing.
+  List<Widget> _editingBar() => [
+    if (_editing case final edited?)
+      EditingBar(hadFiles: edited.attachments.isNotEmpty, onCancel: () => _endEdit(restoreDraft: true)),
+  ];
 
   Widget _buildQuietMessages(BuildContext context) {
     if (messages.isEmpty && !loading) return _buildQuietEmpty(context);
@@ -1119,6 +1189,7 @@ class _ChatScreenState extends State<ChatScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ..._editingBar(),
         if (phone && chips != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: chips),
         SlashCommandMenu(
           key: const Key('slash-menu'),
@@ -1144,7 +1215,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 focusNode: _inputFocus,
                 enabled: !loading,
                 hint: loading || hasFiles ? hint : 'Message PAI',
-                onSend: canSend ? _send : null,
+                onSend: canSend ? _submit : null,
                 onAttach: _attachments == null ? null : _attachFile,
                 onDictate: _speak,
                 dictating: _dictating,
@@ -1174,7 +1245,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 minLines: 1,
                 onStop: _stopTurn == null ? null : _stop,
                 onSubmit: () {
-                  if (canSend) _send();
+                  if (canSend) _submit();
                 },
                 header: chips,
                 leading: [
@@ -1622,6 +1693,7 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ..._editingBar(),
             if (_attachments != null && !_attachments!.isEmpty)
               AttachmentChips(
                 key: const Key('attachment-chips'),
@@ -1651,7 +1723,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       focusNode: _inputFocus,
                       style: Theme.of(context).textTheme.bodyLarge,
                       decoration: fieldDecoration,
-                      onSubmitted: (_) => _send(),
+                      onSubmitted: (_) => _submit(),
                       enabled: !loading,
                     ),
                   ),
@@ -1681,7 +1753,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       icon: Icons.arrow_upward_rounded,
                       filled: true,
                       active: true,
-                      onPressed: loading || (_attachments?.uploading ?? false) ? null : _send,
+                      onPressed: loading || (_attachments?.uploading ?? false) ? null : _submit,
                     ),
                 ],
               ),

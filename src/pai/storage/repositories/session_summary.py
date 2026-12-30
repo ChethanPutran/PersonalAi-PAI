@@ -8,9 +8,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from pai.storage.models import ChatSessionModel, SessionSummaryModel
+from pai.storage.models import ChatMessageModel, ChatSessionModel, SessionSummaryModel
 
 
 @dataclass(frozen=True)
@@ -74,13 +74,17 @@ class SessionSummaryRepository:
         source_tokens: int,
         summary_tokens: int,
     ) -> bool:
-        """Write the summary and the pointer in ONE transaction. False when the session is not the user's (or is gone)."""
+        """Write the summary and the pointer in ONE transaction. False when the session is not the user's (or is gone), or
+        holds fewer messages than the summary covers (some were removed by an edit while it was being written)."""
         self._need_user(user_id)
         async with self._session() as s:
             owner = (
                 await s.execute(select(ChatSessionModel.user_id).where(ChatSessionModel.id == session_id))
             ).scalar_one_or_none()
             if owner != user_id:
+                return False
+            in_chat = select(func.count(ChatMessageModel.id)).where(ChatMessageModel.session_id == session_id)
+            if (await s.execute(in_chat)).scalar_one() < covered_count:
                 return False
             row = (
                 await s.execute(select(SessionSummaryModel).where(SessionSummaryModel.session_id == session_id))

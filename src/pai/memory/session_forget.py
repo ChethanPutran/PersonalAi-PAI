@@ -200,3 +200,35 @@ async def forget_session(memory: MemoryManager, user_id: str, session_id: str) -
             logger.warning("forget_session: {} failed: {}", name, exc)
             result[name] = FAILED
     return result
+
+
+async def forget_requests(memory: MemoryManager, user_id: str, session_id: str, request_ids: set[str]) -> dict[str, int]:
+    """Drop what some requests of a chat left in the layers that quote a turn (short-term records, episodes and their
+    index entries): the user edited the message, so those turns are no longer part of the chat (ISS-0507).
+
+    What was learned about the user from them (facts, graph, procedures) stays; a newer value replaces it as always."""
+    if not user_id or not session_id:
+        raise ValueError("user_id and session_id are required")
+
+    async def episodes() -> int:
+        doomed = [
+            e.id
+            for e in await memory.episodic.for_session(user_id, session_id)
+            if e.metadata.get("request_id") in request_ids
+        ]
+        if doomed and memory.vector_store is not None:
+            await memory.vector_store.delete_many(doomed, strict=True)  # first: a retry finds the episodes again
+        return await memory.episodic.delete_many(user_id, doomed) if doomed else 0
+
+    steps: list[tuple[str, Callable[[], Awaitable[int]]]] = [
+        ("short_term", lambda: memory.short_term.forget_requests(user_id, session_id, request_ids)),
+        ("episodic", episodes),
+    ]
+    result: dict[str, int] = {}
+    for name, step in steps:
+        try:
+            result[name] = await step()
+        except PURGE_ERRORS as exc:
+            logger.warning("forget_requests: {} failed: {}", name, exc)
+            result[name] = FAILED
+    return result

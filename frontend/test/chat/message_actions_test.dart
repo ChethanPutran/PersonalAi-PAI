@@ -14,7 +14,7 @@ import 'package:pai_mobile/ui/widgets/hud/hud.dart';
 import '../ui/fakes.dart';
 import '../ui/golden_harness.dart';
 
-/// Copy and Edit under chat messages (ISS-0499).
+/// Copy and Edit under chat messages (ISS-0499, ISS-0507).
 class _Status extends ChatStatusService {
   _Status(ApiClient api, String sid) : super(api: api, sessionId: sid);
   @override
@@ -80,7 +80,12 @@ void main() {
       await t.enterText(input, 'draft');
       await t.tap(find.byKey(const Key('message-edit')));
       await _pumpFor(t);
-      expect(t.widget<TextField>(input).controller!.text, 'draft\nFind the largest logs');
+      expect(t.widget<TextField>(input).controller!.text, 'Find the largest logs');
+      expect(find.byKey(const Key('editing-bar')), findsOneWidget);
+      await t.tap(find.byKey(const Key('editing-cancel')));
+      await _pumpFor(t);
+      expect(t.widget<TextField>(input).controller!.text, 'draft', reason: 'cancelling gives the draft back');
+      expect(find.byKey(const Key('editing-bar')), findsNothing);
       expect(find.byKey(const Key('message-edit')), findsOneWidget, reason: 'nothing was sent');
       expect(t.takeException(), isNull);
     });

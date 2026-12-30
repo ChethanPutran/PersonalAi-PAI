@@ -52,12 +52,17 @@ class ChatService {
   /// The same [idempotencyKey] can be reused for the non-streaming fallback
   /// ([sendMessage]) so a retry never runs the goal twice. On `done` the session
   /// id the server assigned is adopted, exactly like [sendMessage].
+  ///
+  /// [messageId] is the id this message is stored under ([newMessageId]). With [editMessageId] it replaces that earlier
+  /// message: the server deletes it and everything after it, and the chat goes on from here.
   Stream<ChatStreamEvent> sendMessageStream({
     required String deviceId,
     required String message,
     String mode = 'text',
     String? idempotencyKey,
     List<String> attachments = const [],
+    String? messageId,
+    String? editMessageId,
     SseClient? client,
   }) {
     final sse = client ?? SseClient();
@@ -70,6 +75,8 @@ class ChatService {
         'mode': mode,
         'session_id': ?_sessionId,
         if (attachments.isNotEmpty) 'attachments': attachments,
+        'message_id': ?messageId,
+        'edit_message_id': ?editMessageId,
       },
       silence: _streamSilence,
     );
@@ -92,6 +99,8 @@ class ChatService {
     String mode = 'text',
     String? idempotencyKey,
     List<String> attachments = const [],
+    String? messageId,
+    String? editMessageId,
   }) async {
     final result = await api.post('/chat', {
       'device_id': deviceId,
@@ -99,6 +108,8 @@ class ChatService {
       'mode': mode,
       if (_sessionId != null) 'session_id': _sessionId,
       if (attachments.isNotEmpty) 'attachments': attachments,
+      'message_id': ?messageId,
+      'edit_message_id': ?editMessageId,
     }, headers: idempotencyKey == null ? null : {'Idempotency-Key': idempotencyKey});
 
     // If this was /new, adopt the new session id.
@@ -127,6 +138,28 @@ class ChatService {
   Future<List<ChatSessionSummary>> listSessions() async {
     final list = await api.get('/chat/sessions') as List;
     return list.map((e) => ChatSessionSummary.fromJson(e)).toList();
+  }
+
+  /// The id the app gives a message it sends: known before the server answers, so a stopped message can be edited too.
+  static String newMessageId() => const Uuid().v4().replaceAll('-', '');
+
+  /// The saved message that sending an edit must replace: the first of [later] (the edited message and the user's
+  /// messages after it) that the server has. Null when none of them ever reached it: then there is nothing to remove.
+  Future<String?> editTarget(List<ChatMessage> later) async {
+    final id = sessionId;
+    if (id == null) return null;
+    final ChatSessionDetail chat;
+    try {
+      chat = await loadSession(id);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null; // the chat's first message was never stored
+      rethrow;
+    }
+    final saved = {
+      for (final m in chat.messages)
+        if (m.role == 'user') m.id,
+    };
+    return later.where((m) => saved.contains(m.id)).firstOrNull?.id;
   }
 
   Future<ChatSessionDetail> loadSession(String id) async {

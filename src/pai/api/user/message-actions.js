@@ -1,7 +1,7 @@
 /* The buttons under a message of the web chat (ISS-0499): Copy, and Edit on the user's own messages.
 
-   Edit only puts the text back in the message box: PAI has already acted on the sent message, so the changed text goes
-   out as a new request. The buttons hold icons and no text, so "find in chat" never matches them. */
+   Sending an edited message deletes the old one and everything after it, and the chat goes on from the new text
+   (ISS-0507). What PAI already did for the removed messages is not undone. The buttons hold icons and no text, so "find in chat" never matches them. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.PAIMessageActions = factory();
@@ -14,8 +14,23 @@
     edit: "M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
   };
 
-  /* A draft in the message box is kept: the message goes under it. */
-  function withDraft(draft, text) { const d = String(draft || "").trim(); return d ? d + "\n" + text : text; }
+  /* The id the page gives a message it sends: known before the server answers, so a stopped message can be edited too.
+     (`crypto.randomUUID` exists only on https and localhost.) */
+  function newId(random) {
+    const bytes = random ? random(16) : crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  /* Which saved message to replace: the first of `later` ({id, text}: the edited message and the user's messages after
+     it) that the server has. A message that never reached the server has nothing to remove: null. */
+  function editTarget(saved, later) {
+    const mine = (saved || []).filter(m => m.role === "user");
+    for (const l of later) {
+      const same = l.id ? mine.filter(m => m.id === l.id) : mine.filter(m => String(m.content).trim() === String(l.text).trim());
+      if (same.length) return same[same.length - 1].id;
+    }
+    return null;
+  }
 
   /* The clipboard API exists only on https and localhost; elsewhere the browser copies a selected text box. */
   async function copyText(text, env) {
@@ -45,11 +60,11 @@
     };
     row.append(copy);
     if (o.onEdit) {
-      const edit = el("button"); edit.type = "button"; look(edit, "edit", "Edit and send again");
+      const edit = el("button"); edit.type = "button"; look(edit, "edit", "Edit");
       edit.onclick = () => o.onEdit(o.text()); row.append(edit);
     }
     return row;
   }
 
-  return { create, copyText, withDraft };
+  return { create, copyText, editTarget, newId };
 });

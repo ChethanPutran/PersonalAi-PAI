@@ -35,6 +35,8 @@ class _Service extends FakeChatService {
     String mode = 'text',
     String? idempotencyKey,
     List<String> attachments = const [],
+    String? messageId,
+    String? editMessageId,
     dynamic client,
   }) {
     log.add('post');
