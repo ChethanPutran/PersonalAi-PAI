@@ -78,7 +78,8 @@ class OrchestratorConfig(BaseModel):
     # model (llm_routes.planner_capability_select) picks the families, then the tools of each large family; keywords
     # when it fails or takes too long. "hybrid": keywords, the model only when they cannot tell. "rag": the closest
     # families by meaning (the memory embedding model). "rag_keywords" / "rag_llm_keywords": rag narrows the list, then
-    # the others choose from it. When nobody can tell, the narrowed list (or everything) is shown.
+    # the others choose from it. "tools": words and meaning together, tool by tool, with the tools those are used with
+    # (planning/tool_pick.py); the shortest list, no model. When nobody can tell, the narrowed list (or everything) is shown.
     capability_retrieval_mode: CapabilityRetrievalMode = Field(default=CapabilityRetrievalMode.KEYWORDS)
     # How word matching scores a tool wherever keywords are used: "weighted" or "bm25".
     capability_keyword_ranking: CapabilityWordRanking = Field(default=CapabilityWordRanking.WEIGHTED)

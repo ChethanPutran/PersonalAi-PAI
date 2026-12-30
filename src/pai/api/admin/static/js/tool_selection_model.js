@@ -1,12 +1,13 @@
 // How the tools for one request were chosen (span `capability_selector.select`, attribute `steps`): what each step was
 // given, kept and left out. Pure logic, no DOM; shown in the Traces overview and in the span's detail.
-const STEP_LABEL = { rag: 'Search by meaning (RAG)', keywords: 'Keyword search', llm: 'Model' };
+const STEP_LABEL = { rag: 'Search by meaning (RAG)', keywords: 'Keyword search', llm: 'Model', tools: 'Words and meaning, tool by tool' };
 const strings = (v) => (Array.isArray(v) ? v.map(String) : []);
 
 const WHY = {
   rag_too_short: 'the request is too short to look up', rag_not_ready: 'the index was still being built', rag_failed: 'the embedding model did not answer',
   rag_no_match: 'nothing was close to the request', rag_follow_up: 'a follow-up cannot be looked up', nothing_to_cut: 'nearly every tool was needed',
   llm_failed: 'the model gave no answer in time', llm_no_family: 'the model named no tool family', llm_skipped: 'too few tools to choose from',
+  too_short: 'the request is too short', no_match: 'no tool fits the words of the request', short_followup: 'a short follow-up means what was said before',
 };
 
 /** Tool ids by family: [{family, ids}], in name order. */

@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (as built) |
 | Implementation status | Implemented; Verified for decomposer/verifier/retrieval behaviour; defects F7, F27 |
-| Created / Updated | 2026-12-11 / 2026-12-29 |
-| Version | 1.17 |
+| Created / Updated | 2026-12-11 / 2026-12-30 |
+| Version | 1.18 |
 | Related | [dependency_resolution.md](dependency_resolution.md), [task_output_transfer.md](task_output_transfer.md), [request_pipeline.md](../request_pipeline.md) |
 | Implementation references | `src/pai/planning/models.py` (`TaskSpec`, `Plan`), `goal_decomposer.py` (`GoalDecomposer`), `planner.py` (`Planner`), `plan_verifier.py` (`PlanVerifier`), `coverage.py`, `capability_select.py`, `llm_capability_select.py`, `device_hint.py`; prompt `prompts/planning/goal_decomposition` |
 
@@ -34,9 +34,24 @@ rejected up front.
   | `rag` | index |
   | `rag_keywords` | index narrows, then keywords |
   | `rag_llm_keywords` | index narrows, then model, then keywords |
+  | `tools` | words and meaning together, tool by tool |
 
   When none is confident the list the index narrowed is shown, or every tool if nothing narrowed it. `capability_keyword_ranking` picks how word matching scores in every mode with keywords: `weighted` (default) or `bm25`.
 - **Index** (`planning/capability_index.py`): short texts per tool (name, first sentence, search words) and one per family summary, embedded with the memory embedding model (`VectorStore.embed`), kept in memory per text. The request and each of its parts are compared; `capability_rag_families` (14) families are kept, a third of that per part. It is passed over when there is no embedding model, nothing is close, it is not built within `capability_rag_timeout_seconds` (it goes on in the background), or the request is a short follow-up. Tool texts are only compared here, never shown to a model.
+- **Single tools** (`tools`, `planning/tool_pick.py`, no model). Every tool is scored by its words (name, own search words, family words, description) plus its similarity from the index; the best 8 for the request and up to 7 for each of its parts (at least half the score of that part's best) are kept. Paths are left out of the comparison. A picked tool brings its `COMPANIONS` (`files.list|read|write`), the siblings its own text names (`search_mail` for `get_mail`) and its whole family when that has at most 3 tools. A connected service takes part only when the request has a word of its name, a search word no ordinary tool claims, or a part to which one of its tools is the closest and at least 0.5 similar. While the index is not ready, words alone decide.
+- **Always shown** in every mode: only `chat.` (and `plan.continue` while a stage is left). The scheduler, the task list and the shell have to fit the request (owner, 2026-12-30); `ALSO_WHEN` brings the scheduler in for "remind", "every", "daily" and the like.
+- **The model's second step** is one call over all chosen families with more than 6 tools, not one call per family. A chosen family it picks nothing from keeps its `COMPANIONS` instead of all its tools.
+- **The index is built at startup** and after a settings reload, in the background (`TaskOrchestrator._warm_tool_index`); a reload keeps the vectors it has.
+- **Comparison of `tools`** (2026-12-30, with every reviewed service connected: 305 tools, about 43k tokens; production's settings for `rag_keywords`: 10 and 8 families). Tuned on the development goals only.
+
+  | Mode | Missing, 216 dev goals | Tools / tokens | Missing, 100 held-out goals | Tools / tokens |
+  | --- | --- | --- | --- | --- |
+  | `rag_keywords`, before this change | 24 | 57 / 8780 | not run | |
+  | `rag_keywords`, with the new search words | 18 | 54 / 8113 | 12 | 66 / 10104 |
+  | `tools`, without the half-score cutoff | 1 | 26 / 4467 | 2 | 33 / 5492 |
+  | `tools` | 2 | 22 / 3736 | 3 | 29 / 4867 |
+
+  Larger embedding models (`bge-small-en-v1.5`, `Qwen3-Embedding-0.6B`) gave the same misses in this mode and were 2 to 5 times slower on the CPU, so the memory model stays. No plan was made with a real model for this comparison.
 - **Comparison** (`scripts/compare_capability_retrieval.py`, 2026-12-29, 169 tools, about 26k tokens; "missing" = goals whose list lacks a tool they need). The words behind `keywords` and `bm25` were written while looking at these goals (held-out ones included), so their numbers are flattering; the model's sample is small.
 
   | Mode | Missing, 216 dev goals | Tool text shown | Missing, 40 of them | Tool text shown | Median time |
@@ -118,3 +133,4 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | 2026-12-29 | 1.15 | `llm` mode: when the model does not choose in time (or at all), the keyword selector does; `capability_selector_timeout_seconds` covers the whole choice; a failed second round keeps the chosen families whole. `hybrid` is unchanged | ISS-0467 |
 | 2026-12-29 | 1.16 | New retrieval modes `rag`, `rag_keywords`, `rag_llm_keywords`, the `bm25` word ranking and a script that compares every mode; the choice moved from `GoalDecomposer` to `CapabilityRetriever`. The default stays `keywords`; `config-dev.yaml` uses it too (was `hybrid`) | Try which way of choosing tools works best |
 | 2026-12-29 | 1.17 | The tool selection settings (`orchestration.capability_*`) apply with Reload system, without a restart (`TaskOrchestrator.apply_tool_selection`, group `tool_selection`) | ISS-0470 |
+| 2026-12-30 | 1.18 | Retrieval mode `tools` (single tools), search words per tool, connected services only when meant, only `chat.` always shown, one model call for the second step, index built at startup | ISS-0512 |

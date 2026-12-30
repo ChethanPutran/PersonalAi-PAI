@@ -36,6 +36,7 @@ class CapabilityRetrievalMode(StrEnum):
     RAG = "rag"
     RAG_KEYWORDS = "rag_keywords"
     RAG_LLM_KEYWORDS = "rag_llm_keywords"
+    TOOLS = "tools"  # words and meaning together, tool by tool instead of family by family; no model
 
 
 class CapabilityWordRanking(StrEnum):
