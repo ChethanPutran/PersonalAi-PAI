@@ -11,6 +11,7 @@ import ctypes
 import re
 
 import pytest
+from native_kit import library_permissions
 from pai_device import blobs
 from registry_kit import ENTRIES, REGISTRY, version_key
 
@@ -62,6 +63,19 @@ def test_the_committed_library_exports_the_abi_version_symbol_and_answers_2(e) -
         lib.pai_plugin_abi_version.restype = ctypes.c_int
         assert lib.pai_plugin_abi_version() == 2
         assert hasattr(lib, "pai_plugin_module_create") and hasattr(lib, "pai_plugin_module_destroy")
+
+
+@pytest.mark.parametrize("e", NEWEST, ids=lambda e: e.test_id)
+def test_the_library_needs_only_permissions_the_manifest_asks_for(e) -> None:
+    """The app asks the user for the MANIFEST's list but checks the LIBRARY's list before every call: a name only the
+    library has is never asked for, so every call is refused (ISS-0505)."""
+    asked = set(e.raw["permissions"])
+    for artifact in e.artifact_files():
+        try:
+            needed = library_permissions(artifact)
+        except OSError as err:  # a library built against a newer glibc than this machine has
+            pytest.skip(f"{artifact.name} cannot be loaded here: {err}")
+        assert needed <= asked, f"{e.test_id}: never asked for: {sorted(needed - asked)}"
 
 
 def test_the_device_agents_blob_limits_are_the_headers() -> None:

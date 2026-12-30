@@ -10,7 +10,7 @@
 | Status | Approved (documents the system as built) |
 | Implementation status | Partially Implemented (`shell_server` invoke-time whitelist Verified by adversarial run, with the gaps in the deep-audit section; native `shell` untested; the backend plan-time check described in CLAUDE.md does not exist) |
 | Created / Updated | 2026-12-11 / 2026-12-30 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Related | [plugin_catalogue.md](plugin_catalogue.md), [manifest_and_schema.md](manifest_and_schema.md); security module (consent binding, risk) |
 | Implementation references | `plugin_registry/plugins/shell/1.0.2/linux/manifest.json` + `libpai_shell.so`, `plugin_registry/plugins/shell_server/1.0.0/linux/artifact/shell_server_plugin.py` (174 lines), `src/pai/planning/goal_decomposer.py` (`_check_precondition`), `src/pai/security/guards/plugin_guard.py`, `plugin_registry/tests/plugins/shell_server` |
 
@@ -71,3 +71,4 @@ Partially Implemented. `shell_server` Verified: `plugin_registry/tests/plugins/s
 | 2026-12-11 | 1.0 | Initial document from source audit | Design docs system |
 | 2026-12-15 | 1.1 | One `shell.exec` contract (`plugin_registry/contracts/shell.json`): `shell` 1.0.4 (library rebuilt) declares `timeout_sec` (`timeoutSec` still accepted) and `cwd` (inside `PAI_SHELL_CWD_ROOTS`, already supported by the library); `shell_server` 1.0.2 returns and declares `timed_out`, `command`, `cwd`, `error`, `message`, `hint`. Both descriptions name docker.* / git.* / files.* as the better choice for those jobs (overlap decision) | PAI-ORCH-034 7.6, ISS-0339 |
 | 2026-12-30 | 1.2 | Desktop `shell` 1.0.5 runs any approved command (3a); `cwd` is part of a session approval | Owner request |
+| 2026-12-30 | 1.3 | Desktop `shell` 1.0.6: the library declares the permission `shell` like its manifest (it said `process`, which the app never asks for, so every command was refused); a registry test compares both lists for every native plugin | ISS-0505 |

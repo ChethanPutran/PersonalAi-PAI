@@ -63,6 +63,29 @@ def invoke(
     return out
 
 
+_NameList = ctypes.CFUNCTYPE(ctypes.POINTER(ctypes.c_char_p), ctypes.POINTER(ctypes.c_size_t))
+
+
+class _ModuleHead(ctypes.Structure):
+    """The first fields of ``pai_plugin_module_t`` (pai_plugin_abi.h), up to the one read here."""
+
+    _fields_ = [
+        ("abi_version", ctypes.c_int),
+        ("name", ctypes.CFUNCTYPE(ctypes.c_char_p)),
+        ("capabilities", _NameList),
+        ("permissions", _NameList),
+    ]
+
+
+def library_permissions(artifact: Path) -> set[str]:
+    """What the library itself says it needs (``pai_plugin_module_t.permissions``)."""
+    lib = ctypes.CDLL(str(artifact))
+    lib.pai_plugin_module_create.restype = ctypes.POINTER(_ModuleHead)
+    count = ctypes.c_size_t(0)
+    names = lib.pai_plugin_module_create().contents.permissions(ctypes.byref(count))
+    return {names[i].decode() for i in range(count.value)}
+
+
 def host_result(out: dict) -> dict:
     """The result as the backend receives it: each ``{"$blob": name}`` becomes the descriptor the device stores
     (``{"blob", "mime_type", "size", "sha256", "path"}``, the path being the ``<name>.bin`` file of this run)."""
