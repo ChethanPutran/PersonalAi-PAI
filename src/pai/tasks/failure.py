@@ -8,8 +8,8 @@ replanning and asking the user.
 Rules, in this order (the first match wins):
 
 1. An explicit signal beats a guess: an executor that said ``retryable=False`` is never retried, whatever the text says.
-2. Exception types, then message patterns. A pattern is a heuristic, so the default for anything unrecognised
-   (``UNKNOWN``) keeps today's behaviour: retry with backoff.
+2. Exception types, then message patterns. Only a failure known to pass by itself is retried: anything unrecognised
+   (``UNKNOWN``) is reported at once, because the same call mostly fails the same way after the wait (ISS-0492).
 3. A permission failure is a decision by the user or the policy, never a glitch: it is not retried, and no recovery
    may substitute a broader action for it (the action is ``ASK_USER``).
 
@@ -87,7 +87,7 @@ _PATTERNS = (
         _P(r"disconnected|not connected|device .{0,40}offline|device .{0,40}not found|is offline"),
         FailureClass.DEVICE_LOST,
     ),
-    (_P(r"executor is busy|executor is not running|not running"), FailureClass.EXECUTOR_UNAVAILABLE),
+    (_P(r"\bbusy\b|not running"), FailureClass.EXECUTOR_UNAVAILABLE),
     (_P(r"timed out|timeout|did not respond|no reply"), FailureClass.TIMEOUT),
     (
         _P(
@@ -150,7 +150,7 @@ _TABLE = {
     FailureClass.RESOURCE_EXHAUSTED: (RecoveryAction.RESELECT_DEVICE, False, False, 1.0),
     FailureClass.VERIFICATION_FAILED: (RecoveryAction.REPLAN, False, False, 1.0),
     FailureClass.PLAN_ERROR: (RecoveryAction.REPLAN, False, False, 1.0),
-    FailureClass.UNKNOWN: (RecoveryAction.RETRY, True, False, 1.0),  # today's behaviour
+    FailureClass.UNKNOWN: (RecoveryAction.ABANDON, False, False, 1.0),
 }
 
 
@@ -183,6 +183,12 @@ def plugin_error_code(result: Any) -> str | None:
     output = getattr(result, "output", None)
     code = output.get("error") if isinstance(output, dict) and output.get("ok") is False else None
     return code if isinstance(code, str) else None
+
+
+def plugin_says_retryable(result: Any) -> bool:
+    """True when a failed plugin answer itself says that the same call may work later (``"retryable": true``)."""
+    output = getattr(result, "output", None)
+    return isinstance(output, dict) and output.get("ok") is False and output.get("retryable") is True
 
 
 def classify_failure(
@@ -221,4 +227,6 @@ def classify_failure(
             may_have_run,
             factor,
         )
+    if executor_retryable and cls is FailureClass.UNKNOWN:  # its text says nothing, but it says that it will pass
+        action, retryable = RecoveryAction.RETRY, True
     return FailureAnalysis(cls, action, retryable, reason, may_have_run, factor)
