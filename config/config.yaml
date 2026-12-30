@@ -583,10 +583,17 @@ voice:
       timeout_seconds: 30
 
   # ---- Text-to-speech: the assistant's voice. Same rule: provider first, then only its block.
-  #   auto = OpenAI when a key is available, otherwise Piper, otherwise eSpeak | piper (free, natural) | espeak (free, robotic)
+  #   auto = OpenAI when a key is available, otherwise Piper, otherwise eSpeak | kokoro (free, most natural,
+  #   needs the pai-whisper service) | piper (free, natural) | espeak (free, robotic)
   #   | openai (paid, streams) | airouter (paid) | fake
   text_to_speech:
     provider: piper
+    kokoro:                                   # served by the same pai-whisper service as Whisper; Settings installs the model on save
+      api_base: http://pai-whisper:8000/v1
+      model: speaches-ai/Kokoro-82M-v1.0-ONNX # not downloaded on a request: POST http://pai-whisper:8000/v1/models/<model> once
+      voice: af_heart                         # one language per voice: a* US, b* British, h* Hindi, ... (Settings lists all)
+      speed: 1.0                              # 0.5 to 2
+      timeout_seconds: 30
     piper:
       voice: en_US-lessac-medium              # pick from the Settings dropdown, or any name from https://huggingface.co/rhasspy/piper-voices
     espeak:

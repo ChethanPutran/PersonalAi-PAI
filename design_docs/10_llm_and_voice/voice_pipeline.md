@@ -10,8 +10,8 @@
 | Status | Approved (as built) |
 | Implementation status | Verified against fakes and local test doubles; live OpenAI/AIRouter/Vosk/Piper not exercised |
 | Owner | Voice |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 2.6 |
+| Created / Updated | 2026-12-11 / 2026-12-30 |
+| Version | 3.0 |
 | Related Documents | [usage_limits_and_cost_tracking.md](usage_limits_and_cost_tracking.md), [llm_router_and_providers.md](llm_router_and_providers.md), `src/pai/voice/README.md` (wire protocol; linked, not copied), [orchestrator](../01_orchestration/README.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/voice/` (`session.py`, `service.py`, `runner.py`, `models.py`, `vad.py`, `chunker.py`, `usage.py`, `providers/`), `src/pai/api/routes/voice.py`, `src/pai/config/models/voice.py`, `src/pai/orchestration/orchestrator.py:464-465`, `src/pai/orchestration/streaming.py`, `src/pai/security/guards/stream_guard.py` |
@@ -50,7 +50,7 @@ sentence to approve a risky action.
 
 ### 3.3 Providers (`voice/providers/factory.py`)
 
-STT: `openai_realtime`, `openai_batch`, `airouter`, `vosk` (free, local), `fake`. TTS: `openai`, `airouter` (whole WAV per sentence), `piper`,
+STT: `openai_realtime`, `openai_batch`, `airouter`, `vosk` (free, local), `fake`. TTS: `openai`, `airouter` (whole WAV per sentence), `kokoro` (section 3.5.1), `piper`,
 `espeak`, `fake`. `auto` picks OpenAI when a key exists, otherwise the local engines. `VoiceService.build` never raises: failures
 leave voice "unavailable" with a reason. `reload()` swaps providers on a settings reload and closes the old ones after 120 s.
 Local models download once into `voice.local_models.directory` (only from alphacephei.com and huggingface.co over HTTPS per the package README; the
@@ -77,6 +77,19 @@ download code was not read line by line).
 - `GET /admin/voice` (`pai/voice/health.py`, admin only, read-only, no keys): chosen engines, whether voice can start (and why not), live sessions,
   local model files (present, size) and, for `whisper_server`, one 3 s probe of the server's `/health`. Shown as the Voice card on the admin Resources page.
   Tests: `tests/voice/test_health.py`, `tests/admin/test_admin_api.py::test_voice_health_is_admin_only_and_has_no_keys`.
+
+### 3.5.1 Kokoro text-to-speech (2026-12-30)
+
+- `voice.text_to_speech.provider: kokoro` (`voice.text_to_speech.kokoro.{api_base, model, voice, speed, api_key, timeout_seconds}`) is
+  `KokoroTTS`, the OpenAI speech client pointed at the same `pai-whisper` (Speaches) service as Whisper: raw 24 kHz PCM, no key, no cost.
+  Chosen over running Kokoro inside the backend: the service and its GPU are already there, and the backend image gets no new dependency.
+- 54 voices in 9 languages (`kokoro_voice_choices`), in the admin dropdown with *Play sample* and in each user's own voice list.
+- The model is installed by the settings reload (`schedule_kokoro_install`), also when Kokoro is only in `auto_order`; not at startup.
+  A missing model (HTTP 404) is `not_configured`, so auto mode uses the next engine. `GET /admin/voice` probes the server (`kokoro_server`).
+- Measured on the A6000: about 0.12 to 0.29 s to the first audio of a sentence, 0.8 to 2 s for the first request after a model load.
+- Limits: a voice speaks one language and is not switched to the language of the reply; the server sends a sentence when it is complete,
+  not while it is being generated. Not judged by ear here.
+- Tests: `tests/voice/providers/test_kokoro_tts.py`.
 
 ### 3.6 Wake words (2026-12-12)
 
@@ -166,6 +179,7 @@ Captions (ISS-0387): `frontend/test/voice/voice_captions_test.dart`, `voice_cont
 | 2026-12-22 | 2.7 | Test fix: the custom-TTS-engine test built its config with the removed `tts=` field; it now sets `text_to_speech.provider` | ISS-0395 |
 | 2026-12-23 | 2.8 | Test fix: the test for a second voice session waits until the first one's slot is free instead of a fixed 0.2 seconds | ISS-0428 |
 | 2026-12-23 | 2.9 | A user's voice slot is freed also when the connection ends while its session is closing | ISS-0430 |
+| 2026-12-30 | 3.0 | **Kokoro** text-to-speech on the self-hosted speech server (section 3.5.1) | A more natural free voice than Piper |
 
 ## 8. Deep audit 2026-12-11
 
