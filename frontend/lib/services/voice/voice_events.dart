@@ -13,7 +13,7 @@ VoiceState _stateFrom(String? s) => switch (s) {
   _ => VoiceState.idle,
 };
 
-/// Where speech becomes text (the names are the wire values).
+/// Where speech becomes text, or text becomes speech (the names are the wire values).
 enum SpeechPlace { server, device }
 
 enum InterruptReason { bargeIn, cancel, newInput, unknown }
@@ -67,6 +67,7 @@ sealed class VoiceServerEvent {
           partialTranscripts: caps['partial_transcripts'] == true,
           bargeIn: caps['barge_in'] == true,
           deviceListening: caps['device_listening'] == true,
+          deviceSpeaking: caps['device_speaking'] == true,
         );
       case 'state':
         return StateChanged(_stateFrom(sn('state')), turnId: sn('turn_id'));
@@ -88,6 +89,10 @@ sealed class VoiceServerEvent {
         return AssistantAudioStart(s('response_id'), (j['sample_rate'] as num?)?.toInt() ?? 24000);
       case 'assistant.audio.end':
         return AssistantAudioEnd(s('response_id'));
+      case 'assistant.speak':
+        return AssistantSpeak(s('response_id'), s('text'));
+      case 'assistant.speak.end':
+        return AssistantSpeakEnd(s('response_id'));
       case 'assistant.interrupted':
         return AssistantInterrupted(
           responseId: sn('response_id'),
@@ -121,6 +126,9 @@ class SessionReady extends VoiceServerEvent {
 
   /// The server takes sentences recognized on this device ([InputSpeechMsg]); an older one does not.
   final bool deviceListening;
+
+  /// The server can send the reply as text for this device to speak ([AssistantSpeak]).
+  final bool deviceSpeaking;
   const SessionReady({
     required this.voiceSessionId,
     required this.chatSessionId,
@@ -134,6 +142,7 @@ class SessionReady extends VoiceServerEvent {
     required this.partialTranscripts,
     required this.bargeIn,
     this.deviceListening = false,
+    this.deviceSpeaking = false,
   });
 }
 
@@ -195,6 +204,19 @@ class AssistantAudioStart extends VoiceServerEvent {
 class AssistantAudioEnd extends VoiceServerEvent {
   final String responseId;
   const AssistantAudioEnd(this.responseId);
+}
+
+/// A piece of the reply for this device to speak; pieces come in order.
+class AssistantSpeak extends VoiceServerEvent {
+  final String responseId;
+  final String text;
+  const AssistantSpeak(this.responseId, this.text);
+}
+
+/// The reply has no more pieces.
+class AssistantSpeakEnd extends VoiceServerEvent {
+  final String responseId;
+  const AssistantSpeakEnd(this.responseId);
 }
 
 class AssistantInterrupted extends VoiceServerEvent {
@@ -298,6 +320,9 @@ class SessionUpdateMsg extends VoiceClientMessage {
 
   /// `device`: speech arrives as [InputSpeechMsg] and no microphone audio is sent; `server`: the other way round.
   final SpeechPlace? listening;
+
+  /// `device`: replies arrive as [AssistantSpeak] instead of audio.
+  final SpeechPlace? speaking;
   const SessionUpdateMsg({
     this.language,
     this.voice,
@@ -305,6 +330,7 @@ class SessionUpdateMsg extends VoiceClientMessage {
     this.vadPause,
     this.spokenStatus,
     this.listening,
+    this.speaking,
   });
   @override
   Map<String, Object?> toJson() => {
@@ -315,6 +341,7 @@ class SessionUpdateMsg extends VoiceClientMessage {
     if (vadPause != null) 'vad_pause': vadPause,
     if (spokenStatus != null) 'spoken_status': spokenStatus,
     if (listening != null) 'listening': listening!.name,
+    if (speaking != null) 'speaking': speaking!.name,
   };
 }
 
@@ -331,6 +358,16 @@ class InputSpeechMsg extends VoiceClientMessage {
     'speech_ms': speechMs,
     'finalize_ms': finalizeMs,
   };
+}
+
+/// How much of a reply this device has spoken: [begun] pieces started to play, or all of them did ([done]).
+class OutputProgressMsg extends VoiceClientMessage {
+  final String responseId;
+  final int begun;
+  final bool done;
+  const OutputProgressMsg(this.responseId, this.begun, {this.done = false});
+  @override
+  Map<String, Object?> toJson() => {'type': 'output.progress', 'response_id': responseId, 'begun': begun, 'done': done};
 }
 
 class InputTextMsg extends VoiceClientMessage {

@@ -12,6 +12,7 @@ import '../../../core/api/api_client.dart';
 import '../voice_events.dart' show SpeechPlace;
 import '../voice_tuning.dart';
 import 'device_listener.dart';
+import 'device_speaker.dart';
 import 'moonshine_ffi.dart';
 
 /// One file of a speech model: where it is and what it must be.
@@ -43,12 +44,22 @@ class SpeechModelFile {
   Map<String, Object?> toJson() => {'name': name, 'url': url, 'size': size, 'sha256': sha256Hex};
 }
 
-/// A speech-to-text model for one language that this device can run.
+/// What a speech model does. [list] is its list in the server's answer, [key] names the saved choice.
+enum SpeechKind {
+  listening('listen'),
+  speaking('speak');
+
+  const SpeechKind(this.key);
+  final String key;
+  String get list => name;
+}
+
+/// A speech-to-text model for one language, or a voice, that this device can run.
 class SpeechModel {
   final String id;
   final String label;
   final String language;
-  final int arch;
+  final int arch; // speech-to-text only
   final List<SpeechModelFile> files;
   const SpeechModel({
     required this.id,
@@ -62,7 +73,7 @@ class SpeechModel {
     id: j['id'] as String,
     label: j['label'] as String,
     language: j['language'] as String,
-    arch: (j['arch'] as num).toInt(),
+    arch: (j['arch'] as num?)?.toInt() ?? 0,
     files: [for (final f in j['files'] as List) SpeechModelFile.fromJson(f as Map<String, dynamic>)],
   );
 
@@ -77,37 +88,37 @@ class SpeechModel {
   int get bytes => files.fold(0, (sum, f) => sum + f.size);
 }
 
-/// This device's choice: where speech becomes text, and the model used when that is here. The server is the default.
-class ListeningChoice {
+/// This device's choice: where speech is recognized (or spoken), and the model or voice used when that is here. The server is the default.
+class SpeechChoice {
   final SpeechPlace place;
   final SpeechModel? model;
-  const ListeningChoice({this.place = SpeechPlace.server, this.model});
+  const SpeechChoice({this.place = SpeechPlace.server, this.model});
 }
 
 /// Remembers the choice on this device. The whole model entry is kept, so starting a call needs no question to the server.
-class ListeningChoiceStore {
-  static const _kPlace = 'voice.listen_place';
-  static const _kModel = 'voice.listen_model';
+class SpeechChoiceStore {
+  static String _kPlace(SpeechKind kind) => 'voice.${kind.key}_place';
+  static String _kModel(SpeechKind kind) => 'voice.${kind.key}_model';
 
-  static Future<ListeningChoice> load() async {
+  static Future<SpeechChoice> load(SpeechKind kind) async {
     try {
       final p = await SharedPreferences.getInstance();
-      final model = p.getString(_kModel);
-      return ListeningChoice(
-        place: p.getString(_kPlace) == SpeechPlace.device.name ? SpeechPlace.device : SpeechPlace.server,
+      final model = p.getString(_kModel(kind));
+      return SpeechChoice(
+        place: p.getString(_kPlace(kind)) == SpeechPlace.device.name ? SpeechPlace.device : SpeechPlace.server,
         model: model == null ? null : SpeechModel.fromJson(jsonDecode(model) as Map<String, dynamic>),
       );
     } catch (e) {
-      debugPrint('[Speech] unreadable choice, the server listens: $e');
-      return const ListeningChoice();
+      debugPrint('[Speech] unreadable choice, the server does it: $e');
+      return const SpeechChoice();
     }
   }
 
-  static Future<void> save(ListeningChoice c) async {
+  static Future<void> save(SpeechKind kind, SpeechChoice c) async {
     final p = await SharedPreferences.getInstance();
-    await p.setString(_kPlace, c.place.name);
+    await p.setString(_kPlace(kind), c.place.name);
     final model = c.model;
-    model == null ? await p.remove(_kModel) : await p.setString(_kModel, jsonEncode(model.toJson()));
+    model == null ? await p.remove(_kModel(kind)) : await p.setString(_kModel(kind), jsonEncode(model.toJson()));
   }
 }
 
@@ -128,30 +139,37 @@ class SpeechModelStore {
     return await file.exists() && await file.length() == f.size;
   }
 
-  Future<bool> installed(SpeechModel model) async {
+  Future<bool> installed(SpeechModel model) async => await missingBytes(model) == 0;
+
+  /// What a download of [model] still has to bring: voices share most of their files.
+  Future<int> missingBytes(SpeechModel model) async {
+    var bytes = 0;
     for (final f in model.files) {
-      if (!await _has(f)) return false;
+      if (!await _has(f)) bytes += f.size;
     }
-    return true;
+    return bytes;
   }
 
   /// The folder the library loads the model from.
   Future<String> folder(SpeechModel model) async => (await _file(model.files.first)).parent.path;
 
+  /// The folder the library looks for a voice's files in (they lie in several folders below it).
+  Future<String> voicesFolder() async => '${(await _dir()).path}/tts';
+
   /// Downloads what is missing. [onProgress] gets 0..1; [cancelled] is asked between chunks. Finished files stay, so a
   /// download that stopped goes on from there.
   Future<void> download(SpeechModel model, {void Function(double)? onProgress, bool Function()? cancelled}) async {
+    final total = await missingBytes(model);
     var done = 0;
     for (final f in model.files) {
-      if (!await _has(f)) {
-        final before = done;
-        await _fetch(f, (bytes) {
-          if (cancelled?.call() ?? false) throw const SpeechDownloadCancelled();
-          onProgress?.call((before + bytes) / model.bytes);
-        });
-      }
+      if (await _has(f)) continue;
+      final before = done;
+      await _fetch(f, (bytes) {
+        if (cancelled?.call() ?? false) throw const SpeechDownloadCancelled();
+        onProgress?.call((before + bytes) / total);
+      });
       done += f.size;
-      onProgress?.call(done / model.bytes);
+      onProgress?.call(done / total);
     }
   }
 
@@ -215,15 +233,19 @@ class SpeechDownloadCancelled implements Exception {
 }
 
 /// What the settings show: the models on offer, which are on this device, the running download and the choice.
-/// One per server connection ([SpeechModels.of]), so a download goes on when its screen is closed.
+/// One per server connection and kind ([SpeechModels.of]), so a download goes on when its screen is closed.
 class SpeechModels extends ChangeNotifier {
-  SpeechModels(this._load, {SpeechModelStore? store, bool Function()? supported})
+  SpeechModels(this._load, {this.kind = SpeechKind.listening, SpeechModelStore? store, bool Function()? supported})
     : store = store ?? SpeechModelStore(),
       _supported = supported ?? deviceSpeechSupported;
 
-  static final _byApi = Expando<SpeechModels>();
-  static SpeechModels of(ApiClient api) =>
-      _byApi[api] ??= SpeechModels(() async => await api.get('/voice/device-models') as Map<String, dynamic>);
+  static final _byApi = Expando<Map<SpeechKind, SpeechModels>>();
+  static SpeechModels of(ApiClient api, SpeechKind kind) => (_byApi[api] ??= {})[kind] ??= SpeechModels(
+    () async => await api.get('/voice/device-models') as Map<String, dynamic>,
+    kind: kind,
+  );
+
+  final SpeechKind kind;
 
   final Future<Map<String, dynamic>> Function() _load;
   final SpeechModelStore store;
@@ -231,7 +253,10 @@ class SpeechModels extends ChangeNotifier {
 
   List<SpeechModel> all = const [];
   Set<String> installedIds = const {};
-  ListeningChoice choice = const ListeningChoice();
+
+  /// How much a download of each model still has to bring.
+  Map<String, int> missingBytes = const {};
+  SpeechChoice choice = const SpeechChoice();
   bool loading = false;
 
   /// The model being downloaded and how far (0..1).
@@ -254,18 +279,21 @@ class SpeechModels extends ChangeNotifier {
   Future<void> refresh() async {
     loading = true;
     error = null;
-    choice = await ListeningChoiceStore.load();
+    choice = await SpeechChoiceStore.load(kind);
     final chosen = choice.model;
     if (all.isEmpty && chosen != null) all = [chosen]; // shown even when the server cannot be asked
     await _scan();
     try {
       final j = await _load();
-      all = [for (final m in j['listening'] as List) SpeechModel.fromJson(m as Map<String, dynamic>)];
-      await _scan();
+      final models = j[kind.list] as List?;
+      if (models == null) {
+        error = _tooOld; // it knows about listening on the device, not about speaking
+      } else {
+        all = [for (final m in models) SpeechModel.fromJson(m as Map<String, dynamic>)];
+        await _scan();
+      }
     } on ApiException catch (e) {
-      error = e.statusCode == 404
-          ? 'This PAI server is too old for speech on the device. Update it to use this.'
-          : 'Could not load the list of speech models.';
+      error = e.statusCode == 404 ? _tooOld : 'Could not load the list of speech models.';
     } catch (e) {
       debugPrint('[Speech] model list: $e');
       error = 'Could not load the list of speech models.';
@@ -274,21 +302,27 @@ class SpeechModels extends ChangeNotifier {
     notifyListeners();
   }
 
+  static const _tooOld = 'This PAI server is too old for speech on the device. Update it to use this.';
+
   Future<void> _scan() async {
-    final found = <String>{};
+    final missing = <String, int>{};
     for (final m in all) {
-      if (await store.installed(m)) found.add(m.id);
+      missing[m.id] = await store.missingBytes(m);
     }
-    installedIds = found;
+    missingBytes = missing;
+    installedIds = {
+      for (final MapEntry(:key, :value) in missing.entries)
+        if (value == 0) key,
+    };
   }
 
-  Future<void> _choose(ListeningChoice c) async {
+  Future<void> _choose(SpeechChoice c) async {
     choice = c;
-    await ListeningChoiceStore.save(c);
+    await SpeechChoiceStore.save(kind, c);
     notifyListeners();
   }
 
-  Future<void> setPlace(SpeechPlace place) => _choose(ListeningChoice(place: place, model: choice.model));
+  Future<void> setPlace(SpeechPlace place) => _choose(SpeechChoice(place: place, model: choice.model));
 
   /// Uses [model] on this device, downloading it first when it is not here yet. True when it is ready.
   Future<bool> use(SpeechModel model) async {
@@ -324,16 +358,16 @@ class SpeechModels extends ChangeNotifier {
         notifyListeners();
       }
     }
-    await _choose(ListeningChoice(place: SpeechPlace.device, model: model));
+    await _choose(SpeechChoice(place: SpeechPlace.device, model: model));
     return true;
   }
 
   void cancelDownload() => _cancel = true;
 
-  /// Removes a model from this device. Deleting the one in use makes the server listen again.
+  /// Removes a model from this device. Deleting the one in use makes the server do it again.
   Future<void> delete(SpeechModel model) async {
     await store.delete(model, all);
-    if (choice.model?.id == model.id) await _choose(const ListeningChoice());
+    if (choice.model?.id == model.id) await _choose(const SpeechChoice());
     await _scan();
     notifyListeners();
   }
@@ -355,7 +389,7 @@ bool deviceSpeechSupported() {
 
 /// [SpeechListenerOpener] for the user's saved choice.
 Future<SpeechListener?> openChosenListener(VoicePause pause) async {
-  final choice = await ListeningChoiceStore.load();
+  final choice = await SpeechChoiceStore.load(SpeechKind.listening);
   final model = choice.model;
   if (choice.place != SpeechPlace.device || model == null) return null;
   final store = SpeechModelStore();
@@ -363,4 +397,17 @@ Future<SpeechListener?> openChosenListener(VoicePause pause) async {
     throw const MoonshineException('The speech model is no longer on this device.');
   }
   return MoonshineListener.start(modelDir: await store.folder(model), arch: model.arch, pause: pause);
+}
+
+/// Loads this device's voice, or returns null when the server should speak.
+typedef SpeechSpeakerOpener = Future<SpeechSpeaker?> Function();
+
+/// [SpeechSpeakerOpener] for the user's saved choice.
+Future<SpeechSpeaker?> openChosenSpeaker() async {
+  final choice = await SpeechChoiceStore.load(SpeechKind.speaking);
+  final voice = choice.model;
+  if (choice.place != SpeechPlace.device || voice == null) return null;
+  final store = SpeechModelStore();
+  if (!await store.installed(voice)) throw const MoonshineException('The voice is no longer on this device.');
+  return MoonshineSpeaker.start(folder: await store.voicesFolder(), voice: voice.id, language: voice.language);
 }

@@ -30,7 +30,7 @@ class VoiceState(StrEnum):
 
 
 class SpeechPlace(StrEnum):
-    """Where speech is turned into text: here (the microphone is streamed to us) or on the user's device."""
+    """Where speech is recognized or spoken: here (audio is streamed) or on the user's device (text is)."""
 
     SERVER = "server"
     DEVICE = "device"
@@ -75,6 +75,7 @@ class SessionUpdate(_Msg):
     vad_pause: VadPause | None = None
     spoken_status: bool | None = None
     listening: SpeechPlace | None = None  # `device`: the client sends `input.speech`, no microphone audio
+    speaking: SpeechPlace | None = None  # `device`: the client gets `assistant.speak` and makes the sound itself
 
 
 class InputSpeech(_Msg):
@@ -85,6 +86,15 @@ class InputSpeech(_Msg):
     text: str = Field(min_length=1, max_length=4000)
     speech_ms: int = Field(default=0, ge=0, le=600_000)  # how long the user talked
     finalize_ms: int = Field(default=0, ge=0, le=60_000)  # end of speech -> this message
+
+
+class OutputProgress(_Msg):
+    """How far the device is in speaking a reply (`assistant.speak`): only what was heard counts as said."""
+
+    type: Literal["output.progress"] = "output.progress"
+    response_id: str = Field(max_length=64)
+    begun: int = Field(ge=0, le=10_000)  # segments that started to play
+    done: bool = False  # everything up to `assistant.speak.end` was played
 
 
 class InputText(_Msg):
@@ -110,7 +120,7 @@ class SessionEnd(_Msg):
 
 
 ClientMessage = Annotated[
-    SessionStart | SessionUpdate | InputText | InputSpeech | ResponseCancel | Ping | SessionEnd,
+    SessionStart | SessionUpdate | InputText | InputSpeech | OutputProgress | ResponseCancel | Ping | SessionEnd,
     Field(discriminator="type"),
 ]
 client_message_adapter: TypeAdapter[Any] = TypeAdapter(ClientMessage)
@@ -131,6 +141,7 @@ class Capabilities(BaseModel):
     partial_transcripts: bool
     barge_in: bool
     device_listening: bool = True  # this server takes `input.speech`; older ones do not send the field
+    device_speaking: bool = True  # this server can send `assistant.speak` instead of audio
 
 
 class SessionReady(_Msg):
@@ -227,6 +238,22 @@ class AssistantAudioEnd(_Msg):
     response_id: str
 
 
+class AssistantSpeak(_Msg):
+    """A piece of the reply for the device to speak, in order (`speaking: device`; no audio frames follow)."""
+
+    type: Literal["assistant.speak"] = "assistant.speak"
+    response_id: str
+    segment: int  # 0, 1, 2...
+    text: str
+
+
+class AssistantSpeakEnd(_Msg):
+    """No more pieces; the client answers `output.progress` with `done` when the last one was played."""
+
+    type: Literal["assistant.speak.end"] = "assistant.speak.end"
+    response_id: str
+
+
 class AssistantInterrupted(_Msg):
     type: Literal["assistant.interrupted"] = "assistant.interrupted"
     response_id: str | None = None
@@ -265,6 +292,8 @@ ServerEvent = (
     | AssistantTextDone
     | AssistantAudioStart
     | AssistantAudioEnd
+    | AssistantSpeak
+    | AssistantSpeakEnd
     | AssistantInterrupted
     | ErrorEvent
     | Pong

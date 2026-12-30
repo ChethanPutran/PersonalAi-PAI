@@ -137,7 +137,9 @@ async def test_the_app_gets_every_model_with_a_hash_for_each_file() -> None:
     answer = await device_speech_models("u1")
     assert answer.library_version == moonshine_catalog().library_version
     assert {m.id for m in answer.listening} == {m.id for m in moonshine_catalog().listening}
-    assert all(len(f.sha256) == 64 and f.size > 0 for m in answer.listening for f in m.files)
+    assert all(len(f.sha256) == 64 and f.size > 0 for m in [*answer.listening, *answer.speaking] for f in m.files)
+    assert {v.id for v in answer.speaking} == {v.id for v in moonshine_catalog().speaking}
+    assert not answer.speaking[0].id.startswith("kokoro_")  # the fast voices come first
 
 
 def test_the_models_need_a_login() -> None:

@@ -7,6 +7,7 @@ import '../../chat/chat_service.dart';
 import '../../services/voice/voice_call.dart';
 import '../../services/voice/voice_controller.dart';
 import '../../services/voice/device/speech_models.dart';
+import '../../services/voice/server_voices.dart';
 import '../../services/voice/voice_events.dart';
 import '../../services/voice/voice_socket.dart';
 import '../../services/voice/voice_tuning.dart';
@@ -165,8 +166,15 @@ class _VoiceScreenState extends State<VoiceScreen> {
           _c.setTuning(t);
           VoiceTuningStore.save(t);
         },
-        models: widget.chat == null ? null : SpeechModels.of(widget.chat!.api),
-        onListeningChanged: () => unawaited(_c.refreshListening(reopen: true)),
+        models: widget.chat == null
+            ? const {}
+            : {for (final kind in SpeechKind.values) kind: SpeechModels.of(widget.chat!.api, kind)},
+        serverVoices: widget.chat == null ? null : ServerVoices.of(widget.chat!.api),
+        onServerVoice: _c.useServerVoice,
+        onSpeechChanged: (kind) => unawaited(switch (kind) {
+          SpeechKind.listening => _c.refreshListening(reopen: true),
+          SpeechKind.speaking => _c.refreshSpeaking(reopen: true),
+        }),
       ),
     );
   }
@@ -433,10 +441,19 @@ class _TuningSheet extends StatefulWidget {
   final VoiceTuning initial;
   final ValueChanged<VoiceTuning> onChanged;
 
-  /// The speech models of this device; null without a server connection to ask (tests, embedding).
-  final SpeechModels? models;
-  final VoidCallback? onListeningChanged;
-  const _TuningSheet({required this.initial, required this.onChanged, this.models, this.onListeningChanged});
+  /// The speech models of this device; empty without a server connection to ask (tests, embedding).
+  final Map<SpeechKind, SpeechModels> models;
+  final ValueChanged<SpeechKind> onSpeechChanged;
+  final ServerVoices? serverVoices;
+  final ValueChanged<String> onServerVoice;
+  const _TuningSheet({
+    required this.initial,
+    required this.onChanged,
+    required this.models,
+    required this.onSpeechChanged,
+    required this.serverVoices,
+    required this.onServerVoice,
+  });
 
   @override
   State<_TuningSheet> createState() => _TuningSheetState();
@@ -501,9 +518,14 @@ class _TuningSheetState extends State<_TuningSheet> {
               value: _t.spokenStatus,
               onChanged: (v) => _set(_t.copyWith(spokenStatus: v)),
             ),
-            if (widget.models != null) ...[
+            for (final MapEntry(key: kind, value: models) in widget.models.entries) ...[
               const SizedBox(height: 12),
-              SpeechPlacePicker(models: widget.models!, onChanged: widget.onListeningChanged),
+              SpeechPlacePicker(
+                models: models,
+                onChanged: () => widget.onSpeechChanged(kind),
+                serverVoices: widget.serverVoices,
+                onServerVoice: widget.onServerVoice,
+              ),
             ],
           ],
         ),
