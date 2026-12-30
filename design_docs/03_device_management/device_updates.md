@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (trust model Verified by running adversarial manifests and archives; plugin artifacts are unsigned; no end-to-end install against a real release was run) |
 | Owner | Device management |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
+| Created / Updated | 2026-12-11 / 2026-12-30 |
 | Version | 1.0 |
 | Related Documents | [device_agent_package.md](device_agent_package.md), [device_enrollment_and_credentials.md](device_enrollment_and_credentials.md), `device/src/pai_update/README.md` (trust model, key setup) |
 | Related ADRs | none yet |
@@ -44,6 +44,10 @@ Started from `DeviceAgent.run`; failures never stop the agent. Settings from env
 - **manifest source**: the backend relay `GET /updates/manifest?channel=` first, GitHub directly as fallback; the signature is verified on the device either way.
 - **plugins**: every ~6 h (first pass after 120 s) `GET /plugins/updates?device_id=`; an item is applied only if `silent_update` (update available, not blocked, no capability added/removed/changed) and per-plugin policy `auto_install` is not false, and the plugin is installed locally; it runs under `_plugin_lock` and reports through `report-install`.
 - CLI `pai-device update status|check|install|rollback [component]` works offline from local state and talks to GitHub directly.
+
+### 4.2a Linux desktop app (`pai-desktop-update`, `pai_update/desktop.py`)
+
+The Flutter bundle lives in slots under `$PAI_APP_ROOT` (default `~/.local/share/pai-app`, `app/current -> slots/<v>`), channel from `PAI_UPDATE_CHANNEL`. `launch` (the menu entry) applies a staged update, starts the app, downloads in the background and confirms after it stayed up. `install` updates to the newest release; **with nothing installed it does the first install** (`UpdateManager.bootstrap("app")`: same signed manifest, sha256 + size, safe extraction) and writes the menu entry, so `setup --from <bundle> --version X` (adopt a bundle by hand) is optional. A first install has no earlier version to roll back to: if it never confirms it is marked bad but stays in place, as after `setup`. The menu entry's `Exec=` is the command on PATH, else the running script's absolute path (a venv script is often not on PATH).
 
 ### 4.3 Backend (`UpdateService`)
 
@@ -80,5 +84,7 @@ Evidence in [device_agent_deep_audit.md](device_agent_deep_audit.md) section 4.3
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+
+**Change 2026-12-30 (ISS-0502):** `pai-desktop-update install` on a machine where the app was never set up printed "already up to date" and did nothing. Cause: `select_updates` (`policy.py`) skips a component whose installed version is `None`, so there was never a candidate. Change: `_oneshot` calls `_first_install` (`UpdateManager.bootstrap`) when `SlotInstaller.current_version()` is `None`, then writes the menu entry; the entry falls back to the running script when the command is not on PATH. Tests: `device/tests/update/test_desktop.py` (`test_install_with_nothing_installed_does_the_first_install`, `test_install_after_the_first_install_updates_as_before`, `test_first_install_with_no_release_for_this_machine_says_so`, `test_menu_entry_falls_back_to_the_running_script_when_not_on_path`).
 
 **Change 2026-12-22 (low-severity issue pass):** ISS-0019/0166: `GET /updates/manifest` is on the device-token allow-list (`device_scope.py`; test in `tests/security/test_device_token_guard.py`); `CLOCK_SKEW_SECONDS` deleted, the expiry check stays exact (fail closed).

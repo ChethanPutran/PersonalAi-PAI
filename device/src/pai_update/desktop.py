@@ -6,7 +6,9 @@ A GUI app must not restart under the user, so updates are staged while it runs a
                                      downloading in the background, confirms the new version after it has stayed up,
                                      and returns to the previous version when the new one cannot stay up
     pai-desktop-update setup ...     one-time: adopt an unpacked bundle as version X and write the menu entry
-    pai-desktop-update status | check | install | rollback
+    pai-desktop-update install       update to the newest release of the channel; with nothing installed yet it does the
+                                     first install instead (download, verify, unpack, menu entry) so `setup` is optional
+    pai-desktop-update status | check | rollback
 
 Layout (``$PAI_APP_ROOT``, default ``~/.local/share/pai-app``)::
 
@@ -49,10 +51,21 @@ logger = logging.getLogger("pai_update.desktop")
 COMPONENT = "app"
 ICON_NAME = "pai.svg"  # shipped inside this package
 BINARY = "pai_mobile"  # BINARY_NAME in frontend/linux/CMakeLists.txt
+COMMAND = "pai-desktop-update"  # the console script (device/pyproject.toml)
 
 
 def default_root() -> Path:
     return Path(os.environ.get("PAI_APP_ROOT") or Path.home() / ".local/share/pai-app")
+
+
+def _own_command() -> str:
+    """The command the menu entry runs: the one on PATH, else the very script running now (a venv's
+    ``bin/pai-desktop-update`` is often not on PATH, and a bare name in ``Exec=`` would then start nothing)."""
+    on_path = shutil.which(COMMAND)
+    if on_path:
+        return on_path
+    me = Path(sys.argv[0])
+    return str(me.absolute()) if me.name == COMMAND and me.is_file() else COMMAND
 
 
 def _arch() -> str:
@@ -149,7 +162,7 @@ class DesktopUpdater:
         entry = apps / "pai.desktop"
         entry.write_text(
             "[Desktop Entry]\nType=Application\nName=PAI\nComment=Personal AI\n"
-            f"Exec={exe or shutil.which('pai-desktop-update') or 'pai-desktop-update'} launch\n"
+            f"Exec={exe or _own_command()} launch\n"
             f"Icon={icon}\nTerminal=false\nCategories=Utility;\n",
             encoding="utf-8",
         )
@@ -241,7 +254,7 @@ class DesktopUpdater:
 
 def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
-    p = argparse.ArgumentParser(prog="pai-desktop-update")
+    p = argparse.ArgumentParser(prog=COMMAND)
     p.add_argument("--root", type=Path, default=None)
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("setup")
@@ -278,6 +291,8 @@ async def _oneshot(up: DesktopUpdater, cmd: str) -> int:
         print(json.dumps(await mgr.status(), indent=2, default=str))
         return 0
     if cmd == "install":
+        if await up.installer.current_version() is None:
+            return await _first_install(up, mgr)
         await mgr.check()
         cand = next((c for c in mgr.last_result.candidates if c.component_id == COMPONENT), None)
         if cand is None:
@@ -290,6 +305,21 @@ async def _oneshot(up: DesktopUpdater, cmd: str) -> int:
     ok = await up.manager(online=False).rollback(COMPONENT, "requested on the command line")
     print("rolled back" if ok else "nothing to roll back to")
     return 0 if ok else 1
+
+
+async def _first_install(up: DesktopUpdater, mgr: UpdateManager) -> int:
+    """Nothing installed yet: install the newest release of the channel through the same signed, verified path as
+    an update (``UpdateManager.bootstrap``) and write the menu entry. Without this, ``install`` found no installed
+    version to compare with and wrongly answered "already up to date"."""
+    channel = up.settings.channel_for(COMPONENT).value
+    print(f"the app is not installed in {up.root}: installing the newest {channel} release")
+    res = await mgr.bootstrap(COMPONENT)
+    if res.status == "rolled_back":
+        print(f"{res.version}: could not be activated ({res.detail})", file=sys.stderr)
+        return 1
+    entry = up.write_desktop_entry()
+    print(f"installed {res.version}. Start it from the app menu (PAI) or `{COMMAND} launch`; menu entry: {entry}")
+    return 0
 
 
 if __name__ == "__main__":
