@@ -101,8 +101,13 @@ class SseClient {
   final http.Client Function() _clientFactory;
   SseClient({http.Client Function()? clientFactory}) : _clientFactory = clientFactory ?? http.Client.new;
 
-  /// POSTs JSON and streams the response.
-  Stream<SseEvent> post(Uri url, {required Map<String, String> headers, required Object body}) {
+  /// The name of the events this client adds itself when [post] watches for silence: `data` is `true` when nothing has
+  /// arrived for that long, `false` when the server is heard again.
+  static const silenceEvent = 'client.silence';
+
+  /// POSTs JSON and streams the response. With [silence], a connection that stays open but brings no bytes for that
+  /// long (it may be dead without having closed) is reported as a [silenceEvent]; the stream itself goes on.
+  Stream<SseEvent> post(Uri url, {required Map<String, String> headers, required Object body, Duration? silence}) {
     final req = http.Request('POST', url)
       ..headers.addAll({
         'Content-Type': 'application/json; charset=utf-8',
@@ -111,7 +116,7 @@ class SseClient {
         ...headers,
       })
       ..body = jsonEncode(body);
-    return _stream(req);
+    return _stream(req, silence: silence);
   }
 
   /// GETs and streams the response (e.g. the per-user task feed). `headers` may carry
@@ -140,11 +145,30 @@ class SseClient {
   /// A controller, not an `async*` body: cancelling an `async*` stream only takes effect at its next `yield`, and a
   /// quiet server sends nothing but keep-alives, which are no events. The connection then stayed open, and the server
   /// went on working, long after the user pressed Stop (ISS-0465).
-  Stream<SseEvent> _stream(http.Request req, {void Function()? onOpen, void Function()? onActivity}) {
+  Stream<SseEvent> _stream(
+    http.Request req, {
+    void Function()? onOpen,
+    void Function()? onActivity,
+    Duration? silence,
+  }) {
     final client = _clientFactory();
     StreamSubscription<SseEvent>? events;
     var cancelled = false;
     late final StreamController<SseEvent> out;
+    Timer? quiet;
+    var silent = false;
+
+    void heard() {
+      onActivity?.call();
+      if (silence == null || cancelled) return;
+      if (silent) out.add(const SseEvent(event: silenceEvent, data: 'false'));
+      silent = false;
+      quiet?.cancel();
+      quiet = Timer(silence, () {
+        silent = true;
+        out.add(const SseEvent(event: silenceEvent, data: 'true'));
+      });
+    }
 
     Future<void> open() async {
       try {
@@ -154,21 +178,24 @@ class SseClient {
         }
         if (cancelled) return;
         onOpen?.call();
-        final bytes = onActivity == null
+        if (silence != null) heard(); // the answer began: from here on the server is expected to keep talking
+        final bytes = onActivity == null && silence == null
             ? resp.stream
             : resp.stream.map((chunk) {
-                onActivity();
+                heard();
                 return chunk;
               });
         events = parseSse(bytes).listen(
           out.add,
           // The first error ends the stream, as it does for any `await for` over it.
           onError: (Object e, StackTrace st) {
+            quiet?.cancel();
             out.addError(e, st);
             client.close();
             unawaited(out.close());
           },
           onDone: () {
+            quiet?.cancel();
             client.close();
             unawaited(out.close());
           },
@@ -190,6 +217,7 @@ class SseClient {
       onCancel: () {
         // Closes the connection now, which tells the server to stop the run / to drop this subscriber.
         cancelled = true;
+        quiet?.cancel();
         client.close();
         unawaited(events?.cancel());
       },

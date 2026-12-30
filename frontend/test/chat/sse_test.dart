@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -103,5 +104,35 @@ void main() {
         throwsA(isA<SseHttpException>().having((e) => e.statusCode, 'status', 503)),
       );
     });
+  });
+
+  test('silence on an open connection is reported once, and so is its end', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final speak = Completer<void>();
+    server.listen((request) async {
+      final socket = await request.response.detachSocket(writeHeaders: false);
+      socket.write('HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\nretry: 3000\n\n');
+      await speak.future;
+      socket.write(': keep-alive\n\n');
+      await socket.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      socket.destroy();
+    });
+    final seen = <String>[];
+    final done = SseClient()
+        .post(
+          Uri.parse('http://127.0.0.1:${server.port}/'),
+          headers: const {},
+          body: const {},
+          silence: const Duration(milliseconds: 200),
+        )
+        .forEach((e) => seen.add('${e.event}=${e.data}'))
+        .catchError((Object _) {});
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    expect(seen, ['${SseClient.silenceEvent}=true']);
+    speak.complete();
+    await done.timeout(const Duration(seconds: 3));
+    expect(seen, ['${SseClient.silenceEvent}=true', '${SseClient.silenceEvent}=false']);
+    await server.close(force: true);
   });
 }

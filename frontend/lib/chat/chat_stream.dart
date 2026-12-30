@@ -20,6 +20,7 @@ sealed class ChatStreamEvent {
     } on FormatException {
       return null;
     }
+    if (e.event == SseClient.silenceEvent) return ChatStreamSilence(json == true);
     if (json is! Map<String, dynamic>) return null;
     switch (e.event) {
       case 'status':
@@ -202,6 +203,12 @@ class ChatStreamStep extends ChatStreamEvent {
     this.elapsedMs,
     this.summary,
   });
+}
+
+/// Made by the app, not the server: nothing has arrived for a while ([silent]), or the server is heard again.
+class ChatStreamSilence extends ChatStreamEvent {
+  const ChatStreamSilence(this.silent);
+  final bool silent;
 }
 
 class ChatStreamDelta extends ChatStreamEvent {

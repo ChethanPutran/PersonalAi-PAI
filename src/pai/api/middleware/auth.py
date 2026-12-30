@@ -31,6 +31,7 @@ _PUBLIC_PATHS: set[str] = {
     "/web-device.js",
     "/code-step.js",
     "/voice-prefs.js",
+    "/reply-recovery.js",  # the web chat's recovery from a dead reply stream (no data)
     "/voice-captions.js",  # the web voice call's live captions (no data)
     "/prompt-tools.js",
     "/integrations-settings.js",

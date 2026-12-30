@@ -8,7 +8,7 @@ class _RecordingSse extends SseClient {
   Map<String, dynamic>? lastBody;
 
   @override
-  Stream<SseEvent> post(Uri url, {required Map<String, String> headers, required Object body}) {
+  Stream<SseEvent> post(Uri url, {required Map<String, String> headers, required Object body, Duration? silence}) {
     lastBody = Map<String, dynamic>.from(body as Map);
     return const Stream.empty();
   }
