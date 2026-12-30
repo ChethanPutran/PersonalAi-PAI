@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15) |
 | Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 built (2026-12-15, 7.3 and 7.6: contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions; the last native gap closed by computer_control 1.0.6 Linux, ISS-0339); phase 4 built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; 7.7: prompt v1.3.18 core rewrite, whole-plan constrained schema behind `orchestrator.constrain_plan_output`, off, measured no gain); phase 2 built (2026-12-15, 7.5: `foreach` phase A, `collect`, prompt v1.3.17) |
-| Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 2.1 |
+| Created / Updated | 2026-12-15 / 2026-12-30 |
+| Version | 2.2 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/dataops/` (`text.render_list` moved in from `pai/textlist/` by PAI-BIP-009), `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -304,6 +304,17 @@ Scope agreed with the owner for a short budget: the lower-risk batches of the pr
 
 `b_convert_and_remind` re-run 3 times on each version afterwards: 3/3 on both. Before the fixes above, the first v1.3.16 smoke (harness without the import) gave tier 0 15/15 and tier B 11/14 against 14/15 and 12/14 for v1.3.15; the 3-run rechecks then showed the two real regressions described above (`b_contact_number_to_laptop` 1/3, `b_walking_distance` 0/3, both 3/3 on v1.3.15), which the fixes removed (`b_contact_number_to_laptop` 3/3; `b_walking_distance` passes in the final run). Tiers C and D, other models and repeated runs are left for the full benchmark.
 
+### 7.4a Rules name only offered tools (2026-12-30, ISS-0491)
+
+A family's rules are shown when any of its tools is shown, and they name tools. When the selector keeps the family but drops
+such a tool, the prompt recommends something the planner was not given. `planning/rule_tools.with_rule_tools` therefore adds
+to a narrowed or widened list every available tool that the rendered rules name, within the families already shown. It reads the
+rendered prompt, so a new prompt version needs no list beside it. A tool of another family that a rule mentions is not added.
+Prompt v1.3.25 drops the `notifications.send` step after a transfer: a transfer notifies by itself (ISS-0484).
+
+Live (deepseek-v4-flash-0731, staged, every tool shown), v1.3.24 to v1.3.25: dev split (2 runs) tier B 79 to 89%, C 87 to 90%, 0
+and D unchanged; held out (3 runs) B 83 to 100%, C 81 to 86%, 0 and D unchanged. No scenario got worse; the gains are within noise.
+
 ### 7.5 Phase 2 as built (2026-12-15)
 
 Design: [foreach_fan_out.md](foreach_fan_out.md) section 4 (summary) and [task_references_design.md](task_references_design.md) section 33 (as built against section 27, which was restored for this work: ISS-0342).
@@ -494,3 +505,4 @@ The first draft's tier C drop came from the shortened family and folder text (re
 | 1.9 | 2026-12-15 | computer_control 1.0.6 (Linux): `computer.long_press` returns `method`, library rebuilt and tested (end to end on a private Xvfb desktop too); the shared-contract known-gaps list is empty (ISS-0339) |
 | 2.0 | 2026-12-15 | Phase 4 completed (7.7): prompt v1.3.18 core rewrite (first plan with every family 4,013 -> 3,389 tokens, a narrowed calc/maps plan about 1,850-1,960), two rules moved into code (a tool step waiting for the reply; a `<...>` fill-in path is asked for), whole-plan constrained schema behind `orchestrator.constrain_plan_output` (off: no gain measured on the local model); live dev tiers v1.3.17 vs v1.3.18 (ISS-0350, ISS-0351) |
 | 2.1 | 2026-12-29 | Whole-plan schema no longer uses `uniqueItems`, which vLLM's grammar backend refuses; duplicate dependencies are dropped in code (ISS-0451) |
+| 2.2 | 2026-12-30 | Tools the shown rules name are offered with them; prompt v1.3.25 has no notification step after a transfer (7.4a) (ISS-0491) |

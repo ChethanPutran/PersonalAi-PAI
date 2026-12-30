@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.24
+current: v1.3.25
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -318,3 +318,9 @@ versions:
       ISS-0474: CONTEXT gives the user's local weekday, date and time, and tomorrow's date, beside the UTC time. With UTC only, "at 6pm" asked
       at 00:25 in India was planned for the day before. Nothing else changed (that a time without a repetition is a
       one-time schedule is said by schedule.create's own `repeat` parameter).
+  v1.3.25:
+    created_at: "2026-12-30"
+    notes: >
+      ISS-0491: the transfer rule told the planner to add a final `notifications.send`, also when no device offers it;
+      that plan was refused and made again. A transfer notifies by itself when it ends (ISS-0484), so the rule now says
+      that no step is needed. Nothing else changed.

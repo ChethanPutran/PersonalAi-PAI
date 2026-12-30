@@ -87,6 +87,7 @@ from pai.planning.references import (
     ref_denied,
 )
 from pai.planning.requirements import COVERS_METADATA_KEY, REQUIREMENTS_BLOCK_CONTEXT_KEY, parse_covers
+from pai.planning.rule_tools import with_rule_tools
 from pai.planning.schedule_checks import local_time_text, schedule_note
 from pai.planning.shell_checks import invented_folder_problem
 from pai.planning.stage_first import stage_first_feedback, tried_stage_first
@@ -754,6 +755,7 @@ class GoalDecomposer(Lifecycle):
                 # A re-plan of the same goal: keep what was shown and add only the families the miss or the
                 # feedback named. No second model call to choose again.
                 shown = widen({c: capabilities[c] for c in previous if c in capabilities}, capabilities, named)
+                shown = self._with_rule_tools(shown, capabilities, offer_continue)
                 minimal_shown = {c: capabilities[c] for c in [*previous, *named] if c in capabilities}
                 self._store_shown(cache_key, shown)
                 span.set_attribute("retrieval_widened", sorted(named))
@@ -802,6 +804,7 @@ class GoalDecomposer(Lifecycle):
                 shown = restrict(capabilities, selection)
                 if selection.confident:
                     chosen_tools = chosen_for_request(selection.ids, sticky)
+                    shown = self._with_rule_tools(shown, capabilities, offer_continue)
                     self._store_shown(cache_key, shown)
                 span.set_attribute("retrieval", selection.reason)
                 span.set_attribute("retrieval_shown", len(shown))
@@ -1483,6 +1486,18 @@ class GoalDecomposer(Lifecycle):
         if not (self.staged_planning if offer_continue is None else offer_continue):
             ids.discard(CONTINUE_CAPABILITY_ID)
         return sorted(ids)
+
+    def _with_rule_tools(
+        self, shown: Mapping[str, dict[str, Any]], capabilities: Mapping[str, dict[str, Any]], offer_continue: bool
+    ) -> dict[str, dict[str, Any]]:
+        """``shown`` plus the tools the prompt's rules for those families name (``rule_tools``, ISS-0491)."""
+        return with_rule_tools(
+            shown,
+            capabilities,
+            self.prompts.get("planning.goal_decomposition"),
+            task_references=self.task_references,
+            staged=offer_continue,
+        )
 
     def _store_shown(self, key: Any, shown: dict[str, Any]) -> None:
         self._shown_cache[key] = set(shown)
