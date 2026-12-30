@@ -56,6 +56,10 @@ class DeviceConnection(ABC):
         """Close connection."""
         raise NotImplementedError
 
+    async def close_replaced(self) -> None:
+        """Close because a newer connection for the same device took over (a transport that can say so overrides it)."""
+        await self.disconnect()
+
     @abstractmethod
     async def send(
         self,

@@ -14,6 +14,11 @@ from pai.devices.connection import (
     DeviceConnection,
 )
 
+WS_CLOSE_NORMAL = 1000
+# Another connection for the same device id took over. A client that gets this must not reconnect by itself: two copies
+# of the app would close each other's socket for ever (ISS-0506). The app mirrors it in device_connection_service.dart.
+WS_CLOSE_REPLACED = 4409
+
 
 class WebSocketDeviceConnection(DeviceConnection):
     """
@@ -83,8 +88,16 @@ class WebSocketDeviceConnection(DeviceConnection):
         )
 
     async def disconnect(self) -> None:
+        """Close the WebSocket normally. Idempotent (see ``_close``)."""
+        await self._close(WS_CLOSE_NORMAL)
+
+    async def close_replaced(self) -> None:
+        """Close the WebSocket with ``WS_CLOSE_REPLACED``, so a second copy of the app stops instead of reconnecting."""
+        await self._close(WS_CLOSE_REPLACED)
+
+    async def _close(self, code: int) -> None:
         """
-        Close the WebSocket. Idempotent.
+        Close the WebSocket with ``code``. Idempotent.
 
         On the first call this sends a close frame and marks the
         connection closed. Every subsequent call — from the route's
@@ -110,7 +123,7 @@ class WebSocketDeviceConnection(DeviceConnection):
         # Close outside the lock — awaiting inside would deadlock
         # any concurrent `send()` that's holding the lock.
         try:
-            await self.websocket.close(code=1000)
+            await self.websocket.close(code=code)
             logger.info("WebSocket disconnected: {}", self.device_id)
 
         except WebSocketDisconnect:

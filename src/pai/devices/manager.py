@@ -939,7 +939,7 @@ class DeviceManager(Manager):
             existing = self._connections.get(device_id)
             if existing is not None:
                 try:
-                    await existing.disconnect()
+                    await existing.close_replaced()
                 except Exception as exc:  # noqa: BLE001 - failure is logged or falls back; never fatal here
                     logger.warning(
                         "Failed to close existing connection for {}: {}",

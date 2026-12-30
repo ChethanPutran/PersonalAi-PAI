@@ -110,6 +110,26 @@ void main() {
     expect(find.byKey(const Key('offline-banner')), findsNothing);
   });
 
+  for (final look in AppLook.values) {
+    testWidgets('a copy that was replaced says so and offers to take over (${look.name})', (t) async {
+      final link = _Link();
+      await pumpHud(t, _shell(_banner(link, const SizedBox())), look: look, now: _now);
+      link.state.value = DeviceConnectionState.disconnected;
+      link.state.value = DeviceConnectionState.replaced;
+      await t.pump(const Duration(milliseconds: 250));
+      expect(find.textContaining('PAI is open in another window'), findsOneWidget);
+      expect(find.textContaining('Can’t reach your PAI server'), findsNothing);
+      expect(find.text('Use here'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.tap(find.byKey(const Key('offline-retry')));
+      await t.pump();
+      expect(link.retries, 1);
+      link.state.value = DeviceConnectionState.connected;
+      await t.pump();
+      expect(find.byKey(const Key('offline-banner')), findsNothing);
+    });
+  }
+
   testWidgets('no banner before the first connection, and none in the HUD look', (t) async {
     final link = _Link()..last = null;
     link.state.value = DeviceConnectionState.connecting;
