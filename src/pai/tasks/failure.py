@@ -127,6 +127,8 @@ _PLUGIN_CODES = {
     "bad_parameter": FailureClass.INVALID_INPUT,
     "invalid_parameter": FailureClass.INVALID_INPUT,
     "missing_required_param": FailureClass.INVALID_INPUT,
+    "command_too_long": FailureClass.INVALID_INPUT,
+    "command_has_hidden_characters": FailureClass.INVALID_INPUT,
     "path_outside_allowed_roots": FailureClass.PERMISSION,
     "path_denied": FailureClass.PERMISSION,
     "permission_denied": FailureClass.PERMISSION,

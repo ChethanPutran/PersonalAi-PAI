@@ -111,6 +111,14 @@ void main() {
   test('the question, subject and risk come from the request in words', () {
     expect(approvalQuestion(shell), 'Run a shell command on Desk Linux?');
     expect(approvalSubject(shell), 'rm -rf /data/pai/backups/2026-10-*');
+    const inFolder = ConfirmationRequest(
+      capability: 'shell.exec',
+      parametersSummary: [
+        ParamSummary(name: 'command', valuePreview: 'rm -rf build'),
+        ParamSummary(name: 'cwd', valuePreview: '/home/u/app'),
+      ],
+    );
+    expect(approvalSubject(inFolder), 'rm -rf build\n\nin /home/u/app');
     expect(riskLabel(ConfirmationRisk.high), 'High risk');
     expect(
       approvalQuestion(const ConfirmationRequest(capability: 'weather.lookup')),

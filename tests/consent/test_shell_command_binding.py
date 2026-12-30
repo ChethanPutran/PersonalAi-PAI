@@ -66,6 +66,16 @@ async def test_session_approval_covers_only_that_command(kit):
     await kit.tm.cancel(elsewhere.id)
 
 
+async def test_session_approval_covers_only_the_folder_it_was_given_in(kit):
+    here = {"command": "rm -rf build", "cwd": "/home/u/a"}
+    grant, _ = await kit.confirm(await awaiting(kit, here, session="s1"), "session", mode="keys", keys=["command"])
+    assert grant is not None
+    assert (await kit.run("shell.exec", here, session="s1")).status == TaskStatus.COMPLETED
+    for elsewhere in ({**here, "cwd": "/home/u/b"}, {"command": here["command"]}):
+        t = await awaiting(kit, elsewhere, session="s1")
+        await kit.tm.cancel(t.id)
+
+
 async def test_exact_binding_is_also_accepted(kit):
     t = await awaiting(kit, {"command": "pwd"})
     grant, _ = await kit.confirm(t, "session", mode="exact")

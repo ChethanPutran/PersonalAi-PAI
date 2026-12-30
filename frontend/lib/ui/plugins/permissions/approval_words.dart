@@ -52,7 +52,7 @@ String approvalQuestion(ConfirmationRequest r) {
   return '${_action(r.capability)}${device == null || device.isEmpty ? '' : ' on $device'}?';
 }
 
-/// What to show in a box: the shell command, for a connected service everything it gets, or null.
+/// What to show in a box: the shell command (and the folder it runs in), for a connected service everything it gets, or null.
 String? approvalSubject(ConfirmationRequest r) {
   if (r.facts.isNotEmpty) {
     return [
@@ -60,7 +60,10 @@ String? approvalSubject(ConfirmationRequest r) {
     ].join('\n');
   }
   for (final p in r.parametersSummary) {
-    if (p.name == 'command' || p.name == 'cmd') return p.valuePreview;
+    if (p.name == 'command' || p.name == 'cmd') {
+      final folder = r.parametersSummary.where((x) => x.name == 'cwd' && x.valuePreview.isNotEmpty).firstOrNull;
+      return folder == null ? p.valuePreview : '${p.valuePreview}\n\nin ${folder.valuePreview}';
+    }
   }
   return null;
 }
