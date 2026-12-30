@@ -140,9 +140,10 @@ def _reload_voice(context: Any, config: Any) -> str:
     _fill_voice_prices(config, load_registry(config.models_file))
     tracker = getattr(context.orchestrator.planner.llm, "cost_tracker", None)
     voice.reload(config.voice, cost_tracker=tracker)
-    from pai.voice.whisper_install import schedule_whisper_install
+    from pai.voice.whisper_install import schedule_kokoro_install, schedule_whisper_install
 
-    note = schedule_whisper_install(config.voice)  # a newly chosen Whisper model is installed on pai-whisper
+    # A newly chosen Whisper or Kokoro model is installed on the speech server (pai-whisper).
+    note = "; ".join(filter(None, (schedule_whisper_install(config.voice), schedule_kokoro_install(config.voice))))
     state = "voice available" if voice.available else f"voice unavailable: {voice.unavailable_reason}"
     return f"{state}; {note}" if note else state
 

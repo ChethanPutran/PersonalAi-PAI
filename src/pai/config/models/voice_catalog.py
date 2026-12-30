@@ -55,6 +55,57 @@ def piper_voice_choices() -> list[dict[str, str]]:
     return out
 
 
+#: Kokoro v1.0 voices by language: the voice id is <language letter><f|m>_<name>. As listed by the speech server.
+_KOKORO_VOICES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "US English",
+        (
+            *("af_heart", "af_bella", "af_nicole", "af_aoede", "af_kore", "af_sarah", "af_nova", "af_sky", "af_alloy"),
+            *("af_jessica", "af_river", "am_michael", "am_fenrir", "am_puck", "am_echo", "am_eric", "am_liam"),
+            *("am_onyx", "am_adam", "am_santa"),
+        ),
+    ),
+    (
+        "British English",
+        ("bf_emma", "bf_isabella", "bf_alice", "bf_lily", "bm_george", "bm_fable", "bm_lewis", "bm_daniel"),
+    ),
+    ("Hindi", ("hf_alpha", "hf_beta", "hm_omega", "hm_psi")),
+    ("Spanish", ("ef_dora", "em_alex", "em_santa")),
+    ("French", ("ff_siwis",)),
+    ("Italian", ("if_sara", "im_nicola")),
+    ("Brazilian Portuguese", ("pf_dora", "pm_alex", "pm_santa")),
+    ("Japanese", ("jf_alpha", "jf_gongitsune", "jf_nezumi", "jf_tebukuro", "jm_kumo")),
+    (
+        "Chinese",
+        (
+            *("zf_xiaobei", "zf_xiaoni", "zf_xiaoxiao", "zf_xiaoyi"),
+            *("zm_yunjian", "zm_yunxi", "zm_yunxia", "zm_yunyang"),
+        ),
+    ),
+)
+
+
+def kokoro_voice_choices() -> list[dict[str, str]]:
+    """``[{"value": "af_heart", "label": "Heart, female, US English"}, ...]``."""
+    return [
+        {
+            "value": voice,
+            "label": f"{voice[3:].capitalize()}, {'female' if voice[1] == 'f' else 'male'}, {language}",
+        }
+        for language, voices in _KOKORO_VOICES
+        for voice in voices
+    ]
+
+
+def kokoro_model_choices() -> list[dict[str, str]]:
+    """Kokoro builds the self-hosted speech server (Speaches) can load, as Hugging Face ids."""
+    return [
+        {"value": "speaches-ai/Kokoro-82M-v1.0-ONNX", "label": "Kokoro 82M v1.0 (full precision)"},
+        {"value": "speaches-ai/Kokoro-82M-v1.0-ONNX-fp16", "label": "Kokoro 82M v1.0 (fp16, smaller)"},
+        {"value": "speaches-ai/Kokoro-82M-v1.0-ONNX-int8", "label": "Kokoro 82M v1.0 (int8, smallest)"},
+    ]
+
+
 def espeak_voice_choices() -> list[dict[str, str]]:
     return [
         {"value": "en", "label": "English (default)"},

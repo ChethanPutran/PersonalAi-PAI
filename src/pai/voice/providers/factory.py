@@ -42,6 +42,7 @@ from pai.voice.providers.errors import (
 )
 from pai.voice.providers.espeak_tts import EspeakTTS
 from pai.voice.providers.fake import FakeSTT, FakeTTS
+from pai.voice.providers.kokoro_tts import NO_API_KEY, KokoroTTS
 from pai.voice.providers.openai_stt import OpenAIBatchSTT, OpenAIRealtimeSTT
 from pai.voice.providers.openai_tts import OpenAITTS
 from pai_providers import ProviderChain
@@ -84,7 +85,7 @@ def _require_key(config: VoiceConfig, what: str, *, tts: bool = False) -> str:
         raise VoiceKeyMissingError(
             f"{what} needs an OpenAI API key: set voice.{side}.openai.api_key in the config or the "
             "OPENAI_API_KEY environment variable, or choose a free engine "
-            "(voice.speech_to_text.provider: vosk, voice.text_to_speech.provider: piper | espeak).",
+            "(voice.speech_to_text.provider: vosk, voice.text_to_speech.provider: kokoro | piper | espeak).",
             OPENAI_KEY_ENV,
         )
     return key
@@ -204,6 +205,21 @@ def _openai_tts(c: VoiceConfig) -> TTSProvider:
     )
 
 
+def _kokoro_tts(c: VoiceConfig, client: httpx.AsyncClient | None = None) -> TTSProvider:
+    """Self-hosted Kokoro (the pai-whisper speech server). No key needed unless the server demands one."""
+    k = c.text_to_speech.kokoro
+    return KokoroTTS(
+        api_key=k.api_key or NO_API_KEY,
+        api_base=k.api_base,
+        model=k.model,
+        default_voice=k.voice,
+        speed=k.speed,
+        sample_rate=c.output_sample_rate,
+        timeout=k.timeout_seconds,
+        client=client,
+    )
+
+
 def _piper_tts(c: VoiceConfig) -> TTSProvider:
     from pai.config.models.voice_catalog import piper_voice_choices
     from pai.voice.providers.local_models import ensure_piper_voice
@@ -253,6 +269,7 @@ for _tts_name, _tts_factory in {
     "auto": _auto_tts,
     "openai": _openai_tts,
     "airouter": _airouter_tts,
+    "kokoro": _kokoro_tts,
     "piper": _piper_tts,
     "espeak": _espeak_tts,
     "fake": lambda c: FakeTTS(sample_rate=c.output_sample_rate),
@@ -291,6 +308,8 @@ def _build_tts(
         )
     if name == "airouter":
         return _airouter_tts(config, client, cost_tracker)
+    if name == "kokoro":
+        return _kokoro_tts(config, client)
     try:
         return _TTS[name](config)
     except KeyError:

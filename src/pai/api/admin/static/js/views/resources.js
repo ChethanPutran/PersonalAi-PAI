@@ -212,12 +212,14 @@ export async function mount(container, ctx) {
   function voiceCard() {
     if (!voice) return null;
     const w = voice.whisper_server;
+    const k = voice.kokoro_server;
     const rows = [['Speech to text', voice.stt || '—'], ['Text to speech', voice.tts || '—'],
       ['Live captions', voice.partial_captions ? 'yes' : 'no (one request per utterance)'],
       ['Sessions', `${voice.active_sessions ?? 0} active (max ${voice.max_sessions_per_user ?? '—'} per user)`]];
     if (w) rows.push(['Whisper server', w.reachable ? `reachable, ${w.latency_ms} ms` : 'not reachable'], ['Whisper model', w.model], ['Whisper URL', w.url]);
+    if (k) rows.push(['Kokoro server', k.reachable ? `reachable, ${k.latency_ms} ms` : 'not reachable'], ['Kokoro model', k.model], ['Kokoro URL', k.url]);
     for (const m of voice.local_models || []) rows.push([`${m.engine} model`, `${m.model}: ${m.downloaded ? (m.size_bytes != null ? fmtBytes(m.size_bytes) : 'downloaded') : 'not downloaded yet (fetched on first use)'}`]);
-    const reason = voice.reason || (w && !w.reachable ? w.error : '');
+    const reason = voice.reason || (w && !w.reachable ? w.error : '') || (k && !k.reachable ? k.error : '');
     return h('div', { class: 'card', id: 'voice-card' }, h('div', { class: 'card-head' }, h('h2', {}, 'Voice'),
       h('span', { class: `chip ${voice.ok ? 'completed' : 'failed'}` }, voice.ok ? 'healthy' : (voice.enabled === false ? 'off' : 'down'))),
       h('div', { class: 'card-body' }, reason ? h('div', { class: 'callout danger', role: 'alert' }, reason) : null,

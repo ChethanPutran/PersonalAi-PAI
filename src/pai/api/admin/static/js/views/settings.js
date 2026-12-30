@@ -178,7 +178,7 @@ export async function mount(container, ctx) {
   }
 
   // ------------------------------------------------------------------ one field
-  // "Play sample": speaks one voice through the running Piper engine (the value in the control, saved or not).
+  // "Play sample": speaks one voice through the running engine (Piper or Kokoro) (the value in the control, saved or not).
   let sampleAudio = null;
   function sampleButton(getVoice) {
     const b = btn('Play sample', { size: 'sm', ic: 'play', title: 'Hear this voice (downloads it first if needed)' });

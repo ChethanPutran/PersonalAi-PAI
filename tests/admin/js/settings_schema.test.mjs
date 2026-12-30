@@ -183,7 +183,7 @@ test('voice engines are grouped per provider and shown only for the selected one
   assert.equal(tts.children[0].path, 'voice.text_to_speech.provider');
   const engines = (g) => g.children.filter((c) => c.kind === 'group').map((c) => c.path.split('.').pop());
   assert.deepEqual(engines(stt).sort(), ['airouter', 'openai', 'vosk', 'whisper']);
-  assert.deepEqual(engines(tts).sort(), ['airouter', 'espeak', 'openai', 'piper']);
+  assert.deepEqual(engines(tts).sort(), ['airouter', 'espeak', 'kokoro', 'openai', 'piper']);
 
   const state = { 'voice.speech_to_text.provider': 'whisper_server', 'voice.text_to_speech.provider': 'piper' };
   const shown = (g) => engines(g).filter((e) => isVisible(group(g.children, e), (p) => state[p]));

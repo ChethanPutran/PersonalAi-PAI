@@ -373,24 +373,26 @@ class VoiceSampleRequest(BaseModel):
 async def test_voice_sample(
     req: VoiceSampleRequest, admin_id: str = Depends(get_current_admin), svc: AdminService = Depends(get_admin_service)
 ) -> Response:
-    """Preview one Piper voice before saving it in Settings. Any catalog voice (downloaded on first use); 202 = still
-    getting it ready, ask again in a few seconds. Needs Piper to be the running engine."""
+    """Preview one Piper or Kokoro voice before saving it in Settings. Any catalog voice of the RUNNING engine (a Piper
+    voice is downloaded on first use); 202 = still getting it ready, ask again in a few seconds."""
     from pai.api.routes.voice import sample_response
-    from pai.config.models.voice_catalog import piper_voice_choices
+    from pai.config.models.voice import TTSProviderName
+    from pai.config.models.voice_catalog import kokoro_voice_choices, piper_voice_choices
 
     v = _voice(svc)
-    if not hasattr(v.tts, "permit"):
+    is_kokoro = v.tts.name == TTSProviderName.KOKORO
+    if not is_kokoro and not hasattr(v.tts, "permit"):
         raise HTTPException(
             409,
             detail=ErrorDetail(
-                message="Voice samples need Piper as the running text-to-speech engine (save the setting and reload first)."
+                message="Voice samples need Piper or Kokoro as the running text-to-speech engine (save the setting and reload first)."
             ).model_dump(),
         )
-    if req.voice not in {c["value"] for c in piper_voice_choices()} and req.voice != getattr(
-        v.tts, "default_voice", None
-    ):
+    catalog = kokoro_voice_choices() if is_kokoro else piper_voice_choices()
+    if req.voice not in {c["value"] for c in catalog} and req.voice != getattr(v.tts, "default_voice", None):
         raise HTTPException(422, detail=ErrorDetail(message="that is not a voice from the list").model_dump())
-    v.tts.permit(req.voice)
+    if not is_kokoro:  # Piper loads only the voices it was given; Kokoro has them all on the server
+        v.tts.permit(req.voice)
     svc.audit(admin_id, "test_voice_sample", voice=req.voice)
     return await sample_response(v, req.voice)
 

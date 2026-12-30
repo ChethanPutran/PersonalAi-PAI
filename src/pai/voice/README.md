@@ -60,13 +60,18 @@ Each side has its own block per engine (`voice.speech_to_text.vosk`, `voice.text
 | | OpenAI (needs a key) | **Free / local (no key)** |
 |---|---|---|
 | STT | `openai_realtime` (streaming, partials) · `openai_batch` | **`vosk`** — streaming with partials, CPU, ~40 MB model |
-| TTS | `openai` (streaming PCM) | **`piper`** — natural neural voice, CPU · `espeak` — tiny, robotic |
+| TTS | `openai` (streaming PCM) | **`kokoro`** — most natural, on the self-hosted speech server (`pai-whisper`) · **`piper`** — natural neural voice, CPU · `espeak` — tiny, robotic |
 
 `auto` (the default) uses OpenAI when `OPENAI_API_KEY` / `voice.api_key` is set, otherwise the
 free engines — so voice works out of the box. Install them with
 `pip install 'ai-personal-agent[voice-local]'`; models download once into `voice.models_dir`
 (only from alphacephei.com / huggingface.co over HTTPS, written atomically, zip-slip checked).
 Other languages/voices: set `voice.speech_to_text.vosk.model` / `voice.text_to_speech.piper.voice`.
+
+**Kokoro** (`voice.text_to_speech.provider: kokoro`) needs the `pai-whisper` service (compose profile `whisper`, Speaches) or any
+other server with the same `/v1/audio/speech` API. The server does not download the model on a request: saving the setting in the
+admin panel installs it in the background (`whisper_install.py`); when the provider is set in `config.yaml` instead, install it once
+with `POST <api_base>/models/speaches-ai/Kokoro-82M-v1.0-ONNX`. A voice speaks one language, so pick one for the reply language.
 
 Any other engine plugs in with one call and is then selected by name in the config:
 ```python

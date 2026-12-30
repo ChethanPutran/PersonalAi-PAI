@@ -156,6 +156,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2026-12-30 | Kokoro text-to-speech on the self-hosted speech server (PAI-LLM-004, section 3.5.1) |
 | 2026-12-15 | Plugin tests out of version folders: `input` and `screen` in-folder tests ported to `plugin_registry/tests/plugins/` (106 tests, assertions unchanged), `input` 1.0.4 and `screen` 1.1.4 published without them (byte-identical libraries); `computer_control` already clean in Linux 1.0.6 (ISS-0389) |
 | 2026-12-17 | Chat compaction status (PAI-MEM-008 UI status): fold start/end pushed to the chat's owner (device frame + chat status stream), `context` on `GET /chat/sessions/{id}`, status row, divider and failure line in the app and web chat, both looks |
 | 2026-12-17 | Admin Alerts (PAI-OBS-010): `AlertService` checks seven fixed rules over existing signals every minute (no model), keeps alerts in the `alerts` table, notifies admins through the feed and the admin event stream; `/admin/alerts` routes and the Manage > Alerts view (ISS-0369) |
