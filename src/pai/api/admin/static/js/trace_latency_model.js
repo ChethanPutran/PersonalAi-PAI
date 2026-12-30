@@ -32,6 +32,7 @@ const STEPS = {
   'skills.guides': { label: 'Looking for guides' },
   'capability_selector.select': { label: 'Choosing the tools', open: true },
   'capability_selector.rag': { label: 'Search by meaning (RAG)' },
+  'capability_selector.pick': { label: 'Pick single tools' },
   'capability_selector.keywords': { label: 'Keyword search' },
   'capability_selector.families': { label: 'Model picks the tool families', model: true },
   'planner.verify': { label: 'Checking the plan' },

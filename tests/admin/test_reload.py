@@ -1,7 +1,9 @@
 """Reload saved settings into the RUNNING server: what applies live, what needs a restart, and that a bad
 configuration changes nothing."""
 
+import asyncio
 import copy
+from types import SimpleNamespace
 
 from admin_helpers import isolated_config
 
@@ -248,3 +250,35 @@ async def test_how_the_planners_tools_are_chosen_applies_live(tmp_path):
     assert r["applied"][0]["detail"] == "tool selection: keywords, bm25 keywords" and r["restart_required"] == []
     assert decomposer.capability_retriever.llm is None  # no model can be asked any more
     assert S.get_path(ctx.running_settings, "orchestration.capability_retrieval_mode") == "keywords"
+
+
+async def test_the_tool_index_is_built_before_the_first_request_and_after_a_reload(tmp_path, monkeypatch):
+    """Saving the settings used to leave an empty index: the next request timed out on it and saw every tool."""
+    from pai.common.enums.planning import CapabilityRetrievalMode
+    from pai.planning.capability_index import CapabilityIndex
+
+    built: list[tuple[CapabilityIndex, set[str]]] = []
+
+    async def warm(self: CapabilityIndex, capabilities: dict[str, object]) -> None:
+        built.append((self, set(capabilities)))
+
+    monkeypatch.setattr(CapabilityIndex, "warm", warm)
+    ctx, new = make(tmp_path)
+    orchestrator = ctx.orchestrator
+    orchestrator.memory_manager.vector_store = SimpleNamespace(embed=None)  # it owns the embedding model
+    new.orchestration.capability_retrieval = True
+    new.orchestration.capability_retrieval_mode = CapabilityRetrievalMode.TOOLS
+    assert (await run(ctx, new))["ok"] and built == []  # not started yet: `initialize` warms it
+    orchestrator._initialized = True
+    new.orchestration.capability_rag_timeout_seconds = 3.0
+    first = orchestrator.planner.goal_decomposer.capability_retriever.index
+    first._vectors["kept"] = [1.0]
+    assert (await run(ctx, new))["ok"]
+    await asyncio.sleep(0)
+    index, tools = built[0]
+    assert index is orchestrator.planner.goal_decomposer.capability_retriever.index and index is not first
+    assert "kept" in index._vectors and {"notes.create", "web.search"} <= tools
+    new.orchestration.capability_retrieval_mode = CapabilityRetrievalMode.KEYWORDS
+    await run(ctx, new)
+    await asyncio.sleep(0)
+    assert len(built) == 1  # nothing to build for word matching

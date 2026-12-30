@@ -47,8 +47,13 @@ def test_picks_the_matching_family_and_keeps_siblings_together():
     assert s.confident
     assert {"camera.capture", "camera.record"} <= set(s.ids)  # siblings travel together
     assert "flashlight.set" not in s.ids and "location.get" not in s.ids
-    # always offered
-    assert {"chat.reply", "schedule.create", "schedule.list", "task.list", "shell.exec"} <= set(s.ids)
+    assert "chat.reply" in s.ids  # always offered; the scheduler, the task list and the shell have to fit the request
+    assert not {"schedule.create", "schedule.list", "task.list", "shell.exec"} & set(s.ids)
+
+
+@pytest.mark.parametrize("goal", ["remind me to take a photo", "every weekday take a photo", "take a photo daily"])
+def test_a_reminder_or_a_repeated_action_brings_the_scheduler_in(goal):
+    assert "schedule.create" in select_capabilities(goal, CAPS, min_total=5).ids
 
 
 def test_synonyms_reach_capabilities_whose_text_lacks_the_word():

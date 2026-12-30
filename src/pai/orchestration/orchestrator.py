@@ -398,6 +398,7 @@ class TaskOrchestrator(Manager):
         if self.auto_resume_interrupted and interrupted:
             await AutoResume(self).resume(interrupted)
         self._initialized = True
+        self._warm_tool_index()
         logger.info(
             "TaskOrchestrator initialized ({} components ready)",
             len(initialized),
@@ -534,12 +535,39 @@ class TaskOrchestrator(Manager):
         if decomposer is None:
             return
         # Built first, then swapped: a request being planned keeps the retriever it already asked.
-        retriever = self._capability_retriever(orchestrator_config, getattr(decomposer, "llm", None))
+        known = getattr(getattr(decomposer, "capability_retriever", None), "index", None)
+        retriever = self._capability_retriever(orchestrator_config, getattr(decomposer, "llm", None), known)
         decomposer.capability_retriever = retriever
         decomposer.capability_retrieval = orchestrator_config.capability_retrieval
+        if getattr(self, "_initialized", False):  # a reload; the first time, `initialize` does it
+            self._warm_tool_index()
 
-    def _capability_retriever(self, orchestrator_config: OrchestratorConfig, llm: Any) -> CapabilityRetriever:
-        """Who chooses the tools the planner is shown, with only the choosers the configured mode uses."""
+    def _warm_tool_index(self) -> None:
+        """Build the tool index in the background, so the first request does not find it unbuilt and see every tool."""
+        decomposer = getattr(getattr(self, "planner", None), "goal_decomposer", None)
+        index = getattr(getattr(decomposer, "capability_retriever", None), "index", None)
+        if index is None or not getattr(decomposer, "capability_retrieval", False):
+            return
+        self._tracker.spawn(index.warm(self._known_tools()), name="capability_index.warm")
+
+    def _known_tools(self) -> dict[str, dict[str, Any]]:
+        """Every tool the server knows, whoever may use it: built-ins, the newest version of each plugin, services."""
+        tools: dict[str, dict[str, Any]] = {}
+        plugins = self.plugin_manager
+        manifests = [plugins.get_manifest(info.id) for info in plugins.get_catalog()]
+        for manifest in [*manifests, *plugins.services.values()]:
+            if manifest is not None:
+                tools.update(manifest.capability_schemas)
+        registry = getattr(self.capability_router, "builtin_registry", None)
+        if registry is not None:
+            tools.update(registry.describe_with_schema())
+        return tools
+
+    def _capability_retriever(
+        self, orchestrator_config: OrchestratorConfig, llm: Any, known: CapabilityIndex | None = None
+    ) -> CapabilityRetriever:
+        """Who chooses the tools the planner is shown, with only the choosers the configured mode uses. ``known``: the
+        index in use until now, whose vectors are kept."""
         steps = STEPS[orchestrator_config.capability_retrieval_mode]
         store = getattr(self.memory_manager, "vector_store", None)  # it owns the embedding model
         return CapabilityRetriever(
@@ -557,8 +585,9 @@ class TaskOrchestrator(Manager):
                 store.embed,
                 families=orchestrator_config.capability_rag_families,
                 timeout_seconds=orchestrator_config.capability_rag_timeout_seconds,
+                known=known,
             )
-            if Chooser.RAG in steps and store is not None
+            if {Chooser.RAG, Chooser.TOOLS} & set(steps) and store is not None
             else None,
         )
 

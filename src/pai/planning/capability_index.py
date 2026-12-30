@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
@@ -38,45 +39,58 @@ MIN_SIMILARITY = 0.2
 _PARTS = re.compile(r"\s*(?:[,;.?!:]\s|\band\b|\bthen\b|\bafter that\b|\bbefore\b)\s*", re.IGNORECASE)
 
 
-def parts_of(goal: str) -> list[str]:
+def parts_of(goal: str, most: int = MAX_PARTS) -> list[str]:
     """The request, then its parts when it has more than one."""
     parts = [p for p in _PARTS.split(goal) if len(p.split()) >= MIN_GOAL_TOKENS]
-    return [goal, *parts[:MAX_PARTS]] if len(parts) > 1 else [goal]
+    return [goal, *parts[:most]] if len(parts) > 1 else [goal]
 
 
 def _family(capability_id: str) -> str:
     return capability_id.split(".", 1)[0]
 
 
+def _short(text: str) -> str:
+    return " ".join(text.split())[:MAX_TEXT]
+
+
+def tool_texts(capabilities: Mapping[str, Mapping[str, Any]]) -> list[tuple[str, str]]:
+    """(tool, text) for the tools themselves: name, first sentence of the description, own search words."""
+    words = {**SYNONYMS, **family_keywords()}
+    out: list[tuple[str, str]] = []
+    for cid in sorted(capabilities):
+        described = str(capabilities[cid].get("description") or "").split(". ")[0]
+        for text in (re.sub(r"[._]", " ", cid), described, words.get(cid, "") if "." in cid else ""):
+            if short := _short(text):
+                out.append((cid, short))
+    return out
+
+
 def index_texts(capabilities: Mapping[str, Mapping[str, Any]]) -> list[tuple[str, str]]:
     """(family, text) for everything the index compares a request with."""
     words = {**SYNONYMS, **family_keywords()}
-    out: list[tuple[str, str]] = []
-
-    def add(family: str, text: str) -> None:
-        if text := " ".join(text.split())[:MAX_TEXT]:
-            out.append((family, text))
-
-    for cid in sorted(capabilities):
-        family = _family(cid)
-        add(family, re.sub(r"[._]", " ", cid))
-        add(family, str(capabilities[cid].get("description") or "").split(". ")[0])
-        add(family, words.get(cid, "") if "." in cid else "")
+    out = [(_family(cid), text) for cid, text in tool_texts(capabilities)]
     for family in sorted({_family(cid) for cid in capabilities}):
-        add(family, words.get(family, ""))
-        add(family, family_summary(family) or "")
+        out += [(family, text) for raw in (words.get(family, ""), family_summary(family)) if (text := _short(raw))]
     return out
 
 
 class CapabilityIndex:
     """Ranks tool families for a request. Vectors are kept per text, so users with the same tools share them."""
 
-    def __init__(self, embed: Embed, *, families: int = 14, timeout_seconds: float = 2.0) -> None:
+    def __init__(
+        self,
+        embed: Embed,
+        *,
+        families: int = 14,
+        timeout_seconds: float = 2.0,
+        known: CapabilityIndex | None = None,
+    ) -> None:
+        """``known``: an index over the same embedding model whose vectors are taken over (a settings reload)."""
         self._embed = embed
         self._families = families
         self._per_part = math.ceil(families / 3)
         self._timeout = timeout_seconds
-        self._vectors: OrderedDict[str, Vectors] = OrderedDict()
+        self._vectors: OrderedDict[str, Vectors] = OrderedDict(known._vectors) if known is not None else OrderedDict()
         self._filling: asyncio.Task[None] | None = None
 
     async def narrow(
@@ -116,6 +130,39 @@ class CapabilityIndex:
         if len(chosen) >= len(all_ids) - 2:
             return Selection(all_ids, False, "nothing_to_cut")
         return Selection(sorted(chosen), True, "rag", {name: round(s, 3) for name, s in whole.items() if name in kept})
+
+    async def tool_similarities(
+        self, parts: Sequence[str], capabilities: Mapping[str, Mapping[str, Any]]
+    ) -> tuple[list[dict[str, float]] | None, str]:
+        """For each of ``parts``, how close every single tool is. (None, reason) when the index cannot say. Never raises."""
+        texts = tool_texts(capabilities)
+        try:
+            async with asyncio.timeout(self._timeout):
+                await self._fill([text for _, text in texts])
+                queries = _unit(await self._embed(parts))
+        except TimeoutError:
+            return None, "rag_not_ready"
+        except Exception as exc:  # noqa: BLE001 - the embedding model is optional: the words remain
+            logger.warning("capability index unavailable: {}: {}", type(exc).__name__, exc)
+            return None, "rag_failed"
+        rows: list[dict[str, float]] = []
+        for similarities in queries @ np.stack([self._vectors[text] for _, text in texts]).T:
+            best: dict[str, float] = {}
+            for (capability, _), similarity in zip(texts, similarities, strict=True):
+                best[capability] = max(best.get(capability, -1.0), float(similarity))
+            rows.append(best)
+        return rows, "rag"
+
+    async def warm(self, capabilities: Mapping[str, Mapping[str, Any]]) -> None:
+        """Build the index before anybody asks, so the first request does not find it unbuilt. Never raises."""
+        texts = [text for _, text in index_texts(capabilities)]
+        started = time.perf_counter()
+        try:
+            await self._fill(texts)
+        except Exception as exc:  # noqa: BLE001 - it is built on first use instead
+            logger.warning("Tool index warm-up failed: {}: {}", type(exc).__name__, exc)
+            return
+        logger.info("Tool index ready: {} tools ({:.0f}ms)", len(capabilities), (time.perf_counter() - started) * 1000)
 
     async def _fill(self, texts: Sequence[str]) -> None:
         """Embed the texts not seen yet. It goes on when the request stops waiting, so the next one finds it done."""

@@ -25,9 +25,9 @@ from typing import Any
 from pai.common.enums.planning import CapabilityWordRanking
 from pai.orchestration.builtin_metadata import family_keywords
 
-# Always offered: replying, the things any request may end with ("remind me", "what's running"), and the shell,
-# which plans use as the generic way to open or run anything a dedicated capability does not cover.
-ALWAYS_PREFIXES = ("chat.", "schedule.", "task.", "shell.")
+# Always offered: answering the user and asking them a question. Everything else, the scheduler, the task list and the
+# shell included, has to fit the request (owner's decision, 2026-12-30).
+ALWAYS_PREFIXES = ("chat.",)
 
 # Words people use that the capability text does not. Keys are capability families (the part before the
 # dot) or full ids; values are extra words that point at them.
@@ -49,6 +49,9 @@ SYNONYMS: dict[str, str] = {
     "keyboard": "keyboard type typing key press keystroke",
     "mouse": "mouse cursor click move scroll pointer",
     "input": "input control keyboard mouse remote",
+    "schedule": "schedule scheduled remind reminder later every daily weekly monthly hourly nightly weekday morning evening "
+    "monday tuesday wednesday thursday friday saturday sunday recurring repeat cron",
+    "task": "task tasks running progress pending started cancel request",
     "shell": "shell terminal command run script bash exec execute install process xdg viewer",
     "computer": "click tap type swipe scroll screen control ui interface press",
     "system": "server health cpu memory ram disk space storage uptime load usage hostname kernel info resources busy slow",
@@ -67,12 +70,40 @@ SYNONYMS: dict[str, str] = {
     # the id-specific words put files.write in reach without making every "files.*" match "output".
     "files.write": "write output save store dump export produce",
     "files.hash": "hash checksum digest sha sha1 sha256 sha512 md5",
+    "files.read": "read open show view content contents inside say",
+    "files.read_many": "read each several every",
+    "files.list": "list folder directory newest latest recent",
+    "files.grep": "grep search inside containing lines match errors warnings",
+    "files.copy": "copy duplicate backup clone",
+    "files.move": "move rename",
+    "files.delete": "delete remove erase clean",
+    "files.mkdir": "create make new folder directory",
+    "files.stat": "size modified date exists",
+    "files.du": "size biggest largest usage",
+    "files.diff": "compare difference differ versus",
+    "files.archive": "zip compress archive tar",
+    "files.extract": "unzip extract unpack",
+    "notes.create": "note jot save remember write",
+    "notes.search": "find note about",
+    "notes.update": "append add change edit",
+    "notifications.send": "notify alert tell ping popup",
+    "todo.add": "todo remind reminder task buy",
+    "todo.list": "todos tasks pending due",
+    "git.diff": "changed changes uncommitted modified",
+    "git.log": "commits history recent last",
+    "docker.logs": "logs log output errors",
+    "docker.ps": "containers running list",
+    "app.open": "open launch start show",
+    "document.create": "spreadsheet report docx xlsx csv table",
+    "transfer.send": "send transfer copy phone laptop desktop server",
+    "text.summarize": "summarize summary short recap condense gist",
 }
 
 # Words that always bring a family in, however it ranks: "notify me when it arrives" ends many plans, and a family that
 # loses the top-N race would leave the planner to misuse schedule.create for it.
 ALSO_WHEN: dict[str, str] = {
     "notifications": "notify notified notification alert know",
+    "schedule": "remind reminder schedule every daily weekly monthly hourly nightly weekday recurring cron",
 }
 
 MIN_GOAL_TOKENS = 2  # fewer words than this is a follow-up whose meaning is in the history
