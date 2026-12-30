@@ -1,0 +1,2163 @@
+{
+ "library_version": "0.1.6",
+ "listening": [
+  {
+   "id": "tiny-streaming-ar",
+   "label": "Arabic, tiny",
+   "language": "ar",
+   "arch": 2,
+   "files": [
+    "stt/tiny-streaming-ar/adapter.ort",
+    "stt/tiny-streaming-ar/cross_kv.ort",
+    "stt/tiny-streaming-ar/decoder_kv.ort",
+    "stt/tiny-streaming-ar/encoder.ort",
+    "stt/tiny-streaming-ar/frontend.model.ort",
+    "stt/tiny-streaming-ar/frontend.weights.ort",
+    "stt/tiny-streaming-ar/streaming_config.json",
+    "stt/tiny-streaming-ar/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "small-streaming-es",
+   "label": "Spanish, small",
+   "language": "es",
+   "arch": 4,
+   "files": [
+    "stt/small-streaming-es/adapter.ort",
+    "stt/small-streaming-es/cross_kv.ort",
+    "stt/small-streaming-es/decoder_kv.ort",
+    "stt/small-streaming-es/encoder.ort",
+    "stt/small-streaming-es/frontend.model.ort",
+    "stt/small-streaming-es/frontend.weights.ort",
+    "stt/small-streaming-es/streaming_config.json",
+    "stt/small-streaming-es/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "tiny-streaming-es",
+   "label": "Spanish, tiny",
+   "language": "es",
+   "arch": 2,
+   "files": [
+    "stt/tiny-streaming-es/adapter.ort",
+    "stt/tiny-streaming-es/cross_kv.ort",
+    "stt/tiny-streaming-es/decoder_kv.ort",
+    "stt/tiny-streaming-es/encoder.ort",
+    "stt/tiny-streaming-es/frontend.model.ort",
+    "stt/tiny-streaming-es/frontend.weights.ort",
+    "stt/tiny-streaming-es/streaming_config.json",
+    "stt/tiny-streaming-es/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "small-streaming-de",
+   "label": "German, small",
+   "language": "de",
+   "arch": 4,
+   "files": [
+    "stt/small-streaming-de/adapter.ort",
+    "stt/small-streaming-de/cross_kv.ort",
+    "stt/small-streaming-de/decoder_kv.ort",
+    "stt/small-streaming-de/encoder.ort",
+    "stt/small-streaming-de/frontend.model.ort",
+    "stt/small-streaming-de/frontend.weights.ort",
+    "stt/small-streaming-de/streaming_config.json",
+    "stt/small-streaming-de/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "tiny-streaming-de",
+   "label": "German, tiny",
+   "language": "de",
+   "arch": 2,
+   "files": [
+    "stt/tiny-streaming-de/adapter.ort",
+    "stt/tiny-streaming-de/cross_kv.ort",
+    "stt/tiny-streaming-de/decoder_kv.ort",
+    "stt/tiny-streaming-de/encoder.ort",
+    "stt/tiny-streaming-de/frontend.model.ort",
+    "stt/tiny-streaming-de/frontend.weights.ort",
+    "stt/tiny-streaming-de/streaming_config.json",
+    "stt/tiny-streaming-de/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "medium-streaming-en",
+   "label": "English, medium",
+   "language": "en",
+   "arch": 5,
+   "files": [
+    "stt/medium-streaming-en/adapter.ort",
+    "stt/medium-streaming-en/cross_kv.ort",
+    "stt/medium-streaming-en/decoder_kv.ort",
+    "stt/medium-streaming-en/encoder.ort",
+    "stt/medium-streaming-en/frontend.model.ort",
+    "stt/medium-streaming-en/frontend.weights.ort",
+    "stt/medium-streaming-en/streaming_config.json",
+    "stt/medium-streaming-en/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "small-streaming-en",
+   "label": "English, small",
+   "language": "en",
+   "arch": 4,
+   "files": [
+    "stt/small-streaming-en/adapter.ort",
+    "stt/small-streaming-en/cross_kv.ort",
+    "stt/small-streaming-en/decoder_kv.ort",
+    "stt/small-streaming-en/encoder.ort",
+    "stt/small-streaming-en/frontend.model.ort",
+    "stt/small-streaming-en/frontend.weights.ort",
+    "stt/small-streaming-en/streaming_config.json",
+    "stt/small-streaming-en/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "tiny-streaming-en",
+   "label": "English, tiny",
+   "language": "en",
+   "arch": 2,
+   "files": [
+    "stt/tiny-streaming-en/adapter.ort",
+    "stt/tiny-streaming-en/cross_kv.ort",
+    "stt/tiny-streaming-en/decoder_kv.ort",
+    "stt/tiny-streaming-en/encoder.ort",
+    "stt/tiny-streaming-en/frontend.model.ort",
+    "stt/tiny-streaming-en/frontend.weights.ort",
+    "stt/tiny-streaming-en/streaming_config.json",
+    "stt/tiny-streaming-en/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "small-streaming-ja",
+   "label": "Japanese, small",
+   "language": "ja",
+   "arch": 4,
+   "files": [
+    "stt/small-streaming-ja/adapter.ort",
+    "stt/small-streaming-ja/cross_kv.ort",
+    "stt/small-streaming-ja/decoder_kv.ort",
+    "stt/small-streaming-ja/encoder.ort",
+    "stt/small-streaming-ja/frontend.model.ort",
+    "stt/small-streaming-ja/frontend.weights.ort",
+    "stt/small-streaming-ja/streaming_config.json",
+    "stt/small-streaming-ja/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "tiny-streaming-ja",
+   "label": "Japanese, tiny",
+   "language": "ja",
+   "arch": 2,
+   "files": [
+    "stt/tiny-streaming-ja/adapter.ort",
+    "stt/tiny-streaming-ja/cross_kv.ort",
+    "stt/tiny-streaming-ja/decoder_kv.ort",
+    "stt/tiny-streaming-ja/encoder.ort",
+    "stt/tiny-streaming-ja/frontend.model.ort",
+    "stt/tiny-streaming-ja/frontend.weights.ort",
+    "stt/tiny-streaming-ja/streaming_config.json",
+    "stt/tiny-streaming-ja/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "tiny-streaming-vi",
+   "label": "Vietnamese, tiny",
+   "language": "vi",
+   "arch": 2,
+   "files": [
+    "stt/tiny-streaming-vi/adapter.ort",
+    "stt/tiny-streaming-vi/cross_kv.ort",
+    "stt/tiny-streaming-vi/decoder_kv.ort",
+    "stt/tiny-streaming-vi/encoder.ort",
+    "stt/tiny-streaming-vi/frontend.model.ort",
+    "stt/tiny-streaming-vi/frontend.weights.ort",
+    "stt/tiny-streaming-vi/streaming_config.json",
+    "stt/tiny-streaming-vi/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "tiny-streaming-zh",
+   "label": "Chinese, tiny",
+   "language": "zh",
+   "arch": 2,
+   "files": [
+    "stt/tiny-streaming-zh/adapter.ort",
+    "stt/tiny-streaming-zh/cross_kv.ort",
+    "stt/tiny-streaming-zh/decoder_kv.ort",
+    "stt/tiny-streaming-zh/encoder.ort",
+    "stt/tiny-streaming-zh/frontend.model.ort",
+    "stt/tiny-streaming-zh/frontend.weights.ort",
+    "stt/tiny-streaming-zh/streaming_config.json",
+    "stt/tiny-streaming-zh/tokenizer.bin"
+   ]
+  },
+  {
+   "id": "tiny-streaming-tl",
+   "label": "Tagalog, tiny",
+   "language": "tl",
+   "arch": 2,
+   "files": [
+    "stt/tiny-streaming-tl/adapter.ort",
+    "stt/tiny-streaming-tl/cross_kv.ort",
+    "stt/tiny-streaming-tl/decoder_kv.ort",
+    "stt/tiny-streaming-tl/encoder.ort",
+    "stt/tiny-streaming-tl/frontend.model.ort",
+    "stt/tiny-streaming-tl/frontend.weights.ort",
+    "stt/tiny-streaming-tl/streaming_config.json",
+    "stt/tiny-streaming-tl/tokenizer.bin"
+   ]
+  }
+ ],
+ "speaking": [
+  {
+   "id": "kokoro_af_heart",
+   "label": "Heart, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_heart.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_af_bella",
+   "label": "Bella, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_bella.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_af_nicole",
+   "label": "Nicole, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_nicole.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_af_aoede",
+   "label": "Aoede, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_aoede.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_af_kore",
+   "label": "Kore, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_kore.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_af_sarah",
+   "label": "Sarah, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_sarah.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_af_nova",
+   "label": "Nova, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_nova.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_af_sky",
+   "label": "Sky, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_sky.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_af_alloy",
+   "label": "Alloy, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_alloy.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_af_jessica",
+   "label": "Jessica, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_jessica.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_af_river",
+   "label": "River, female, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/af_river.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_am_michael",
+   "label": "Michael, male, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/am_michael.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_am_fenrir",
+   "label": "Fenrir, male, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/am_fenrir.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_am_puck",
+   "label": "Puck, male, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/am_puck.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_am_echo",
+   "label": "Echo, male, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/am_echo.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_am_eric",
+   "label": "Eric, male, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/am_eric.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_am_liam",
+   "label": "Liam, male, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/am_liam.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_am_onyx",
+   "label": "Onyx, male, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/am_onyx.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_am_adam",
+   "label": "Adam, male, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/am_adam.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_am_santa",
+   "label": "Santa, male, US English (Kokoro)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/am_santa.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_bf_emma",
+   "label": "Emma, female, British English (Kokoro)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/bf_emma.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_bf_isabella",
+   "label": "Isabella, female, British English (Kokoro)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/bf_isabella.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_bf_alice",
+   "label": "Alice, female, British English (Kokoro)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/bf_alice.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_bf_lily",
+   "label": "Lily, female, British English (Kokoro)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/bf_lily.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_bm_george",
+   "label": "George, male, British English (Kokoro)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/bm_george.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_bm_fable",
+   "label": "Fable, male, British English (Kokoro)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/bm_fable.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_bm_lewis",
+   "label": "Lewis, male, British English (Kokoro)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/bm_lewis.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_bm_daniel",
+   "label": "Daniel, male, British English (Kokoro)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/bm_daniel.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_hf_alpha",
+   "label": "Alpha, female, Hindi (Kokoro)",
+   "language": "hi-in",
+   "files": [
+    "tts/hi/dict.tsv",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/hf_alpha.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_hf_beta",
+   "label": "Beta, female, Hindi (Kokoro)",
+   "language": "hi-in",
+   "files": [
+    "tts/hi/dict.tsv",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/hf_beta.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_hm_omega",
+   "label": "Omega, male, Hindi (Kokoro)",
+   "language": "hi-in",
+   "files": [
+    "tts/hi/dict.tsv",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/hm_omega.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_hm_psi",
+   "label": "Psi, male, Hindi (Kokoro)",
+   "language": "hi-in",
+   "files": [
+    "tts/hi/dict.tsv",
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/hm_psi.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_ef_dora",
+   "label": "Dora, female, Spanish (Kokoro)",
+   "language": "es-mx",
+   "files": [
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/ef_dora.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_em_alex",
+   "label": "Alex, male, Spanish (Kokoro)",
+   "language": "es-mx",
+   "files": [
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/em_alex.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_em_santa",
+   "label": "Santa, male, Spanish (Kokoro)",
+   "language": "es-mx",
+   "files": [
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/em_santa.kokorovoice"
+   ]
+  },
+  {
+   "id": "kokoro_pf_dora",
+   "label": "Dora, female, Brazilian Portuguese (Kokoro)",
+   "language": "pt-br",
+   "files": [
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/pf_dora.kokorovoice",
+    "tts/pt_br/dict.tsv"
+   ]
+  },
+  {
+   "id": "kokoro_pm_alex",
+   "label": "Alex, male, Brazilian Portuguese (Kokoro)",
+   "language": "pt-br",
+   "files": [
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/pm_alex.kokorovoice",
+    "tts/pt_br/dict.tsv"
+   ]
+  },
+  {
+   "id": "kokoro_pm_santa",
+   "label": "Santa, male, Brazilian Portuguese (Kokoro)",
+   "language": "pt-br",
+   "files": [
+    "tts/kokoro/config.json",
+    "tts/kokoro/decoder.model.ort",
+    "tts/kokoro/decoder.weights.ort",
+    "tts/kokoro/prosody.model.ort",
+    "tts/kokoro/prosody.weights.ort",
+    "tts/kokoro/voices/pm_santa.kokorovoice",
+    "tts/pt_br/dict.tsv"
+   ]
+  },
+  {
+   "id": "piper_en_US-lessac-medium",
+   "label": "Lessac, female, US English (Piper)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/en_us/piper-voices/en_US-lessac-medium.generator.model.ort",
+    "tts/en_us/piper-voices/en_US-lessac-medium.generator.weights.ort",
+    "tts/en_us/piper-voices/en_US-lessac-medium.onnx.json",
+    "tts/en_us/piper-voices/en_US-lessac-medium.upstream.model.ort",
+    "tts/en_us/piper-voices/en_US-lessac-medium.upstream.weights.ort"
+   ]
+  },
+  {
+   "id": "piper_en_US-amy-medium",
+   "label": "Amy, female, US English (Piper)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/en_us/piper-voices/en_US-amy-medium.generator.model.ort",
+    "tts/en_us/piper-voices/en_US-amy-medium.generator.weights.ort",
+    "tts/en_us/piper-voices/en_US-amy-medium.onnx.json",
+    "tts/en_us/piper-voices/en_US-amy-medium.upstream.model.ort",
+    "tts/en_us/piper-voices/en_US-amy-medium.upstream.weights.ort"
+   ]
+  },
+  {
+   "id": "piper_en_US-kristin-medium",
+   "label": "Kristin, female, US English (Piper)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/en_us/piper-voices/en_US-kristin-medium.generator.model.ort",
+    "tts/en_us/piper-voices/en_US-kristin-medium.generator.weights.ort",
+    "tts/en_us/piper-voices/en_US-kristin-medium.onnx.json",
+    "tts/en_us/piper-voices/en_US-kristin-medium.upstream.model.ort",
+    "tts/en_us/piper-voices/en_US-kristin-medium.upstream.weights.ort"
+   ]
+  },
+  {
+   "id": "piper_en_US-hfc_female-medium",
+   "label": "HFC, female, US English (Piper)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/en_us/piper-voices/en_US-hfc_female-medium.generator.model.ort",
+    "tts/en_us/piper-voices/en_US-hfc_female-medium.generator.weights.ort",
+    "tts/en_us/piper-voices/en_US-hfc_female-medium.onnx.json",
+    "tts/en_us/piper-voices/en_US-hfc_female-medium.upstream.model.ort",
+    "tts/en_us/piper-voices/en_US-hfc_female-medium.upstream.weights.ort"
+   ]
+  },
+  {
+   "id": "piper_en_US-ryan-medium",
+   "label": "Ryan, male, US English (Piper)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/en_us/piper-voices/en_US-ryan-medium.generator.model.ort",
+    "tts/en_us/piper-voices/en_US-ryan-medium.generator.weights.ort",
+    "tts/en_us/piper-voices/en_US-ryan-medium.onnx.json",
+    "tts/en_us/piper-voices/en_US-ryan-medium.upstream.model.ort",
+    "tts/en_us/piper-voices/en_US-ryan-medium.upstream.weights.ort"
+   ]
+  },
+  {
+   "id": "piper_en_US-ryan-high",
+   "label": "Ryan (high quality), male, US English (Piper)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/en_us/piper-voices/en_US-ryan-high.generator.model.ort",
+    "tts/en_us/piper-voices/en_US-ryan-high.generator.weights.ort",
+    "tts/en_us/piper-voices/en_US-ryan-high.onnx.json",
+    "tts/en_us/piper-voices/en_US-ryan-high.upstream.model.ort",
+    "tts/en_us/piper-voices/en_US-ryan-high.upstream.weights.ort"
+   ]
+  },
+  {
+   "id": "piper_en_US-joe-medium",
+   "label": "Joe, male, US English (Piper)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/en_us/piper-voices/en_US-joe-medium.generator.model.ort",
+    "tts/en_us/piper-voices/en_US-joe-medium.generator.weights.ort",
+    "tts/en_us/piper-voices/en_US-joe-medium.onnx.json",
+    "tts/en_us/piper-voices/en_US-joe-medium.upstream.model.ort",
+    "tts/en_us/piper-voices/en_US-joe-medium.upstream.weights.ort"
+   ]
+  },
+  {
+   "id": "piper_en_US-hfc_male-medium",
+   "label": "HFC, male, US English (Piper)",
+   "language": "en-us",
+   "files": [
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json",
+    "tts/en_us/piper-voices/en_US-hfc_male-medium.generator.model.ort",
+    "tts/en_us/piper-voices/en_US-hfc_male-medium.generator.weights.ort",
+    "tts/en_us/piper-voices/en_US-hfc_male-medium.onnx.json",
+    "tts/en_us/piper-voices/en_US-hfc_male-medium.upstream.model.ort",
+    "tts/en_us/piper-voices/en_US-hfc_male-medium.upstream.weights.ort"
+   ]
+  },
+  {
+   "id": "piper_en_GB-alba-medium",
+   "label": "Alba, female, British English (Piper)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_gb/piper-voices/en_GB-alba-medium.generator.model.ort",
+    "tts/en_gb/piper-voices/en_GB-alba-medium.generator.weights.ort",
+    "tts/en_gb/piper-voices/en_GB-alba-medium.onnx.json",
+    "tts/en_gb/piper-voices/en_GB-alba-medium.upstream.model.ort",
+    "tts/en_gb/piper-voices/en_GB-alba-medium.upstream.weights.ort",
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json"
+   ]
+  },
+  {
+   "id": "piper_en_GB-jenny_dioco-medium",
+   "label": "Jenny, female, British English (Piper)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.generator.model.ort",
+    "tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.generator.weights.ort",
+    "tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.onnx.json",
+    "tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.upstream.model.ort",
+    "tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.upstream.weights.ort",
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json"
+   ]
+  },
+  {
+   "id": "piper_en_GB-alan-medium",
+   "label": "Alan, male, British English (Piper)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_gb/piper-voices/en_GB-alan-medium.generator.model.ort",
+    "tts/en_gb/piper-voices/en_GB-alan-medium.generator.weights.ort",
+    "tts/en_gb/piper-voices/en_GB-alan-medium.onnx.json",
+    "tts/en_gb/piper-voices/en_GB-alan-medium.upstream.model.ort",
+    "tts/en_gb/piper-voices/en_GB-alan-medium.upstream.weights.ort",
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json"
+   ]
+  },
+  {
+   "id": "piper_en_GB-northern_english_male-medium",
+   "label": "Northern English, male, British English (Piper)",
+   "language": "en-gb",
+   "files": [
+    "tts/en_gb/piper-voices/en_GB-northern_english_male-medium.generator.model.ort",
+    "tts/en_gb/piper-voices/en_GB-northern_english_male-medium.generator.weights.ort",
+    "tts/en_gb/piper-voices/en_GB-northern_english_male-medium.onnx.json",
+    "tts/en_gb/piper-voices/en_GB-northern_english_male-medium.upstream.model.ort",
+    "tts/en_gb/piper-voices/en_GB-northern_english_male-medium.upstream.weights.ort",
+    "tts/en_us/dict_filtered_heteronyms.tsv",
+    "tts/en_us/g2p-config.json",
+    "tts/en_us/oov/model.ort",
+    "tts/en_us/oov/onnx-config.json"
+   ]
+  },
+  {
+   "id": "piper_hi_IN-priyamvada-medium",
+   "label": "Priyamvada, female, Hindi (Piper)",
+   "language": "hi-in",
+   "files": [
+    "tts/hi/dict.tsv",
+    "tts/hi/piper-voices/hi_IN-priyamvada-medium.generator.model.ort",
+    "tts/hi/piper-voices/hi_IN-priyamvada-medium.generator.weights.ort",
+    "tts/hi/piper-voices/hi_IN-priyamvada-medium.onnx.json",
+    "tts/hi/piper-voices/hi_IN-priyamvada-medium.upstream.model.ort",
+    "tts/hi/piper-voices/hi_IN-priyamvada-medium.upstream.weights.ort"
+   ]
+  },
+  {
+   "id": "piper_hi_IN-pratham-medium",
+   "label": "Pratham, male, Hindi (Piper)",
+   "language": "hi-in",
+   "files": [
+    "tts/hi/dict.tsv",
+    "tts/hi/piper-voices/hi_IN-pratham-medium.generator.model.ort",
+    "tts/hi/piper-voices/hi_IN-pratham-medium.generator.weights.ort",
+    "tts/hi/piper-voices/hi_IN-pratham-medium.onnx.json",
+    "tts/hi/piper-voices/hi_IN-pratham-medium.upstream.model.ort",
+    "tts/hi/piper-voices/hi_IN-pratham-medium.upstream.weights.ort"
+   ]
+  }
+ ],
+ "files": {
+  "stt/medium-streaming-en/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/medium-streaming-en/quantized_26_11_02/adapter.ort",
+   "size": 3651256,
+   "sha256": "cbc25da09b781d3c7e4519fe7e7869d47caa6659e73b7d6f3dcc00613a5947af"
+  },
+  "stt/medium-streaming-en/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/medium-streaming-en/quantized_26_11_02/cross_kv.ort",
+   "size": 11643720,
+   "sha256": "5a93856515ee2ba577ab968f1238a55b84e6d4cc55b005f7d82d618d7b2db0fc"
+  },
+  "stt/medium-streaming-en/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/medium-streaming-en/quantized_26_11_02/decoder_kv.ort",
+   "size": 147137432,
+   "sha256": "83916c35fe11999ab1034cbc840602268b4f054282d4d7e0376ff2e55dcd4810"
+  },
+  "stt/medium-streaming-en/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/medium-streaming-en/quantized_26_11_02/encoder.ort",
+   "size": 94705336,
+   "sha256": "29ceb7c83876b44a2c47200f5f864c602e4a91d80fd8a09b17246b5b64f2341d"
+  },
+  "stt/medium-streaming-en/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/medium-streaming-en/quantized_26_11_02/frontend.model.ort",
+   "size": 28768,
+   "sha256": "70d3b8de94e3b8e3b81b0fbb019e32a67d3eb40a174292e0db2e3536bdd833ba"
+  },
+  "stt/medium-streaming-en/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/medium-streaming-en/quantized_26_11_02/frontend.weights.ort",
+   "size": 11889512,
+   "sha256": "627934b415c8db6f275a14e59ff419436b27279e00bbc8ea30a274973dfc6dec"
+  },
+  "stt/medium-streaming-en/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/medium-streaming-en/quantized_26_11_02/streaming_config.json",
+   "size": 513,
+   "sha256": "28e83b7a28e91472692a035e0dae3116422ae43aeb2bef5ed822c44ce89b88af"
+  },
+  "stt/medium-streaming-en/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/medium-streaming-en/quantized_26_11_02/tokenizer.bin",
+   "size": 249974,
+   "sha256": "6884b35fd6377d4c4d32336a0bc152f36b64d1e45b6503683cdc238250a8472d"
+  },
+  "stt/small-streaming-de/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-de/quantized_26_08_24/adapter.ort",
+   "size": 2869296,
+   "sha256": "be438a3eb12ba3697a9e474d20f899e52d8e27b43a6fc4c4c809d2a099646744"
+  },
+  "stt/small-streaming-de/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-de/quantized_26_08_24/cross_kv.ort",
+   "size": 5358752,
+   "sha256": "0c329cbf001bebbb9e34835e95676b9eb29e010405da46f65af511b8da16620e"
+  },
+  "stt/small-streaming-de/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-de/quantized_26_08_24/decoder_kv.ort",
+   "size": 61314512,
+   "sha256": "7da8ac9a1da2a486158ccde88c756fd876bf7f11ef1c2ba14b80e8edcd30028c"
+  },
+  "stt/small-streaming-de/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-de/quantized_26_08_24/encoder.ort",
+   "size": 44358376,
+   "sha256": "f31ef482f940e23af87906aeec986bf2e0a4862cad577bbc745264caab5a1858"
+  },
+  "stt/small-streaming-de/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-de/quantized_26_08_24/frontend.model.ort",
+   "size": 26776,
+   "sha256": "a93453223d93aa41d21691568cde3a01125fe00710a5f7004a825e1a322d3025"
+  },
+  "stt/small-streaming-de/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-de/quantized_26_08_24/frontend.weights.ort",
+   "size": 7769280,
+   "sha256": "8b417e2e0ee762e34d7163d24383823bb8bd1d037fb6966c32b3f86a3de4961f"
+  },
+  "stt/small-streaming-de/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/small-streaming-de/quantized_26_08_24/streaming_config.json",
+   "size": 512,
+   "sha256": "12d16c7f5ea6734d197b79baf47914ea7e996d6fca8d303a19aca10d0617cecc"
+  },
+  "stt/small-streaming-de/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/small-streaming-de/quantized_26_08_24/tokenizer.bin",
+   "size": 103319,
+   "sha256": "5725ad3771a1339802f8cebeda0fa8f7723f5282b1ee726c2544774d7399b9a7"
+  },
+  "stt/small-streaming-en/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/adapter.ort",
+   "size": 2870320,
+   "sha256": "100d4806a3ba19b739fa9ae5c952e4d5267983090eea4a085e08d3e0bfd6875b"
+  },
+  "stt/small-streaming-en/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/cross_kv.ort",
+   "size": 5356496,
+   "sha256": "aa0ed033b7065ef744c36dce00228c708b43f2f2410e8ec782a960105c8595f7"
+  },
+  "stt/small-streaming-en/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/decoder_kv.ort",
+   "size": 82043616,
+   "sha256": "e4fae3869851b861177b5e1619c77ec9262365b2747ec322298d11753e88b38d"
+  },
+  "stt/small-streaming-en/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/encoder.ort",
+   "size": 44148536,
+   "sha256": "f61486dc7b017cee99196366dcc977a173f45f2f387b0b7977695d0f0565d234"
+  },
+  "stt/small-streaming-en/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/frontend.model.ort",
+   "size": 26992,
+   "sha256": "4a8d5ef7e99a5e3011dbf09ffac4176056587f2aec20f885d606b9f55fbed408"
+  },
+  "stt/small-streaming-en/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/frontend.weights.ort",
+   "size": 7769416,
+   "sha256": "5379f3dfebe849c6cbacf84f0aa7441956f9572efe1720d44aa267e7dff93056"
+  },
+  "stt/small-streaming-en/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/streaming_config.json",
+   "size": 512,
+   "sha256": "26f02b6afb22d60871a5efd85c3d38e569cc0ddb6c5eb6e93d3260152ae8a47a"
+  },
+  "stt/small-streaming-en/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/small-streaming-en/quantized_26_11_02/tokenizer.bin",
+   "size": 249974,
+   "sha256": "6884b35fd6377d4c4d32336a0bc152f36b64d1e45b6503683cdc238250a8472d"
+  },
+  "stt/small-streaming-es/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-es/quantized_26_08_24/adapter.ort",
+   "size": 2869296,
+   "sha256": "04b54114c8aab534222922640f7ca0882948ff9f6ed76777f6e184e55a8e8b15"
+  },
+  "stt/small-streaming-es/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-es/quantized_26_08_24/cross_kv.ort",
+   "size": 5358752,
+   "sha256": "4bfd0a641d72ccdae22751f86bbb2e25ff70c1fba4f81213f2415a1accff9618"
+  },
+  "stt/small-streaming-es/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-es/quantized_26_08_24/decoder_kv.ort",
+   "size": 61314512,
+   "sha256": "5b77c3d6baf801ef925a5bc54d7eb3db0c35ebbb86f8eaf5390d7f5bb42fef37"
+  },
+  "stt/small-streaming-es/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-es/quantized_26_08_24/encoder.ort",
+   "size": 44358376,
+   "sha256": "a9b8d6d5d9348d0e319cceffdb0196ef622df8e4e9f3fb4797dcd8dfafd50857"
+  },
+  "stt/small-streaming-es/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-es/quantized_26_08_24/frontend.model.ort",
+   "size": 26776,
+   "sha256": "69c76287f49db365aa278d4908ec450e69ca1b4bfb7e836159d963d623ee0c13"
+  },
+  "stt/small-streaming-es/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-es/quantized_26_08_24/frontend.weights.ort",
+   "size": 7769280,
+   "sha256": "2f5a0eb5f3004c9447810d74274a352746319a32144e31d95ef410f425b84dda"
+  },
+  "stt/small-streaming-es/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/small-streaming-es/quantized_26_08_24/streaming_config.json",
+   "size": 512,
+   "sha256": "12d16c7f5ea6734d197b79baf47914ea7e996d6fca8d303a19aca10d0617cecc"
+  },
+  "stt/small-streaming-es/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/small-streaming-es/quantized_26_08_24/tokenizer.bin",
+   "size": 102888,
+   "sha256": "5fbb7d4314dcb18e03c5f975609e4a4cd572b22b01d2b2accb1b3e6830696f36"
+  },
+  "stt/small-streaming-ja/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-ja/quantized_26_08_23/adapter.ort",
+   "size": 2869296,
+   "sha256": "edcf20b9d0bc0a92bc0ddf37d8b96599de35a6cbee970368ed74c774b055e546"
+  },
+  "stt/small-streaming-ja/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-ja/quantized_26_08_23/cross_kv.ort",
+   "size": 5358752,
+   "sha256": "fbd18ec7b9514391d7121f4d4abec1be05a60e94a0f174061428380bf772c3e7"
+  },
+  "stt/small-streaming-ja/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-ja/quantized_26_08_23/decoder_kv.ort",
+   "size": 61314512,
+   "sha256": "1246d81eeb96df05d0163dcd48ce271a061b01aa3aea047239fbde22485248be"
+  },
+  "stt/small-streaming-ja/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-ja/quantized_26_08_23/encoder.ort",
+   "size": 44358376,
+   "sha256": "1da7cc82cb91d30ad9dc4e338fb80e7a2336b2c8ad634b826419222698fbe3a5"
+  },
+  "stt/small-streaming-ja/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-ja/quantized_26_08_23/frontend.model.ort",
+   "size": 31208,
+   "sha256": "de65092295f011a39ee569f03d073e3564d94252efd74ebde16d720bcc43e38b"
+  },
+  "stt/small-streaming-ja/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/small-streaming-ja/quantized_26_08_23/frontend.weights.ort",
+   "size": 7769288,
+   "sha256": "4e89578a495a6c4dd5632e7acaf2fc38841e6831738c2702ef10f873125a14ec"
+  },
+  "stt/small-streaming-ja/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/small-streaming-ja/quantized_26_08_23/streaming_config.json",
+   "size": 512,
+   "sha256": "12d16c7f5ea6734d197b79baf47914ea7e996d6fca8d303a19aca10d0617cecc"
+  },
+  "stt/small-streaming-ja/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/small-streaming-ja/quantized_26_08_23/tokenizer.bin",
+   "size": 101836,
+   "sha256": "9f2599f20c3a9b03d79dbe122e443647c6589ce8e5c73e65e5c5d6f73485d5de"
+  },
+  "stt/tiny-streaming-ar/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ar/quantized_26_08_24/adapter.ort",
+   "size": 1318472,
+   "sha256": "9c1278a338b4ff268fc5741be01446d56ca9cba9ff5f4a75c5e1b2c2e2739361"
+  },
+  "stt/tiny-streaming-ar/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ar/quantized_26_08_24/cross_kv.ort",
+   "size": 1288120,
+   "sha256": "e317af289233894f49da429d4561150c2f61ca86c1b9ca91c6edd3fb4fdeecb5"
+  },
+  "stt/tiny-streaming-ar/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ar/quantized_26_08_24/decoder_kv.ort",
+   "size": 19717336,
+   "sha256": "5c9a2bf2d9fc543fd4596b3ab4ab8d09f791aac5682eb1379fd8d59e34237db0"
+  },
+  "stt/tiny-streaming-ar/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ar/quantized_26_08_24/encoder.ort",
+   "size": 7772792,
+   "sha256": "6785ca9932d59265375249a8f3bc62f8333fb4dee6ab7db8dfd6f1daef66f59e"
+  },
+  "stt/tiny-streaming-ar/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ar/quantized_26_08_24/frontend.model.ort",
+   "size": 23176,
+   "sha256": "04c552e66efe3f7206d0a69779864f93bf3cfaf2fa595c9ce5101c8e3854a414"
+  },
+  "stt/tiny-streaming-ar/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ar/quantized_26_08_24/frontend.weights.ort",
+   "size": 2093280,
+   "sha256": "6cc4d70efffe757452996574d11065e7dac6a7ff0a9be3e2fec1d0266b062b0e"
+  },
+  "stt/tiny-streaming-ar/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ar/quantized_26_08_24/streaming_config.json",
+   "size": 509,
+   "sha256": "d31afd7c2dd5ee9ae3fa232312c5b42cb3e4fe1c6e9c53d885f2bea63023790a"
+  },
+  "stt/tiny-streaming-ar/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ar/quantized_26_08_24/tokenizer.bin",
+   "size": 135726,
+   "sha256": "3acea39a89cdf44fa11f10bfdd7d05d9015d901999f8c8fa18988f19dcc6b267"
+  },
+  "stt/tiny-streaming-de/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-de/quantized_26_08_24/adapter.ort",
+   "size": 1318472,
+   "sha256": "23b91142a35cfbc533a7f03ad8387d0b6d32856b465c6fe7a14ede44a254a345"
+  },
+  "stt/tiny-streaming-de/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-de/quantized_26_08_24/cross_kv.ort",
+   "size": 1288120,
+   "sha256": "25e6d9d4f16569c2ede7e23a381fe7c60cc4b0f141adc88580557d4530634f17"
+  },
+  "stt/tiny-streaming-de/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-de/quantized_26_08_24/decoder_kv.ort",
+   "size": 19717336,
+   "sha256": "768b1464074fc4fb7327e8b863fc13dcd12cb7bbe8d8e9428fa7292f7fd9ca6e"
+  },
+  "stt/tiny-streaming-de/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-de/quantized_26_08_24/encoder.ort",
+   "size": 7772792,
+   "sha256": "74610b818058e396f4b9d9ffd730cf8e36772122464d989dd3011dfa76bd6baf"
+  },
+  "stt/tiny-streaming-de/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-de/quantized_26_08_24/frontend.model.ort",
+   "size": 23176,
+   "sha256": "4445bb4c2f41b0dd993999e06dc9367a0dde0d42a2e777116e7d93be102dc43d"
+  },
+  "stt/tiny-streaming-de/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-de/quantized_26_08_24/frontend.weights.ort",
+   "size": 2093280,
+   "sha256": "233fda61d583403bbf13ea71b6ba2335fdf57eac71be85a97dcbb90a6c2f4186"
+  },
+  "stt/tiny-streaming-de/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-de/quantized_26_08_24/streaming_config.json",
+   "size": 509,
+   "sha256": "d31afd7c2dd5ee9ae3fa232312c5b42cb3e4fe1c6e9c53d885f2bea63023790a"
+  },
+  "stt/tiny-streaming-de/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-de/quantized_26_08_24/tokenizer.bin",
+   "size": 103319,
+   "sha256": "5725ad3771a1339802f8cebeda0fa8f7723f5282b1ee726c2544774d7399b9a7"
+  },
+  "stt/tiny-streaming-en/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-en/quantized_26_11_02/adapter.ort",
+   "size": 1319616,
+   "sha256": "c5f9f7cc98c27a965d8e200816f7e5c07b892712bb30cf07444bbde4ffd38199"
+  },
+  "stt/tiny-streaming-en/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-en/quantized_26_11_02/cross_kv.ort",
+   "size": 1287504,
+   "sha256": "5f68900da4ea20f40fbe67bbec36399f0d47faedbd7198b29abd9dc5f472ef9f"
+  },
+  "stt/tiny-streaming-en/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-en/quantized_26_11_02/decoder_kv.ort",
+   "size": 32748720,
+   "sha256": "6564f2c9a19de44195a53e336e07d05108f14babab57105d623bb68b79572d75"
+  },
+  "stt/tiny-streaming-en/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-en/quantized_26_11_02/encoder.ort",
+   "size": 7675392,
+   "sha256": "617e403b2aae48f2474e0b148bf835deb9510bc8692efeabfe27203959a3256e"
+  },
+  "stt/tiny-streaming-en/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-en/quantized_26_11_02/frontend.model.ort",
+   "size": 23392,
+   "sha256": "5662679f0e5758646d8eade3bc4b5d9ebda875feb6e696c0cc5f1a08fea2219e"
+  },
+  "stt/tiny-streaming-en/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-en/quantized_26_11_02/frontend.weights.ort",
+   "size": 2093416,
+   "sha256": "55c91d7efab9f7506d7d753131cba72145ff016be3447319fe414a31e13f25b4"
+  },
+  "stt/tiny-streaming-en/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-en/quantized_26_11_02/streaming_config.json",
+   "size": 509,
+   "sha256": "74fe5ddebd63b17caf59e8a3b18c17547ff7bce1642050edbb1c3962674f8950"
+  },
+  "stt/tiny-streaming-en/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-en/quantized_26_11_02/tokenizer.bin",
+   "size": 249974,
+   "sha256": "6884b35fd6377d4c4d32336a0bc152f36b64d1e45b6503683cdc238250a8472d"
+  },
+  "stt/tiny-streaming-es/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-es/quantized_26_08_24/adapter.ort",
+   "size": 1318472,
+   "sha256": "2efd97cd2ee7d89578dd1d429a849be9fe37ac81dd9c4e1d31c8a2e7f85d43e6"
+  },
+  "stt/tiny-streaming-es/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-es/quantized_26_08_24/cross_kv.ort",
+   "size": 1288120,
+   "sha256": "9e268b1b3bb0f9ff79bca6e76055d41298de0a5ba52505ee04907a2642efa3ae"
+  },
+  "stt/tiny-streaming-es/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-es/quantized_26_08_24/decoder_kv.ort",
+   "size": 19717336,
+   "sha256": "7adf56b982df98e385d71823b9a40cf9296ae3a746efcf03f3d7bb4604032db0"
+  },
+  "stt/tiny-streaming-es/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-es/quantized_26_08_24/encoder.ort",
+   "size": 7772792,
+   "sha256": "ec9eb43a01fbfe242a2c6a86050cffe4a31050e1c9f084e98560d6c100004505"
+  },
+  "stt/tiny-streaming-es/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-es/quantized_26_08_24/frontend.model.ort",
+   "size": 23176,
+   "sha256": "9d19434b861de0c1d2aff52556911ae565cf3212ebe6d7f797c76c5c5066c2fc"
+  },
+  "stt/tiny-streaming-es/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-es/quantized_26_08_24/frontend.weights.ort",
+   "size": 2093280,
+   "sha256": "5e4d5471cd5d984d4b94a603d861539ebf1dc72de11b0cf13f38316725d5ce48"
+  },
+  "stt/tiny-streaming-es/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-es/quantized_26_08_24/streaming_config.json",
+   "size": 509,
+   "sha256": "d31afd7c2dd5ee9ae3fa232312c5b42cb3e4fe1c6e9c53d885f2bea63023790a"
+  },
+  "stt/tiny-streaming-es/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-es/quantized_26_08_24/tokenizer.bin",
+   "size": 102888,
+   "sha256": "5fbb7d4314dcb18e03c5f975609e4a4cd572b22b01d2b2accb1b3e6830696f36"
+  },
+  "stt/tiny-streaming-ja/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ja/quantized_26_08_23/adapter.ort",
+   "size": 1318472,
+   "sha256": "25f302e6203028e487d1b1f93db6fe5baf587373498062190160de70e0c4ae58"
+  },
+  "stt/tiny-streaming-ja/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ja/quantized_26_08_23/cross_kv.ort",
+   "size": 1288120,
+   "sha256": "170ee70aeb3c82fd067193add0d1a8619cd16d4de80a5e0239dac12d956e8575"
+  },
+  "stt/tiny-streaming-ja/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ja/quantized_26_08_23/decoder_kv.ort",
+   "size": 19717336,
+   "sha256": "ccc047610727f9fe039212a0b2370a7f970e80776376a229181a76998ff5af20"
+  },
+  "stt/tiny-streaming-ja/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ja/quantized_26_08_23/encoder.ort",
+   "size": 7772792,
+   "sha256": "6420c180be55732d10db7a85f8966237bbbeee3b47addab4790ed81c22dde2cf"
+  },
+  "stt/tiny-streaming-ja/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ja/quantized_26_08_23/frontend.model.ort",
+   "size": 27608,
+   "sha256": "c6fdee4c81d421617b9571e43cf952dc1e7e4f45d0cb1dbf13104ee8af4ffd45"
+  },
+  "stt/tiny-streaming-ja/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ja/quantized_26_08_23/frontend.weights.ort",
+   "size": 2093288,
+   "sha256": "673a7177f030da9ce948daa1af44ec5425b6f0825348aacb80f6a01c18e42a07"
+  },
+  "stt/tiny-streaming-ja/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ja/quantized_26_08_23/streaming_config.json",
+   "size": 509,
+   "sha256": "d31afd7c2dd5ee9ae3fa232312c5b42cb3e4fe1c6e9c53d885f2bea63023790a"
+  },
+  "stt/tiny-streaming-ja/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-ja/quantized_26_08_23/tokenizer.bin",
+   "size": 101836,
+   "sha256": "9f2599f20c3a9b03d79dbe122e443647c6589ce8e5c73e65e5c5d6f73485d5de"
+  },
+  "stt/tiny-streaming-tl/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-tl/quantized_26_08_24/adapter.ort",
+   "size": 1318472,
+   "sha256": "a47413f3bab023770a82c3d2426edaac2571d4b6ef11f1de4f5ef04fe8921815"
+  },
+  "stt/tiny-streaming-tl/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-tl/quantized_26_08_24/cross_kv.ort",
+   "size": 1288120,
+   "sha256": "d449d3b4969cac1c0c07536c5c339bda1d8fa2768cebbfc81f4487f365a933bd"
+  },
+  "stt/tiny-streaming-tl/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-tl/quantized_26_08_24/decoder_kv.ort",
+   "size": 19717336,
+   "sha256": "7c34e8da5f52d98883a5a47ea5951fd33b2cdbde871189e623baf4f3accf96fc"
+  },
+  "stt/tiny-streaming-tl/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-tl/quantized_26_08_24/encoder.ort",
+   "size": 7772792,
+   "sha256": "6613d539cebdbfc78d492400a4a53042e1eeb2065c9efb2569e08eda2b716988"
+  },
+  "stt/tiny-streaming-tl/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-tl/quantized_26_08_24/frontend.model.ort",
+   "size": 27608,
+   "sha256": "a94955c8ef260db0f9cc04c96ab0d35fd59bab8d61acbb1b8b466dad638e0a87"
+  },
+  "stt/tiny-streaming-tl/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-tl/quantized_26_08_24/frontend.weights.ort",
+   "size": 2093288,
+   "sha256": "83a518fdf989752c52338031fd997d23f84ae9c1c45945a30cac91dcaba93518"
+  },
+  "stt/tiny-streaming-tl/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-tl/quantized_26_08_24/streaming_config.json",
+   "size": 509,
+   "sha256": "d31afd7c2dd5ee9ae3fa232312c5b42cb3e4fe1c6e9c53d885f2bea63023790a"
+  },
+  "stt/tiny-streaming-tl/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-tl/quantized_26_08_24/tokenizer.bin",
+   "size": 91356,
+   "sha256": "f1d4f9f04a3943a535cf3ad53329ae465237dd4a11bd38c5a9db47a9164bf892"
+  },
+  "stt/tiny-streaming-vi/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-vi/quantized_26_08_24/adapter.ort",
+   "size": 1318472,
+   "sha256": "8351344095ce2e7e8dca7a932c102c7976fd5031d9f50946c05fe4e8ea520cab"
+  },
+  "stt/tiny-streaming-vi/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-vi/quantized_26_08_24/cross_kv.ort",
+   "size": 1288120,
+   "sha256": "0a245cc6b617f9c3a2aebe3ba5e4e12dc6118750fb7e478ccb95fe629abe56cf"
+  },
+  "stt/tiny-streaming-vi/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-vi/quantized_26_08_24/decoder_kv.ort",
+   "size": 19717336,
+   "sha256": "b398871f7668c667f9853758e1bd5ffb77d1ddf72f90ae73ecd4b1f05b3df1d9"
+  },
+  "stt/tiny-streaming-vi/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-vi/quantized_26_08_24/encoder.ort",
+   "size": 7772792,
+   "sha256": "4774270b09a51af0bc7d7a6f5d687aa832ef6ca049ea965ba0ca23f965f3f3dd"
+  },
+  "stt/tiny-streaming-vi/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-vi/quantized_26_08_24/frontend.model.ort",
+   "size": 23176,
+   "sha256": "fb8c8ae3cbc72f28e56a6f7577440b4e41e41a86b183d50ebd3d35215b712a7d"
+  },
+  "stt/tiny-streaming-vi/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-vi/quantized_26_08_24/frontend.weights.ort",
+   "size": 2093280,
+   "sha256": "beb51a94a57cb33ea740c23d7841ca2855e39fd9df7468a407dfd5eea471d8ca"
+  },
+  "stt/tiny-streaming-vi/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-vi/quantized_26_08_24/streaming_config.json",
+   "size": 509,
+   "sha256": "d31afd7c2dd5ee9ae3fa232312c5b42cb3e4fe1c6e9c53d885f2bea63023790a"
+  },
+  "stt/tiny-streaming-vi/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-vi/quantized_26_08_24/tokenizer.bin",
+   "size": 95323,
+   "sha256": "004723b832413eca43dc95f5c1e14311fa78206f81e6bf99ce0e561c657ab209"
+  },
+  "stt/tiny-streaming-zh/adapter.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-zh/quantized_26_08_24/adapter.ort",
+   "size": 1318472,
+   "sha256": "84d1bed88310f5b6dd452203bcaffb765f017a7d06da8d84a898235ef5c90e12"
+  },
+  "stt/tiny-streaming-zh/cross_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-zh/quantized_26_08_24/cross_kv.ort",
+   "size": 1288120,
+   "sha256": "22c2261f3120b766a91deceb4f32ca0bef0a8f2b181509ad0dc9fe6adbd0c23a"
+  },
+  "stt/tiny-streaming-zh/decoder_kv.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-zh/quantized_26_08_24/decoder_kv.ort",
+   "size": 19717336,
+   "sha256": "5caf9e4e9eaa39b93122338bfbad2917630afc51293f6229b935ae7df28bed33"
+  },
+  "stt/tiny-streaming-zh/encoder.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-zh/quantized_26_08_24/encoder.ort",
+   "size": 7772792,
+   "sha256": "4270ca0e1ecd10e78d658b08b91d81c7f913511177e1ad461c8a9d9d0903503d"
+  },
+  "stt/tiny-streaming-zh/frontend.model.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-zh/quantized_26_08_24/frontend.model.ort",
+   "size": 27608,
+   "sha256": "d27a9c994b43fa6568121f502e8b99d511ffd0425d4090ffddcc82c9a5667971"
+  },
+  "stt/tiny-streaming-zh/frontend.weights.ort": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-zh/quantized_26_08_24/frontend.weights.ort",
+   "size": 2090728,
+   "sha256": "ac56e8ee7780e1f254ee26f2d9c9a3b3c6cfd2f6822cb3944924ae321f86dc50"
+  },
+  "stt/tiny-streaming-zh/streaming_config.json": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-zh/quantized_26_08_24/streaming_config.json",
+   "size": 509,
+   "sha256": "d31afd7c2dd5ee9ae3fa232312c5b42cb3e4fe1c6e9c53d885f2bea63023790a"
+  },
+  "stt/tiny-streaming-zh/tokenizer.bin": {
+   "url": "https://download.moonshine.ai/model/tiny-streaming-zh/quantized_26_08_24/tokenizer.bin",
+   "size": 74587,
+   "sha256": "f172da002a818b9968d5c7a995cc7c51acf2168331ab5f914b5b0860ceab8236"
+  },
+  "tts/en_gb/piper-voices/en_GB-alan-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-alan-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "b2e2db85c834eb44f06393c42feff186114258a08aae3274b1c3fc88f60ef2de"
+  },
+  "tts/en_gb/piper-voices/en_GB-alan-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-alan-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "6020f8902b4115749ef2a52737cbe9667d6a13f4fd62fdb63bd28ef484574173"
+  },
+  "tts/en_gb/piper-voices/en_GB-alan-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-alan-medium.onnx.json",
+   "size": 4888,
+   "sha256": "c0f0d124e5895c00e7c03b35dcc8287f319a6998a365b182deb5c8e752ee8c1e"
+  },
+  "tts/en_gb/piper-voices/en_GB-alan-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-alan-medium.upstream.model.ort",
+   "size": 1390344,
+   "sha256": "27806468b63f21abb125e05e9d250bd182aba257a7bae270b4f3563a79887d83"
+  },
+  "tts/en_gb/piper-voices/en_GB-alan-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-alan-medium.upstream.weights.ort",
+   "size": 14095424,
+   "sha256": "475bf1ccc83add43f5409c53678c76490d28062bb2d6a04782fd1e2a27a7a8ce"
+  },
+  "tts/en_gb/piper-voices/en_GB-alba-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-alba-medium.generator.model.ort",
+   "size": 274168,
+   "sha256": "59da1fa9aa77528cf9aef6d2c18ff602d693ad82aaa171b5bfcd034afa32b30d"
+  },
+  "tts/en_gb/piper-voices/en_GB-alba-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-alba-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "5833ba702df4ddcfaae5fb8e95c5103b7516c0cdbfe4b3b8acb226683a801113"
+  },
+  "tts/en_gb/piper-voices/en_GB-alba-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-alba-medium.onnx.json",
+   "size": 4888,
+   "sha256": "aa965a2f02ecced632c2694e1fc72bbff6d65f265fab567ca945918c73dd89f4"
+  },
+  "tts/en_gb/piper-voices/en_GB-alba-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-alba-medium.upstream.model.ort",
+   "size": 1390344,
+   "sha256": "24e3be10b197155ec771945f343610ddbfca2beba3240cc8517a31e1b0984ccf"
+  },
+  "tts/en_gb/piper-voices/en_GB-alba-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-alba-medium.upstream.weights.ort",
+   "size": 14095424,
+   "sha256": "4ea821a9d9a66a84c323fadfeabab8c2453cd6387a5f01467f3eaf3441b074e0"
+  },
+  "tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "fa81d2cf87b262cd6be3387c82f934914be144485456f28c49c7d3b6b1d2b8e0"
+  },
+  "tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "d64df59f7d0416cd2ae66d27e244e26267578b41fdf005c386b91b06a637c1ba"
+  },
+  "tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.onnx.json",
+   "size": 4895,
+   "sha256": "a9a7a93a317c9a3cb6563e37eb057df9ef09c06188a8a4341b0fcb58cba54dd4"
+  },
+  "tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.upstream.model.ort",
+   "size": 1390360,
+   "sha256": "dfb6f5a57a573b9eca006ff9557989b47808d692e596c004569f7e7a2c618ed4"
+  },
+  "tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-jenny_dioco-medium.upstream.weights.ort",
+   "size": 14095416,
+   "sha256": "ece44e55e4e9c2abe2592de31866e162eac072cbeaf0ae2dc47cb35a0b61eb4a"
+  },
+  "tts/en_gb/piper-voices/en_GB-northern_english_male-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-northern_english_male-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "c8e00caa12710df0e43f242ff67302006595f7b1762072360c5e5f331bae0be7"
+  },
+  "tts/en_gb/piper-voices/en_GB-northern_english_male-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-northern_english_male-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "59adb17d9f4da5058b2aa331168689b853b4b44e9c46509ea7efe1ec1d5eebb0"
+  },
+  "tts/en_gb/piper-voices/en_GB-northern_english_male-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-northern_english_male-medium.onnx.json",
+   "size": 4847,
+   "sha256": "69557ed3d974463453e9b0c09dd99a7ed0e52b8b87b64b357dbeeb2540a97d47"
+  },
+  "tts/en_gb/piper-voices/en_GB-northern_english_male-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-northern_english_male-medium.upstream.model.ort",
+   "size": 1390328,
+   "sha256": "6b859f53620048f592e411c1b87981a7d6abb0cde1169c53d7966b3737970a32"
+  },
+  "tts/en_gb/piper-voices/en_GB-northern_english_male-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_gb/piper-voices/en_GB-northern_english_male-medium.upstream.weights.ort",
+   "size": 14095416,
+   "sha256": "bff6e0c1f9828eb1b6522b5d0ef9123c472548e80feb9fefd3d0a5f3dacc2b6c"
+  },
+  "tts/en_us/dict_filtered_heteronyms.tsv": {
+   "url": "https://download.moonshine.ai/tts/en_us/dict_filtered_heteronyms.tsv",
+   "size": 2900453,
+   "sha256": "8fb0fa0e3ce1a74b864f03c06ace015257660fa2116c6157d11061f4e35bb6b7"
+  },
+  "tts/en_us/g2p-config.json": {
+   "url": "https://download.moonshine.ai/tts/en_us/g2p-config.json",
+   "size": 60,
+   "sha256": "f10e652b28c49edd90a94ceb139b94d2368de5814650d81289fcb985fe1ca0f5"
+  },
+  "tts/en_us/oov/model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/oov/model.ort",
+   "size": 22143488,
+   "sha256": "ef8d07a0577a07617fabf5282d80d680e4e17ad07a763e7e3748417f94554d94"
+  },
+  "tts/en_us/oov/onnx-config.json": {
+   "url": "https://download.moonshine.ai/tts/en_us/oov/onnx-config.json",
+   "size": 4641,
+   "sha256": "60a7cf2592ae66702f56e4368a8614e72235eef89205de96f4cf6bace96c5692"
+  },
+  "tts/en_us/piper-voices/en_US-amy-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-amy-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "1c8c4ca8422550c218765f714ee97dc49f49952e1d16681d4e990af39b377408"
+  },
+  "tts/en_us/piper-voices/en_US-amy-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-amy-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "63dc3ed34312a81f7a8da98c9c02831272829dc4ad529ca9f80e697451e0ffdd"
+  },
+  "tts/en_us/piper-voices/en_US-amy-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-amy-medium.onnx.json",
+   "size": 4882,
+   "sha256": "95a23eb4d42909d38df73bb9ac7f45f597dbfcde2d1bf9526fdeaf5466977d77"
+  },
+  "tts/en_us/piper-voices/en_US-amy-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-amy-medium.upstream.model.ort",
+   "size": 1390336,
+   "sha256": "c7d7bbf72e1c4be0813fb158d125079133c3ef61defb9259a5a3728e117db08c"
+  },
+  "tts/en_us/piper-voices/en_US-amy-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-amy-medium.upstream.weights.ort",
+   "size": 14095432,
+   "sha256": "5edde9a0de042b15a8df056d96f3cc5321f7f0e9cd9f77b016da83c0e09f28e0"
+  },
+  "tts/en_us/piper-voices/en_US-hfc_female-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-hfc_female-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "86059a7bf4f2cf39b6a81b2d9d63307b8b165e0ffdd6caf3fa870720291e000c"
+  },
+  "tts/en_us/piper-voices/en_US-hfc_female-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-hfc_female-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "59a39d929ecc72e390a17f4567b1010d36941e310e1bd7a300aab7b0a981c0fe"
+  },
+  "tts/en_us/piper-voices/en_US-hfc_female-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-hfc_female-medium.onnx.json",
+   "size": 5033,
+   "sha256": "03f1fa0622b80463283592d97aca9f6e89aec345a5c56b7257723e0093c58b6c"
+  },
+  "tts/en_us/piper-voices/en_US-hfc_female-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-hfc_female-medium.upstream.model.ort",
+   "size": 1390328,
+   "sha256": "384264672ea0ca7def449599b95902dd38260703915cda17aec676ee63debfb0"
+  },
+  "tts/en_us/piper-voices/en_US-hfc_female-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-hfc_female-medium.upstream.weights.ort",
+   "size": 14095432,
+   "sha256": "460dfb2b68543e8c8a07bc275d0215620f0945aa0c9c0f0f4d472deab0cd0b54"
+  },
+  "tts/en_us/piper-voices/en_US-hfc_male-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-hfc_male-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "15d699792e14387ed3e445f4983b221411e1ff143da9c510163492dce1dd1955"
+  },
+  "tts/en_us/piper-voices/en_US-hfc_male-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-hfc_male-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "404fe212335322f38cc4c2ecba755398ba11a0ad2403fa35637813b4cd0fc5e8"
+  },
+  "tts/en_us/piper-voices/en_US-hfc_male-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-hfc_male-medium.onnx.json",
+   "size": 5033,
+   "sha256": "f66847424aed0bf99ecbb5d7cfde47c0a906f426a0daf7c46f305e7d21afd886"
+  },
+  "tts/en_us/piper-voices/en_US-hfc_male-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-hfc_male-medium.upstream.model.ort",
+   "size": 1390328,
+   "sha256": "7bcfbd23761e4981fee72b8e01627b45680834c31b19cf5ce9ab43fd6930ae21"
+  },
+  "tts/en_us/piper-voices/en_US-hfc_male-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-hfc_male-medium.upstream.weights.ort",
+   "size": 14095432,
+   "sha256": "1fca841d87b59f1df7de91882fb3287d49318d21e85579f45436d6c2110df2ca"
+  },
+  "tts/en_us/piper-voices/en_US-joe-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-joe-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "b42e0d80d1af9f8bd20b24e0898d8702f4dd352d524b6f3f8d0ada487eea102e"
+  },
+  "tts/en_us/piper-voices/en_US-joe-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-joe-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "83500f0dc3cdf5a548a10d7f07a057b908e5dfa90e910767cd971182636f7f67"
+  },
+  "tts/en_us/piper-voices/en_US-joe-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-joe-medium.onnx.json",
+   "size": 4794,
+   "sha256": "3d6d5410b3795cb1950595247ef8f06190719e6fdbfa3a2356d8ec368e1aad33"
+  },
+  "tts/en_us/piper-voices/en_US-joe-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-joe-medium.upstream.model.ort",
+   "size": 1390328,
+   "sha256": "edf1a8390d8ba5b7e1457f405fdc982cb08cd0e11866167b87a6e4065782027b"
+  },
+  "tts/en_us/piper-voices/en_US-joe-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-joe-medium.upstream.weights.ort",
+   "size": 14095424,
+   "sha256": "56f86520aa23f3546e57313f9a2762f7ec15e77a5ab395dc405de246ad4a151c"
+  },
+  "tts/en_us/piper-voices/en_US-kristin-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-kristin-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "0b7586c028d6b5111e99901ede760b348a41678c8ad20123dd1654a894856c70"
+  },
+  "tts/en_us/piper-voices/en_US-kristin-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-kristin-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "0c418acb6728d561ad0a01d153e4cbb42ad9e42b6c838b192a6a7fa37aeb47f0"
+  },
+  "tts/en_us/piper-voices/en_US-kristin-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-kristin-medium.onnx.json",
+   "size": 4968,
+   "sha256": "5681426d4aead22195de70531eeeeddb46493cfaffc5764b2ea3db73428b651c"
+  },
+  "tts/en_us/piper-voices/en_US-kristin-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-kristin-medium.upstream.model.ort",
+   "size": 1415272,
+   "sha256": "7657184252633d7e5c834b479027129ac3636874f8e428ed9cf689b66a46d53a"
+  },
+  "tts/en_us/piper-voices/en_US-kristin-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-kristin-medium.upstream.weights.ort",
+   "size": 14095456,
+   "sha256": "6d3264b20482d562a59402db49ea302da0f32de861bf7d71b7812f6e9233247d"
+  },
+  "tts/en_us/piper-voices/en_US-lessac-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-lessac-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "6398d3648f60745170ed43c58a52187897bb641f8921ee29a5b1d1c63f02b4e4"
+  },
+  "tts/en_us/piper-voices/en_US-lessac-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-lessac-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "722c3f6311ab9296e520097106145197ff2bc0698715c32fabf0f71f53cb2b5e"
+  },
+  "tts/en_us/piper-voices/en_US-lessac-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-lessac-medium.onnx.json",
+   "size": 4885,
+   "sha256": "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0"
+  },
+  "tts/en_us/piper-voices/en_US-lessac-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-lessac-medium.upstream.model.ort",
+   "size": 1390344,
+   "sha256": "5c259cea4eb381685ced216d5263372d75b323ecc61a85880bdf7571eda6d67b"
+  },
+  "tts/en_us/piper-voices/en_US-lessac-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-lessac-medium.upstream.weights.ort",
+   "size": 14095432,
+   "sha256": "3374d38475ae8572f75e329213d8df94977d6bed560dd5be3f0b116079a9ce5a"
+  },
+  "tts/en_us/piper-voices/en_US-ryan-high.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-ryan-high.generator.model.ort",
+   "size": 999128,
+   "sha256": "3b1d4cfc4ec088db21826918dd5f79a09a7a6ccd29ec986b5268233d53d35022"
+  },
+  "tts/en_us/piper-voices/en_US-ryan-high.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-ryan-high.generator.weights.ort",
+   "size": 14213264,
+   "sha256": "dc859495b5912f5454b41c536783ef7a1873f6d943fb98df1105025e0353a9cb"
+  },
+  "tts/en_us/piper-voices/en_US-ryan-high.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-ryan-high.onnx.json",
+   "size": 4166,
+   "sha256": "c6d3b98f08315cb4bebf0d49d50fc4ff491b503c64b940cd3d5ca28543b48011"
+  },
+  "tts/en_us/piper-voices/en_US-ryan-high.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-ryan-high.upstream.model.ort",
+   "size": 1264344,
+   "sha256": "02578b94cf8f79b29226cb3d642b4ff2948762f0e9d3c54fe42c7b60da2e3e53"
+  },
+  "tts/en_us/piper-voices/en_US-ryan-high.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-ryan-high.upstream.weights.ort",
+   "size": 14071272,
+   "sha256": "a36bba92b32808b01e1807089c3d1f561471ef3a63c507d1aaa7741b28ddfdda"
+  },
+  "tts/en_us/piper-voices/en_US-ryan-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-ryan-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "b27bd6fe531bc1ee7e1bf42cef22fbeb02d9148933ae9efbe5c9889772dfc57b"
+  },
+  "tts/en_us/piper-voices/en_US-ryan-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-ryan-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "fb99671426d2c79d3098660283441bf78bf46b940998a8ccb8cd339b7733e89e"
+  },
+  "tts/en_us/piper-voices/en_US-ryan-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-ryan-medium.onnx.json",
+   "size": 4883,
+   "sha256": "44034c056cb15681b2ad494307c7f3f2e4499d1253c700c711fa0a4607ffe78d"
+  },
+  "tts/en_us/piper-voices/en_US-ryan-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-ryan-medium.upstream.model.ort",
+   "size": 1390336,
+   "sha256": "1d0c868a4e2d245bce5fa58a8e978e77cb9a217e9fbfee9ad7d2ebd7ee79cc1b"
+  },
+  "tts/en_us/piper-voices/en_US-ryan-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/en_us/piper-voices/en_US-ryan-medium.upstream.weights.ort",
+   "size": 14095408,
+   "sha256": "b9015a15f5b3e8256c7eb93f96fef3737aa37420b81573431aa0445e7e1373e5"
+  },
+  "tts/hi/dict.tsv": {
+   "url": "https://download.moonshine.ai/tts/hi/dict.tsv",
+   "size": 45002,
+   "sha256": "8fcca62387fd9272a4a0d45bd46cb437b7c59b5be2bc71092b856c8adedd19f7"
+  },
+  "tts/hi/piper-voices/hi_IN-pratham-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/hi/piper-voices/hi_IN-pratham-medium.generator.model.ort",
+   "size": 274176,
+   "sha256": "a4c5f5c62fdf495b74da3c111fa00173edd647758020a72ef69785a9a6b0f812"
+  },
+  "tts/hi/piper-voices/hi_IN-pratham-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/hi/piper-voices/hi_IN-pratham-medium.generator.weights.ort",
+   "size": 1634472,
+   "sha256": "58729f0eb861034ce0680cd9f1da926b48e88b0b10f09014e39110076259fc37"
+  },
+  "tts/hi/piper-voices/hi_IN-pratham-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/hi/piper-voices/hi_IN-pratham-medium.onnx.json",
+   "size": 4970,
+   "sha256": "b68edd2cd7950dd436314013b7cd12e9699e5a3f6fe5af5af94294cf6aa7b9fd"
+  },
+  "tts/hi/piper-voices/hi_IN-pratham-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/hi/piper-voices/hi_IN-pratham-medium.upstream.model.ort",
+   "size": 1411656,
+   "sha256": "af01ea31a3a0e0b170d2432fd6cd386b493de2a9a53fb56842ec494a9a53c59c"
+  },
+  "tts/hi/piper-voices/hi_IN-pratham-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/hi/piper-voices/hi_IN-pratham-medium.upstream.weights.ort",
+   "size": 14095448,
+   "sha256": "9f3aa9e90dd994bfb5b864590fc4cc07a9ccb942b745cd4dca2308a08ff4c8c3"
+  },
+  "tts/hi/piper-voices/hi_IN-priyamvada-medium.generator.model.ort": {
+   "url": "https://download.moonshine.ai/tts/hi/piper-voices/hi_IN-priyamvada-medium.generator.model.ort",
+   "size": 274168,
+   "sha256": "7867d158003c7c1749afb5cde7af410efff0320c46ee7f2837bd5372e8c81546"
+  },
+  "tts/hi/piper-voices/hi_IN-priyamvada-medium.generator.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/hi/piper-voices/hi_IN-priyamvada-medium.generator.weights.ort",
+   "size": 1634464,
+   "sha256": "29d2f6bd95852b72be2c5f3e23fc7e2fe111d1c71c676f9d00f161a2e1d2e4ec"
+  },
+  "tts/hi/piper-voices/hi_IN-priyamvada-medium.onnx.json": {
+   "url": "https://download.moonshine.ai/tts/hi/piper-voices/hi_IN-priyamvada-medium.onnx.json",
+   "size": 4973,
+   "sha256": "5efc0ccf7529f3528996d46e0fac1f969f681d44a8e55bfa6236ff8841b5d52d"
+  },
+  "tts/hi/piper-voices/hi_IN-priyamvada-medium.upstream.model.ort": {
+   "url": "https://download.moonshine.ai/tts/hi/piper-voices/hi_IN-priyamvada-medium.upstream.model.ort",
+   "size": 1411640,
+   "sha256": "7799fa8d83176d81d293f080dd35fe9f8f7277efebd440629029dd19f881e9d0"
+  },
+  "tts/hi/piper-voices/hi_IN-priyamvada-medium.upstream.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/hi/piper-voices/hi_IN-priyamvada-medium.upstream.weights.ort",
+   "size": 14095424,
+   "sha256": "2efe1e29c4c3bc4d6161a773b6db01442bb5832765df9c21186afa6567a9cab6"
+  },
+  "tts/kokoro/config.json": {
+   "url": "https://download.moonshine.ai/tts/kokoro/config.json",
+   "size": 2351,
+   "sha256": "5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f"
+  },
+  "tts/kokoro/decoder.model.ort": {
+   "url": "https://download.moonshine.ai/tts/kokoro/decoder.model.ort",
+   "size": 39257640,
+   "sha256": "1deaf4c42124a9034e325cf6057ebe58f80f429af68401c573c519a3dd7e56bd"
+  },
+  "tts/kokoro/decoder.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/kokoro/decoder.weights.ort",
+   "size": 15299512,
+   "sha256": "80272c16d48026641ee0971252be2a3e24ae0bea75a35ad1a822c124cb3a266e"
+  },
+  "tts/kokoro/prosody.model.ort": {
+   "url": "https://download.moonshine.ai/tts/kokoro/prosody.model.ort",
+   "size": 12376656,
+   "sha256": "e4f83bf18d786ab8c9cd2ad21e326021b9d7d5fe776458755e075c8574ff876a"
+  },
+  "tts/kokoro/prosody.weights.ort": {
+   "url": "https://download.moonshine.ai/tts/kokoro/prosody.weights.ort",
+   "size": 16480288,
+   "sha256": "7ead0eed0498a6b8f7abebb7c9bc2867293c5d7cbb71d2bdf442b7ba48ae77e7"
+  },
+  "tts/kokoro/voices/af_alloy.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_alloy.kokorovoice",
+   "size": 522252,
+   "sha256": "0d4028c8cd15343d00516396426c4cb7a90c769ce857d80a55c7af0d521a56c8"
+  },
+  "tts/kokoro/voices/af_aoede.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_aoede.kokorovoice",
+   "size": 522252,
+   "sha256": "f43fce0480d47b9af884594eaae2bacb12310ec81b4ba98403e7cb3f35a07467"
+  },
+  "tts/kokoro/voices/af_bella.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_bella.kokorovoice",
+   "size": 522252,
+   "sha256": "2adf09d23249eb9bb9be45e1c9ef65f7f292240e90ad7ec4dc7887481b21e216"
+  },
+  "tts/kokoro/voices/af_heart.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_heart.kokorovoice",
+   "size": 522252,
+   "sha256": "908e14de5b4709da55562129164e618f5d135fcc34dac419e0c3de5189b72d2c"
+  },
+  "tts/kokoro/voices/af_jessica.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_jessica.kokorovoice",
+   "size": 522252,
+   "sha256": "7b2b29d32a4a292ee222d76768a3ad5d8789c76cbeaad6aeaee6cc27e1f2ec30"
+  },
+  "tts/kokoro/voices/af_kore.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_kore.kokorovoice",
+   "size": 522252,
+   "sha256": "9cdd710e0b636b9eac35d394b5f398f53a3f0d604e0b2d25022b6deacf3b9a15"
+  },
+  "tts/kokoro/voices/af_nicole.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_nicole.kokorovoice",
+   "size": 522252,
+   "sha256": "3a1fa3a798870036af991dd5818380f3996dc8ed1478e5bfa0f4ac319bcfceba"
+  },
+  "tts/kokoro/voices/af_nova.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_nova.kokorovoice",
+   "size": 522252,
+   "sha256": "7362730dd196e6216e811dd95a89bd75e6376d4c10f71de2463c285ee12e83cd"
+  },
+  "tts/kokoro/voices/af_river.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_river.kokorovoice",
+   "size": 522252,
+   "sha256": "efad2eaa88e01e18c766c828a872047b9105769fb773ea96b6a245b4be5fd73d"
+  },
+  "tts/kokoro/voices/af_sarah.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_sarah.kokorovoice",
+   "size": 522252,
+   "sha256": "4f38350f886419ce78eb058040dfba6d06c6fbe73ca0fccf97157b5ab7597cde"
+  },
+  "tts/kokoro/voices/af_sky.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/af_sky.kokorovoice",
+   "size": 522252,
+   "sha256": "9fc39a92cd6f989e50bc38ef95a0ad94fa22816d60867acaae196c9fcf391cd5"
+  },
+  "tts/kokoro/voices/am_adam.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/am_adam.kokorovoice",
+   "size": 522252,
+   "sha256": "0031e6b84a18cfb63a16bbf09dec469d3e24494259bd1bc3b87aea318a147a93"
+  },
+  "tts/kokoro/voices/am_echo.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/am_echo.kokorovoice",
+   "size": 522252,
+   "sha256": "62bf8b55a7c95d83487af9739b63e799363967bdb6e64bad3c318acba2f5429e"
+  },
+  "tts/kokoro/voices/am_eric.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/am_eric.kokorovoice",
+   "size": 522252,
+   "sha256": "74199ac0496647cbfbe008554ba9e61a327cc036aa172202727d7d166fd7ea08"
+  },
+  "tts/kokoro/voices/am_fenrir.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/am_fenrir.kokorovoice",
+   "size": 522252,
+   "sha256": "57e0509083844601a51b5f2d511a6c4b8d73299767621841ff559a0ad8307f96"
+  },
+  "tts/kokoro/voices/am_liam.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/am_liam.kokorovoice",
+   "size": 522252,
+   "sha256": "d370afa3729bb29e51ec771aeaeb0403f408089db439c6e5625829259916fa6c"
+  },
+  "tts/kokoro/voices/am_michael.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/am_michael.kokorovoice",
+   "size": 522252,
+   "sha256": "5656ad6770d9cce2bddf6c0d0446569151555a7d284971fe3cd763f4f74f726f"
+  },
+  "tts/kokoro/voices/am_onyx.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/am_onyx.kokorovoice",
+   "size": 522252,
+   "sha256": "4d8ff4ae330688e2675e3cefcb0fbafcf9de53e828f9065124dffa3258b95478"
+  },
+  "tts/kokoro/voices/am_puck.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/am_puck.kokorovoice",
+   "size": 522252,
+   "sha256": "afb24c8b7ca685bd0fe60bc2e10fd3b943165f329fb2c70d61418fb9f043b09f"
+  },
+  "tts/kokoro/voices/am_santa.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/am_santa.kokorovoice",
+   "size": 522252,
+   "sha256": "1ee337d3554d76612c40f85f5adb920e6dd624398f83da6acdb4c1f5432859bf"
+  },
+  "tts/kokoro/voices/bf_alice.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/bf_alice.kokorovoice",
+   "size": 522252,
+   "sha256": "cf33cb4b1a203ff46be146dca4d0faee49e3295625f5f9422b2d2f91f43143ef"
+  },
+  "tts/kokoro/voices/bf_emma.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/bf_emma.kokorovoice",
+   "size": 522252,
+   "sha256": "f956baef58dfb4ef837e805d5954bdc5074131260590220265bc3c2c9f389eea"
+  },
+  "tts/kokoro/voices/bf_isabella.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/bf_isabella.kokorovoice",
+   "size": 522252,
+   "sha256": "2c88a40bd900e2eee7d33e92373563158888d44681348fbcb980a7ff0fdbb1af"
+  },
+  "tts/kokoro/voices/bf_lily.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/bf_lily.kokorovoice",
+   "size": 522252,
+   "sha256": "f02ce69e75bb27b693b0198da9c96ad30786d17734f1c140f93a8b961aeaf47f"
+  },
+  "tts/kokoro/voices/bm_daniel.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/bm_daniel.kokorovoice",
+   "size": 522252,
+   "sha256": "666538457801c29b982d347d24de5c64a7e1e08a4c2e0d06f58f4c79443f202c"
+  },
+  "tts/kokoro/voices/bm_fable.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/bm_fable.kokorovoice",
+   "size": 522252,
+   "sha256": "643ebd9df206b82b093b2ed1b0e4d385a1484d7b5c86a832947ea1097ebdae11"
+  },
+  "tts/kokoro/voices/bm_george.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/bm_george.kokorovoice",
+   "size": 522252,
+   "sha256": "753b8b7893281d692709c3efadc38182aca49d1de02f74b9d9ca422a81535eb2"
+  },
+  "tts/kokoro/voices/bm_lewis.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/bm_lewis.kokorovoice",
+   "size": 522252,
+   "sha256": "55cb72f70fb64ab46eabb5d9463cece9c8d8c941dded3d0a3202536655e389c2"
+  },
+  "tts/kokoro/voices/ef_dora.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/ef_dora.kokorovoice",
+   "size": 522252,
+   "sha256": "33daea7410c493bb4b782a7453887912f43a0ce212473f91344d47c4f558bdb7"
+  },
+  "tts/kokoro/voices/em_alex.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/em_alex.kokorovoice",
+   "size": 522252,
+   "sha256": "96b7452bb4eeecd258fefd81831f4511a2399304c48ed433287255cb9e31383a"
+  },
+  "tts/kokoro/voices/em_santa.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/em_santa.kokorovoice",
+   "size": 522252,
+   "sha256": "f9310fec7cef4beabd3412742225d9fb728588a862b0c50fdd02db6c6a186b23"
+  },
+  "tts/kokoro/voices/hf_alpha.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/hf_alpha.kokorovoice",
+   "size": 522252,
+   "sha256": "0d3dfbc4ca9c6c4c091721df040b769ec3bd897478140c5e13bea93f058f30f8"
+  },
+  "tts/kokoro/voices/hf_beta.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/hf_beta.kokorovoice",
+   "size": 522252,
+   "sha256": "00ed934b87990230458b98fab542cb7d9fde2e3ccb5c24f4e955a7dd47405576"
+  },
+  "tts/kokoro/voices/hm_omega.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/hm_omega.kokorovoice",
+   "size": 522252,
+   "sha256": "6b6eb752c1c4f3aac563586dd102fc05b06559b233adfdf88afbf393081c05d8"
+  },
+  "tts/kokoro/voices/hm_psi.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/hm_psi.kokorovoice",
+   "size": 522252,
+   "sha256": "661c5a3af6ce6cba7dc0ea07f7a39712b1de4a3d29b8c50f58c728051bb68e9f"
+  },
+  "tts/kokoro/voices/pf_dora.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/pf_dora.kokorovoice",
+   "size": 522252,
+   "sha256": "85ae8e13dce045fc20be2e1c5dedd1558998f54be204c6e1e478e674f4cd0c3c"
+  },
+  "tts/kokoro/voices/pm_alex.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/pm_alex.kokorovoice",
+   "size": 522252,
+   "sha256": "a4b3b3aeffe865be66244b584b2f79aeaa53bd1f6a4dacd00f648b10e76c080c"
+  },
+  "tts/kokoro/voices/pm_santa.kokorovoice": {
+   "url": "https://download.moonshine.ai/tts/kokoro/voices/pm_santa.kokorovoice",
+   "size": 522252,
+   "sha256": "6d36f09eae524a77988130e3806e0c9a147a1457a8f16dff8c718370b7e11778"
+  },
+  "tts/pt_br/dict.tsv": {
+   "url": "https://download.moonshine.ai/tts/pt_br/dict.tsv",
+   "size": 2636818,
+   "sha256": "7cca2f46ae5d6434baf6a6ee6169120e247fb06e5b66b42bf393bb3a7715c4f0"
+  }
+ }
+}

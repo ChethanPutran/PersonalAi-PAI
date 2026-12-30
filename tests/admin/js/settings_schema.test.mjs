@@ -28,7 +28,7 @@ test('enum settings are dropdowns with exactly the allowed values', needsSchema,
   const byPath = Object.fromEntries(tree.flatMap((s) => leaves(s.children)).map((f) => [f.path, f]));
   assert.equal(byPath['llm_reasoning.planner'].kind, 'enum');
   assert.ok(byPath['llm_reasoning.planner'].options.includes('low'));
-  assert.deepEqual(byPath['voice.speech_to_text.provider'].options.sort(), ['airouter', 'auto', 'fake', 'openai_batch', 'openai_realtime', 'vosk', 'whisper_server']);
+  assert.deepEqual(byPath['voice.speech_to_text.provider'].options.sort(), ['airouter', 'auto', 'fake', 'moonshine', 'openai_batch', 'openai_realtime', 'vosk', 'whisper_server']);
   assert.equal(byPath['prompts.guard.mode'] ? byPath['prompts.guard.mode'].kind : 'enum', 'enum');
   assert.equal(byPath['plugins.plugin_artifact_store'].kind, 'enum');
   assert.equal(byPath['devices.allowed_architectures']?.kind ?? 'multi', 'multi');
@@ -182,7 +182,7 @@ test('voice engines are grouped per provider and shown only for the selected one
   assert.equal(stt.children[0].path, 'voice.speech_to_text.provider');          // the provider comes first, then its engines
   assert.equal(tts.children[0].path, 'voice.text_to_speech.provider');
   const engines = (g) => g.children.filter((c) => c.kind === 'group').map((c) => c.path.split('.').pop());
-  assert.deepEqual(engines(stt).sort(), ['airouter', 'openai', 'vosk', 'whisper']);
+  assert.deepEqual(engines(stt).sort(), ['airouter', 'moonshine', 'openai', 'vosk', 'whisper']);
   assert.deepEqual(engines(tts).sort(), ['airouter', 'espeak', 'kokoro', 'openai', 'piper']);
 
   const state = { 'voice.speech_to_text.provider': 'whisper_server', 'voice.text_to_speech.provider': 'piper' };

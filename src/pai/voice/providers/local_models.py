@@ -6,6 +6,7 @@ failed or interrupted download never leaves a half-written model that later "loa
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import tempfile
@@ -20,12 +21,14 @@ from urllib.parse import urlparse
 import httpx
 from loguru import logger
 
+from pai.config.models.moonshine_catalog import ListeningModel, moonshine_catalog
 from pai.voice.providers.errors import VoiceConfigurationError, VoiceModelPending
 
 _NAME = re.compile(r"^[A-Za-z0-9._-]{3,80}$")  # a model *name*, never a path
 VOSK_URL = "https://alphacephei.com/vosk/models/{name}.zip"
 PIPER_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/{lang}/{locale}/{speaker}/{quality}/{name}{ext}"
-_ALLOWED_HOSTS = {"alphacephei.com", "huggingface.co"}
+_ALLOWED_HOSTS = {"alphacephei.com", "huggingface.co", "download.moonshine.ai"}
+MOONSHINE_FOLDER = "moonshine"  # below the models directory; files keep their catalogue names in it
 
 
 _jobs: dict[str, Future[Any]] = {}
@@ -58,7 +61,7 @@ def _background(key: str, models_dir: str, fn: Callable[[], object], what: str) 
 
 
 def _remove_stale_parts(models_dir: str) -> None:
-    for p in Path(models_dir).glob("*.part"):
+    for p in Path(models_dir).rglob("*.part"):
         try:
             p.unlink()
         except OSError:
@@ -71,16 +74,20 @@ def _check_name(name: str) -> str:
     return name
 
 
-def _download(url: str, dest: Path) -> None:
+def _download(url: str, dest: Path, *, sha256: str | None = None) -> None:
     if urlparse(url).hostname not in _ALLOWED_HOSTS or not url.startswith("https://"):
         raise VoiceConfigurationError(f"refusing to download from {url}")
     dest.parent.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
     fd, tmp = tempfile.mkstemp(dir=dest.parent, suffix=".part")
     try:
         with os.fdopen(fd, "wb") as out, httpx.stream("GET", url, follow_redirects=True, timeout=120.0) as r:
             r.raise_for_status()
             for chunk in r.iter_bytes(1 << 16):
                 out.write(chunk)
+                digest.update(chunk)
+        if sha256 is not None and digest.hexdigest() != sha256:
+            raise VoiceConfigurationError(f"{dest.name} did not match its checksum and was not used")
         os.replace(tmp, dest)
     finally:
         if os.path.exists(tmp):
@@ -118,6 +125,42 @@ def _fetch_vosk(models_dir: str, name: str) -> None:
         zip_path.unlink(missing_ok=True)
     if not target.exists():
         raise VoiceConfigurationError(f"archive did not contain the expected folder '{name}'")
+
+
+def ensure_moonshine_model(models_dir: str, name: str, *, download: bool) -> tuple[Path, int]:
+    """The folder of a Moonshine model and its architecture number.
+
+    Raises:
+        VoiceModelPending: the model is downloading in the background.
+        VoiceConfigurationError: not a model from the catalogue, or missing while downloads are off.
+    """
+    model = moonshine_catalog().listening_model(name)
+    if model is None:
+        known = ", ".join(m.id for m in moonshine_catalog().listening)
+        raise VoiceConfigurationError(f"unknown Moonshine model '{name}' (known: {known})")
+    root = Path(models_dir) / MOONSHINE_FOLDER
+    if not _missing_moonshine_files(root, model):
+        return (root / model.files[0]).parent, model.arch
+    if not download:
+        raise VoiceConfigurationError(
+            f"Moonshine model '{name}' is not in {root} and voice.local_models.auto_download is off."
+        )
+    job = _background(f"moonshine:{name}", models_dir, lambda: _fetch_moonshine(root, model), f"Moonshine model {name}")
+    raise VoiceModelPending(
+        f"Moonshine model '{name}' is downloading in the background; voice will start when it is ready", job
+    )
+
+
+def _missing_moonshine_files(root: Path, model: ListeningModel) -> list[str]:
+    """Files still to fetch. The hash was checked when a file arrived, so its size is enough to know it is whole."""
+    files = moonshine_catalog().files
+    return [n for n in model.files if not (root / n).is_file() or (root / n).stat().st_size != files[n].size]
+
+
+def _fetch_moonshine(root: Path, model: ListeningModel) -> None:
+    files = moonshine_catalog().files
+    for name in _missing_moonshine_files(root, model):
+        _download(files[name].url, root / name, sha256=files[name].sha256)
 
 
 def ensure_piper_voice(models_dir: str, name: str, *, download: bool) -> Path:
