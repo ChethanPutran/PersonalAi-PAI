@@ -18,6 +18,8 @@ GOAL = (
     "On my server, find the 3 largest log files under /data/pai, summarize the errors in each, write the summary to a "
     "file called error_report.txt, send that file to my phone, and notify me when it arrives."
 )
+# asks for a notification the transfer does not send by itself
+NOTIFY_GOAL = GOAL.replace("notify me when it arrives", "notify me about the worst error")
 DESKTOP = {"id": "d-desk", "name": "PAI Chethan-Aspire-A514-53G", "type": "desktop"}
 SERVER = {"id": "d-srv", "name": "catanzaro", "type": "server"}
 PHONE = {"id": "d-ph", "name": "Pixel 8", "type": "phone"}
@@ -91,8 +93,8 @@ def test_notify_is_a_gap_only_when_it_is_offered_and_a_limitation_when_it_is_not
     )
     assert coverage_issues(GOAL, plan, offered={"files.grep"}) == [] and coverage_issues(GOAL, plan) == []
     assert (
-        unmet_requests(GOAL, plan, {"files.grep"})
-        and "Tell the user it was not done" in unmet_requests(GOAL, plan, {"files.grep"})[0]
+        unmet_requests(NOTIFY_GOAL, plan, {"files.grep"})
+        and "Tell the user it was not done" in unmet_requests(NOTIFY_GOAL, plan, {"files.grep"})[0]
     )
     assert unmet_requests(GOAL, plan, {"notifications.send"}) == [] and unmet_requests(GOAL, plan, None) == []
     for goal in ("summarize the alerts in my log", "what is a notification", "show notifications settings"):
@@ -182,9 +184,19 @@ def test_list_then_grep_per_file_is_replanned_once_even_when_the_device_is_right
     assert next(x.capability for x in plan.tasks) == "files.grep"
 
 
+def test_notify_me_when_it_arrives_is_done_by_the_transfer_itself():
+    # ISS-0484: the file arrived and the user was notified, but the reply said no notification was possible
+    plan = one_grep_plan("Pixel 8")
+    assert unmet_requests(GOAL, plan, {"files.grep"}) == []
+    assert unmet_requests("send r.txt to my phone and alert me once it has been delivered", plan, set()) == []
+    assert unmet_requests(GOAL, plan[:3], {"files.grep"})  # no transfer in the plan: nobody notifies
+    dec = _Decomposer([DESKTOP, SERVER, PHONE], {"files.grep"}, one_grep_plan("Pixel 8"))
+    assert "Not done" not in str([t.parameters for t in run(dec).tasks])
+
+
 def test_a_notification_nobody_offers_is_reported_in_the_closing_reply():
     dec = _Decomposer([DESKTOP, SERVER, PHONE], {"files.grep"}, one_grep_plan("Pixel 8"))
-    plan = run(dec)
+    plan = asyncio.run(planner(dec).create_plan(NOTIFY_GOAL, {"user_id": "u"}))
     reply = plan.tasks[-1]
     assert reply.capability == "chat.reply" and reply.parameters["raw"] is True
     assert "Not done" in reply.parameters["answer"] and "notifications.send" in reply.parameters["answer"]
