@@ -29,6 +29,8 @@ class _Chat extends FakeChatService {
     String mode = 'text',
     String? idempotencyKey,
     List<String> attachments = const [],
+    String? messageId,
+    String? editMessageId,
   }) async {
     posts++;
     return ChatResponse(message: 'sent again', status: 'completed', sessionId: 's1', tasks: const []);

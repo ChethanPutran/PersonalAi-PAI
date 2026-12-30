@@ -3,12 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/theme.dart';
 import '../widgets/pai/pai.dart';
 
 /// The buttons under a chat message: Copy, and on the user's own messages Edit.
 ///
-/// Edit only puts the text back in the composer. The sent message stays as it is: PAI has already acted on it, so the
-/// changed text goes out as a new request.
+/// Edit puts the text back in the composer under an [EditingBar]. Sending it deletes the old message and everything
+/// after it, and the chat goes on from the new text (ISS-0507). What PAI already did is not undone.
 class MessageActions extends StatefulWidget {
   const MessageActions({super.key, required this.text, this.onEdit, this.alignEnd = false});
 
@@ -69,13 +70,43 @@ class _MessageActionsState extends State<MessageActions> {
           PaiIconButton(
             key: const Key('message-edit'),
             glyph: PaiGlyphs.edit,
-            tooltip: 'Edit and send again',
+            tooltip: 'Edit',
             onPressed: widget.onEdit,
             size: 28,
             iconSize: 15,
             round: false,
           ),
       ],
+    );
+  }
+}
+
+/// Above the composer while a sent message is being edited: what sending will do, and the way out.
+class EditingBar extends StatelessWidget {
+  const EditingBar({super.key, required this.hadFiles, required this.onCancel});
+
+  /// The message was sent with files, which are gone from the server once it was answered.
+  final bool hadFiles;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = context.pai.muted;
+    return Padding(
+      key: const Key('editing-bar'),
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Editing your message. Sending it deletes everything below it.'
+              '${hadFiles ? ' Attach its files again if they are still needed.' : ''}',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: muted),
+            ),
+          ),
+          TextButton(key: const Key('editing-cancel'), onPressed: onCancel, child: const Text('Cancel')),
+        ],
+      ),
     );
   }
 }

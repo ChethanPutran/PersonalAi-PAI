@@ -32,6 +32,7 @@ from pai.event_bus.events import EventType
 from pai.llm.context_window import ContextFull, PromptTooLarge
 from pai.llm.limits import UsageLimitExceeded
 from pai.memory.compaction import COMPACTION_FRAME_TYPE, ChatContextState
+from pai.orchestration import chat_edit
 from pai.orchestration.idempotency import IdempotencyKey, IdempotentRunAborted
 from pai.orchestration.orchestrator import (
     OrchestrationError,
@@ -43,7 +44,7 @@ from pai.planning.missing_tools import MissingToolsError
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.security.tokens.stream_ticket import authenticate_stream
 from pai.storage.models import ChatSessionModel
-from pai.storage.repositories.chat import ChatRepository
+from pai.storage.repositories.chat import ChatRepository, MessagePlace, RemovedTurns
 from pai_bus import Event
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -67,6 +68,18 @@ class ChatRequest(BaseModel):
         default_factory=list,
         max_length=MAX_ATTACHMENTS,
         description="Ids of the user's own uploads (POST /documents/uploads) to read with this message",
+    )
+    message_id: str | None = Field(
+        None,
+        pattern=r"^[0-9a-f]{32}$",
+        description="Id the client gives this message, so that it can edit it later without asking the server for the id",
+    )
+    edit_message_id: str | None = Field(
+        None,
+        min_length=1,
+        max_length=128,
+        description="The user's earlier message of this chat that this one replaces: it and everything after it are "
+        "deleted, and the chat goes on from here",
     )
 
 
@@ -282,6 +295,30 @@ async def _run_chat(
     return response
 
 
+async def _is_stored(repo: ChatRepository, request: ChatRequest, session_id: str, user_id: str) -> bool:
+    """Whether this very message was stored by an earlier try (a client that lost its connection sends it again)."""
+    if request.message_id is None:
+        return False
+    place = await repo.message_place(request.message_id)
+    if place is None:
+        return False
+    if place != MessagePlace(session_id=session_id, user_id=user_id, role="user"):
+        raise HTTPException(status_code=409, detail="This message id is already used")
+    return True
+
+
+async def _remove_edited(
+    repo: ChatRepository, request: ChatRequest, session_id: str, user_id: str, orchestrator: TaskOrchestrator
+) -> RemovedTurns:
+    """Take the edited message and everything after it out of the chat; the caller commits."""
+    if not await chat_edit.wait_until_idle(orchestrator, user_id, session_id):
+        raise HTTPException(status_code=409, detail="PAI is still working in this chat. Stop it, then edit the message.")
+    removed = await repo.remove_from(session_id, request.edit_message_id or "", user_id=user_id)
+    if removed is None:
+        raise HTTPException(status_code=404, detail="The message to edit is no longer in this chat")
+    return removed
+
+
 async def _run_chat_turn(
     request: ChatRequest,
     user_id: str,
@@ -314,6 +351,12 @@ async def _run_chat_turn(
         if device is None or getattr(device, "user_id", None) != user_id:
             raise HTTPException(status_code=404, detail="Device not found")
 
+    # 0b. An edited message: it and everything after it go, in the transaction that stores the new text (ISS-0507).
+    resent = await _is_stored(repo, request, session_id, user_id)
+    removed = None
+    if request.edit_message_id and not resent:
+        removed = await _remove_edited(repo, request, session_id, user_id, orchestrator)
+
     # 1. Ensure session exists + persist the user turn
     try:
         await repo.get_or_create_session(
@@ -324,13 +367,16 @@ async def _run_chat_turn(
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail="Session not owned by user") from exc
 
-    await repo.append_message(
-        session_id,
-        "user",
-        request.message,
-        metadata={"attachments": [a.public() for a in attachments]} if attachments else None,
-    )
+    if removed is not None and removed.messages_left == 0:
+        await repo.retitle(session_id, user_id, _title_from_goal(removed.text), _title_from_goal(request.message))
+    if not resent:
+        about: dict[str, Any] = {"attachments": [a.public() for a in attachments]} if attachments else {}
+        if request_id:  # which turns to forget when this message is edited, also when its reply was never stored
+            about["request_id"] = request_id
+        await repo.append_message(session_id, "user", request.message, metadata=about, message_id=request.message_id)
     await db_session.commit()
+    if removed is not None:
+        await chat_edit.forget_removed(orchestrator, user_id, session_id, removed.request_ids)
 
     # 1b. Over the account's usage limit: say so plainly instead of failing a plan. Slash commands call no
     # model, so they still run (/usage shows why); one that starts a full request (/run) is refused like any other.

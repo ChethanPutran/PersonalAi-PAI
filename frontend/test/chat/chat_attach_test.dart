@@ -47,6 +47,8 @@ class _Chat extends FakeChatService {
     String mode = 'text',
     String? idempotencyKey,
     List<String> attachments = const [],
+    String? messageId,
+    String? editMessageId,
     dynamic client,
   }) {
     sentAttachments = attachments;
@@ -68,6 +70,8 @@ class _HeldChat extends FakeChatService {
     String mode = 'text',
     String? idempotencyKey,
     List<String> attachments = const [],
+    String? messageId,
+    String? editMessageId,
     dynamic client,
   }) => stream.stream;
 }

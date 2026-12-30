@@ -43,7 +43,7 @@ from pai.memory.safety import (
     Verdict,
     WriteVerdict,
 )
-from pai.memory.session_forget import forget_session
+from pai.memory.session_forget import forget_requests, forget_session
 from pai.memory.short_term import create_short_term_memory
 from pai.memory.sources import (
     NO_SESSION,
@@ -1477,6 +1477,14 @@ class MemoryManager(Manager):
         self.mark_sessions_deleted([session_id])
         async with self._fact_lock:
             return await forget_session(self, user_id, session_id)
+
+    async def forget_requests(self, user_id: str, session_id: str, request_ids: set[str]) -> dict[str, int]:
+        """Drop the turns of some requests of a chat that goes on (its message was edited, ISS-0507;
+        ``pai.memory.session_forget``). A layer that failed is ``-1``."""
+        if not request_ids:
+            return {}
+        await self._ensure_initialized()
+        return await forget_requests(self, user_id, session_id, request_ids)
 
     async def forget_user(self, user_id: str) -> dict[str, int | bool]:
         """Delete everything remembered about one user, in every layer (account deletion, ISS-0180).

@@ -10,11 +10,12 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from pydantic import BaseModel
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from pai.storage.models import ChatMessageModel, ChatSessionModel, DeletedSessionModel
+from pai.storage.models import ChatMessageModel, ChatSessionModel, DeletedSessionModel, SessionSummaryModel
 
 #: How much of a message the sessions list reads for its preview line (the preview itself is shorter).
 LAST_MESSAGE_HEAD_CHARS = 400
@@ -60,6 +61,22 @@ def _snippet(text: str, query: str, width: int) -> str:
     start = max(0, at - width // 3)
     end = min(len(flat), start + width)
     return ("…" if start else "") + flat[start:end] + ("…" if end < len(flat) else "")
+
+
+class MessagePlace(BaseModel):
+    """Where a stored message is."""
+
+    session_id: str
+    user_id: str
+    role: str
+
+
+class RemovedTurns(BaseModel):
+    """What :meth:`ChatRepository.remove_from` took out of a chat."""
+
+    text: str  # the edited message as it was sent
+    request_ids: set[str]  # the requests the removed messages belonged to
+    messages_left: int
 
 
 def _now() -> datetime:
@@ -319,6 +336,19 @@ class ChatRepository:
             await session.flush()
             return True
 
+    async def retitle(self, session_id: str, user_id: str, given: str, title: str) -> None:
+        """Rename the chat when it still has the title ``given`` to it from its first message (not one the user chose)."""
+        async with self._session() as session:
+            await session.execute(
+                update(ChatSessionModel)
+                .where(
+                    ChatSessionModel.id == session_id,
+                    ChatSessionModel.user_id == user_id,
+                    ChatSessionModel.title == given[:256],
+                )
+                .values(title=title[:256])
+            )
+
     async def delete_session(self, session_id: str, user_id: str) -> bool:
         async with self._session() as session:
             result = await session.execute(
@@ -346,10 +376,12 @@ class ChatRepository:
         task_id: str | None = None,
         status: str | None = None,
         metadata: dict[str, Any] | None = None,
+        message_id: str | None = None,
     ) -> ChatMessageModel:
+        """Store one message. ``message_id``: the id its sender chose (checked by the caller to be free), else a new one."""
         async with self._session() as session:
             msg = ChatMessageModel(
-                id=_new_id(),
+                id=message_id or _new_id(),
                 session_id=session_id,
                 role=role,
                 content=content,
@@ -369,6 +401,57 @@ class ChatRepository:
 
             await session.flush()
             return msg
+
+    async def message_place(self, message_id: str) -> MessagePlace | None:
+        """Which chat a message id is taken in (any user's: the caller compares), or None while it is free."""
+        async with self._session() as session:
+            query = (
+                select(ChatMessageModel.session_id, ChatSessionModel.user_id, ChatMessageModel.role)
+                .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
+                .where(ChatMessageModel.id == message_id)
+            )
+            row = (await session.execute(query)).one_or_none()
+            return MessagePlace(session_id=row[0], user_id=row[1], role=row[2]) if row is not None else None
+
+    async def remove_from(self, session_id: str, message_id: str, *, user_id: str) -> RemovedTurns | None:
+        """Delete the user's own message ``message_id`` and everything after it in the chat (it was edited, ISS-0507).
+
+        None, and nothing is touched, when the user's chat holds no such message of theirs. The running summary goes
+        too when it covers a removed message. The caller commits, together with the message that takes its place.
+        """
+        async with self._session() as session:
+            query = (
+                select(ChatMessageModel, ChatSessionModel)
+                .join(ChatSessionModel, ChatSessionModel.id == ChatMessageModel.session_id)
+                .where(
+                    ChatMessageModel.id == message_id,
+                    ChatMessageModel.session_id == session_id,
+                    ChatMessageModel.role == "user",
+                    ChatSessionModel.user_id == user_id,
+                )
+            )
+            found = (await session.execute(query)).one_or_none()
+            if found is None:
+                return None
+            edited, chat = found
+            text = edited.content
+            in_chat = ChatMessageModel.session_id == session_id
+            onwards = or_(
+                ChatMessageModel.created_at > edited.created_at,
+                and_(ChatMessageModel.created_at == edited.created_at, ChatMessageModel.id >= edited.id),
+            )
+            metadata = (await session.execute(select(ChatMessageModel.metadata_json).where(in_chat, onwards))).scalars()
+            requests = {str((m or {}).get("request_id") or "") for m in metadata} - {""}
+            await session.execute(delete(ChatMessageModel).where(in_chat, onwards))
+            left = int((await session.execute(select(func.count(ChatMessageModel.id)).where(in_chat))).scalar_one())
+            chat.message_count = left
+            await session.execute(
+                delete(SessionSummaryModel).where(
+                    SessionSummaryModel.session_id == session_id, SessionSummaryModel.covered_count > left
+                )
+            )
+            await session.flush()
+            return RemovedTurns(text=text, request_ids=requests, messages_left=left)
 
     # ---- NEW: recent messages for prompt injection ----
 

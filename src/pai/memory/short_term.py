@@ -164,6 +164,22 @@ class ShortTermMemory:
             )
             return before - len(self._store)
 
+    async def forget_requests(self, user_id: str, session_id: str, request_ids: set[str]) -> int:
+        """Drop the records of some requests of one user's chat. Returns how many."""
+        if not user_id or not session_id:
+            raise ValueError("user_id and session_id are required")
+        async with self._lock:
+            kept = [
+                r
+                for r in self._store
+                if r.user_id != user_id
+                or r.session_id != session_id
+                or r.metadata.get("request_id") not in request_ids
+            ]
+            removed = len(self._store) - len(kept)
+            self._store = deque(kept, maxlen=self.max_size)
+            return removed
+
     async def clear(
         self,
         *,

@@ -303,6 +303,16 @@ class EpisodicMemory:
         await conn.commit()
         return int(cursor.rowcount or 0)
 
+    async def delete_many(self, user_id: str, episode_ids: list[str]) -> int:
+        """Delete these episodes of one user. Returns rows deleted."""
+        _require_user(user_id)
+        conn = await self._check_connection()
+        cursor = await conn.executemany(
+            "DELETE FROM episodes WHERE user_id = ? AND id = ?", [(user_id, episode_id) for episode_id in episode_ids]
+        )
+        await conn.commit()
+        return max(0, int(cursor.rowcount or 0))
+
     async def prune(self, *, max_age_days: int, max_per_user: int) -> int:
         """Retention: drop episodes older than ``max_age_days`` and keep at most
         ``max_per_user`` newest per user. Returns rows deleted."""

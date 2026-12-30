@@ -121,6 +121,9 @@ mark.hit.cur{background:rgba(255,150,0,.65);outline:1px solid rgba(255,150,0,.9)
 .msg-acts{order:9;display:flex;gap:2px;margin-top:4px}
 .msg-acts button{border:0;background:none;color:var(--mut);cursor:pointer;padding:6px;border-radius:7px;line-height:0}
 .msg-acts button:hover,.msg-acts button:focus-visible{color:var(--fg);background:var(--code)}
+.msg.editing .bubble{outline:2px solid currentColor;outline-offset:2px}
+.editbar{display:flex;align-items:center;justify-content:space-between;gap:10px;max-width:820px;margin:0 auto 6px;color:var(--mut);font-size:13px}
+.editbar[hidden]{display:none}
 .msg.pending .msg-acts,.msg.voice.live .msg-acts{display:none}
 @media (pointer:coarse){.msg-acts button{padding:13px}}
 .status{color:var(--mut);font-size:.9rem;display:flex;align-items:center;gap:8px}
@@ -365,6 +368,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
       <div class="banner" id="banner" hidden role="alert"></div>
       <div class="cmds" id="cmds" role="listbox" aria-label="Slash commands" hidden></div>
       <div class="live" id="live" aria-live="polite" hidden></div>
+      <div class="editbar" id="editbar" role="status" hidden><span>Editing your message. Sending it deletes everything below it.</span><button class="btn ghost" id="editcancel" type="button">Cancel</button></div>
       <form class="box" id="form">
         <textarea id="input" rows="1" placeholder="Ask PAI to do something, or type / for commands" aria-label="Message" maxlength="8000"></textarea>
         <button class="btn mic" id="mic" type="button" aria-label="Start voice conversation" aria-pressed="false" title="Talk to PAI"><svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
@@ -405,7 +409,7 @@ async function api(path, opts = {}){
   if (r.status === 401) { signOut(); throw new Error("Session ended"); }
   if (r.status === 204) return null;
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(errText(d));
+  if (!r.ok) throw Object.assign(new Error(errText(d)), { status: r.status });
   return d;
 }
 function signOut(e){ if (e && e.preventDefault) e.preventDefault(); if (window.PAIWebDevice) PAIWebDevice.stop(); endServerSession(store.get(TOKEN_KEY)); store.del(TOKEN_KEY); location.replace("/#account"); }
@@ -517,8 +521,31 @@ $("savebtn").onclick = async () => {
   try { await api("/saved-prompts", { method: "POST", body: { text } }); showBanner(""); if ($("extras")) loadExtras(); }
   catch (e) { showBanner(e.message); }
 };
-function addUser(text){ const m = el("div", "msg user"), b = el("div", "bubble", text);
-  m.append(b, PAIMessageActions.create(el, { text: () => b.textContent, onEdit: t => useText(PAIMessageActions.withDraft($("input").value, t)) })); thread.append(m); return m; }
+function addUser(text, id){ const m = el("div", "msg user"), b = el("div", "bubble", text); m.dataset.mid = id || "";
+  m.append(b, PAIMessageActions.create(el, { text: () => b.textContent, onEdit: t => startEdit(m, t) })); thread.append(m); return m; }
+/* ---------- editing a sent message: it and everything below it are replaced when the new text is sent (ISS-0507) ---------- */
+let editing = null;   // { m: the message, draft: what was in the box before }
+function startEdit(m, text){
+  const draft = editing ? editing.draft : $("input").value;
+  if (editing) editing.m.classList.remove("editing");
+  editing = { m, draft }; m.classList.add("editing"); $("editbar").hidden = false; useText(text);
+}
+function endEdit(restore){
+  if (!editing) return null;
+  const { m, draft } = editing; editing = null; m.classList.remove("editing"); $("editbar").hidden = true;
+  if (restore) useText(draft);
+  return m;
+}
+/* The saved message the edited one stands for (null: it never reached the server), then off the page with the rest. */
+async function cutFrom(m){
+  const later = [];
+  for (let x = m; x; x = x.nextElementSibling) if (x.matches(".msg.user")) later.push({ id: x.dataset.mid, text: x.querySelector(".bubble").textContent });
+  let saved = [];
+  if (sessionId) try { saved = (await api("/chat/sessions/" + encodeURIComponent(sessionId))).messages; } catch (e) { if (e.status !== 404) throw e; }
+  while (m.nextSibling) m.nextSibling.remove();
+  m.remove(); compactionUi(null);
+  return PAIMessageActions.editTarget(saved, later);
+}
 function addBot(){ const m = el("div", "msg bot"), b = el("div", "bubble");
   m.append(b, PAIMessageActions.create(el, { text: () => b.source || b.textContent })); thread.append(m); return { m, b }; }
 function showReply(b, text){ b.source = text; b.innerHTML = markdown(text); }   // Copy gives the reply as written
@@ -677,8 +704,8 @@ async function openSession(id, term){ if (typeof voiceStop === "function") voice
   closeSide(); showBanner("");
   try {
     const d = await api("/chat/sessions/" + encodeURIComponent(id));
-    sessionId = id; thread.replaceChildren();
-    for (const m of d.messages) m.role === "user" ? addUser(m.content) : addHistoryBot(m);
+    endEdit(true); sessionId = id; thread.replaceChildren();
+    for (const m of d.messages) m.role === "user" ? addUser(m.content, m.id) : addHistoryBot(m);
     compactionUi(d.context); cmpWatch++; if (d.context && d.context.compacting) watchCompaction(id);
     setTitle(d.session.title); history.replaceState(null, "", "?s=" + encodeURIComponent(id));
     renderList();
@@ -688,7 +715,7 @@ async function openSession(id, term){ if (typeof voiceStop === "function") voice
 }
 function newChat(){ if (typeof voiceStop === "function") voiceStop();
   if (busy) return;
-  closeFind(); sessionId = null; setTitle(""); history.replaceState(null, "", location.pathname);
+  endEdit(true); closeFind(); sessionId = null; setTitle(""); history.replaceState(null, "", location.pathname);
   hello(); renderList(); closeSide(); showBanner(""); $("input").focus();
 }
 async function renameSession(s){
@@ -798,15 +825,23 @@ async function* sse(stream, onBytes){
     }
   }
 }
-async function send(text){
+/* What the message box sends; suggestions and skill buttons call `send` themselves and never replace a message. */
+function submitText(){ const text = $("input").value; if (busy || !text.trim() || runUi(text)) return; send(text, endEdit(false)); }
+async function send(text, edited){
   text = (text || "").trim(); if (!text || busy) return;
   if (!deviceId) deviceId = (window.PAIWebDevice && (PAIWebDevice.id() || await PAIWebDevice.start(token))) || null;
   if (!deviceId) { showBanner("Couldn't register this browser as a device, so PAI can't tell where the request came from. Reload and try again."); return; }
   showBanner("");
+  let replaces = null;
+  if (edited) {
+    setBusy(true);
+    try { replaces = await cutFrom(edited); } catch (e) { setBusy(false); startEdit(edited, text); showBanner(e.message === "Failed to fetch" ? "Can't reach the server." : e.message); return; }
+  }
   if (!thread.querySelector(".msg")) thread.replaceChildren();
   cmpWatch++; for (const x of thread.querySelectorAll(".cmp-row")) x.remove();
   const fresh = !sessionId; if (fresh) sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).replace(/-/g, "");
-  addUser(text); const { m, b } = addBot(); m.classList.add("pending");
+  const mid = PAIMessageActions.newId();
+  addUser(text, mid); const { m, b } = addBot(); m.classList.add("pending");
   const steps = stepsBox(), skill = PAISkillRun.create(el); m.insertBefore(skill.box, b); m.insertBefore(steps.box, b);
   $("input").value = ""; autosize(); if (!$("find").hidden) closeFind(); stick = true; toBottom(true); setBusy(true);
   abort = new AbortController();
@@ -815,7 +850,7 @@ async function send(text){
   try {
     const r = await fetch(API + "/chat/stream", { method: "POST", signal: abort.signal,
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-      body: JSON.stringify({ device_id: deviceId, message: text, mode: "text", session_id: sessionId }) });
+      body: JSON.stringify({ device_id: deviceId, message: text, mode: "text", session_id: sessionId, message_id: mid, ...(replaces ? { edit_message_id: replaces } : {}) }) });
     if (r.status === 401) { signOut(); return; }
     if (!r.ok) throw new Error(errText(await r.json().catch(() => ({}))));
     // The connection may die without closing: the reply is then read from the saved chat (reply-recovery.js).
@@ -839,6 +874,11 @@ async function send(text){
     if (e.name === "AbortError") { if (!final && !failed) reply = reply || "(stopped)"; } else failed = e.message === "Failed to fetch" ? "Can't reach the server." : e.message;
   } finally { if (watching) watching.stop(); abort = null; closeApproval(); setBusy(false); m.classList.remove("pending"); steps.finish(final, failed); }
 
+  if (replaces && failed && !reply) {   // refused or cut off: show what the server really holds
+    await openSession(chat); showBanner(failed);
+    if (!thread.querySelector('[data-mid="' + mid + '"]')) useText(text);
+    return;
+  }
   if (failed && !reply) { b.className = "bubble err"; b.textContent = failed; }
   else {
     const body = (final && (!reply || final.status !== "completed")) ? final.message : reply;
@@ -1015,9 +1055,11 @@ $("input").addEventListener("keydown", e => {
     if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && $("input").value.trim() !== "/" + cmdShown[cmdSel].name)) { e.preventDefault(); pickCmd(cmdShown[cmdSel]); return; }
     if (e.key === "Escape") { $("cmds").hidden = true; return; }
   }
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!busy && !runUi($("input").value)) send($("input").value); }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitText(); }
+  if (e.key === "Escape" && editing) endEdit(true);
 });
-$("form").addEventListener("submit", e => { e.preventDefault(); if (busy) { abort && abort.abort(); } else if (!runUi($("input").value)) send($("input").value); });
+$("form").addEventListener("submit", e => { e.preventDefault(); if (busy) { abort && abort.abort(); } else submitText(); });
+$("editcancel").onclick = () => endEdit(true);
 $("new").onclick = newChat; $("signout").onclick = signOut; PaiSiteHeader.onSignOut(signOut);
 const openSide = () => document.body.classList.add("open"), closeSide = () => document.body.classList.remove("open");
 $("menu").onclick = openSide; $("scrim").onclick = closeSide;

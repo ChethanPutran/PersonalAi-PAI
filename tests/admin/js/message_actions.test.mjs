@@ -28,13 +28,11 @@ test("a copy that failed never says Copied", async t => {
   assert.equal(copy.attrs["aria-label"], "Couldn't copy");
 });
 
-test("edit hands over the text and keeps a draft", () => {
+test("edit hands over the text", () => {
   let got = null;
   const kids = A.create(el, { text: () => "find my logs", onEdit: s => { got = s; } }).kids;
   kids[1].onclick();
   assert.equal(got, "find my logs");
-  assert.equal(A.withDraft("  ", "a"), "a");
-  assert.equal(A.withDraft("draft", "a"), "draft\na");
 });
 
 test("without the clipboard API, or when it refuses, a selected text box is copied", async () => {
@@ -44,4 +42,19 @@ test("without the clipboard API, or when it refuses, a selected text box is copi
     assert.equal(await A.copyText("hello", { navigator, document }), true);
     assert.ok(box.value === "hello" && box.gone);
   }
+});
+
+test("a message id is 32 hex digits, as the server asks", () => {
+  assert.equal(A.newId(n => new Uint8Array(n).fill(10)), "0a".repeat(16));
+  assert.match(A.newId(), /^[0-9a-f]{32}$/);
+  assert.notEqual(A.newId(), A.newId());
+});
+
+test("the message to replace is the edited one, or the first after it that was saved", () => {
+  const saved = [{ id: "1", role: "user", content: "hi" }, { id: "2", role: "assistant", content: "b" }, { id: "3", role: "user", content: "b" }, { id: "5", role: "user", content: "hi " }];
+  assert.equal(A.editTarget(saved, [{ id: "1", text: "hi" }, { id: "3", text: "b" }]), "1");
+  assert.equal(A.editTarget(saved, [{ id: "lost", text: "hi" }, { id: "3", text: "b" }]), "3");   // never reached the server
+  assert.equal(A.editTarget(saved, [{ id: "", text: "hi" }]), "5");   // a spoken one has no id here: the newest with its words
+  assert.equal(A.editTarget(saved, [{ id: "2", text: "b" }]), null);   // never a reply
+  assert.equal(A.editTarget([], [{ id: "1", text: "hi" }]), null);
 });

@@ -10,8 +10,8 @@
 | Status | Approved (as built) |
 | Implementation status | Partially Implemented (every Dart folder now audited at the level in the Audit column; `ui/` partly; nothing run on a device) |
 | Owner | Frontend |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.1 |
+| Created / Updated | 2026-12-11 / 2026-12-30 |
+| Version | 1.3 |
 | Related Documents | [app_architecture.md](app_architecture.md), [api_client_and_realtime.md](api_client_and_realtime.md), [device_plugin_runtime.md](device_plugin_runtime.md) |
 | Related ADRs | none yet |
 | Implementation References | `frontend/lib/<folder>` and `frontend/lib/ui/<folder>` |
@@ -68,7 +68,11 @@ Dead/odd files: `lib/test.dart` (0 bytes), `ConfirmationService.confirm()` (no c
 - Folders marked unaudited have no status claim here.
 - Screens were not exercised on a device or emulator.
 
-- **Chat message actions** (ISS-0499): Edit does not change the sent message, since PAI already acted on it; the edited text is a new request, and files sent with the old message are not attached again.
+- **Editing a sent message** (ISS-0507) deletes it and everything after it, and the chat goes on from the new text in the same chat. Limits:
+  - What PAI did for a removed message is not undone, and what it learned about the user from it stays.
+  - Files sent with the old message are not attached again (the bar above the composer says so).
+  - A chat in which a request is still running is not edited (409): stop it first.
+  - "Try again" as the edited text can still refer to the plan of a removed message, since plan records are kept.
 
 ## 6. Change History
 
@@ -77,3 +81,4 @@ Dead/odd files: `lib/test.dart` (0 bytes), `ConfirmationService.confirm()` (no c
 | 2026-12-11 | 1.0 | First audited document | Audit pass |
 | 2026-12-11 | 1.1 | Deep audit: every folder audited or explicitly unaudited; dead code and test gaps listed | Deep audit |
 | 2026-12-30 | 1.2 | Copy and Edit under chat messages (`ui/chat/message_actions.dart`, web `message-actions.js`) | ISS-0499 |
+| 2026-12-30 | 1.3 | Edit replaces the message and everything after it, in the same chat | ISS-0507 |

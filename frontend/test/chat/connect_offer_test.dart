@@ -21,6 +21,8 @@ class _Chat extends FakeChatService {
     String mode = 'text',
     String? idempotencyKey,
     List<String> attachments = const [],
+    String? messageId,
+    String? editMessageId,
     dynamic client,
   }) => Stream.value(
     ChatStreamDone(
