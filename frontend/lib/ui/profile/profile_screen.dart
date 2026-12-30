@@ -5,6 +5,7 @@ import 'package:pai_mobile/models/device.dart';
 import '../../channels/log_streaming.dart';
 import '../../device/resource_sharing.dart';
 import '../../cloud_server/cloud_server.dart';
+import '../../core/pai_links.dart';
 import '../../device/remote_access.dart';
 import '../../models/user.dart';
 import '../../profile/account_service.dart';
@@ -57,6 +58,9 @@ class ProfileScreen extends StatefulWidget {
   /// The user's PAI-managed cloud server (Devices tab). When null the section is hidden.
   final CloudServerController? cloudServer;
 
+  /// "Open this section" from another screen ([PaiLinkKind.setting], e.g. Devices' "Start a cloud server").
+  final PaiLinks? links;
+
   const ProfileScreen({
     super.key,
     required this.service,
@@ -70,6 +74,7 @@ class ProfileScreen extends StatefulWidget {
     this.serverSection,
     this.deviceRepository,
     this.cloudServer,
+    this.links,
   });
 
   @override
@@ -102,9 +107,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
     widget.settings.addListener(_onSettings);
     widget.deviceRepository?.addListener(_onPresence);
     widget.cloudServer?.addListener(_onCloudServer);
+    widget.links?.addListener(_onLinkSoon);
     _cloudDeviceId = widget.cloudServer?.server?.deviceId;
     UpdateService.instance.start(api: widget.service.api); // app updates: background checks (Android)
     _load();
+    _onLinkSoon(); // the link that opened this tab may be waiting already
+  }
+
+  /// After the frame, never at once: the link comes with a tab change, which can build this screen again (a screen
+  /// opened from the phone's More page is drawn in another place), and a page pushed before that would be lost.
+  void _onLinkSoon() => WidgetsBinding.instance.addPostFrameCallback((_) => _onLink());
+
+  /// Opens the Settings section another screen asked for: its page on a phone, beside the list on a desktop, its tab
+  /// in the HUD look.
+  void _onLink() {
+    if (!mounted) return;
+    final link = widget.links?.take(const {
+      PaiLinkKind.setting,
+    }, canOpen: (l) => l.id == PaiSettingLink.cloudServer && widget.cloudServer != null);
+    if (link == null) return;
+    if (context.design.brackets) {
+      setState(() => _tab = _ProfileTab.devices);
+    } else if (paiIsPhone(context)) {
+      _quietOpen(context, _QuietSection.cloud);
+    } else {
+      setState(() => _quietSection = _QuietSection.cloud);
+    }
   }
 
   String? _cloudDeviceId;
@@ -138,6 +166,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void didUpdateWidget(covariant ProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.service != widget.service) UpdateService.instance.attachApi(widget.service.api);
+    if (oldWidget.links != widget.links) {
+      oldWidget.links?.removeListener(_onLinkSoon);
+      widget.links?.addListener(_onLinkSoon);
+    }
   }
 
   @override
@@ -145,6 +177,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     widget.settings.removeListener(_onSettings);
     widget.deviceRepository?.removeListener(_onPresence);
     widget.cloudServer?.removeListener(_onCloudServer);
+    widget.links?.removeListener(_onLinkSoon);
     _quietTick.dispose();
     super.dispose();
   }

@@ -90,6 +90,22 @@ void main() {
     expect(_shown('screen: Documents'), findsNothing);
   });
 
+  testWidgets('More opens again where it was scrolled to, after a screen opened from it', (t) async {
+    await pumpHud(t, const _Host(), size: const Size(390, 844), look: AppLook.quiet);
+    await t.tap(find.byKey(const Key('nav-more')));
+    await t.pumpAndSettle();
+    final list = find.descendant(of: find.byKey(const Key('more-sheet')), matching: find.byType(Scrollable));
+    await t.scrollUntilVisible(find.byKey(const Key('more-Notes')), 100, scrollable: list);
+    final scrolled = t.state<ScrollableState>(list).position.pixels;
+    expect(scrolled, greaterThan(0), reason: 'Notes is below the first screenful of the More page');
+    await t.tap(find.byKey(const Key('more-Notes')));
+    await t.pumpAndSettle();
+    expect(_shown('screen: Notes'), findsOneWidget);
+    await t.tap(find.byKey(const Key('more-back')));
+    await t.pumpAndSettle();
+    expect(t.state<ScrollableState>(list).position.pixels, scrolled);
+  });
+
   testWidgets('primary tab A -> More -> B shows B', (t) async {
     await pumpHud(t, const _Host(), size: const Size(390, 844), look: AppLook.quiet);
     await t.tap(find.byKey(const Key('tab-Devices')));

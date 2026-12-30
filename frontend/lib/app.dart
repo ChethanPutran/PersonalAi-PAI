@@ -57,6 +57,7 @@ import 'plugins/reconcile_gate.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/notifications/notification_service.dart';
 import 'package:pai_mobile/notifications/push_service.dart';
@@ -1047,6 +1048,22 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
     }
   }
 
+  /// [setState], or after the current frame when the widget tree is being built. A screen may call back into the app
+  /// while it is first built (the Capabilities tab does, and every tab is built again when the phone's More page
+  /// closes). A release build has no assert to refuse that: the app stays marked dirty without ever being built again,
+  /// so it no longer follows the selected tab (ISS-0499).
+  void _setStateOutsideBuild(VoidCallback change) {
+    if (!mounted) return;
+    final scheduler = SchedulerBinding.instance;
+    if (scheduler.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+      setState(change);
+      return;
+    }
+    scheduler.addPostFrameCallback((_) {
+      if (mounted) setState(change);
+    });
+  }
+
   Future<void> _refreshDevicesAfterConnect() async {
     final repo = _deviceRepository;
     final id = deviceId;
@@ -1062,8 +1079,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
 
     // Optimistically flip the local copy so the UI updates instantly.
     final current = _device;
-    if (current != null && current.id == id && mounted) {
-      setState(() => _device = current.copyWith(status: 'online', connected: true, isCurrent: true));
+    if (current != null && current.id == id) {
+      _setStateOutsideBuild(() => _device = current.copyWith(status: 'online', connected: true, isCurrent: true));
     }
 
     // Then fetch authoritative state from the backend.
@@ -1809,7 +1826,12 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         onAddDevice: _appearance.look == AppLook.quiet
             ? _openAddDevice
             : () => setState(() => page = PaiTab.profile.index),
-        onStartCloudServer: _cloudServer == null ? null : () => setState(() => page = PaiTab.profile.index),
+        onStartCloudServer: _cloudServer == null
+            ? null
+            : () {
+                _links.open(const PaiLink(PaiLinkKind.setting, PaiSettingLink.cloudServer));
+                setState(() => page = PaiTab.profile.index);
+              },
         onOpenTerminal: (d) => _openTerminal(onDevice: d.id),
         terminalPage: _terminalApi == null
             ? null
@@ -1847,6 +1869,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         serverSection: _serverSection(signedIn: true),
         deviceRepository: _deviceRepository,
         cloudServer: _cloudServer,
+        links: _links,
       ),
       if (kDebugMode) PaiTab.test: TestTaskScreen(pluginManager: _pluginManager!, runner: _testTaskRunner!),
     };
