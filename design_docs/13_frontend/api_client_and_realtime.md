@@ -61,3 +61,7 @@ records them.
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited document | Audit pass |
+
+## Change history (2026-12-30)
+
+- ISS-0496 fixed: a chat reply stream that goes silent for 40 s (the server writes a keep-alive every 15 s) is finished from the saved chat, asked every 5 s for at most 15 minutes. The app: `SseClient.post(silence:)`, `ChatStreamSilence`, `lib/chat/reply_recovery.dart`. The web chat: `src/pai/api/user/reply-recovery.js`. Neither closes the stream first (closing it stops a request that still runs) nor sends the message again (it could run twice). After a recovery the app drops the progress card, whose last steps are unknown. Tests: `test/chat/reply_recovery_test.dart`, `tests/admin/js/reply_recovery.test.mjs`, `tests/server/test_reply_recovery_script.py`.

@@ -374,6 +374,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 <script src="/web-device.js"></script>
 <script src="/voice-prefs.js"></script>
 <script src="/voice-captions.js"></script>
+<script src="/reply-recovery.js"></script>
 <script src="/approval-dialog.js"></script>
 <script src="/prompt-tools.js"></script>
 <script src="/skill-run.js"></script>
@@ -774,10 +775,11 @@ $("fq").addEventListener("keydown", e => {
 
 /* ---------- sending (SSE over fetch so the Authorization header works) ---------- */
 function setBusy(b){ busy = b; const s = $("send"); s.textContent = b ? "Stop" : "Send"; s.setAttribute("aria-label", b ? "Stop" : "Send"); }
-async function* sse(stream){
+async function* sse(stream, onBytes){
   const reader = stream.getReader(), dec = new TextDecoder(); let buf = "";
   for (;;) {
     const { done, value } = await reader.read(); if (done) break;
+    if (onBytes) onBytes();
     buf += dec.decode(value, { stream: true });
     let i; while ((i = buf.indexOf("\n\n")) >= 0) {
       const block = buf.slice(0, i); buf = buf.slice(i + 2);
@@ -799,14 +801,19 @@ async function send(text){
   const steps = stepsBox(), skill = PAISkillRun.create(el); m.insertBefore(skill.box, b); m.insertBefore(steps.box, b);
   $("input").value = ""; autosize(); if (!$("find").hidden) closeFind(); stick = true; toBottom(true); setBusy(true);
   abort = new AbortController();
-  let reply = "", final = null, failed = null, waiting = null;
+  let reply = "", final = null, failed = null, waiting = null, watching = null;
+  const chat = sessionId, ctl = abort;
   try {
     const r = await fetch(API + "/chat/stream", { method: "POST", signal: abort.signal,
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify({ device_id: deviceId, message: text, mode: "text", session_id: sessionId }) });
     if (r.status === 401) { signOut(); return; }
     if (!r.ok) throw new Error(errText(await r.json().catch(() => ({}))));
-    for await (const [ev, d] of sse(r.body)) {
+    // The connection may die without closing: the reply is then read from the saved chat (reply-recovery.js).
+    watching = PAIReplyRecovery.watch({ text, load: async () => (await api("/chat/sessions/" + encodeURIComponent(chat))).messages,
+      onReply: d => { final = { message: d.content, status: d.status || "completed", tasks: d.tasks || [] }; reply = ""; ctl.abort(); },
+      onGiveUp: () => { failed = "The connection was lost and no answer has been saved. Open this chat again to check."; ctl.abort(); } });
+    for await (const [ev, d] of sse(r.body, watching.alive)) {
       if (ev === "status") steps.note(d);
       else if (ev === "plan") steps.plan(d);
       else if (ev === "step") steps.step(d);
@@ -820,8 +827,8 @@ async function send(text){
       else if (ev === "error") failed = d.message || "Something went wrong.";
     }
   } catch (e) {
-    if (e.name === "AbortError") { reply = reply || "(stopped)"; } else failed = e.message === "Failed to fetch" ? "Can't reach the server." : e.message;
-  } finally { abort = null; closeApproval(); setBusy(false); steps.finish(final, failed); }
+    if (e.name === "AbortError") { if (!final && !failed) reply = reply || "(stopped)"; } else failed = e.message === "Failed to fetch" ? "Can't reach the server." : e.message;
+  } finally { if (watching) watching.stop(); abort = null; closeApproval(); setBusy(false); steps.finish(final, failed); }
 
   if (failed && !reply) { b.className = "bubble err"; b.textContent = failed; }
   else {

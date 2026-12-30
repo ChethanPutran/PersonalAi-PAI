@@ -44,6 +44,9 @@ class ChatService {
     }
   }
 
+  /// The server writes at least a keep-alive every 15 s; without any byte for this long the connection is dead.
+  static const _streamSilence = Duration(seconds: 40);
+
   /// Streams the reply token-by-token (`POST /chat/stream`, SSE).
   ///
   /// The same [idempotencyKey] can be reused for the non-streaming fallback
@@ -68,6 +71,7 @@ class ChatService {
         'session_id': ?_sessionId,
         if (attachments.isNotEmpty) 'attachments': attachments,
       },
+      silence: _streamSilence,
     );
     // Not `async*`: that would hold back a cancel (Stop) until the next event (ISS-0465).
     return events

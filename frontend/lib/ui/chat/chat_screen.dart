@@ -18,6 +18,7 @@ import '../../chat/chat_service.dart';
 import '../../chat/chat_handoff.dart';
 import '../../chat/chat_attachments.dart';
 import '../../chat/chat_stream.dart';
+import '../../chat/reply_recovery.dart';
 import '../../chat/request_progress.dart';
 import '../../chat/dictation.dart';
 import '../../chat/dropped_files.dart';
@@ -95,6 +96,7 @@ class _ChatScreenState extends State<ChatScreen> {
   // doesn't exist until startNewSession() runs (or an existing one is
   // restored). Set asynchronously in _initStatusService.
   ChatStatusService? _statusService;
+  ReplyRecovery? _recovery; // of the reply being written
   ConfirmationService? _confirmationService;
   // Stages and tool steps of the request running now (tap the status to read them), and of each finished reply.
   RequestProgress? _progress;
@@ -211,6 +213,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _recovery?.stop();
     _authListener?.removeListener(_onAuthChanged);
     widget.handoff?.removeListener(_onHandoff);
     _statusService?.dispose();
@@ -573,6 +576,23 @@ class _ChatScreenState extends State<ChatScreen> {
         attachments: attachments,
       ),
     );
+    ChatMessage? recovered;
+    var lost = false;
+    final sid = widget.service.sessionId;
+    final recovery = _recovery = sid == null
+        ? null
+        : ReplyRecovery(
+            load: () => widget.service.loadSession(sid),
+            text: text,
+            onReply: (reply) {
+              recovered = reply;
+              unawaited(events.cancel()); // the request is over: nothing is left to stop on the server
+            },
+            onGiveUp: () {
+              lost = true;
+              unawaited(events.cancel());
+            },
+          );
     var stopped = false;
     void stop() {
       stopped = true;
@@ -585,6 +605,8 @@ class _ChatScreenState extends State<ChatScreen> {
       while (await events.moveNext()) {
         final ev = events.current;
         switch (ev) {
+          case ChatStreamSilence():
+            ev.silent ? recovery?.start() : recovery?.stop();
           case ChatStreamStatus():
             // the header comes from the status WS; this keeps the full list, each line timed by the server
             progress.note(ev.stage, ev.message, elapsedMs: ev.elapsedMs);
@@ -627,6 +649,17 @@ class _ChatScreenState extends State<ChatScreen> {
             throw StateError(ev.message);
         }
       }
+      if (!stopped && (recovered != null || lost)) {
+        flush?.cancel();
+        flush = null;
+        showAssistant(
+          recovered?.content ??
+              '${buf.toString()}\n\nThe connection was lost and no answer has been saved. '
+                      'Open this chat again to check.'
+                  .trim(),
+        );
+        return;
+      }
       if (stopped) {
         flush?.cancel();
         flush = null;
@@ -657,10 +690,13 @@ class _ChatScreenState extends State<ChatScreen> {
       _offersByMessage[msgId] = res.connect;
       if (res.status != 'superseded') showAssistant(res.message);
     } finally {
+      recovery?.stop();
+      if (identical(_recovery, recovery)) _recovery = null;
       _stopTurn = null;
       flush?.cancel();
       progress.finish(failed: failedTurn, totalMs: totalMs);
-      if (!progress.isEmpty) _progressByMessage[msgId] = progress;
+      // After a dead connection the list stops where it was cut: it would show steps as done that may have failed.
+      if (!progress.isEmpty && recovered == null && !lost) _progressByMessage[msgId] = progress;
       if (identical(_progress, progress)) _progress = null;
       if (mounted) setState(() {});
     }
