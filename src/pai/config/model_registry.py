@@ -23,7 +23,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, Field, ValidationError
 
-from pai.common.enums.llm import LLMProviderName, LLMRouteName
+from pai.common.enums.llm import LLMProviderName, LLMRouteName, ReasoningEffort
 from pai.config.models.llm import ModelPrice
 from pai.llm.routes import ROUTES_NEEDING_TOOLS
 
@@ -251,6 +251,27 @@ NEEDS_TOOLS = ROUTES_NEEDING_TOOLS  # the routes whose catalogue entry says need
 NEEDS_VISION = (str(LLMRouteName.VISION),)
 
 
+def reasoning_notes(
+    registry: ModelRegistry, roles: Mapping[str, str], reasoning: Mapping[str, str], kinds: Mapping[str, str]
+) -> list[tuple[str, str]]:
+    """(route, what happens instead) for every reasoning level its model does not take. ``roles``: route -> model;
+    ``kinds``: route -> provider kind. Used by the startup check and by the Settings page."""
+    notes: list[tuple[str, str]] = []
+    for role, effort in reasoning.items():
+        model = roles.get(role) or roles.get(LLMRouteName.DEFAULT, "")
+        info = registry.find_llm(model)
+        kind = kinds.get(role) or (info.provider if info is not None else None)
+        if info is None or effort in info.reasoning_efforts or kind == LOCAL_PROVIDER:
+            continue
+        used = ReasoningEffort.closest_accepted(effort, info.reasoning_efforts)
+        if used is None:
+            notes.append((role, f"{str(effort)!r} is ignored: the reasoning of model {model!r} cannot be controlled"))
+        else:
+            allowed = ", ".join(info.reasoning_efforts)
+            notes.append((role, f"model {model!r} takes only [{allowed}], so {used.value!r} is used instead of {str(effort)!r}"))
+    return notes
+
+
 def check_configured(
     registry: ModelRegistry,
     roles: Mapping[str, str],
@@ -281,16 +302,9 @@ def check_configured(
             out.append(f"{role}: model {model!r} has vision disabled in models.yaml, but the {role} role reads images")
         if info.price is None:
             out.append(f"{role}: model {model!r} has no price in models.yaml")
-    default_model = roles.get("default", "")
-    for role, effort in (reasoning or {}).items():
-        model = roles.get(role) or default_model
-        info = registry.find_llm(model)
-        kind = (kinds or {}).get(role) or (info.provider if info is not None else None)
-        if info is not None and effort not in info.reasoning_efforts and kind != LOCAL_PROVIDER:
-            allowed = ", ".join(info.reasoning_efforts) or "none: its reasoning cannot be controlled"
-            out.append(
-                f"llm_reasoning.{role}: {effort!r} is ignored, model {model!r} accepts [{allowed}] (models.yaml reasoning_efforts)"
-            )
+    out.extend(
+        f"llm_reasoning.{role}: {note}" for role, note in reasoning_notes(registry, roles, reasoning or {}, kinds or {})
+    )
     for kind, name, getter in (("stt", stt, registry.stt_price), ("tts", tts, registry.tts_price)):
         if name and getter(name) is None:
             out.append(f"{kind}: model {name!r} has no price in models.yaml")

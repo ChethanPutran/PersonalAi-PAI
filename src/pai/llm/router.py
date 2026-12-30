@@ -317,7 +317,8 @@ class LLMRouter:
         """Add the role's reasoning level unless the caller already chose one or the provider/model can't take it.
 
         ``planner`` thinks and ``chat`` does not by default (config ``llm_reasoning``); a role with no entry is left
-        to the model (local: the provider's ``thinking``). A value the caller put in ``request.extra`` wins.
+        to the model (local: the provider's ``thinking``). A level the model does not take becomes the closest one it
+        does (``ReasoningEffort.closest_accepted``). A value the caller put in ``request.extra`` wins.
         """
         effort = self._reasoning.get(route or "")
         if not effort:
@@ -326,8 +327,9 @@ class LLMRouter:
         kind = self.kind_of(provider)
         if kind in self._REASONING_PROVIDERS:
             model = str(getattr(request.model, "value", request.model) or "")
-            if "reasoning_effort" not in extra and effort in self._reasoning_support.get(model, ()):
-                request.extra = {**extra, "reasoning_effort": effort}
+            level = ReasoningEffort.closest_accepted(effort, self._reasoning_support.get(model, ()))
+            if "reasoning_effort" not in extra and level is not None:
+                request.extra = {**extra, "reasoning_effort": level.value}
         elif kind in self._THINKING_SWITCH_PROVIDERS and "chat_template_kwargs" not in extra:
             request.extra = {**extra, "chat_template_kwargs": {"enable_thinking": effort != ReasoningEffort.NONE}}
 

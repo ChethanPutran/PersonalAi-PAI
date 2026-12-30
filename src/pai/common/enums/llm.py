@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from enum import StrEnum
 
 
@@ -59,6 +60,20 @@ class ReasoningEffort(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
+
+    @classmethod
+    def closest_accepted(cls, wanted: str, accepted: Collection[str]) -> ReasoningEffort | None:
+        """The level to send for ``wanted`` to a model that takes only ``accepted``: the highest accepted one that is
+        not above it, else the lowest accepted one. None = the model lists no level (or ``wanted`` is not a level).
+
+        Sending nothing instead would leave the model on its own default, which for most models is thinking: a role
+        set to a short think then thought for thousands of tokens (ISS-0489)."""
+        levels = list(cls)  # declared from no thinking to the longest
+        usable = [level for level in levels if level.value in accepted]
+        if not usable or wanted not in levels:
+            return None
+        ceiling = levels.index(cls(wanted))
+        return next((level for level in reversed(usable) if levels.index(level) <= ceiling), usable[0])
 
 
 class LLMModel(StrEnum):

@@ -1,10 +1,12 @@
 """Per-role reasoning effort: sent only for configured roles, to providers known to take it, for models that list it."""
 
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
+from pai.api.routes.system import provider_settings_warnings
 from pai.config.model_registry import check_configured, parse_registry
 from pai.config.models.llm import LLMProviderConfig
 from pai.llm.provider import LLMMessage, LLMRequest
@@ -32,12 +34,51 @@ def test_configured_role_gets_reasoning_effort():
 
 def test_other_roles_providers_and_unsupported_models_are_untouched():
     r = _router({"planner": "none"})
-    chat, other, nomodel, badvalue = _req(), _req(), _req(model="m/fixed"), _req()
+    chat, other, nomodel = _req(), _req(), _req(model="m/fixed")
     r._apply_reasoning(chat, "chat", "airouter")
     r._apply_reasoning(other, "planner", "anthropic")
     r._apply_reasoning(nomodel, "planner", "airouter")  # model does not list any effort
-    _router({"planner": "high"})._apply_reasoning(badvalue, "planner", "airouter")  # value it does not take
-    assert chat.extra == other.extra == nomodel.extra == badvalue.extra == {}
+    assert chat.extra == other.extra == nomodel.extra == {}
+
+
+@pytest.mark.parametrize(
+    ("wanted", "accepted", "sent"),
+    [
+        ("minimal", ("none", "low"), "none"),  # production, 2026-12-30: dropped, so the model thought for 4,000 tokens
+        ("high", ("none", "low"), "low"),
+        ("medium", ("none", "low", "high"), "low"),
+        ("none", ("low",), "low"),  # cannot be switched off: the shortest think, not the model's own default
+        ("low", ("none", "low"), "low"),
+    ],
+)
+def test_a_level_the_model_does_not_take_becomes_the_closest_one_it_does(wanted, accepted, sent):
+    req = _req()
+    router = _router({"planner_correction": wanted}, {"m/controllable": accepted})
+    router._apply_reasoning(req, "planner_correction", "airouter")
+    assert req.extra == {"reasoning_effort": sent}
+
+
+def test_settings_say_which_level_is_sent_instead():
+    reg = parse_registry(
+        {
+            "llm": [
+                {"name": "g/fast", "provider": "airouter", "reasoning_efforts": ["none", "low"]},
+                {"name": "q/local", "provider": "local"},
+            ]
+        }
+    )
+    settings = {
+        "llm_providers": {"gateway": {"kind": "airouter"}, "local": {"kind": "local"}},
+        "llm_routes": {
+            "planner": {"provider": "gateway", "model": "g/fast"},
+            "planner_correction": {"provider": "gateway", "model": "g/fast"},
+            "agent": {"provider": "local", "model": "q/local"},
+        },
+        "llm_reasoning": {"planner": "none", "planner_correction": "minimal", "agent": "medium", "chat": None},
+    }
+    warnings = provider_settings_warnings(SimpleNamespace(model_registry=reg), settings)
+    assert [w["path"] for w in warnings] == ["llm_reasoning.planner_correction"]
+    assert "'none' is used instead of 'minimal'" in warnings[0]["message"]
 
 
 def test_an_explicit_per_request_value_wins():
