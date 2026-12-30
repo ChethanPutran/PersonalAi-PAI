@@ -4,8 +4,8 @@ import pytest
 
 from pai.tasks.failure import FailureClass as C
 from pai.tasks.failure import RecoveryAction as A
-from pai.tasks.failure import classify_failure
-from pai.tasks.models import TaskRetryPolicy
+from pai.tasks.failure import classify_failure, plugin_error_code
+from pai.tasks.models import TaskResult, TaskRetryPolicy
 
 
 @pytest.mark.parametrize(
@@ -81,3 +81,30 @@ def test_our_verification_prefix_wins_over_any_words_in_the_manifests_message():
     assert (
         classify_failure("the request timed out: verification failed later").failure_class is C.TIMEOUT
     )  # not our prefix
+
+
+@pytest.mark.parametrize(
+    "code,cls",
+    [
+        ("file_not_found", C.MISSING_DEPENDENCY),
+        ("not_a_file", C.INVALID_INPUT),
+        ("bad_parameter", C.INVALID_INPUT),
+        ("path_outside_allowed_roots", C.PERMISSION),
+        ("path_denied", C.PERMISSION),
+        ("command_not_whitelisted", C.PERMISSION),
+    ],
+)
+def test_a_plugins_error_code_decides_whatever_its_message_says(code, cls):
+    """ISS-0487: these were all UNKNOWN, so a wrong path was never planned again."""
+    assert classify_failure("Some words about it.", code=code).failure_class is cls
+    assert classify_failure(code).failure_class is cls
+
+
+def test_reading_a_folder_as_a_file_is_a_wrong_input():
+    assert classify_failure("stat_failed: Is a directory").failure_class is C.INVALID_INPUT
+
+
+def test_the_code_is_read_from_a_failed_answer_only():
+    assert plugin_error_code(TaskResult(task_id="t", output={"ok": False, "error": "not_a_file"})) == "not_a_file"
+    assert plugin_error_code(TaskResult(task_id="t", output={"ok": True, "error": "not_a_file"})) is None
+    assert plugin_error_code(None) is None

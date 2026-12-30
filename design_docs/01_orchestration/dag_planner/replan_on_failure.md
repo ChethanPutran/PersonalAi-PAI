@@ -10,7 +10,7 @@
 | Status | Approved |
 | Implementation status | Implemented, off by default; verified against fakes (`tests/orchestration/test_replan.py`, `tests/planning/test_recovery.py`, `tests/prompts/test_goal_decomposition_recovery.py`) AND against the real planning model (`tests/planning/live/test_replan_live.py`, 5 of 5 passed on Qwen3-32B-AWQ, 2026-12-12) |
 | Created / Updated | 2026-12-12 / 2026-12-12 |
-| Version | 1.0 |
+| Version | 1.3 |
 | Related | [staged_planning.md](staged_planning.md) (PAI-ORCH-018, the data channel and taint rule it reuses), [../execution_engine/failure_classification.md](../execution_engine/failure_classification.md) (PAI-ORCH-019, the classes), [../execution_engine/task_verification.md](../execution_engine/task_verification.md) (PAI-ORCH-021, `verification_failed`), [../execution_engine/plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020, the plan versions) |
 | Implementation references | `planning/recovery.py` (`replan_decision`, `failed_steps`, `repeated_calls`, `rename_tasks`, `replan_stage`, `carried_after_failure`), `orchestration/recovery_flow.py` (`RecoveryFlow.replan`, Phase 1b of `_execute_plan_body`), `prompts/planning/goal_decomposition` v1.3.7 (`recovery`), `planning/goal_decomposer.py` (`_render_prompt`), `planning/staging.py` (`stage_digest` names the failure class), `config/models/orchestration.py` (`replan_on_failure`, `replan_max_attempts`) |
 
@@ -68,6 +68,7 @@ The roadmap asked for invalidating stale outputs and cancelling obsolete tasks w
 | 1.0 | 2026-12-12 | Added; off by default |
 | 1.1 | 2026-12-12 | Section 10a: why stale-output invalidation and cancelling obsolete tasks need no extra machinery |
 | 1.2 | 2026-12-12 | Live validation against the real planning model (5 of 5) |
+| 1.3 | 2026-12-30 | Plugin error codes have a failure class, so a wrong path is replanned and a folder-rule refusal is not (ISS-0487) |
 
 ## 12. References
 

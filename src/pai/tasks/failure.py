@@ -108,11 +108,32 @@ _PATTERNS = (
     (
         _P(
             r"requires '|missing required|invalid (parameter|argument|input)|must be (a|an|one of)|is not one of|"
-            r"unknown (capability|parameter)|no_handler_for_capability|unsupported"
+            r"unknown (capability|parameter)|no_handler_for_capability|unsupported|is a directory"
         ),
         FailureClass.INVALID_INPUT,
     ),
 )
+
+# A plugin's own error code (``{"ok": false, "error": <code>}``) says what went wrong better than its message does. Codes
+# that only a person can settle (folder rules, whitelists) are PERMISSION, so a replan never works around them.
+_PLUGIN_CODES = {
+    "file_not_found": FailureClass.MISSING_DEPENDENCY,
+    "parent_missing": FailureClass.MISSING_DEPENDENCY,
+    "not_a_file": FailureClass.INVALID_INPUT,
+    "is_a_directory": FailureClass.INVALID_INPUT,
+    "not_a_directory": FailureClass.INVALID_INPUT,
+    "binary_file": FailureClass.INVALID_INPUT,
+    "file_too_large": FailureClass.INVALID_INPUT,
+    "bad_parameter": FailureClass.INVALID_INPUT,
+    "invalid_parameter": FailureClass.INVALID_INPUT,
+    "missing_required_param": FailureClass.INVALID_INPUT,
+    "path_outside_allowed_roots": FailureClass.PERMISSION,
+    "path_denied": FailureClass.PERMISSION,
+    "permission_denied": FailureClass.PERMISSION,
+    "cwd_outside_allowed_roots": FailureClass.PERMISSION,
+    "command_not_whitelisted": FailureClass.PERMISSION,
+    "option_not_allowed": FailureClass.PERMISSION,
+}
 
 _TABLE = {
     #  class                                  action                          retryable  may_have_run  backoff
@@ -157,19 +178,31 @@ def _class_of_exception(exc: BaseException) -> FailureClass | None:
     return None
 
 
+def plugin_error_code(result: Any) -> str | None:
+    """The stable code in a failed plugin answer (``TaskResult.output``), or None when it gave none."""
+    output = getattr(result, "output", None)
+    code = output.get("error") if isinstance(output, dict) and output.get("ok") is False else None
+    return code if isinstance(code, str) else None
+
+
 def classify_failure(
     error: str = "",
     *,
     exc: BaseException | None = None,
     timed_out: bool = False,
     executor_retryable: bool | None = None,
+    code: str | None = None,
 ) -> FailureAnalysis:
-    """Classify one failed attempt. ``executor_retryable`` is the executor's own flag (None = it did not say)."""
+    """Classify one failed attempt. ``executor_retryable`` is the executor's own flag (None = it did not say).
+
+    ``code`` is the plugin's own error code, when it gave one."""
     text = (error or (str(exc) if exc is not None else "")).lower()
 
     cls: FailureClass | None = FailureClass.TIMEOUT if timed_out else None
     if cls is None and exc is not None:
         cls = _class_of_exception(exc)
+    if cls is None:
+        cls = _PLUGIN_CODES.get(code or text)
     if cls is None:
         cls = next((c for pat, c in _PATTERNS if pat.search(text)), None)
     if cls is None:

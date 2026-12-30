@@ -38,7 +38,7 @@ from pai.security.consent.models import ParamPreview
 from pai.security.manager import SecurityManager
 from pai.security.risk.pre_approval import admin_pre_approval_covers
 from pai.tasks.attempts import attempt_values
-from pai.tasks.failure import RecoveryAction, classify_failure
+from pai.tasks.failure import RecoveryAction, classify_failure, plugin_error_code
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError, TaskLifecycle
 from pai.tasks.models import (
     TASK_CANCELLED,
@@ -1926,7 +1926,11 @@ class TaskManager(Manager):
         """
         tracer = get_tracer()
         analysis = classify_failure(
-            error, exc=exc, timed_out=timed_out, executor_retryable=None if retryable else False
+            error,
+            exc=exc,
+            timed_out=timed_out,
+            executor_retryable=None if retryable else False,
+            code=plugin_error_code(result),
         )
         will_retry = retryable and analysis.retryable and task.retryable and task.retry_count < task.max_retries
         if will_retry and analysis.may_have_run and task.side_effects == "irreversible":
