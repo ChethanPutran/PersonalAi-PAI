@@ -23,9 +23,9 @@ LEGEND = (
     "How to read a tool: `name*` = required, `a|b` = one of these (enum), `=x` = the default, a value is text unless a "
     "type is given. A parameter explained once means the same in the tools after it."
 )
-TOOL_CHARS = 260  # of a tool's description: whole sentences up to here, the first one always
+TOOL_CHARS = 700  # of a tool's description: nearly all are kept whole, it says when and how to use the tool
 REQUIRED_CHARS = 170  # of a required parameter's description
-OPTIONAL_CHARS = 90  # of an optional parameter's description
+OPTIONAL_CHARS = 120  # of an optional parameter's description
 MAX_DEPTH = 3  # of a result's shape
 
 #: in nearly every result: whether it worked is judged by the system, never by a later step
@@ -95,7 +95,9 @@ def _parameter(name: str, spec: Mapping[str, Any], *, required: bool, explained:
     asks = bool(spec.get(ASK_IF_UNSPECIFIED_KEY))
     text = _flat(spec.get("description"))
     if not asks:
-        text = _shorten(_DEFAULT_SAID_AGAIN.sub("", text).strip(), REQUIRED_CHARS if required else OPTIONAL_CHARS)
+        if default is not None:  # else the words are the only place that says what happens without it
+            text = _DEFAULT_SAID_AGAIN.sub("", text).strip()
+        text = _shorten(text, REQUIRED_CHARS if required else OPTIONAL_CHARS)
     if text and explained.get(name) == text:
         text = ""
     elif text:

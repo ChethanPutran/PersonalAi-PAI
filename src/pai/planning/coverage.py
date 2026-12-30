@@ -18,6 +18,7 @@ from typing import Any
 
 from pai.planning.device_hint import KINDS
 from pai.planning.models import TaskSpec
+from pai.planning.references import is_ref, parse_ref
 from pai.planning.stage_first import probe_problems
 from pai.planning.staging import has_continue
 
@@ -354,6 +355,18 @@ def _goal_devices(goal: str, devices: list[dict[str, Any]]) -> tuple[set[str], s
     return named, destinations
 
 
+def _retyped_files(tasks: list[TaskSpec]) -> list[str]:
+    """Ids of ``files.write`` steps whose whole content is what a ``files.read`` returned on ANOTHER device."""
+    reads = {t.id: t.preferred_device for t in tasks if t.capability == "files.read"}
+    out: list[str] = []
+    for task in tasks:
+        content = (task.parameters or {}).get("content") if task.capability == "files.write" else None
+        source = reads.get(parse_ref(content).task) if is_ref(content) else None
+        if source and task.preferred_device and source != task.preferred_device:
+            out.append(task.id)
+    return out
+
+
 def cross_device_copy_issues(
     goal: str, tasks: Iterable[TaskSpec], devices: Iterable[dict[str, Any]], offered: Collection[str] | None = None
 ) -> list[str]:
@@ -365,13 +378,21 @@ def cross_device_copy_issues(
     `transfer.send` offered (when `offered` is known). Text for a re-plan; the plan is rejected if it stays that way."""
     task_list = list(tasks)
     copies = [t for t in task_list if t.capability in SINGLE_DEVICE_COPIES]
-    if not copies:
+    retyped = _retyped_files(task_list)
+    if not copies and not retyped:
         return []
     if offered is not None and TRANSFER_CAPABILITY not in offered:
         return []
     named, destinations = _goal_devices(goal, list(devices or []))
     if len(named) < _TWO_DEVICES or not destinations:
         return []
+    if not copies:
+        return [
+            f"Steps {', '.join(retyped)}: they read a file as text on one device and write that text on another, which "
+            f"breaks every file that is not plain text. Use {TRANSFER_CAPABILITY} instead of both: one step per file, "
+            "path = the file on the device it is on now (no reading or listing first), from_device = that device, "
+            "to_device = the exact name of the device it goes to (see DEVICES)"
+        ]
     steps = ", ".join(t.id for t in copies)
     # A plan that ALSO transfers (live tier: three files.copy onto the same path, then transfer.send of a made-up
     # relative path) is told the copies are not needed: transfer.send reads the original file where it is.

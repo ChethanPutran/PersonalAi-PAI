@@ -82,13 +82,15 @@ from pai.planning.references import (
     RefError,
     TaskRef,
     aggregate_problem,
+    embedded_reference_parameters,
     find_refs,
     quoted_reference_parameters,
     ref_denied,
+    with_whole_position,
 )
 from pai.planning.requirements import COVERS_METADATA_KEY, REQUIREMENTS_BLOCK_CONTEXT_KEY, parse_covers
 from pai.planning.rule_tools import with_rule_tools
-from pai.planning.schedule_checks import local_time_text, schedule_note
+from pai.planning.schedule_checks import local_time_text, schedule_note, with_repeat
 from pai.planning.shell_checks import invented_folder_problem
 from pai.planning.stage_first import stage_first_feedback, tried_stage_first
 from pai.planning.staging import (
@@ -462,16 +464,19 @@ PLANNER_ROOM_TOKENS = 2000  # tokens a plan needs to be written; a shrink after 
 MANIFEST_ASKS_KEY = "manifest_asks"
 
 
+_CLOSING = "]} \t\r\n"  # may follow a complete plan: brackets the model closed twice
 BROKEN_LINE_EXCERPT_CHARS = 120  # enough to see a `$ref` written inside a string, short enough to stay a hint
 
 
-def _broken_line_excerpt(text: str, lineno: int) -> str:
+def _broken_line_excerpt(text: str, lineno: int, colno: int = 1) -> str:
     """The model's own line the JSON parser stopped at, for the correction note (the position alone does not say what
-    is wrong on a long plan). The model wrote it, so it is quoted, flattened and cut; empty when there is no such line."""
+    is wrong on a long plan). A plan written on ONE line is cut around the place, not after its start. The model wrote
+    it, so it is quoted, flattened and cut; empty when there is no such line."""
     lines = text.splitlines()
     if not 1 <= lineno <= len(lines):
         return ""
-    line = " ".join(lines[lineno - 1].split())[:BROKEN_LINE_EXCERPT_CHARS]
+    start = max(0, colno - 1 - BROKEN_LINE_EXCERPT_CHARS * 2 // 3) if len(lines[lineno - 1]) > BROKEN_LINE_EXCERPT_CHARS else 0
+    line = " ".join(lines[lineno - 1][start:].split())[:BROKEN_LINE_EXCERPT_CHARS]
     return f": {line!r}" if line else ""
 
 
@@ -1614,11 +1619,13 @@ class GoalDecomposer(Lifecycle):
             return []
 
         try:
-            parsed = json.loads(text)
+            parsed, end = json.JSONDecoder().raw_decode(text)
+            if text[end:].strip(_CLOSING):  # a closing bracket too many after a complete plan says nothing: ignored
+                raise json.JSONDecodeError("Extra data", text, end)
         except json.JSONDecodeError as exc:
             # Becomes the planner's correction note, so say what usually causes it, not just the parser's position.
             raise PlanValidationError(
-                f"The reply was not valid JSON ({exc.msg} at line {exc.lineno}{_broken_line_excerpt(text, exc.lineno)}). "
+                f"The reply was not valid JSON ({exc.msg} at line {exc.lineno}{_broken_line_excerpt(text, exc.lineno, exc.colno)}). "
                 "Reply with ONLY one JSON array. A "
                 '{"$ref": ...} must be the WHOLE value of a parameter, never written inside a string or mixed with '
                 "other text; quotes inside a string must be escaped." + _inline_ref_hint(text, exc.lineno)
@@ -1775,6 +1782,7 @@ class GoalDecomposer(Lifecycle):
             if capability in CHAT_CAPABILITY_IDS:
                 params_in.pop("intent", None)  # retired parameter: the capability says what it is
             params_in = normalize_data_op_parameters(capability, params_in)
+            params_in = with_whole_position(capability, with_repeat(capability, params_in))
             wanted_device = GoalDecomposer._device_from_parameters(
                 capability, params_in, schema, raw.get("device"), available[capability], devices or []
             )
@@ -1785,6 +1793,15 @@ class GoalDecomposer(Lifecycle):
                     'those characters and reads nothing. Give the JSON object itself, as the whole value: {"$ref": '
                     '{"task": "<id>", "path": "/..."}}. A list result (such as /results) does not fill a text '
                     "parameter: turn it into text with text.render_list or text.format and reference its /text."
+                )
+            inside = embedded_reference_parameters(params_in) if capability not in CHAT_CAPABILITY_IDS else []
+            if inside:
+                raise ValueError(
+                    f"Task {task_id}: {inside[0]!r} has a reference INSIDE its text: nothing fills it in, so those "
+                    "characters would be used as they are. A reference is the whole value of a parameter. To build a "
+                    "text from several results, add a text.format step (`template` with a {name} for each value, and one "
+                    "parameter per name holding the reference; a list is written one line per item) and give "
+                    'its result here: {"$ref": {"task": "<id of text.format>", "path": "/text"}}.'
                 )
             for pname, pvalue in params_in.items():
                 why = templated_path_problem(capability, pname, pvalue)
@@ -1879,7 +1896,7 @@ class GoalDecomposer(Lifecycle):
                 )
                 if why:
                     raise ValueError(f"Task {task_id}: {param!r} reads {r.task}: {why}")
-            why = data_op_problem(capability, params_in, producer_of, shape_of)
+            why = data_op_problem(capability, params_in, producer_of, shape_of, available)
             if why:
                 raise ValueError(f"Task {task_id} ({capability}): {why}")
             val_schema = GoalDecomposer._schema_without(schema, set(refs) | set(item_refs))

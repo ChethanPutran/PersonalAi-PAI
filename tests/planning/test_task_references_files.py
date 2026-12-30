@@ -434,5 +434,5 @@ def test_a_reference_into_transfer_send_says_how_to_send_a_capture_ISS_0315():
     from pai.planning.artifacts import file_reference_problem
 
     why = file_reference_problem("screen.capture", "transfer.send", "path", "") or ""
-    assert "outputPath" in why and "same path" in why
+    assert "output path parameter" in why and "same path" in why
     assert file_reference_problem("artifact.create", "transfer.send", "path", "") is None

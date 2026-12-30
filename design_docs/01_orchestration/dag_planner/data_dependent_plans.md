@@ -492,13 +492,13 @@ the same for every request with the same tools. From v1.4.0 on, the rules and to
 (`goal_decomposer._messages`, split at the first `## CONTEXT`, which no later text can move).
 
 `orchestration.compact_tool_text` (default off, reloadable) shows each tool in a short form (`planning/tool_text.py`): `name*`
-required, `a|b` choices, `=x` default, a repeated explanation once, no `ok` / `error` / `message` in results, whole sentences up to 260 characters.
+required, `a|b` choices, `=x` default, a repeated explanation once, no `ok` / `error` / `message` in results, the tool's own description in full (up to 700 characters).
 The plan checker keeps the full schemas, and a refused plan is corrected with the full text.
 
 | Part | Budget (tokens) | Held by |
 | --- | --- | --- |
-| Rules (sections 1 to 11) | 1000 | `tests/prompts/test_goal_decomposition_sections.py`; measured with Qwen's tokenizer: 754 without a workflow, 993 with nine tool families, 1184 only when every tool is shown |
-| Tools | no fixed cap | the retrieval mode; 28 tools measured 3348 (full text 5471) |
+| Rules (sections 1 to 11) | 1000 | `tests/prompts/test_goal_decomposition_sections.py`; measured with Qwen's tokenizer: 739 without a workflow, 1000 with nine tool families, 1260 only when every tool is shown |
+| Tools | no fixed cap | the retrieval mode; 28 tools measured about 4150 (full text 5471) |
 | Recent conversation | about 750 | 10 messages of 300 characters |
 | Memory | about 500 | 2000 characters |
 | Results of an earlier stage | about 1500 | `staging.MAX_DIGEST_CHARS` |
@@ -507,7 +507,41 @@ The plan checker keeps the full schemas, and a refused plan is corrected with th
 | The user's goal | uncut | |
 | The plan (answer) | 6000 | `PLANNER_MAX_TOKENS` |
 
-The comparison of v1.3.25 (full tool text) with v1.4.0 (short tool text) on the live planner tiers is running; v1.3.25 stays `current` until it is read.
+### 7.9 Why v1.4.0 planned worse, and what was done (2026-12-30, ISS-0515)
+
+On the live planner tiers v1.4.0 with the short tool text planned 115 of 158 runs correctly, v1.3.25 129. The seven development
+scenarios it broke, three runs each: v1.3.25 with the short text 17 of 21, v1.4.0 with the full text 13, both together 4. So both cuts
+hurt. What can be settled in code is settled there, because a rule in the prompt is followed only most of the time:
+
+| What went wrong | Now |
+| --- | --- |
+| Steps that use a file, and the last reply, did not wait for the steps before them | `planning/plan_links.py` adds the wait (never a step or a value, never a circle); trace attribute `waits_added` |
+| A reference written inside a text (`"Disk: $ref(task_3)/entries"`) was accepted and would have been saved as it is | refused, with the way to do it (`references.embedded_reference_parameters`) |
+| The tools that join steps were not offered: no request names them | with more than one part `text.format` is offered, and `data.select` when the request chooses among items ("the one that", "which", "nearest"); offered always, it was used where there is nothing to choose (`tool_pick`) |
+| A maps position written as `/latitude, /longitude` | read as the whole result (`references.with_whole_position`) |
+| "one_shot, interval or cron?" about "in 10 minutes" | taken from the time the plan gives (`schedule_checks.with_repeat`); two kinds of time are still a question |
+| A PDF read as text on one device and written on another | told to use `transfer.send` (`coverage._retyped_files`) |
+| A whole plan refused for one `]` too many | closing brackets after a complete plan are ignored; any other text after it is still refused |
+| "not valid JSON" quoted the start of a one-line plan | quotes the place where it broke |
+| Sorting `docker.ps` by memory | the message names the tool of the family that has the field |
+| At most 8 references per step | 12 (`MAX_REFS_PER_TASK`, `format.MAX_VALUES`); each value stays bounded and tainted on its own |
+
+Prompt v1.4.1 (v1.4.0 is unchanged) shows a chain with a passed result and all five fields, and has a line for joining results, web
+pages, sending files and names that were not found. The short tool text keeps each tool's own description whole and a default that is
+only said in words.
+
+Both prompts on the code above, all 79 scenarios, two runs each (Qwen3-32B-AWQ, one planning call, tools chosen by words):
+
+| | v1.3.25, full tool text | v1.4.1, short tool text |
+| --- | --- | --- |
+| Correct plans | 132 of 158 | 129 of 158 |
+| Development / held out | 92 of 108 / 40 of 50 | 93 of 108 / 36 of 50 |
+| Prompt tokens per plan (mean) | 7573 | 5256 |
+| Planning time (median, shared server) | 34.4 s | 33.3 s |
+
+The differences in correct plans can be chance (Fisher p 0.77, held out 0.48), but v1.4.1 does not reach v1.3.25 on the held-out
+scenarios, so v1.3.25 stays `current` and `compact_tool_text` stays off. Open for v1.4.1: it asks where it could act, and replies
+instead of planning again when a name was nearly right.
 
 ## 8. Known Limitations
 
@@ -533,4 +567,5 @@ The comparison of v1.3.25 (full tool text) with v1.4.0 (short tool text) on the 
 | 2.0 | 2026-12-15 | Phase 4 completed (7.7): prompt v1.3.18 core rewrite (first plan with every family 4,013 -> 3,389 tokens, a narrowed calc/maps plan about 1,850-1,960), two rules moved into code (a tool step waiting for the reply; a `<...>` fill-in path is asked for), whole-plan constrained schema behind `orchestrator.constrain_plan_output` (off: no gain measured on the local model); live dev tiers v1.3.17 vs v1.3.18 (ISS-0350, ISS-0351) |
 | 2.1 | 2026-12-29 | Whole-plan schema no longer uses `uniqueItems`, which vLLM's grammar backend refuses; duplicate dependencies are dropped in code (ISS-0451) |
 | 2.2 | 2026-12-30 | Tools the shown rules name are offered with them; prompt v1.3.25 has no notification step after a transfer (7.4a) (ISS-0491) |
+| 2.4 | 2026-12-30 | Prompt v1.4.1 and the plan repairs in code (7.9) (ISS-0515) |
 | 2.3 | 2026-12-30 | Prompt v1.4.0 in eleven sections with token budgets, short tool text, system and user messages (7.8) (ISS-0513) |

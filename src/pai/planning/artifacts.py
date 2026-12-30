@@ -246,8 +246,8 @@ def file_reference_problem(producer: str | None, consumer: str, param: str, poin
             return None
         return (
             "'path' of transfer.send takes a file made by artifact.create (the whole task result), nothing else; write "
-            "other paths in the plan. To send a photo or screenshot a device made: give the capture step the "
-            "`outputPath` parameter (a path YOU write, e.g. pictures/photo.jpg), then write that same path in "
+            "other paths in the plan. To send a photo or screenshot a device made: give the capture step its "
+            "output path parameter (a path YOU write, e.g. pictures/photo.jpg), then write that same path in "
             "transfer.send `path` and make the transfer depend on the capture step"
         )
     if path is not None and pointer in ("", path):

@@ -60,6 +60,12 @@ COMPANIONS: dict[str, tuple[str, ...]] = {
     "web": ("web.search",),
 }
 
+#: What joins the steps of a request with several parts. No request asks for these tools by name, so neither its words
+#: nor its meaning find them: one text from several results, and one item out of a list when the request chooses one.
+#: (Offered with every request, ``data.select`` was also used where there is nothing to choose.)
+JOIN_RESULTS, CHOOSE_ITEM = "text.format", "data.select"
+_CHOOSES = re.compile(r"\b(?:the ones?|that (?:has|have|is|are|was|were)|which|whose|nearest|closest|only)\b", re.IGNORECASE)
+
 _PATH = re.compile(r"(?<![\w:/])~?(?:/[\w.@+-]+)+/?")
 _IDENTIFIER = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 #: Words of a service's name that say nothing about which service is meant.
@@ -233,6 +239,8 @@ def pick_tools(
     for family, trigger in ALSO_WHEN.items():
         if asked & set(tokens(trigger)):
             picked |= {c for c in ordinary if family_of(c) == family}
+    if len(parts) > 1:
+        picked |= ({JOIN_RESULTS} | ({CHOOSE_ITEM} if _CHOOSES.search(parts[0]) else set())) & ordinary.keys()
     chosen = with_companions(picked, capabilities) | always | {c for c in sticky if c in capabilities}
     if len(chosen) >= len(everything) - 2:
         return Selection(everything, False, "nothing_to_cut")

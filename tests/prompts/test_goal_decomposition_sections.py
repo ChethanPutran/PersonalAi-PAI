@@ -1,4 +1,4 @@
-"""planning.goal_decomposition v1.4.0: eleven short sections, a workflow only with its tools, every safety rule kept."""
+"""planning.goal_decomposition v1.4.1: eleven short sections, a workflow only with its tools, every safety rule kept."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pytest
 
 from pai.prompts.registry import PromptRegistry, PromptRegistryConfig
 
-VERSION = "v1.4.0"
+VERSION = "v1.4.1"
 SYSTEM_TOKENS = 1000
 BASE = {
     "goal": "THE GOAL",
@@ -45,6 +45,7 @@ WORKFLOWS = {
     "schedule": "- SCHEDULES:",
     "time": "- TIME:",
     "maps": "- PLACES:",
+    "web": "- WEB:",
     "transfer": "- SENDING FILES:",
     "agent": "- SCREENS AND WEBSITES:",
 }
@@ -79,7 +80,7 @@ def test_a_workflow_is_shown_only_with_a_tool_of_its_family(family: str) -> None
 
 
 def test_without_such_a_tool_there_is_no_workflow_section() -> None:
-    assert "## 8." not in render(families=["web", "chat"])
+    assert "## 8." not in render(families=["docker", "chat"])
 
 
 @pytest.mark.parametrize("families", [[], ["files", "transfer", "agent"], None])

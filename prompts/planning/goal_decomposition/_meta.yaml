@@ -331,3 +331,9 @@ versions:
       repeated rules and long examples removed, empty fields left out of the plan, a workflow only with its tools. The
       safety rules are kept. Rules and tools are sent as the system message. New: `document.*` saves in PAI, a file to
       open on a device is `files.write`.
+  v1.4.1:
+    created_at: "2026-12-30"
+    notes: >
+      v1.4.0 planned steps that did not wait for each other and wrote references inside a text (PAI-ORCH-034 7.9). The
+      example is now a chain with a passed result and all five fields, `depends_on` included; combining several results,
+      files.copy against transfer.send and the simplest tool for the job have a line. No parameter spelling is named for a capture's path.

@@ -112,3 +112,14 @@ def test_rules_and_tools_are_the_system_message_and_the_request_cannot_add_to_it
 def test_an_older_prompt_stays_one_user_message() -> None:
     old = "You are the planner.\n\n## CONTEXT\nnow"
     assert [(m.role, m.content) for m in _messages(old)] == [("user", old)]
+
+
+def test_when_and_how_to_use_a_tool_is_kept() -> None:
+    """These sentences were cut once, and plans stopped summarizing and sent files from the wrong device (7.9)."""
+    from tests.planning.live.tiers.catalog import capabilities
+
+    tools = {c: {"description": i.description, "parameters": i.parameters} for c, i in capabilities().items()}
+    text = compact_tools({c: tools[c] for c in ("text.summarize", "transfer.send")})
+    assert 'This is the way to "generate a summary"' in text
+    assert "leave out for the device the request came from" in text and "one file at a time" in text
+    assert "(default: this request's device)" in text  # no default value: the words are all there is

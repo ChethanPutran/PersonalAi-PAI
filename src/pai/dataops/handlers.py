@@ -138,7 +138,8 @@ def build_dataops_capabilities() -> list[BuiltinCapability]:
                 'and keep the first N. Use it for "the newest", "the biggest", "the one that exited". `items` is a '
                 "$ref to the list (e.g. /items of files.list, /containers of docker.ps); field names are the item "
                 "fields of that list. A later step reads /first/<field> (e.g. /first/name) or /items. A selected "
-                "files.list item's /first/name is still a file on the device that listed it."
+                "files.list item's /first/name is still a file on the device that listed it. Not needed to take the first "
+                "item as it came: reference /<list>/0 of the earlier step."
             ),
             parameters=SELECT_PARAMETERS,
             output=SELECT_OUTPUT,
@@ -151,7 +152,7 @@ def build_dataops_capabilities() -> list[BuiltinCapability]:
                 "Build ONE text from a fixed template and several earlier results, in code (no model): `template` "
                 'with {name} placeholders and one more parameter per placeholder, e.g. {"template": "github.com: '
                 '{gh}\\npypi.org: {pypi}", "gh": {"$ref": {"task": "task_1", "path": "/reachable"}}, "pypi": '
-                '{"$ref": ...}}. Values are text, numbers, true/false or lists (one line per item); pass its '
+                '{"$ref": ...}}. Values are text, numbers, true/false or lists (one line per item, no text.render_list before it); pass its '
                 '{"$ref": {"task": "<id>", "path": "/text"}} on to a file or note instead of writing the text yourself.'
             ),
             parameters=FORMAT_PARAMETERS,

@@ -23,7 +23,7 @@ DEFAULT_MAX_CHARS = 8_000
 HARD_MAX_CHARS = 20_000
 MAX_VALUE_CHARS = 4_000  # one value; a longer one is cut with an ellipsis and reported
 MAX_TEMPLATE_CHARS = 2_000
-MAX_VALUES = 8  # the most references one task may hold (planning/references.py MAX_REFS_PER_TASK)
+MAX_VALUES = 12  # the most references one task may hold (planning/references.py MAX_REFS_PER_TASK)
 #: parameters of text.format that are not values
 RESERVED_NAMES = frozenset({"template", "max_chars", "values"})
 
