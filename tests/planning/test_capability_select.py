@@ -367,6 +367,31 @@ async def test_trace_shows_the_widened_replan_keeps_most_of_the_saving(monkeypat
     assert 0 < attrs[1]["retrieval_tokens_saved"] and attrs[1]["retrieval_shown"] < attrs[1]["retrieval_of"]
 
 
+async def test_a_tool_nobody_offers_does_not_bring_every_tool_into_the_correction(monkeypatch):
+    """Production, 2026-12-30 (ISS-0490): `notifications.send` was not offered, the refusal listed all 208 tools, and
+    the correction was planned with all of them (35k prompt tokens instead of 9k)."""
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("notifications.send"), _plan("camera.capture")], prompts)
+    spans = _spans(monkeypatch)
+    with pytest.raises(gd.PlanValidationError) as refused:
+        await d.decompose("take my photo", {"user_id": "u"})
+    await d.decompose("take my photo", {"user_id": "u", "plan_feedback": [str(refused.value)]})
+    first, second = [sp.attrs for n, sp in spans if n == "decomposer.decompose"]
+    assert second["retrieval"] == "widened" and second["retrieval_shown"] == first["retrieval_shown"]
+    assert "- flashlight.set" not in prompts[1]
+
+
+async def test_a_wrong_name_brings_in_the_family_of_the_suggested_one(monkeypatch):
+    prompts: list = []
+    d = _decomposer(monkeypatch, [_plan("contacts.find"), _plan("contacts.search")], prompts)
+    with pytest.raises(gd.PlanValidationError) as refused:
+        await d.decompose("take my photo", {"user_id": "u"})
+    assert "- contacts.search" not in prompts[0]
+    tasks = await d.decompose("take my photo", {"user_id": "u", "plan_feedback": [str(refused.value)]})
+    assert [t.capability for t in tasks] == ["contacts.search"]
+    assert "- contacts.search" in prompts[1] and "- flashlight.set" not in prompts[1]
+
+
 async def test_trace_lists_the_shown_capabilities_and_the_selector_spans(monkeypatch):
     from pai.planning.llm_capability_select import LLMCapabilitySelector
 

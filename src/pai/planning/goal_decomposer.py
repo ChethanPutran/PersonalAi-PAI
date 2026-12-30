@@ -70,7 +70,7 @@ from pai.planning.device_hint import (
     devices_of_kind_named,
     source_device_name,
 )
-from pai.planning.did_you_mean import did_you_mean
+from pai.planning.did_you_mean import NO_SUCH_TOOL_ADVICE, did_you_mean
 from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreach
 from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
@@ -1708,12 +1708,12 @@ class GoalDecomposer(Lifecycle):
                 capability = CHAT_ASK_CAPABILITY_ID
 
             if capability not in available:
-                hint = did_you_mean(str(capability), available)
+                # Never the whole list here: every id in this message counts as asked for when the next prompt is
+                # widened (`named_in`), so listing them all sent all of them to the planner (ISS-0490).
                 raise ValueError(
                     f"Task {index} ({raw.get('id') or f'task_{index + 1}'}) "
                     f"requested capability {capability!r}, which is not "
-                    f"available for this user. {hint + ' ' if hint else ''}Available: "
-                    f"{sorted(available.keys())}"
+                    f"available for this user. {did_you_mean(str(capability), available) or NO_SUCH_TOOL_ADVICE}"
                 )
 
             task_id = raw.get("id") or f"task_{index + 1}"

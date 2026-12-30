@@ -10,7 +10,7 @@
 | Status | Approved |
 | Implementation status | Implemented: did-you-mean feedback always on; `orchestrator.constrain_capability_ids` (default off) for a `local` (vLLM) provider |
 | Created / Updated | 2026-12-14 / 2026-12-14 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related | [plan_scenarios_live.md](plan_scenarios_live.md), [plan_checks.md](plan_checks.md), [../../10_llm_and_voice/llm_router_and_providers.md](../../10_llm_and_voice/llm_router_and_providers.md) |
 | Implementation references | `planning/did_you_mean.py`, `planning/plan_schema.py`, `planning/goal_decomposer.py` (`_normalize_tasks`, `_planner_request`), `llm/models.py` (`LLMRequest.json_schema`), `llm/router.py` (`_apply_constraint`), `config/models/orchestration.py` |
 
@@ -51,3 +51,4 @@ Reading: the unconstrained rate is about 3 of 24 (12 percent, small sample). Con
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-14 | 1.0 | Initial document | ISS-0313 |
+| 2026-12-30 | 1.1 | The refusal names the closest ids only, no longer every available one; with nothing close it says to leave the step out | ISS-0490: every id in the message was added to the next prompt |
