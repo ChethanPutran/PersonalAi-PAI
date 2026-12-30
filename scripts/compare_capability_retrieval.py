@@ -42,6 +42,7 @@ from pai.planning.capability_index import CapabilityIndex  # noqa: E402
 from pai.planning.capability_retrieval import STEPS, CapabilityRetriever, Chooser  # noqa: E402
 from pai.planning.capability_select import restrict  # noqa: E402
 from pai.planning.llm_capability_select import LLMCapabilitySelector  # noqa: E402
+from tests.planning.live.llm_key import live_llm_key  # noqa: E402
 from tests.planning.live.tiers import paraphrase  # noqa: E402
 from tests.planning.live.tiers.catalog import capabilities  # noqa: E402
 from tests.planning.live.tiers.registry import ALL  # noqa: E402
@@ -114,7 +115,8 @@ async def compare(args: argparse.Namespace) -> None:
         runs = random.Random(0).sample(runs, args.sample)  # seeded: the same goals every time
     llm = None
     if args.llm:
-        model = ChatModel(os.environ["PAI_LIVE_LLM_URL"], os.environ.get("PAI_LIVE_LLM_API_KEY", ""), args.model)
+        url = os.environ["PAI_LIVE_LLM_URL"]
+        model = ChatModel(url, live_llm_key("", url) or "", args.model)
         llm = LLMCapabilitySelector(model, timeout_seconds=args.timeout)
     index = CapabilityIndex(local_embedder(args.embedding_model), families=args.rag_families, timeout_seconds=60)
     await index.warm(caps)
