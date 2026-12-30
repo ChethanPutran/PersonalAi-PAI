@@ -11,6 +11,7 @@ import 'cloud_server/cloud_server.dart';
 import 'channels/channel_api.dart';
 import 'channels/log_streaming.dart';
 import 'device/known_folders_reporter.dart';
+import 'device/linux_known_folders.dart';
 import 'device/linux_resource_probe.dart';
 import 'device/resource_reporter.dart';
 import 'device/resource_sharing.dart';
@@ -176,7 +177,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
   /// [RemoteAccessController]) and the device-side handling of install requests.
   RemoteAccessController? _remoteAccess;
   HttpChannelApi? _channelApi; // live logs (lib/channels): started only by the user, from the Agents screen
-  KnownFoldersReporter? _knownFolders; // tells the backend this phone's real folder paths
+  KnownFoldersReporter? _knownFolders; // tells the backend this device's real folder paths
   ResourceSharingController? _resourceSharing; // this device's "Share resource usage" switch
   LogStreamingController? _logStreaming; // this device's "Allow log streaming" switch
   HttpTerminalApi? _terminalApi; // live terminal (lib/terminal): opened only by the user, with their password
@@ -587,8 +588,13 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         reporter: resourceReporter,
       );
       unawaited(resourceSharing.refresh());
-      // Where this phone keeps Downloads, Documents, ...: the backend resolves folder names with it.
-      _knownFolders = KnownFoldersReporter(api: api, deviceId: id, store: PrefsKnownFoldersStore(id));
+      // Where this device keeps its home, Downloads, ...: the backend resolves folder names and `~` with it.
+      _knownFolders = KnownFoldersReporter(
+        api: api,
+        deviceId: id,
+        store: PrefsKnownFoldersStore(id),
+        readFolders: !kIsWeb && Platform.isLinux ? readLinuxKnownFolders : null,
+      );
       unawaited(_knownFolders!.report());
 
       // WebSocket.

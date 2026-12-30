@@ -1,8 +1,9 @@
 // lib/device/known_folders_reporter.dart
 //
-// Tells the backend where THIS phone keeps its public folders (Downloads, Documents, ...) so a request that
+// Tells the backend where THIS device keeps its folders (Downloads, Documents, ...) so a request that
 // names a folder ("what is in my Downloads") is placed on the real path instead of a guess (PAI-PLG-015).
-// Figures come from the Android `pai/known_folders` channel; on any other platform nothing is read or sent.
+// Figures come from the Android `pai/known_folders` channel, or from [KnownFoldersReporter.readFolders] when the platform
+// has its own reader (Linux: `linux_known_folders.dart`); on any other platform nothing is read or sent.
 // Sends only when the report changed since the last success. Never throws into the UI.
 import 'dart:async';
 import 'dart:convert';
@@ -88,6 +89,7 @@ class KnownFoldersReporter {
     required this.store,
     MethodChannel? channel,
     bool? isAndroid,
+    this.readFolders,
     this.attempts = 3,
     this.retryDelay = const Duration(seconds: 5),
     Future<void> Function(Duration)? sleep,
@@ -101,6 +103,9 @@ class KnownFoldersReporter {
   final MethodChannel _channel;
   final bool _isAndroid;
 
+  /// The platform's own reader, used instead of the Android channel.
+  final Future<KnownFoldersReport?> Function()? readFolders;
+
   /// Tries per [report] call (bounded); a failure also leaves the next call free to retry.
   final int attempts;
   final Duration retryDelay;
@@ -111,7 +116,7 @@ class KnownFoldersReporter {
   /// Reads the folders and sends them when they differ from the last accepted report (or [force]).
   /// Returns true if a report was sent. Never throws.
   Future<bool> report({bool force = false}) async {
-    if (!_isAndroid || _running) return false;
+    if ((!_isAndroid && readFolders == null) || _running) return false;
     _running = true;
     try {
       final report = await _read();
@@ -139,6 +144,8 @@ class KnownFoldersReporter {
 
   Future<KnownFoldersReport?> _read() async {
     try {
+      final own = readFolders;
+      if (own != null) return await own();
       return KnownFoldersReport.fromChannel(await _channel.invokeMethod<Object?>('read'));
     } on MissingPluginException {
       return null;

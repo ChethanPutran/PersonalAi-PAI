@@ -44,6 +44,16 @@ def infer_device_home(entries: Iterable[Any]) -> str | None:
     return homes.pop() if len(homes) == 1 else None
 
 
+def device_home_from(entries: Iterable[Any], known: KnownFolders | None) -> str | None:
+    """The device user's home: from the owner's own entries, else what the device itself reported.
+
+    A device with the default folders has only ``~`` entries, so nothing can be inferred from them. The report only says
+    where the owner's ``~`` folders ARE on that device; it adds no folder, and the device checks its own rules again.
+    """
+    reported = known.get(KnownFolder.HOME) if known is not None else None
+    return infer_device_home(entries) or (reported if reported and reported.strip("/") else None)
+
+
 def _expand(entry: str, home: str | None) -> Path:
     """Resolve one configured folder; ``~`` is the device's home when known, else (legacy) this process's."""
     e = str(entry)
@@ -93,11 +103,11 @@ class FilesystemScope:
         if not allowed:
             return ScopeResult(False, "No filesystem roots configured", {})
         denied_in = list(request.context.get("filesystem_denied", []))
-        home = request.context.get("device_home") or infer_device_home([*allowed, *denied_in])
+        known = known_folders_from(request.context.get("known_folders"))
+        home = request.context.get("device_home") or device_home_from([*allowed, *denied_in], known)
         roots = [_expand(p, home) for p in allowed]
         # A '~' folder the user excluded whose home is unknown cannot be placed: exclude every path with that tail.
         unplaced = [Path(str(d)[2:]).parts for d in denied_in if str(d).startswith("~/") and not home]
-        known = known_folders_from(request.context.get("known_folders"))
         placed = [_place_target(p, home, [str(r) for r in allowed], known) for p in paths]
         problem = next((t for t in placed if isinstance(t, PathProblem)), None)
         if problem is not None:
@@ -121,6 +131,11 @@ class FilesystemScope:
         named = [p for p, t in zip(paths, placed, strict=True) if isinstance(t, Path) and t != Path(p).resolve(strict=False)]
         if outside and named:  # say what the name came to, so the user can allow that folder
             reason = f"'{named[0][:80]}' is {outside[0]} on this device, which is outside the allowed folders for this plugin"
+        elif outside and not home and any(str(p).startswith("~") for p in allowed):
+            reason = (
+                "Path is outside allowed roots: this device has not told PAI where its home folder is, so '~' folders "
+                "cannot be matched. Add the folder's full path in the plugin's settings, or update the app on that device"
+            )
         return ScopeResult(
             not outside,
             reason,

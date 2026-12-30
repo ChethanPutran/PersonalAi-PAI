@@ -55,7 +55,7 @@ Chosen by the declaration's first scope kind: `filesystem`, `network`, `device`;
 - `FilesystemScope`: checks every path-like parameter (`path`, `outputPath`, `source`, `destination`, `other`, each entry of `paths`) (`filesystem.py:6-14`). The
   resource id must equal the given path. No path: allowed only if the manifest does not require one (`filesystem_path_optional`, set at
   `manager.py:316-317`). No roots: deny. Roots and denied folders are resolved with `Path.resolve(strict=False)` after `~` expansion against the
-  device's home when it can be inferred from the owner's own entries (`infer_device_home`, 17-37); a path is allowed only equal to or under a root and not under a denied
+  device's home when it can be inferred from the owner's own entries (`infer_device_home`), else the home the device reported (`device_home_from`, ISS-0485); a path is allowed only equal to or under a root and not under a denied
   folder (68-72). Unplaceable `~/x` exclusions block every path ending in that tail (61-67).
   Roots come from the caller, else the user's per-device settings, else the manifest `allowedRoots` (`manager.py:325-330`); never from parameters.
 - `DeviceScope`: the target device must be in `allowed_devices` (`device.py:6-9`). Server code adds only the device the `DeviceSelector` chose
