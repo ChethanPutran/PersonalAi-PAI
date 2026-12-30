@@ -122,6 +122,19 @@ def coverage_issues(goal: str, tasks: Iterable[TaskSpec], offered: Collection[st
     ]
 
 
+# "notify me when it arrives": a transfer tells the user itself, when the file has arrived or could not be sent.
+_ON_ARRIVAL = re.compile(
+    r"\b(?:notify|alert|ping)\s+(?:me|us)\s+(?:when|once|after|as\s+soon\s+as)\b[^.\n]{0,60}?"
+    r"\b(?:arriv\w*|received|delivered|sent|transferred|there)\b",
+    re.I,
+)
+
+
+def _transfer_notifies(rule: CoverageRule, goal: str, planned: Collection[str | None]) -> bool:
+    """The notification asked for is the one a planned transfer sends anyway (ISS-0484)."""
+    return rule.name == "notify" and TRANSFER_CAPABILITY in planned and _ON_ARRIVAL.search(goal) is not None
+
+
 def unmet_requests(goal: str, tasks: Iterable[TaskSpec], offered: Collection[str] | None) -> list[str]:
     """What the goal asks for that the plan does not do and cannot, as notes for the closing reply.
 
@@ -141,6 +154,7 @@ def unmet_requests(goal: str, tasks: Iterable[TaskSpec], offered: Collection[str
         and r.wanted.search(text)
         and not have.intersection(r.capabilities)
         and not set(offered).intersection(r.capabilities)
+        and not _transfer_notifies(r, text, have)
     ]
 
 
