@@ -563,6 +563,11 @@ def create_app_context(config: Config) -> PAIAppContext:
         artifacts=artifact_store,
         notifier=_notifier(),
     )
+    from functools import partial
+
+    from pai.transfer.preflight import transfer_question
+
+    orchestrator.transfer_check = partial(transfer_question, transfer_service)
     # Live log channels. NOT a capability: only a user's explicit action in the app (REST) starts one, never chat, a
     # schedule or an agent. The ``channel.`` prefix is also denied to agents.
     from pai.channels.service import ChannelService

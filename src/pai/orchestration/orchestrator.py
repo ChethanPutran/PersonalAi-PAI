@@ -207,6 +207,9 @@ class TaskOrchestrator(Manager):
     skills: SkillService | None = None  # wired in app_context; None = /run is not offered
     explore_limits: ExploreLimits | None = None  # None = never look around after a failure
 
+    # Set by app_context once file transfers exist: a plan -> the question to ask instead (pai.transfer.preflight).
+    transfer_check: Callable[[Plan, ExecutionContext], Awaitable[Plan | None]] | None = None
+
     def __init__(
         self,
         *,
@@ -882,6 +885,7 @@ class TaskOrchestrator(Manager):
             planned = await self._make_plan(turn)
             if planned is None:
                 return self._superseded_result(execution_context.request_id)
+            await self._check_transfers(turn, planned)
             if not planned.plan.tasks:
                 trace_session.set_status("failed")
             await self._announce_plan(goal, execution_context, planned.plan)
@@ -1097,6 +1101,17 @@ class TaskOrchestrator(Manager):
             planner_span.set_attribute("task_count", len(plan.tasks))
             set_attribute_once(planner_span, "plan", plan_view(plan))
         return PlannedRun(plan=plan, hier=hier, nothing_ran=nothing_ran)
+
+    async def _check_transfers(self, turn: RequestTurn, planned: PlannedRun) -> None:
+        """Ask first when a device of the plan's file transfer is not ready, instead of failing at the last step.
+
+        Not for a rerun or an outline: those go on from steps that already ran."""
+        rerun = turn.retry is not None and turn.retry.plan is not None
+        if self.transfer_check is None or rerun or planned.hier is not None or turn.own_steps:
+            return
+        question = await self.transfer_check(planned.plan, turn.context)
+        if question is not None:
+            planned.plan = question
 
     async def _announce_plan(self, goal: str, context: ExecutionContext, plan: Plan) -> None:
         """Tell the event bus and the chat about the plan. An empty plan is an error."""

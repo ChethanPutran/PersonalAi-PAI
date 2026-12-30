@@ -104,3 +104,7 @@ Verified (backend and Python device): `.venv/bin/python -m pytest tests/channels
 ## Change history (2026-12-22, low-severity issue sweep)
 
 - ISS-0118 fixed: `put_chunk` writes in a worker thread and relay copies are created 0600 from the first byte; test `tests/transfer/test_private_relay_files.py`.
+
+## Change history (2026-12-30)
+
+- ISS-0495 fixed: a transfer's needs are checked before the plan runs (`src/pai/transfer/preflight.py`, `TaskOrchestrator._check_transfers`). `TransferService._not_ready` is the one list of them, used by `create`, the server-held path and the early check. Limit: only the first plan of a chat or voice request is checked; a transfer planned in a later stage, a schedule, an agent, a skill or a hierarchical outline still fails at its own step. Test `tests/transfer/test_transfer_preflight.py`.
