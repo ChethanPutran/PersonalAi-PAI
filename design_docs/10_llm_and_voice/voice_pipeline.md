@@ -10,8 +10,8 @@
 | Status | Approved (as built) |
 | Implementation status | Verified against fakes and local test doubles; live OpenAI/AIRouter/Vosk/Piper not exercised |
 | Owner | Voice |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 2.6 |
+| Created / Updated | 2026-12-11 / 2026-12-30 |
+| Version | 3.2 |
 | Related Documents | [usage_limits_and_cost_tracking.md](usage_limits_and_cost_tracking.md), [llm_router_and_providers.md](llm_router_and_providers.md), `src/pai/voice/README.md` (wire protocol; linked, not copied), [orchestrator](../01_orchestration/README.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/voice/` (`session.py`, `service.py`, `runner.py`, `models.py`, `vad.py`, `chunker.py`, `usage.py`, `providers/`), `src/pai/api/routes/voice.py`, `src/pai/config/models/voice.py`, `src/pai/orchestration/orchestrator.py:464-465`, `src/pai/orchestration/streaming.py`, `src/pai/security/guards/stream_guard.py` |
@@ -29,7 +29,7 @@ sentence to approve a risky action.
   The first message must be `session.start` within 10 s; the session is bound to a chat session (created or checked by
   `OrchestratorTurnRunner.ensure_chat_session`, `PermissionError` => 4403). Per-user concurrent sessions are limited
   (`limits.max_sessions_per_user`, default 2; 4429). Close codes 4401/4403/4429/4503 are in `api/routes/voice.py:23-34`.
-- Frames are typed in `voice/models.py` (client: `session.start|update`, `input.text`, `response.cancel`, `ping`, `session.end`, binary PCM16LE;
+- Frames are typed in `voice/models.py` (client: `session.start|update`, `input.text`, `input.speech`, `response.cancel`, `ping`, `session.end`, binary PCM16LE;
   server: `session.ready`, `state`, `speech.started|stopped`, `transcript.partial|final`, `assistant.status`, `assistant.text.delta|done`,
   `assistant.audio.start|end`, `assistant.interrupted`, `error`, `pong`, `session.ended`). The README of the package is the wire reference.
 - `VoiceSession` is transport-agnostic (callbacks `send_event`, `send_audio`); `_Wire` serialises socket writes. Limits: utterance 30 s,
@@ -50,7 +50,7 @@ sentence to approve a risky action.
 
 ### 3.3 Providers (`voice/providers/factory.py`)
 
-STT: `openai_realtime`, `openai_batch`, `airouter`, `vosk` (free, local), `fake`. TTS: `openai`, `airouter` (whole WAV per sentence), `piper`,
+STT: `openai_realtime`, `openai_batch`, `airouter`, `vosk` (free, local), `moonshine` (section 3.5.2), `fake`. TTS: `openai`, `airouter` (whole WAV per sentence), `kokoro` (section 3.5.1), `piper`,
 `espeak`, `fake`. `auto` picks OpenAI when a key exists, otherwise the local engines. `VoiceService.build` never raises: failures
 leave voice "unavailable" with a reason. `reload()` swaps providers on a settings reload and closes the old ones after 120 s.
 Local models download once into `voice.local_models.directory` (only from alphacephei.com and huggingface.co over HTTPS per the package README; the
@@ -77,6 +77,53 @@ download code was not read line by line).
 - `GET /admin/voice` (`pai/voice/health.py`, admin only, read-only, no keys): chosen engines, whether voice can start (and why not), live sessions,
   local model files (present, size) and, for `whisper_server`, one 3 s probe of the server's `/health`. Shown as the Voice card on the admin Resources page.
   Tests: `tests/voice/test_health.py`, `tests/admin/test_admin_api.py::test_voice_health_is_admin_only_and_has_no_keys`.
+
+### 3.5.1 Kokoro text-to-speech (2026-12-30)
+
+- `voice.text_to_speech.provider: kokoro` (`voice.text_to_speech.kokoro.{api_base, model, voice, speed, api_key, timeout_seconds}`) is
+  `KokoroTTS`, the OpenAI speech client pointed at the same `pai-whisper` (Speaches) service as Whisper: raw 24 kHz PCM, no key, no cost.
+  Chosen over running Kokoro inside the backend: the service and its GPU are already there, and the backend image gets no new dependency.
+- 54 voices in 9 languages (`kokoro_voice_choices`), in the admin dropdown with *Play sample* and in each user's own voice list.
+- The model is installed by the settings reload (`schedule_kokoro_install`), also when Kokoro is only in `auto_order`; not at startup.
+  A missing model (HTTP 404) is `not_configured`, so auto mode uses the next engine. `GET /admin/voice` probes the server (`kokoro_server`).
+- Measured on the A6000: about 0.12 to 0.29 s to the first audio of a sentence, 0.8 to 2 s for the first request after a model load.
+- Limits: a voice speaks one language and is not switched to the language of the reply; the server sends a sentence when it is complete,
+  not while it is being generated. Not judged by ear here.
+- Tests: `tests/voice/providers/test_kokoro_tts.py`.
+
+### 3.5.2 Moonshine speech-to-text (2026-12-30)
+
+- `voice.speech_to_text.provider: moonshine` (`voice.speech_to_text.moonshine.model`, default `medium-streaming-en`) is `MoonshineSTT`: one loaded
+  model, one library stream per utterance, recognition on worker threads, a caption update for every 0.3 s of audio (less often on a slow machine).
+- Only the streaming models are offered: they give live captions and are MIT licensed. No Hindi or Kannada.
+- **Pinned files.** `config/models/moonshine_catalog.json` lists every model (and the voices for speaking on the device, a later change) with URL, size and
+  SHA-256. A file whose hash differs is deleted, never loaded. The library version is pinned to the one the catalogue was made with; a test checks it.
+- Measured on 10 synthetic (Kokoro) English sentences, on 4 CPU cores: word errors 6.8 % (tiny), 4.5 % (small), 3.0 % (medium), counting
+  "ten" written as "10"; final text 37 to 76 ms after the end of speech; 10 to 30 % of real time. NOT measured with real microphones or accents,
+  and not compared with Vosk or Whisper on the same audio.
+- Tests: `tests/voice/providers/test_moonshine_stt.py` (a fake library; the last test runs the real one when it is installed).
+
+### 3.5.3 Listening on the device (2026-12-30)
+
+- **The user's choice, per device, default server.** "Where PAI listens" (Settings -> Speech, and the microphone sheet of a call): *Server* streams the
+  microphone as before; *This device* turns speech into text there and sends only finished requests. Android and Linux.
+- **Models.** `GET /voice/device-models` (signed-in users) returns the catalogue of section 3.5.2. The picker lists the models already on the device
+  (used without downloading) apart from those that can be downloaded; picking one downloads it from download.moonshine.ai, checks size and SHA-256 file by
+  file, and then uses it. A stopped download goes on with the next missing file. Deleting the model in use returns to the server.
+- **Wire.** `session.ready.capabilities.device_listening` says the server knows this; the app then sends `session.update {listening: "device"}` and
+  `input.speech {text, speech_ms, finalize_ms}` instead of audio. Old app + new server and new app + old server both keep the server listening. The
+  server drops the half-heard utterance on a switch, applies its echo check, answers with `transcript.final`, traces `voice.stt` (`provider: device`) and
+  keeps `Origin.VOICE`: recognized speech still approves nothing. Pings count as activity while the device listens (no audio arrives).
+- **App.** `frontend/lib/services/voice/device/`: `moonshine_ffi.dart` (the C API), `device_listener.dart` (a worker isolate), `utterance_tracker.dart`
+  (end of a request: quiet for the user's pause, 0.4 / 0.6 / 1.2 s, on top of the recognizer's own line ends), `speech_models.dart` (catalogue, files,
+  choice). Live captions are local. Cutting in while PAI talks needs two words that are not mostly PAI's own.
+- **Fallback.** Model missing, library not loadable, a library error or recognition more than 4 s behind: the server listens again and the call says so.
+- **Packaging.** The library comes from Maven Central (AAR) and the GitHub release (Linux), pinned by SHA-256, at build time. The AAR carries its own
+  `libonnxruntime.so`, which cannot load the wake word's models, and the wake word's plugin has one of the same name: the build renames Moonshine's to
+  `libmoonshineor.so` (`android/app/build.gradle.kts`).
+- The server still needs a working speech-to-text engine of its own: a call does not start without one.
+- Tests: `tests/voice/test_device_listening.py`; `flutter test test/voice/device_listening_test.dart test/ui/speech_place_picker_test.dart` (two of them run
+  the real library when `PAI_MOONSHINE_LIB`, `PAI_MOONSHINE_MODEL`, `PAI_MOONSHINE_WAV` are set).
 
 ### 3.6 Wake words (2026-12-12)
 
@@ -166,6 +213,9 @@ Captions (ISS-0387): `frontend/test/voice/voice_captions_test.dart`, `voice_cont
 | 2026-12-22 | 2.7 | Test fix: the custom-TTS-engine test built its config with the removed `tts=` field; it now sets `text_to_speech.provider` | ISS-0395 |
 | 2026-12-23 | 2.8 | Test fix: the test for a second voice session waits until the first one's slot is free instead of a fixed 0.2 seconds | ISS-0428 |
 | 2026-12-23 | 2.9 | A user's voice slot is freed also when the connection ends while its session is closing | ISS-0430 |
+| 2026-12-30 | 3.0 | **Kokoro** text-to-speech on the self-hosted speech server (section 3.5.1) | A more natural free voice than Piper |
+| 2026-12-30 | 3.1 | **Moonshine** speech-to-text on the server (section 3.5.2) | A free engine with live captions that a CPU keeps up with |
+| 2026-12-30 | 3.2 | **Listening on the device** (section 3.5.3) | Lower latency, live words, the audio stays on the device |
 
 ## 8. Deep audit 2026-12-11
 

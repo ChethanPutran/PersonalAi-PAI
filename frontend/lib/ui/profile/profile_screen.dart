@@ -28,6 +28,8 @@ import 'server_section.dart';
 import 'usage_section.dart';
 import '../../config/server_address.dart';
 import 'wake_word_section.dart';
+import '../voice/speech_place_picker.dart';
+import '../../services/voice/device/speech_models.dart';
 import '../../services/voice/wake/openwakeword_detector.dart';
 import '../../services/voice/wake_word.dart';
 
@@ -377,6 +379,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
               WakeWordSection(
                 service: WakeWordService(widget.service.api),
                 listeningSupported: OpenWakeWordDetector.platformSupported,
+              ),
+            ],
+          ),
+          _CollapsibleSection(
+            title: 'Speech',
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: SpeechPlacePicker(models: SpeechModels.of(widget.service.api)),
               ),
             ],
           ),

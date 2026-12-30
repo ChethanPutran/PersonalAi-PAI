@@ -562,12 +562,15 @@ voice:
   language: null               # e.g. "en"; null = auto-detect
 
   # ---- Speech-to-text: how the assistant listens. Pick the provider, then set ONLY its block (the others are ignored).
-  #   auto = OpenAI when a key is available, otherwise Vosk | vosk (free, offline, live captions) | whisper_server (your GPU,
-  #   live captions) | openai_realtime (paid, live captions) | openai_batch (paid) | airouter (paid, no live captions) | fake
+  #   auto = OpenAI when a key is available, otherwise Vosk | vosk (free, offline, live captions) | moonshine (free, offline,
+  #   live captions, English and 7 other languages) | whisper_server (your GPU, live captions)
+  #   | openai_realtime (paid, live captions) | openai_batch (paid) | airouter (paid, no live captions) | fake
   speech_to_text:
     provider: vosk
     vosk:
       model: vosk-model-en-us-0.22            # large (1.8 GB, downloaded on first use); small: vosk-model-small-en-us-0.15; other languages: https://alphacephei.com/vosk/models
+    moonshine:
+      model: medium-streaming-en              # 270 MB, downloaded on first use; small-streaming-en is lighter (one model per language, see Settings)
     whisper:                                  # compose profile `whisper` starts the pai-whisper service on GPU ${WHISPER_GPU:-1}
       api_base: http://pai-whisper:8000/v1
       model: Systran/faster-whisper-large-v3  # NOT downloaded automatically: POST http://pai-whisper:8000/v1/models/<model> once (3 GB), else every request is a 404
@@ -583,10 +586,17 @@ voice:
       timeout_seconds: 30
 
   # ---- Text-to-speech: the assistant's voice. Same rule: provider first, then only its block.
-  #   auto = OpenAI when a key is available, otherwise Piper, otherwise eSpeak | piper (free, natural) | espeak (free, robotic)
+  #   auto = OpenAI when a key is available, otherwise Piper, otherwise eSpeak | kokoro (free, most natural,
+  #   needs the pai-whisper service) | piper (free, natural) | espeak (free, robotic)
   #   | openai (paid, streams) | airouter (paid) | fake
   text_to_speech:
     provider: piper
+    kokoro:                                   # served by the same pai-whisper service as Whisper; Settings installs the model on save
+      api_base: http://pai-whisper:8000/v1
+      model: speaches-ai/Kokoro-82M-v1.0-ONNX # not downloaded on a request: POST http://pai-whisper:8000/v1/models/<model> once
+      voice: af_heart                         # one language per voice: a* US, b* British, h* Hindi, ... (Settings lists all)
+      speed: 1.0                              # 0.5 to 2
+      timeout_seconds: 30
     piper:
       voice: en_US-lessac-medium              # pick from the Settings dropdown, or any name from https://huggingface.co/rhasspy/piper-voices
     espeak:
@@ -603,7 +613,7 @@ voice:
       cost_per_1k_chars_usd: null             # null = taken from models.yaml (speech.tts per_1k_chars_cost)
       timeout_seconds: 30
 
-  # ---- Offline engines (Vosk, Piper): pip install 'ai-personal-agent[voice-local]'. Models download once on first use.
+  # ---- Offline engines (Vosk, Moonshine, Piper): pip install 'ai-personal-agent[voice-local]'. Models download once on first use.
   local_models:
     directory: ./data/voice_models
     auto_download: true                       # false = never download

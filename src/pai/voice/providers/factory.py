@@ -42,6 +42,7 @@ from pai.voice.providers.errors import (
 )
 from pai.voice.providers.espeak_tts import EspeakTTS
 from pai.voice.providers.fake import FakeSTT, FakeTTS
+from pai.voice.providers.kokoro_tts import NO_API_KEY, KokoroTTS
 from pai.voice.providers.openai_stt import OpenAIBatchSTT, OpenAIRealtimeSTT
 from pai.voice.providers.openai_tts import OpenAITTS
 from pai_providers import ProviderChain
@@ -84,7 +85,7 @@ def _require_key(config: VoiceConfig, what: str, *, tts: bool = False) -> str:
         raise VoiceKeyMissingError(
             f"{what} needs an OpenAI API key: set voice.{side}.openai.api_key in the config or the "
             "OPENAI_API_KEY environment variable, or choose a free engine "
-            "(voice.speech_to_text.provider: vosk, voice.text_to_speech.provider: piper | espeak).",
+            "(voice.speech_to_text.provider: vosk | moonshine, voice.text_to_speech.provider: kokoro | piper | espeak).",
             OPENAI_KEY_ENV,
         )
     return key
@@ -181,6 +182,16 @@ def _vosk_stt(c: VoiceConfig) -> STTProvider:
     )
 
 
+def _moonshine_stt(c: VoiceConfig) -> STTProvider:
+    from pai.voice.providers.local_models import ensure_moonshine_model
+    from pai.voice.providers.moonshine_stt import MoonshineSTT
+
+    path, arch = ensure_moonshine_model(
+        c.local_models.directory, c.speech_to_text.moonshine.model, download=c.local_models.auto_download
+    )
+    return MoonshineSTT(path, arch)
+
+
 def _auto_stt(c: VoiceConfig) -> STTProvider:
     if resolve_api_key(c):
         return _openai_realtime_stt(c)
@@ -201,6 +212,21 @@ def _openai_tts(c: VoiceConfig) -> TTSProvider:
         default_voice=o.voice,
         sample_rate=c.output_sample_rate,
         client=None,
+    )
+
+
+def _kokoro_tts(c: VoiceConfig, client: httpx.AsyncClient | None = None) -> TTSProvider:
+    """Self-hosted Kokoro (the pai-whisper speech server). No key needed unless the server demands one."""
+    k = c.text_to_speech.kokoro
+    return KokoroTTS(
+        api_key=k.api_key or NO_API_KEY,
+        api_base=k.api_base,
+        model=k.model,
+        default_voice=k.voice,
+        speed=k.speed,
+        sample_rate=c.output_sample_rate,
+        timeout=k.timeout_seconds,
+        client=client,
     )
 
 
@@ -245,6 +271,7 @@ for _n, _f in {
     "openai_batch": _openai_batch_stt,
     "airouter": _airouter_stt,
     "vosk": _vosk_stt,
+    "moonshine": _moonshine_stt,
     "whisper_server": _whisper_server_stt,
     "fake": lambda c: FakeSTT(),
 }.items():
@@ -253,6 +280,7 @@ for _tts_name, _tts_factory in {
     "auto": _auto_tts,
     "openai": _openai_tts,
     "airouter": _airouter_tts,
+    "kokoro": _kokoro_tts,
     "piper": _piper_tts,
     "espeak": _espeak_tts,
     "fake": lambda c: FakeTTS(sample_rate=c.output_sample_rate),
@@ -291,6 +319,8 @@ def _build_tts(
         )
     if name == "airouter":
         return _airouter_tts(config, client, cost_tracker)
+    if name == "kokoro":
+        return _kokoro_tts(config, client)
     try:
         return _TTS[name](config)
     except KeyError:

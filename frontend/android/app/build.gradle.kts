@@ -1,4 +1,6 @@
 import java.util.Properties
+import java.security.MessageDigest
+import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -113,7 +115,55 @@ flutter {
     source = "../.."
 }
 
+// Speech recognition on the phone (lib/services/voice/device): Moonshine's C library, called from Dart over FFI.
+// Its AAR is not an ordinary dependency: it brings its own small libonnxruntime.so, and the wake word's onnxruntime plugin
+// brings another under the same name that is not interchangeable with it. So the two libraries are taken out of the AAR and
+// Moonshine's runtime gets a name of its own (same length, so it can be replaced inside the files).
+val moonshine: Configuration by configurations.creating { isTransitive = false }
+
+abstract class MoonshineLibs : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NONE)
+    abstract val aar: ConfigurableFileCollection
+
+    @get:Input
+    abstract val sha256: Property<String>
+
+    @get:OutputDirectory
+    abstract val out: DirectoryProperty
+
+    @TaskAction
+    fun extract() {
+        val oldName = "libonnxruntime.so"
+        val newName = "libmoonshineor.so"
+        val file = aar.singleFile
+        val actual = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+        check(actual == sha256.get()) { "moonshine-voice AAR has SHA-256 $actual, expected ${sha256.get()}" }
+        val latin1 = Charsets.ISO_8859_1 // one character per byte, so the bytes come back unchanged
+        ZipFile(file).use { zip ->
+            for (abi in listOf("arm64-v8a", "armeabi-v7a", "x86_64")) {
+                val dir = out.get().dir(abi).asFile.apply { mkdirs() }
+                for (lib in listOf("libmoonshine.so", oldName)) {
+                    val entry = checkNotNull(zip.getEntry("jni/$abi/$lib")) { "$lib for $abi is not in the AAR" }
+                    val text = String(zip.getInputStream(entry).readBytes(), latin1)
+                    check(oldName in text) { "$lib for $abi does not name $oldName" }
+                    File(dir, if (lib == oldName) newName else lib).writeBytes(text.replace(oldName, newName).toByteArray(latin1))
+                }
+            }
+        }
+    }
+}
+
+val moonshineLibs = tasks.register<MoonshineLibs>("moonshineLibs") {
+    aar.from(moonshine)
+    sha256 = "65282ac1a1381ee99ecf1190f9059c9ef41684e8afb3fea90db8ca150865b52d"
+}
+
+androidComponents {
+    onVariants { it.sources.jniLibs?.addGeneratedSourceDirectory(moonshineLibs, MoonshineLibs::out) }
+}
+
 dependencies {
+    moonshine("ai.moonshine:moonshine-voice:0.1.6@aar")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") 
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-analytics")

@@ -14,7 +14,12 @@ import time
 import wave
 from typing import Any
 
-from pai.config.models.voice_catalog import espeak_voice_choices, openai_voice_choices, piper_voice_choices
+from pai.config.models.voice_catalog import (
+    espeak_voice_choices,
+    kokoro_voice_choices,
+    openai_voice_choices,
+    piper_voice_choices,
+)
 
 SAMPLE_TEXT = "Hi, this is how I sound. How can I help you today?"
 _MAX_TRACKED_USERS = 2000  # above this many users the table is pruned
@@ -30,7 +35,12 @@ def engine_of(service: Any) -> str:
 
 def default_voice(service: Any) -> str:
     cfg = service.config.text_to_speech
-    voices: dict[str, str] = {"piper": cfg.piper.voice, "espeak": cfg.espeak.voice, "openai": cfg.openai.voice}
+    voices: dict[str, str] = {
+        "kokoro": cfg.kokoro.voice,
+        "piper": cfg.piper.voice,
+        "espeak": cfg.espeak.voice,
+        "openai": cfg.openai.voice,
+    }
     return voices.get(engine_of(service), "")
 
 
@@ -40,7 +50,12 @@ def choices(service: Any) -> list[dict[str, Any]]:
     cfg = service.config.text_to_speech
     if not cfg.user_can_choose_voice:
         return []
-    base = {"piper": piper_voice_choices, "espeak": espeak_voice_choices, "openai": openai_voice_choices}.get(engine)
+    base = {
+        "kokoro": kokoro_voice_choices,
+        "piper": piper_voice_choices,
+        "espeak": espeak_voice_choices,
+        "openai": openai_voice_choices,
+    }.get(engine)
     if base is None:
         return []
     out: list[dict[str, Any]] = [dict(c) for c in base()]
@@ -76,7 +91,7 @@ def describe(service: Any, saved: str | None) -> dict[str, Any]:
         "chosen": usable_choice(service, saved),
         "status": status,
         "voices": options,
-        "preview": engine in ("piper", "espeak"),
+        "preview": engine in ("kokoro", "piper", "espeak"),
     }
 
 

@@ -477,6 +477,9 @@ Things that bit before, so they do not come back:
 - Realtime voice lives in `src/pai/voice/` (see its README for the wire protocol and security model); `WS /voice/stream`.
 - Replies stream everywhere: the orchestrator pushes sanitized text into a `ReplySink`; `POST /chat/stream` is SSE. Never bypass `StreamingSanitizer` when streaming model output.
 - Voice requests carry `Origin.VOICE`; never accept spoken confirmation for a risky action.
+- **Kokoro** (`voice.text_to_speech.provider: kokoro`, `voice/providers/kokoro_tts.py`): free natural voice from the self-hosted speech server (`pai-whisper`, the same as Whisper). The server never downloads a model on a request; the settings reload installs it (`voice/whisper_install.py`).
+- **Moonshine** (`voice.speech_to_text.provider: moonshine`, `voice/providers/moonshine_stt.py`): free streaming speech-to-text on the CPU, no Hindi or Kannada. Models and voices are pinned with SHA-256 in `config/models/moonshine_catalog.json`; never edit it by hand, run `scripts/generate_moonshine_catalog.py` when the library version changes.
+- **Listening on the device** (per device, default server; `frontend/lib/services/voice/device/`, `GET /voice/device-models`): the app recognizes speech itself and sends `input.speech` instead of audio, only when `session.ready` says `device_listening`; any failure returns to the server. Changing the Moonshine version means the Android and Linux build hashes AND the catalogue. Tests: `tests/voice/test_device_listening.py`, `flutter test test/voice/device_listening_test.dart test/ui/speech_place_picker_test.dart`.
 - Tests: `.venv/bin/python -m pytest tests/voice tests/chat tests/llm -q`.
 
 ## Latency (chat and voice)

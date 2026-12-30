@@ -3,10 +3,10 @@ detection and limits.
 """
 
 from enum import StrEnum
-from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, JsonValue, field_validator
 
+from pai.config.models.moonshine_catalog import moonshine_model_choices
 from pai.config.models.provider_order import (
     DEFAULT_COOLDOWN_SECONDS,
     MAX_COOLDOWN_SECONDS,
@@ -17,6 +17,8 @@ from pai.config.models.provider_order import (
 )
 from pai.config.models.voice_catalog import (
     espeak_voice_choices,
+    kokoro_model_choices,
+    kokoro_voice_choices,
     language_choices,
     openai_voice_choices,
     piper_voice_choices,
@@ -30,6 +32,7 @@ class STTProviderName(StrEnum):
     OPENAI_BATCH = "openai_batch"  # one request per utterance (no partials)
     AIROUTER = "airouter"  # AIRouter /audio/transcriptions, one request per utterance (no partials)
     VOSK = "vosk"  # FREE, offline, streaming with partials (CPU)
+    MOONSHINE = "moonshine"  # FREE, offline, streaming with partials (CPU)
     WHISPER_SERVER = "whisper_server"  # self-hosted Whisper (pai-whisper container, GPU), one request per utterance
     FAKE = "fake"  # tests / demos
 
@@ -38,6 +41,7 @@ class TTSProviderName(StrEnum):
     AUTO = "auto"  # auto_order with failover; without auto_order: OpenAI if a key is available, else Piper, else espeak
     OPENAI = "openai"  # streaming PCM over HTTP
     AIROUTER = "airouter"  # AIRouter /audio/speech (whole clip per sentence, WAV)
+    KOKORO = "kokoro"  # FREE, natural neural voice from a self-hosted speech server (pai-whisper container, GPU)
     PIPER = "piper"  # FREE, offline, natural neural voice (CPU)
     ESPEAK = "espeak"  # FREE, offline, robotic but tiny (espeak binary)
     FAKE = "fake"
@@ -67,7 +71,7 @@ class VoiceLimits(BaseModel):
     max_frame_bytes: int = Field(default=65536, ge=1024)
 
 
-def _when(path: str, *providers: str) -> list[dict[str, Any]]:
+def _when(path: str, *providers: str) -> list[JsonValue]:
     """Settings editor hint (`x-visible-when`): show this section only while `path` holds one of `providers`."""
     return [{"path": path, "in": list(providers)}]
 
@@ -126,14 +130,24 @@ class VoskConfig(BaseModel):
     model: str = "vosk-model-small-en-us-0.15"  # large: vosk-model-en-us-0.22 (1.8 GB); other languages: https://alphacephei.com/vosk/models
 
 
+class MoonshineConfig(BaseModel):
+    """Moonshine: free, offline, streaming speech-to-text with live captions (CPU). The model downloads on first use."""
+
+    model: str = Field(
+        default="medium-streaming-en",
+        description="A model knows one language. There is none for Hindi or Kannada: use whisper_server for those.",
+        json_schema_extra={"x-choices": moonshine_model_choices()},
+    )
+
+
 class SpeechToTextConfig(BaseModel):
     """What turns the user's speech into text. Choose the engine, then fill in ONLY its section (the others are ignored)."""
 
     provider: STTProviderName = Field(
         default=STTProviderName.AUTO,
         description="auto with auto_order = try those engines in order, failing over when one cannot start; auto "
-        "without auto_order = OpenAI when a key is available, otherwise Vosk. vosk and whisper_server are free; "
-        "openai_* and airouter are paid services.",
+        "without auto_order = OpenAI when a key is available, otherwise Vosk. vosk, moonshine and whisper_server "
+        "are free; openai_* and airouter are paid services.",
         json_schema_extra=provider_field_schema(STT_FAMILY),
     )
     auto_order: list[STTProviderName] | None = Field(
@@ -162,6 +176,10 @@ class SpeechToTextConfig(BaseModel):
             "x-label": "Whisper server (your GPU)",
             "x-visible-when": _when(_STT_PROVIDER, "whisper_server"),
         },
+    )
+    moonshine: MoonshineConfig = Field(
+        default_factory=MoonshineConfig,
+        json_schema_extra={"x-label": "Moonshine (free, offline)", "x-visible-when": _when(_STT_PROVIDER, "moonshine")},
     )
     vosk: VoskConfig = Field(
         default_factory=VoskConfig,
@@ -197,6 +215,24 @@ class AIRouterTTSConfig(BaseModel):
     timeout_seconds: float = Field(default=30.0, gt=1)
 
 
+class KokoroConfig(BaseModel):
+    """Kokoro: free, very natural neural voice from a self-hosted, OpenAI-compatible speech server (the `pai-whisper`
+    compose service, which also does Whisper). Saving this in Settings installs the model on the server (about 350 MB)."""
+
+    api_base: str = "http://pai-whisper:8000/v1"
+    model: str = Field(
+        default="speaches-ai/Kokoro-82M-v1.0-ONNX", json_schema_extra={"x-choices": kokoro_model_choices()}
+    )
+    voice: str = Field(
+        default="af_heart",
+        description="Each voice speaks one language: pick one that matches the language of the replies.",
+        json_schema_extra={"x-choices": kokoro_voice_choices(), "x-preview": "tts"},
+    )
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)  # the range Kokoro accepts
+    api_key: str | None = Field(default=None, repr=False)  # only if the server was started with one
+    timeout_seconds: float = Field(default=30.0, gt=1)
+
+
 class PiperConfig(BaseModel):
     """Piper: free, offline, natural neural voice (CPU). The voice downloads on first use."""
 
@@ -225,8 +261,8 @@ class TextToSpeechConfig(BaseModel):
     provider: TTSProviderName = Field(
         default=TTSProviderName.AUTO,
         description="auto with auto_order = try those engines in order, failing over when one fails before its first "
-        "audio; auto without auto_order = OpenAI when a key is available, otherwise Piper, otherwise eSpeak. piper "
-        "and espeak are free; openai and airouter are paid services.",
+        "audio; auto without auto_order = OpenAI when a key is available, otherwise Piper, otherwise eSpeak. kokoro, "
+        "piper and espeak are free; openai and airouter are paid services.",
         json_schema_extra=provider_field_schema(TTS_FAMILY),
     )
     auto_order: list[TTSProviderName] | None = Field(
@@ -246,6 +282,13 @@ class TextToSpeechConfig(BaseModel):
         default_factory=AIRouterTTSConfig,
         json_schema_extra={"x-label": "AIRouter", "x-visible-when": _when(_TTS_PROVIDER, "airouter")},
     )
+    kokoro: KokoroConfig = Field(
+        default_factory=KokoroConfig,
+        json_schema_extra={
+            "x-label": "Kokoro (free, your speech server)",
+            "x-visible-when": _when(_TTS_PROVIDER, "kokoro"),
+        },
+    )
     piper: PiperConfig = Field(
         default_factory=PiperConfig,
         json_schema_extra={"x-label": "Piper (free, offline)", "x-visible-when": _when(_TTS_PROVIDER, "piper")},
@@ -257,12 +300,12 @@ class TextToSpeechConfig(BaseModel):
     user_can_choose_voice: bool = Field(
         default=True,
         description="Let each user pick their own voice from the list (user Settings page). Off = everyone hears the voice set below.",
-        json_schema_extra={"x-visible-when": _when(_TTS_PROVIDER, "piper", "espeak", "openai")},
+        json_schema_extra={"x-visible-when": _when(_TTS_PROVIDER, "kokoro", "piper", "espeak", "openai")},
     )
 
 
 class LocalModelsConfig(BaseModel):
-    """Where the free offline engines (Vosk, Piper) keep their downloaded models."""
+    """Where the free offline engines (Vosk, Moonshine, Piper) keep their downloaded models."""
 
     directory: str = "./data/voice_models"
     auto_download: bool = True  # fetch a missing model on first use (false = never download)
@@ -295,9 +338,9 @@ class VoiceConfig(BaseModel):
     local_models: LocalModelsConfig = Field(
         default_factory=LocalModelsConfig,
         json_schema_extra={
-            "x-label": "Offline models (Vosk, Piper)",
+            "x-label": "Offline models (Vosk, Moonshine, Piper)",
             "x-visible-when": [
-                {"path": _STT_PROVIDER, "in": ["vosk", "auto"]},
+                {"path": _STT_PROVIDER, "in": ["vosk", "moonshine", "auto"]},
                 {"path": _TTS_PROVIDER, "in": ["piper", "auto"]},
             ],
         },

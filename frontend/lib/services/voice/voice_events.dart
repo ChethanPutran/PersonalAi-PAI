@@ -13,6 +13,9 @@ VoiceState _stateFrom(String? s) => switch (s) {
   _ => VoiceState.idle,
 };
 
+/// Where speech becomes text (the names are the wire values).
+enum SpeechPlace { server, device }
+
 enum InterruptReason { bargeIn, cancel, newInput, unknown }
 
 InterruptReason _reasonFrom(String? s) => switch (s) {
@@ -63,6 +66,7 @@ sealed class VoiceServerEvent {
           tts: caps['tts']?.toString() ?? '',
           partialTranscripts: caps['partial_transcripts'] == true,
           bargeIn: caps['barge_in'] == true,
+          deviceListening: caps['device_listening'] == true,
         );
       case 'state':
         return StateChanged(_stateFrom(sn('state')), turnId: sn('turn_id'));
@@ -114,6 +118,9 @@ class SessionReady extends VoiceServerEvent {
   final String tts;
   final bool partialTranscripts;
   final bool bargeIn;
+
+  /// The server takes sentences recognized on this device ([InputSpeechMsg]); an older one does not.
+  final bool deviceListening;
   const SessionReady({
     required this.voiceSessionId,
     required this.chatSessionId,
@@ -126,6 +133,7 @@ class SessionReady extends VoiceServerEvent {
     required this.tts,
     required this.partialTranscripts,
     required this.bargeIn,
+    this.deviceListening = false,
   });
 }
 
@@ -287,7 +295,17 @@ class SessionUpdateMsg extends VoiceClientMessage {
   final String? vadSensitivity;
   final String? vadPause;
   final bool? spokenStatus;
-  const SessionUpdateMsg({this.language, this.voice, this.vadSensitivity, this.vadPause, this.spokenStatus});
+
+  /// `device`: speech arrives as [InputSpeechMsg] and no microphone audio is sent; `server`: the other way round.
+  final SpeechPlace? listening;
+  const SessionUpdateMsg({
+    this.language,
+    this.voice,
+    this.vadSensitivity,
+    this.vadPause,
+    this.spokenStatus,
+    this.listening,
+  });
   @override
   Map<String, Object?> toJson() => {
     'type': 'session.update',
@@ -296,6 +314,22 @@ class SessionUpdateMsg extends VoiceClientMessage {
     if (vadSensitivity != null) 'vad_sensitivity': vadSensitivity,
     if (vadPause != null) 'vad_pause': vadPause,
     if (spokenStatus != null) 'spoken_status': spokenStatus,
+    if (listening != null) 'listening': listening!.name,
+  };
+}
+
+/// A request the user SAID, recognized on this device. The server treats it like its own transcript.
+class InputSpeechMsg extends VoiceClientMessage {
+  final String text;
+  final int speechMs;
+  final int finalizeMs;
+  const InputSpeechMsg(this.text, {this.speechMs = 0, this.finalizeMs = 0});
+  @override
+  Map<String, Object?> toJson() => {
+    'type': 'input.speech',
+    'text': text,
+    'speech_ms': speechMs,
+    'finalize_ms': finalizeMs,
   };
 }
 

@@ -24,9 +24,10 @@ Typed in `models.py` (the single source of truth).
 | direction | frame | content |
 |---|---|---|
 | → server | binary | raw PCM16LE mono at `input_sample_rate` (20–100 ms per frame) |
-| → server | text | `session.start` (first!), `input.text`, `response.cancel`, `session.update`, `ping`, `session.end` |
+| → server | text | `session.start` (first!), `input.text`, `input.speech`, `response.cancel`, `session.update`, `ping`, `session.end` |
 
 `session.start` / `session.update` may carry `vad_sensitivity` (`low|normal|high`) and `vad_pause` (`quick|normal|relaxed`): the user's own tuning, applied to that session's VAD by scaling the admin's `voice.vad` values (`pai/voice/vad_presets.py`); `normal` or absent = the admin's values. An unknown word is refused (`extra=forbid`, enum).
+`session.update` may carry `listening` (`server|device`, only when `session.ready` says `capabilities.device_listening`): with `device` the client sends no audio but `input.speech {text, speech_ms, finalize_ms}`, one finished request recognized on the device, handled like our own transcript.
 | ← client | binary | raw PCM16LE mono at `output_sample_rate`, between `assistant.audio.start` / `.end` |
 | ← client | text | `session.ready`, `state`, `speech.started/stopped`, `transcript.partial/final`, `assistant.status`, `approval.requested`, `approval.resolved`, `assistant.text.delta/done`, `assistant.audio.start/end`, `assistant.interrupted`, `error`, `pong`, `session.ended` |
 
@@ -59,14 +60,25 @@ text into a `ReplySink` (`orchestration/streaming.py`).
 Each side has its own block per engine (`voice.speech_to_text.vosk`, `voice.text_to_speech.piper`, ...); only the block of the selected provider is used, and the admin Settings page shows only that one.
 | | OpenAI (needs a key) | **Free / local (no key)** |
 |---|---|---|
-| STT | `openai_realtime` (streaming, partials) · `openai_batch` | **`vosk`** — streaming with partials, CPU, ~40 MB model |
-| TTS | `openai` (streaming PCM) | **`piper`** — natural neural voice, CPU · `espeak` — tiny, robotic |
+| STT | `openai_realtime` (streaming, partials) · `openai_batch` | **`vosk`** — streaming with partials, CPU, ~40 MB model · **`moonshine`** — streaming with partials, CPU, 45 to 270 MB models |
+| TTS | `openai` (streaming PCM) | **`kokoro`** — most natural, on the self-hosted speech server (`pai-whisper`) · **`piper`** — natural neural voice, CPU · `espeak` — tiny, robotic |
 
 `auto` (the default) uses OpenAI when `OPENAI_API_KEY` / `voice.api_key` is set, otherwise the
 free engines — so voice works out of the box. Install them with
 `pip install 'ai-personal-agent[voice-local]'`; models download once into `voice.models_dir`
 (only from alphacephei.com / huggingface.co over HTTPS, written atomically, zip-slip checked).
 Other languages/voices: set `voice.speech_to_text.vosk.model` / `voice.text_to_speech.piper.voice`.
+
+**Moonshine** (`voice.speech_to_text.provider: moonshine`): one model per language and size, chosen with
+`voice.speech_to_text.moonshine.model`. English has `medium`, `small` and `tiny`; Spanish, German, Japanese, Arabic, Vietnamese,
+Chinese and Tagalog have smaller ones; there is none for Hindi or Kannada. What may be downloaded, from where and with which
+SHA-256 is `config/models/moonshine_catalog.json` (written by `scripts/generate_moonshine_catalog.py`; regenerate it when the
+pinned `moonshine-voice` version changes).
+
+**Kokoro** (`voice.text_to_speech.provider: kokoro`) needs the `pai-whisper` service (compose profile `whisper`, Speaches) or any
+other server with the same `/v1/audio/speech` API. The server does not download the model on a request: saving the setting in the
+admin panel installs it in the background (`whisper_install.py`); when the provider is set in `config.yaml` instead, install it once
+with `POST <api_base>/models/speaches-ai/Kokoro-82M-v1.0-ONNX`. A voice speaks one language, so pick one for the reply language.
 
 Any other engine plugs in with one call and is then selected by name in the config:
 ```python

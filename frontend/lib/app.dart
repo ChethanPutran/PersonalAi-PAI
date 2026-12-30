@@ -1603,6 +1603,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         theme: PaiTheme.light(look: _appearance.look),
         darkTheme: PaiTheme.dark(look: _appearance.look),
         themeMode: _themeMode,
+        builder: (_, child) => PaiSnackBarWidth(child: child!),
         home: LoginScreen(
           // A new key per server: the form and its auth service belong to that server.
           key: ValueKey('login-${AppConfig.baseUrl}'),
@@ -1929,7 +1930,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         child: VoiceCallBubbleLayer(
           call: _voiceCall,
           onOpen: () => unawaited(_openVoiceFromOverlay()),
-          child: child ?? const SizedBox.shrink(),
+          child: PaiSnackBarWidth(child: child ?? const SizedBox.shrink()),
         ),
       ),
       theme: PaiTheme.light(look: _appearance.look),
