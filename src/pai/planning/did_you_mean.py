@@ -19,6 +19,12 @@ FOREIGN_MIN_SCORE = 0.5
 #: weight of word overlap against character similarity
 _TOKEN_WEIGHT = 0.6
 
+#: said instead of a suggestion when no real id is close to the one the model wrote
+NO_SUCH_TOOL_ADVICE = (
+    "Use only ids from the capability list. When none of them does this step, leave the step out and let the reply "
+    "say that part cannot be done."
+)
+
 _SPLIT = re.compile(r"[._\-\s]+")
 
 #: words a model uses for the word the registry uses (one canonical word per group, tried both ways)

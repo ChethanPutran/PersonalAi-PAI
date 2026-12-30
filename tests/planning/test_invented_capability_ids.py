@@ -9,6 +9,7 @@ import pai.orchestration.builtin_plugin_list  # noqa: F401
 import pai.planning.goal_decomposer as gd
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.config.models.prompts import PromptRegistryConfig
+from pai.planning.capability_select import named_in
 from pai.planning.did_you_mean import MAX_SUGGESTIONS, did_you_mean, nearest_capability_ids
 from pai.planning.goal_decomposer import GoalDecomposer
 from pai.planning.plan_schema import capability_enum_schema
@@ -111,8 +112,14 @@ def _plan(capability):
 
 
 def test_the_rejection_names_the_nearest_real_ids():
-    with pytest.raises(ValueError, match=r"Did you mean 'maps\.search_\w+'.*Available:"):
+    with pytest.raises(ValueError, match=r"Did you mean 'maps\.search_\w+'"):
         GoalDecomposer._normalize_tasks([{"id": "t1", "capability": "maps.find", "parameters": {}}], CAPS)
+
+
+def test_a_rejection_with_nothing_close_says_to_leave_the_step_out():
+    with pytest.raises(ValueError, match="leave the step out") as refused:
+        GoalDecomposer._normalize_tasks([{"id": "t1", "capability": "zzz.qqq", "parameters": {}}], CAPS)
+    assert named_in([str(refused.value)], CAPS) == []  # no real id in it, so nothing is added to the next prompt
 
 
 async def test_an_invented_id_is_never_rewritten_into_a_real_one(monkeypatch):
