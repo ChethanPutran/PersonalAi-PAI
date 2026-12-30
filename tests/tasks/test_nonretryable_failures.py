@@ -66,7 +66,7 @@ def test_the_plugins_own_flag_wins_and_an_unknown_error_stays_retryable():
 
     assert device_result_retryable({"ok": False, "error": "file_not_found", "retryable": True}) is True
     assert device_result_retryable({"ok": False, "error": "x", "retryable": False}) is False
-    assert device_result_retryable({"ok": False, "error": "list_failed"}) is None  # transient: keep retrying
+    assert device_result_retryable({"ok": False, "error": "list_failed"}) is None  # no verdict: its class decides
     assert device_result_retryable({"ok": False}) is None
 
 

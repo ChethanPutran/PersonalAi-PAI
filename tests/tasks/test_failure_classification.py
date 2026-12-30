@@ -4,7 +4,7 @@ import pytest
 
 from pai.tasks.failure import FailureClass as C
 from pai.tasks.failure import RecoveryAction as A
-from pai.tasks.failure import classify_failure, plugin_error_code
+from pai.tasks.failure import classify_failure, plugin_error_code, plugin_says_retryable
 from pai.tasks.models import TaskResult, TaskRetryPolicy
 
 
@@ -31,8 +31,9 @@ from pai.tasks.models import TaskResult, TaskRetryPolicy
         ("No space left on device", None, False, C.RESOURCE_EXHAUSTED, A.RESELECT_DEVICE, False),
         ("", MemoryError(), False, C.RESOURCE_EXHAUSTED, A.RESELECT_DEVICE, False),
         ("Verification failed: file is empty", None, False, C.VERIFICATION_FAILED, A.REPLAN, False),
-        ("something odd happened", None, False, C.UNKNOWN, A.RETRY, True),  # today's default is kept
-        ("", None, False, C.UNKNOWN, A.RETRY, True),
+        ("busy", None, False, C.EXECUTOR_UNAVAILABLE, A.RETRY, True),
+        ("something odd happened", None, False, C.UNKNOWN, A.ABANDON, False),  # not known to pass by itself (ISS-0492)
+        ("", None, False, C.UNKNOWN, A.ABANDON, False),
     ],
 )
 def test_classification(error, exc, timed_out, cls, action, retryable):
@@ -45,6 +46,14 @@ def test_an_executor_saying_not_retryable_always_wins_over_a_guess():
     assert a.failure_class is C.EXTERNAL_SERVICE and a.retryable is False
     assert classify_failure("odd", executor_retryable=False).retryable is False
     assert classify_failure("503 Service Unavailable", executor_retryable=True).retryable is True
+
+
+def test_a_plugin_that_says_its_error_will_pass_is_believed():
+    said = TaskResult(task_id="t", success=False, output={"ok": False, "error": "warming_up", "retryable": True})
+    assert plugin_says_retryable(said) and not plugin_says_retryable(TaskResult(task_id="t", success=False))
+    a = classify_failure("warming_up", executor_retryable=True)
+    assert (a.failure_class, a.action, a.retryable) == (C.UNKNOWN, A.RETRY, True)
+    assert classify_failure("Authorization denied", executor_retryable=True).retryable is False
 
 
 def test_permission_is_never_retried_and_asks_the_user_even_when_the_text_looks_transient():

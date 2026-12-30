@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
 | Implementation status | Implemented: classification, retry decision, backoff factor and jitter. `retry` and `reselect_device` are acted on (a task whose device was lost moves to another capable device, see below); `repair_input`, `replan` and `ask_user` are acted on by replanning (PAI-ORCH-022) and the irreversible-retry gate (PAI-ORCH-021) |
-| Created / Updated | 2026-12-12 / 2026-12-12 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-12 / 2026-12-30 |
+| Version | 1.2 |
 | Related | [task_lifecycle.md](task_lifecycle.md) (PAI-ORCH-007), [execution_records_and_provenance.md](execution_records_and_provenance.md), [../../06_executors/device_executor_protocol.md](../../06_executors/device_executor_protocol.md) |
 | Implementation references | `src/pai/tasks/failure.py` (`FailureClass`, `RecoveryAction`, `FailureAnalysis`, `classify_failure`), `tasks/manager.py` (`_handle_failure`), `tasks/models.py` (`TaskRetryPolicy.delay_for`, `Task.failure_class`) |
 
@@ -20,7 +20,7 @@ Retry was one boolean (`retryable`) plus a fixed exponential backoff. Every fail
 
 ## 3. Goals and Non-Goals
 
-Goals: one deterministic classifier (no model); a closed set of failure classes; a recovery action per class; the retry loop and the trace use it; unknown errors keep today's behaviour (retry with backoff).
+Goals: one deterministic classifier (no model); a closed set of failure classes; a recovery action per class; the retry loop and the trace use it; an unknown error is reported at once (ISS-0492; it was retried with backoff until 1.2).
 
 Non-goals (separate roadmap items): acting on `reselect_device`, `repair_input` and `replan`; compensation and rollback; post-execution verification (it will produce `verification_failed`).
 
@@ -42,7 +42,7 @@ Precedence: (1) an executor that said `retryable=False` is never retried; (2) `t
 | permission | ask_user | no | no | |
 | resource_exhausted | reselect_device | no | no | |
 | verification_failed, plan_error | replan | no | no | |
-| unknown | retry | yes (today's behaviour) | no | x1 |
+| unknown | abandon | no (yes when the plugin's answer says `retryable: true`) | no | |
 
 A permission failure is a decision, not a glitch: it is never retried and no recovery may replace it with a broader action.
 
@@ -52,6 +52,10 @@ A permission failure is a decision, not a glitch: it is never retried and no rec
 
 - Exceptions that are inputs errors (`ValueError`, `TypeError`, `KeyError`), a missing file or module, and `PermissionError` are no longer retried by the generic error path (they used to be, except `PermissionError`).
 - Device and executor failures whose text names an invalid parameter, a missing dependency or a denial are no longer retried; a plugin that marks its own failure retryable is still subject to the text rules (see limitation 2).
+
+## 4b. One approval, one run
+
+A one-time approval answers for one call. Sending the call again would show the same dialog again, and letting the old approval answer would run an action twice on one "yes", when the first attempt may have done part of its work. So `_handle_failure` does not retry a step whose approval is used up (`tasks/approval_use.py`, `approval_is_used_up`): it fails with "(not retried automatically: it would need your approval again)" and action `ask_user`. A session or permanent grant and a server pre-approval still cover a retry. A step with untrusted inputs, or one the admin policy asks about each time, is never retried automatically. "Try again" asks as before.
 
 ## 4a. Device re-selection (`reselect_device`)
 
@@ -68,8 +72,9 @@ Implemented (2026-12-12): module, retry integration, `Task.failure_class`, jitte
 ## 10. Known Limitations and Future Work
 
 1. `may_have_run` is recorded but nothing yet refuses a retry of a non-idempotent action after a timeout; that needs per-capability `side_effects` declarations (roadmap phase 3).
-2. Message patterns are heuristics. An executor cannot yet say "retry this despite the text"; `TaskResult.retryable` defaults to true, so only an explicit `False` is distinguishable.
+2. Message patterns are heuristics. An executor cannot yet say "retry this despite the text"; `TaskResult.retryable` defaults to true, so only an explicit `False` is distinguishable; a plugin answer with `retryable: true` is honoured for an unknown error only.
 3. `repair_input` and `replan` act through the replanning flag (off by default); `ask_user` through the irreversible-retry gate and the confirmation gate.
+4. A step approved once is not retried after a short network problem either: the user has to ask again.
 
 ## 11. Change History
 
@@ -77,6 +82,7 @@ Implemented (2026-12-12): module, retry integration, `Task.failure_class`, jitte
 |---|---|---|
 | 1.0 | 2026-12-12 | Added |
 | 1.1 | 2026-12-12 | `reselect_device` is acted on: a lost device's task moves to another capable device when it can be authorized without asking again |
+| 1.2 | 2026-12-30 | An unknown error is not retried; a step whose one-time approval is used up is not retried (4b); a bare "busy" is `executor_unavailable` (ISS-0492) |
 
 ## 12. References
 

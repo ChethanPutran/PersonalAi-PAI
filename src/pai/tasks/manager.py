@@ -37,8 +37,9 @@ from pai.security.authorization.decision import AuthorizationDecision, DecisionE
 from pai.security.consent.models import ParamPreview
 from pai.security.manager import SecurityManager
 from pai.security.risk.pre_approval import admin_pre_approval_covers
+from pai.tasks.approval_use import APPROVAL_USED_UP_NOTE, approval_is_used_up
 from pai.tasks.attempts import attempt_values
-from pai.tasks.failure import RecoveryAction, classify_failure, plugin_error_code
+from pai.tasks.failure import RecoveryAction, classify_failure, plugin_error_code, plugin_says_retryable
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError, TaskLifecycle
 from pai.tasks.models import (
     TASK_CANCELLED,
@@ -1929,7 +1930,7 @@ class TaskManager(Manager):
             error,
             exc=exc,
             timed_out=timed_out,
-            executor_retryable=None if retryable else False,
+            executor_retryable=False if not retryable else (plugin_says_retryable(result) or None),
             code=plugin_error_code(result),
         )
         will_retry = retryable and analysis.retryable and task.retryable and task.retry_count < task.max_retries
@@ -1939,6 +1940,15 @@ class TaskManager(Manager):
             will_retry = False
             analysis = dataclasses.replace(analysis, action=RecoveryAction.ASK_USER, retryable=False)
             error = f"{error} (not retried automatically: it may already have happened)"
+        if will_retry and await approval_is_used_up(
+            task,
+            self.authorizer,
+            must_ask=self._must_ask(task),
+            pre_approved=task.id in self._pre_approved_ids,  # not on the task: the store never keeps it
+        ):
+            will_retry = False
+            analysis = dataclasses.replace(analysis, action=RecoveryAction.ASK_USER, retryable=False)
+            error = f"{error} {APPROVAL_USED_UP_NOTE}"
         async with tracer.span(
             "task.handle_failure",
             task_id=task.id,

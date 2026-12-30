@@ -140,6 +140,7 @@ class Kit:
         self.manifest = MANIFEST  # tests take it from the kit: `import conftest` finds the wrong module in a full run
         self.user, self.device = USER, DEVICE
         self.invokes = []
+        self.failures = []  # errors the device answers its next calls with, before it works again
 
     async def run(
         self,
@@ -204,6 +205,11 @@ async def kit(rig, sec):
         f = frame_dict(frame)
         if f["type"] == "invoke":
             k.invokes.append(f)
+            if k.failures:
+                await device_sends(
+                    rig, type="result", request_id=f["request_id"], success=False, error=k.failures.pop(0)
+                )
+                return
             await device_sends(rig, type="result", request_id=f["request_id"], result={"ok": True})
 
     dev = asyncio.create_task(fake_device(rig, handler, stop))

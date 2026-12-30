@@ -482,7 +482,7 @@ async def test_every_attempt_of_a_retried_task_is_recorded_with_its_class_and_ou
         "req-att",
         "task_1",
     )
-    assert first["failure_class"] == "unknown" and first["error"] == "busy" and first["output"] is None
+    assert first["failure_class"] == "executor_unavailable" and first["error"] == "busy" and first["output"] is None
     assert (second["status"], second["attempt"]) == ("completed", 1)
     assert second["output"] == {"entries": ["/a"]} and len(second["output_hash"]) == 64 and second["device_id"]
 
