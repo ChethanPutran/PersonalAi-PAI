@@ -260,6 +260,33 @@ void main() {
       expect(Directory('${home.path}/PAI Transfers').existsSync(), isFalse);
     });
 
+    test('a phone receives into the PAI folder although the default denied folder contains it', () async {
+      final data_ = '${home.path}/Android/data';
+      final own = '$data_/com.example.pai_mobile/files';
+      Directory(own).createSync(recursive: true);
+      final cfg = {
+        'allowedPaths': [own],
+        'deniedPaths': [data_],
+        'readOnly': false,
+      };
+      Future<FakeApi> receive(String dest, [Map<String, dynamic>? c]) async {
+        final api = FakeApi();
+        await makeHandler(api, android: true, config: c ?? cfg, appRoots: [own]).handle(recv(dest: dest));
+        return api;
+      }
+
+      final ok = await receive('$own/PAI Transfers/');
+      expect(ok.completed, isNotNull, reason: ok.failed);
+      // another app's folder, and PAI's own once the user denies exactly that, stay shut
+      expect((await receive('$data_/com.other.app/files/')).failed, contains('denied'));
+      final shut = await receive('$own/PAI Transfers/', {
+        ...cfg,
+        'deniedPaths': [own],
+      });
+      expect(shut.failed, contains('denied'));
+      expect((await receive('$own/PAI Transfers/', {...cfg, 'readOnly': true})).failed, contains('read-only'));
+    });
+
     test('a phone only receives into the PAI app folders unless more were allowed', () async {
       final api = FakeApi();
       await makeHandler(

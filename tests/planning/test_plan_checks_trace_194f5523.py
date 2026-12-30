@@ -151,6 +151,22 @@ def test_no_phone_connected_gives_one_question_and_no_second_model_call():
     assert "No phone is connected" in q["question"] and q["options"] == [DESKTOP["name"], SERVER["name"], "Cancel"]
 
 
+def test_a_replan_that_drops_the_missing_phone_is_a_question_not_a_partial_run():
+    # ISS-0480: the first plan only replied, so nothing was missing for it; the corrected one saved the file and left
+    # out the phone, and the request was reported as completed
+    goal = "Find the errors in my server's logs, write them to a file called report.txt and send that file to my phone"
+    reply = [TaskSpec(id="task_1", capability="chat.reply", parameters={"answer": "Your phone is offline."})]
+    write = [TaskSpec(id="task_1", capability="files.write", parameters={"path": "report.txt", "content": "x"})]
+    dec = _Decomposer([DESKTOP, SERVER], {"files.write"}, reply, write)
+    plan = asyncio.run(planner(dec).create_plan(goal, {"user_id": "u"}))
+    assert len(dec.calls) == 2 and [x.capability for x in plan.tasks] == ["chat.ask"]
+    assert "No phone is connected" in plan.tasks[0].parameters["question"]
+
+    dec = _Decomposer([DESKTOP, SERVER, PHONE], {"files.write"}, reply, write)
+    plan = asyncio.run(planner(dec).create_plan(goal, {"user_id": "u"}))
+    assert "files.write" in [x.capability for x in plan.tasks]  # the phone is there: the plan is kept
+
+
 def test_a_desktop_for_my_phone_is_replanned_with_the_phone_named():
     dec = _Decomposer([DESKTOP, SERVER, PHONE], {"files.grep"}, per_entry_plan(), one_grep_plan("Pixel 8"))
     plan = run(dec)

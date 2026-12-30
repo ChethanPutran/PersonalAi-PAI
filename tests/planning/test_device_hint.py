@@ -122,3 +122,27 @@ def test_a_device_name_must_stand_alone_and_be_long_enough():
 
     assert device_named_by_name("on Laptops", [LAPTOP]) is None
     assert device_named_by_name("on pc", [{"id": "d", "name": "pc", "type": "desktop"}]) is None
+
+
+@pytest.mark.parametrize(
+    ("params", "default_device", "source"),
+    [
+        ({}, "dev-cat", "catanzaro"),  # "send it from my server to my phone", from_device left out (ISS-0481)
+        ({"from_device": "Laptop"}, "dev-cat", "Laptop"),  # the plan's own source wins
+        ({"to_device": "catanzaro"}, "dev-cat", None),  # never from a device to itself
+        ({}, None, None),  # the goal names no single device: nothing is guessed
+    ],
+)
+def test_a_transfer_without_a_source_takes_the_device_the_goal_says_the_file_is_on(params, default_device, source):
+    text = {"type": "string"}
+    props = {"path": text, "to_device": text, "from_device": text}
+    entry = {
+        "description": "send",
+        "parameters": {"type": "object", "properties": props, "required": ["path", "to_device"]},
+        "targets": [{"device_id": "self", "plugin_id": "builtin", "executor_id": "builtin_executor"}],
+    }
+    raw = [{"id": "a", "capability": "transfer.send", "parameters": {"path": "/x/r.txt", "to_device": "Phone", **params}}]
+    (task,) = GoalDecomposer._normalize_tasks(
+        raw, {**caps(), "transfer.send": entry}, devices=DEVICES, default_device=default_device
+    )
+    assert task.parameters.get("from_device") == source

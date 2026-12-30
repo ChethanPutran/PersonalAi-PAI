@@ -7,7 +7,8 @@
 //   * only the folders the user allowed in the Files plugin are used, minus its denied folders, and nothing is
 //     written when it is read-only. There is NO default-folder fallback;
 //   * the one exception is PAI's own storage ([appRoots]: the inbox received files go to, and on a phone the app
-//     folders where a picked file is cached). Denied folders and read-only still apply to those.
+//     folders where a picked file is cached). Read-only still applies to those, and so does a denied folder unless it
+//     only contains them (the most specific folder wins).
 import '../documents/path_jail.dart';
 
 /// What a device's Files plugin lets it touch, for showing choices (enabled, or locked with a reason).
@@ -99,13 +100,15 @@ class TransferPolicy {
     final allowed = _expand(_list(c?['allowedPaths']));
     final denied = _expand(_list(c?['deniedPaths']));
     if (write && c?['readOnly'] == true) return 'the Files plugin is read-only on this device';
+    // Reading: PAI's own folders only matter on a phone (a picked file sits in the app cache). Writing: always.
+    final own = write || isAndroid ? await appRoots() : const <String>[];
+    // The most specific folder wins, as in the Files plugin: Android's default denied `/Android/data` must not shut out
+    // PAI's own folder inside it, where received files go (ISS-0482). Denying that folder itself still does.
     if (denied.isNotEmpty &&
-        PathJail(allowed: const ['/'], denied: denied, canonicalize: _canon).insideCanonical(canon) == false) {
+        !PathJail(allowed: ['/', ...allowed, ...own], denied: denied, canonicalize: _canon).insideCanonical(canon)) {
       return 'that folder is denied in the Files plugin on this device';
     }
-    final own = await appRoots();
-    // Reading: PAI's own folders only matter on a phone (a picked file sits in the app cache). Writing: always.
-    if ((write || isAndroid) && own.any((r) => PathJail.contains(_canon(r), canon))) return null;
+    if (own.any((r) => PathJail.contains(_canon(r), canon))) return null;
     if (allowed.isEmpty) return noFoldersAllowed;
     final jail = PathJail(allowed: allowed, denied: denied, canonicalize: _canon);
     return jail.insideCanonical(canon)
