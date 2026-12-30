@@ -37,74 +37,11 @@ def convert_staged_switch(data: dict[str, Any]) -> dict[str, Any]:
 class OrchestratorConfig(BaseModel):
     """How a request is planned, run, checked and answered."""
 
-    # A new setting also gets a place on the Settings page: orchestration_layout.py.
+    # Fields stand in the order and under the titles of the Settings page (orchestration_layout.py, checked by a test).
+    # A new setting gets its place in both.
     model_config = ConfigDict(json_schema_extra=add_layout)
 
-    goal_tokens_trace_size: int = Field(default=200)
-    memory_recall_limit: int = Field(default=5)
-    memory_block_max_size: int = Field(default=800)
-    tool_summary_block_max_size: int = Field(default=4000)
-    prompt_trace_max_size: int = Field(default=800)
-    chat_reply_max_tokens: int = Field(default=800)
-    chat_reply_temperature: float = Field(default=0.7)
-    # Skip the planner LLM call for plain conversation (rules, then a tiny classifier call on the fast chat
-    # model); anything that might need a tool still goes through the planner. See orchestration/fast_route.py.
-    fast_chat_path: bool = Field(default=True)
-    # When the rules cannot tell chat from action and the classifier call is needed, plan AT THE SAME TIME instead of
-    # after it (PAI-ORCH-036): the classifier's 2 to 2.5 s no longer delays every such request. A CHAT answer throws the
-    # plan away (one wasted planner call) and its events are never published. Off = the old order (classify, then plan).
-    speculative_planning: bool = Field(default=True)
-    # Show the planner only the capabilities that fit the request (planning/capability_select.py): a shorter
-    # prompt and a faster planning call. Any doubt, or a plan naming a capability that was not shown, re-plans
-    # with the full list. Off by default (PAI-LLM-012, measured 2026-12-20 on the live planner suite with
-    # deepseek-v4-flash): "keywords" took the median plan from about 2.2 s to 1.9 s but passed 25 and 30 of 32 checks,
-    # against 32 of 32 with the full list, because a needed family was sometimes not shown. Revisit when it no longer
-    # costs plan quality.
-    capability_retrieval: bool = Field(default=False)
-    capability_retrieval_families: int = Field(default=4, ge=1, le=12)
-    # Who chooses, in this order (planning/capability_retrieval.py). "keywords": word matching, no model. "llm": a small
-    # model (llm_routes.planner_capability_select) picks the families, then the tools of each large family; keywords
-    # when it fails or takes too long. "hybrid": keywords, the model only when they cannot tell. "rag": the closest
-    # families by meaning (the memory embedding model). "rag_keywords" / "rag_llm_keywords": rag narrows the list, then
-    # the others choose from it. When nobody can tell, the narrowed list (or everything) is shown.
-    capability_retrieval_mode: CapabilityRetrievalMode = Field(default=CapabilityRetrievalMode.KEYWORDS)
-    # How word matching scores a tool wherever keywords are used: "weighted" or "bm25".
-    capability_keyword_ranking: CapabilityWordRanking = Field(default=CapabilityWordRanking.WEIGHTED)
-    # How many tool families rag keeps for the whole request (each part of it adds a third of that). It is a filter:
-    # fewer than about 14 hides needed tools.
-    capability_rag_families: int = Field(default=14, ge=2, le=60)
-    # For looking a request up. The first one after a start may find the index unbuilt; it is then passed over.
-    capability_rag_timeout_seconds: float = Field(default=2.0, gt=0)
-    # Deprecated: the selector uses llm_routes.planner_capability_select. A value here names a route to use instead.
-    capability_selector_route: LLMRouteName | None = Field(default=None)
-    # For the model's whole choice (up to two rounds of calls), not per call.
-    capability_selector_timeout_seconds: float = Field(default=4.0, gt=0.2)
-    # Let a plan pass one task's output to a later task as a parameter ({"$ref": {"task": ..., "path": ...}}; see
-    # planning/references.py and design_docs/01_orchestration/dag_planner/task_references_design.md). Inline values only (text, json, numbers, lists);
-    # never into shell/input/transfer/agent/schedule/watch capabilities or device-choosing parameters. Off by default.
-    task_references: bool = Field(default=False)
-    # With task_references on: a task may run once per item of an earlier task's list (`foreach`, `$item`, results
-    # read with `"aggregate": "collect"`; planning/foreach.py, design PAI-ORCH-006 phase A). Only read-only
-    # capabilities that never ask first can fan out; the caps are security settings (security.authorization.foreach_*).
-    # Off by default; restart to apply.
-    task_foreach: bool = Field(default=False)
-    # Resource-aware routing (design_docs/01_orchestration/resource_aware_routing.md). "shadow": when two or more devices
-    # could run a capability, score them from their reported CPU/memory/battery/network and RECORD what the scorer would
-    # pick next to the router's pick (trace + GET /system/routing/shadow); routing itself is never changed. "on": the same,
-    # and on a free choice (two or more devices, none pinned) the scorer's pick replaces the router's when it has fresh data
-    # and scores clearly better (resource_scoring.ACT_MARGIN); a capability that declares needsGpu also weighs the GPUs. It
-    # never excludes a device and never leaves the offered targets. "off": nothing. Restart to apply.
-    resource_routing: Literal["off", "shadow", "on"] = Field(default="off")
-    # With task_references on: when a task that takes a file from an earlier task runs on another device than the one
-    # that made it, copy the file there through the transfer relay first (the user approves the copy like any
-    # transfer.send). Off = such a task fails with reference_needs_transfer. Off by default.
-    task_reference_file_staging: bool = Field(default=False)
-    # With task_references on: a value that came from content someone else wrote (web page, file, e-mail...) forces a
-    # fresh once-only approval when it reaches an action that asks for approval (planning/taint.py). Leave it on.
-    task_reference_taint: bool = Field(default=True)
-    # When a plan needed correcting and the corrected plan then worked, keep the kind of mistake (a code from a closed
-    # set, never text) with the goal's procedure and warn the planner next time (planning/lessons.py). Off by default.
-    plan_lessons: bool = Field(default=False)
+    # --- Planning strategy ---
     # How a goal becomes a plan (PAI-ORCH-031, planning/strategies/): single_shot = one planner call (the default),
     # staged = plan.continue stages (the old staged_planning switch, still read by convert_staged_switch), hierarchical = an outline first, then ONE step expanded
     # and run at a time (planning/strategies/hierarchical.py; budgets below). `auto` = staged for a goal
@@ -117,6 +54,7 @@ class OrchestratorConfig(BaseModel):
         "results. hierarchical: an outline first, then one step at a time. auto: staged when a later step depends on "
         "what an earlier one finds, else single_shot.",
     )
+    staged_planning_max_stages: int = Field(default=2, ge=2, le=4)
     # Budgets of the `hierarchical` strategy (PAI-ORCH-031 4.3). Over any of them the plan stops cleanly and the reply
     # says what ran and what did not. Planner calls count one per outline, expansion or revision request (a call that
     # corrects its own plan may spend more model calls inside it). Reloadable (group `planning`).
@@ -127,6 +65,35 @@ class OrchestratorConfig(BaseModel):
     # After a step whose result looks unexpected (empty, or not the declared shape) ask the planner ONCE whether the
     # rest of the outline still holds. A smooth step costs no extra call.
     hierarchical_revise: bool = Field(default=True)
+
+    # --- Capability retrieval ---
+    # Show the planner only the capabilities that fit the request (planning/capability_select.py): a shorter
+    # prompt and a faster planning call. Any doubt, or a plan naming a capability that was not shown, re-plans
+    # with the full list. Off by default (PAI-LLM-012, measured 2026-12-20 on the live planner suite with
+    # deepseek-v4-flash): "keywords" took the median plan from about 2.2 s to 1.9 s but passed 25 and 30 of 32 checks,
+    # against 32 of 32 with the full list, because a needed family was sometimes not shown. Revisit when it no longer
+    # costs plan quality.
+    capability_retrieval: bool = Field(default=False)
+    # Who chooses, in this order (planning/capability_retrieval.py). "keywords": word matching, no model. "llm": a small
+    # model (llm_routes.planner_capability_select) picks the families, then the tools of each large family; keywords
+    # when it fails or takes too long. "hybrid": keywords, the model only when they cannot tell. "rag": the closest
+    # families by meaning (the memory embedding model). "rag_keywords" / "rag_llm_keywords": rag narrows the list, then
+    # the others choose from it. When nobody can tell, the narrowed list (or everything) is shown.
+    capability_retrieval_mode: CapabilityRetrievalMode = Field(default=CapabilityRetrievalMode.KEYWORDS)
+    # How word matching scores a tool wherever keywords are used: "weighted" or "bm25".
+    capability_keyword_ranking: CapabilityWordRanking = Field(default=CapabilityWordRanking.WEIGHTED)
+    capability_retrieval_families: int = Field(default=4, ge=1, le=12)
+    # How many tool families rag keeps for the whole request (each part of it adds a third of that). It is a filter:
+    # fewer than about 14 hides needed tools.
+    capability_rag_families: int = Field(default=14, ge=2, le=60)
+    # For looking a request up. The first one after a start may find the index unbuilt; it is then passed over.
+    capability_rag_timeout_seconds: float = Field(default=2.0, gt=0)
+    # Deprecated: the selector uses llm_routes.planner_capability_select. A value here names a route to use instead.
+    capability_selector_route: LLMRouteName | None = Field(default=None)
+    # For the model's whole choice (up to two rounds of calls), not per call.
+    capability_selector_timeout_seconds: float = Field(default=4.0, gt=0.2)
+
+    # --- Plan output and checks ---
     # Constrained decoding for the planner: its JSON answer may only name a capability id it was shown
     # (planning/plan_schema.py), so a long plan cannot contain an invented id. Used only for a provider known to
     # support a JSON-schema `response_format` (the `local` provider, vLLM); anywhere else, and if the server refuses
@@ -138,13 +105,46 @@ class OrchestratorConfig(BaseModel):
     # devices offering the capability. Implies the capability constraint. Same providers and fallback as above. Off by
     # default (measured in PAI-ORCH-034 7.5).
     constrain_plan_output: bool = Field(default=False)
-    # What a NEW message in a session does while an earlier goal of the same session is still running
-    # (orchestration/session_runs.py). allow = start its own run at once (the old behaviour). amend = if the earlier goal
-    # is still being planned, replace it and plan both messages together; if it is already acting, wait for it
-    # (at most busy_session_wait_seconds, then go ahead). Off (allow) by default.
-    busy_session_policy: Literal["allow", "amend"] = Field(default="allow")
-    busy_session_wait_seconds: float = Field(default=120.0, ge=1.0, le=1800.0)
-    staged_planning_max_stages: int = Field(default=2, ge=2, le=4)
+    # PAI-ORCH-035 phase C: for a multi-part goal, one small model call (route `chat`, beside the first planner call, hard
+    # timeout) lists what the user asked for; code maps each part to the plan's steps and asks the planner for ONE
+    # correction when a part has no step. The outcome check then judges each part. A wrong checklist costs at most one
+    # extra planner call; it never blocks a plan. Off by default until measured.
+    requirement_checklist: bool = Field(default=False)
+    # PAI-ORCH-035 plan check: after the plan is verified, a small model reads the goal (and checklist) and the plan and
+    # answers with CLOSED problem codes (a missing step, a wrong target, a wrong order, an extra step); code turns them
+    # into fixed-wording corrections (at most one re-plan, shared with the other coverage gaps). Multi-part goals only.
+    # The model's own words never reach the planner. Off by default.
+    plan_check_llm: bool = Field(default=False)
+
+    # --- Passing results between steps ---
+    # Let a plan pass one task's output to a later task as a parameter ({"$ref": {"task": ..., "path": ...}}; see
+    # planning/references.py and design_docs/01_orchestration/dag_planner/task_references_design.md). Inline values only (text, json, numbers, lists);
+    # never into shell/input/transfer/agent/schedule/watch capabilities or device-choosing parameters. Off by default.
+    task_references: bool = Field(default=False)
+    # With task_references on: a value that came from content someone else wrote (web page, file, e-mail...) forces a
+    # fresh once-only approval when it reaches an action that asks for approval (planning/taint.py). Leave it on.
+    task_reference_taint: bool = Field(default=True)
+    # With task_references on: when a task that takes a file from an earlier task runs on another device than the one
+    # that made it, copy the file there through the transfer relay first (the user approves the copy like any
+    # transfer.send). Off = such a task fails with reference_needs_transfer. Off by default.
+    task_reference_file_staging: bool = Field(default=False)
+    # With task_references on: a task may run once per item of an earlier task's list (`foreach`, `$item`, results
+    # read with `"aggregate": "collect"`; planning/foreach.py, design PAI-ORCH-006 phase A). Only read-only
+    # capabilities that never ask first can fan out; the caps are security settings (security.authorization.foreach_*).
+    # Off by default; restart to apply.
+    task_foreach: bool = Field(default=False)
+
+    # --- Fast chat ---
+    # Skip the planner LLM call for plain conversation (rules, then a tiny classifier call on the fast chat
+    # model); anything that might need a tool still goes through the planner. See orchestration/fast_route.py.
+    fast_chat_path: bool = Field(default=True)
+    fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
+    # When the rules cannot tell chat from action and the classifier call is needed, plan AT THE SAME TIME instead of
+    # after it (PAI-ORCH-036): the classifier's 2 to 2.5 s no longer delays every such request. A CHAT answer throws the
+    # plan away (one wasted planner call) and its events are never published. Off = the old order (classify, then plan).
+    speculative_planning: bool = Field(default=True)
+
+    # --- Running steps ---
     # How many plan steps ONE user may have running at once across all their runs (chat, schedules, agents). Each run
     # is already capped at 4 steps, but several runs of one user could pile any number onto the devices and the model.
     # A step over the cap waits its turn. 0 = no limit (the old behaviour). Takes effect at startup.
@@ -155,6 +155,30 @@ class OrchestratorConfig(BaseModel):
     # still run in parallel. On by default since 2026-12-15 (ISS-0330): without it only the planner's own `depends_on`
     # kept such steps apart. An ordered step is skipped when the step it waits for fails, like any `depends_on`.
     resource_locks: bool = Field(default=True)
+    # Resource-aware routing (design_docs/01_orchestration/resource_aware_routing.md). "shadow": when two or more devices
+    # could run a capability, score them from their reported CPU/memory/battery/network and RECORD what the scorer would
+    # pick next to the router's pick (trace + GET /system/routing/shadow); routing itself is never changed. "on": the same,
+    # and on a free choice (two or more devices, none pinned) the scorer's pick replaces the router's when it has fresh data
+    # and scores clearly better (resource_scoring.ACT_MARGIN); a capability that declares needsGpu also weighs the GPUs. It
+    # never excludes a device and never leaves the offered targets. "off": nothing. Restart to apply.
+    resource_routing: Literal["off", "shadow", "on"] = Field(default="off")
+    # What a NEW message in a session does while an earlier goal of the same session is still running
+    # (orchestration/session_runs.py). allow = start its own run at once (the old behaviour). amend = if the earlier goal
+    # is still being planned, replace it and plan both messages together; if it is already acting, wait for it
+    # (at most busy_session_wait_seconds, then go ahead). Off (allow) by default.
+    busy_session_policy: Literal["allow", "amend"] = Field(default="allow")
+    busy_session_wait_seconds: float = Field(default=120.0, ge=1.0, le=1800.0)
+
+    # --- Results and failures ---
+    # After the last stage, check every step's result against its declared contract before the reply is written
+    # (orchestration/outcome_check.py, PAI-ORCH-035 phase A): a step that completed but changed nothing (0 bytes written)
+    # is reported as not done, an empty search as "nothing found", and `goal_met` goes on plan.completed. Code only, no
+    # model call; the reply prompt changes only when something is not done or found nothing. It never re-runs anything.
+    outcome_check: bool = Field(default=True)
+    # PAI-ORCH-035 phase D: for a requirement the code evidence cannot judge (`unchecked`), a small model reads the bounded,
+    # boundary-wrapped step outputs and answers done / not_done / unsure from a closed set; it can never override a code
+    # `not_done` and `unsure` or any failure keeps `unchecked`. It only changes what the reply says. Off by default.
+    outcome_check_judge: bool = Field(default=False)
     # When steps of a plan failed because of their OWN call (wrong input, something missing, a result that broke the
     # capability's postconditions) and nothing else, ask the planner to replace the failed part, keeping what worked
     # (planning/recovery.py). Never for a permission denial, a timeout or a transient error. Off by default.
@@ -176,29 +200,13 @@ class OrchestratorConfig(BaseModel):
     explore_max_prompt_tokens: int = Field(
         default=60_000, ge=5_000, le=500_000, description="Estimated prompt tokens of one exploration, all calls together."
     )
-    # After the last stage, check every step's result against its declared contract before the reply is written
-    # (orchestration/outcome_check.py, PAI-ORCH-035 phase A): a step that completed but changed nothing (0 bytes written)
-    # is reported as not done, an empty search as "nothing found", and `goal_met` goes on plan.completed. Code only, no
-    # model call; the reply prompt changes only when something is not done or found nothing. It never re-runs anything.
-    outcome_check: bool = Field(default=True)
+    # When a plan needed correcting and the corrected plan then worked, keep the kind of mistake (a code from a closed
+    # set, never text) with the goal's procedure and warn the planner next time (planning/lessons.py). Off by default.
+    plan_lessons: bool = Field(default=False)
     # "try again" right after a request that failed for a reason that was not the plan's (a timeout, a lost device, a
     # rate limit...) reruns the SAME plan: completed steps are reused, only the failed and unrun ones run again, each
     # authorized and confirmed as new (orchestration/retry_request.py, PAI-ORCH-035 phase B). A plan that was the problem
     # is planned again; a permission denial is only explained until the user says yes. Off by default.
-    # PAI-ORCH-035 phase C: for a multi-part goal, one small model call (route `chat`, beside the first planner call, hard
-    # timeout) lists what the user asked for; code maps each part to the plan's steps and asks the planner for ONE
-    # correction when a part has no step. The outcome check then judges each part. A wrong checklist costs at most one
-    # extra planner call; it never blocks a plan. Off by default until measured.
-    requirement_checklist: bool = Field(default=False)
-    # PAI-ORCH-035 plan check: after the plan is verified, a small model reads the goal (and checklist) and the plan and
-    # answers with CLOSED problem codes (a missing step, a wrong target, a wrong order, an extra step); code turns them
-    # into fixed-wording corrections (at most one re-plan, shared with the other coverage gaps). Multi-part goals only.
-    # The model's own words never reach the planner. Off by default.
-    plan_check_llm: bool = Field(default=False)
-    # PAI-ORCH-035 phase D: for a requirement the code evidence cannot judge (`unchecked`), a small model reads the bounded,
-    # boundary-wrapped step outputs and answers done / not_done / unsure from a closed set; it can never override a code
-    # `not_done` and `unsure` or any failure keeps `unchecked`. It only changes what the reply says. Off by default.
-    outcome_check_judge: bool = Field(default=False)
     retry_without_replan: bool = Field(default=False)
     # How old (minutes since it ended) the failed request of the same chat session may be for "try again" to rerun it.
     retry_window_minutes: int = Field(default=60, ge=1, le=1440)
@@ -209,7 +217,19 @@ class OrchestratorConfig(BaseModel):
     auto_resume_interrupted: bool = Field(default=False)
     auto_resume_max_age_minutes: int = Field(default=30, ge=1, le=1440)
     auto_resume_max_per_start: int = Field(default=5, ge=1, le=50)
-    fast_route_timeout_seconds: float = Field(default=2.5, gt=0.2)
+
+    # --- Replies and memory ---
+    chat_reply_max_tokens: int = Field(default=800)
+    chat_reply_temperature: float = Field(default=0.7)
+    memory_recall_limit: int = Field(default=5)
+    memory_block_max_size: int = Field(default=800)
+    tool_summary_block_max_size: int = Field(default=4000)
+
+    # --- Tracing ---
+    goal_tokens_trace_size: int = Field(default=200)
+    prompt_trace_max_size: int = Field(default=800)
+
+    # --- No effect ---
     # NOT READ ANYWHERE (kept only so existing config files and saved settings still load). Use instead:
     #   max_concurrent_tasks -> executor.max_concurrent_tasks, task_timeout_seconds -> the capability's timeoutSeconds
     #   (manifest) or the plan's per-task timeout, retries -> tasks.retry_attempts / tasks.retry_delay.

@@ -357,7 +357,7 @@ export async function mount(container, ctx) {
     clear(nav);
     for (const s of tree) {
       const { mod, saved } = sectionCounts(s);
-      nav.append(h('button', { class: 'set-nav-item', type: 'button', 'aria-current': String(section === s.key), 'data-section': s.key, onclick: () => { const switched = section !== s.key; section = s.key; renderBody(); if (switched) revealContent(); renderNav(); rememberView(); } },
+      nav.append(h('button', { class: 'set-nav-item', type: 'button', 'aria-current': String(section === s.key), 'data-section': s.key, onclick: () => openSection(s.key) },
         icon(sectionIcon(s.key)), h('span', { class: 'set-nav-label' }, s.label), mod ? h('span', { class: 'badge hot' }, String(mod)) : saved ? h('span', { class: 'badge' }, String(saved)) : null));
     }
     nav.scrollLeft = navLeft;
@@ -368,6 +368,19 @@ export async function mount(container, ctx) {
   /** The value a setting has right now (edited, else saved, else default): what a section's `x-visible-when` looks at. */
   const valueNow = (path) => { const f = fields.get(path); return f ? current(f) : undefined; };
   const conditionValue = (path) => shownValues(fields, valueNow)(path);
+  function openSection(key) {
+    const switched = section !== key; section = key;
+    renderBody(); if (switched) revealContent(); renderNav(); rememberView();
+  }
+  const sectionLink = (key, label) => btn(label, { size: 'sm', onclick: () => openSection(key) });
+  /** Under a group: links to sections that hold something it cannot show. Under a section: where its moved settings are. */
+  function pointers(node) {
+    if (query) return [];
+    return [
+      ...(node.links || []).filter((l) => tree.some((s) => s.key === l.section)).map((l) => h('div', { class: 'set-pointer' }, h('span', { class: 'faint' }, l.text), sectionLink(l.section, `Open ${tree.find((s) => s.key === l.section).label}`))),
+      ...(node.movedTo || []).map((m) => h('div', { class: 'set-pointer' }, h('span', { class: 'faint' }, `${m.fields.join(', ')}: shown under ${m.label}, ${m.group}`), sectionLink(m.key, `Open ${m.label}`))),
+    ];
+  }
   function renderGroup(children, depth) {
     const out = [];
     for (const c of children) {
@@ -375,7 +388,7 @@ export async function mount(container, ctx) {
       const inactive = !isVisible(c, conditionValue);
       if (inactive && !query) continue;
       if (c.kind === 'group') {
-        const inner = renderGroup(c.children, depth + 1);
+        const inner = [...renderGroup(c.children, depth + 1), ...pointers(c)];
         if (inner.length) out.push(h('div', { class: `set-group${inactive ? ' inactive' : ''}` }, h('h4', {}, c.label, inactive ? h('span', { class: 'faint' }, ' (not used with the current settings)') : null, c.titleOnly ? null : h('code', { class: 'set-path' }, c.path)), c.description ? h('p', { class: 'faint' }, c.description) : null, ...inner));
       } else if (matches(c, query)) out.push(buildRow(c));
     }
@@ -409,7 +422,7 @@ export async function mount(container, ctx) {
     }
     const s = tree.find((x) => x.key === section);
     if (!s) return;
-    content.append(...[h('h3', { class: 'card-title' }, s.label), s.description ? h('p', { class: 'faint' }, s.description) : null, ...renderGroup(s.children, 0)].filter(Boolean));   // native append() would write the text "null"
+    content.append(...[h('h3', { class: 'card-title' }, s.label), s.description ? h('p', { class: 'faint' }, s.description) : null, ...renderGroup(s.children, 0), ...pointers(s)].filter(Boolean));   // native append() would write the text "null"
   }
 
   function renderBanner() {

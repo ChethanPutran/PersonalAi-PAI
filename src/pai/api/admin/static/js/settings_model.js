@@ -1,6 +1,6 @@
 // Pure model behind the Settings page (no DOM): turn the server's JSON Schema into form fields and back.
 //
-//   fieldsOf(schema, secretPaths) -> [{ key, label, description, children: [group | field] }]   one entry per section
+//   fieldsOf(schema, secretPaths) -> [{ key, label, description, children: [group | field], movedTo? }]   one entry per section
 //   field:  { path, label, description, kind, options?, default?, nullable, min?, max?, secret, ordered?, providerFamily? }
 //   kinds:  bool | int | number | string | enum (dropdown) | combo (free text with suggestions) | multi (several enum values) | list | json | secret
 //
@@ -82,10 +82,44 @@ function subGroups(groups, children, path) {
   const byName = new Map(children.map((c) => [c.path.slice(path.length + 1), c]));
   const out = groups.map((g) => {
     const mine = g.fields.filter((name) => byName.has(name)).map((name) => { const c = byName.get(name); byName.delete(name); return c; });
-    return { path, label: g.label, description: g.description || '', kind: 'group', titleOnly: true, children: mine };
+    return { path, label: g.label, description: g.description || '', kind: 'group', titleOnly: true, children: mine, links: g.links || [],
+      borrows: g.fields.filter((name) => name.includes('.')), order: g.fields.map((name) => (name.includes('.') ? name : `${path}.${name}`)), when: g.visible_when || {} };
   });
   if (byName.size) out.push({ path, label: 'Other', description: '', kind: 'group', titleOnly: true, children: [...byName.values()] });
-  return out.filter((g) => g.children.length);
+  return out.filter((g) => g.children.length || (g.borrows || []).length);
+}
+
+/** Take the field at `path` out of the tree. Returns it with the section or group it was in, or null. */
+function takeField(children, path, owner) {
+  const at = children.findIndex((c) => c.kind !== 'group' && c.path === path);
+  if (at >= 0) return { field: children.splice(at, 1)[0], owner };
+  for (const c of children) {
+    const hit = c.kind === 'group' && path.startsWith(`${c.path}.`) ? takeField(c.children, path, c) : null;
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Settings a group borrows from other sections move there, keeping their path (so what is saved stays the same). The
+ *  section they left lists them in `movedTo`: [{ key, label, group, fields: [labels] }]. A path that does not exist is skipped. */
+function moveBorrowed(sections) {
+  for (const home of sections) {
+    for (const g of home.children.filter((c) => c.borrows && c.borrows.length)) {
+      for (const path of g.borrows) {
+        const from = sections.find((s) => s !== home && path.startsWith(`${s.key}.`));
+        const hit = from && takeField(from.children, path, from);
+        if (!hit) continue;
+        const label = `${hit.owner.label}: ${hit.field.label}`;                    // "Planner" alone says nothing outside its section
+        g.children.push({ ...hit.field, label, visibleWhen: g.when[path] || hit.field.visibleWhen });
+        const list = (hit.owner.movedTo ||= []);
+        let entry = list.find((m) => m.key === home.key && m.group === g.label);
+        if (!entry) list.push(entry = { key: home.key, label: home.label, group: g.label, fields: [] });
+        entry.fields.push(hit.field.label);
+      }
+      g.children.sort((a, b) => g.order.indexOf(a.path) - g.order.indexOf(b.path));
+    }
+  }
+  return sections;
 }
 
 function build(schema, node, path, secrets, depth) {
@@ -118,11 +152,11 @@ function build(schema, node, path, secrets, depth) {
 
 export function fieldsOf(schema, secretPaths = []) {
   const secrets = new Set(secretPaths);
-  return Object.entries(schema.properties || {}).map(([key, v]) => {
+  return moveBorrowed(Object.entries(schema.properties || {}).map(([key, v]) => {
     const node = build(schema, v, key, secrets, 0);
     const children = node.kind === 'group' ? node.children : [node];
     return { key, label: node.label, description: node.description || '', children };
-  });
+  }));
 }
 
 /** Every editable-or-locked leaf under a section/group list. */
