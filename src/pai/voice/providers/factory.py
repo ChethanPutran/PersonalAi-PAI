@@ -85,7 +85,7 @@ def _require_key(config: VoiceConfig, what: str, *, tts: bool = False) -> str:
         raise VoiceKeyMissingError(
             f"{what} needs an OpenAI API key: set voice.{side}.openai.api_key in the config or the "
             "OPENAI_API_KEY environment variable, or choose a free engine "
-            "(voice.speech_to_text.provider: vosk, voice.text_to_speech.provider: kokoro | piper | espeak).",
+            "(voice.speech_to_text.provider: vosk | moonshine, voice.text_to_speech.provider: kokoro | piper | espeak).",
             OPENAI_KEY_ENV,
         )
     return key
@@ -182,6 +182,16 @@ def _vosk_stt(c: VoiceConfig) -> STTProvider:
     )
 
 
+def _moonshine_stt(c: VoiceConfig) -> STTProvider:
+    from pai.voice.providers.local_models import ensure_moonshine_model
+    from pai.voice.providers.moonshine_stt import MoonshineSTT
+
+    path, arch = ensure_moonshine_model(
+        c.local_models.directory, c.speech_to_text.moonshine.model, download=c.local_models.auto_download
+    )
+    return MoonshineSTT(path, arch)
+
+
 def _auto_stt(c: VoiceConfig) -> STTProvider:
     if resolve_api_key(c):
         return _openai_realtime_stt(c)
@@ -261,6 +271,7 @@ for _n, _f in {
     "openai_batch": _openai_batch_stt,
     "airouter": _airouter_stt,
     "vosk": _vosk_stt,
+    "moonshine": _moonshine_stt,
     "whisper_server": _whisper_server_stt,
     "fake": lambda c: FakeSTT(),
 }.items():

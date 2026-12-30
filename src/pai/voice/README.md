@@ -59,7 +59,7 @@ text into a `ReplySink` (`orchestration/streaming.py`).
 Each side has its own block per engine (`voice.speech_to_text.vosk`, `voice.text_to_speech.piper`, ...); only the block of the selected provider is used, and the admin Settings page shows only that one.
 | | OpenAI (needs a key) | **Free / local (no key)** |
 |---|---|---|
-| STT | `openai_realtime` (streaming, partials) · `openai_batch` | **`vosk`** — streaming with partials, CPU, ~40 MB model |
+| STT | `openai_realtime` (streaming, partials) · `openai_batch` | **`vosk`** — streaming with partials, CPU, ~40 MB model · **`moonshine`** — streaming with partials, CPU, 45 to 270 MB models |
 | TTS | `openai` (streaming PCM) | **`kokoro`** — most natural, on the self-hosted speech server (`pai-whisper`) · **`piper`** — natural neural voice, CPU · `espeak` — tiny, robotic |
 
 `auto` (the default) uses OpenAI when `OPENAI_API_KEY` / `voice.api_key` is set, otherwise the
@@ -67,6 +67,12 @@ free engines — so voice works out of the box. Install them with
 `pip install 'ai-personal-agent[voice-local]'`; models download once into `voice.models_dir`
 (only from alphacephei.com / huggingface.co over HTTPS, written atomically, zip-slip checked).
 Other languages/voices: set `voice.speech_to_text.vosk.model` / `voice.text_to_speech.piper.voice`.
+
+**Moonshine** (`voice.speech_to_text.provider: moonshine`): one model per language and size, chosen with
+`voice.speech_to_text.moonshine.model`. English has `medium`, `small` and `tiny`; Spanish, German, Japanese, Arabic, Vietnamese,
+Chinese and Tagalog have smaller ones; there is none for Hindi or Kannada. What may be downloaded, from where and with which
+SHA-256 is `config/models/moonshine_catalog.json` (written by `scripts/generate_moonshine_catalog.py`; regenerate it when the
+pinned `moonshine-voice` version changes).
 
 **Kokoro** (`voice.text_to_speech.provider: kokoro`) needs the `pai-whisper` service (compose profile `whisper`, Speaches) or any
 other server with the same `/v1/audio/speech` API. The server does not download the model on a request: saving the setting in the

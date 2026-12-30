@@ -13,7 +13,9 @@ from typing import Any
 
 import httpx
 
-from pai.config.models.voice import TTSProviderName, VoiceConfig
+from pai.config.models.moonshine_catalog import moonshine_catalog
+from pai.config.models.voice import STTProviderName, TTSProviderName, VoiceConfig
+from pai.voice.providers.local_models import MOONSHINE_FOLDER
 
 _PROBE_TIMEOUT = 3.0
 _HTTP_OK = 200
@@ -40,6 +42,12 @@ def local_models(config: VoiceConfig) -> list[dict[str, Any]]:
         name = config.speech_to_text.vosk.model
         t = root / name
         out.append(_local_model(str(root), "vosk", name, t, (t / "am").exists() or (t / "conf").exists()))
+    if config.speech_to_text.provider is STTProviderName.MOONSHINE:
+        name = config.speech_to_text.moonshine.model
+        model = moonshine_catalog().listening_model(name)
+        files = [root / MOONSHINE_FOLDER / f for f in model.files] if model else []
+        t = files[0].parent if files else root / MOONSHINE_FOLDER
+        out.append(_local_model(str(root), "moonshine", name, t, bool(files) and all(f.is_file() for f in files)))
     if _provider(config.text_to_speech.provider) in ("piper", "auto"):
         name = config.text_to_speech.piper.voice
         t = root / f"{name}.onnx"

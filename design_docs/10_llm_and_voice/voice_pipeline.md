@@ -11,7 +11,7 @@
 | Implementation status | Verified against fakes and local test doubles; live OpenAI/AIRouter/Vosk/Piper not exercised |
 | Owner | Voice |
 | Created / Updated | 2026-12-11 / 2026-12-30 |
-| Version | 3.0 |
+| Version | 3.1 |
 | Related Documents | [usage_limits_and_cost_tracking.md](usage_limits_and_cost_tracking.md), [llm_router_and_providers.md](llm_router_and_providers.md), `src/pai/voice/README.md` (wire protocol; linked, not copied), [orchestrator](../01_orchestration/README.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/voice/` (`session.py`, `service.py`, `runner.py`, `models.py`, `vad.py`, `chunker.py`, `usage.py`, `providers/`), `src/pai/api/routes/voice.py`, `src/pai/config/models/voice.py`, `src/pai/orchestration/orchestrator.py:464-465`, `src/pai/orchestration/streaming.py`, `src/pai/security/guards/stream_guard.py` |
@@ -50,7 +50,7 @@ sentence to approve a risky action.
 
 ### 3.3 Providers (`voice/providers/factory.py`)
 
-STT: `openai_realtime`, `openai_batch`, `airouter`, `vosk` (free, local), `fake`. TTS: `openai`, `airouter` (whole WAV per sentence), `kokoro` (section 3.5.1), `piper`,
+STT: `openai_realtime`, `openai_batch`, `airouter`, `vosk` (free, local), `moonshine` (section 3.5.2), `fake`. TTS: `openai`, `airouter` (whole WAV per sentence), `kokoro` (section 3.5.1), `piper`,
 `espeak`, `fake`. `auto` picks OpenAI when a key exists, otherwise the local engines. `VoiceService.build` never raises: failures
 leave voice "unavailable" with a reason. `reload()` swaps providers on a settings reload and closes the old ones after 120 s.
 Local models download once into `voice.local_models.directory` (only from alphacephei.com and huggingface.co over HTTPS per the package README; the
@@ -90,6 +90,18 @@ download code was not read line by line).
 - Limits: a voice speaks one language and is not switched to the language of the reply; the server sends a sentence when it is complete,
   not while it is being generated. Not judged by ear here.
 - Tests: `tests/voice/providers/test_kokoro_tts.py`.
+
+### 3.5.2 Moonshine speech-to-text (2026-12-30)
+
+- `voice.speech_to_text.provider: moonshine` (`voice.speech_to_text.moonshine.model`, default `medium-streaming-en`) is `MoonshineSTT`: one loaded
+  model, one library stream per utterance, recognition on worker threads, a caption update for every 0.3 s of audio (less often on a slow machine).
+- Only the streaming models are offered: they give live captions and are MIT licensed. No Hindi or Kannada.
+- **Pinned files.** `config/models/moonshine_catalog.json` lists every model (and the voices for speech on the device, a later change) with URL, size and
+  SHA-256. A file whose hash differs is deleted, never loaded. The library version is pinned to the one the catalogue was made with; a test checks it.
+- Measured on 10 synthetic (Kokoro) English sentences, on 4 CPU cores: word errors 6.8 % (tiny), 4.5 % (small), 3.0 % (medium), counting
+  "ten" written as "10"; final text 37 to 76 ms after the end of speech; 10 to 30 % of real time. NOT measured with real microphones or accents,
+  and not compared with Vosk or Whisper on the same audio.
+- Tests: `tests/voice/providers/test_moonshine_stt.py` (a fake library; the last test runs the real one when it is installed).
 
 ### 3.6 Wake words (2026-12-12)
 
@@ -180,6 +192,7 @@ Captions (ISS-0387): `frontend/test/voice/voice_captions_test.dart`, `voice_cont
 | 2026-12-23 | 2.8 | Test fix: the test for a second voice session waits until the first one's slot is free instead of a fixed 0.2 seconds | ISS-0428 |
 | 2026-12-23 | 2.9 | A user's voice slot is freed also when the connection ends while its session is closing | ISS-0430 |
 | 2026-12-30 | 3.0 | **Kokoro** text-to-speech on the self-hosted speech server (section 3.5.1) | A more natural free voice than Piper |
+| 2026-12-30 | 3.1 | **Moonshine** speech-to-text on the server (section 3.5.2) | A free engine with live captions that a CPU keeps up with |
 
 ## 8. Deep audit 2026-12-11
 

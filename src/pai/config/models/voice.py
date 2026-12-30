@@ -6,6 +6,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field, JsonValue, field_validator
 
+from pai.config.models.moonshine_catalog import moonshine_model_choices
 from pai.config.models.provider_order import (
     DEFAULT_COOLDOWN_SECONDS,
     MAX_COOLDOWN_SECONDS,
@@ -31,6 +32,7 @@ class STTProviderName(StrEnum):
     OPENAI_BATCH = "openai_batch"  # one request per utterance (no partials)
     AIROUTER = "airouter"  # AIRouter /audio/transcriptions, one request per utterance (no partials)
     VOSK = "vosk"  # FREE, offline, streaming with partials (CPU)
+    MOONSHINE = "moonshine"  # FREE, offline, streaming with partials (CPU)
     WHISPER_SERVER = "whisper_server"  # self-hosted Whisper (pai-whisper container, GPU), one request per utterance
     FAKE = "fake"  # tests / demos
 
@@ -128,14 +130,24 @@ class VoskConfig(BaseModel):
     model: str = "vosk-model-small-en-us-0.15"  # large: vosk-model-en-us-0.22 (1.8 GB); other languages: https://alphacephei.com/vosk/models
 
 
+class MoonshineConfig(BaseModel):
+    """Moonshine: free, offline, streaming speech-to-text with live captions (CPU). The model downloads on first use."""
+
+    model: str = Field(
+        default="medium-streaming-en",
+        description="A model knows one language. There is none for Hindi or Kannada: use whisper_server for those.",
+        json_schema_extra={"x-choices": moonshine_model_choices()},
+    )
+
+
 class SpeechToTextConfig(BaseModel):
     """What turns the user's speech into text. Choose the engine, then fill in ONLY its section (the others are ignored)."""
 
     provider: STTProviderName = Field(
         default=STTProviderName.AUTO,
         description="auto with auto_order = try those engines in order, failing over when one cannot start; auto "
-        "without auto_order = OpenAI when a key is available, otherwise Vosk. vosk and whisper_server are free; "
-        "openai_* and airouter are paid services.",
+        "without auto_order = OpenAI when a key is available, otherwise Vosk. vosk, moonshine and whisper_server "
+        "are free; openai_* and airouter are paid services.",
         json_schema_extra=provider_field_schema(STT_FAMILY),
     )
     auto_order: list[STTProviderName] | None = Field(
@@ -164,6 +176,10 @@ class SpeechToTextConfig(BaseModel):
             "x-label": "Whisper server (your GPU)",
             "x-visible-when": _when(_STT_PROVIDER, "whisper_server"),
         },
+    )
+    moonshine: MoonshineConfig = Field(
+        default_factory=MoonshineConfig,
+        json_schema_extra={"x-label": "Moonshine (free, offline)", "x-visible-when": _when(_STT_PROVIDER, "moonshine")},
     )
     vosk: VoskConfig = Field(
         default_factory=VoskConfig,
@@ -289,7 +305,7 @@ class TextToSpeechConfig(BaseModel):
 
 
 class LocalModelsConfig(BaseModel):
-    """Where the free offline engines (Vosk, Piper) keep their downloaded models."""
+    """Where the free offline engines (Vosk, Moonshine, Piper) keep their downloaded models."""
 
     directory: str = "./data/voice_models"
     auto_download: bool = True  # fetch a missing model on first use (false = never download)
@@ -322,9 +338,9 @@ class VoiceConfig(BaseModel):
     local_models: LocalModelsConfig = Field(
         default_factory=LocalModelsConfig,
         json_schema_extra={
-            "x-label": "Offline models (Vosk, Piper)",
+            "x-label": "Offline models (Vosk, Moonshine, Piper)",
             "x-visible-when": [
-                {"path": _STT_PROVIDER, "in": ["vosk", "auto"]},
+                {"path": _STT_PROVIDER, "in": ["vosk", "moonshine", "auto"]},
                 {"path": _TTS_PROVIDER, "in": ["piper", "auto"]},
             ],
         },
