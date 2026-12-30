@@ -508,3 +508,30 @@ def test_the_agents_own_folder_and_shell_startup_files_are_closed_and_hard_links
     os.link(tmp_path / "a.txt", tmp_path / "b.txt")
     got = asyncio.run(plugin.invoke("files.read", {"path": str(tmp_path / "b.txt")}))
     assert got["error"] == "path_denied"
+
+
+def test_grep_shares_the_matches_between_the_files_it_searches(box):
+    for name, lines in (("big.log", 5000), ("mid.log", 3000), ("small.log", 5)):
+        (box.root / name).write_text("".join(f"ERROR {name} {n}\n" for n in range(lines)))
+    out = box("files.grep", path=str(box.root), pattern="ERROR", glob="*.log", sort="size", max_files=3)
+    per_file = {n: out["text"].count(f"ERROR {n}") for n in ("big.log", "mid.log", "small.log")}
+    assert per_file["small.log"] == 5 and abs(per_file["big.log"] - per_file["mid.log"]) <= 1
+    assert sum(per_file.values()) == out["matches"] == 200
+    assert out["files_with_matches"] == out["files_scanned"] == 3 and out["truncated"] is True
+
+
+def test_grep_text_fits_a_later_step_and_keeps_every_file(box):
+    for name in ("a.log", "b.log", "c.log"):
+        (box.root / name).write_text(("x" * 1200 + " ERROR here " + "y" * 700 + "\n") * 500)
+    out = box("files.grep", path=str(box.root), pattern="ERROR", max_matches=1000)
+    assert len(out["text"].encode()) <= MOD.GREP_TEXT_MAX and out["truncated"] is True
+    assert all(f"{name}:1:" in out["text"] for name in ("a.log", "b.log", "c.log"))
+    lines = out["text"].splitlines()
+    assert len(lines) == out["matches"] and all("ERROR here" in line for line in lines)  # cut around the match
+
+
+def test_grep_in_many_files_still_stops_at_the_cap(box):
+    for n in range(MOD.GREP_SHARED_FILES + 5):
+        (box.root / f"{n:02}.log").write_text("ERROR\n" * 3)
+    out = box("files.grep", path=str(box.root), pattern="ERROR", max_matches=4)
+    assert out["matches"] == 4 and out["files_scanned"] == 2 and out["truncated"] is True
