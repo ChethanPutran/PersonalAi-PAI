@@ -18,6 +18,12 @@ enum _QuietSection {
     PaiGlyphs.mic,
     phoneSubtitle: 'Start talking to PAI without touching the screen.',
   ),
+  speech(
+    'Speech',
+    'Where your voice is turned into text: on your PAI server, or on this device without sending the audio.',
+    PaiGlyphs.waveform,
+    phoneSubtitle: 'Where your voice is turned into text.',
+  ),
   server(
     'PAI server',
     'The address of the PAI server this app talks to. Use the computer’s IP (like 192.168.1.20) or a host name; the '
@@ -64,6 +70,7 @@ enum _QuietSection {
     about => PaiTileColors.purple,
     personalization => PaiTileColors.pink,
     wakeWord => PaiTileColors.teal,
+    speech => PaiTileColors.blue,
     server => PaiTileColors.blue,
     cloud => PaiTileColors.cyan,
     devices => PaiTileColors.green,
@@ -78,6 +85,7 @@ extension _QuietProfile on _ProfileScreenState {
     [
       if (widget.account != null) ...[_QuietSection.about, _QuietSection.personalization],
       _QuietSection.wakeWord,
+      _QuietSection.speech,
     ],
     [
       if (widget.serverSection != null) _QuietSection.server,
@@ -352,7 +360,10 @@ extension _QuietProfile on _ProfileScreenState {
         _pLabel(context, 'Voice'),
         PaiGroup(
           dividerIndent: 14,
-          children: [open(_QuietSection.wakeWord, subtitle: 'Start talking to PAI hands-free')],
+          children: [
+            open(_QuietSection.wakeWord, subtitle: 'Start talking to PAI hands-free'),
+            open(_QuietSection.speech, subtitle: 'On the server or on this device'),
+          ],
         ),
         const SizedBox(height: 20),
         _pLabel(context, 'Server'),
@@ -435,6 +446,8 @@ extension _QuietProfile on _ProfileScreenState {
             listeningSupported: OpenWakeWordDetector.platformSupported,
           ),
         ];
+      case _QuietSection.speech:
+        return [SpeechPlacePicker(models: SpeechModels.of(widget.service.api))];
       case _QuietSection.server:
         return [widget.serverSection!];
       case _QuietSection.cloud:

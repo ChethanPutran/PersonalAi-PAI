@@ -46,6 +46,7 @@ from pai.voice.models import (
     AssistantTextDone,
     ClientMessage,
     ErrorEvent,
+    InputSpeech,
     InputText,
     InterruptReason,
     Ping,
@@ -55,6 +56,7 @@ from pai.voice.models import (
     SessionEnd,
     SessionEnded,
     SessionUpdate,
+    SpeechPlace,
     SpeechStarted,
     SpeechStopped,
     StateChanged,
@@ -212,6 +214,7 @@ class VoiceSession:
         # Say tool steps aloud: the user's own choice for this session, else the admin's default.
         self.spoken_status = config.spoken_status if spoken_status is None else spoken_status
         self.vad = EnergyVAD(tuned_vad(config.vad, vad_sensitivity, vad_pause), self.input_rate)
+        self.listening = SpeechPlace.SERVER  # until the client says its device does it
         self.state = VoiceState.IDLE
         self._turn: _Turn | None = None
         self._utt: _Utterance | None = None
@@ -308,6 +311,8 @@ class VoiceSession:
             await self._emit(ErrorEvent(code="frame_too_large", message="audio frame too large; dropped"))
             return
         self._last_audio_at = time.monotonic()
+        if self.listening is SpeechPlace.DEVICE:
+            return  # a frame sent before the switch; the device hears this speech itself
 
         for ev in self.vad.process(pcm):
             if ev.kind == VadEventKind.SPEECH_START:
@@ -329,24 +334,60 @@ class VoiceSession:
         if self._closed:
             return
         if isinstance(msg, Ping):
+            if self.listening is SpeechPlace.DEVICE:  # no audio arrives, so the ping is the sign that the call is alive
+                self._last_audio_at = time.monotonic()
             await self._emit(Pong(id=msg.id))
         elif isinstance(msg, ResponseCancel):
             await self.interrupt(InterruptReason.CANCEL)
         elif isinstance(msg, SessionUpdate):
             self.language = msg.language or self.language
             self.voice = msg.voice or self.voice
+            if msg.listening is not None:
+                await self._set_listening(msg.listening)
             if msg.spoken_status is not None:
                 self.spoken_status = msg.spoken_status
             if msg.vad_sensitivity or msg.vad_pause:  # takes effect from the next audio frame
                 self.vad_sensitivity = msg.vad_sensitivity or self.vad_sensitivity
                 self.vad_pause = msg.vad_pause or self.vad_pause
                 self.vad.config = tuned_vad(self.config.vad, self.vad_sensitivity, self.vad_pause)
+        elif isinstance(msg, InputSpeech):
+            await self._heard_on_device(msg)
         elif isinstance(msg, InputText):
             await self._start_turn(msg.text.strip(), reason=InterruptReason.NEW_INPUT)
         elif isinstance(msg, SessionEnd):
             await self.close("client_ended")
 
     # ----------------------------------------------------------- utterance (user)
+
+    async def _set_listening(self, place: SpeechPlace) -> None:
+        if place is self.listening:
+            return
+        self.listening = place
+        await self._drop_utterance()  # half a sentence heard by the other side is not a request
+        self.vad.reset()
+        if self.state == VoiceState.LISTENING:
+            await self._set_state(VoiceState.IDLE)
+
+    async def _heard_on_device(self, msg: InputSpeech) -> None:
+        text = msg.text.strip()
+        self._last_audio_at = time.monotonic()
+        if len(text) < _MIN_TRANSCRIPT_CHARS or self._is_assistant_echo(text):
+            await self._emit(StateChanged(state=self.state))  # nothing follows: the client drops its live caption
+            return
+        turn_id = uuid.uuid4().hex[:12]
+        ended_at = time.time() - msg.finalize_ms / 1000
+        self._trace_span(
+            turn_id,
+            "voice.stt",
+            start=ended_at - msg.speech_ms / 1000,
+            provider=SpeechPlace.DEVICE.value,
+            chars=len(text),
+            finalize_ms=msg.finalize_ms,
+        )
+        await self._emit(TranscriptFinal(turn_id=turn_id, text=text))
+        await self._start_turn(
+            text, reason=InterruptReason.NEW_INPUT, turn_id=turn_id, speech_ended_at=ended_at, stt_ms=msg.finalize_ms
+        )
 
     async def _begin_utterance(self, pre_roll: bytes) -> None:
         if self._utt is not None:

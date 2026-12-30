@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../chat/chat_service.dart';
 import '../../services/voice/voice_call.dart';
 import '../../services/voice/voice_controller.dart';
+import '../../services/voice/device/speech_models.dart';
 import '../../services/voice/voice_events.dart';
 import '../../services/voice/voice_socket.dart';
 import '../../services/voice/voice_tuning.dart';
@@ -14,6 +15,7 @@ import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
 import 'voice_call_bubble.dart';
 import 'voice_captions_view.dart';
+import 'speech_place_picker.dart';
 
 part 'voice_quiet.dart';
 
@@ -155,6 +157,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   void _openTuning() {
     showModalBottomSheet<void>(
       useRootNavigator: true,
+      isScrollControlled: true,
       context: context,
       builder: (_) => _TuningSheet(
         initial: _c.tuning,
@@ -162,6 +165,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
           _c.setTuning(t);
           VoiceTuningStore.save(t);
         },
+        models: widget.chat == null ? null : SpeechModels.of(widget.chat!.api),
+        onListeningChanged: () => unawaited(_c.refreshListening(reopen: true)),
       ),
     );
   }
@@ -427,7 +432,11 @@ class _RoundButton extends StatelessWidget {
 class _TuningSheet extends StatefulWidget {
   final VoiceTuning initial;
   final ValueChanged<VoiceTuning> onChanged;
-  const _TuningSheet({required this.initial, required this.onChanged});
+
+  /// The speech models of this device; null without a server connection to ask (tests, embedding).
+  final SpeechModels? models;
+  final VoidCallback? onListeningChanged;
+  const _TuningSheet({required this.initial, required this.onChanged, this.models, this.onListeningChanged});
 
   @override
   State<_TuningSheet> createState() => _TuningSheetState();
@@ -492,6 +501,10 @@ class _TuningSheetState extends State<_TuningSheet> {
               value: _t.spokenStatus,
               onChanged: (v) => _set(_t.copyWith(spokenStatus: v)),
             ),
+            if (widget.models != null) ...[
+              const SizedBox(height: 12),
+              SpeechPlacePicker(models: widget.models!, onChanged: widget.onListeningChanged),
+            ],
           ],
         ),
       ),

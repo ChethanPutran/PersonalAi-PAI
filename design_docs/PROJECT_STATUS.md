@@ -156,6 +156,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2026-12-30 | Speech-to-text on the phone or desktop, chosen per device (PAI-LLM-004, section 3.5.3) |
 | 2026-12-30 | Moonshine speech-to-text on the server (PAI-LLM-004, section 3.5.2) |
 | 2026-12-30 | Kokoro text-to-speech on the self-hosted speech server (PAI-LLM-004, section 3.5.1) |
 | 2026-12-15 | Plugin tests out of version folders: `input` and `screen` in-folder tests ported to `plugin_registry/tests/plugins/` (106 tests, assertions unchanged), `input` 1.0.4 and `screen` 1.1.4 published without them (byte-identical libraries); `computer_control` already clean in Linux 1.0.6 (ISS-0389) |

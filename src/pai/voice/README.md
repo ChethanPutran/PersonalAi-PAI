@@ -24,9 +24,10 @@ Typed in `models.py` (the single source of truth).
 | direction | frame | content |
 |---|---|---|
 | → server | binary | raw PCM16LE mono at `input_sample_rate` (20–100 ms per frame) |
-| → server | text | `session.start` (first!), `input.text`, `response.cancel`, `session.update`, `ping`, `session.end` |
+| → server | text | `session.start` (first!), `input.text`, `input.speech`, `response.cancel`, `session.update`, `ping`, `session.end` |
 
 `session.start` / `session.update` may carry `vad_sensitivity` (`low|normal|high`) and `vad_pause` (`quick|normal|relaxed`): the user's own tuning, applied to that session's VAD by scaling the admin's `voice.vad` values (`pai/voice/vad_presets.py`); `normal` or absent = the admin's values. An unknown word is refused (`extra=forbid`, enum).
+`session.update` may carry `listening` (`server|device`, only when `session.ready` says `capabilities.device_listening`): with `device` the client sends no audio but `input.speech {text, speech_ms, finalize_ms}`, one finished request recognized on the device, handled like our own transcript.
 | ← client | binary | raw PCM16LE mono at `output_sample_rate`, between `assistant.audio.start` / `.end` |
 | ← client | text | `session.ready`, `state`, `speech.started/stopped`, `transcript.partial/final`, `assistant.status`, `approval.requested`, `approval.resolved`, `assistant.text.delta/done`, `assistant.audio.start/end`, `assistant.interrupted`, `error`, `pong`, `session.ended` |
 

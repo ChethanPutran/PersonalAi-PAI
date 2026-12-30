@@ -57,6 +57,50 @@ class VoiceCapabilities(BaseModel):
 # ------------------------------------------------------------------ wake words (detection is on the device)
 
 
+class DeviceModelFile(BaseModel):
+    """One file the device downloads and checks before use."""
+
+    name: str
+    url: str
+    size: int
+    sha256: str
+
+
+class DeviceListeningModel(BaseModel):
+    """A speech-to-text model the user's own device can run."""
+
+    id: str
+    label: str
+    language: str
+    arch: int
+    files: list[DeviceModelFile]
+
+
+class DeviceSpeechCatalog(BaseModel):
+    """What a device may download for speech without the server. The device picks by `library_version`."""
+
+    library_version: str
+    listening: list[DeviceListeningModel]
+
+
+@router.get("/device-models")
+async def device_speech_models(_user: str = Depends(get_current_user)) -> DeviceSpeechCatalog:
+    """The speech models the app can run on the device, with the size and SHA-256 every file must have."""
+    from pai.config.models.moonshine_catalog import moonshine_catalog
+
+    catalog = moonshine_catalog()
+    return DeviceSpeechCatalog(
+        library_version=catalog.library_version,
+        listening=[
+            DeviceListeningModel(
+                **m.model_dump(exclude={"files"}),
+                files=[DeviceModelFile(name=n, **catalog.files[n].model_dump()) for n in m.files],
+            )
+            for m in catalog.listening
+        ],
+    )
+
+
 class WakeWordRequestBody(BaseModel):
     phrase: str
 
