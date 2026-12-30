@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from jsonschema import Draft202012Validator
-from native_kit import conforms, host_result, invoke, library
+from native_kit import conforms, host_result, invoke, library, library_permissions
 from registry_kit import latest_manifest
 
 CAP = "shell.exec"
@@ -45,6 +45,12 @@ def test_the_manifest_schema_and_parameters_match_what_the_library_reads() -> No
     props = MANIFEST_CAP["parameters"]["properties"]
     assert {"command", "timeout_sec", "cwd"} == set(props) and MANIFEST_CAP["requireConfirmation"] is True
     assert all(spec.get("description") for spec in props.values())
+
+
+def test_the_library_needs_exactly_the_permission_the_app_asks_the_user_for() -> None:
+    """The app checks the library's own list before every call: ``process`` there was never granted (ISS-0505)."""
+    so = library("shell", "libpai_shell.so", "PAI_SHELL_SO")
+    assert library_permissions(so) == set(latest_manifest("shell")["permissions"]) == {"shell"}
 
 
 def test_a_command_that_succeeds_returns_its_output_and_a_zero_integer_exit_code(shell) -> None:

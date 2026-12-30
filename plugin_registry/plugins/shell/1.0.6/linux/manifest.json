@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 3,
+  "id": "shell",
+  "name": "Shell",
+  "version": "1.0.6",
+  "description": "Run a command on this desktop after you approve it.",
+  "author": "PAI",
+  "license": "MIT",
+  "type": "native",
+  "runtime": {
+    "kind": "device",
+    "nativeModule": "pai.shell",
+    "minPaiVersion": "0.4.0"
+  },
+  "platforms": {
+    "linux": {
+      "artifact": "linux/libpai_shell.so",
+      "entrypoint": "pai_plugin_module_create",
+      "abiVersion": 2
+    }
+  },
+  "architectures": [
+    "x86_64"
+  ],
+  "deviceTypes": [
+    "desktop"
+  ],
+  "permissions": [
+    "shell"
+  ],
+  "capabilities": [
+    {
+      "id": "shell.exec",
+      "description": "Run any one command line on this desktop, pipes and && included, as the signed-in user, and return its exit_code, stdout and stderr (ok is false on a non-zero exit, a timeout or a refusal). The user reads and approves the exact command first. There is no terminal: nothing can be typed into the program, so no sudo password and no editors. The owner may limit the commands with PAI_SHELL_WHITELIST. For containers prefer docker.*, for repositories git.*, for files files.*: they return structured results and ask less often.",
+      "permissions": [
+        "shell"
+      ],
+      "risk": "high",
+      "requireConfirmation": true,
+      "confirmationReason": "This runs exactly the command shown, with your full access on this computer. It can change or delete files. Allow it only if you understand it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command line to run, at most 4000 characters, e.g. 'ls -la /tmp | head'"
+          },
+          "timeout_sec": {
+            "type": "integer",
+            "default": 30,
+            "description": "Hard timeout in seconds (1-300). The older name timeoutSec is still accepted for one version."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Working folder; must be inside the device's allowed shell folders (PAI_SHELL_CWD_ROOTS, default: the user's home). Default: the home folder."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string",
+            "description": "snake_case code, present when ok is false"
+          },
+          "message": {
+            "type": "string",
+            "description": "plain-language reason, present when ok is false"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": "integer"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "timed_out": {
+            "type": "boolean"
+          },
+          "command": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": true,
+        "description": "exit_code, stdout and stderr are present once the command ran; ok is false for a non-zero exit, a timeout (timed_out true, error timeout) or a refusal (error command_too_long, command_has_hidden_characters, command_not_whitelisted ...)"
+      }
+    }
+  ],
+  "changelog": {
+    "summary": "shell 1.0.6: commands run again on the Linux desktop; every one was refused with a missing permission",
+    "features": [],
+    "fixes": [
+      "The library asked for a permission named process that the app does not know and never asks about; it now asks for shell, the one you allow"
+    ]
+  }
+}
