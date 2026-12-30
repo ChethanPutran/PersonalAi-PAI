@@ -47,9 +47,15 @@ def test_retryable_defaults_to_true_and_travels_with_the_result():
         "already_exists",
         "bad_parameter",
         "permission_denied",
+        "bad_command",
+        "command_not_found",
+        "command_not_whitelisted",
+        "cwd_outside_allowed_roots",
+        "option_not_allowed",
+        "unsafe_repository_config",
     ],
 )
-def test_a_file_error_that_the_same_call_will_repeat_is_not_retried(code):
+def test_an_error_that_the_same_call_will_repeat_is_not_retried(code):
     from pai.executors.device import device_result_retryable
 
     assert device_result_retryable({"ok": False, "error": code}) is False

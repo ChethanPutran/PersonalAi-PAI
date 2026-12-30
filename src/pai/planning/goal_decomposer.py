@@ -87,6 +87,7 @@ from pai.planning.references import (
 )
 from pai.planning.requirements import COVERS_METADATA_KEY, REQUIREMENTS_BLOCK_CONTEXT_KEY, parse_covers
 from pai.planning.schedule_checks import local_time_text, schedule_note
+from pai.planning.shell_checks import invented_folder_problem
 from pai.planning.stage_first import stage_first_feedback, tried_stage_first
 from pai.planning.staging import (
     CONTINUE_CAPABILITY_ID,
@@ -1836,6 +1837,9 @@ class GoalDecomposer(Lifecycle):
             # Check domain-level preconditions (e.g., shell command prefix).
             plugin_metadata = available[capability].get("metadata") or {}
             GoalDecomposer._check_precondition(capability, params, val_schema, plugin_metadata)
+            folder_problem = invented_folder_problem(capability, params, goal)
+            if folder_problem:
+                raise ValueError(f"Task {task_id} ({capability}): {folder_problem}")
             params.update({k: r.to_dict() for k, r in refs.items()})
             params.update({k: {ITEM_KEY: v[ITEM_KEY] or ""} for k, v in items_in.items()})
 
