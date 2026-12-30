@@ -667,3 +667,29 @@ HUD layout rules at the end of `views.css`.
 - **Known limit:** on phones, opening More, or moving between a tab bar screen and a More screen, still rebuilds every
   tab, so a kept page does not survive that (as before this change).
 - **Tests:** `flutter test test/ui/shell_navigation_test.dart` (every tab, tab bar, More, links, system back, desktop).
+
+## Change 2026-12-30 (the app stopped following the selected tab in release builds, ISS-0499 to ISS-0501)
+
+- **ISS-0499, cause:** on the phone (1.4.0-dev.1, release build) every entry opened from More showed the first screen
+  opened from there. Every tab is built again when the More page closes, and `PluginsScreen.initState` called
+  `onRefreshDevices` (the app's `_refreshDevicesAfterConnect`, which calls the app's `setState` at once) and
+  `BuiltinPluginsController.load` (which notifies its listeners at once) in the middle of that build. A release build has
+  no assert against `setState` during build: the app element was marked dirty after it had already been rebuilt in that
+  frame, the dirty list was cleared without it, and every later `setState` returned early (`if (dirty) return`), so
+  `page` changed but the tab switcher built for the first screen stayed. A debug build throws the assert before marking
+  anything; the throw became a failed Future that `_refreshDevices` swallowed, so debug builds, the tests and the
+  handoff's 26 navigation repros all worked. Found on the phone with a profile build and trace lines (no stack trace
+  was ever logged).
+- **Change:** `PluginsScreen` makes both calls after its first frame; the app's optimistic `setState` in
+  `_refreshDevicesAfterConnect` goes through `_setStateOutsideBuild`, which waits for the frame to end when it is called
+  while the tree is being built. Rule for new screens: never call back into the app or notify a shared controller
+  from `initState` or `build`; schedule it after the frame.
+- **ISS-0500:** the phone's More page started at the top every time it opened (it is built again each time). The shell
+  keeps its scroll offset (`_moreOffset`) and the page opens there.
+- **ISS-0501:** Devices' "Start a cloud server" only switched to Settings. It now sends a `PaiLinkKind.setting` link
+  (`PaiSettingLink.cloudServer`); Settings takes it after the frame and opens the Cloud server section (its page on a
+  phone, beside the list on a desktop, the Devices tab in the HUD look).
+- **Tests:** `flutter test test/ui/plugins_screen_build_phase_test.dart` (both calls happen outside the build phase),
+  `test/ui/shell_navigation_test.dart` ("More opens again where it was scrolled to"),
+  `test/ui/quiet_settings_pages_test.dart` ("a link from Devices opens its section", phone and desktop). Each fails
+  without its change. Tried on the phone (Redmi Note 9 Pro Max, profile build).

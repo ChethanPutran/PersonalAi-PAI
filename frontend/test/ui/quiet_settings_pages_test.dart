@@ -4,6 +4,7 @@ import 'package:pai_mobile/appearance/app_look.dart';
 import 'package:pai_mobile/auth/auth_service.dart';
 import 'package:pai_mobile/cloud_server/cloud_server.dart';
 import 'package:pai_mobile/core/api/api_client.dart';
+import 'package:pai_mobile/core/pai_links.dart';
 import 'package:pai_mobile/profile/account_service.dart';
 import 'package:pai_mobile/profile/settings_service.dart';
 import 'package:pai_mobile/ui/profile/profile_screen.dart';
@@ -80,6 +81,7 @@ void main() {
     Map<String, dynamic>? server,
     AuthService? auth,
     String? section,
+    PaiLinks? links,
   }) async {
     SharedPreferences.setMockInitialValues({'voice.wake_enabled': true, 'voice.wake_word': 'hey_jarvis'});
     final api = _Api(server: server, auth: auth);
@@ -106,6 +108,7 @@ void main() {
                 currentDeviceId: 'pixel-8',
                 account: AccountService(api: api),
                 cloudServer: cloud,
+                links: links,
                 serverSection: ServerSection(
                   currentUrl: 'http://192.168.1.20:8000',
                   defaultUrl: 'http://localhost:8000',
@@ -249,6 +252,15 @@ void main() {
     expect(find.byKey(const Key('wake-phrase')), findsOneWidget);
     expect(find.byKey(const Key('wake-send')), findsOneWidget);
   });
+
+  for (final (name, size) in [('phone', const Size(390, 844)), ('desktop', const Size(1280, 800))]) {
+    testWidgets('cloud server: a link from Devices opens its section, $name', (t) async {
+      final links = PaiLinks()..open(const PaiLink(PaiLinkKind.setting, PaiSettingLink.cloudServer));
+      await pump(t, size, ThemeMode.light, links: links);
+      expect(find.byKey(const Key('cloud-preset-large')), findsOneWidget);
+      expect(links.pending, isNull);
+    });
+  }
 
   testWidgets('cloud server: the inline form creates with the chosen size, idle time and switches', (t) async {
     final api = await pump(t, const Size(1280, 800), ThemeMode.light, section: 'cloud');

@@ -198,8 +198,15 @@ class _PluginsScreenState extends State<PluginsScreen> {
   @override
   void initState() {
     super.initState();
-    widget.builtinPlugins?.load();
-    _refreshDevices();
+    // After this frame, never during it: this screen is built while the app itself is building (every tab is rebuilt
+    // when the phone's More page closes), and both calls notify widgets above or beside it at once (the app's
+    // setState, the built-in plugins' listeners). A release build then keeps such a widget marked dirty without ever
+    // building it again, so the app stopped following the selected tab (ISS-0499).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.builtinPlugins?.load();
+      _refreshDevices();
+    });
   }
 
   Future<void> _refreshDevices() async {

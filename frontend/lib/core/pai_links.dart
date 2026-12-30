@@ -6,8 +6,14 @@
 // replaced by the next one; nothing runs or is approved by a link.
 import 'package:flutter/foundation.dart';
 
-/// What a link opens.
-enum PaiLinkKind { task, approval, note, document, device }
+/// What a link opens. A [setting] link's id names a Settings section ([PaiSettingLink]).
+enum PaiLinkKind { task, approval, note, document, device, setting }
+
+/// The Settings sections another screen can open with a [PaiLinkKind.setting] link.
+abstract final class PaiSettingLink {
+  /// The cloud server section ("Start a cloud server" on Devices).
+  static const cloudServer = 'cloud-server';
+}
 
 /// One pending "open this item".
 @immutable

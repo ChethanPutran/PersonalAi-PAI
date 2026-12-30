@@ -69,6 +69,9 @@ class _PaiQuietShellState extends State<PaiQuietShell> {
   /// Phone: the More page is showing instead of the selected tab's body.
   bool _moreOpen = false;
 
+  /// Phone: how far the More page was scrolled, so it opens again where the person left it, not at the top.
+  double _moreOffset = 0;
+
   /// Desktop: the search is drawn over the content area.
   bool _searchOpen = false;
 
@@ -260,6 +263,8 @@ class _PaiQuietShellState extends State<PaiQuietShell> {
                     accountIndex: _accountIndex,
                     accountName: widget.accountName,
                     onHelp: widget.onHelp,
+                    initialOffset: _moreOffset,
+                    onScrolled: (offset) => _moreOffset = offset,
                   )
                 : (onMore ? _withMoreBack(context) : widget.body),
           ),
@@ -411,7 +416,7 @@ class _CountBadge extends StatelessWidget {
 
 /// The phone's More page: a large title, the account card, then every destination the tab bar does not show,
 /// grouped, each with its coloured tile; Help under Support when the app offers it.
-class _MorePage extends StatelessWidget {
+class _MorePage extends StatefulWidget {
   const _MorePage({
     required this.destinations,
     required this.entries,
@@ -420,6 +425,8 @@ class _MorePage extends StatelessWidget {
     required this.accountIndex,
     required this.accountName,
     required this.onHelp,
+    this.initialOffset = 0,
+    this.onScrolled,
   });
 
   final List<PaiDestination> destinations;
@@ -430,8 +437,32 @@ class _MorePage extends StatelessWidget {
   final String? accountName;
   final VoidCallback? onHelp;
 
+  /// Where the list starts; the page is built again each time it opens.
+  final double initialOffset;
+
+  /// Told where the list is scrolled to, as it scrolls.
+  final ValueChanged<double>? onScrolled;
+
+  @override
+  State<_MorePage> createState() => _MorePageState();
+}
+
+class _MorePageState extends State<_MorePage> {
+  late final ScrollController _scroll = ScrollController(initialScrollOffset: widget.initialOffset)
+    ..addListener(() => widget.onScrolled?.call(_scroll.offset));
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final destinations = widget.destinations;
+    final entries = widget.entries;
+    final onSelect = widget.onSelect;
+    final accountName = widget.accountName;
     final d = context.design;
     final p = context.pai;
     final groups = <String, List<int>>{};
@@ -464,6 +495,7 @@ class _MorePage extends StatelessWidget {
 
     return ListView(
       key: const Key('more-sheet'),
+      controller: _scroll,
       padding: EdgeInsets.fromLTRB(20, 22, 20, 28 + MediaQuery.paddingOf(context).bottom),
       children: [
         Semantics(
@@ -473,7 +505,7 @@ class _MorePage extends StatelessWidget {
             style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700, letterSpacing: -0.9, color: p.strong),
           ),
         ),
-        if (accountIndex != null) ...[
+        if (widget.accountIndex != null) ...[
           const SizedBox(height: 18),
           Material(
             color: d.raised,
@@ -483,8 +515,8 @@ class _MorePage extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              key: Key('more-${destinations[accountIndex!].label}'),
-              onTap: () => onSelect(accountIndex!),
+              key: Key('more-${destinations[widget.accountIndex!].label}'),
+              onTap: () => onSelect(widget.accountIndex!),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                 child: Row(
@@ -518,10 +550,10 @@ class _MorePage extends StatelessWidget {
           ]),
         ],
         // Support: Help, then the developer test page ("Developer test"), as in the mockup.
-        if (onHelp != null || developer != null) ...[
+        if (widget.onHelp != null || developer != null) ...[
           const SizedBox(height: 18),
           section('Support', [
-            if (onHelp != null)
+            if (widget.onHelp != null)
               row(
                 const PaiDestination(
                   icon: Icons.help_outline,
@@ -530,7 +562,7 @@ class _MorePage extends StatelessWidget {
                   glyph: PaiGlyphs.help,
                   tileColor: PaiTileColors.grey,
                 ),
-                onHelp!,
+                widget.onHelp!,
                 key: const Key('more-Help'),
               ),
             for (final i in developer ?? const <int>[])
