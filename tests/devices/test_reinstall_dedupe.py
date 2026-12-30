@@ -8,7 +8,7 @@ from pai.devices.models import DeviceRegistration, DeviceRegistrationInfo, Devic
 from pai_bus import EventBus, EventBusConfig
 
 
-def _reg(device_id=None, host="localhost"):
+def _reg(device_id=None, host="localhost", build="1"):
     return DeviceRegistration(
         device_id=device_id,
         device=DeviceRegistrationInfo(
@@ -17,7 +17,7 @@ def _reg(device_id=None, host="localhost"):
             app_version="1",
             runtime_version="1",
             platform=next(iter(DevicePlatform)),
-            platform_version="1",
+            platform_version=build,
             os_version="1",
             architecture=next(iter(DeviceArchitecture)),
             hostname=host,
@@ -38,6 +38,33 @@ async def test_reinstall_reuses_offline_twin(dm):
     again = await dm.register(_reg(), "u1")
     assert again.id == first.id
     assert len(await dm.registry.all("u1")) == 1
+
+
+async def test_a_renamed_device_is_recognised_and_keeps_its_name(dm):
+    first = await dm.register(_reg(), "u1")
+    await dm.rename(first.id, "Chethan's phone")
+    await dm.update_status(first.id, DeviceStatus.OFFLINE)
+    again = await dm.register(_reg(), "u1")
+    assert again.id == first.id and again.name == "Chethan's phone"
+    assert len(await dm.registry.all("u1")) == 1
+
+
+async def test_another_phone_does_not_get_a_renamed_phones_record(dm):
+    first = await dm.register(_reg(build="AP3A.1"), "u1")
+    await dm.rename(first.id, "Chethan's phone")
+    await dm.update_status(first.id, DeviceStatus.OFFLINE)
+    other = await dm.register(_reg(build="UP1A.2"), "u1")
+    assert other.id != first.id and other.name == "PAI localhost"
+
+
+async def test_two_renamed_twins_are_never_guessed_between(dm):
+    ids = []
+    for name in ("one", "two"):
+        ids.append((await dm.register(_reg(), "u1")).id)
+        await dm.rename(ids[-1], name)
+    for i in ids:
+        await dm.update_status(i, DeviceStatus.OFFLINE)
+    assert (await dm.register(_reg(), "u1")).id not in ids
 
 
 async def test_online_twin_is_not_merged(dm):

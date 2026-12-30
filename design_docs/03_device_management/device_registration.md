@@ -45,7 +45,7 @@ Response `DeviceRegistrationResponse {success, device_id, device, message}`. Any
 ### 4.2 Algorithm (`DeviceManager.register`)
 
 1. **Foreign id.** If the id exists in the registry and belongs to a different user, log a warning and drop the id (a new record is minted for this user).
-2. **Reinstall twin.** If no id: among the user's devices that are not ONLINE, match on `(name, platform, device_type, architecture, hostname)`. Exactly one match reuses its id; zero or several does not merge (two phones may share a generic hostname).
+2. **Reinstall twin.** If no id: among the user's devices that are not ONLINE, match on `(name, platform, device_type, architecture, hostname)`. A renamed device (`name_locked`) matches without its name when `platform_version` (the exact system build) is equal too (ISS-0497). Exactly one match reuses its id; zero or several does not merge (two phones may share a generic hostname).
 3. **Known in memory.** `refresh_metadata` (merge, persist, event `DEVICE_METADATA_REFRESHED`), registry heartbeat, status ONLINE. Returns the existing record.
 4. **Known id, not in memory.** Restore with the caller's id (`_register_new_device`).
 5. **New.** `uuid4()` id, status ONLINE, `last_seen` now; persist first (a DB failure is logged and traced, the registry copy is still created), mirror in registry, publish `DEVICE_REGISTERED`, invalidate the router; then `assign_user`.
@@ -65,6 +65,7 @@ Registering marks the device ONLINE even though no WebSocket exists yet; real co
 ## 5. Known Limitations
 
 - Identity is by shared state files and by the heuristic twin match; a cloned `device_id` file on two machines makes them one device (they will fight over the connection: the newest WebSocket replaces the older).
+- A renamed device whose system was updated between uninstall and reinstall is not recognised and gets a new record; so is a record that is still ONLINE when the reinstalled app signs in. Two identical phones with the same build cannot be told apart.
 - The twin heuristic is by name, so two offline devices with the same name and hostname are never merged and one reinstall adds a record.
 - Registry restore after a restart relies on the DB row; list calls reload from DB when a user's registry slice is empty (`list_devices`), which is a drift workaround, not a proof of consistency. That reload only adds devices the registry lacks; it never changes who is online (ISS-0408).
 - Inconsistent ownership errors: `disconnect` and `DELETE` answer 403 "Not your device" and `invoke` 403 "Device belongs to a different user", while `remote-access`, `rename`, `heartbeat` and `trust` answer 404. This leaks that the id exists, contrary to the "someone else's device = not found" rule stated in CLAUDE.md for remote access.
@@ -85,3 +86,4 @@ Implemented. `tests/devices/test_reinstall_dedupe.py` (offline twin reused, onli
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-23 | 1.1 | The list reload no longer puts other devices offline | ISS-0408 |
 | 2026-12-29 | 1.2 | A chosen device name survives a backend restart: `_load_from_db` and `_resolve_device_or_reload` load `metadata_json` (`name_locked`) | ISS-0455 |
+| 2026-12-30 | 1.3 | A reinstalled app finds its record although the user renamed the device | ISS-0497 |

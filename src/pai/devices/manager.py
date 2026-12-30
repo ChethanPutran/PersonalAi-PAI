@@ -371,7 +371,8 @@ class DeviceManager(Manager):
         # ---------- Reinstall: the app lost its id, adopt the stale record of the same device ----------
         # Uninstalling wipes the app's stored device id, so it registers as "new" and used to leave the old
         # record behind (two devices with the same name). If exactly ONE of this user's OFFLINE devices has the
-        # same identity (name, platform, type, architecture, hostname) it is that device: reuse it. Online or
+        # same identity (name, platform, type, architecture, hostname) it is that device: reuse it. A device the
+        # user renamed no longer has the app's own name, so it is recognised without it (ISS-0497). Online or
         # ambiguous matches are never merged (two real phones can share a generic hostname like "localhost").
         if not registration.device_id:
             stale = await self._find_stale_twin(registration, user_id)
@@ -427,13 +428,22 @@ class DeviceManager(Manager):
         return device
 
     async def _find_stale_twin(self, registration: DeviceRegistration, user_id: str) -> DeviceInfo | None:
+        """The one offline device of this user that a registration without an id must be, or None when unsure."""
         new = registration.device
 
-        def key(d: DeviceInfo | DeviceRegistrationInfo) -> tuple[str, str, str, str, str]:
-            return (d.name, str(d.platform), str(d.device_type), str(d.architecture), d.hostname or "")
+        def key(d: DeviceInfo | DeviceRegistrationInfo) -> tuple[str, str, str, str]:
+            return (str(d.platform), str(d.device_type), str(d.architecture), d.hostname or "")
 
-        want = key(new)
-        matches = [d for d in await self.registry.all(user_id) if d.status != DeviceStatus.ONLINE and key(d) == want]
+        alike = [d for d in await self.registry.all(user_id) if d.status != DeviceStatus.ONLINE and key(d) == key(new)]
+        matches = [d for d in alike if d.name == new.name]
+        if not matches and new.platform_version:
+            # The user's own name for it cannot be compared. Every Android phone calls itself "localhost", so the exact
+            # system build must match too: another phone must not get this one's record (its name and its switches).
+            matches = [
+                d
+                for d in alike
+                if (d.metadata or {}).get("name_locked") and d.platform_version == new.platform_version
+            ]
         return matches[0] if len(matches) == 1 else None
 
     async def _register_new_device(
