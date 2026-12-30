@@ -20,7 +20,8 @@ class ModelPrice(BaseModel):
 _EFFORT_HELP = (
     "How long the model may think before it answers: none = off (fastest), minimal / low = a short think, "
     "medium = a normal think, high = a long think (slowest, most careful). Empty = the model's own default. "
-    "A model only takes the values listed for it in config/models.yaml (reasoning_efforts); a local server "
+    "A model only takes the values listed for it in config/models.yaml (reasoning_efforts), any other becomes the "
+    "closest lower one it takes (else its lowest); a local server "
     "(vLLM) has only on/off, so every level but none means on. Applied live by Reload system."
 )
 

@@ -346,7 +346,34 @@ def provider_settings_warnings(context: Any, settings: Mapping[str, Any]) -> lis
         if message:
             warnings.append({"path": f"{family}.auto_order", "message": message})
     warnings.extend(_view_family_warnings(context, settings))
+    warnings.extend(_reasoning_warnings(context, settings))
     return warnings
+
+
+def _reasoning_warnings(context: Any, settings: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Reasoning levels the chosen model does not take, and what is sent instead (ISS-0489). Configuration only."""
+    from pai.config.model_registry import reasoning_notes
+
+    registry = getattr(context, "model_registry", None)
+    routes, providers = settings.get("llm_routes"), settings.get("llm_providers")
+    reasoning = settings.get("llm_reasoning")
+    if registry is None or not isinstance(routes, Mapping):
+        return []
+    if not isinstance(providers, Mapping) or not isinstance(reasoning, Mapping):
+        return []
+    targets = {route: t for route, t in routes.items() if isinstance(t, Mapping)}
+    kinds = {
+        route: str(providers[t["provider"]].get("kind"))
+        for route, t in targets.items()
+        if isinstance(providers.get(t.get("provider")), Mapping)
+    }
+    notes = reasoning_notes(
+        registry,
+        {route: str(t.get("model") or "") for route, t in targets.items()},
+        {str(route): str(level) for route, level in reasoning.items() if level},
+        kinds,
+    )
+    return [{"path": f"llm_reasoning.{route}", "message": message} for route, message in notes]
 
 
 def _view_family_warnings(context: Any, settings: Mapping[str, Any]) -> list[dict[str, str]]:

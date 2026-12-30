@@ -223,7 +223,7 @@ llm_routes:
 # passed every check in 1.9 to 2.5 s (median), while thinking planners took 9 s (median) and up to 84 s. Every planner
 # route is listed, because a role left out keeps the MODEL's own default (thinking, for most models): an unlisted
 # planner_correction once spent 9 to 22 s thinking. The values a model takes are listed per model in config/models.yaml
-# (reasoning_efforts; the planner model below accepts none or low, so "medium" would be ignored with a startup warning).
+# (reasoning_efforts; the planner model below accepts none or low, so "medium" is sent as low, with a warning in Settings).
 # airouter: sent as `reasoning_effort`. local (vLLM): only on/off, any level but none turns thinking on for that role
 # (the provider's `thinking` is the fallback for a route with no entry). Settings > llm_reasoning; applied live.
 llm_reasoning:
