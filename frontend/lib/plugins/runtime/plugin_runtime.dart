@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'desktop_files_guard.dart';
+
 /// The plugin language as the native side expects it: `kotlin`, `native`, ...
 ///
 /// Callers used to pass `PluginLanguage.kotlin.toString()`, which is `"PluginLanguage.kotlin"`; the Android
@@ -21,7 +23,10 @@ class PluginRuntime {
   /// (another account on this install never sees them). Null = no account scope (tests, older callers).
   final String? accountId;
 
-  PluginRuntime({this.accountId});
+  /// Checks run before a call reaches a native module, by module name (the Linux desktop's Files settings).
+  final Map<String, InvokeGuard> invokeGuards;
+
+  PluginRuntime({this.accountId, this.invokeGuards = const {}});
 
   // ---------------------------------------------------------------
   // Load / unload
@@ -223,6 +228,8 @@ class PluginRuntime {
     debugPrint('$_tag   parameters   = $parameters');
 
     try {
+      final refused = await invokeGuards[nativeModule]?.call(capability, parameters);
+      if (refused != null) return {...refused, 'capability': capability};
       final r = await _channel.invokeMethod<Map<dynamic, dynamic>>('invoke', {
         'nativeModule': nativeModule,
         'capability': capability,

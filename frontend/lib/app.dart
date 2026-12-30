@@ -96,6 +96,7 @@ import 'plugins/plugin_command_router.dart';
 import 'plugins/remote_lifecycle.dart';
 import 'ui/profile/server_section.dart';
 import 'device/remote_access.dart';
+import 'plugins/runtime/desktop_files_guard.dart';
 import 'plugins/runtime/plugin_runtime.dart';
 
 import 'plugins/capability_dispatcher.dart';
@@ -615,10 +616,19 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
       // --------------------------------------------------------
       // 2. Plugin runtime + service.
       // --------------------------------------------------------
-      final runtime = PluginRuntime(accountId: accountId);
       final repository = PluginRepository(api: api);
       final installer = PluginInstaller(repository, accountId: accountId);
       final configStore = PluginConfigStore(accountId: accountId);
+      final runtime = PluginRuntime(
+        accountId: accountId,
+        invokeGuards: {
+          if (!kIsWeb && Platform.isLinux)
+            DesktopFilesGuard.nativeModule: DesktopFilesGuard(
+              config: () => configStore.get('files'),
+              home: Platform.environment['HOME'],
+            ).check,
+        },
+      );
       if (registration.adoptedSharedDevice) {
         // Upgrade from the single shared folder: the backend confirmed this account owns the device those plugins
         // were installed for, so they are this account's. Any other account starts with none.
