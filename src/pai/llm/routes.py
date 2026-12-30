@@ -68,6 +68,13 @@ ROUTE_SPECS: dict[LLMRouteName, RouteSpec] = {
             tools=True,
         ),
         _spec(
+            R.PLANNER_EXPLORE,
+            G.PLANNING,
+            "Look around",
+            "After a reading step failed: choosing what to look at next (orchestration.explore_on_failure).",
+            tools=True,
+        ),
+        _spec(
             R.PLANNER_OUTLINE,
             G.PLANNING,
             "Outline",

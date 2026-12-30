@@ -28,7 +28,9 @@ from pai.planning.recovery import (
     repeated_calls,
     replan_stage,
 )
+from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import CONTINUE_CAPABILITY_ID, stage_digest, taint_stage
+from pai.tasks.private_data import EXPLORED_KEY
 from pai_trace.tracer import get_tracer
 
 
@@ -61,6 +63,7 @@ class RecoveryFlow:
 
     def __init__(self, host: RecoveryHost) -> None:
         self.host = host
+        self.said: list[TaskSpec] = []  # the reply or question the planner gave when it saw nothing left to run
 
     async def replan(
         self,
@@ -75,6 +78,7 @@ class RecoveryFlow:
         all_completed: list[str],
         all_failed: list[str],
         context_outputs: dict[str, dict[str, Any]] | None = None,
+        explored: bool = False,
     ) -> list[TaskSpec] | None:
         """Ask the planner to replace the steps that failed because of their own call, run the replacement, and merge
         the outcome into the plan's results IN PLACE. Returns the replacement steps that ran, or None when nothing was
@@ -84,7 +88,10 @@ class RecoveryFlow:
         because of them) are dropped and one ``plan.replan`` note says which and why, so the reply can be honest about it.
         Safety: the planner sees the outputs and the failures only as the boundary-escaped data block staging uses; every
         replacement step is marked tainted (no remembered grant, no pre-approval: each asks again, once) and goes through
-        the normal authorization path; a replacement that repeats a failed call exactly is refused."""
+        the normal authorization path; a replacement that repeats a failed call exactly is refused.
+
+        ``explored``: the results hold what was found by looking around (PAI-ORCH-038). The planner may then reference them,
+        and a search in the replacement asks first when files were read."""
         tracer = get_tracer()
         failed_ids = [str(f.get("spec_id") or f.get("task_id")) for f in failed]
         async with tracer.span(
@@ -106,6 +113,10 @@ class RecoveryFlow:
                 "stage_results": stage_digest(all_results, ran_specs),
                 "recovery": True,
             }
+            if explored:
+                prior = prior_outputs_for_next_stage(all_results)
+                planning_context["prior_tasks"] = prior_task_map(prior)
+                context_outputs = {**(context_outputs or {}), **prior}
             failed_specs = [t for t in ran_specs if t.id in set(failed_ids)]
             for ask in range(MAX_REPEAT_REASKS + 1):
                 try:
@@ -123,6 +134,7 @@ class RecoveryFlow:
                 ]
                 if not tool_new:
                     span.set_attribute("outcome", "nothing_to_run")
+                    self.said = [t for t in new_plan.tasks if self.host._is_chat_task(t)]
                     return None
                 repeated = repeated_calls(tool_new, failed_specs)
                 if not repeated:
@@ -140,6 +152,9 @@ class RecoveryFlow:
                     "stage_results": f"{planning_context['stage_results']}\n{repeat_refused_note(repeated, tool_new)}",
                 }
             tool_new = taint_stage(rename_tasks(tool_new, f"r{attempt}_"))
+            if explored:
+                for t in tool_new:
+                    t.metadata[EXPLORED_KEY] = True
             new_stage = replan_stage(stage, attempt)
             new_plan.tasks = tool_new
             new_plan.metadata.update(

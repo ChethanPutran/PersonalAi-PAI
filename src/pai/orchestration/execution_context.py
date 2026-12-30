@@ -55,6 +55,9 @@ class ExecutionContext:
     # `TaskManager.run` joins that task instead of sending the step again under this run's new idempotency key.
     adopted_tasks: dict[str, str] = field(default_factory=dict)
 
+    # Looking around after a failure (PAI-ORCH-038) happens once per request, whatever stage it fails in.
+    explored: bool = False
+
     conversation_history: list[dict[str, Any]] = field(default_factory=list)
     user_preferences: dict[str, Any] = field(default_factory=dict)
 

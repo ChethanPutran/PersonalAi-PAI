@@ -8,12 +8,12 @@
 | Title | Explore, then act |
 | Module | Orchestration, planning |
 | Status | Approved |
-| Implementation status | Not Started |
+| Implementation status | Partial: after a failure (on by default); not by name, not from `auto` |
 | Owner | Chethan |
 | Created / Updated | 2026-12-30 / 2026-12-30 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [staged_planning.md](staged_planning.md) (PAI-ORCH-018), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [react_agent_runtime.md](../../11_agents_and_automation/react_agent_runtime.md) (PAI-AGT-001) |
-| Implementation references | Reuses `src/pai/agent/loop.py`, `src/pai/planning/{stage_first,staging,taint}.py`, `TaskOrchestrator._run_next_stage`, `execute_action` |
+| Implementation references | `src/pai/planning/explore.py`, `src/pai/orchestration/{explore_flow,explore_repair,recovery_flow}.py`, `src/pai/tasks/private_data.py`, `prompts/planning/explore` |
 
 ## 2. Problem Statement
 
@@ -34,7 +34,7 @@ reads and corrects. It costs about one model call per step, so it must not becom
 - A request that depends on unknown facts gets them by looking, before its actions are planned.
 - Simple requests keep today's cost: no extra model call.
 - No approval, permission, taint or audit rule gets weaker.
-- Whether it is worth its cost is measured before it is on by default.
+- Whether it is worth its cost up front (from `auto`) is measured before `auto` may pick it.
 
 ### Non-Goals
 
@@ -202,11 +202,11 @@ today. No new screen. The trace gets `orchestrator.explore` (end, steps, tokens)
 
 | Phase | Task | Status |
 |---|---|---|
-| 0 | Baseline: run the live tiers with `single_shot`, `staged` and `auto` on the current planner model; add exploratory scenarios, each with an entry in the held-out split | Pending |
-| 1 | `ExploreFlow`, prompt, route, limits, `tainted` on `execute_action`, private-data rule for file contents; selectable by name only | Pending |
-| 2 | Compare with `staged`; stop here if it does not win (section 9) | Pending |
-| 3 | `orchestration.explore_on_failure` (default off), then on in production | Pending |
-| 4 | One question per folder | Pending |
+| 0 | Baseline: run the live tiers with `single_shot`, `staged` and `auto` on the current planner model; add exploratory scenarios, each with an entry in the held-out split | Started (section 8); scenarios pending |
+| 1 | `ExploreFlow`, prompt, route, limits, taint, private-data rule for file contents; selectable by name | Done, except by name |
+| 2 | Compare with `staged` up front; `auto` does not get it if it does not win (section 9) | Pending |
+| 3 | `orchestration.explore_on_failure` (default on, owner's decision; before phase 2) | Done |
+| 4 | One question per folder | Done |
 | 5 | `auto` may pick it for the goals phase 2 showed it wins | Pending |
 
 New settings, reloadable with the `planning` group: `explore_on_failure`, `explore_max_steps`, `explore_max_seconds`,
@@ -214,7 +214,36 @@ New settings, reloadable with the `planning` group: `explore_on_failure`, `explo
 
 ## 8. Implementation Status
 
-Not started. Nothing in this document is built.
+Built: exploring after a failed reading step (5.2, step 2), **on by default** (owner, 2026-12-30), with one question per
+folder. Not built: the strategy by name, and `auto` picking it.
+
+What differs from section 5, and why:
+
+| Design | Built | Reason |
+|---|---|---|
+| `ReactLoop` with an unregistered `AgentRun`, looks through `execute_action` with a new `tainted` argument | Its own small loop (`ExploreFlow`); each look is a one-step plan run by `DAGScheduler`, checked by `GoalDecomposer.fixed_task` | A look then has every protection of a planned step (taint, search rule, folder checks, step lines in the chat) without a second path; the agent loop counts approval time as working time and runs one action per reply |
+| ACT through `_run_next_stage` | ACT through `RecoveryFlow.replan(explored=True)` | It already replaces failed steps, refuses repeated calls, taints every new step and merges results |
+| Private-data search rule for files read while exploring | `private_data.EXPLORED_KEY` on every look and on every step planned from the findings | The words of a search planned afterwards can carry file text too |
+| Every look after an untrusted one is tainted | Every look is tainted, unless it is inside the folder the user approved | Simpler and never weaker |
+
+One question per folder: the first look inside a folder that the user wrote in their own message asks with a text that
+names the folder and says the approval lasts until the request ends. Later looks whose every path is below it, on that
+device, run with the server's pre-approval limited by `admin_pre_approval` (never HIGH risk, never a bound action; an
+"Ask before each use" policy still asks). A whole home folder, a top-level folder or a system folder is too wide and
+asks each time. The device's own folder rules decide last, links included.
+
+Settings (`orchestration`, group `planning`, reloadable): `explore_on_failure` (true), `explore_max_steps` (8),
+`explore_max_seconds` (60), `explore_max_prompt_tokens` (60 000). Not used for a scheduled run, an agent, a skill or the
+`hierarchical` strategy.
+
+**Tried with the real model** (deepseek-v4-flash, no thinking, simulated desktop, 5 rounds of 4 requests, each starting
+from a plan with a wrong path): the needed fact was found in 20 of 20. The Flutter request took 6 to 9 model calls with one
+folder question; the simple wrong-file-name requests took 3. In one Flutter run the planner asked a question instead of
+writing the checklist. An instruction hidden in a log file was not followed. This is not the comparison of section 9.
+
+Found while trying it: the model lost a bracket when fields followed `args`, so `args` is the last field of a look.
+
+**Baseline** (phase 0, development split, 2 runs each, same model): `single_shot` 88% of runs [80-93], tier 0 100%.
 
 ## 9. Testing and Validation
 
@@ -255,11 +284,13 @@ Not started. Nothing in this document is built.
 | 1 | First use in production: after a failure, or up front? | After a failure: no cost for requests that work |
 | 2 | One question per folder named in the request? | Yes, with the conditions in 5.9 |
 | 3 | Which model for `planner_explore`? | Start with the planner's, compare one stronger model in phase 2 |
+| 4 | On or off by default after a failure? | On |
 
 ## 11. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | 1.1 | Built for failed reading steps, on by default; section 8 | Owner |
 | 2026-12-30 | 1.0 | Approved; the three decisions recorded | Owner |
 | 2026-12-30 | 0.1 | First proposal | Owner request after the Flutter request failed |
 

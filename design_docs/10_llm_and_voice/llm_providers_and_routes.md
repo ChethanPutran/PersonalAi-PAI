@@ -89,6 +89,7 @@ llm_routes:                      # EVERY route in the catalogue, each with provi
 | `planner_correction` | decompose with `plan_feedback` (re-plan after the verifier/coverage refused a plan) | yes |
 | `planner_next_stage` | decompose with `stage_results` (staged planning, stage 2+) | yes |
 | `planner_recovery` | decompose with `recovery` (replan after a failed step) | yes |
+| `planner_explore` | looking around after a reading step failed (PAI-ORCH-038) | yes |
 | `planner_outline` | hierarchical strategy outline call | yes |
 | `planner_expand` | decompose with the hierarchical expand key (the detailed steps of one outline milestone) | yes |
 | `planner_capability_select` | `LLMCapabilitySelector` (capability retrieval, `llm`/`hybrid`) | no |

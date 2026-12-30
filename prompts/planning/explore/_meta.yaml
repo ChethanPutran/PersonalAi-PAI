@@ -1,0 +1,20 @@
+id: planning.explore
+current: v1.0.0
+description: >
+  The step-by-step look-around after a reading step failed (PAI-ORCH-038): the model picks read-only looks one answer at
+  a time, sees what they return, and ends by saying whether the request is answered or something must still be done.
+  It never plans or performs an action.
+
+variables:
+  tools_block:   "The read-only tools: id, what it does, arguments"
+  other_tools:   "Ids of the allowed tools not described above (empty string if none)"
+  devices_block: "The user's online devices, one per line"
+  goal:          "User's goal as plain text (boundary tokens escaped)"
+  results_block: "What the plan's steps returned and why they failed, fenced as data"
+  user_tz:       "IANA timezone name"
+  current_time:  "ISO 8601 UTC timestamp"
+
+versions:
+  v1.0.0:
+    created_at: "2026-12-30"
+    notes: "Initial version (PAI-ORCH-038)."

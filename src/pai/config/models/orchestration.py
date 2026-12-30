@@ -160,6 +160,22 @@ class OrchestratorConfig(BaseModel):
     # (planning/recovery.py). Never for a permission denial, a timeout or a transient error. Off by default.
     replan_on_failure: bool = Field(default=False)
     replan_max_attempts: int = Field(default=1, ge=1, le=3)
+    # Explore, then act (planning/explore.py, PAI-ORCH-038): when only READING steps failed because of their own call (a
+    # wrong path, a folder read as a file), look around step by step with read-only tools, then answer or plan the rest
+    # from what was found. A request whose steps work costs nothing extra. At most once per request; works without
+    # replan_on_failure. On by default (owner's decision). Reloadable (group `planning`).
+    explore_on_failure: bool = Field(
+        default=True,
+        description="When a step that only reads failed because of its own call, look around with read-only tools "
+        "instead of guessing again, then answer or plan the rest from what was found.",
+    )
+    explore_max_steps: int = Field(default=8, ge=2, le=20, description="Most model answers in one exploration.")
+    explore_max_seconds: float = Field(
+        default=60.0, ge=10.0, le=600.0, description="Working time of one exploration; waiting for your approval is free."
+    )
+    explore_max_prompt_tokens: int = Field(
+        default=60_000, ge=5_000, le=500_000, description="Estimated prompt tokens of one exploration, all calls together."
+    )
     # After the last stage, check every step's result against its declared contract before the reply is written
     # (orchestration/outcome_check.py, PAI-ORCH-035 phase A): a step that completed but changed nothing (0 bytes written)
     # is reported as not done, an empty search as "nothing found", and `goal_met` goes on plan.completed. Code only, no

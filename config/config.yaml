@@ -202,6 +202,7 @@ llm_routes:
   planner_correction:        {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # re-plan after the checker refused a plan
   planner_next_stage:        {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # staged planning: the next stage
   planner_recovery:          {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # replan the failed steps
+  planner_explore:           {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # look around after a reading step failed
   planner_outline:           {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # hierarchical planning: the outline
   planner_expand:            {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # hierarchical planning: one outline step in detail
   planner_capability_select: {provider: airouter, model: inclusionai/ling-3.0-flash}  # which capability families to show
@@ -230,6 +231,7 @@ llm_reasoning:
   planner_correction: none
   planner_next_stage: none
   planner_recovery: none
+  planner_explore: none
   planner_outline: none
   planner_expand: none
   planner_capability_select: none

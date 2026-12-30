@@ -48,6 +48,7 @@ from pai.orchestration.execution_context import (
     ContextManager,
     ExecutionContext,
 )
+from pai.orchestration.explore_repair import ExploreRepair
 from pai.orchestration.failure_report import add_undo_hints, explain_failures, outcome_for_trace
 from pai.orchestration.fast_route import FastRouter, TurnRoute
 from pai.orchestration.hierarchical_flow import HierarchicalFlow, HierarchicalStart
@@ -81,6 +82,7 @@ from pai.planning.capability_index import CapabilityIndex
 from pai.planning.capability_retrieval import STEPS, CapabilityRetriever, Chooser
 from pai.planning.dag_models import DagResult, DagStatus, KillRunResult
 from pai.planning.dag_scheduler import DAGScheduler
+from pai.planning.explore import ExploreLimits
 from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS
 from pai.planning.held_events import HELD_PLANNER_EVENTS, HeldEvents
 from pai.planning.llm_capability_select import LLMCapabilitySelector
@@ -202,6 +204,7 @@ class StageRun:
 class TaskOrchestrator(Manager):
     name = "TaskOrchestrator"
     skills: SkillService | None = None  # wired in app_context; None = /run is not offered
+    explore_limits: ExploreLimits | None = None  # None = never look around after a failure
 
     def __init__(
         self,
@@ -324,6 +327,7 @@ class TaskOrchestrator(Manager):
         self.staged_max_stages = orchestrator_config.staged_planning_max_stages
         self.replan_on_failure = orchestrator_config.replan_on_failure
         self.replan_max_attempts = orchestrator_config.replan_max_attempts
+        self.apply_explore_settings(orchestrator_config)
         self.outcome_check_enabled = orchestrator_config.outcome_check
         # PAI-ORCH-035: the checklist, the model plan check and the model outcome judge (all off by default; the
         # settings reload keeps them in step, config/reload.py `_reload_planning`)
@@ -1398,6 +1402,18 @@ class TaskOrchestrator(Manager):
         self.planner.requirement_checklist = bool(orchestrator_config.requirement_checklist)
         self.planner.plan_check_llm = bool(orchestrator_config.plan_check_llm)
 
+    def apply_explore_settings(self, orchestrator_config: OrchestratorConfig) -> None:
+        """Looking around after a failed reading step (PAI-ORCH-038), at start and by the settings reload."""
+        self.explore_limits = (
+            ExploreLimits(
+                max_steps=orchestrator_config.explore_max_steps,
+                max_seconds=orchestrator_config.explore_max_seconds,
+                max_prompt_tokens=orchestrator_config.explore_max_prompt_tokens,
+            )
+            if orchestrator_config.explore_on_failure
+            else None
+        )
+
     async def _execute_plan_body(
         self,
         *,
@@ -1432,8 +1448,10 @@ class TaskOrchestrator(Manager):
         )
         if run.tool_tasks:
             await self._run_tools(run, prior_outputs=prior_outputs, context_outputs=context_outputs)
-            if self.replan_on_failure and allow_replan and not self.is_cancel_requested(context.request_id):
-                await self._repair_failed(run, context_outputs)
+            if allow_replan and not self.is_cancel_requested(context.request_id):
+                explored = await ExploreRepair(self).repair(run, context_outputs)
+                if self.replan_on_failure and not explored:
+                    await self._repair_failed(run, context_outputs)
         await self._judge_stage(run, task_specs)
         for chat_task in run.chat_tasks:  # the reply always comes last
             await self._reply(run, chat_task, reply_sink)

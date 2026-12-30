@@ -9,6 +9,7 @@ llm_routes:
   planner_correction:        {provider: local, model: Qwen/Qwen3-32B-AWQ}
   planner_next_stage:        {provider: local, model: Qwen/Qwen3-32B-AWQ}
   planner_recovery:          {provider: local, model: Qwen/Qwen3-32B-AWQ}
+  planner_explore:           {provider: local, model: Qwen/Qwen3-32B-AWQ}
   planner_outline:           {provider: local, model: Qwen/Qwen3-32B-AWQ}
   planner_expand:            {provider: local, model: Qwen/Qwen3-32B-AWQ}
   planner_capability_select: {provider: local, model: Qwen/Qwen3-32B-AWQ}

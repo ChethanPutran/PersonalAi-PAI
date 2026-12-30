@@ -13,7 +13,8 @@ export const MIN_STEP_MS = 5;
 
 const MODEL_LABEL = {
   planner: 'Model writes the plan', planner_correction: 'Model corrects the plan', planner_next_stage: 'Model plans the next stage',
-  planner_recovery: 'Model repairs the plan', planner_outline: 'Model writes the outline', planner_expand: 'Model details one step',
+  planner_recovery: 'Model repairs the plan', planner_explore: 'Model picks what to look at',
+  planner_outline: 'Model writes the outline', planner_expand: 'Model details one step',
   planner_capability_select: 'Model picks the tools', chat_router: 'Model decides: chat or action',
 };
 const MODEL_LABEL_UNDER = { 'orchestrator.chat_reply': 'Model writes the reply', 'orchestrator.outcome_check': 'Model checks the result' };
@@ -36,6 +37,7 @@ const STEPS = {
   'planner.verify': { label: 'Checking the plan' },
   'state.snapshot': { label: 'Saving the state' },
   'orchestrator.stage': { label: 'Next stage', open: true },
+  'orchestrator.explore': { label: 'Looking around after a failure', open: true },
   'orchestrator.replan': { label: 'Replanning after a failure', open: true },
   'orchestrator.outcome_check': { label: 'Checking the result', open: true },
   'orchestrator.chat_reply': { label: 'Writing the reply', open: true },
