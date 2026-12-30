@@ -70,8 +70,8 @@ def test_family_stage_picks_research_and_keeps_always_offered():
     llm = FakeLLM('["research"]')
     sel = run(llm)
     assert sel.confident and sel.reason == "llm:research"
-    assert {"research.search_papers", "research.search_scholar", "chat.reply", "shell.exec"} <= set(sel.ids)
-    assert not any(i.startswith(("camera.", "files.")) for i in sel.ids)
+    assert {"research.search_papers", "research.search_scholar", "chat.reply"} <= set(sel.ids)
+    assert not any(i.startswith(("camera.", "files.", "shell.", "schedule.")) for i in sel.ids)
     assert len(llm.prompts) == 1 and "research" in llm.prompts[0] and "camera" in llm.prompts[0]
 
 
@@ -114,6 +114,23 @@ def test_the_time_limit_covers_both_rounds_and_keeps_the_families_already_chosen
 def test_empty_second_stage_answer_keeps_that_family_whole():
     sel = run(FakeLLM('["files"]', "[]"), "organise my files")
     assert all(f"files.op{i}" in sel.ids for i in range(8))
+
+
+def test_one_call_covers_every_large_family():
+    caps = {**CAPS, **{f"notes.op{i}": cap(f"note operation {i}") for i in range(8)}}
+    llm = FakeLLM('["files","notes","camera"]', '["files.op1","notes.op2"]')
+    sel = run(llm, "copy my photos into a note", caps)
+    assert len(llm.prompts) == 2 and "files.op7" in llm.prompts[1] and "notes.op7" in llm.prompts[1]
+    assert {"files.op1", "notes.op2", "camera.capture"} <= set(sel.ids)
+    assert not {"files.op5", "notes.op5"} & set(sel.ids)
+
+
+def test_a_chosen_family_without_a_pick_keeps_its_everyday_tools():
+    """Trace idem_a1267a85: the model chose `files`, then picked nothing in it, and all 15 tools were shown."""
+    real = ("list", "read", "write", "copy", "move", "delete", "du", "hash")
+    caps = {**{c: e for c, e in CAPS.items() if not c.startswith("files.")}, **{f"files.{n}": cap(n) for n in real}}
+    sel = run(FakeLLM('["files"]', "[]"), "compare it with the version in my folder", caps)
+    assert {c for c in sel.ids if c.startswith("files.")} == {"files.list", "files.read", "files.write"}
 
 
 def test_sticky_capabilities_and_previous_families_are_used():

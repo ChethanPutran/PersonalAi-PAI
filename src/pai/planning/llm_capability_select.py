@@ -6,8 +6,8 @@ call for "give me 5 papers"). The keyword selector (``capability_select.py``) ca
 
 1. FAMILIES: the model sees one line per family (``files``, ``camera``, ``research`` ...) and picks the ones the goal
    needs (every family the WHOLE task touches, not just the main one).
-2. CAPABILITIES: for each picked family that is large, the model sees that family's capability ids with a short
-   description and picks the ones that are needed. Small families are taken whole (no call).
+2. CAPABILITIES: ONE more call lists the capability ids of all the picked families that are large, with a short
+   description each, and the model picks the ones that are needed. Small families are taken whole (no call).
 
 The result is a ``Selection`` like the keyword selector's, so the caller (GoalDecomposer) treats both the same way.
 The time limit covers the whole selection. No answer about the families (a timeout, an error, an unparsable or empty
@@ -32,12 +32,13 @@ from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.orchestration.builtin_metadata import family_summary
 from pai.planning.capability_select import ALWAYS_PREFIXES, Selection
+from pai.planning.tool_pick import COMPANIONS, with_companions
 from pai_trace.tracer import get_tracer
 
 SMALL_FAMILY = 6  # a family with this many capabilities or fewer is taken whole
 MAX_BLURB = 140  # one family's line
 MAX_CAP_BLURB = 110
-SELECT_MAX_TOKENS = 200
+SELECT_MAX_TOKENS = 300
 #: The model gave no usable choice: the caller asks the keyword selector instead.
 FAILED_REASONS = frozenset({"llm_failed", "llm_no_family"})
 
@@ -53,9 +54,9 @@ Families (name: what it is for):
 Request: {goal}
 JSON array:"""
 
-_CAPABILITY_PROMPT = """You choose which tools of the "{family}" family are needed for ONE user request.
-Reply with ONLY a JSON array of tool ids, e.g. ["{example}"].
-Include every tool the task may need, including ones that run before or after (e.g. list before read). Use only ids from the list.
+_CAPABILITY_PROMPT = """You choose which tools are needed for ONE user request.
+Reply with ONLY one JSON array of tool ids, e.g. ["{example}"].
+Include every tool the task may need, including ones that run before or after (e.g. list before read), from every family it needs. Use only ids from the list.
 
 Tools:
 {tools}
@@ -203,43 +204,36 @@ class LLMCapabilitySelector:
         families: Mapping[str, list[str]],
         capabilities: Mapping[str, Mapping[str, Any]],
     ) -> list[str]:
-        picked: list[str] = []
-        pending = []
-        for fam in chosen:
-            ids = families[fam]
-            if len(ids) <= SMALL_FAMILY:
-                picked.extend(ids)
-            else:
-                pending.append((fam, ids))
-        if pending:
-            results = await asyncio.gather(
-                *(self._pick_in_family(goal, fam, ids, capabilities) for fam, ids in pending)
+        picked = [cid for name in chosen for cid in families[name] if len(families[name]) <= SMALL_FAMILY]
+        large = {name: families[name] for name in chosen if len(families[name]) > SMALL_FAMILY}
+        if not large:
+            return picked
+        tools = "\n\n".join(
+            "\n".join(
+                [f"{name}:"]
+                + [f"- {cid}: {_one_line((capabilities[cid] or {}).get('description'), MAX_CAP_BLURB)}" for cid in ids]
             )
-            for ids, got in zip((p[1] for p in pending), results, strict=False):
-                picked.extend(got or ids)  # an empty answer for one family keeps that family whole
-        return picked
-
-    async def _pick_in_family(
-        self, goal: str, family: str, ids: list[str], capabilities: Mapping[str, Mapping[str, Any]]
-    ) -> list[str]:
-        tools = "\n".join(
-            f"- {cid}: {_one_line((capabilities[cid] or {}).get('description'), MAX_CAP_BLURB)}" for cid in ids
+            for name, ids in large.items()
         )
-        prompt = _CAPABILITY_PROMPT.format(family=family, example=ids[0], tools=tools, goal=_one_line(goal, 400))
+        offered = [cid for ids in large.values() for cid in ids]
+        prompt = _CAPABILITY_PROMPT.format(example=offered[0], tools=tools, goal=_one_line(goal, 400))
         async with get_tracer().span(
-            f"capability_selector.tools:{family}",
-            family=family,
-            offered=len(ids),
+            f"capability_selector.tools:{', '.join(large)}",
+            families=list(large),
+            offered=len(offered),
             model_route=self._route,
             prompt_chars=len(prompt),
         ) as span:
             text = await self._ask(prompt)
-            chosen = parse_names(text, ids)
+            named = parse_names(text, offered)
             span.set_attribute("answer", _one_line(text, 300))
-            span.set_attribute("chosen", chosen)
-            if not chosen:
-                span.set_attribute("fallback", "empty answer: the whole family is kept")
-            return chosen
+            span.set_attribute("chosen", named)
+            unanswered = [name for name in large if not any(family_of(cid) == name for cid in named)]
+            if unanswered:
+                span.set_attribute("everyday_tools_of", unanswered)
+        for name in unanswered:  # chosen a moment ago, so not dropped: its everyday tools, or all when none are known
+            picked.extend([c for c in COMPANIONS.get(name, ()) if c in capabilities] or large[name])
+        return [*picked, *with_companions(named, capabilities)]
 
     async def _ask(self, prompt: str) -> str:
         resp = await self._llm.generate_request(

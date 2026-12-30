@@ -1,7 +1,8 @@
 """Which tools the planner is shown for one request: runs the choosers of a ``CapabilityRetrievalMode`` in order.
 
 ``rag`` (``capability_index.py``) narrows the list; ``keywords`` (``capability_select.py``) and ``llm``
-(``llm_capability_select.py``) choose from what is left. The first one that is confident decides. When none is, the
+(``llm_capability_select.py``) choose from what is left. ``tools`` (``tool_pick.py``) uses words and meaning together and
+picks single tools. The first one that is confident decides. When none is, the
 narrowed list is shown, or everything if nothing narrowed it: a doubt never hides a tool.
 """
 
@@ -14,9 +15,10 @@ from enum import StrEnum
 from typing import Any
 
 from pai.common.enums.planning import CapabilityRetrievalMode, CapabilityWordRanking
-from pai.planning.capability_index import CapabilityIndex
+from pai.planning.capability_index import CapabilityIndex, parts_of
 from pai.planning.capability_select import Selection, restrict, select_capabilities
 from pai.planning.llm_capability_select import FAILED_REASONS, LLMCapabilitySelector
+from pai.planning.tool_pick import MAX_PARTS, pick_tools, without_paths
 from pai_trace.tracer import get_tracer
 
 
@@ -26,6 +28,7 @@ class Chooser(StrEnum):
     KEYWORDS = "keywords"
     LLM = "llm"
     RAG = "rag"
+    TOOLS = "tools"
 
 
 STEPS: dict[CapabilityRetrievalMode, tuple[Chooser, ...]] = {
@@ -35,6 +38,7 @@ STEPS: dict[CapabilityRetrievalMode, tuple[Chooser, ...]] = {
     CapabilityRetrievalMode.RAG: (Chooser.RAG,),
     CapabilityRetrievalMode.RAG_KEYWORDS: (Chooser.RAG, Chooser.KEYWORDS),
     CapabilityRetrievalMode.RAG_LLM_KEYWORDS: (Chooser.RAG, Chooser.LLM, Chooser.KEYWORDS),
+    CapabilityRetrievalMode.TOOLS: (Chooser.TOOLS,),
 }
 
 
@@ -114,6 +118,10 @@ class CapabilityRetriever:
                     narrowed, pool = selection, restrict(capabilities, selection)
                     notes["rag_kept"] = len(pool)
                 continue
+            if step is Chooser.TOOLS:
+                selection, by = await self._pick(goal, capabilities, sticky, depends_on_history, notes), step
+                steps.append(FilterStep(step, selection, offered, (time.perf_counter() - started) * 1000))
+                break
             if step is Chooser.LLM:
                 if self.llm is None:
                     continue
@@ -138,3 +146,22 @@ class CapabilityRetriever:
         if not selection.confident and narrowed is not None:
             selection, by = narrowed, Chooser.RAG
         return Choice(selection, by, notes, tuple(steps))
+
+    async def _pick(
+        self,
+        goal: str,
+        capabilities: Mapping[str, Mapping[str, Any]],
+        sticky: Sequence[str],
+        depends_on_history: bool,
+        notes: dict[str, Any],
+    ) -> Selection:
+        """Single tools by words and meaning; by words alone while the index is not ready."""
+        if depends_on_history and not sticky:  # "and another one" means what the history says, not what it spells
+            return Selection(sorted(capabilities), False, "short_followup")
+        parts = parts_of(without_paths(goal), MAX_PARTS)
+        async with get_tracer().span("capability_selector.pick", offered=len(capabilities), parts=len(parts)):
+            similarities = None
+            notes["rag_reason"] = "rag_unavailable"
+            if self.index is not None:
+                similarities, notes["rag_reason"] = await self.index.tool_similarities(parts, capabilities)
+            return pick_tools(parts, capabilities, similarities=similarities, sticky=sticky)
