@@ -52,6 +52,7 @@ COMPONENT = "app"
 ICON_NAME = "pai.svg"  # shipped inside this package
 BINARY = "pai_mobile"  # BINARY_NAME in frontend/linux/CMakeLists.txt
 COMMAND = "pai-desktop-update"  # the console script (device/pyproject.toml)
+WM_CLASS = "com.example.pai_mobile"  # APPLICATION_ID in frontend/linux/CMakeLists.txt: lets the dock match the window
 
 
 def default_root() -> Path:
@@ -160,10 +161,18 @@ class DesktopUpdater:
         apps = Path.home() / ".local/share/applications"
         apps.mkdir(parents=True, exist_ok=True)
         entry = apps / "pai.desktop"
+        command = exe or _own_command()
+        if " " in command:
+            command = f'"{command}"'  # Desktop Entry spec: an argument with a space is quoted
+        # The menu does not carry this shell's environment: keep a non-default channel in the command itself, or the
+        # launcher's background checks would follow `stable` and never offer the builds of the chosen channel.
+        channel = self.settings.channel_for(COMPONENT)
+        if channel != Channel.STABLE:
+            command = f"env PAI_UPDATE_CHANNEL={channel.value} {command}"
         entry.write_text(
             "[Desktop Entry]\nType=Application\nName=PAI\nComment=Personal AI\n"
-            f"Exec={exe or _own_command()} launch\n"
-            f"Icon={icon}\nTerminal=false\nCategories=Utility;\n",
+            f"Exec={command} launch\n"
+            f"Icon={icon}\nTerminal=false\nCategories=Utility;\nStartupWMClass={WM_CLASS}\n",
             encoding="utf-8",
         )
         return entry

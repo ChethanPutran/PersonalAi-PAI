@@ -65,7 +65,16 @@ async def test_desktop_entry_points_at_a_copied_icon(tmp_path, monkeypatch):
     text = entry.read_text(encoding="utf-8")
     assert f"Icon={root / 'pai.svg'}" in text
     assert (root / "pai.svg").read_text(encoding="utf-8").lstrip().startswith("<svg")
-    assert "Exec=pai-desktop-update launch" in text
+    assert "Exec=pai-desktop-update launch" in text  # stable: no channel in the command
+    assert "StartupWMClass=com.example.pai_mobile" in text
+
+
+async def test_desktop_entry_keeps_a_non_default_channel(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PAI_UPDATE_CHANNEL", "dev")
+    entry = DesktopUpdater(tmp_path / "root").write_desktop_entry(exe="/opt/my apps/pai-desktop-update")
+    lines = entry.read_text(encoding="utf-8").splitlines()
+    assert 'Exec=env PAI_UPDATE_CHANNEL=dev "/opt/my apps/pai-desktop-update" launch' in lines
 
 
 async def test_update_is_staged_while_running_and_not_installed_until_next_launch(tmp_path):
