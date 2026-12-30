@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
 | Implementation status | Implemented: 22 + 20 + 22 + 15 scenarios, offline definition tests, runner script (strategies, adaptive runs, confidence intervals, metrics-aware concurrency); baseline measured 2026-12-14 on Qwen3-32B-AWQ, prompt v1.3.11 |
-| Created / Updated | 2026-12-14 / 2026-12-20 |
-| Version | 1.7 |
+| Created / Updated | 2026-12-14 / 2026-12-30 |
+| Version | 1.8 |
 | Related | [plan_scenarios_live.md](plan_scenarios_live.md) (tier A), [planning_strategies.md](planning_strategies.md), [staged_planning.md](staged_planning.md), [replan_on_failure.md](replan_on_failure.md), [task_references_design.md](task_references_design.md) |
 | Implementation references | `tests/planning/live/tiers/` (`spec.py`, `sim.py`, `runner.py`, `pool.py`, `catalog.py`, `tier0.py`, `tier_b.py`, `tier_c.py`, `tier_d.py`, `waves.py`, `confidence.py`, `throttle.py`, `groups.py`, `known_gaps.py`, `split.py`, `paraphrase.py`, `paraphrases.json`), `tests/planning/live/test_tiers_live.py`, `tests/planning/test_live_tier_definitions.py`, `tests/planning/test_tier_{d_definitions,hierarchical_scoring,statistics,throttle,generalisation}.py`, `scripts/run_live_planner_tiers.py`, `scripts/generate_tier_paraphrases.py` |
 
@@ -96,7 +96,7 @@ One consequence to read the numbers with: the reply waiting for every step makes
 
 ## 5d. Hosted models (`PAI_LIVE_LLM_PROVIDER`)
 
-The harness plans with `local` (a vLLM server, the default) or `airouter` (the hosted gateway, `https://api.airouter.in/v1`). `PAI_LIVE_LLM_PROVIDER=airouter` defaults the model to `alibaba/qwen3.7-flash` (`PAI_LIVE_LLM_MODEL` overrides) and the planner reasoning to `low` (`PAI_LIVE_LLM_REASONING`; sent as `reasoning_effort` only when `config/models.yaml` lists the value for the model), as `llm_reasoning.planner` in `config/config.yaml`. `local` keeps thinking off, so earlier vLLM baselines stay comparable. The key comes from `PAI_LIVE_LLM_API_KEY` only. The result file records `provider` and `reasoning`; `--throttle-from-metrics` (a vLLM `/metrics` page) is refused for a hosted provider. Why: the shared vLLM server timed out 12% to 35% of runs in the first full comparison, and a hosted gateway is needed for the model comparison of `planning_strategies.md` 11.5.
+The harness plans with `local` (a vLLM server, the default) or `airouter` (the hosted gateway, `https://api.airouter.in/v1`). `PAI_LIVE_LLM_PROVIDER=airouter` defaults the model to `alibaba/qwen3.7-flash` (`PAI_LIVE_LLM_MODEL` overrides) and the planner reasoning to `low` (`PAI_LIVE_LLM_REASONING`; sent as `reasoning_effort` only when `config/models.yaml` lists the value for the model), as `llm_reasoning.planner` in `config/config.yaml`. `local` keeps thinking off, so earlier vLLM baselines stay comparable. The key comes from the environment only: `PAI_LIVE_LLM_API_KEY` for a local server; for AIRouter `LLM_PROVIDERS__AIROUTER__TEST_API_KEY` and no other (`tests/planning/live/llm_key.py`, ISS-0510): a missing test key, another key in `PAI_LIVE_LLM_API_KEY` or a test key equal to the server's stops the run before any call. AIRouter is recognised by provider name or by address. The result file records `provider` and `reasoning`; `--throttle-from-metrics` (a vLLM `/metrics` page) is refused for a hosted provider. Why: the shared vLLM server timed out 12% to 35% of runs in the first full comparison, and a hosted gateway is needed for the model comparison of `planning_strategies.md` 11.5.
 
 ## 5e. Generalisation checks: a held-out split and paraphrased goals (v1.5)
 
@@ -240,3 +240,4 @@ Offline result after the change: 79/79 original goals and 237/237 paraphrases sh
 | 1.3 | 2026-12-14 | Tier D (15 scenarios), fair scoring of hierarchical runs (`waves.merge_waves`), Wilson intervals, paired and per-class tables, `--adaptive`, `--throttle-from-metrics` |
 | 1.6 | 2026-12-15 | Code-side fix round (section 7b): repeat guard with one re-ask, JSON correction excerpt, per-mistake file hint, route `summary`, live harness `PAI_LIVE_LLM_RETRIES` |
 | 1.7 | 2026-12-20 | Capability retrieval fix (section 7c, ISS-0388): keep strong-hit families alongside top families, targeted synonyms, `%` tokenization, 316-goal offline regression test |
+| 1.8 | 2026-12-30 | Live runs on AIRouter take only the key made for tests (section 5d, ISS-0510) |

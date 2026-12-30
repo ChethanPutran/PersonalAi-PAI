@@ -129,15 +129,16 @@ async def _paraphrase(
 async def main(args: argparse.Namespace) -> int:
     import httpx
 
+    from tests.planning.live.llm_key import live_llm_key
     from tests.planning.live.tiers import paraphrase
     from tests.planning.live.tiers.registry import ALL
 
     url = os.environ.get("PAI_PARAPHRASE_LLM_URL", "").rstrip("/")
     model = os.environ.get("PAI_PARAPHRASE_LLM_MODEL", "Qwen/Qwen3-32B-AWQ")
-    key = os.environ.get("PAI_PARAPHRASE_LLM_API_KEY", "")
     if not url:
         print("set PAI_PARAPHRASE_LLM_URL (an OpenAI-compatible /v1 endpoint)", file=sys.stderr)
         return 2
+    key = live_llm_key("", url, other_env="PAI_PARAPHRASE_LLM_API_KEY")  # on AIRouter only the key made for tests
     existing = paraphrase.load(args.out)
     entries = dict(existing.scenarios)
     todo = [s for s in ALL if (not args.only or s.id in args.only) and (args.force or s.id not in entries)]

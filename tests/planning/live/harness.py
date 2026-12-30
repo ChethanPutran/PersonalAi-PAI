@@ -36,6 +36,7 @@ from pai.plugins.store import LocalArtifactStore
 from pai.prompts.registry import PromptRegistry
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import PromptGuard
+from tests.planning.live.llm_key import live_llm_key
 
 ROOT = Path(__file__).resolve().parents[3]
 USER_ID = "live-user"
@@ -55,7 +56,7 @@ LLM_URL = os.environ.get("PAI_LIVE_LLM_URL") or (
 LLM_MODEL = os.environ.get("PAI_LIVE_LLM_MODEL") or (
     "alibaba/qwen3.7-flash" if LLM_PROVIDER == "airouter" else "Qwen/Qwen3-32B-AWQ"
 )
-LLM_KEY = os.environ.get("PAI_LIVE_LLM_API_KEY") or None  # only from the environment, never from a file
+LLM_KEY = live_llm_key(LLM_PROVIDER, LLM_URL)  # from the environment only; on AIRouter only the key made for tests
 # The planner's reasoning level. airouter: `llm_reasoning.planner` of config/config.yaml ("low"). local: none, so the
 # vLLM baselines stay comparable (thinking off, LLMProviderConfig.thinking). "" sends nothing.
 LLM_REASONING = os.environ.get("PAI_LIVE_LLM_REASONING", "low" if LLM_PROVIDER == "airouter" else "").strip().lower()
