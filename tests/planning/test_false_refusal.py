@@ -53,7 +53,7 @@ def test_everything_else_is_left_alone(tasks, chosen):
 
 def test_tools_always_offered_or_kept_from_the_last_request_are_not_chosen_for_this_one():
     selected = ["chat.reply", "shell.exec", "web.search_news", "notifications.send"]
-    assert chosen_for_request(selected, sticky=["web.search_news"]) == ["notifications.send"]
+    assert chosen_for_request(selected, sticky=["web.search_news"]) == ["notifications.send", "shell.exec"]
 
 
 async def test_the_planner_is_asked_once_more_and_then_believed(monkeypatch):

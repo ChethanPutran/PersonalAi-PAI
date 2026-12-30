@@ -160,7 +160,7 @@ GROUPS: tuple[SettingsGroup, ...] = (
     ),
 )
 
-_KEYWORD_MODES = tuple(m for m in Mode if m is not Mode.RAG)
+_KEYWORD_MODES = tuple(m for m in Mode if m not in (Mode.RAG, Mode.TOOLS))
 _RAG_MODES = (Mode.RAG, Mode.RAG_KEYWORDS, Mode.RAG_LLM_KEYWORDS)
 _MODEL_MODES = (Mode.LLM, Mode.HYBRID, Mode.RAG_LLM_KEYWORDS)
 
@@ -179,7 +179,7 @@ SHOWN_WHEN: dict[str, tuple[str, tuple[Any, ...]]] = {
     "capability_keyword_ranking": ("capability_retrieval_mode", _KEYWORD_MODES),
     "capability_retrieval_families": ("capability_retrieval_mode", _KEYWORD_MODES),
     "capability_rag_families": ("capability_retrieval_mode", _RAG_MODES),
-    "capability_rag_timeout_seconds": ("capability_retrieval_mode", _RAG_MODES),
+    "capability_rag_timeout_seconds": ("capability_retrieval_mode", (*_RAG_MODES, Mode.TOOLS)),
     "capability_selector_route": ("capability_retrieval_mode", _MODEL_MODES),
     "capability_selector_timeout_seconds": ("capability_retrieval_mode", _MODEL_MODES),
     "llm_reasoning.planner_capability_select": ("capability_retrieval_mode", _MODEL_MODES),
