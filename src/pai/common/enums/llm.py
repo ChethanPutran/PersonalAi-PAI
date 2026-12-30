@@ -29,6 +29,7 @@ class LLMRouteName(StrEnum):
     PLANNER_CORRECTION = "planner_correction"
     PLANNER_NEXT_STAGE = "planner_next_stage"
     PLANNER_RECOVERY = "planner_recovery"
+    PLANNER_EXPLORE = "planner_explore"
     PLANNER_OUTLINE = "planner_outline"
     PLANNER_EXPAND = "planner_expand"
     PLANNER_CAPABILITY_SELECT = "planner_capability_select"

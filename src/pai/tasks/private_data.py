@@ -18,6 +18,14 @@ REASON = (
     "PAI has read data from one of your connected accounts, and this search goes to an outside service. "
     "Check that the words give nothing private away."
 )
+FILES_REASON = (
+    "PAI has read files of yours in this chat, and this search goes to an outside service. "
+    "Check that the words give nothing private away."
+)
+#: Set by the server on a step chosen after looking around (PAI-ORCH-038): what files said may be in its search words.
+EXPLORED_KEY = "explored"
+#: Capabilities that return what is written in the user's files or repositories.
+FILE_CONTENTS = frozenset({"files.read", "files.read_many", "files.grep", "files.diff", "git.show", "git.diff", "git.log"})
 _NOT_RUN = frozenset({TaskStatus.CREATED, TaskStatus.INITIALIZED, TaskStatus.QUEUED})
 
 
@@ -35,4 +43,9 @@ async def search_reason(
         return None
     earlier = await store.list(user_id=task.user_id, session_id=task.session_id)
     read = any(t.id != task.id and private(t.capability or "") and t.status not in _NOT_RUN for t in earlier)
-    return REASON if read else None
+    if read:
+        return REASON
+    if not (task.metadata or {}).get(EXPLORED_KEY):
+        return None
+    files = any(t.id != task.id and t.capability in FILE_CONTENTS and t.status not in _NOT_RUN for t in earlier)
+    return FILES_REASON if files else None

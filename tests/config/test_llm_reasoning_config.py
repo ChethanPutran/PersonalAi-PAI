@@ -43,6 +43,7 @@ PLANNING_PATH_ROUTES = (
     "planner_correction",
     "planner_next_stage",
     "planner_recovery",
+    "planner_explore",
     "planner_outline",
     "planner_expand",
     "planner_capability_select",

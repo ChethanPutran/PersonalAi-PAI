@@ -1101,9 +1101,16 @@ class GoalDecomposer(Lifecycle):
             return fallback_tasks
 
     async def fixed_task(
-        self, capability: str, parameters: dict[str, Any], context: dict[str, Any], *, title: str
+        self,
+        capability: str,
+        parameters: dict[str, Any],
+        context: dict[str, Any],
+        *,
+        title: str,
+        device: str | None = None,
     ) -> TaskSpec:
-        """One task written by a person (a skill's fixed step), through the same checks as a planned one: no model.
+        """One task on its own (a skill's fixed step, a look while exploring), through the same checks as a planned one:
+        no model. ``device``: the name or id of the device it has to run on.
 
         Raises ``ValueError`` in plain words when the capability is not offered now or the parameters do not fit."""
         user_id = str(context["user_id"])
@@ -1113,7 +1120,15 @@ class GoalDecomposer(Lifecycle):
         devices = await self._online_devices(user_id)
         try:
             tasks = self._normalize_tasks(
-                [{"id": "task_1", "name": title, "capability": capability, "parameters": parameters}],
+                [
+                    {
+                        "id": "task_1",
+                        "name": title,
+                        "capability": capability,
+                        "parameters": parameters,
+                        **({"device": device} if device else {}),
+                    }
+                ],
                 offered,
                 allow_references=self.task_references,
                 devices=devices,

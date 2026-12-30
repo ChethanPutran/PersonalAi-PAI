@@ -6,7 +6,7 @@ import pytest
 
 from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.tasks.models import Task, TaskStatus
-from pai.tasks.private_data import REASON, search_reason
+from pai.tasks.private_data import EXPLORED_KEY, FILES_REASON, REASON, search_reason
 from pai.tasks.store import TaskStore
 
 
@@ -53,3 +53,10 @@ async def test_a_search_that_cannot_carry_the_mail_does_not_ask() -> None:
 async def test_somebody_elses_reading_does_not_count() -> None:
     other = _task("gmail.get_thread", **MAIL, user_id="ben")
     assert await _reason(_task("web.search", tainted=True), other) is None
+
+
+async def test_a_search_chosen_while_looking_around_asks_after_a_file_was_read() -> None:
+    search = _task("web.search", metadata={TAINTED_INPUTS_KEY: ["explore"], EXPLORED_KEY: True})
+    assert await _reason(search, _task("files.read", **MAIL)) == FILES_REASON
+    assert await _reason(search, _task("files.list", **MAIL)) is None, "names only, no contents"
+    assert await _reason(search, _task("gmail.get_thread", **MAIL)) == REASON
