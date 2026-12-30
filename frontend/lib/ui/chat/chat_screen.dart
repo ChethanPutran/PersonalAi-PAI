@@ -25,6 +25,7 @@ import '../../chat/dropped_files.dart';
 import 'chat_compaction_status.dart';
 import 'chat_drop_zone.dart';
 import 'chat_quiet.dart';
+import 'message_actions.dart';
 import 'rename_chat_dialog.dart';
 import 'package:cross_file/cross_file.dart' show XFile;
 import '../../documents/uploads_api.dart';
@@ -1017,6 +1018,21 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _compactionDivider() =>
       ChatCompactionDivider(summarized: _compaction.summarizedMessages, historyWindow: _compaction.historyWindow);
 
+  /// Copy, and Edit on the user's own messages; null for a message without text.
+  Widget? _messageActions(ChatMessage m) {
+    if (m.content.trim().isEmpty) return null;
+    final mine = m.role == 'user';
+    return MessageActions(text: m.content, onEdit: mine ? () => _editMessage(m) : null, alignEnd: mine);
+  }
+
+  /// Puts a sent message back in the composer, under a draft if there is one. It is never sent from here.
+  void _editMessage(ChatMessage m) {
+    final draft = controller.text.trim();
+    controller.text = draft.isEmpty ? m.content : '$draft\n${m.content}';
+    controller.selection = TextSelection.collapsed(offset: controller.text.length);
+    _inputFocus.requestFocus();
+  }
+
   Widget _buildQuietMessages(BuildContext context) {
     if (messages.isEmpty && !loading) return _buildQuietEmpty(context);
     final phone = paiIsPhone(context);
@@ -1035,7 +1051,7 @@ class _ChatScreenState extends State<ChatScreen> {
         lastDay = at;
       }
       if (m.role == 'user') {
-        items.add(QuietUserMessage(message: m));
+        items.add(QuietUserMessage(message: m, actions: _messageActions(m)));
         continue;
       }
       final streaming = loading && isLast;
@@ -1046,6 +1062,7 @@ class _ChatScreenState extends State<ChatScreen> {
           streaming: streaming,
           progress: progress,
           onShowSteps: progress == null ? null : () => _showProgress(progress),
+          actions: streaming ? null : _messageActions(m),
           footer: _footer(m, progress),
         ),
       );
@@ -1383,10 +1400,11 @@ class _ChatScreenState extends State<ChatScreen> {
           // The assistant message at the end of the list is still arriving while a turn is running.
           streaming: loading && isLast && m.role != 'user',
         );
+        final actions = loading && isLast && m.role != 'user' ? null : _messageActions(m);
         final done = _progressByMessage[m.id];
         final divider = i == _summarizedBoundary() ? _compactionDivider() : null;
         final footer = _footer(m, done);
-        if (done == null && divider == null && footer == null) return bubble;
+        if (done == null && divider == null && footer == null && actions == null) return bubble;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1395,6 +1413,7 @@ class _ChatScreenState extends State<ChatScreen> {
             if (done != null) SkillChecklistCard(progress: done),
             if (done != null) _ProgressRows(progress: done, inline: true),
             bubble,
+            ?actions,
             ?footer,
           ],
         );

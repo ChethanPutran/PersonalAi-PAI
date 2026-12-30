@@ -68,9 +68,12 @@ Dead/odd files: `lib/test.dart` (0 bytes), `ConfirmationService.confirm()` (no c
 - Folders marked unaudited have no status claim here.
 - Screens were not exercised on a device or emulator.
 
+- **Chat message actions** (ISS-0499): Edit does not change the sent message, since PAI already acted on it; the edited text is a new request, and files sent with the old message are not attached again.
+
 ## 6. Change History
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | First audited document | Audit pass |
 | 2026-12-11 | 1.1 | Deep audit: every folder audited or explicitly unaudited; dead code and test gaps listed | Deep audit |
+| 2026-12-30 | 1.2 | Copy and Edit under chat messages (`ui/chat/message_actions.dart`, web `message-actions.js`) | ISS-0499 |

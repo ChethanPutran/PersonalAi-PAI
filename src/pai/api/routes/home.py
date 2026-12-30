@@ -32,6 +32,7 @@ _VOICE_PREFS_JS = _PAGE.with_name("voice-prefs.js")
 _APPROVAL_DIALOG_JS = _PAGE.with_name("approval-dialog.js")
 _VOICE_CAPTIONS_JS = _PAGE.with_name("voice-captions.js")
 _REPLY_RECOVERY_JS = _PAGE.with_name("reply-recovery.js")
+_MESSAGE_ACTIONS_JS = _PAGE.with_name("message-actions.js")
 _SITE_HEADER_JS = _PAGE.with_name("site-header.js")
 _PROMPT_TOOLS_JS = _PAGE.with_name("prompt-tools.js")
 _INTEGRATIONS_JS = _PAGE.with_name("integrations-settings.js")
@@ -105,6 +106,18 @@ async def voice_captions_script() -> Response:
         return Response("/* not installed */", media_type="application/javascript", status_code=500)
     return Response(
         _VOICE_CAPTIONS_JS.read_text(encoding="utf-8"),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@router.get("/message-actions.js", include_in_schema=False)
+async def message_actions_script() -> Response:
+    """The Copy and Edit buttons under a web chat message (ISS-0499). Static, public."""
+    if not _MESSAGE_ACTIONS_JS.is_file():
+        return Response("/* not installed */", media_type="application/javascript", status_code=500)
+    return Response(
+        _MESSAGE_ACTIONS_JS.read_text(encoding="utf-8"),
         media_type="application/javascript",
         headers={"Cache-Control": "no-cache"},
     )

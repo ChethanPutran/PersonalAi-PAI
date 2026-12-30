@@ -118,6 +118,11 @@ mark.hit.cur{background:rgba(255,150,0,.65);outline:1px solid rgba(255,150,0,.9)
 .msg.voice.live .bubble{opacity:.62}
 .msg.user.voice.live .bubble::after{content:"…"}
 .msg.voice.cut .bubble > :last-child::after{content:" —"}
+.msg-acts{order:9;display:flex;gap:2px;margin-top:4px}
+.msg-acts button{border:0;background:none;color:var(--mut);cursor:pointer;padding:6px;border-radius:7px;line-height:0}
+.msg-acts button:hover,.msg-acts button:focus-visible{color:var(--fg);background:var(--code)}
+.msg.pending .msg-acts,.msg.voice.live .msg-acts{display:none}
+@media (pointer:coarse){.msg-acts button{padding:13px}}
 .status{color:var(--mut);font-size:.9rem;display:flex;align-items:center;gap:8px}
 .dots{display:inline-flex;gap:3px}.dots i{width:6px;height:6px;border-radius:50%;background:var(--mut);animation:b 1.2s infinite}
 .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
@@ -375,6 +380,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 <script src="/voice-prefs.js"></script>
 <script src="/voice-captions.js"></script>
 <script src="/reply-recovery.js"></script>
+<script src="/message-actions.js"></script>
 <script src="/approval-dialog.js"></script>
 <script src="/prompt-tools.js"></script>
 <script src="/skill-run.js"></script>
@@ -511,8 +517,11 @@ $("savebtn").onclick = async () => {
   try { await api("/saved-prompts", { method: "POST", body: { text } }); showBanner(""); if ($("extras")) loadExtras(); }
   catch (e) { showBanner(e.message); }
 };
-function addUser(text){ const m = el("div", "msg user"); m.append(el("div", "bubble", text)); thread.append(m); return m; }
-function addBot(){ const m = el("div", "msg bot"), b = el("div", "bubble"); m.append(b); thread.append(m); return { m, b }; }
+function addUser(text){ const m = el("div", "msg user"), b = el("div", "bubble", text);
+  m.append(b, PAIMessageActions.create(el, { text: () => b.textContent, onEdit: t => useText(PAIMessageActions.withDraft($("input").value, t)) })); thread.append(m); return m; }
+function addBot(){ const m = el("div", "msg bot"), b = el("div", "bubble");
+  m.append(b, PAIMessageActions.create(el, { text: () => b.source || b.textContent })); thread.append(m); return { m, b }; }
+function showReply(b, text){ b.source = text; b.innerHTML = markdown(text); }   // Copy gives the reply as written
 function taskCards(tasks){
   const box = el("div", "tasks");
   for (const t of tasks || []) {
@@ -599,7 +608,7 @@ function askApproval(req){
 }
 function addHistoryBot(msg){
   const { m, b } = addBot();
-  b.innerHTML = markdown(msg.content || "");
+  showReply(b, msg.content || "");
   if (msg.status === "failed") b.classList.add("err");
   const tc = taskCards(msg.tasks); if (tc) m.append(tc);
   if (msg.status === "paused" || msg.status === "awaiting_confirmation") m.append(el("div", "note", "This is waiting for your approval. Approve it in the PAI app."));
@@ -797,7 +806,7 @@ async function send(text){
   if (!thread.querySelector(".msg")) thread.replaceChildren();
   cmpWatch++; for (const x of thread.querySelectorAll(".cmp-row")) x.remove();
   const fresh = !sessionId; if (fresh) sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())).replace(/-/g, "");
-  addUser(text); const { m, b } = addBot();
+  addUser(text); const { m, b } = addBot(); m.classList.add("pending");
   const steps = stepsBox(), skill = PAISkillRun.create(el); m.insertBefore(skill.box, b); m.insertBefore(steps.box, b);
   $("input").value = ""; autosize(); if (!$("find").hidden) closeFind(); stick = true; toBottom(true); setBusy(true);
   abort = new AbortController();
@@ -828,12 +837,12 @@ async function send(text){
     }
   } catch (e) {
     if (e.name === "AbortError") { if (!final && !failed) reply = reply || "(stopped)"; } else failed = e.message === "Failed to fetch" ? "Can't reach the server." : e.message;
-  } finally { if (watching) watching.stop(); abort = null; closeApproval(); setBusy(false); steps.finish(final, failed); }
+  } finally { if (watching) watching.stop(); abort = null; closeApproval(); setBusy(false); m.classList.remove("pending"); steps.finish(final, failed); }
 
   if (failed && !reply) { b.className = "bubble err"; b.textContent = failed; }
   else {
     const body = (final && (!reply || final.status !== "completed")) ? final.message : reply;
-    b.innerHTML = markdown(body || final?.message || "(no reply)");
+    showReply(b, body || final?.message || "(no reply)");
     if (final && final.status === "failed") b.classList.add("err");
     if (final) {
       if (["paused", "awaiting_confirmation"].includes(final.status)) m.append(el("div", "note", "This is waiting for your approval. Approve it in the PAI app.")); }
@@ -910,7 +919,7 @@ function voiceCaption(ch){
     n.m.classList.add("voice"); voice.nodes.set(l.key, n);
   }
   n.m.classList.toggle("live", l.live); n.m.classList.toggle("cut", l.interrupted);
-  if (l.speaker === "user") n.b.textContent = l.text; else n.b.innerHTML = markdown(l.text);
+  if (l.speaker === "user") n.b.textContent = l.text; else showReply(n.b, l.text);
   if (!l.live) voice.nodes.delete(l.key);   // settled: it is plain chat history now
 }
 function voiceEvent(d){
