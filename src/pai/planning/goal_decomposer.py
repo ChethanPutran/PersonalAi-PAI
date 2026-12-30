@@ -71,6 +71,7 @@ from pai.planning.device_hint import (
     source_device_name,
 )
 from pai.planning.did_you_mean import NO_SUCH_TOOL_ADVICE, did_you_mean
+from pai.planning.false_refusal import chosen_for_request, refusal_feedback
 from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreach
 from pai.planning.models import TaskSpec
 from pai.planning.output_shapes import describe_shape, output_reference_problem
@@ -735,6 +736,7 @@ class GoalDecomposer(Lifecycle):
             # Capability retrieval: show the planner only what fits the request. Validation below still uses
             # the FULL set, so a plan that names a capability we did not show is detected and re-planned.
             shown = capabilities
+            chosen_tools: list[str] = []  # what retrieval picked for this request (false_refusal)
             minimal_shown: dict[str, Any] | None = None  # a widened re-plan can fall back to this (PAI-MEM-007)
             # What capability retrieval looks at: the goal, or ONE outline step of it (hierarchical strategy), so the
             # planner is shown only the capabilities that fit that step.
@@ -799,6 +801,7 @@ class GoalDecomposer(Lifecycle):
                     selection = type(selection)(sorted(capabilities), False, "short_followup")
                 shown = restrict(capabilities, selection)
                 if selection.confident:
+                    chosen_tools = chosen_for_request(selection.ids, sticky)
                     self._store_shown(cache_key, shown)
                 span.set_attribute("retrieval", selection.reason)
                 span.set_attribute("retrieval_shown", len(shown))
@@ -1075,6 +1078,11 @@ class GoalDecomposer(Lifecycle):
                     "capabilities_used",
                     sorted({t.capability for t in tasks if t.capability is not None}),
                 )
+                # Only a first plan: a correction, a later stage or an outline step that says "I can't" is believed.
+                first_plan = not any(context.get(k) for k in ("plan_feedback", "stage_results", "recovery", EXPAND_CONTEXT_KEY))
+                if first_plan and (doubt := refusal_feedback(tasks, chosen_tools)):
+                    span.set_attribute("refusal_checked", chosen_tools)
+                    raise PlanValidationError(doubt)
                 if tasks:
                     self._shown_cache.pop(cache_key, None)
                     self._remember_capabilities(session_id, tasks)

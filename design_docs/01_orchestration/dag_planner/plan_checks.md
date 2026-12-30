@@ -10,7 +10,7 @@
 | Status | Approved (as built) |
 | Implementation status | Implemented (Verified: `tests/planning`) |
 | Created / Updated | 2026-12-11 / 2026-12-30 |
-| Version | 1.6 |
+| Version | 1.7 |
 | Related | [task_graph_design.md](task_graph_design.md), [task_references_design.md](task_references_design.md), [dependency_resolution.md](dependency_resolution.md) |
 | Implementation references | `src/pai/planning/{coverage,planner,goal_decomposer,artifacts,schedule_checks,missing_tools}.py`; PRs #207 and #209 |
 
@@ -63,6 +63,14 @@ All run in `Planner.create_plan` (`planner.py`); a gap triggers one re-plan (`MA
 - Any other issue in the same plan, or an unknown list of offered capabilities, keeps the original error. Nothing is installed,
   enabled or re-planned because of it. Only the Files family is covered.
 
+### A reply that says "I can't" with the tool at hand (ISS-0493)
+
+- `false_refusal.refusal_feedback` reads a first plan that is only a `chat.reply`. When it opens with a refusal and capability
+  retrieval had confidently picked tools for this request, the planner is asked once more, with those tools named (span attribute
+  `refusal_checked`). Always-offered tools and those kept from the last request do not count; a second refusal is accepted.
+- Corrections, later stages, recoveries and outline steps are never questioned. The wording rule reads English; with retrieval off
+  or not confident nothing is checked.
+
 ## 8. Implementation Status
 
 Implemented and merged (#207), #209 open at the time of writing (file-parameter message, retry, `files_server` 1.1.4).
@@ -89,6 +97,7 @@ Not done: the planner's 36 to 46 s latency on this model (ISS-0204); a unit-leve
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | 1.7 | A reply-only "I can't" is sent back once when tools were picked for the request | ISS-0493 |
 | 2026-12-30 | 1.6 | "Notify me when it arrives" is covered by the transfer, which notifies by itself | ISS-0484 |
 | 2026-12-30 | 1.5 | A shell step's working folder that is a bare name the user did not say is sent back to the planner | ISS-0483 |
 | 2026-12-30 | 1.4 | A device kind that is not connected is also checked on the corrected plan, not only on the first one; a transfer without a source takes the device the goal says the file is on | ISS-0480, ISS-0481 |
