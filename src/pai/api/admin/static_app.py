@@ -16,9 +16,10 @@ from pai.appearance import look_of_app, stamp_look
 ADMIN_STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 # Strict CSP sent with the asset files: only our own files, no inline style/script. connect-src 'self' lets the panel call the API on the same origin.
+# media-src blob: is for sound the panel fetched itself (voice samples, the speech test); no address can be played.
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-    "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "font-src 'self'; connect-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 # The terminal tab is the one page that needs inline styles: xterm.js creates <style> elements at run time (dimensions,
