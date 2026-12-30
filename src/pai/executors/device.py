@@ -70,6 +70,13 @@ NON_RETRYABLE_DEVICE_ERRORS = frozenset(
         "content_too_large",
         "cannot_delete_root",
         "unknown_capability",
+        # Shell: the command, its options and its folder decide, and every retry would ask for approval again (ISS-0483).
+        "bad_command",
+        "command_not_found",
+        "command_not_whitelisted",
+        "cwd_outside_allowed_roots",
+        "option_not_allowed",
+        "unsafe_repository_config",
     }
 )
 
