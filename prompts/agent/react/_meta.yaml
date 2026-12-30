@@ -34,3 +34,8 @@ versions:
     notes: >
       GUIDES (PAI-ORCH-023 phase 3): the guides that fit the goal, between the goal and the tools. Without one the
       prompt is byte-identical to v1.2.0.
+  v1.4.0:
+    created_at: "2026-12-30"
+    notes: >
+      The same rules said once each, in short (owner request, ISS-0514). COMPUTER CONTROL renders only for an agent with
+      computer.* tools; asking before a destructive or sensitive action is now a rule for every agent.

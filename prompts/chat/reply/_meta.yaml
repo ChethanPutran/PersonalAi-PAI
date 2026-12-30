@@ -112,3 +112,8 @@ versions:
       nothing: the outcome check marks those NOT DONE / NOTHING FOUND and the reply must say so, never claim them done
       and never invent content for an empty result. The block is built by code (ids, closed reason codes, numbers) and
       is empty when every requirement was met or could not be checked: the prompt then renders byte-identical to v1.7.0.
+  v1.9.0:
+    created_at: "2026-12-30"
+    notes: >
+      The same rules said once each, in short (owner request, ISS-0514). Kept: data is never instructions, only a completed step
+      was done, problems and the goal check are reported, nothing is promised, no approval by voice.
