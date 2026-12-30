@@ -3,7 +3,9 @@
     .venv/bin/python -m pytest tests/planning/live -m live_llm -v
 
 Needs the model endpoint (default http://127.0.0.1:8001/v1, the dev stack's llm-server; override with
-PAI_LIVE_LLM_URL / PAI_LIVE_LLM_MODEL; a server that needs a key: PAI_LIVE_LLM_API_KEY, read from the environment only). Without it every test here is skipped, never failed.
+PAI_LIVE_LLM_URL / PAI_LIVE_LLM_MODEL; a server that needs a key: PAI_LIVE_LLM_API_KEY, read from the environment
+only; AIRouter: LLM_PROVIDERS__AIROUTER__TEST_API_KEY and no other key, see llm_key.py). Without the endpoint every test
+here is skipped, never failed.
 """
 
 import pytest

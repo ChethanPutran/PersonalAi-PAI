@@ -4,7 +4,9 @@ and print a table per tier (PAI-ORCH-031 section 8).
 
     PAI_LIVE_LLM_URL=http://<host>:8001/v1 PAI_LIVE_LLM_API_KEY=... \\
       .venv/bin/python scripts/run_live_planner_tiers.py                   # all tiers, single_shot, 5 runs each
-    PAI_LIVE_LLM_PROVIDER=airouter PAI_LIVE_LLM_API_KEY=... ...            # hosted gateway: alibaba/qwen3.7-flash,
+    PAI_LIVE_LLM_PROVIDER=airouter \\
+      LLM_PROVIDERS__AIROUTER__TEST_API_KEY=... ...                        # hosted gateway, test key only (it costs money):
+                                                                          # alibaba/qwen3.7-flash,
                                                                           # PAI_LIVE_LLM_MODEL, PAI_LIVE_LLM_REASONING
     ... --strategy all --tier tierB --runs 3                               # every implemented strategy, side by side
     ... --strategy staged --concurrency 6                                  # one strategy
