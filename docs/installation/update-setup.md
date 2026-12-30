@@ -178,10 +178,13 @@ restarts into a new version (exit code 75 means "restart me").
 
 ### Linux desktop app
 
-An unpacked bundle is adopted once, then the menu entry runs the updater. A GUI app is never restarted under you:
-updates are staged while it runs and applied the next time you start it.
+`pai-desktop-update install` on a machine without the app does the first install (newest release of the channel,
+signed and verified like an update) and writes the menu entry; `setup` adopts a bundle you unpacked yourself instead.
+Then the menu entry runs the updater. A GUI app is never restarted under you: updates are staged while it runs and
+applied the next time you start it.
 ```bash
-pai-desktop-update setup ...    # adopt the unpacked bundle as version X and write the menu entry
+PAI_UPDATE_CHANNEL=dev pai-desktop-update install   # first install (or update) from the dev channel
+pai-desktop-update setup ...    # alternative: adopt an unpacked bundle as version X and write the menu entry
 pai-desktop-update desktop-entry  # (re)write the menu entry with its icon
 pai-desktop-update launch       # what the menu entry runs
 pai-desktop-update status | check | install | rollback
