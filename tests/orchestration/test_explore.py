@@ -12,6 +12,7 @@ import pytest
 import pytest_asyncio
 
 from pai.common.enums.permission import Origin
+from pai.config.models.orchestration import OrchestratorConfig
 from pai.planning.explore import (
     ExploreLimits,
     ExploreReplyError,
@@ -20,6 +21,9 @@ from pai.planning.explore import (
     may_look,
     parse_explore_reply,
 )
+from pai.planning.models import TaskSpec
+from pai.planning.staging import CONTINUE_CAPABILITY_ID
+from pai.planning.strategies import build_registry
 from pai.planning.taint import TAINTED_INPUTS_KEY
 from tests.planning.live import explore_world as w
 from tests.planning.live import harness
@@ -210,6 +214,42 @@ async def test_it_looks_around_once_per_request_whatever_stage_fails(planner):
         p = failing_plan()
         result = await o._execute_plan_body(plan=p, task_specs=p.tasks, context=ctx, stage=stage)
     assert len(model.calls) == 3 and result["status"] == "failed"
+
+
+def staged_plan() -> Any:
+    p = failing_plan()
+    p.tasks[:] = [t for t in p.tasks if t.capability != "chat.reply"]
+    after = [t.id for t in p.tasks]
+    p.tasks.append(TaskSpec(id="more", capability=CONTINUE_CAPABILITY_ID, parameters={"reason": "r"}, depends_on=after))
+    return p
+
+
+@pytest.mark.parametrize(
+    ("strategy", "calls", "goes_on"),
+    [("staged", 3, True), ("single_shot", 4, False)],
+)
+async def test_the_next_stage_does_the_rest_when_the_plan_asked_for_one(planner, strategy, calls, goes_on):
+    model = w.ScriptedModel(LIST, READ, {"finish": "needs_action", "note": "old"}, WRITE_PLAN)
+    planner.goal_decomposer.llm = model
+    world = w.World()
+    o = w.orchestrator(planner, world)
+    o.strategies = build_registry(OrchestratorConfig(planning_strategy=strategy))
+    p = staged_plan()
+    result = await o._execute_plan_body(plan=p, task_specs=p.tasks, context=w.context(GOAL))
+    assert len(model.calls) == calls
+    assert ("files.write" in [s.capability for s, _ in world.runs]) is not goes_on
+    assert o._request_strategy().wants_next_stage(p.tasks, result, stage=1) is goes_on
+    if goes_on:
+        assert result["status"] == "completed" and not result["failed"]
+
+
+async def test_a_question_to_the_user_ends_a_staged_plan(planner):
+    planner.goal_decomposer.llm = w.ScriptedModel(LIST, {"finish": "needs_user", "question": "Which one?", "note": "n"})
+    o = w.orchestrator(planner, w.World())
+    o.strategies = build_registry(OrchestratorConfig(planning_strategy="staged"))
+    p = staged_plan()
+    result = await o._execute_plan_body(plan=p, task_specs=p.tasks, context=w.context(GOAL))
+    assert not o._request_strategy().wants_next_stage(p.tasks, result, stage=1)
 
 
 async def test_nothing_unattended_explores_and_the_switch_turns_it_off(planner):

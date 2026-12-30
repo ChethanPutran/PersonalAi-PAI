@@ -132,7 +132,7 @@ class _Planner:
         return Plan(id="plan_chat", goal=goal, tasks=[spec("r", "chat.reply")], context=context)
 
 
-CTX = SimpleNamespace(session_id="s", request_id="r")
+CTX = SimpleNamespace(session_id="s", request_id="r", explored=False)
 FIRST = {
     "status": "completed",
     "failed": [],

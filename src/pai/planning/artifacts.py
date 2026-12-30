@@ -196,6 +196,14 @@ def is_array_file_param(capability: str | None, param: str) -> bool:
     return param in ARRAY_FILE_PARAMETERS.get(capability or "", ())
 
 
+#: They open what is already on the device, by a path or an address written in the plan.
+_OPENERS = frozenset({"app.open", "browser.open", "files.open"})
+_WRITE_ON_DEVICE = (
+    " on the server, not on the device. To make a file and open it there: write it with files.write on that device, at a "
+    "path you write in the plan, then open that same path, depending on the write"
+)
+
+
 def file_reference_problem(producer: str | None, consumer: str, param: str, pointer: str) -> str | None:
     """Plan-time check of one reference using only capability ids (the scheduler re-checks with the real result)."""
     if producer in LIST_PRODUCERS and ALL_ENTRIES.match(pointer or "") and is_array_file_param(consumer, param):
@@ -247,6 +255,7 @@ def file_reference_problem(producer: str | None, consumer: str, param: str, poin
             None
             if is_file_param(consumer, param)
             else f"{param!r} of {consumer} does not take a file, but {producer} produces one"
+            + (_WRITE_ON_DEVICE if producer in SERVER_PRODUCERS and consumer in _OPENERS else "")
         )
     if is_file_param(consumer, param) or is_path_like_param(consumer, param):
         return f"{param!r} names a file, so it takes a file from an earlier task ({', '.join(sorted({*PRODUCERS, *SERVER_PRODUCERS}))}), not text"

@@ -290,6 +290,7 @@ Found while trying it: the model lost a bracket when fields followed `args`, so 
 
 | Date | Version | Change | Reason |
 |---|---|---|---|
+| 2026-12-30 | 1.2 | A plan that ends with `plan.continue` leaves acting to its next stage; a question ends it (ISS-0488) | Staged runs failed after a good exploration |
 | 2026-12-30 | 1.1 | Built for failed reading steps, on by default; section 8 | Owner |
 | 2026-12-30 | 1.0 | Approved; the three decisions recorded | Owner |
 | 2026-12-30 | 0.1 | First proposal | Owner request after the Flutter request failed |

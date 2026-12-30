@@ -125,6 +125,7 @@ from pai.skills.run import SkillStrategy
 from pai.skills.service import RUN_COMMAND, SkillError, SkillService, status_of
 from pai.storage.repositories.chat import ChatRepository
 from pai.tasks.manager import TaskManager
+from pai.tasks.private_data import EXPLORED_KEY
 from pai.tasks.task_tracker import TaskTracker
 from pai_bus import EventBus
 from pai_prompts.registry import PromptRegistry
@@ -1754,6 +1755,9 @@ class TaskOrchestrator(Manager):
                 )
                 if untrusted:
                     taint_stage(plan.tasks)
+                if context.explored:  # a search written from what files said asks first (tasks/private_data.py)
+                    for t in plan.tasks:
+                        t.metadata = {**(t.metadata or {}), EXPLORED_KEY: True}
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Staged planning: stage {} could not be planned: {}", stage, exc)
                 span.set_error(f"stage_plan_failed: {exc}")
