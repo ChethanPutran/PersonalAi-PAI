@@ -11,7 +11,7 @@
 | Implementation status | Verified against fakes and local test doubles; live OpenAI/AIRouter/Vosk/Piper not exercised |
 | Owner | Voice |
 | Created / Updated | 2026-12-11 / 2026-12-30 |
-| Version | 3.2 |
+| Version | 3.3 |
 | Related Documents | [usage_limits_and_cost_tracking.md](usage_limits_and_cost_tracking.md), [llm_router_and_providers.md](llm_router_and_providers.md), `src/pai/voice/README.md` (wire protocol; linked, not copied), [orchestrator](../01_orchestration/README.md) |
 | Related ADRs | none yet |
 | Implementation References | `src/pai/voice/` (`session.py`, `service.py`, `runner.py`, `models.py`, `vad.py`, `chunker.py`, `usage.py`, `providers/`), `src/pai/api/routes/voice.py`, `src/pai/config/models/voice.py`, `src/pai/orchestration/orchestrator.py:464-465`, `src/pai/orchestration/streaming.py`, `src/pai/security/guards/stream_guard.py` |
@@ -125,6 +125,27 @@ download code was not read line by line).
 - Tests: `tests/voice/test_device_listening.py`; `flutter test test/voice/device_listening_test.dart test/ui/speech_place_picker_test.dart` (two of them run
   the real library when `PAI_MOONSHINE_LIB`, `PAI_MOONSHINE_MODEL`, `PAI_MOONSHINE_WAV` are set).
 
+### 3.5.4 Speaking on the device, and the server's voice in the app (2026-12-30)
+
+- **The user's choice, per device, default server.** "Where PAI speaks" sits under "Where PAI listens" (section 3.5.3) and works the same way: voices
+  already on the device are used without downloading, others are downloaded and checked. The two choices are independent. Voices share most of their
+  files, so the size shown is what is still missing (a second Kokoro voice is about 0.5 MB). About fifty voices are offered language by language, the
+  Piper ones first: on four desktop cores Piper needs 0.06 to 0.08 s of work per second of speech, Kokoro 0.36 to 0.42 s.
+- **Wire.** `session.ready.capabilities.device_speaking`; the app sends `session.update {speaking: "device"}`. The server then runs no text-to-speech:
+  it sends each piece as `assistant.speak {response_id, segment, text}`, then `assistant.speak.end`. The app answers with `output.progress
+  {response_id, begun, done}` as pieces start to be HEARD. Only those count as spoken: for the history of an interrupted reply, the echo check, the
+  `speaking` state and `voice.latency`. Claims are capped at what was sent, and a device that goes silent holds a turn at most 20 s plus the
+  time a slow voice needs for the text. Trace: `voice.tts`, `provider: device`.
+- **App.** `device_speaker.dart` (a worker isolate; the voice is loaded once per call), `device_reply.dart` (order, what was heard, cutting in, giving up).
+- **Fallback.** Voice missing, a library error, or two sentences in a row that took longer to make than to say: what was made is played, then
+  `session.update {speaking: "server"}` makes the server speak the pieces that were not begun.
+- **The server's voice** could be chosen only on the web Settings page. The same choice (`/voice/voices`, saved on the account) is now in the app under
+  *Server*, with *Listen* for a sample (not during a call: the speaker belongs to it). Changed in a call, it applies from the next answer.
+- **Limits.** A voice speaks one language; a reply in another one is mispronounced. Changing the choice in the middle of a sentence cuts that sentence off.
+  Speed and sound on a real phone are not verified.
+- Tests: `tests/voice/test_device_speaking.py`; `flutter test test/voice/device_speaking_test.dart test/ui/speech_place_picker_test.dart` (the real library
+  speaks when `PAI_MOONSHINE_LIB` and `PAI_MOONSHINE_VOICES` are set).
+
 ### 3.6 Wake words (2026-12-12)
 
 - **Engine: openWakeWord, on the device.** The server only provides the list and the custom models (`pai/voice/wake_words.py`, `voice.wake_word.*`).
@@ -217,6 +238,7 @@ Captions (ISS-0387): `frontend/test/voice/voice_captions_test.dart`, `voice_cont
 | 2026-12-30 | 3.1 | **Moonshine** speech-to-text on the server (section 3.5.2) | A free engine with live captions that a CPU keeps up with |
 | 2026-12-30 | 3.2 | **Listening on the device** (section 3.5.3) | Lower latency, live words, the audio stays on the device |
 | 2026-12-30 | 3.2.1 | **The first sentence has the user's voice** (ISS-0504): `VoiceSession.start` prepares it and `PiperTTS.synthesize` waits for a voice that is on disk; the default speaks only during a download | Calls began in the default voice and changed after a sentence |
+| 2026-12-30 | 3.3 | **Speaking on the device; the server's voice chosen in the app** (section 3.5.4) | Lower latency, no audio over the network; the voice could only be picked on the web |
 
 ## 8. Deep audit 2026-12-11
 

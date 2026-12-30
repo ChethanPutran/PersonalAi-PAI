@@ -76,28 +76,41 @@ class DeviceListeningModel(BaseModel):
     files: list[DeviceModelFile]
 
 
+class DeviceVoice(BaseModel):
+    """A text-to-speech voice the user's own device can run."""
+
+    id: str
+    label: str
+    language: str
+    files: list[DeviceModelFile]
+
+
 class DeviceSpeechCatalog(BaseModel):
     """What a device may download for speech without the server. The device picks by `library_version`."""
 
     library_version: str
     listening: list[DeviceListeningModel]
+    speaking: list[DeviceVoice]
 
 
 @router.get("/device-models")
 async def device_speech_models(_user: str = Depends(get_current_user)) -> DeviceSpeechCatalog:
-    """The speech models the app can run on the device, with the size and SHA-256 every file must have."""
+    """The speech models and voices the app can run on the device, with the size and SHA-256 every file must have."""
     from pai.config.models.moonshine_catalog import moonshine_catalog
 
     catalog = moonshine_catalog()
+
+    def files(names: list[str]) -> list[DeviceModelFile]:
+        return [DeviceModelFile(name=n, **catalog.files[n].model_dump()) for n in names]
+
+    # Piper first: it is several times faster than Kokoro, which matters on a phone.
+    voices = sorted(catalog.speaking, key=lambda v: v.id.startswith("kokoro_"))
     return DeviceSpeechCatalog(
         library_version=catalog.library_version,
         listening=[
-            DeviceListeningModel(
-                **m.model_dump(exclude={"files"}),
-                files=[DeviceModelFile(name=n, **catalog.files[n].model_dump()) for n in m.files],
-            )
-            for m in catalog.listening
+            DeviceListeningModel(**m.model_dump(exclude={"files"}), files=files(m.files)) for m in catalog.listening
         ],
+        speaking=[DeviceVoice(**v.model_dump(exclude={"files"}), files=files(v.files)) for v in voices],
     )
 
 

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../audio_io.dart' show pcmLevel;
 import '../voice_tuning.dart';
 import 'moonshine_ffi.dart';
+import 'speech_isolate.dart';
 import 'utterance_tracker.dart';
 
 /// What listening on the device reports.
@@ -46,25 +47,10 @@ abstract class SpeechListener {
   Future<void> close();
 }
 
-/// [SpeechListener] over the Moonshine library, on its own isolate so recognition never stops the screen.
+/// [SpeechListener] over the Moonshine library, on its own isolate.
 class MoonshineListener implements SpeechListener {
-  MoonshineListener._(this._isolate, this._toWorker, this._fromWorker, Stream<Object?> messages) {
-    _sub = messages.listen((m) {
-      if (m == _closed) _done.complete();
-      if (_events.isClosed) return;
-      if (m is HeardEvent) _events.add(m);
-      if (m is List) _events.add(const ListeningFailed('Speech on this device stopped working.')); // an uncaught error
-    });
-  }
-
-  static const _closed = 'closed';
-
-  final Isolate _isolate;
-  final SendPort _toWorker;
-  final ReceivePort _fromWorker;
-  late final StreamSubscription<Object?> _sub;
-  final _events = StreamController<HeardEvent>.broadcast();
-  final _done = Completer<void>();
+  MoonshineListener._(this._worker);
+  final SpeechIsolate<HeardEvent> _worker;
 
   /// Loads the model (a second or so). Throws [MoonshineException] when this device cannot run it.
   static Future<MoonshineListener> start({
@@ -72,58 +58,41 @@ class MoonshineListener implements SpeechListener {
     required int arch,
     required VoicePause pause,
     String? libraryPath,
-  }) async {
-    final port = ReceivePort();
-    final messages = port.asBroadcastStream();
-    final first = messages.first;
-    final isolate = await Isolate.spawn(
+  }) async => MoonshineListener._(
+    await SpeechIsolate.start<HeardEvent, _Setup>(
       _work,
-      _Setup(port.sendPort, modelDir, arch, pause, libraryPath),
-      onError: port.sendPort,
-      debugName: 'speech',
-    );
-    final reply = await first;
-    if (reply is SendPort) return MoonshineListener._(isolate, reply, port, messages);
-    port.close();
-    isolate.kill();
-    throw MoonshineException(reply is ListeningFailed ? reply.message : 'Speech on this device could not start.');
-  }
+      _Setup(modelDir, arch, pause, libraryPath),
+      onCrash: () => const ListeningFailed('Speech on this device stopped working.'),
+    ),
+  );
 
   @override
-  Stream<HeardEvent> get events => _events.stream;
+  Stream<HeardEvent> get events => _worker.events;
 
   @override
   void add(Uint8List pcm) =>
-      _toWorker.send(_Frame(TransferableTypedData.fromList([pcm]), DateTime.now().millisecondsSinceEpoch));
+      _worker.send(_Frame(TransferableTypedData.fromList([pcm]), DateTime.now().millisecondsSinceEpoch));
 
   @override
-  void setPause(VoicePause pause) => _toWorker.send(pause);
+  void setPause(VoicePause pause) => _worker.send(pause);
 
   @override
-  void flush() => _toWorker.send(_Command.flush);
+  void flush() => _worker.send(const _Flush());
 
   @override
-  Future<void> close() async {
-    if (_events.isClosed) return;
-    unawaited(_events.close());
-    _toWorker.send(_Command.close);
-    // The worker frees the model itself; it is only cut off when it does not answer.
-    await _done.future.timeout(const Duration(seconds: 3), onTimeout: () {});
-    await _sub.cancel();
-    _fromWorker.close();
-    _isolate.kill();
-  }
+  Future<void> close() => _worker.close();
 }
 
-enum _Command { flush, close }
+class _Flush {
+  const _Flush();
+}
 
 class _Setup {
-  final SendPort toMain;
   final String modelDir;
   final int arch;
   final VoicePause pause;
   final String? libraryPath;
-  const _Setup(this.toMain, this.modelDir, this.arch, this.pause, this.libraryPath);
+  const _Setup(this.modelDir, this.arch, this.pause, this.libraryPath);
 }
 
 class _Frame {
@@ -133,30 +102,31 @@ class _Frame {
 }
 
 /// Entry point of the worker isolate.
-void _work(_Setup setup) {
+void _work((SpeechWorkerPort, _Setup) start) {
+  final (main, setup) = start;
   final MoonshineRecognizer recognizer;
   try {
     recognizer = MoonshineRecognizer(openMoonshine(setup.libraryPath), modelDir: setup.modelDir, arch: setup.arch);
   } catch (e) {
-    setup.toMain.send(ListeningFailed('$e'));
+    main.refuse('$e');
     return;
   }
   final port = ReceivePort();
-  final worker = _Worker(recognizer, UtteranceTracker(setup.pause), setup.toMain);
+  final worker = _Worker(recognizer, UtteranceTracker(setup.pause), main);
   port.listen((message) {
-    if (message == _Command.close) {
+    if (message is SpeechWorkerClose) {
       recognizer.dispose();
       port.close();
-      setup.toMain.send(MoonshineListener._closed);
+      main.closed();
       return;
     }
     worker.handle(message);
   });
-  setup.toMain.send(port.sendPort);
+  main.ready(port);
 }
 
 class _Worker {
-  _Worker(this._recognizer, this._tracker, this._toMain);
+  _Worker(this._recognizer, this._tracker, this._main);
 
   /// Time between two caption updates; longer on a device that needs longer to recognize.
   static const _updateMs = 300;
@@ -169,7 +139,7 @@ class _Worker {
 
   final MoonshineRecognizer _recognizer;
   final UtteranceTracker _tracker;
-  final SendPort _toMain;
+  final SpeechWorkerPort _main;
   int _sinceUpdateMs = 0;
   int _lastCostMs = 0;
   String _lastPartial = '';
@@ -183,7 +153,7 @@ class _Worker {
           _frame(message);
         case VoicePause():
           _tracker.pause = message;
-        case _Command.flush:
+        case _Flush():
           _finish();
       }
     } on MoonshineException catch (e) {
@@ -193,7 +163,7 @@ class _Worker {
 
   void _fail(String message) {
     _failed = true;
-    _toMain.send(ListeningFailed(message));
+    _main.report(ListeningFailed(message));
   }
 
   void _frame(_Frame frame) {
@@ -214,7 +184,7 @@ class _Worker {
     if (_tracker.finished) return _finish();
     if (_tracker.text.isNotEmpty && _tracker.text != _lastPartial) {
       _lastPartial = _tracker.text;
-      _toMain.send(HeardPartial(_lastPartial));
+      _main.report(HeardPartial(_lastPartial));
     } else if (_tracker.text.isEmpty && _tracker.elapsedMs > _silenceRestartMs && _tracker.quietMs > 1000) {
       _startOver();
     }
@@ -224,7 +194,7 @@ class _Worker {
     final watch = Stopwatch()..start();
     if (!_tracker.closed) _tracker.heard(_recognizer.finish()); // the last words are not recognized yet
     if (_tracker.text.isNotEmpty) {
-      _toMain.send(
+      _main.report(
         HeardFinal(
           _tracker.text,
           speechMs: _tracker.speechMs,

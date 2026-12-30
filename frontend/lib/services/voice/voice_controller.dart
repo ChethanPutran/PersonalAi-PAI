@@ -7,6 +7,7 @@ import '../../chat/chat_service.dart';
 import '../../core/api/api_client.dart';
 import 'audio_io.dart';
 import 'device/device_listener.dart';
+import 'device/device_reply.dart';
 import 'device/speech_models.dart';
 import 'voice_captions.dart';
 import 'voice_events.dart';
@@ -36,11 +37,13 @@ class VoiceController extends ChangeNotifier {
     Duration pingEvery = const Duration(seconds: 20),
     this.onChatSession,
     SpeechListenerOpener? openListener,
+    SpeechSpeakerOpener? openSpeaker,
   }) : _socket = socket,
        _mic = mic,
        _player = player,
        _pingEvery = pingEvery,
-       _openListener = openListener;
+       _openListener = openListener,
+       _openSpeaker = openSpeaker;
 
   /// Production wiring from the app's [ApiClient] / [ChatService].
   factory VoiceController.create({
@@ -72,6 +75,7 @@ class VoiceController extends ChangeNotifier {
       // text chat shows them and keeps going from there.
       onChatSession: (id) => chat.setSessionId(id),
       openListener: openChosenListener,
+      openSpeaker: openChosenSpeaker,
     )..tuning = tuning;
   }
 
@@ -85,8 +89,20 @@ class VoiceController extends ChangeNotifier {
   /// The user's words are recognized on this device and no microphone audio leaves it.
   bool listeningOnDevice = false;
 
+  /// Loads this device's voice when the user chose that (null = the server speaks).
+  final SpeechSpeakerOpener? _openSpeaker;
+  DeviceReply? _reply;
+  bool _serverSendsText = false;
+
+  /// Replies are spoken by this device's own voice.
+  bool speakingOnDevice = false;
+
   /// Called with the chat session id the server attached this voice session to.
   final void Function(String chatSessionId)? onChatSession;
+
+  /// A voice call is running in the app: the speaker belongs to it.
+  static bool get live => _live.isNotEmpty;
+  static final _live = <VoiceController>{};
 
   // ---- observable state ----------------------------------------------------
   VoiceState state = VoiceState.idle;
@@ -131,11 +147,13 @@ class VoiceController extends ChangeNotifier {
   Future<void> start() async {
     if (_started || _disposed) return;
     _started = true;
+    _live.add(this);
     error = null;
 
     if (!await _mic.ensurePermission()) {
       error = 'Microphone permission is required for voice.';
       _started = false;
+      _live.remove(this);
       _notify();
       return;
     }
@@ -148,7 +166,9 @@ class VoiceController extends ChangeNotifier {
           connection = c;
           if (c != VoiceConnection.connected) {
             ready = false;
-            listeningOnDevice = false; // a new connection starts with the server listening
+            listeningOnDevice = false; // a new connection starts with the server listening and speaking
+            speakingOnDevice = false;
+            _reply?.cancel();
           }
           _notify();
         }),
@@ -159,6 +179,7 @@ class VoiceController extends ChangeNotifier {
     } catch (e) {
       error = 'Could not start voice: $e';
       _started = false;
+      _live.remove(this);
       _notify();
       return;
     }
@@ -168,6 +189,7 @@ class VoiceController extends ChangeNotifier {
     _levelTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
       _inLevel *= 0.85;
       _outLevel = math.max(_player.outputLevel, _outLevel * 0.85);
+      _reply?.tick();
       if (state == VoiceState.listening || state == VoiceState.speaking) _notify();
     });
   }
@@ -181,6 +203,7 @@ class VoiceController extends ChangeNotifier {
         chatSessionId = ev.chatSessionId;
         bargeInSupported = ev.bargeIn;
         _serverTakesSpeech = ev.deviceListening;
+        _serverSendsText = ev.deviceSpeaking;
         if (ev.chatSessionId.isNotEmpty) onChatSession?.call(ev.chatSessionId);
         // Set the speaker up NOW, not when the first reply arrives: opening the native audio output
         // takes 50-300 ms on a phone, and doing it at `assistant.audio.start` put that delay in front of
@@ -226,8 +249,13 @@ class VoiceController extends ChangeNotifier {
       case AssistantAudioEnd():
         _responseOpen = false;
         _player.endResponse();
+      case AssistantSpeak():
+        _reply?.speak(ev.responseId, ev.text);
+      case AssistantSpeakEnd():
+        _reply?.end(ev.responseId);
       case AssistantInterrupted():
         _responseOpen = false;
+        _reply?.cancel();
         unawaited(_player.flush()); // the user must hear silence immediately
         if (ev.spokenText.isNotEmpty) assistantText = ev.spokenText;
         captions.assistantInterrupted(ev.responseId, ev.spokenText);
@@ -254,6 +282,7 @@ class VoiceController extends ChangeNotifier {
 
   Future<void> _onReady(SessionReady ev) async {
     unawaited(refreshListening());
+    unawaited(refreshSpeaking());
     if (_micSub != null || muted || _disposed) return; // already streaming (reconnect) or muted
     await _startMic();
   }
@@ -344,6 +373,64 @@ class VoiceController extends ChangeNotifier {
     return heard.isNotEmpty && heard.where(said.contains).length >= heard.length * 0.6;
   }
 
+  // ---- speaking on this device ---------------------------------------------------
+
+  /// Applies the user's choice of where PAI's voice is made, like [refreshListening]. A reply that is being spoken
+  /// is finished where it was begun, or handed to the server.
+  Future<void> refreshSpeaking({bool reopen = false}) async {
+    final current = _reply;
+    if (reopen && current != null) {
+      if (speakingOnDevice) {
+        current.handOver(''); // comes back here through [_speakerDone] once what was made has been played
+        return;
+      }
+      _reply = null;
+      await current.close();
+    }
+    if (!active || _disposed) return;
+    if (_reply == null && _serverSendsText) {
+      try {
+        final opened = await _openSpeaker?.call();
+        if (opened != null && (_disposed || !_started || _reply != null)) {
+          await opened.close(); // the call ended, or another start won, while the voice was loading
+        } else if (opened != null) {
+          _reply = DeviceReply(opened, _player, onProgress: _onReplyProgress, onFailed: _speakerDone);
+        }
+      } catch (e) {
+        debugPrint('[Voice] speaking on the device failed: $e');
+        error = "$e PAI's server is speaking instead.";
+      }
+    }
+    if (_disposed) return;
+    final onDevice = _reply != null && active && _serverSendsText;
+    if (onDevice != speakingOnDevice) {
+      speakingOnDevice = onDevice;
+      _socket.send(SessionUpdateMsg(speaking: onDevice ? SpeechPlace.device : SpeechPlace.server));
+    }
+    _notify();
+  }
+
+  void _onReplyProgress(String responseId, int begun, {required bool done}) {
+    // Known here before the server says so: what the microphone hears from now on may be PAI itself.
+    if (!done && begun > 0 && state == VoiceState.thinking) state = VoiceState.speaking;
+    _socket.send(OutputProgressMsg(responseId, begun, done: done));
+  }
+
+  /// This device's voice stopped: it failed ([why]), or the user changed the choice (empty). The server speaks on.
+  void _speakerDone(String why) {
+    final old = _reply;
+    _reply = null;
+    unawaited(old?.close());
+    if (active && speakingOnDevice) _socket.send(const SessionUpdateMsg(speaking: SpeechPlace.server));
+    speakingOnDevice = false;
+    if (why.isEmpty) {
+      unawaited(refreshSpeaking());
+    } else {
+      error = "$why PAI's server is speaking instead.";
+    }
+    _notify();
+  }
+
   Future<void> _startMic() async {
     try {
       final frames = await _mic.start();
@@ -400,9 +487,14 @@ class VoiceController extends ChangeNotifier {
     _notify();
   }
 
+  /// The user picked another voice of the server; the next answer uses it. (It is saved on the account, so a new
+  /// connection has it anyway.)
+  void useServerVoice(String voice) => _socket.send(SessionUpdateMsg(voice: voice));
+
   /// Stop the assistant talking right now (the orb / stop button).
   void interrupt() {
     _responseOpen = false;
+    _reply?.cancel();
     unawaited(_player.flush()); // local, instant — don't wait for the server round trip
     _socket.send(const ResponseCancelMsg());
   }
@@ -429,12 +521,17 @@ class VoiceController extends ChangeNotifier {
     await _mic.stop();
     await _closeListener();
     listeningOnDevice = false;
+    final reply = _reply;
+    _reply = null;
+    speakingOnDevice = false;
+    await reply?.close();
     for (final s in _subs) {
       await s.cancel();
     }
     _subs.clear();
     await _socket.close();
     await _player.flush();
+    _live.remove(this);
     ready = false;
     state = VoiceState.idle;
     _notify();

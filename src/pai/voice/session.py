@@ -41,6 +41,8 @@ from pai.voice.models import (
     AssistantAudioEnd,
     AssistantAudioStart,
     AssistantInterrupted,
+    AssistantSpeak,
+    AssistantSpeakEnd,
     AssistantStatus,
     AssistantTextDelta,
     AssistantTextDone,
@@ -49,6 +51,7 @@ from pai.voice.models import (
     InputSpeech,
     InputText,
     InterruptReason,
+    OutputProgress,
     Ping,
     Pong,
     ResponseCancel,
@@ -69,6 +72,7 @@ from pai.voice.providers.errors import VoiceProviderError
 from pai.voice.vad import EnergyVAD, VadEventKind
 from pai.voice.vad_presets import VadPause, VadSensitivity, tuned_vad
 
+_SLOWEST_CHARS_PER_SECOND = 6
 _MIN_TRANSCRIPT_CHARS = 2  # a shorter transcript is noise, not a request
 STEP_STAGE = "step"  # `assistant.status` stage for "a tool step started"; its message is the step's title
 _FEED_LAG_WARN_FRAMES = 50  # ~2 s of 40 ms frames waiting for the recognizer
@@ -118,6 +122,7 @@ class _Turn:
         self.text = text
         self.task: asyncio.Task[Any] | None = None
         self.spoken: list[str] = []  # segments whose audio has started going out
+        self.playback: _DevicePlayback | None = None  # set while the user's device speaks the reply
         self.audio_started = False
         self.finished = False
         self.speech_ended_at: float | None = None  # when the user stopped talking (VAD)
@@ -137,6 +142,21 @@ class _Utterance:
         # model on a CPU) used to hold the loop, so audio piled up and the captions arrived all at once at the end.
         self.feed: asyncio.Queue[bytes | None] = asyncio.Queue()
         self.feed_task: asyncio.Task[Any] | None = None
+
+
+class _DevicePlayback:
+    """A reply the user's device speaks: what was sent to it and how far it is."""
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+        self.begun = 0
+        self.failed = False  # the device gave up; the server speaks what it had not begun
+        self.over = asyncio.Event()
+
+    @property
+    def longest_seconds(self) -> float:
+        """Longer than any voice needs for what was sent: a device that went silent must not hold the turn."""
+        return 20 + sum(map(len, self.sent)) / _SLOWEST_CHARS_PER_SECOND
 
 
 class _SegAudio:
@@ -215,6 +235,7 @@ class VoiceSession:
         self.spoken_status = config.spoken_status if spoken_status is None else spoken_status
         self.vad = EnergyVAD(tuned_vad(config.vad, vad_sensitivity, vad_pause), self.input_rate)
         self.listening = SpeechPlace.SERVER  # until the client says its device does it
+        self.speaking = SpeechPlace.SERVER
         self.state = VoiceState.IDLE
         self._turn: _Turn | None = None
         self._utt: _Utterance | None = None
@@ -353,6 +374,8 @@ class VoiceSession:
                 self._prepare_voice()
             if msg.listening is not None:
                 await self._set_listening(msg.listening)
+            if msg.speaking is not None:
+                self._set_speaking(msg.speaking)
             if msg.spoken_status is not None:
                 self.spoken_status = msg.spoken_status
             if msg.vad_sensitivity or msg.vad_pause:  # takes effect from the next audio frame
@@ -361,6 +384,8 @@ class VoiceSession:
                 self.vad.config = tuned_vad(self.config.vad, self.vad_sensitivity, self.vad_pause)
         elif isinstance(msg, InputSpeech):
             await self._heard_on_device(msg)
+        elif isinstance(msg, OutputProgress):
+            await self._played_on_device(msg)
         elif isinstance(msg, InputText):
             await self._start_turn(msg.text.strip(), reason=InterruptReason.NEW_INPUT)
         elif isinstance(msg, SessionEnd):
@@ -657,8 +682,86 @@ class VoiceSession:
         except Exception as exc:  # noqa: BLE001 - tracing must never break a turn
             logger.debug("voice trace span failed: {}", exc)
 
+    def _set_speaking(self, place: SpeechPlace) -> None:
+        self.speaking = place
+        playback = self._turn.playback if self._turn else None
+        if place is SpeechPlace.SERVER and playback is not None:
+            playback.failed = True
+            playback.over.set()
+
     async def _speak(self, turn: _Turn, segments: asyncio.Queue[str | None]) -> None:
-        """Turn segments into audio, in order, with the NEXT segments already being synthesized.
+        """Speak the reply where the user wants it; what the device cannot finish is spoken from here."""
+        unspoken: list[str] = []
+        if self.speaking is SpeechPlace.DEVICE:
+            unspoken, ended = await self._speak_on_device(turn, segments)
+            if ended:
+                if not unspoken:
+                    return
+                segments.put_nowait(None)
+        await self._speak_here(turn, segments, unspoken)
+
+    async def _speak_on_device(self, turn: _Turn, segments: asyncio.Queue[str | None]) -> tuple[list[str], bool]:
+        """Send the pieces as text and wait until they were played.
+
+        Returns the pieces the device did not begin (empty unless it gave up) and whether ``segments`` is used up."""
+        playback = turn.playback = _DevicePlayback()
+        started = time.time()
+        while (segment := await segments.get()) is not None:
+            text = speakable(segment)
+            if not text:
+                continue
+            playback.sent.append(text)
+            if playback.failed:
+                return playback.sent[playback.begun :], False
+            await self._emit(AssistantSpeak(response_id=turn.response_id, segment=len(playback.sent) - 1, text=text))
+        await self._emit(AssistantSpeakEnd(response_id=turn.response_id))
+        if playback.sent:
+            try:
+                await asyncio.wait_for(playback.over.wait(), playback.longest_seconds)
+            except TimeoutError:
+                logger.warning("voice: the device never said that it finished speaking")
+        self._trace_span(
+            turn.turn_id,
+            "voice.tts",
+            start=started,
+            error="the device gave up; the server speaks the rest" if playback.failed else None,
+            provider=SpeechPlace.DEVICE.value,
+            chars=sum(map(len, playback.sent)),
+        )
+        return (playback.sent[playback.begun :] if playback.failed else []), True
+
+    async def _played_on_device(self, msg: OutputProgress) -> None:
+        turn = self._turn
+        if turn is None or turn.playback is None or turn.response_id != msg.response_id:
+            return  # about a reply that was interrupted meanwhile
+        playback = turn.playback
+        begun = min(msg.begun, len(playback.sent))
+        for text in playback.sent[playback.begun : begun]:
+            self._said(turn, text)
+        playback.begun = max(playback.begun, begun)
+        if begun and not turn.audio_started:
+            await self._first_sound(turn)
+        if msg.done:
+            playback.over.set()
+
+    def _said(self, turn: _Turn, text: str) -> None:
+        turn.spoken.append(text)
+        self._recent_spoken.append((time.monotonic(), text))
+
+    async def _first_sound(self, turn: _Turn) -> None:
+        turn.audio_started = True
+        await self._set_state(VoiceState.SPEAKING, turn.turn_id)
+        if turn.speech_ended_at is not None:  # what the user actually waited
+            self._trace_span(
+                turn.turn_id,
+                "voice.latency",
+                start=turn.speech_ended_at,
+                stt_finalize_ms=None if turn.stt_ms is None else round(turn.stt_ms),
+                first_audio_after_speech_end_ms=round((time.time() - turn.speech_ended_at) * 1000),
+            )
+
+    async def _speak_here(self, turn: _Turn, segments: asyncio.Queue[str | None], first: list[str]) -> None:
+        """Turn ``first`` and then the segments into audio, in order, with the NEXT segments already being synthesized.
 
         A remote TTS answers one request per segment in seconds. Synthesizing a segment only after the
         previous one was sent leaves an audible gap at every sentence; here up to ``tts_prefetch``
@@ -709,9 +812,10 @@ class VoiceSession:
                     )
 
         async def feed() -> None:
+            waiting = deque(first)
             try:
                 while True:
-                    seg = await segments.get()
+                    seg = waiting.popleft() if waiting else await segments.get()
                     if seg is None:
                         break
                     text = speakable(seg)
@@ -735,22 +839,16 @@ class VoiceSession:
                     if pcm is None:
                         break
                     if not started:
-                        started = turn.audio_started = True
+                        started = True
                         await self._emit(
                             AssistantAudioStart(response_id=turn.response_id, sample_rate=self.tts.sample_rate)
                         )
-                        await self._set_state(VoiceState.SPEAKING, turn.turn_id)
-                        if turn.speech_ended_at is not None:  # what the user actually waited
-                            self._trace_span(
-                                turn.turn_id,
-                                "voice.latency",
-                                start=turn.speech_ended_at,
-                                stt_finalize_ms=None if turn.stt_ms is None else round(turn.stt_ms),
-                                first_audio_after_speech_end_ms=round((time.time() - turn.speech_ended_at) * 1000),
-                            )
+                        if turn.audio_started:  # the device began this reply
+                            await self._set_state(VoiceState.SPEAKING, turn.turn_id)
+                        else:
+                            await self._first_sound(turn)
                     if item.text not in turn.spoken:
-                        turn.spoken.append(item.text)
-                        self._recent_spoken.append((time.monotonic(), item.text))
+                        self._said(turn, item.text)
                     await self._send_audio(pcm)
                 if item.failed:
                     await self._emit(ErrorEvent(code="tts_failed", message="could not speak part of the reply"))

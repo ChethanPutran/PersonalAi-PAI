@@ -322,7 +322,7 @@ void main() {
       expect(m.onDevice, isEmpty);
       expect(await m.use(m.all.first), isTrue);
       expect(requests, 2);
-      expect((await ListeningChoiceStore.load()).model?.id, 'small');
+      expect((await SpeechChoiceStore.load(SpeechKind.listening)).model?.id, 'small');
 
       await m.setPlace(SpeechPlace.server);
       final later = models(); // the app was restarted
@@ -330,7 +330,7 @@ void main() {
       expect(later.onDevice.map((x) => x.id), ['small']);
       expect(await later.use(later.onDevice.single), isTrue);
       expect(requests, 2);
-      expect((await ListeningChoiceStore.load()).place, SpeechPlace.device);
+      expect((await SpeechChoiceStore.load(SpeechKind.listening)).place, SpeechPlace.device);
 
       expect(await later.use(later.downloadable.single), isTrue);
       expect(requests, 3, reason: 'the file both models use was already here');
@@ -364,7 +364,7 @@ void main() {
       await m.use(m.all.first);
       await m.use(m.all.last);
       await m.delete(m.all.last);
-      expect((await ListeningChoiceStore.load()).place, SpeechPlace.server);
+      expect((await SpeechChoiceStore.load(SpeechKind.listening)).place, SpeechPlace.server);
       expect(m.onDevice.map((x) => x.id), ['small']);
       expect(File('${dir.path}/stt/tiny/a.ort').existsSync(), isFalse);
     });

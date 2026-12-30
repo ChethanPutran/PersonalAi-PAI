@@ -11,6 +11,9 @@ import 'package:ffi/ffi.dart';
 /// Version of the C header this binding was written for (`MOONSHINE_HEADER_VERSION`).
 const _headerVersion = 30000;
 
+/// `MOONSHINE_TTS_CANCELLED`.
+const _cancelled = 3;
+
 final class _Line extends Struct {
   external Pointer<Utf8> text;
   external Pointer<Float> audio;
@@ -46,6 +49,24 @@ final class _Transcript extends Struct {
   external Pointer<_Line> lines;
   @Uint64()
   external int lineCount;
+}
+
+final class _Option extends Struct {
+  external Pointer<Utf8> name;
+  external Pointer<Utf8> value;
+}
+
+final class _TtsChunk extends Struct {
+  external Pointer<Float> audio;
+  @Uint64()
+  external int audioCount;
+  @Int32()
+  external int sampleRate;
+  external Pointer<Utf8> text;
+  @Uint64()
+  external int utteranceId;
+  @Int8()
+  external int isFinal;
 }
 
 /// One stretch of speech between two pauses. [complete] once the speaker paused: its words no longer change.
@@ -188,5 +209,90 @@ class MoonshineRecognizer {
     _disposed = true;
     _freeStream(_model, _stream);
     _free(_model);
+  }
+}
+
+/// A piece of synthesized sound: PCM16LE mono.
+class SynthesizedChunk {
+  final Uint8List pcm;
+  final int sampleRate;
+  const SynthesizedChunk(this.pcm, this.sampleRate);
+}
+
+/// One loaded voice. [say] a text, then take its sound with [next] until that returns null.
+class MoonshineSynthesizer {
+  /// [folder] holds the voice files, [voice] is a catalogue id (`kokoro_...`, `piper_...`).
+  MoonshineSynthesizer(DynamicLibrary lib, {required String folder, required String voice, required String language})
+    : _push = lib.lookupFunction<Int32 Function(Int32, Pointer<Utf8>), int Function(int, Pointer<Utf8>)>(
+        'moonshine_tts_push_text',
+      ),
+      _end = lib.lookupFunction<Int32 Function(Int32), int Function(int)>('moonshine_tts_end_input'),
+      _cancel = lib.lookupFunction<Int32 Function(Int32), int Function(int)>('moonshine_tts_cancel'),
+      _next = lib
+          .lookupFunction<
+            Int32 Function(Int32, Uint32, Pointer<Pointer<_TtsChunk>>),
+            int Function(int, int, Pointer<Pointer<_TtsChunk>>)
+          >('moonshine_tts_next_chunk'),
+      _free = lib.lookupFunction<Void Function(Int32), void Function(int)>('moonshine_free_tts_synthesizer'),
+      _errorText = lib.lookupFunction<Pointer<Utf8> Function(Int32), Pointer<Utf8> Function(int)>(
+        'moonshine_error_to_string',
+      ) {
+    final create = lib
+        .lookupFunction<
+          Int32 Function(Pointer<Utf8>, Pointer<Void>, Uint64, Pointer<_Option>, Uint64, Int32),
+          int Function(Pointer<Utf8>, Pointer<Void>, int, Pointer<_Option>, int, int)
+        >('moonshine_create_tts_synthesizer_from_files');
+    _voice = using((arena) {
+      final options = arena<_Option>(2);
+      for (final (i, (name, value)) in [('voice', voice), ('g2p_root', folder)].indexed) {
+        (options + i).ref
+          ..name = name.toNativeUtf8(allocator: arena)
+          ..value = value.toNativeUtf8(allocator: arena);
+      }
+      return _check(create(language.toNativeUtf8(allocator: arena), nullptr, 0, options, 2, _headerVersion));
+    });
+  }
+
+  final int Function(int, Pointer<Utf8>) _push;
+  final int Function(int) _end, _cancel;
+  final int Function(int, int, Pointer<Pointer<_TtsChunk>>) _next;
+  final void Function(int) _free;
+  final Pointer<Utf8> Function(int) _errorText;
+  late final int _voice;
+  bool _disposed = false;
+
+  int _check(int code) =>
+      code >= 0 ? code : throw MoonshineException('Speaking failed: ${_errorText(code).toDartString()}');
+
+  void say(String text) => using((arena) {
+    _check(_push(_voice, text.toNativeUtf8(allocator: arena)));
+    _check(_end(_voice));
+  });
+
+  /// The next piece of sound (this is where the work happens), or null when the text is finished or was cancelled.
+  SynthesizedChunk? next() => using((arena) {
+    final out = arena<Pointer<_TtsChunk>>()..value = nullptr;
+    var status = _check(_next(_voice, 0, out));
+    // Said once after a cancel, on the first call for the NEXT text: that text is not finished.
+    if (status == _cancelled) status = _check(_next(_voice, 0, out));
+    if (status != 0 || out.value == nullptr) return null;
+    final chunk = out.value.ref;
+    final samples = chunk.audio.asTypedList(chunk.audioCount);
+    final pcm = ByteData(samples.length * 2);
+    for (var i = 0; i < samples.length; i++) {
+      pcm.setInt16(i * 2, (samples[i] * 32767).round().clamp(-32768, 32767), Endian.little);
+    }
+    return SynthesizedChunk(pcm.buffer.asUint8List(), chunk.sampleRate);
+  });
+
+  /// Drops what is left of the text.
+  void cancel() {
+    if (!_disposed) _cancel(_voice);
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _free(_voice);
   }
 }

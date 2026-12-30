@@ -20,7 +20,7 @@ enum _QuietSection {
   ),
   speech(
     'Speech',
-    'Where your voice is turned into text: on your PAI server, or on this device without sending the audio.',
+    'Where PAI listens and speaks: on your PAI server or on this device. And which voice it has.',
     PaiGlyphs.waveform,
     phoneSubtitle: 'Where your voice is turned into text.',
   ),
@@ -93,7 +93,10 @@ extension _QuietProfile on _ProfileScreenState {
       _QuietSection.devices,
       if (widget.account != null) _QuietSection.usage,
     ],
-    [_QuietSection.appearance, if (widget.account != null) ...[_QuietSection.password, _QuietSection.twoFactor]],
+    [
+      _QuietSection.appearance,
+      if (widget.account != null) ...[_QuietSection.password, _QuietSection.twoFactor],
+    ],
   ];
 
   _QuietSection get _quietSelected =>
@@ -447,7 +450,7 @@ extension _QuietProfile on _ProfileScreenState {
           ),
         ];
       case _QuietSection.speech:
-        return [SpeechPlacePicker(models: SpeechModels.of(widget.service.api))];
+        return [SpeechSettings(api: widget.service.api)];
       case _QuietSection.server:
         return [widget.serverSection!];
       case _QuietSection.cloud:
