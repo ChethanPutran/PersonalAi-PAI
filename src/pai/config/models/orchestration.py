@@ -4,6 +4,7 @@ generation, the fast chat path, capability retrieval, task references and relate
 
 from typing import Any, Literal
 
+from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field
 
 from pai.common.enums.llm import LLMRouteName
@@ -16,6 +17,25 @@ from pai.config.models.orchestration_layout import add_layout
 
 #: The on/off switch that chose the staged strategy before `planning_strategy` existed. Read, never kept.
 _OLD_STAGED_SWITCH = "staged_planning"
+#: Settings whose code was removed. A saved value is ignored, because an unknown key would stop the server at start.
+_REMOVED_SETTINGS = ("constrain_plan_output",)
+
+
+def convert_old_settings(data: dict[str, Any]) -> dict[str, Any]:
+    """``data`` (a whole configuration) without the retired ``orchestration`` settings: converted to what replaced them,
+    or dropped with a warning when nothing did."""
+    return _drop_removed_settings(convert_staged_switch(data))
+
+
+def _drop_removed_settings(data: dict[str, Any]) -> dict[str, Any]:
+    section = data.get("orchestration")
+    if not isinstance(section, dict):
+        return data
+    removed = [key for key in _REMOVED_SETTINGS if key in section]
+    if not removed:
+        return data
+    logger.warning("the setting(s) {} no longer exist and are ignored", [f"orchestration.{key}" for key in removed])
+    return {**data, "orchestration": {key: value for key, value in section.items() if key not in removed}}
 
 
 def convert_staged_switch(data: dict[str, Any]) -> dict[str, Any]:
@@ -103,12 +123,6 @@ class OrchestratorConfig(BaseModel):
     # support a JSON-schema `response_format` (the `local` provider, vLLM); anywhere else, and if the server refuses
     # the parameter, the call runs unconstrained. Off by default.
     constrain_capability_ids: bool = Field(default=False)
-    # Constrained decoding of the WHOLE plan (planning/plan_schema.py `plan_shape_schema`, PAI-ORCH-034 4.6): every
-    # task is one shown capability with its own parameter object (listed names, types, `one of:` values), a reference
-    # only as the `{"$ref": ...}` object and only where one is allowed, ids `task_<n>`, `device` one of the online
-    # devices offering the capability. Implies the capability constraint. Same providers and fallback as above. Off by
-    # default (measured in PAI-ORCH-034 7.5).
-    constrain_plan_output: bool = Field(default=False)
     # PAI-ORCH-035 phase C: for a multi-part goal, one small model call (route `chat`, beside the first planner call, hard
     # timeout) lists what the user asked for; code maps each part to the plan's steps and asks the planner for ONE
     # correction when a part has no step. The outcome check then judges each part. A wrong checklist costs at most one

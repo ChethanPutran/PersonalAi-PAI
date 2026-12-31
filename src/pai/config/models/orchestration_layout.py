@@ -75,7 +75,7 @@ GROUPS: tuple[SettingsGroup, ...] = (
     SettingsGroup(
         label="Plan output and checks",
         description="What the planner may write, and how its plan is checked before it runs.",
-        fields=("constrain_capability_ids", "constrain_plan_output", "requirement_checklist", "plan_check_llm"),
+        fields=("constrain_capability_ids", "requirement_checklist", "plan_check_llm"),
     ),
     SettingsGroup(
         label="Passing results between steps",

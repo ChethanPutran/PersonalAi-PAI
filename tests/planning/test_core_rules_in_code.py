@@ -81,3 +81,8 @@ def test_a_path_left_as_a_fill_in_is_asked_for_never_run():
     assert GoalDecomposer._normalize_tasks(ok, caps)[0].parameters["destination"] == "/tmp/<b>/x"
     place = [{"id": "t", "capability": "maps.get_directions", "parameters": {"destination": "<home>"}}]
     assert GoalDecomposer._normalize_tasks(place, caps)[0].parameters["destination"] == "<home>"
+
+
+def test_a_dependency_written_twice_is_kept_once():
+    plan = [_task(1, "notes.create"), _task(2, "files.stat"), _task(3, "chat.reply", ["task_2", "task_1", "task_2"])]
+    assert GoalDecomposer._normalize_tasks(plan, CAPS)[-1].depends_on == ["task_2", "task_1"]

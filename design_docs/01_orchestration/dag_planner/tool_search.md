@@ -136,7 +136,6 @@ ALSO AVAILABLE, NOT SHOWN: camera, maps, notes, transfer. Need one of them, or s
 - The answer is recognised before the plan is parsed. Tools found are added with their full text, the prompt is sent again with "TOOLS FOUND FOR ...", and
   "Nothing else fits" is said when the search was empty.
 - At most `tool_search_max_asks` per plan. These calls are not corrections. After the last one the instruction and the line are left out.
-- With `constrain_plan_output`, the answer schema gets this shape as an alternative to a plan.
 
 ### 5.5 Who else uses it
 

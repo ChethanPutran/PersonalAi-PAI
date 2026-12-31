@@ -76,7 +76,7 @@ from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreac
 from pai.planning.models import TaskSpec
 from pai.planning.nested_fields import has_fields, unknown_field_problem
 from pai.planning.output_shapes import describe_shape, output_reference_problem
-from pai.planning.plan_schema import capability_enum_schema, plan_shape_schema
+from pai.planning.plan_schema import capability_enum_schema
 from pai.planning.references import (
     EXPECTED_TYPES_KEY,
     ITEM_KEY,
@@ -573,8 +573,6 @@ class GoalDecomposer(Lifecycle):
         # Set by the orchestrator from config (orchestrator.constrain_capability_ids): the planner's JSON answer must
         # name one of the capability ids it was shown (constrained decoding, only where the provider supports it).
         self.constrain_capability_ids = False
-        # orchestrator.constrain_plan_output: the whole plan shape instead (plan_schema.plan_shape_schema; PAI-ORCH-034 4.6).
-        self.constrain_plan_output = False
         self._shown_cache: dict[Any, Any] = {}  # (user, session, goal) -> ids shown, for the widened re-plan
         self.capability_retriever = CapabilityRetriever()  # who chooses, in which order
         # Set by the orchestrator from config (orchestrator.task_references): the planner may pass one task's
@@ -918,7 +916,7 @@ class GoalDecomposer(Lifecycle):
                 budget = self.max_tokens
                 try:
                     llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, devices),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
                         route=route,
                     )
                 except PromptTooLarge as too_big:
@@ -1000,7 +998,7 @@ class GoalDecomposer(Lifecycle):
                     prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
                     span.set_attribute("prompt_length", len(prompt))
                     llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, devices),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
                         route=route,
                     )
                 if (
@@ -1019,7 +1017,7 @@ class GoalDecomposer(Lifecycle):
                     budget *= 2
                     logger.warning("Planner output truncated; retrying with max_tokens={}", budget)
                     llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue, devices),
+                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
                         route=route,
                     )
                 span.set_attribute(
@@ -1502,21 +1500,11 @@ class GoalDecomposer(Lifecycle):
         breakdown: dict[str, int] | None,
         shown: Mapping[str, Any],
         offer_continue: bool | None = None,
-        devices: list[dict[str, str]] | None = None,
     ) -> LLMRequest:
-        """The planning call. With ``constrain_plan_output`` on, the answer must have the whole plan shape
-        (``plan_shape_schema``); else with ``constrain_capability_ids`` on, its ``capability`` fields must be ids the
-        planner was shown. The router applies either only for a provider that supports it."""
+        """The planning call. With ``constrain_capability_ids`` on, the ``capability`` fields of the answer must be ids
+        the planner was shown. The router applies that only for a provider that supports it."""
         schema: dict[str, Any] | None = None
-        if self.constrain_plan_output:
-            schema = plan_shape_schema(
-                shown,
-                self._constrained_ids(shown, offer_continue),
-                allow_references=self.task_references,
-                allow_foreach=self.task_references and self.task_foreach,
-                devices=devices or [],
-            )
-        elif self.constrain_capability_ids:
+        if self.constrain_capability_ids:
             schema = capability_enum_schema(self._constrained_ids(shown, offer_continue))
         return LLMRequest(
             messages=_messages(prompt),

@@ -94,6 +94,14 @@ def test_the_old_staged_switch_is_read_as_the_one_strategy_setting(saved, runs):
     assert strategy.name is runs and choice.reason == "configured"
 
 
+def test_a_removed_setting_is_ignored_and_leaves_the_file_with_the_next_save():
+    saved = {"orchestration": {"constrain_plan_output": True, "task_references": True}}
+    assert Config(**saved).orchestration.task_references is True  # the server still starts
+    schema = Config.model_json_schema()
+    new = settings_admin.apply_changes(Config, schema, {}, saved, {"orchestration.planning_strategy": "staged"})
+    assert new == {"orchestration": {"task_references": True, "planning_strategy": "staged"}}
+
+
 def test_settings_show_the_strategy_that_runs_and_a_new_choice_wins_over_the_old_switch():
     schema, old = Config.model_json_schema(), {"orchestration": {"staged_planning": True}}
     assert settings_admin.snapshot(Config, {}, {}, old)["overrides"] == {"orchestration": {"planning_strategy": "staged"}}

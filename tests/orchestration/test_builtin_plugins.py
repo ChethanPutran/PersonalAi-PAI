@@ -7,7 +7,7 @@ from pai.orchestration.builtin_plugins import BuiltinPlugin, BuiltinPluginError,
 from pai.orchestration.builtins.devices import PLUGIN as DEVICE
 from pai.orchestration.builtins.schedule import PLUGIN as SCHEDULE
 from pai.orchestration.builtins.tasks import PLUGIN as TASK
-from pai.text.builtins import PLUGIN as TEXT
+from pai.text.plugin import PLUGIN as TEXT
 
 DEPS = {
     "session_factory": object(),

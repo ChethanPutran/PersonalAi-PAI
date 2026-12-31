@@ -11,7 +11,7 @@
 | Implementation status | Not started |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.0 |
+| Version | 1.1 |
 | Phases | P0, P9 and P10 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041), [situation.md](../../05_memory_and_context/situation.md) (PAI-MEM-013), [repair_lessons.md](../../05_memory_and_context/repair_lessons.md) (PAI-MEM-014), [suggestions.md](../../11_agents_and_automation/suggestions.md) (PAI-AGT-008) |
 
@@ -74,11 +74,12 @@ One free run on the local model (`Qwen3-32B-AWQ`), all calls and corrections inc
 
 | | Script | JSON v1.3.25 | JSON v1.4.1, short |
 |---|---|---|---|
-| Goals passed | 48 of 54 | 43 of 54 | Not finished when this was written |
-| Input tokens per goal (mean) | 3,407 | 18,851 | |
-| Seconds per goal (median) | 4.9 | 71.1 | |
+| Goals passed | 48 of 54 | 43 of 54 | 48 of 54 |
+| Input tokens per goal (mean) | 3,407 | 18,851 | 7,959 |
+| Seconds per goal (median) | 4.9 | 71.1 | 33.3 |
 
-One run is a sample. Five goals of difference do not prove that scripts plan better; the difference in tokens and time is far larger than chance. The times are those of the local server and not of production.
+One run is a sample. **Scripts did not plan better than the short JSON setup: both passed 48.** What they save is input (less than half of the short setup) and answer length (88 against 356 tokens), and with that time. The times are those of the local
+server and not of production.
 
 Runs on the production model cost money and are started only after the owner's yes, with an exact cost.
 
@@ -101,17 +102,12 @@ Then: default in development for one week, in production after that. Going back 
 
 "Not used by scripts" is not yet "not used". JSON is the fallback, and skills, agents and schedules use parts of it. So there are three lists.
 
-### 5.1 Can go now, without scripts
+### 5.1 Removed already (2026-12-31)
 
-Checked in main `0b1e0c1c`: only tests of the re-exports import them.
-
-| What | Lines | Note |
-|---|---|---|
-| `src/pai/textlist/` | about 40 | Re-export "for one release" since #438; code and callers are in `dataops` |
-| `<family>/builtins.py` of agent, dataops, documents, text, transfer, vision, watch | about 100 | Same. `tests/orchestration/test_builtin_plugins.py` imports one of them and has to change |
-| `constrain_plan_output` and the whole-plan part of `plan_schema.py` | about 200 | Off by default and **measured as worse** (PAI-ORCH-034, 7.9). The schema for ids only (`constrain_capability_ids`) is a separate switch: decide by its own numbers |
-
-A small pull request of its own, before or beside P1. `design_docs/ISSUES.md` gets a line.
+| What | Note |
+|---|---|
+| `src/pai/textlist/`, `<family>/builtins.py` of agent, dataops, documents, text, transfer, vision, watch | Re-exports "for one release" since #438; only tests imported them |
+| `constrain_plan_output` and the whole-plan part of `plan_schema.py` | Off by default and measured as worse (PAI-ORCH-034, 7.9). A saved value is ignored with a warning. The schema for ids only (`constrain_capability_ids`) stays |
 
 ### 5.2 Can go when JSON plans go
 
@@ -154,7 +150,7 @@ About 4,000 lines of code and 12,800 of prompts and prompt tests (estimate; the 
 
 | Question | Decision |
 |---|---|
-| Remove list 5.1 before P1? | Yes. It is small and makes the code to read shorter |
+| Remove list 5.1 before P1? | Yes. Done |
 | Is 4 weeks and 1% right for 5.2? | A starting point. P9 will show the kinds of requests that fall back |
 | Keep JSON for models that write poor Python? | No. One language; the smallest supported model is part of P9 |
 
@@ -163,3 +159,4 @@ About 4,000 lines of code and 12,800 of prompts and prompt tests (estimate; the 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First version: meeting points with the assistant stages, joint order, conditions for the default, three removal lists |
+| 1.1 | 2026-12-31 | The local measurement is complete; list 5.1 is removed |
