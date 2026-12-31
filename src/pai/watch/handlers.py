@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Protocol
 
 from pydantic import ValidationError
@@ -41,12 +42,24 @@ async def _resolve_device(service: _HasDevices, user_id: str, wanted: str | None
     )
 
 
+_SCRIPT_NAME = re.compile(r"[\w./-]+\.(?:py|sh|js|ts|rb|pl|r|jl)", re.IGNORECASE)
+
+
+def _process_target(process: dict[str, Any]) -> ProcessTarget:
+    """The process to look for. A script is found by its command line: its program is the interpreter, so a watch on a
+    program called ``train.py`` would never see ``python3 train.py`` (ISS-0517)."""
+    name = process.get("name")
+    if isinstance(name, str) and _SCRIPT_NAME.fullmatch(name) and not process.get("cmdline_contains"):
+        process = {**{k: v for k, v in process.items() if k != "name"}, "cmdline_contains": name}
+    return ProcessTarget(**process)
+
+
 def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
     async def _create(params: dict[str, Any], *, user_id: str, task: Any = None, **_: Any) -> dict[str, Any]:
         source = (getattr(task, "metadata", None) or {}).get("source_device_id")
         device_id = await _resolve_device(service, user_id, params.get("device") or params.get("device_id"), source)
         try:
-            process = ProcessTarget(**params["process"]) if params.get("process") else None
+            process = _process_target(params["process"]) if params.get("process") else None
             log_params = dict(params["log"]) if params.get("log") else None
             if log_params and isinstance(log_params.get("path"), str):
                 # "the log in Documents" -> the real path on that device, before the target checks it is absolute
@@ -148,14 +161,15 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
                     "process": {
                         "type": "object",
                         "description": (
-                            "The process to watch: its pid, program name or part of its command line (at least "
-                            "one). Give this and/or 'log'."
+                            "A script or command: `cmdline_contains` ('train.py'); a program: `name` ('python3'); `pid` only "
+                            "if the user gave it. This and/or 'log'."
                         ),
                         "properties": {
                             "pid": {"type": "integer"},
                             "name": {"type": "string"},
                             "cmdline_contains": {"type": "string", "description": "e.g. 'train.py'"},
                         },
+                        "additionalProperties": False,
                     },
                     "log": {
                         "type": "object",
@@ -185,6 +199,7 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
                             },
                         },
                         "required": ["path"],
+                        "additionalProperties": False,
                     },
                     "interval_seconds": {
                         "type": "integer",

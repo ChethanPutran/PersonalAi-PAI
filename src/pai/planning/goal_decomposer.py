@@ -74,6 +74,7 @@ from pai.planning.did_you_mean import NO_SUCH_TOOL_ADVICE, did_you_mean
 from pai.planning.false_refusal import chosen_for_request, refusal_feedback
 from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreach
 from pai.planning.models import TaskSpec
+from pai.planning.nested_fields import has_fields, unknown_field_problem
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.plan_schema import capability_enum_schema, plan_shape_schema
 from pai.planning.references import (
@@ -208,6 +209,7 @@ class TargetKind(StrEnum):
 
     REMOVED = "removed"  # the file is deleted or taken away: only the exact path the user or conversation gave
     DESTINATION = "destination"  # a file is written there and replaces what was there: a path in a folder they named
+    SENT = "sent"  # a file leaves the device: a path or a word of its name that somebody or an earlier result said
 
 
 @dataclass(frozen=True)
@@ -253,7 +255,12 @@ DESTRUCTIVE_PARAMETERS: dict[str, tuple[DestructiveTarget, ...]] = {
             only_if_goal=_OVERWRITE_WORDING,
         ),
     ),
+    "transfer.send": (DestructiveTarget("path", TargetKind.SENT, "file to send"),),
+    "transfer.stage": (DestructiveTarget("path", TargetKind.SENT, "file to send"),),
 }
+# Words of a file name that name no file ("copy the file" -> `file.txt`, `file_path`; live tier t0_which_file_to_copy).
+_NO_FILE_NAMED = frozenset({"file", "files", "filename", "path", "name", "document", "copy", "send", "the", "my", "your", "this"})
+_NAME_WORDS = re.compile(r"[^\W_]+")
 #: where the planner prompt (v1.4.0 and later) starts, and where its per-request part does
 SYSTEM_START = "## 1. ROLE"
 CONTEXT_HEADING = "\n## CONTEXT\n"
@@ -312,6 +319,17 @@ def _answered_option(issue: ParameterIssue, goal: str) -> str | None:
     rest = goal.split(issue.question(), 1)[1].casefold()
     named = [o for o in issue.options if _mentions(rest, o)]
     return named[0] if len(named) == 1 else None
+
+
+def _file_named(value: str, text: str) -> bool:
+    """Whether the (case-folded) ``text`` names the file at the path ``value``: its path, its name, or a word of its name
+    that means something. Lenient on purpose, so that "send my report" may become `Documents/report.pdf`."""
+    path = value.strip().casefold()
+    name = posixpath.basename(path.rstrip("/"))
+    if not name or path in text or name in text:
+        return True
+    words = set(_NAME_WORDS.findall(posixpath.splitext(name)[0])) - _NO_FILE_NAMED
+    return any(word in text for word in words)
 
 
 def _target_named(
@@ -1071,8 +1089,13 @@ class GoalDecomposer(Lifecycle):
                 )
                 if schedule_fix:
                     raise PlanValidationError(schedule_fix)
+                attached = attachment_names_block(context.get(ATTACHMENTS_CONTEXT_KEY))
                 ungrounded = self._ungrounded_destructive(
-                    tasks, f"{goal}\n{history_block}", folder_map, goal
+                    tasks,
+                    f"{goal}\n{history_block}",
+                    folder_map,
+                    goal,
+                    found=f"{memory_block}\n{attached}\n{context.get('stage_results') or ''}",
                 ) or self._ungrounded_content(tasks, goal, history_block)
                 if ungrounded:
                     span.set_attribute("ungrounded_destructive", [(i.capability, i.parameter) for i in ungrounded])
@@ -1581,7 +1604,7 @@ class GoalDecomposer(Lifecycle):
                 for name, spec in props.items():
                     if not isinstance(spec, dict):
                         continue
-                    t = spec.get("type", "any")
+                    t = describe_shape(spec) if has_fields(spec) else spec.get("type", "any")
                     extras: list[str] = []
                     if name in required and spec.get("default") is None:
                         extras.append("required")
@@ -1913,6 +1936,8 @@ class GoalDecomposer(Lifecycle):
 
             # Validate parameters against the capability schema.
             GoalDecomposer._validate_params(capability, params, val_schema)
+            if field_problem := unknown_field_problem(params, val_schema):
+                raise ValueError(f"Task {task_id} ({capability}): {field_problem}")
 
             # Check domain-level preconditions (e.g., shell command prefix).
             plugin_metadata = available[capability].get("metadata") or {}
@@ -2234,8 +2259,9 @@ class GoalDecomposer(Lifecycle):
         grounding: str,
         folders: Mapping[str, DeviceFolders] | None = None,
         goal: str | None = None,
+        found: str = "",
     ) -> list[ParameterIssue]:
-        """Destructive steps whose target the user never stated (ASK-06).
+        """Destructive steps whose target the user never stated (ASK-06), and files to send that nobody named.
 
         A value is grounded when it appears in the user's goal or the recent conversation (case-insensitive), or is a
         reference to an earlier task's output. A destination (copy/move target, a file a write overwrites) is also
@@ -2243,7 +2269,9 @@ class GoalDecomposer(Lifecycle):
         its name, or a folder word such as "my Downloads" resolved on the user's devices in `folders`). Anything else
         (`/tmp/pai/report` for "delete the old report", `/data/pai/x.txt` for "overwrite my notes") is the model guessing
         what to destroy or where to put it: the plan becomes a question instead. `goal` (default: `grounding`) is what the
-        overwrite wording is looked for in, so an old message cannot turn a plain save into an overwrite check."""
+        overwrite wording is looked for in, so an old message cannot turn a plain save into an overwrite check. A file
+        to SEND may also be named by memory, an attachment or an earlier result (`found`), or be a path another step of
+        the plan was given (the file it writes)."""
         text = (grounding or "").casefold()
         asked = grounding if goal is None else goal
         named_folders = _named_folder_paths(text, folders)
@@ -2258,7 +2286,11 @@ class GoalDecomposer(Lifecycle):
                     continue
                 if target.only_if_goal is not None and not target.only_if_goal.search(asked or ""):
                     continue
-                if _target_named(str(value), target, params, text, named_folders):
+                if target.kind is TargetKind.SENT:
+                    in_plan = any(value in (o.parameters or {}).values() for o in tasks if o is not t)
+                    if in_plan or _file_named(str(value), f"{text}\n{found.casefold()}"):
+                        continue
+                elif _target_named(str(value), target, params, text, named_folders):
                     continue
                 out.append(
                     ParameterIssue(

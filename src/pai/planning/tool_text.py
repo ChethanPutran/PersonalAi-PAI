@@ -14,6 +14,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from pai.planning.nested_fields import has_fields
+
 # Parameter-schema flag (manifest `askIfUnspecified`, an open JSON-Schema keyword the manifest schema already accepts on a
 # parameter; typing it would change the manifest structure and need a new schemaVersion): the user must choose this value
 # (which camera lens). Its `default` only applies at run time; at plan time a missing value is a question.
@@ -89,6 +91,8 @@ def result_shape(schema: object, depth: int = 0) -> str:
 def _parameter(name: str, spec: Mapping[str, Any], *, required: bool, explained: dict[str, str]) -> str:
     default = spec.get("default")
     kind = "|".join(_value(v) for v in spec["enum"]) if spec.get("enum") else _TYPES.get(str(spec.get("type")), "")
+    if has_fields(spec):
+        kind = result_shape(spec, 1)  # its fields: the plan has to name them (depth 1: `error`, `message` are kept)
     head = name + ("*" if required and default is None else "") + (f" {kind}" if kind else "")
     if default is not None:
         head += f"={_value(default)}" if kind else f" ={_value(default)}"
