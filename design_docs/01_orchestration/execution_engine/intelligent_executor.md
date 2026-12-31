@@ -11,8 +11,8 @@
 | Implementation status | Phase 0 done, phases 1 to 4 not started |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.0 |
-| Related | [explore_then_act.md](../dag_planner/explore_then_act.md) (PAI-ORCH-038), [replan_on_failure.md](../dag_planner/replan_on_failure.md) (PAI-ORCH-022), [failure_classification.md](failure_classification.md) (PAI-ORCH-019), [staged_planning.md](../dag_planner/staged_planning.md) (PAI-ORCH-018), [planning_strategies.md](../dag_planner/planning_strategies.md) (PAI-ORCH-031) |
+| Version | 1.2 |
+| Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040: this is its stage 1), [explore_then_act.md](../dag_planner/explore_then_act.md) (PAI-ORCH-038), [replan_on_failure.md](../dag_planner/replan_on_failure.md) (PAI-ORCH-022), [failure_classification.md](failure_classification.md) (PAI-ORCH-019), [staged_planning.md](../dag_planner/staged_planning.md) (PAI-ORCH-018), [planning_strategies.md](../dag_planner/planning_strategies.md) (PAI-ORCH-031) |
 | Implementation references | Existing: `planning/dag_scheduler.py`, `tasks/failure.py`, `tasks/manager.py`, `orchestration/{explore_flow,explore_repair,recovery_flow}.py`. New (proposed): `planning/step_repair.py`, `orchestration/step_repair.py`, `prompts/planning/step_repair` |
 
 ## 2. Problem Statement
@@ -50,6 +50,20 @@ A step-by-step assistant works smoothly for this reason: its calls fail too, but
 - Running every request as a loop. The plan stays: it is cheaper, it can be checked before it runs, and it runs steps in parallel.
 - Replacing long-running agents (`agent.start`) for work on a screen or in a browser.
 - Choosing a stronger model for hard requests. That is a separate decision about cost.
+
+### Fixed decisions
+
+These do not change while the phases are built. Changing one needs a new version of this document first.
+
+| # | Decision | Section |
+|---|---|---|
+| E1 | The hook sits in `DAGScheduler.run_one`; without a repairer the behaviour is today's, byte for byte | 5.4 |
+| E2 | Code decides whether a step may be repaired. The model only chooses values | 5.2 |
+| E3 | The capability and the device of a step never change; only its values | 5.5 |
+| E4 | Every corrected call is tainted, so an earlier approval never answers for it | 6 |
+| E5 | A refusal, a timeout or a lost device is never repaired | 5.2 |
+| E6 | Everything runs through `TaskManager.run`. There is no second way to a device | 5.3 |
+| E7 | The user is always told which value was replaced | 7 |
 
 ## 4. Current Implementation
 
@@ -377,13 +391,81 @@ One scenario group stays held out, as for the planner tiers.
 
 | Phase | Work | Depends on | Status |
 |---|---|---|---|
-| 0 | Recognise plugin error codes (4.3), with a test that every code of a registry plugin is in one of the groups of 4.3 | | Pending |
+| 0 | Recognise plugin error codes (4.3), with a test that every code of a registry plugin is in one of the groups of 4.3 | | Done 2026-12-31 (PR #676) |
 | 1 | Shared look helper; `step_repair` rules, loop, prompt, route, hook, settings, trace; switch off | 0 | Pending |
 | 2 | Execution scenarios; compare with today's recovery; set limits; decide on the default | 1 | Pending |
 | 3 | Look first: `explore` by name, comparison with `staged`, then `auto` | 2 | Pending |
 | 4 | `look.run`: security review, plugin, comparison with the existing looking tools | 2 | Pending |
 
-Each phase is one pull request. Phase 0 is useful alone: today's exploring and replanning profit from it at once.
+### 10.1 Phase 1: step repair
+
+| Work item | File |
+|---|---|
+| `LookRunner`: choose, check, fence and count looks, moved out of `ExploreFlow` without a change in behaviour (its tests stay as they are) | `orchestration/looks.py` |
+| `may_repair(spec, failure, origin, ...)`, `RepairReply`, `RepairEnd`, `RepairLimits`, `RepairBudget` | `planning/step_repair.py` |
+| `StepRepairer.repair(spec, result, context, seen) -> TaskResult \| None` | `orchestration/step_repair.py` |
+| The hook, passed in when the scheduler is made | `planning/dag_scheduler.py` |
+| Prompt `planning.step_repair` v1.0.0 and its variables | `prompts/planning/step_repair/` |
+| Route `PLANNER_STEP_REPAIR` and its default | `common/enums/llm.py`, `llm/routes.py`, `config/config.yaml` |
+| Five settings in reload group `planning` | `config/models/orchestration.py`, `config/reload.py` |
+| Reply lines, step status, span `dag.step_repair` | `orchestration/reply_composer.py`, `observability/` |
+
+**Build order inside the pull request:** move the look helper (tests unchanged), pure rules, repairer with a fake model, hook, then texts.
+
+**Done when:** every unit test of section 9 passes; with the switch off, the recorded events of the existing scheduler tests are identical; with
+it on, `web` becomes `web-1` in an integration test with a simulated device; ruff, mypy and the design record are up to date.
+
+### 10.2 Phase 2: measure and decide
+
+| Work item | File |
+|---|---|
+| Simulated devices with the plugins' real error texts and codes | `tests/planning/live/execution/world.py` |
+| The seven groups of section 9, at least 4 scenarios each, one in three held out | `tests/planning/live/execution/scenarios.py` |
+| Runner: today's recovery, step repair, both; recovered, violations, calls, tokens, seconds | `scripts/run_live_execution.py` |
+
+**Done when:** the numbers are in this document and the default of `step_repair` is decided by the rule of section 9. If it does not pass, the switch stays
+off and the reason is written here before phase 3 starts.
+
+### 10.3 Phase 3: look first
+
+1. `PlanningStrategyName.EXPLORE` and `strategies/explore.py`. `AutoStrategy.pick` returns it for the words of 5.8; `AutoReason` gets a fixed text for it.
+2. `plan_first` runs `ExploreFlow.explore` with the goal instead of failed steps, with the same limits (`explore_max_*`).
+3. What happens with the outcome:
+
+| Outcome of looking | Then |
+|---|---|
+| It answers the goal | Reply; no plan |
+| It found what is needed | One ordinary plan with the findings as `stage_results`, all acting steps tainted |
+| It asks the user | The question is shown, as today |
+| Limit reached or the model failed | `staged` plans the goal as if nothing had happened; found facts are kept |
+| Refused | Reply says what was refused; no plan around it |
+
+4. Compared on dev scenarios whose next step depends on what is there: `staged` against `explore`, 3 runs, then held-out totals once.
+
+**Done when:** `explore` is a choice of `auto` only for the kinds of goals where it wins, and a separate, written decision says whether production moves from
+`staged` to `auto`.
+
+### 10.4 Phase 4: one looking tool
+
+1. **Security review first**, written into section 6: every program and option of 5.9, links, large output, secret files, how the plugin learns the
+   folders of the Files plugin.
+2. Plugin `look` with one capability, first for server devices, then for the desktop:
+
+```
+look.run   program: one of the list   args: list of text, at most 20   cwd: folder, optional
+           result:  {exit_code, output, truncated}
+```
+
+   No `command` text and no splitting: a program and its arguments arrive separately, so there is nothing to escape from.
+3. It gets an entry in `security/risk/registry.py` (MEDIUM), a permission of its own, a class for each error code (4.3), and is never on the trusted
+   list for taint.
+4. Compared with the existing looking tools on the scenarios of 10.2 and 10.3.
+
+**Done when:** the review has no open point and looking tools chosen wrongly drop. If they do not drop, the plugin is not released: the assumption of 5.9
+was wrong, and that is written here.
+
+Each phase is one pull request. Phase 0 is useful alone: today's exploring and replanning profit from it at once. What a repair teaches is
+kept by stage 3 of [assistant_direction.md](../assistant_direction.md), not here; phase 1 only records which looking tool helped in the trace.
 
 **Rollback.** Every part is a reloadable switch; off means the code path is not entered. No table or stored format changes.
 
@@ -419,3 +501,4 @@ Each phase is one pull request. Phase 0 is useful alone: today's exploring and r
 |---|---|---|
 | 1.0 | 2026-12-31 | First design: step repair, look first, one looking tool |
 | 1.1 | 2026-12-31 | Phase 0: the plugin error codes have a decided class (4.3, ISS-0518) |
+| 1.2 | 2026-12-31 | Phase 0 merged; placed as stage 1 of PAI-ORCH-040; fixed decisions; phases 1 to 4 with work items and conditions (10.1 to 10.4) |

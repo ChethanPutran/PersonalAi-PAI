@@ -76,6 +76,8 @@
 | PAI-ORCH-037 | [Splitting TaskOrchestrator](01_orchestration/orchestrator_split.md) | Approved | Done 2026-12-23, 7 steps (resume, auto-resume, "try again", the reply, the outcome check, replanning, plan records and memory in their own modules) |
 | PAI-ORCH-038 | [Explore, Then Act](01_orchestration/dag_planner/explore_then_act.md) | Approved | **Partial** |
 | PAI-ORCH-039 | [Intelligent Executor](01_orchestration/execution_engine/intelligent_executor.md) | Draft | **In Progress** (phase 0 done) |
+| PAI-ORCH-040 | [From Planner to Assistant](01_orchestration/assistant_direction.md) | Draft | **Not Started** (stage 1 is PAI-ORCH-039) |
+| PAI-ORCH-041 | [Tool Search](01_orchestration/dag_planner/tool_search.md) | Draft | **Not Started** |
 | PAI-ORCH-035 | [Goal Checks](01_orchestration/dag_planner/goal_checks.md) | Approved | Phases A and B built 2026-12-15: outcome check after the last stage (code evidence, `goal_met`, `chat.reply` v1.8.0, on by default) and "try again" reruns the same plan through resume (`orchestration.retry_without_replan`, off by default); phases C (requirement checklist), D (outcome judge) and a model plan check wired 2026-12-20 behind `orchestration.requirement_checklist` / `outcome_check_judge` / `plan_check_llm` (all off by default, reloadable) |
 | PAI-ORCH-030 | [Plan-Level Scenario Tests](01_orchestration/dag_planner/plan_scenarios_live.md) | Approved | Implemented (live model) |
 | PAI-ORCH-022 | [Replanning After a Failure](01_orchestration/dag_planner/replan_on_failure.md) | Approved | Implemented, off by default (verified against fakes) |
@@ -156,6 +158,8 @@
 | PAI-MEM-010 | [Memory Inspector (dev-only admin tab)](05_memory_and_context/memory_inspector.md) | Approved | Implemented (page not rendered in a browser) |
 | PAI-MEM-011 | [Memory Curation (model decides what to remember, code checks)](05_memory_and_context/memory_curation.md) | Approved | Implemented, on by default (fakes + live local model) |
 | PAI-MEM-012 | [Memory Provenance (which chats a fact came from)](05_memory_and_context/memory_provenance.md) | Approved | Implemented |
+| PAI-MEM-013 | [Situation (what is going on right now)](05_memory_and_context/situation.md) | Draft | **Not Started** |
+| PAI-MEM-014 | [Repair Lessons and Known Names](05_memory_and_context/repair_lessons.md) | Draft | **Not Started** |
 
 ### 06 Executors
 | ID | Document | Design status | Implementation status |
@@ -240,6 +244,7 @@
 | PAI-AGT-005 | [Legacy `pai.agents` (BaseAgent, AgentManager)](11_agents_and_automation/legacy_agents.md) | Deprecated | Partially Implemented stubs |
 | PAI-AGT-006 | [Plan: routines, cross-device handoff, integrations, intelligence](11_agents_and_automation/routines_handoff_integrations_plan.md) | Proposed | Not audited |
 | PAI-AGT-007 | [Agent Loop Bounds, Tool-Output Injection and Cost: Deep Audit](11_agents_and_automation/agent_loop_bounds_audit.md) | Approved | Audit of an implemented feature |
+| PAI-AGT-008 | [Suggestions and Event Rules (PAI acts first)](11_agents_and_automation/suggestions.md) | Draft | **Not Started** |
 
 ### 12 Builtin Plugins
 | ID | Document | Design status | Implementation status |
