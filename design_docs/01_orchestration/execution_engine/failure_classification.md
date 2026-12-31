@@ -83,6 +83,7 @@ Implemented (2026-12-12): module, retry integration, `Task.failure_class`, jitte
 | 1.0 | 2026-12-12 | Added |
 | 1.1 | 2026-12-12 | `reselect_device` is acted on: a lost device's task moves to another capable device when it can be authorized without asking again |
 | 1.2 | 2026-12-30 | An unknown error is not retried; a step whose one-time approval is used up is not retried (4b); a bare "busy" is `executor_unavailable` (ISS-0492) |
+| 1.3 | 2026-12-31 | Every error code of the registry plugins has a class or a written reason to have none ([intelligent_executor.md](intelligent_executor.md) 4.3, ISS-0518) |
 
 ## 12. References
 

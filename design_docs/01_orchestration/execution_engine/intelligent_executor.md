@@ -8,7 +8,7 @@
 | Title | Intelligent executor |
 | Module | Orchestration, execution |
 | Status | Draft |
-| Implementation status | Not started |
+| Implementation status | Phase 0 done, phases 1 to 4 not started |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2026-12-31 |
 | Version | 1.0 |
@@ -74,9 +74,9 @@ A step-by-step assistant works smoothly for this reason: its calls fail too, but
 
 ### 4.3 Most plugin errors are not recognised
 
-A failure is repaired only when its class is known. The latest plugins in `plugin_registry` (Python, Kotlin, C++) use 104 error codes; 81 of
-them come out as `unknown`, whose action is "give up" (counted 2026-12-31 by searching the sources and running `classify_failure` on every
-code with its message; codes built at run time are not in the count). They fall into four groups.
+A failure is repaired only when its class is known. The latest plugins in `plugin_registry` (Python, Kotlin, C++) use 104 error codes. Before
+phase 0, 83 of them came out as `unknown`, whose action is "give up" (counted 2026-12-31 by searching the sources and running
+`classify_failure` the way a device failure reaches it, with the message and the code; codes built at run time are not in the count). The main groups:
 
 **Wrong values, to be repaired.** Examples:
 
@@ -90,7 +90,7 @@ code with its message; codes built at run time are not in the count). They fall 
 | `bad_command` | `shell_server` | `invalid_input` |
 
 **Refusals, never to be worked around** (`permission`): `path_not_allowed`, `read_only`, `url_not_allowed`, `scheme_not_allowed`, `refused`,
-`unsafe_archive`, `unsafe_repository`. As `unknown` they stop all repair too, but by luck.
+`unsafe_archive`, `unsafe_repository`. As `unknown` they stopped all repair too, but by luck.
 
 **General failures, where the text decides:** `copy_failed`, `write_failed` and the like. A code of their own in the table would hide a
 "permission denied" in the message, so they stay out of it.
@@ -98,9 +98,25 @@ code with its message; codes built at run time are not in the count). They fall 
 **Choices of the user, which stay `unknown`:** `destination_exists`, `already_exists`, `not_empty`, `ambiguous`. A repair could "fix" the first
 by overwriting. `process_not_found` belongs here too: the process has ended, and another one must not be stopped instead.
 
-One code is read wrongly today: `invalid_timeout_ms` contains "timeout" and is retried as one.
+**All 83 codes and what phase 0 did with them** (`pai.tasks.failure`, ISS-0518): 33 have a class now, 50 are left out on purpose. The lists of
+`tests/plugins/test_registry_error_codes.py` name those 50, and a new code of a plugin fails that test until it is decided.
 
-Without this, the example of section 2 cannot be repaired by anything. It is therefore phase 0.
+| Group | Class | Count | Codes |
+|---|---|---|---|
+| Wrong value: something named is not there | `missing_dependency` | 6 | `app_not_found`, `command_not_found`, `container_not_found`, `no_app_for_link`, `not_found`, `service_not_found` |
+| Wrong value: the call does not fit | `invalid_input` | 17 | `gallery_unsupported`, `unsupported_parameter`, `app_not_launchable`, `bad_command`, `content_too_large`, `invalid_action`, `invalid_app`, `invalid_level`, `invalid_source`, `invalid_urgency`, `invalid_url`, `not_a_repository`, `not_text`, `pattern_too_slow`, `text_too_long`, `too_large`, `unknown_capability` |
+| Refusal or a setting only the user can change | `permission` | 10 | `cannot_delete_root`, `location_off`, `path_not_allowed`, `read_only`, `refused`, `scheme_not_allowed`, `unsafe_archive`, `unsafe_repository`, `unsafe_repository_config`, `url_not_allowed` |
+| The user's choice | stays `unknown` | 7 | `already_exists`, `ambiguous`, `destination_exists`, `lens_unavailable`, `not_empty`, `process_not_found`, `too_many_open_apps` |
+| The device cannot do it, or not now | stays `unknown` | 13 | `camera_error`, `camera_in_use`, `camera_unavailable`, `no_audio_control_tool`, `no_flashlight`, `no_location`, `no_notification_daemon_detected`, `no_player`, `not_supported`, `nothing_open`, `notify_send_not_installed`, `playerctl_not_installed`, `systemctl_not_available` |
+| General failure: the text decides | no entry | 30 | `archive_failed`, `budget_exhausted`, `clipboard_read_failed`, `clipboard_write_failed`, `command_failed`, `copy_failed`, `delete_failed`, `did_not_close`, `docker_failed`, `exec_failed`, `extract_failed`, `failed`, `gallery_failed`, `git_failed`, `list_failed`, `mkdir_failed`, `move_failed`, `move_partial`, `notifications_read_failed`, `notify_failed`, `signal_failed`, `spawn_failed`, `stat_failed`, `store_write_failed`, `system_error`, `tempfile_create_failed`, `tempfile_write_failed`, `tts_failed`, `volume_control_failed`, `write_failed` |
+
+The device group stays `unknown` because no other value helps; the reply passes on what the plugin said.
+
+`invalid_timeout_ms` was read as a timeout and sent again; it is `invalid_input` now. The plugin code `timeout` has no entry: the class `timeout` is
+sent again, and a command a plugin stopped waiting for may have taken effect.
+
+**Effect today:** with `replan_on_failure` on, a step that failed with one of the 23 wrong-value codes is planned again after the stage. After a refusal,
+"try again" explains it and asks for a "yes" first.
 
 ## 5. Proposed Design
 
@@ -361,7 +377,7 @@ One scenario group stays held out, as for the planner tiers.
 
 | Phase | Work | Depends on | Status |
 |---|---|---|---|
-| 0 | Recognise plugin error codes (4.3), with a test that every code of a registry plugin is in one of the four groups | | Pending |
+| 0 | Recognise plugin error codes (4.3), with a test that every code of a registry plugin is in one of the groups of 4.3 | | Pending |
 | 1 | Shared look helper; `step_repair` rules, loop, prompt, route, hook, settings, trace; switch off | 0 | Pending |
 | 2 | Execution scenarios; compare with today's recovery; set limits; decide on the default | 1 | Pending |
 | 3 | Look first: `explore` by name, comparison with `staged`, then `auto` | 2 | Pending |
@@ -402,3 +418,4 @@ Each phase is one pull request. Phase 0 is useful alone: today's exploring and r
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First design: step repair, look first, one looking tool |
+| 1.1 | 2026-12-31 | Phase 0: the plugin error codes have a decided class (4.3, ISS-0518) |

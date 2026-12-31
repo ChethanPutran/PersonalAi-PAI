@@ -370,7 +370,7 @@ def check_outcome(
 
 _REASON_WORDS: dict[NotDoneReason, str] = {
     NotDoneReason.FAILED: "it failed",
-    NotDoneReason.DENIED: "permission for it was not given",
+    NotDoneReason.DENIED: "it was not allowed (declined, or blocked by a rule or a setting)",
     NotDoneReason.CANCELLED: "it was cancelled",
     NotDoneReason.SKIPPED: "it did not run because an earlier step did not succeed",
     NotDoneReason.NOT_PLANNED: "no step was planned for it",
