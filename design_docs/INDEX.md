@@ -61,7 +61,7 @@
 | PAI-ORCH-010 | [Scheduled Actions](01_orchestration/task_scheduler/scheduled_actions.md) | Approved | Implemented |
 | PAI-ORCH-011 | [Task-to-task references (long-form design)](01_orchestration/dag_planner/task_references_design.md) | Approved for phases 0 to 3 and the `*` projection; `foreach` step A approved | Implemented behind `orchestrator.task_references`; `foreach` step A built (section 33); sections 1 to 31 restored (ISS-0342) |
 | PAI-ORCH-012 | [Typed Dataflow and Artifact Management System (proposal)](01_orchestration/dag_planner/typed_dataflow_proposal.md) | Partially accepted | Only the accepted parts are planned |
-| PAI-ORCH-013 | [Shell-style script planner (future work)](01_orchestration/dag_planner/shell_script_planner_design.md) | Proposed | Not Started |
+| PAI-ORCH-013 | [Shell-style script planner (future work)](01_orchestration/dag_planner/shell_script_planner_design.md) | Superseded by PAI-ORCH-042 | Not Started |
 | PAI-ORCH-014 | [Orchestration Test Traceability](01_orchestration/test_traceability.md) | Approved | n/a |
 | PAI-ORCH-015 | [Deep Audit 2026-12-11: Orchestration Findings](01_orchestration/deep_audit_findings.md) | Approved | n/a |
 | PAI-ORCH-017 | [Deterministic Plan Checks](01_orchestration/dag_planner/plan_checks.md) | Approved | Implemented |
@@ -78,6 +78,11 @@
 | PAI-ORCH-039 | [Intelligent Executor](01_orchestration/execution_engine/intelligent_executor.md) | Draft | **In Progress** (phase 0 done) |
 | PAI-ORCH-040 | [From Planner to Assistant](01_orchestration/assistant_direction.md) | Draft | **Not Started** (stage 1 is PAI-ORCH-039) |
 | PAI-ORCH-041 | [Tool Search](01_orchestration/dag_planner/tool_search.md) | Draft | **Not Started** |
+| PAI-ORCH-042 | [Script Plans](01_orchestration/dag_planner/script_plans.md) | Draft | **Not Started** (all phases designed) |
+| PAI-ORCH-043 | [Script Language and Interpreter](01_orchestration/dag_planner/script_language.md) | Draft | **Not Started** (P1) |
+| PAI-ORCH-044 | [Script Compiler](01_orchestration/dag_planner/script_compiler.md) | Draft | **Not Started** (P2, P3, P4, P6) |
+| PAI-ORCH-045 | [Script Approvals, Schedules and `this_device`](01_orchestration/dag_planner/script_approvals_and_schedules.md) | Draft | **Not Started** (P4, P5, P7, P8) |
+| PAI-ORCH-046 | [Scripts and the Assistant Stages; Removal](01_orchestration/dag_planner/script_takeover.md) | Draft | **Not Started** (P0, P9, P10) |
 | PAI-ORCH-035 | [Goal Checks](01_orchestration/dag_planner/goal_checks.md) | Approved | Phases A and B built 2026-12-15: outcome check after the last stage (code evidence, `goal_met`, `chat.reply` v1.8.0, on by default) and "try again" reruns the same plan through resume (`orchestration.retry_without_replan`, off by default); phases C (requirement checklist), D (outcome judge) and a model plan check wired 2026-12-20 behind `orchestration.requirement_checklist` / `outcome_check_judge` / `plan_check_llm` (all off by default, reloadable) |
 | PAI-ORCH-030 | [Plan-Level Scenario Tests](01_orchestration/dag_planner/plan_scenarios_live.md) | Approved | Implemented (live model) |
 | PAI-ORCH-022 | [Replanning After a Failure](01_orchestration/dag_planner/replan_on_failure.md) | Approved | Implemented, off by default (verified against fakes) |
@@ -288,6 +293,7 @@
 | [ADR-0002](99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md) | Take only part of the typed-dataflow proposal | Accepted |
 | [ADR-0003](99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md) | Fan-out aggregation: registered aggregators only | Accepted (direction) |
 | [ADR-0004](99_architecture_decisions/ADR-0004-fan-out-security-settings.md) | Fan-out limits are security settings | Proposed |
+| [ADR-0006](99_architecture_decisions/ADR-0006-plan-scripts-run-in-own-interpreter.md) | Plan scripts run in an interpreter of our own | Accepted |
 
 ## Operational guides kept in `docs/` (not designs; index: [docs/README.md](../docs/README.md); see ADR-0005)
 [ci-workflows](../docs/developer_guides/ci-workflows.md), [cloud-infa-integration](../docs/user_guides/cloud-infa-integration.md) (operator guide for the managed cloud server; design in [PAI-DEV-007](03_device_management/managed_cloud_server.md)), [configuration-and-secrets](../docs/installation/configuration-and-secrets.md), [contribution](../docs/developer_guides/contribution.md), [deploy-gcp](../docs/installation/deploy-gcp.md), [local-development](../docs/getting_started/local-development.md), [local-models](../docs/installation/local-models.md), [test](../docs/api_reference/test.md) (REST testing guide), [testing](../docs/developer_guides/testing.md), [update-setup](../docs/installation/update-setup.md).

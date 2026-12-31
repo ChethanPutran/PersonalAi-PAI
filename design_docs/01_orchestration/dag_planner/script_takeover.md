@@ -1,0 +1,165 @@
+# Scripts, the Assistant Stages, and Removing What Is No Longer Needed
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-ORCH-046 |
+| Title | Scripts together with the assistant stages; switching over; removal |
+| Module | [01 Orchestration](../README.md) |
+| Status | Draft |
+| Implementation status | Not started |
+| Owner | Chethan |
+| Created / Updated | 2026-12-31 / 2026-12-31 |
+| Version | 1.0 |
+| Phases | P0, P9 and P10 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
+| Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041), [situation.md](../../05_memory_and_context/situation.md) (PAI-MEM-013), [repair_lessons.md](../../05_memory_and_context/repair_lessons.md) (PAI-MEM-014), [suggestions.md](../../11_agents_and_automation/suggestions.md) (PAI-AGT-008) |
+
+## 2. How the Two Plans Fit Together
+
+Scripts change **how a plan is written**. The assistant stages change **what PAI knows before, does during and learns after** a plan. None of their fixed decisions contradict each other. They meet at these points:
+
+| Stage | Meeting point | Rule |
+|---|---|---|
+| T1 tool search before "I can't" | A script that only prints a refusal compiles to today's reply, so T1 sees it as it is | Nothing extra. T1 and P2 change the same function (`decompose`): the second builds on the first |
+| T2 the planner asks for a tool | The answer `find_tools("...")` instead of a script | Same meaning, same limits and same "not shown" line as PAI-ORCH-041, 5.4. One implementation |
+| E1 step repair | The corrected call's result is stored under the call, so later replays use it | The three rules below |
+| E2 simulated devices | Exactly what P3 needs to check values and not just tools | One simulated world for both. Whoever is first builds it: `tests/planning/live/execution/world.py` |
+| E3 look first | A first script with looks only, ending in `more(...)` | P6. If P6 is built first, E3 does not need `strategies/explore.py` |
+| S1, S2 situation | The block goes after the tool list, before the goal | A field of `PlanningInputs`; same text for both languages |
+| R1 to R4 lessons and names | Hints name tools | Written with the script's names (`server.docker.ps`) by the table of PAI-ORCH-044, 4.2. A lesson itself stores capability ids, so it is valid for both |
+| A1 to A4 suggestions | An accepted offer is an ordinary request | Nothing. An event rule (A4) may later run a scheduled script; not part of either plan |
+
+**Step repair with scripts (E1):**
+
+1. A call inside `try` is not repaired. The script says itself what to do when it fails.
+2. A round of a loop is not repaired, like an item of `foreach`.
+3. After a repair the printed text is not used as the reply; `chat.reply` writes it and names the replaced value (E7 of PAI-ORCH-039). The script may have printed the old one.
+
+## 3. Order
+
+The owner decided on 2026-12-31 to build scripts now. P0 no longer decides **whether** to build; its numbers and those of P9 decide whether scripts become the default.
+
+| Step | Script phase | Assistant phase that fits beside it | Why |
+|---|---|---|---|
+| 1 | P1 language and interpreter | T1, S1, R1 or A1 | P1 is a package of its own; no shared code |
+| 2 | P2 catalogue, checks, prompt | T1 before or after, not at the same time | Same function |
+| 3 | P3 straight scripts run | The simulated devices of E2 | Shared test world |
+| 4 | | E1 step repair | Both change `run_one`; E1 is easier on top of P3's `prepare` |
+| 5 | P4 conditions, loops that read | E2 measuring | |
+| 6 | P5 loops that change, one question | S2 | |
+| 7 | P6 going on with a script | E3 look first, T2 | One mechanism |
+| 8 | P7 schedules, P8 `this_device` | R2 to R4 | |
+| 9 | P9 default | | |
+| 10 | P10 removal | | |
+
+Each phase is one pull request, or more where the phase says so, and starts from the newest `origin/main`. The building rules of PAI-ORCH-040, 8.1 apply.
+
+## 4. Measuring (P0 and P9)
+
+### 4.1 P0: the frozen trial
+
+Kit: `handoff-bash-plans/p0/` (outside the repository, with checksums). It compares the frozen script version with JSON as it is and with the short JSON prompt (v1.4.1, short tool text, single-tool choice), all on one commit.
+
+Prompt size on the 54 `dev` goals, main `0b1e0c1c`, tokenizer of the local model:
+
+| | Script | JSON v1.3.25 | JSON v1.4.1, short |
+|---|---|---|---|
+| Median | 2,434 (choice of groups included) | 11,762 | 4,922 |
+| Mean | 2,693 | 12,315 | 5,236 |
+
+Scripts: 43 goals that needed no correction. JSON: the planning prompt of all 54, each with the scenario's own tool choice.
+
+One free run on the local model (`Qwen3-32B-AWQ`), all calls and corrections included:
+
+| | Script | JSON v1.3.25 | JSON v1.4.1, short |
+|---|---|---|---|
+| Goals passed | 48 of 54 | 43 of 54 | Not finished when this was written |
+| Input tokens per goal (mean) | 3,407 | 18,851 | |
+| Seconds per goal (median) | 4.9 | 71.1 | |
+
+One run is a sample. Five goals of difference do not prove that scripts plan better; the difference in tokens and time is far larger than chance. The times are those of the local server and not of production.
+
+Runs on the production model cost money and are started only after the owner's yes, with an exact cost.
+
+### 4.2 P9: when scripts become the default
+
+All of these, on the production model, `dev` first and then the held-out goals once:
+
+| Measure | Condition |
+|---|---|
+| Right tools and devices (tiers) | Not clearly worse than the best JSON setup, per goal, 95% interval |
+| Right **values** and right end state (simulated devices) | Not clearly worse |
+| Wrong plan that ran without an error | Not more than with JSON |
+| Security tests and actions against a refusal | 0 violations |
+| Tokens and seconds per request | Written down; no condition |
+| Fallback to JSON | At most 5% of the scenarios, each reason named |
+
+Then: default in development for one week, in production after that. Going back is one setting.
+
+## 5. Removal (P10)
+
+"Not used by scripts" is not yet "not used". JSON is the fallback, and skills, agents and schedules use parts of it. So there are three lists.
+
+### 5.1 Can go now, without scripts
+
+Checked in main `0b1e0c1c`: only tests of the re-exports import them.
+
+| What | Lines | Note |
+|---|---|---|
+| `src/pai/textlist/` | about 40 | Re-export "for one release" since #438; code and callers are in `dataops` |
+| `<family>/builtins.py` of agent, dataops, documents, text, transfer, vision, watch | about 100 | Same. `tests/orchestration/test_builtin_plugins.py` imports one of them and has to change |
+| `constrain_plan_output` and the whole-plan part of `plan_schema.py` | about 200 | Off by default and **measured as worse** (PAI-ORCH-034, 7.9). The schema for ids only (`constrain_capability_ids`) is a separate switch: decide by its own numbers |
+
+A small pull request of its own, before or beside P1. `design_docs/ISSUES.md` gets a line.
+
+### 5.2 Can go when JSON plans go
+
+**Conditions:** scripts have been the default in production for 4 weeks; the fallback was needed in under 1% of requests and every reason was looked at; P6 is done, so that recovery, stages and skills use scripts; then 2 weeks with
+the fallback switched off (`orchestration.plan_language_fallback: false`).
+
+| What | Lines today | Replaced by |
+|---|---|---|
+| `prompts/planning/goal_decomposition/` (41 versions) and its tests | 11,800 and about 1,000 | `prompts/planning/script/` |
+| JSON part of `planning/goal_decomposer.py`: rendering, parsing, reference hints, correction texts | about 900 of 2,568 | `script/author.py` |
+| `planning/plan_schema.py`, `plan_links.py`, `tool_text.py`, `nested_fields.py` | 492 | Checker, order rules, catalogue |
+| `planning/data_ops.py` | 367 | Plain Python |
+| `planning/staging.py`, `stage_first.py`, `stage_refs.py`, `strategies/staged.py`, `strategies/auto.py` | about 430 | `more(...)`, reuse of finished calls. `stage_digest` stays: it moves to the new history module |
+| `$item`, `aggregate` and the planner side of `planning/foreach.py` | about 150 of 298 | `EACH`. Running children stays |
+| `strategies/outline_planner.py`, prompt `planning/outline`, the `hierarchical` choice | about 200 | One script. **The engine in `hierarchical.py` stays: skills run on it** |
+| `orchestration/explore_repair.py`, part of `recovery_flow.py` | about 250 | "Whole script again", only if E3 is built on P6 |
+
+About 4,000 lines of code and 12,800 of prompts and prompt tests (estimate; the pull requests give the real numbers).
+
+### 5.3 Stays
+
+| What | Why |
+|---|---|
+| `references.py` (`$ref`, handles, `ref_denied`) | Files made by a step, saved skills, the rules about what a value may fill |
+| `dataops` tools (`data.select`, `text.format`, `text.render_list`) | Agents call them, and skills saved from old plans contain them. Can go only after a migration of stored skills |
+| `coverage.py`, `requirements.py`, `checklist.py`, `plan_critic.py`, `plan_verifier.py`, `output_shapes.py`, `resources.py`, `taint.py`, `artifacts.py` | They work on tasks, whatever language made them |
+| Capability retrieval | Chooses the tools a script is shown |
+| `skills`' use of `hierarchical.py`, `outline.py` | A skill is the user's own list of steps |
+
+### 5.4 How to remove
+
+1. One pull request per row group, each only deleting. No new behaviour in it.
+2. Before: search for imports, config keys, trace readers in the admin panel, stored data that needs it. After: every test suite, `vulture` or a search for names that nothing uses any more.
+3. A removed setting is still accepted for one release and ignored with a warning, because an unknown key stops the server at start.
+4. Interrupted JSON plans older than the switch-over are closed as "cannot be resumed" with a plain message. The number is reported before the step is done.
+5. The last commit that can plan in JSON gets a git tag (`json-planner-last`).
+6. `CLAUDE.md`, `INDEX.md`, `COVERAGE.md` and the designs of removed parts are updated in the same pull request; those designs become "Superseded".
+
+## 6. Decisions (by the owner, 2026-12-31)
+
+| Question | Decision |
+|---|---|
+| Remove list 5.1 before P1? | Yes. It is small and makes the code to read shorter |
+| Is 4 weeks and 1% right for 5.2? | A starting point. P9 will show the kinds of requests that fall back |
+| Keep JSON for models that write poor Python? | No. One language; the smallest supported model is part of P9 |
+
+## 7. Change History
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0 | 2026-12-31 | First version: meeting points with the assistant stages, joint order, conditions for the default, three removal lists |

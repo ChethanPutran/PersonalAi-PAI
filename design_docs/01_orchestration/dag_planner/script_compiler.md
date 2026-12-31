@@ -1,0 +1,423 @@
+# Script Compiler (from script to tasks, and running them)
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-ORCH-044 |
+| Title | Script compiler and runner |
+| Module | [01 Orchestration](../README.md) |
+| Status | Draft |
+| Implementation status | Not started |
+| Owner | Chethan |
+| Created / Updated | 2026-12-31 / 2026-12-31 |
+| Version | 1.0 |
+| Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
+| Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
+| Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,runner,author}.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
+
+## 2. Overview
+
+```
+goal ─► PlanningInputs ─► author: model writes the script ─► check ─► compile ─► list[TaskSpec]
+         (tools, devices,        ▲                              │                    │
+          folders, history)      └──── mistakes, at most 2 ─────┘                    ▼
+                                                             every check of today (coverage, devices, verifier)
+                                                                                     ▼
+DAGScheduler: a task is ready ─► runner works out its arguments from the results ─► TaskManager.run, once per set
+```
+
+A script produces the same `Plan` with the same `TaskSpec`s as today's planner. Everything after that stays: verifier, approvals, audit, retries, traces, resume.
+
+## 3. Fixed Decisions
+
+| # | Decision | Reason |
+|---|---|---|
+| C1 | The language of the plan is its own setting, `orchestration.plan_language: json \| script`, not a planning strategy | How a plan is written and when it is planned (`single_shot`, `staged`, skills, recovery) are different questions. All of them call `Planner.create_plan`, so all can get scripts by one change |
+| C2 | Arguments are worked out by the runner **right before the call**. There is no extra task for it | An extra task would have to be hidden from the plan view, records, resume, recovery and the outcome check |
+| C3 | One tool call in the script is one task, whatever surrounds it | The user sees the steps before anything runs |
+| C4 | A `$ref` is used only for a file that an earlier step made (a photo, a created document). Every other value goes through the runner | One mechanism. The file case needs today's file handles, which copy files between devices |
+| C5 | The compiler never guesses: what it cannot compile is planned as JSON | G5 of PAI-ORCH-042 |
+| C6 | Risk, confirmation, retry and result shape come from the manifest, never from the script | A script is model output |
+
+## 4. Asking the Model (P2)
+
+### 4.1 Shared inputs
+
+`GoalDecomposer.decompose` collects everything a planner needs to know and then writes JSON. The first half is moved out unchanged:
+
+```python
+class PlanningInputs(BaseModel):
+    """What the planning model may know for one goal, already guarded and cut."""
+
+    shown: dict[str, CapabilityEntry]        # after retrieval and widening
+    devices: list[OnlineDevice]
+    folders: dict[str, DeviceFolders]
+    requester_device: str | None
+    history: str
+    memory: str
+    attachments: str
+    guides: str
+    # PAI-MEM-013 adds `situation`, PAI-MEM-014 the lessons: one place for both languages
+
+
+class PlanAuthor(Protocol):
+    """Writes the steps for a goal. Raises PlanValidationError with everything that is wrong."""
+
+    async def write(self, goal: str, inputs: PlanningInputs, context: dict[str, Any]) -> list[TaskSpec]: ...
+```
+
+`JsonPlanAuthor` is today's code. `ScriptAuthor` is new. `Planner.create_plan` picks one; its corrections, coverage checks, checklist and questions work on `TaskSpec`s and stay as they are.
+This step is a pure move with today's tests, in a pull request of its own. **T1 of PAI-ORCH-041 changes the same function**: whichever comes second builds on the first.
+
+### 4.2 The tool list
+
+`catalogue.py` builds, from the shown capabilities, the table name → tool and the lines of the prompt.
+
+| Source | Names |
+|---|---|
+| `shell_names.py`: a fixed table for well-known tools | `ls du cat grep grep_count cp mv rm mkdir sha256sum diff ps kill df free uptime ping systemctl docker.* git.* clipboard.* notify send watch summarize extract notes.create` |
+| Everything else | The capability id as it is: `maps.geocode`, `github.list_issues` |
+| Left out, because Python has it | `calc`, `time`, `data`, `text.format`, `text.render_list` |
+
+```python
+class ScriptTool(BaseModel, frozen=True):
+    name: str                          # "docker.ps"
+    capability: str                    # "docker.ps"
+    parameters: list[ScriptParameter]  # script name, capability parameter, required, default, fixed value
+    result: ResultView                 # how the real result looks to the script
+    doing: str                         # "Listing {path}": the step's title, written by code
+
+
+class ResultView(BaseModel, frozen=True):
+    kind: ViewKind                     # NOTHING | VALUE | RECORD | RECORDS
+    path: str                          # where it is in the real result: "/items", "/content", "/matches"
+    times: list[str] = []              # fields that become datetimes
+    full_path: bool = False            # adds `path` = folder + "/" + name
+```
+
+| Script | Real call | View |
+|---|---|---|
+| `ls(p)` | `files.list(path=p)` | `/items` as records, `modified` as datetime, full path added |
+| `cat(p, tail=20)` | `files.read(path=p, tail=20)` | `/content` |
+| `grep(x, p)` / `grep_count(x, p)` | `files.grep(pattern=x, path=p)` | `/text` / `/matches` |
+| `docker.ps()` | the same | `/containers` as records |
+| `ps()`, `df()` | `process.list`, `system.disk` | `/processes`, `/disks` |
+| `git.log(p)` | the same | `/commits` as records |
+| `notify(t, m)` | `notifications.send` | nothing |
+
+The newest plugins already return all of these fields (checked 2026-12-31 in `plugin_registry/plugins`). A test compares every row with the newest manifest, so a renamed field fails there.
+
+- **Cut results.** `truncated: true` is remembered with the result. If a computed value or the reply used it, the user is told ("Only the first 1,000 matches were counted").
+- **Clashes.** A family named like a Python word or module (`input`, `computer`) has a fixed other name. A name that is no identifier is cleaned; two equal ones get a number.
+- **Names in messages.** Checks written for JSON name capabilities (`files.grep`). In a correction they are replaced by the script's names, by the same table.
+
+### 4.3 Device names
+
+A device is `laptop`, `desktop`, `phone` or `server` when the user has one of that kind. With two of a kind each gets a name made from its own (`my_cloud_server`, `catanzaro`), and the DEVICES block says which is
+which. Names are cleaned to letters, digits and `_`, at most 30 characters. An offline device is listed as offline; using it leads to today's question about the missing device. Folders are constants: `laptop.downloads`.
+
+### 4.4 Prompt
+
+`prompts/planning/script/v1.0.0.j2`, taken from the frozen trial version. Order: rules, language notes, devices, tool lines, names of the families that are not shown, then everything that changes per
+request (time, history, memory, attachments, corrections, goal). The start is the same for the same tools, so it can be cached. The route is `planner_script`, with a default in `config.yaml` and
+`llm_reasoning: none`. All data blocks pass `PromptGuard` as today.
+
+### 4.5 Checks on the script
+
+After the language check, for every call: the tool exists, is shown, runs on that device; arguments fit the schema where they are known; fields of a result exist. Then the rules the trial needed:
+
+| Rule | Example |
+|---|---|
+| A path that is read, copied, sent or deleted comes from the goal, a call or a known folder | `cat("/var/log/app.log")` that nobody named |
+| Folders of the user are not deleted as a whole | `rm(laptop.downloads)` |
+| Nothing is moved or deleted that the goal does not ask for; a device it names is used | `mv` for "copy" |
+| Field against value: `state` is one of the listed words, `status` is free text, a datetime is not text | `c.status == "running"` |
+| No counting or filtering on `cat`, which stops at 1 MB | `text.count("ERROR")` → `grep_count` |
+| `max` / `min` of a list that may be empty has a `default` or a test before it | |
+| A call that only reads and whose result is never used; copying a file onto itself | |
+| A file of one device is used on that device | `laptop.cat(server_file.path)` |
+
+The rules for files, folders, destructive targets and schedules exist for JSON plans. They are **called**, not written again: constant arguments go through `GoalDecomposer.fixed_task`.
+
+Errors come back all at once, at most 2 corrections (`MAX_REPLANS`). A tool used without its description is added to the list for the correction (`widen`).
+
+## 5. Compiling (P3 straight, P4 conditions and loops)
+
+### 5.1 Steps
+
+1. **Sites.** Walk the script in order. A function is followed into, so a call in a function used twice gives two sites. Each site gets `c1`, `c2`, ... in script order, its line, and the `if`, `for` and `try`
+   around it. At most 40.
+2. **What a call reads.** Follow values through variables, containers, functions and changes such as `append` until nothing new is found. Two names for one list count as one variable. The result is, per
+   parameter, the set of sites it can depend on, and for the conditions around the call a second set.
+3. **What decides it.** After an `ask`, `return`, `break` or `continue` under a condition, everything that follows in that block also depends on that condition.
+4. **Known now.** Run the interpreter once with no results at all. An argument that comes out known is written into the task. The others are marked as computed.
+5. **Form:** `ONCE` (nothing around it), `MAYBE` (conditions only), `EACH` (inside a loop).
+6. **Order** (5.4), then `TaskSpec`s, then today's checks.
+
+| Not supported | Then |
+|---|---|
+| A call in a loop that needs a result of the round before | JSON |
+| In one round: a change, followed by another call on the same device | JSON. All first calls run before all second calls, which would mix the rounds |
+| A loop around a schedule, a schedule inside a function that takes arguments | JSON |
+| A construct whose phase is not built | JSON, no correction spent |
+
+### 5.2 Models
+
+```python
+class ScriptCallForm(StrEnum):
+    ONCE = "once"
+    MAYBE = "maybe"
+    EACH = "each"
+
+
+class ScriptCall(BaseModel, frozen=True):
+    """Ties a task to its call in the script (stored with the plan)."""
+
+    line: int
+    form: ScriptCallForm
+    computed: dict[str, str] = {}      # parameter -> its text in the script, for the plan view: 'f"{n} errors"'
+    reads: list[str] = []              # sites whose results reach a parameter
+    decided_by: list[str] = []         # sites whose results decide whether it runs
+    in_try: bool = False
+```
+
+| Changed | How |
+|---|---|
+| `TaskSpec.script: ScriptCall \| None` | `None` for JSON plans; left out of `to_dict` then, so stored plans keep their shape |
+| `TaskSpec.after: list[str]` | Wait until these have **ended**, whatever the outcome. `depends_on` keeps its meaning |
+| `NodeStatus.NOT_NEEDED`, step status `not_needed` | Counts as done. The app, web chat and admin DAG view show it muted, "not needed" |
+| `plan.metadata["script"]` | `ScriptRecord`: text, hash, start time, time zone, language version, names of the devices |
+| `plans/record.py` | Keeps `script`, `after` **and `foreach`**, which is lost today (ISS-0519) |
+
+A computed parameter is stored as `{"$computed": "<its text>"}`. `ref_denied`, the verifier and the schedule check treat it like a `$ref`: wherever a `$ref` is refused, so is this.
+
+### 5.3 Files
+
+| Script | Becomes |
+|---|---|
+| `server.open(p).read()`, `with server.open(p) as f: t = f.read()` | One `files.read` |
+| `with server.open(p, "w") as f:` and any `f.write(...)` inside | One `files.write` at the end of the block, with all the text |
+| `server.open(p, "a").write(t)` | `files.write` with `append` |
+| `temp.open("x.md", "w")` | `artifact.create`: a file held by PAI, for `temp.send` |
+
+### 5.4 Order
+
+| Situation | Link |
+|---|---|
+| A call reads results, or results decide it | `after` those sites; the interpreter decides what a failure means |
+| It uses a file an earlier step made; `send` of a file written before | `depends_on` |
+| A change follows any earlier call on the same device | `after` |
+| A read follows an earlier change on the same device | `after` |
+| Different devices, no shared values | None: at the same time |
+
+**What is a change** is decided by one table in code, `security/risk/effects.py`, not by the manifest: the field `sideEffects` exists there, but none of the 79 plugin capabilities fills it (checked 2026-12-31, ISS-0520).
+
+```python
+class CapabilityEffect(StrEnum):
+    READS = "reads"                  # stage_first.only_reads, plus readers that ask: docker.logs, docker.inspect, process.list,
+                                     # network.check, clipboard.read, notifications.read, contacts.*, app.list, device.info
+    CHANGES = "changes"              # also camera, screen and location: they look at the person, so they are never "just reading"
+    HARD_TO_UNDO = "hard_to_undo"    # files.delete, files.move, process.kill, docker.stop/restart, everything that reaches others
+
+
+def effect_of(capability: str, parameters: Mapping[str, Any]) -> CapabilityEffect: ...   # overwrite=true makes a copy hard to undo
+```
+
+Connected services take it from their tool's `effect`. **A capability that is not in the table is `HARD_TO_UNDO`**, and a test fails until every plugin capability and built-in has an entry. `only_reads` stays the smaller list it is.
+
+Steps without a device count as one device called PAI. Inside a loop, changes run one after another in the order of the rounds, reads up to
+`foreach_max_concurrency` at once. `resource_locks` stays on as a second net.
+
+### 5.5 Example
+
+```python
+files = server.ls("/data/pai/logs", type="file")
+top = sorted(files, key=lambda f: f.size)[-3:]
+counts = {f.name: server.grep_count("ERROR", f.path) for f in top}
+total = sum(counts.values())
+if total > 0:
+    phone.notify("Server", f"{total} errors")
+print(f"{total} errors in {len(top)} files")
+```
+
+| Task | Capability | Form | Known | Computed | `after` |
+|---|---|---|---|---|---|
+| `c1` | `files.list` on server | ONCE | `path`, `type` | | |
+| `c2` | `files.grep` on server | EACH | `pattern` | `path` | `c1` |
+| `c3` | `notifications.send` on phone | MAYBE | `title` | `message` | `c1`, `c2` |
+
+What the user sees: "List /data/pai/logs · for each: count "ERROR" · only if total > 0: notify phone".
+
+## 6. Running (P3, P4)
+
+### 6.1 The hook
+
+```python
+class ScriptRunner:
+    """Works out arguments for one plan. Holds the program; results are handed in, so it has no state to lose."""
+
+    async def prepare(self, task_id: str, outcomes: Mapping[str, StepOutcome]) -> Prepared: ...
+    async def printed(self, outcomes: Mapping[str, StepOutcome]) -> Printed | ScriptFailure: ...
+```
+
+`DAGScheduler.execute` gets an optional `script: ScriptRunner | None`. Without it nothing changes.
+
+| Where | Change |
+|---|---|
+| Ready | All of `depends_on` completed **and** all of `after` ended |
+| Before a start | A task with `script` and something computed or decided asks `prepare` (in a worker thread) |
+| No set | `NOT_NEEDED`; nothing is sent |
+| One set, `ONCE` / `MAYBE` | Ordinary `run_one` with the values filled in |
+| Several, `EACH` | One child per round, `c2#0`, `c2#1`, ... through the same path as `foreach` children. That part of `run_fanout` becomes a function used by both |
+| `ScriptFailure` | The task fails with `plan_error` and the line. If the reason is a failed call: skipped, "needs c1, which failed", as today |
+
+A child's output is stored with its round, so a later replay finds it by `CallKey`. A child of a script gets its own mark (`script_round`), not `FOREACH_CHILD_KEY`: with that one `TaskManager._confirm_gate` refuses every step that asks.
+
+### 6.2 Checks when the values are known
+
+In this order, before `TaskManager.run`:
+
+1. The value fits the parameter's schema and is at most 64 KiB (`MAX_INLINE_BYTES`).
+2. `ref_denied` for the parameter.
+3. A file parameter: exactly a path that a listing **on that device** returned, or a folder written in the script plus a name such a listing returned. Else `path_not_from_listing`.
+4. The folder rules of the device apply as always, on the device.
+
+### 6.3 Untrusted values
+
+A task is marked tainted (`tainted_inputs`) for every computed parameter if any site in `reads` gave untrusted output, and with the entry `condition` if any site in `decided_by` did. It is worked out from the
+sets of 5.1 and not from the actual path through the script, so it can only be too careful. Taint has the effect it has today: no remembered approval counts.
+
+### 6.4 Reply
+
+| Situation | Reply |
+|---|---|
+| Every step worked or was not needed, and the script printed text | The printed text, through the response guard. **No second model call** |
+| It printed a whole list or record, or more than 4,000 characters | `chat.reply` writes from it, as raw material |
+| It printed nothing | `chat.reply` from the results, as today |
+| A step failed, was declined, was corrected (PAI-ORCH-039) or used a cut result | `chat.reply` with the outcomes. A script could otherwise print "copied" after the user said no |
+| `ask(...)` was reached | The question, through today's waiting question. The answer plans again |
+
+Links and pictures in printed text that comes from untrusted results are shown as text.
+
+### 6.5 Resume and "try again"
+
+The plan record has the script, its start time and every output. A resumed plan replays with them: finished calls give their results, the rest runs and asks again. A round is reused only if its arguments are
+the same as before (`content_fingerprint`); otherwise it runs as a new call. A script of an older language version is planned again instead.
+
+## 7. Going On With a Script (P6)
+
+Until P6, four situations use JSON even with `plan_language: script`: replanning after a failure, stage two of a staged plan, looking first, and the worded steps of a skill. P6 gives them one mechanism.
+
+**The model gets its script back, with what happened, and writes the whole script again:**
+
+```python
+files = server.ls("/data/pai/logs")                 # done: 12 entries
+text = server.cat("/data/pai/logs/app.log")         # FAILED: file_not_found
+server.open("/data/pai/r.md", "w").write(text)      # not run
+```
+
+The new script runs like any script. **A call that already completed with the same tool, device and arguments is not run again; its result is used.** Every stored result is used at most once, in order, so a script that
+really wants the same action twice gets it twice.
+
+| Situation | Today (JSON) | With scripts |
+|---|---|---|
+| A step failed because of its own call | `RecoveryFlow`: replacement steps, renamed, `s1_task_2` labels | Whole script again; finished calls are reused |
+| What to do depends on a result in a way code cannot decide | `plan.continue`, stage two | `more("which log looks worst")` as the last line ends the script; the results come back as data |
+| Look first (E3 of PAI-ORCH-039) | A look flow, then a plan | The first script is only looks and ends with `more(...)` |
+| Worded step of a skill | One JSON call per step | One script per step, with the results of earlier steps as named values |
+
+- Results shown to the model are the guarded, cut data block of today (`stage_digest`), never instructions.
+- After an untrusted result was shown to the model, every step of the new script is tainted, as today (`taint_stage`).
+- A failed call that is repeated exactly is refused (`repeated_calls`). Limits stay: `replan_max_attempts`, `staged_planning_max_stages`.
+- A **change** that completed is never run a second time without the user seeing it: if the new script holds it with other arguments, it is a new step and asks.
+
+## 8. Errors and Fallback
+
+| Situation | What happens |
+|---|---|
+| Mistakes in the script | All at once, at most 2 corrections |
+| Not supported (5.1) | JSON at once |
+| Still wrong, or an error inside the compiler (logged with the script's hash) | JSON |
+| A tool fails while running | Retry, step repair, then recovery, as today |
+
+The fallback happens only before the first step ran. The span `planner.script` has `outcome`, `corrections`, `fallback_reason` (a `StrEnum`), number of calls, computed parameters and loops. The admin
+Overview shows the script beside the steps, each step with its line.
+
+## 9. Implementation Plan
+
+### P2: catalogue, checks, prompt
+
+| # | Work item | File |
+|---|---|---|
+| 1 | Pure move: `PlanningInputs`, `PlanAuthor`, `JsonPlanAuthor` (own pull request) | `planning/planning_inputs.py`, `planning/goal_decomposer.py`, `planning/planner.py` |
+| 2 | `ScriptTool` table and views, generated lines, device and tool names | `script/shell_names.py`, `script/catalogue.py` |
+| 3 | Rules of 4.5 | `script/tool_checks.py` |
+| 4 | Prompt, `_meta.yaml`, route `planner_script` | `prompts/planning/script/`, `common/enums/llm.py`, `llm/routes.py`, `config/config.yaml` |
+| 5 | `ScriptAuthor` up to a checked script; live tiers can score it (`PAI_LIVE_PLAN_LANGUAGE=script`) | `script/author.py`, `tests/planning/live/tiers/runner.py` |
+
+**Done when** the trial's asserts pass as tests in the repository, every row of `shell_names.py` matches the newest manifest, and the live `dev` goals score like the trial (48 of 54 on the local model, one run).
+
+### P3: straight scripts run
+
+| # | Work item | File |
+|---|---|---|
+| 1 | Record keeps `foreach` (ISS-0519), `script`, `after`; own small pull request for `foreach` | `plans/record.py`, `planning/models.py` |
+| 2 | Table of effects (5.4), also used by `capability_effects.repeat_needs_user` and the automatic retry (ISS-0520); own small pull request | `security/risk/effects.py`, `orchestration/capability_effects.py`, `tasks/manager.py` |
+| 3 | Sites, what a call reads, order, `TaskSpec`s; anything with `if`, `for`, `try` around a call is "not supported yet" | `script/sites.py`, `script/compile.py` |
+| 4 | `after`, `NOT_NEEDED`, `prepare` before a start | `planning/dag_scheduler.py`, `script/runner.py` |
+| 5 | Checks at run time, taint | `script/runner.py`, `planning/references.py`, `planning/taint.py` |
+| 6 | Setting `orchestration.plan_language` (reload group `planning`), fallback, traces | `config/models/orchestration.py`, `planning/planner.py`, `config/reload.py` |
+| 7 | Reply from `print`, `ask` | `orchestration/reply_composer.py` |
+| 8 | Resume, "try again", "save as skill" (refused with a plain message until P6) | `orchestration/resume_flow.py`, `retry_request.py`, `skills/from_plan.py` |
+| 9 | Plan view: titles by code, "not needed" | app, web chat, admin |
+
+**Done when** straight `dev` goals run end to end against simulated devices (the world of E2 in PAI-ORCH-039, built here if E2 does not have it yet) and the **values** are right; with `plan_language: json` the prompts, plans, events and records
+are byte for byte those of before.
+
+### P4: conditions, loops that read, `try`
+
+| # | Work item | File |
+|---|---|---|
+| 1 | `MAYBE` and `EACH`, shared child running, order inside loops | `script/compile.py`, `planning/dag_scheduler.py` |
+| 2 | Limits `security.authorization.script_max_loops` (10) and `script_max_calls` (100 per run) | `config/models/`, `config/config.yaml` |
+| 3 | One question for reading (PAI-ORCH-045, section 4) | there |
+| 4 | "for each", "only if" in the plan view | app, web chat, admin |
+| 5 | A loop that changes something is refused until P5 | `script/compile.py` |
+
+**Done when** the health check script runs in simulation without its changing loop, a failed round is a gap and not a stop, and `if` on a failed value fails only what needs it.
+
+### P6: going on with a script
+
+| # | Work item | File |
+|---|---|---|
+| 1 | Script with outcomes as text; reuse of finished calls | `script/history.py`, `script/runner.py` |
+| 2 | Recovery, stage two, `more(...)` | `orchestration/recovery_flow.py`, `planning/strategies/staged.py` |
+| 3 | Look first as a script | with E3 of PAI-ORCH-039 |
+| 4 | Worded skill steps; "save as skill" from a script: constant calls become steps, a script with computed values is refused at first | `skills/run.py`, `skills/from_plan.py` |
+
+**Done when** the recovery and staged scenarios of the tiers pass at least as often as with JSON, and no completed change ran twice in any test.
+
+## 10. Tests
+
+| Area | Tests |
+|---|---|
+| Compile | Script → expected tasks and links, as a table of about 60, the health check script included. Every "not supported" row |
+| Reads and decides | One name for two lists; `append` in a loop; value through a function; `ask` in the middle; result used only in a condition |
+| Runner | Failed, declined and skipped producers; empty list; a round that fails; too many rounds (fails, never cut); value of the wrong type |
+| Paths | Each case of 6.2 number 3, a listing of another device, `..`, a name with `/`, a path found in a file |
+| Taint | Through a computation, a loop, a condition |
+| Resume | After every step of the example; changed arguments; other language version |
+| Off | JSON plans unchanged: recorded prompts, plans and events of the existing tests |
+
+## 11. Known Limitations
+
+- Loops run level by level. `for` with a change in the middle is JSON until rounds can run one after another.
+- What a call reads is estimated on the safe side: an unneeded wait, or an unneeded question.
+- The text of a computed parameter in the plan view is code (`f"{total} errors"`). Real values are shown when the step asks or has run.
+
+## 12. Change History
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0 | 2026-12-31 | First detailed design, split from PAI-ORCH-042. Changed against its version 1.0: own setting instead of a strategy (C1), no extra tasks for computing (C2), `$ref` only for produced files (C4), one mechanism for going on (P6) |

@@ -1,0 +1,224 @@
+# Script Approvals, Schedules and `this_device`
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-ORCH-045 |
+| Title | Grouped approvals, scheduled scripts and `this_device` |
+| Module | [01 Orchestration](../README.md) |
+| Status | Draft |
+| Implementation status | Not started |
+| Owner | Chethan |
+| Created / Updated | 2026-12-31 / 2026-12-31 |
+| Version | 1.0 |
+| Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
+| Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
+| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. New: `tasks/approval_groups.py`, `planning/script/places.py`, `planning/script/scheduled.py` |
+
+## 2. Problem Statement
+
+- Reading 20 logs asks 20 times. Nobody reads the twentieth question, so 20 questions protect less than one good one.
+- An action with a value from another step cannot run on a schedule, so "every morning, check the server and tell me" does not work.
+- "This machine" means nothing to the planner except a name in a list.
+
+## 3. Fixed Decisions
+
+| # | Decision | Reason |
+|---|---|---|
+| G1 | A group is a way to **show and answer** several approvals at once. Each action keeps its own task, its own check and its own audit entry | No second gate. What the server allows stays decided where it is decided today |
+| G2 | A question for reading names **places**; one for changing names **exact calls** | What is read is often known only while running; what is changed must be seen before |
+| G3 | An answer is valid for one run of one plan and is never stored as a grant | D6 |
+| G4 | Some actions are never in a group (4.4) | They ask alone today, for good reasons |
+| G5 | No answer covers more than the user saw. Anything else asks again | - |
+| G6 | A schedule runs a fixed, stored script without a model | Nobody is there to notice that a model changed its mind |
+
+## 4. Grouped Approvals
+
+### 4.1 The question for reading (P4)
+
+Before the first step that would ask, code lists the places the script reads:
+
+| Read | Place |
+|---|---|
+| A path written in the script, a folder constant, a listing and files it returned | The folder, on that device |
+| Something without a path (`docker.logs`, `clipboard.read`) | The tool, on that device: "logs of containers on server" |
+
+> **PAI wants to read** · server: `/data/pai/logs`, logs of containers · laptop: `/home/chethan/Documents` — [Allow] [Choose…] [No]
+
+```python
+class ReadPlace(BaseModel, frozen=True):
+    device_id: str
+    capability: str               # files.* counts as one
+    folder: str | None = None     # None: the whole tool on this device
+```
+
+- Allowed places are kept in memory on the server, in the run's `ExecutionContext.read_places`. After a restart they are gone and PAI asks again.
+- `TaskManager.apply_authorization` lets a call pass without a question only if: `effect_of` says `READS` (PAI-ORCH-044, 5.4), its static risk is below HIGH, it is not a bound capability, no admin policy asks each time, and **every path it has lies
+  inside an allowed folder of that device** after `..` and `.` are resolved (`explore.folder_of_look`; folders that are too wide are refused as there).
+- **Change of an existing rule:** today an untrusted value always asks again. File names from a listing are untrusted, so grouping would be useless. New: an untrusted value does not force a question if the parameter is a path,
+  the path is in an allowed folder, and it passed "a listing on that device returned it" (PAI-ORCH-044, 6.2). For any other parameter the rule stays. This needs the security review of P4.
+- A step that reads outside the places asks by itself.
+- Declined place: its steps count as declined; the others run.
+
+### 4.2 The question for changing (P5)
+
+A task that needs approval waits inside its own run (`TaskManager._confirm_gate`: status `paused`, with its `confirmation`), so for the scheduler it is still running. The scheduler is told when a task starts to wait. As soon as **every** running step of the plan is waiting for approval, the waiting ones are put in one group:
+
+> **PAI wants to change 3 things** · ☑ write `/data/pai/reports/health.md` on server (2.1 KB, show) · ☑ notify phone "2 errors" — **Hard to undo:** ☑ restart container `web-1` on server, only because total > 0
+
+```python
+class ApprovalGroup(BaseModel):
+    id: str
+    request_id: str
+    user_id: str
+    items: list[ApprovalItem]     # a view of tasks that wait right now
+    status: ApprovalGroupStatus   # open | answered | expired
+
+
+class ApprovalItem(BaseModel):
+    task_id: str
+    confirmation: ConfirmationInfo   # exactly what the single question shows today
+    parameters_hash: str
+    alone: bool                      # hard to undo, or reaches other people: its own line, never summed up
+    only_if: str | None              # the condition, when untrusted text decided it
+```
+
+| Rule | Detail |
+|---|---|
+| Answer | `POST /api/v1/approvals/{group_id}` with `{approve: [task ids], decline: [task ids]}`. For each task the server does what `POST /tasks/{id}/confirm` or `/deny` does today, with scope `once`. That code moves out of the routes into one function used by both |
+| Checked again | Owner, task still waiting, `parameters_hash` unchanged. A task that fails this is reported and not run |
+| Not mentioned in the answer | Stays waiting; nothing is approved by leaving it out |
+| `alone` | `effect_of` says `HARD_TO_UNDO`: deleting, moving, overwriting, stopping, reaching other people, and everything unknown |
+| Later steps | A script whose later changes depend on earlier ones asks a second time, with what is known then |
+| Old clients | They still see each waiting task and can answer one by one; both ways can be mixed |
+| Voice, agents, schedules | No group: voice never approves, the other two have nobody to ask |
+| Old single question | It is still sent at once for a task that waits alone in the plan; a group is only made for two or more. A client that knows groups hides the single questions of its items |
+| Time limit | None today: a task waits until it is answered or cancelled. That stays |
+
+The app (both looks) and the web chat get one dialog. The admin panel shows group and items in the trace.
+
+### 4.3 Loops that change something (P5)
+
+- Every round is a task, so every round is a line in the group. More than `foreach_max_items` (20) rounds fail; the list is never cut.
+- Rounds run one after another in the order of the script. If one is declined or fails, the others go on; what needs its result does not.
+- `foreach_needs_confirmation` stays for JSON plans. A child of a script waits for its approval like any task.
+
+### 4.4 Never in a group
+
+`shell.exec`; keyboard, mouse and screen control; `process.kill`; everything of a plugin with "ask before each use"; a service's own question in the middle of a call. They ask alone.
+
+### 4.5 Names from a result in bound actions (P5)
+
+Today `transfer.send`, `docker.start|stop|restart` and `process.kill` take no value from another step at all. "Send the newest PDF to my phone" therefore needs a second planning stage.
+
+| Capability | With scripts | Condition |
+|---|---|---|
+| `transfer.send` `path` | Allowed | A listing on the sending device returned it, or an earlier step wrote it. Asks every time, with the full path |
+| `transfer.send` device | Never | Fixed in the script (D2) |
+| `docker.*` `container` | Allowed | `docker.ps` of that device returned the name in this run. Its own line per container |
+| `process.kill` `pid` | Never | A process number can belong to another program a second later |
+| `shell.*`, `input.*`, `keyboard.*`, `computer.*`, `agent.*`, `watch.*`, `schedule.*` | Never | - |
+
+The user approves the real value in the end, as when a second stage writes it. It still widens a security rule, so it is only built after its security review. Decided by the owner (section 8).
+
+## 5. Schedules (P7)
+
+### 5.1 In the script
+
+```python
+@every("weekday 07:00")
+def check():
+    errors = server.grep_count("ERROR", "/data/pai/logs/app.log")
+    if errors > 0:
+        phone.notify("Server", f"{errors} errors")
+```
+
+| Form | Becomes |
+|---|---|
+| `@at("15:00")`, `"tomorrow 09:30"`, `"2027-01-05 09:30"`, `"in 10 minutes"`, `tz="Asia/Tokyo"` | One time |
+| `@every("weekday 08:00")`, `"day 09:00"`, `"Monday 09:00"`, `"2 hours"` | Cron or interval |
+| The function holds one call with known values | An ordinary schedule, exactly as today |
+| Anything else | A **scheduled script** |
+
+A scheduled function reads nothing from the script around it except constants. A value from a call outside is refused: "do it inside the function".
+
+### 5.2 Storing and approving
+
+- The schedule row gets `capability = "script.run"` and `parameters = {"_script": ScheduledScript}`: text, hash, language version, compiled calls with devices. As with skills, what the user approves
+  **is** the stored content: another hash ends the standing approval.
+- `script.run` cannot be planned, called by an agent or sent through the API. Only the compiler makes it.
+- Checked when it is made and again before each run, for every call, through `ScheduleValidator.preflight` with the known values.
+
+| Parameter of a call | Known | From trusted results | From untrusted results |
+|---|---|---|---|
+| Path, device, recipient, container, any other | Yes | No | No |
+| Text in `CONTENT_PARAMETERS`, and title and message of a notification | Yes | Yes | Yes, shown in the approval as "text from `app.log`" |
+| Path that is only **read** | Yes | From a listing of an approved folder | The same (section 8) |
+
+- Refused completely: bound capabilities, everything that asks each time, outward and destructive service tools, `ask`, `more`, more than 20 calls.
+- **Writing data of one device to another is refused, whatever call does it.** The compiler knows from "reads" (PAI-ORCH-044, 5.1) which devices a value came from. A note or a summary made by PAI from the data counts as data
+  of that device. A notification to a phone is allowed: its text is shown to the user, in the approval too.
+
+### 5.3 Running
+
+1. The scheduler finds the due row, as today, and checks the script's hash, approval, devices and each call.
+2. It runs the stored calls with `DAGScheduler.execute` and a `ScriptRunner`, origin `SCHEDULED`. No model, no planner, no repair, no replan.
+3. The standing approval counts for a call only if its known parameters are the approved ones and every tainted parameter is one the table allows. Otherwise the call fails. It never waits for an answer.
+4. A run that is still going when the next is due: the next one is skipped, as today.
+5. The end is told as for a scheduled skill: fixed text. Printed text is kept in the run's history and never pushed, because it can hold somebody else's words.
+
+### 5.4 Changing it
+
+A schedule is changed by asking for a new one. The approval then shows both versions line by line. The Schedules screen shows the steps in words, next runs, last result, and the script under "details".
+
+## 6. `this_device` (P8)
+
+`this_device` in a script is the device the request came from (`X-PAI-Device-Id`).
+
+| Situation | What happens |
+|---|---|
+| Known device | The compiler replaces the word with the real device before anything else. Every later check sees the real one |
+| Request from the web without a device | PAI asks which device, with the online ones as options |
+| The device cannot do it | PAI says so and names the devices that can. It never moves the step by itself |
+| The words do not fit: "this laptop", said on a phone | PAI asks |
+| In a schedule | The real device at the moment the schedule is made; the approval shows its name |
+| Voice | The device the user speaks to |
+
+The model writes `this_device` only when the goal says "this", "here" or the like. "My laptop" is `laptop`. New test goals are needed for this; the existing ones do not say "this device".
+
+## 7. Security, Phases and Tests
+
+| Risk | Rule | Test |
+|---|---|---|
+| A group approves something the user did not see | G1, `parameters_hash`, answer by task id | Changed parameters after the question; id of another request, of another user |
+| "Allow reading `/data`" opens `/data/../etc` | Path resolved before the comparison; the device checks links and its folder rules itself | `..`, `//`, a link out of the folder |
+| A file name chosen by somebody else leads to a harmful read | Only inside allowed folders, only exact names from the listing | Name with `/`, with `..`, with a line break |
+| Many harmless lines hide a harmful one | `alone` items first, own lines, never "and 5 more" | 20 items with one delete |
+| Approval fatigue comes back as many small groups | At most 3 groups for changing per run; then the rest fails with a plain message | Yes |
+| A schedule sends data away | 5.2 | Every way: `send`, `open(..., "w")`, clipboard, note, service |
+| A schedule is changed after approval | Hash over text and compiled calls | Yes |
+| A person at a web page without a device gets "this device" wrong | Asks | Yes |
+
+| Phase | Work items | Done when |
+|---|---|---|
+| P4 (part) | `script/places.py`; `read_places` in the context; the rule in `apply_authorization`; question in app, web | A loop over 12 logs shows one question; every row above about reading is tested; security review closed |
+| P5 | `tasks/approval_groups.py`, route, events `approval.group`, dialog in app (both looks) and web; loops that change; 4.5 | Unticking one item stops only what needs it; old app version still works against the new server |
+| P7 | `script/scheduled.py`, `script.run` in validator and scheduler, Schedules screens | The weekday health check runs in a test with a moved clock, without a model, and each refused case is refused when it is made |
+| P8 | Compiler, planner question, prompt line, about 12 new goals (4 held out) | Each row of section 6 is tested |
+
+Each is its own pull request with its own switch: `orchestration.script_group_approvals`, `script_changing_loops`, `script_schedules`, all off at first.
+
+## 8. Decisions (by the owner, 2026-12-31)
+
+| Question | Decision |
+|---|---|
+| May `transfer.send` and `docker.*` take a name from a listing (4.5)? | Yes, with the conditions there. It is stricter than what a second planning stage allows today, where the model copies the name by hand |
+| May a schedule read a file whose name comes from a listing of an approved folder? | Yes, reading only. Without it "check the newest log every day" is impossible. D7 says that a path never comes from untrusted data, so this is an exception the owner agreed to |
+| Should grouping also be offered for JSON plans? | The question for changing: yes, it only shows waiting tasks. The one for reading: no, places are worked out from the script |
+
+## 9. Change History
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0 | 2026-12-31 | First detailed design, split from PAI-ORCH-042. A group confirms existing tasks one by one instead of keeping a list of allowed calls |

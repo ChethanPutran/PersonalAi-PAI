@@ -47,6 +47,11 @@ Authorization lives in security; this module calls it.
 | [execution_engine/intelligent_executor.md](execution_engine/intelligent_executor.md) | The executor corrects a failed step while the plan runs; requests that depend on unknown facts look first (PAI-ORCH-039) | Draft | Phase 0 done |
 | [assistant_direction.md](assistant_direction.md) | Direction: one loop (notice, understand, decide, act, check, learn) in four stages (PAI-ORCH-040) | Draft | Not started |
 | [dag_planner/tool_search.md](dag_planner/tool_search.md) | The planner finds a tool it was not shown, before it says "I can't" (PAI-ORCH-041) | Draft | Not started |
+| [dag_planner/script_plans.md](dag_planner/script_plans.md) | The model writes a short Python script, PAI compiles it to the task DAG: overview, decisions, phases (PAI-ORCH-042) | Draft | Not started |
+| [dag_planner/script_language.md](dag_planner/script_language.md) | Which Python a script may use, and the interpreter that works out its values (PAI-ORCH-043) | Draft | Not started |
+| [dag_planner/script_compiler.md](dag_planner/script_compiler.md) | Tool catalogue, prompt, compiling to tasks, running, going on after a failure (PAI-ORCH-044) | Draft | Not started |
+| [dag_planner/script_approvals_and_schedules.md](dag_planner/script_approvals_and_schedules.md) | One question for many steps, scripts on a schedule, `this_device` (PAI-ORCH-045) | Draft | Not started |
+| [dag_planner/script_takeover.md](dag_planner/script_takeover.md) | How scripts and the assistant stages fit together, when scripts become the default, what is removed (PAI-ORCH-046) | Draft | Not started |
 | [dag_planner/plan_tiers_live.md](dag_planner/plan_tiers_live.md) | 64 graded live goals (tiers 0, B, C), fake executors, runner and the measured planner baseline | Approved | Implemented (live model) |
 | [dag_planner/replan_on_failure.md](dag_planner/replan_on_failure.md) | Replace the failed part of a plan, keep what worked (`replan_on_failure`) | Approved | Implemented, off by default |
 | [dag_planner/cancel_request.md](dag_planner/cancel_request.md) | Cancel a whole running request: pending never start, running stop, nothing further is planned | Approved | Implemented |
@@ -61,7 +66,7 @@ Authorization lives in security; this module calls it.
 | [execution_engine/task_verification.md](execution_engine/task_verification.md) | Manifest postconditions, `sideEffects`, result checks after success | Approved | Implemented |
 | [dag_planner/task_references_design.md](dag_planner/task_references_design.md) | Long-form design of references, taint, shapes, files, `foreach`, decision record (moved from `docs/`) | Approved (phases 0-3), `foreach` Proposed | Implemented (flag off) / `foreach` Not Started |
 | [dag_planner/typed_dataflow_proposal.md](dag_planner/typed_dataflow_proposal.md) | The typed-dataflow proposal compared in ADR-0002 (moved from `docs/`) | Partially accepted | Not Started (accepted parts only) |
-| [dag_planner/shell_script_planner_design.md](dag_planner/shell_script_planner_design.md) | Shell-style script planner (future work, moved from `docs/`) | Proposed | Not Started |
+| [dag_planner/shell_script_planner_design.md](dag_planner/shell_script_planner_design.md) | Shell-style script planner (future work, moved from `docs/`) | Superseded by PAI-ORCH-042 | Not Started |
 | [task_scheduler/scheduled_actions.md](task_scheduler/scheduled_actions.md) | Schedules, validation, standing consent | Approved (as built) | Implemented; Verified (validation, consent, misfire, firing); defects F2, F18-F24 |
 | [deep_audit_findings.md](deep_audit_findings.md) | Deep audit: 30 findings with reproductions, ISS re-checks, bypass attempts | Approved (audit record) | n/a |
 | [test_traceability.md](test_traceability.md) | Feature to test matrix, untested behaviours | Approved (audit record) | n/a |
