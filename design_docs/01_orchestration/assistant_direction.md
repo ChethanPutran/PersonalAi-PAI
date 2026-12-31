@@ -11,7 +11,7 @@
 | Implementation status | Not started, except phase 0 of stage 1 (PAI-ORCH-039) |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related | [intelligent_executor.md](execution_engine/intelligent_executor.md) (PAI-ORCH-039), [goal_checks.md](dag_planner/goal_checks.md) (PAI-ORCH-035), [explore_then_act.md](dag_planner/explore_then_act.md) (PAI-ORCH-038), [plan_lessons.md](../05_memory_and_context/plan_lessons.md) (PAI-MEM-009), [watchers.md](../11_agents_and_automation/watchers.md), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006, part D) |
 
 This document says where PAI is going and in which order. Each stage has its own detailed design (section 8), which is what gets built.
@@ -207,6 +207,8 @@ Every phase of every stage, in the order to build them. A phase is one pull requ
 
 T1, S1, R1 and A1 need nothing before them and may be built earlier if that is useful.
 
+Script plans (PAI-ORCH-042) are built beside these phases. Where the two meet, and the joint order, is in [script_takeover.md](dag_planner/script_takeover.md), sections 2 and 3.
+
 ### 8.1 Rules for building, so that the design holds
 
 1. **Read first.** Start a phase by reading its design, above all its "Fixed Decisions".
@@ -256,3 +258,4 @@ instead of a stage of their own:
 |---|---|---|
 | 1.0 | 2026-12-31 | First version: the loop, four stages and their order, with a detailed design for each stage and the rules for building |
 | 1.1 | 2026-12-31 | Tool search (PAI-ORCH-041) added to stage 1: T1 before E1, T2 after S2 |
+| 1.2 | 2026-12-31 | Pointer to the joint order with script plans (PAI-ORCH-046). No phase or decision changed |

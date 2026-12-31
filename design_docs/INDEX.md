@@ -78,7 +78,11 @@
 | PAI-ORCH-039 | [Intelligent Executor](01_orchestration/execution_engine/intelligent_executor.md) | Draft | **In Progress** (phase 0 done) |
 | PAI-ORCH-040 | [From Planner to Assistant](01_orchestration/assistant_direction.md) | Draft | **Not Started** (stage 1 is PAI-ORCH-039) |
 | PAI-ORCH-041 | [Tool Search](01_orchestration/dag_planner/tool_search.md) | Draft | **Not Started** |
-| PAI-ORCH-042 | [Script Plans](01_orchestration/dag_planner/script_plans.md) | Draft | **Not Started** (P0: measure first) |
+| PAI-ORCH-042 | [Script Plans](01_orchestration/dag_planner/script_plans.md) | Draft | **Not Started** (all phases designed) |
+| PAI-ORCH-043 | [Script Language and Interpreter](01_orchestration/dag_planner/script_language.md) | Draft | **Not Started** (P1) |
+| PAI-ORCH-044 | [Script Compiler](01_orchestration/dag_planner/script_compiler.md) | Draft | **Not Started** (P2, P3, P4, P6) |
+| PAI-ORCH-045 | [Script Approvals, Schedules and `this_device`](01_orchestration/dag_planner/script_approvals_and_schedules.md) | Draft | **Not Started** (P4, P5, P7, P8) |
+| PAI-ORCH-046 | [Scripts and the Assistant Stages; Removal](01_orchestration/dag_planner/script_takeover.md) | Draft | **Not Started** (P0, P9, P10) |
 | PAI-ORCH-035 | [Goal Checks](01_orchestration/dag_planner/goal_checks.md) | Approved | Phases A and B built 2026-12-15: outcome check after the last stage (code evidence, `goal_met`, `chat.reply` v1.8.0, on by default) and "try again" reruns the same plan through resume (`orchestration.retry_without_replan`, off by default); phases C (requirement checklist), D (outcome judge) and a model plan check wired 2026-12-20 behind `orchestration.requirement_checklist` / `outcome_check_judge` / `plan_check_llm` (all off by default, reloadable) |
 | PAI-ORCH-030 | [Plan-Level Scenario Tests](01_orchestration/dag_planner/plan_scenarios_live.md) | Approved | Implemented (live model) |
 | PAI-ORCH-022 | [Replanning After a Failure](01_orchestration/dag_planner/replan_on_failure.md) | Approved | Implemented, off by default (verified against fakes) |

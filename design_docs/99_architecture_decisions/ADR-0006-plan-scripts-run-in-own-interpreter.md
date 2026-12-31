@@ -5,8 +5,8 @@
 | ID | ADR-0006 |
 | Date | 2026-12-31 |
 | Status | Proposed. The owner chose the interpreter on 2026-12-31; accepted together with PAI-ORCH-042 |
-| Related modules | [script_plans](../01_orchestration/dag_planner/script_plans.md) |
-| Evidence | PAI-ORCH-042 sections 5.4, 6 and 9.1; `orchestration/builtins/calc.py` |
+| Related modules | [script_plans](../01_orchestration/dag_planner/script_plans.md), [script_language](../01_orchestration/dag_planner/script_language.md) |
+| Evidence | PAI-ORCH-043 (language, limits, attacks), PAI-ORCH-042 sections 6 and 9.1; `orchestration/builtins/calc.py` |
 
 ## Context
 [ADR-0003](ADR-0003-fan-out-registered-aggregators-only.md) allows only registered functions to combine results, so that planner output never becomes logic in the data path. Script plans
