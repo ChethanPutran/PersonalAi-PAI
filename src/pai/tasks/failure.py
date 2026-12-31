@@ -115,10 +115,20 @@ _PATTERNS = (
 )
 
 # A plugin's own error code (``{"ok": false, "error": <code>}``) says what went wrong better than its message does. Codes
-# that only a person can settle (folder rules, whitelists) are PERMISSION, so a replan never works around them.
+# that only a person can settle (folder rules, whitelists) are PERMISSION, so a replan never works around them. Codes left
+# out on purpose (the user's choice, "it failed") are listed with the reason in tests/plugins/test_registry_error_codes.py.
 _PLUGIN_CODES = {
     "file_not_found": FailureClass.MISSING_DEPENDENCY,
     "parent_missing": FailureClass.MISSING_DEPENDENCY,
+    "not_found": FailureClass.MISSING_DEPENDENCY,
+    "app_not_found": FailureClass.MISSING_DEPENDENCY,
+    "command_not_found": FailureClass.MISSING_DEPENDENCY,
+    "container_not_found": FailureClass.MISSING_DEPENDENCY,
+    "no_app_for_link": FailureClass.MISSING_DEPENDENCY,
+    "service_not_found": FailureClass.MISSING_DEPENDENCY,
+    "docker_not_available": FailureClass.MISSING_DEPENDENCY,
+    "git_not_available": FailureClass.MISSING_DEPENDENCY,
+    "docker_not_running": FailureClass.EXECUTOR_UNAVAILABLE,
     "not_a_file": FailureClass.INVALID_INPUT,
     "is_a_directory": FailureClass.INVALID_INPUT,
     "not_a_directory": FailureClass.INVALID_INPUT,
@@ -129,12 +139,41 @@ _PLUGIN_CODES = {
     "missing_required_param": FailureClass.INVALID_INPUT,
     "command_too_long": FailureClass.INVALID_INPUT,
     "command_has_hidden_characters": FailureClass.INVALID_INPUT,
+    "app_not_launchable": FailureClass.INVALID_INPUT,
+    "bad_command": FailureClass.INVALID_INPUT,
+    "content_too_large": FailureClass.INVALID_INPUT,
+    "invalid_action": FailureClass.INVALID_INPUT,
+    "invalid_app": FailureClass.INVALID_INPUT,
+    "invalid_level": FailureClass.INVALID_INPUT,
+    "invalid_source": FailureClass.INVALID_INPUT,
+    "invalid_timeout_ms": FailureClass.INVALID_INPUT,
+    "invalid_urgency": FailureClass.INVALID_INPUT,
+    "invalid_url": FailureClass.INVALID_INPUT,
+    "not_a_repository": FailureClass.INVALID_INPUT,
+    "not_text": FailureClass.INVALID_INPUT,
+    "pattern_too_slow": FailureClass.INVALID_INPUT,
+    "text_too_long": FailureClass.INVALID_INPUT,
+    "too_large": FailureClass.INVALID_INPUT,
+    "unknown_capability": FailureClass.INVALID_INPUT,
+    "gallery_unsupported": FailureClass.INVALID_INPUT,
+    "terminal_app_unsupported": FailureClass.INVALID_INPUT,
+    "unsupported_parameter": FailureClass.INVALID_INPUT,
     "path_outside_allowed_roots": FailureClass.PERMISSION,
     "path_denied": FailureClass.PERMISSION,
     "permission_denied": FailureClass.PERMISSION,
     "cwd_outside_allowed_roots": FailureClass.PERMISSION,
     "command_not_whitelisted": FailureClass.PERMISSION,
     "option_not_allowed": FailureClass.PERMISSION,
+    "cannot_delete_root": FailureClass.PERMISSION,
+    "location_off": FailureClass.PERMISSION,
+    "path_not_allowed": FailureClass.PERMISSION,
+    "read_only": FailureClass.PERMISSION,
+    "refused": FailureClass.PERMISSION,
+    "scheme_not_allowed": FailureClass.PERMISSION,
+    "unsafe_archive": FailureClass.PERMISSION,
+    "unsafe_repository": FailureClass.PERMISSION,
+    "unsafe_repository_config": FailureClass.PERMISSION,
+    "url_not_allowed": FailureClass.PERMISSION,
 }
 
 _TABLE = {

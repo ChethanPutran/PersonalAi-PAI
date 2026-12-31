@@ -75,6 +75,7 @@
 | PAI-ORCH-036 | [Speculative Planning](01_orchestration/speculative_planning.md) | Approved | Implemented 2026-12-20 (`orchestration.speculative_planning`, on by default) |
 | PAI-ORCH-037 | [Splitting TaskOrchestrator](01_orchestration/orchestrator_split.md) | Approved | Done 2026-12-23, 7 steps (resume, auto-resume, "try again", the reply, the outcome check, replanning, plan records and memory in their own modules) |
 | PAI-ORCH-038 | [Explore, Then Act](01_orchestration/dag_planner/explore_then_act.md) | Approved | **Partial** |
+| PAI-ORCH-039 | [Intelligent Executor](01_orchestration/execution_engine/intelligent_executor.md) | Draft | **In Progress** (phase 0 done) |
 | PAI-ORCH-035 | [Goal Checks](01_orchestration/dag_planner/goal_checks.md) | Approved | Phases A and B built 2026-12-15: outcome check after the last stage (code evidence, `goal_met`, `chat.reply` v1.8.0, on by default) and "try again" reruns the same plan through resume (`orchestration.retry_without_replan`, off by default); phases C (requirement checklist), D (outcome judge) and a model plan check wired 2026-12-20 behind `orchestration.requirement_checklist` / `outcome_check_judge` / `plan_check_llm` (all off by default, reloadable) |
 | PAI-ORCH-030 | [Plan-Level Scenario Tests](01_orchestration/dag_planner/plan_scenarios_live.md) | Approved | Implemented (live model) |
 | PAI-ORCH-022 | [Replanning After a Failure](01_orchestration/dag_planner/replan_on_failure.md) | Approved | Implemented, off by default (verified against fakes) |
