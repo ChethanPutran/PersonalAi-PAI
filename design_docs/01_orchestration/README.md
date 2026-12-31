@@ -45,6 +45,8 @@ Authorization lives in security; this module calls it.
 | [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) | Selectable planning strategies (`single_shot`, `staged`, `hierarchical`, `auto`) switchable from Settings and comparable on the live tiers | Approved | Phase 1 implemented; hierarchical and auto not started |
 | [dag_planner/explore_then_act.md](dag_planner/explore_then_act.md) | A short read-only loop finds the facts, then one checked plan acts on them; used after a reading step failed (PAI-ORCH-038) | Approved | Partial |
 | [execution_engine/intelligent_executor.md](execution_engine/intelligent_executor.md) | The executor corrects a failed step while the plan runs; requests that depend on unknown facts look first (PAI-ORCH-039) | Draft | Phase 0 done |
+| [assistant_direction.md](assistant_direction.md) | Direction: one loop (notice, understand, decide, act, check, learn) in four stages (PAI-ORCH-040) | Draft | Not started |
+| [dag_planner/tool_search.md](dag_planner/tool_search.md) | The planner finds a tool it was not shown, before it says "I can't" (PAI-ORCH-041) | Draft | Not started |
 | [dag_planner/plan_tiers_live.md](dag_planner/plan_tiers_live.md) | 64 graded live goals (tiers 0, B, C), fake executors, runner and the measured planner baseline | Approved | Implemented (live model) |
 | [dag_planner/replan_on_failure.md](dag_planner/replan_on_failure.md) | Replace the failed part of a plan, keep what worked (`replan_on_failure`) | Approved | Implemented, off by default |
 | [dag_planner/cancel_request.md](dag_planner/cancel_request.md) | Cancel a whole running request: pending never start, running stop, nothing further is planned | Approved | Implemented |
