@@ -156,6 +156,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2026-12-31 | Designed, no code: script plans, where the model writes a short Python script and PAI compiles it to tasks (PAI-ORCH-042, ADR-0006 proposed) |
 | 2026-12-30 | Speech-to-text on the phone or desktop, chosen per device (PAI-LLM-004, section 3.5.3) |
 | 2026-12-30 | Voices on the phone or desktop, chosen per device; the server's voice can be picked in the app (PAI-LLM-004, section 3.5.4) |
 | 2026-12-30 | Moonshine speech-to-text on the server (PAI-LLM-004, section 3.5.2) |

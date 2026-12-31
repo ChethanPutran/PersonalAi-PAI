@@ -6,7 +6,7 @@
 |---|---|
 | Document ID | PAI-ORCH-013 |
 | Module | [01 Orchestration](../../01_orchestration/README.md) |
-| Design status | Proposed (future work, not scheduled) |
+| Design status | Superseded by [script_plans.md](script_plans.md) (PAI-ORCH-042) on 2026-12-31: Python instead of a shell |
 | Implementation status | Not Started |
 | Moved | 2026-12-11 from `docs/shell-script-planner-design.md` |
 
