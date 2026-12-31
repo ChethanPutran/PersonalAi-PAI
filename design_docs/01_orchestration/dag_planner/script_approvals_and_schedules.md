@@ -112,7 +112,7 @@ The app (both looks) and the web chat get one dialog. The admin panel shows grou
 
 Today `transfer.send`, `docker.start|stop|restart` and `process.kill` take no value from another step at all. "Send the newest PDF to my phone" therefore needs a second planning stage.
 
-| Capability | Proposed for scripts | Condition |
+| Capability | With scripts | Condition |
 |---|---|---|
 | `transfer.send` `path` | Allowed | A listing on the sending device returned it, or an earlier step wrote it. Asks every time, with the full path |
 | `transfer.send` device | Never | Fixed in the script (D2) |
@@ -120,7 +120,7 @@ Today `transfer.send`, `docker.start|stop|restart` and `process.kill` take no va
 | `process.kill` `pid` | Never | A process number can belong to another program a second later |
 | `shell.*`, `input.*`, `keyboard.*`, `computer.*`, `agent.*`, `watch.*`, `schedule.*` | Never | - |
 
-The user approves the real value in the end, as when a second stage writes it. It still widens a security rule, so it is an open decision (section 8) and is only built after its review.
+The user approves the real value in the end, as when a second stage writes it. It still widens a security rule, so it is only built after its security review. Decided by the owner (section 8).
 
 ## 5. Schedules (P7)
 
@@ -154,7 +154,7 @@ A scheduled function reads nothing from the script around it except constants. A
 |---|---|---|---|
 | Path, device, recipient, container, any other | Yes | No | No |
 | Text in `CONTENT_PARAMETERS`, and title and message of a notification | Yes | Yes | Yes, shown in the approval as "text from `app.log`" |
-| Path that is only **read** | Yes | From a listing of an approved folder | The same (open decision, section 8) |
+| Path that is only **read** | Yes | From a listing of an approved folder | The same (section 8) |
 
 - Refused completely: bound capabilities, everything that asks each time, outward and destructive service tools, `ask`, `more`, more than 20 calls.
 - **Writing data of one device to another is refused, whatever call does it.** The compiler knows from "reads" (PAI-ORCH-044, 5.1) which devices a value came from. A note or a summary made by PAI from the data counts as data
@@ -203,18 +203,18 @@ The model writes `this_device` only when the goal says "this", "here" or the lik
 | Phase | Work items | Done when |
 |---|---|---|
 | P4 (part) | `script/places.py`; `read_places` in the context; the rule in `apply_authorization`; question in app, web | A loop over 12 logs shows one question; every row above about reading is tested; security review closed |
-| P5 | `tasks/approval_groups.py`, route, events `approval.group`, dialog in app (both looks) and web; loops that change; 4.5 if decided | Unticking one item stops only what needs it; old app version still works against the new server |
+| P5 | `tasks/approval_groups.py`, route, events `approval.group`, dialog in app (both looks) and web; loops that change; 4.5 | Unticking one item stops only what needs it; old app version still works against the new server |
 | P7 | `script/scheduled.py`, `script.run` in validator and scheduler, Schedules screens | The weekday health check runs in a test with a moved clock, without a model, and each refused case is refused when it is made |
 | P8 | Compiler, planner question, prompt line, about 12 new goals (4 held out) | Each row of section 6 is tested |
 
 Each is its own pull request with its own switch: `orchestration.script_group_approvals`, `script_changing_loops`, `script_schedules`, all off at first.
 
-## 8. Open Decisions
+## 8. Decisions (by the owner, 2026-12-31)
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | May `transfer.send` and `docker.*` take a name from a listing (4.5)? | Yes, with the conditions there. It is stricter than what a second planning stage allows today, where the model copies the name by hand |
-| May a schedule read a file whose name comes from a listing of an approved folder? | Yes, reading only. Without it "check the newest log every day" is impossible. D7 says that a path never comes from untrusted data, so this needs the owner's yes |
+| May a schedule read a file whose name comes from a listing of an approved folder? | Yes, reading only. Without it "check the newest log every day" is impossible. D7 says that a path never comes from untrusted data, so this is an exception the owner agreed to |
 | Should grouping also be offered for JSON plans? | The question for changing: yes, it only shows waiting tasks. The one for reading: no, places are worked out from the script |
 
 ## 9. Change History

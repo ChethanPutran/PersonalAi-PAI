@@ -293,7 +293,7 @@
 | [ADR-0002](99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md) | Take only part of the typed-dataflow proposal | Accepted |
 | [ADR-0003](99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md) | Fan-out aggregation: registered aggregators only | Accepted (direction) |
 | [ADR-0004](99_architecture_decisions/ADR-0004-fan-out-security-settings.md) | Fan-out limits are security settings | Proposed |
-| [ADR-0006](99_architecture_decisions/ADR-0006-plan-scripts-run-in-own-interpreter.md) | Plan scripts run in an interpreter of our own | Proposed |
+| [ADR-0006](99_architecture_decisions/ADR-0006-plan-scripts-run-in-own-interpreter.md) | Plan scripts run in an interpreter of our own | Accepted |
 
 ## Operational guides kept in `docs/` (not designs; index: [docs/README.md](../docs/README.md); see ADR-0005)
 [ci-workflows](../docs/developer_guides/ci-workflows.md), [cloud-infa-integration](../docs/user_guides/cloud-infa-integration.md) (operator guide for the managed cloud server; design in [PAI-DEV-007](03_device_management/managed_cloud_server.md)), [configuration-and-secrets](../docs/installation/configuration-and-secrets.md), [contribution](../docs/developer_guides/contribution.md), [deploy-gcp](../docs/installation/deploy-gcp.md), [local-development](../docs/getting_started/local-development.md), [local-models](../docs/installation/local-models.md), [test](../docs/api_reference/test.md) (REST testing guide), [testing](../docs/developer_guides/testing.md), [update-setup](../docs/installation/update-setup.md).

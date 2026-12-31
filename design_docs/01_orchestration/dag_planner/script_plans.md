@@ -11,7 +11,7 @@
 | Implementation status | Not started. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Detailed designs | [script_language.md](script_language.md) (PAI-ORCH-043), [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [script_takeover.md](script_takeover.md) (PAI-ORCH-046) |
 | Replaces | [shell_script_planner_design.md](shell_script_planner_design.md) (PAI-ORCH-013, never built): same idea, with Python instead of a shell |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [task_references_design.md](task_references_design.md) (PAI-ORCH-011), [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [resource_locking.md](resource_locking.md) (PAI-ORCH-026), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
@@ -58,7 +58,7 @@ Changing one needs a new version of this document first. Each detailed design ha
 | D4 | The tool list is the **short** one: one line per tool, with types only for fields that are not text. Not Python classes |
 | D5 | Order is kept only between steps on the same device. A declined step does not stop unrelated ones |
 | D6 | Approvals are grouped: one question for reading, one for changing, one for a schedule. Single items can be unticked; valid for one run |
-| D7 | Approving a schedule approves its fixed actions. Content may be untrusted; the path, device or recipient never may |
+| D7 | Approving a schedule approves its fixed actions. Content may be untrusted; the path, device or recipient never may. One exception: a file that is only read may come from a listing of an approved folder |
 | D8 | `this_device` means the device the request came from |
 | D9 | Later or repeating work is a function under `@at(...)` or `@every(...)` |
 | D10 | Building order: straight scripts, conditions and read-only loops, loops that change things, schedules. JSON is the fallback at every step |
@@ -204,15 +204,16 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 | Tools described as Python classes | About 40% longer, no better, and a small model copied the description into its script |
 | The `paicall` project as it is | No loops or functions, and the model writes several programs one after the other, so there is no whole plan to approve |
 
-## 11. Open Decisions
+## 11. Decisions on the Open Questions (by the owner, 2026-12-31)
 
-| Question | Recommendation | Needed before |
-|---|---|---|
-| Remove the unused re-exports and `constrain_plan_output` first (046, 5.1)? | Yes | P1, not blocking |
-| May a computed path go into `transfer.send`, a listed name into `docker.*` (045, 4.5)? | Yes, with the conditions there | P5 |
-| May a schedule read a file that a listing of an approved folder returned (045, 5.2)? | Yes, reading only | P7 |
-| Are the tools chosen by the existing capability retrieval or by an extra model call, as in the trial? | The existing one; P2 measures both on the `dev` goals | P2 |
-| May a call in a loop use a result of the round before? | Not at first: JSON | after P6 |
+| Question | Decision |
+|---|---|
+| Is the interpreter of our own accepted (ADR-0006)? | Yes |
+| Remove the unused re-exports and `constrain_plan_output` first (046, 5.1)? | Yes, in a pull request of its own; it does not block P1 |
+| May a computed path go into `transfer.send`, a listed name into `docker.*` (045, 4.5)? | Yes, with the conditions there; asks every time |
+| May a schedule read a file that a listing of an approved folder returned (045, 5.2)? | Yes, reading only. This is the one exception to D7 |
+| Are the tools chosen by the existing capability retrieval or by an extra model call, as in the trial? | The existing one; P2 measures both on the `dev` goals |
+| May a call in a loop use a result of the round before? | Not at first: JSON. Looked at again after P6 |
 
 ## 12. Known Limitations
 
@@ -226,3 +227,4 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 |---|---|---|
 | 1.0 | 2026-12-31 | First design, from the discussion and trial of 2026-12-31 |
 | 1.1 | 2026-12-31 | Every phase designed in four documents of its own; this one is the overview. The owner decided to build now (D11) and to remove unused code (D12). Changed: the language is a setting and not a strategy; values are worked out right before a call instead of in extra tasks; a `$ref` only for files a step made; new phase P6 (going on with a script), P9 (default) and P10 (removal) |
+| 1.2 | 2026-12-31 | The owner decided the open questions (section 11) |

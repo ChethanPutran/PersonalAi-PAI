@@ -150,9 +150,9 @@ About 4,000 lines of code and 12,800 of prompts and prompt tests (estimate; the 
 5. The last commit that can plan in JSON gets a git tag (`json-planner-last`).
 6. `CLAUDE.md`, `INDEX.md`, `COVERAGE.md` and the designs of removed parts are updated in the same pull request; those designs become "Superseded".
 
-## 6. Open Decisions
+## 6. Decisions (by the owner, 2026-12-31)
 
-| Question | Recommendation |
+| Question | Decision |
 |---|---|
 | Remove list 5.1 before P1? | Yes. It is small and makes the code to read shorter |
 | Is 4 weeks and 1% right for 5.2? | A starting point. P9 will show the kinds of requests that fall back |
