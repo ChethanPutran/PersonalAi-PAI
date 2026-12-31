@@ -546,6 +546,25 @@ difference of a few points. They fail at different things: v1.4.1 replies instea
 and `compact_tool_text` off until those are fixed. `constrain_plan_output` made both worse (development: 92 to 79 and 93 to 82
 of 108, before ISS-0516), so it stays off.
 
+### 7.10 The three requests v1.4.1 did worse on (2026-12-31, ISS-0517)
+
+| Request | Cause | Now |
+| --- | --- | --- |
+| "Copy the file to my laptop" | `transfer.send` with a made-up path (`file.txt`, `file_path`) | a file to send has to be named by the user, memory, an attachment, an earlier result or another step, else PAI asks (`TargetKind.SENT`) |
+| "Watch train.py ... a daily 9am reminder" | `repeat: "daily"` beside a right `cron` became a question | read as `cron` (`schedule_checks.with_repeat`) |
+| "The last 50 log lines of the web container" | the scenario failed the step also when the plan had looked the name up first; the real `docker.ps` filter matches part of a name and returns `web-1` | such a plan passes (`Failing.not_after`); the scenario was wrong, not the plan |
+
+The second request showed a fault of both prompts: the fields of `process` and `log` were never shown, so models wrote `command`, `done` and
+`error`. The plan check stopped at the first level and accepted them; `watch.create` refuses them when it runs. Fields of an object
+parameter are now shown in both tool lists and checked where the schema is closed (`planning/nested_fields.py`), and a script given as
+`process.name` is looked for in the command line, because its program is the interpreter.
+
+On the local model, 4 runs each with v1.3.25 and v1.4.1's rules: the first two requests 4 of 4 with both prompts (v1.4.1 before: 0 of 3).
+**Not measured:** all 79 scenarios on this code, and the corrected third scenario; the comparison was stopped. v1.3.25 stays `current`.
+
+Tried and dropped: a numbered RECOVERY section (1 of 4 on the third request), and naming the one similar name beside the failure (v1.3.25 went
+from 4 of 4 to 1 of 4, it asked the user more often).
+
 ## 8. Known Limitations
 
 - `data.select` cannot express "the one whose log mentions X" (that needs reading each item: `foreach` plus a `data.select` over the collected results, or staged planning).
@@ -570,5 +589,6 @@ of 108, before ISS-0516), so it stays off.
 | 2.0 | 2026-12-15 | Phase 4 completed (7.7): prompt v1.3.18 core rewrite (first plan with every family 4,013 -> 3,389 tokens, a narrowed calc/maps plan about 1,850-1,960), two rules moved into code (a tool step waiting for the reply; a `<...>` fill-in path is asked for), whole-plan constrained schema behind `orchestrator.constrain_plan_output` (off: no gain measured on the local model); live dev tiers v1.3.17 vs v1.3.18 (ISS-0350, ISS-0351) |
 | 2.1 | 2026-12-29 | Whole-plan schema no longer uses `uniqueItems`, which vLLM's grammar backend refuses; duplicate dependencies are dropped in code (ISS-0451) |
 | 2.2 | 2026-12-30 | Tools the shown rules name are offered with them; prompt v1.3.25 has no notification step after a transfer (7.4a) (ISS-0491) |
+| 2.5 | 2026-12-31 | The three requests v1.4.1 did worse on (7.10) (ISS-0517) |
 | 2.4 | 2026-12-30 | Prompt v1.4.1 and the plan repairs in code (7.9) (ISS-0515) |
 | 2.3 | 2026-12-30 | Prompt v1.4.0 in eleven sections with token budgets, short tool text, system and user messages (7.8) (ISS-0513) |

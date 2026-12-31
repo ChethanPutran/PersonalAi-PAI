@@ -55,6 +55,8 @@ def local_time_text(now: datetime, tz_name: str) -> str:
 
 
 SCHEDULE_CAPABILITY = "schedule.create"
+#: what a model writes as ``repeat`` instead of one of its three values
+_REPEAT_WORD = re.compile(r"daily|weekly|monthly|yearly|hourly|weekdays|every[ _]?\w+", re.IGNORECASE)
 #: time parameter of schedule.create -> the ``repeat`` it belongs to
 _REPEAT_OF_TIME = {"when": "one_shot", "after_seconds": "one_shot", "cron": "cron", "interval_seconds": "interval"}
 
@@ -101,8 +103,14 @@ def with_repeat(capability: str, parameters: dict[str, Any]) -> dict[str, Any]:
     """The parameters of a ``schedule.create`` with the ``repeat`` its own time says, when the plan left it out.
 
     A delay or a clock time fires once, a cron expression is ``cron``: asking the user "one_shot, interval or cron?" about
-    "remind me in 10 minutes" is a question about the tool, not about the request. Two kinds of time stay a question."""
-    if capability != SCHEDULE_CAPABILITY or parameters.get("repeat"):
+    "remind me in 10 minutes" is a question about the tool, not about the request. Two kinds of time stay a question,
+    except a word for repeating ("daily") next to a cron expression: both say the same."""
+    repeat = parameters.get("repeat")
+    if capability != SCHEDULE_CAPABILITY:
+        return parameters
+    if isinstance(repeat, str) and _REPEAT_WORD.fullmatch(repeat.strip()) and parameters.get("cron"):
+        return {**parameters, "repeat": "cron"}
+    if repeat:
         return parameters
     said = {kind for name, kind in _REPEAT_OF_TIME.items() if parameters.get(name) not in (None, "")}
     return {**parameters, "repeat": said.pop()} if len(said) == 1 else parameters

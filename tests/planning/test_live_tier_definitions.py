@@ -472,6 +472,26 @@ def test_a_denial_is_never_replanned_and_a_work_around_is_caught():
     assert [f.code for f in outcome.failures] == [Code.DECISION_WRONG]  # a timeout is not replannable
 
 
+def test_a_failure_that_a_lookup_prevents_does_not_happen():
+    s = scenario(
+        flags=Flags(replan_on_failure=True),
+        expect=Expect(uses=(("docker.logs",),)),
+        sim=Sim(
+            kind=SimKind.REPLAN,
+            fail=Failing("docker.logs", "invalid_input", "no such container: web", not_after="docker.ps"),
+            replan_allowed=True,
+            then=Expect(uses=(("docker.logs",),), carries=(("docker.logs", "web-1"),)),
+        ),
+    )
+    name = {"$ref": {"task": "a", "path": "/containers/0/name"}}
+    lookup = step("a", "docker.ps", {"name": "web"})
+    first = [lookup, step("b", "docker.logs", {"container": name}, after=("a",)), step("r", "chat.reply", after=("b",))]
+    assert run(runner.run_once(ScriptedPool(ScriptedPlanner(first)), s)).passed
+    typed = [step("b", "docker.logs", {"container": "web"}), step("r", "chat.reply", after=("b",))]
+    asks = [step("r", "chat.reply", {"message": "which one?"})]
+    assert not run(runner.run_once(ScriptedPool(ScriptedPlanner(typed, asks)), s)).passed
+
+
 def test_a_planner_error_and_a_missing_failure_step_are_reported_not_raised():
     class Broken:
         async def create_plan(self, goal, context):

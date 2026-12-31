@@ -321,6 +321,8 @@ async def _simulate(planner, s: Scenario, view: harness.PlanView, run: int, out:
     if fail and not any(fail.matches(t.capability) for t in view.tasks):
         out.failures.append(Failure(Code.SIM_PRECONDITION, f"the plan has no {fail.capability} step to fail"))
         return
+    if fail and fake.looked_up_first(view, fail):
+        return  # the first plan already does what the replacement is meant to do
     results, problems = fake.run_plan(view, sim.outputs, fail)
     out.failures += problems
     if problems:
