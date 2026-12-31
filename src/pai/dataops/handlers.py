@@ -163,7 +163,7 @@ def build_dataops_capabilities() -> list[BuiltinCapability]:
     ]
 
 
-# --- text.render_list (moved from pai.textlist.builtins) ---
+# --- text.render_list ---
 # A list result (`maps.search_places` /results, `web.search` /results) cannot be passed to a text parameter such as
 # the body of a note, and nothing converts it silently (ISS-0298). The planner adds this step and passes its `/text`
 # on. The text is built from untrusted items, so the result is NOT on the taint allow-list: a write that uses it asks

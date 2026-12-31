@@ -8,7 +8,7 @@ The pure-code group of built-ins (PAI-BIP-009 section 4.1): no state, no model, 
 | `handlers.py` | the capabilities, their parameter and result schemas, and the retrieval keywords |
 | `select.py` | `data.select`: pick items out of a list result (`where` clauses with fixed operators, `sort_by`, `first`) |
 | `format.py` | `text.format`: one text from a fixed `{name}` template and named values |
-| `render.py` | `text.render_list`: a list result as plain text (moved from `pai.textlist`, which re-exports it for one release) |
+| `render.py` | `text.render_list`: a list result as plain text |
 
 - **Why.** A plan cannot pass a list into a text parameter or pick "the newest" item without the model writing logic;
   these tools do it in code (designs [PAI-ORCH-034](../../../design_docs/01_orchestration/dag_planner/data_dependent_plans.md)

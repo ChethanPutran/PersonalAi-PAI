@@ -169,14 +169,14 @@ def validate_files(paths: Sequence[Path], models_file: Path | None = None) -> in
     """Validate config YAML files (the later ones override the earlier ones) and the model registry."""
     from pai.config.app import Config
     from pai.config.model_registry import ModelRegistryError, load_registry
-    from pai.config.models.orchestration import convert_staged_switch
+    from pai.config.models.orchestration import convert_old_settings
 
     _placeholder_secrets(Config)
     problems = 0
     merged: dict[str, Any] = {}
     for p in paths:
         try:
-            data = convert_staged_switch(S.load_yaml_dict(p))
+            data = convert_old_settings(S.load_yaml_dict(p))
         except S.SettingsError as exc:
             print(f"ERR {p}: {exc}")
             problems += 1

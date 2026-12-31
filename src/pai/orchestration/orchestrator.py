@@ -299,7 +299,6 @@ class TaskOrchestrator(Manager):
             decomposer.task_foreach = orchestrator_config.task_foreach
             decomposer.staged_planning = orchestrator_config.planning_strategy is PlanningStrategyName.STAGED
             decomposer.constrain_capability_ids = orchestrator_config.constrain_capability_ids
-            decomposer.constrain_plan_output = orchestrator_config.constrain_plan_output
         verifier = getattr(self.planner, "verifier", None)
         if verifier is not None:
             verifier.task_references = orchestrator_config.task_references

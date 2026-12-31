@@ -239,10 +239,10 @@ def write_overrides(path: str | Path, data: Mapping[str, Any]) -> None:
 
 def _canonical(config_cls: Any, data: Mapping[str, Any]) -> dict[str, Any]:
     """``data`` under today's field names: aliases renamed, a retired setting turned into the one that replaced it."""
-    from pai.config.models.orchestration import convert_staged_switch
+    from pai.config.models.orchestration import convert_old_settings
     from pai.config.strict import canonicalize
 
-    return convert_staged_switch(canonicalize(data, config_cls))
+    return convert_old_settings(canonicalize(data, config_cls))
 
 
 def validate_settings(config_cls: Any, base: Mapping[str, Any], overrides: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -281,13 +281,13 @@ def apply_changes(
     reset: Iterable[str] = (),
 ) -> dict[str, Any]:
     """The new overrides after `set_values` and `reset`, or SettingsError (nothing is written here)."""
-    from pai.config.models.orchestration import convert_staged_switch
+    from pai.config.models.orchestration import convert_old_settings
 
     known = known_paths(schema)
     freeform = freeform_paths(schema)
     errors: list[dict[str, str]] = []
     # Converted BEFORE the changes: a leftover old switch would turn a newly chosen `single_shot` back into `staged`.
-    new = convert_staged_switch(copy.deepcopy(dict(overrides)))
+    new = convert_old_settings(copy.deepcopy(dict(overrides)))
     for path in reset:
         if path.split(".")[0] in _HIDDEN_ROOTS or is_secret_path(path):
             errors.append({"path": path, "message": "secret settings live in .env and are not managed here"})

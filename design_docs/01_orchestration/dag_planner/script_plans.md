@@ -142,7 +142,7 @@ A security review is part of P1, P4 and P5.
 
 | Phase | What | Design | Switch | Status |
 |---|---|---|---|---|
-| P0 | Compare the frozen trial with today's JSON planner on the same goals | 046, 4.1 | | Kit ready; local run in progress |
+| P0 | Compare the frozen trial with today's JSON planner on the same goals | 046, 4.1 | | Local run done (046, 4.1); production model: only after the owner's yes |
 | P1 | Language, interpreter, limits | 043 | none, nothing uses it | Pending |
 | P2 | Shared planner inputs (own pull request), catalogue, checks, prompt | 044, 4 and 9 | none, only live tests use it | Pending |
 | P3 | Straight scripts run end to end; reply, records, fallback | 044, 5, 6 and 9 | `plan_language` | Pending |
@@ -209,7 +209,7 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 | Question | Decision |
 |---|---|
 | Is the interpreter of our own accepted (ADR-0006)? | Yes |
-| Remove the unused re-exports and `constrain_plan_output` first (046, 5.1)? | Yes, in a pull request of its own; it does not block P1 |
+| Remove the unused re-exports and `constrain_plan_output` first (046, 5.1)? | Yes. Done 2026-12-31 |
 | May a computed path go into `transfer.send`, a listed name into `docker.*` (045, 4.5)? | Yes, with the conditions there; asks every time |
 | May a schedule read a file that a listing of an approved folder returned (045, 5.2)? | Yes, reading only. This is the one exception to D7 |
 | Are the tools chosen by the existing capability retrieval or by an extra model call, as in the trial? | The existing one; P2 measures both on the `dev` goals |

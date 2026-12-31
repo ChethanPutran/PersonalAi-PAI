@@ -68,7 +68,7 @@ pai/<family>/
 - `plugin.py` is the one entry point name. Families that use `builtins.py` today rename it to `plugin.py` (handlers move to `handlers.py` when the file holds both). `agent/plugin.py` (switch info) and `agent/builtins.py` (capabilities) merge into one `plugin.py`.
 - Other modules a family needs (providers, formats, geo, ...) stay as they are; the layout fixes only the entry point, the handlers and the README.
 - `builtin_plugin_list.py` imports `PLUGIN` from `pai.<family>.plugin` for every service family.
-- Old import paths keep working for one release through a re-export in the old module (a one-line import with a deprecation comment), so external scripts and the admin Plugin Lab do not break; the re-exports are removed in the next cleanup.
+- Old import paths keep working for one release through a re-export in the old module (a one-line import with a deprecation comment), so external scripts and the admin Plugin Lab do not break; the re-exports are removed in the next cleanup (done 2026-12-31).
 
 ### 4.3 One contract format
 
@@ -128,3 +128,4 @@ Built after PAI-ORCH-034 phases 2, 4 and 5 were merged, as one pure move-and-ren
 | 1.4 | 2026-12-15 | Section 8: explicit risk entries for 40 built-ins (ISS-0352 risk part) |
 | 1.5 | 2026-12-15 | ISS-0352 for `maps` and `web_search`: 19 parameters described, 4 descriptions lengthened, 8 maps schemas recorded as manifest exceptions (place = object or text; nullable `place`); only risk gaps remain; section 8 |
 | 1.6 | 2026-12-15 | Section 8: explicit risk entries for the 17 `maps` / `web_search` built-ins; the known-gaps list is empty, ISS-0352 fixed |
+| 1.7 | 2026-12-31 | The re-exports under the old names are removed: `pai/textlist` and `<family>/builtins.py` of seven families. Nothing in `src` used them |

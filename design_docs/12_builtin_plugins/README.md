@@ -26,7 +26,7 @@ and `document.generate_*`), `text`, and the provider contract they share.
 | `src/pai/notes/` | ten `notes.*` capabilities; database or file store; `/notes` REST routes | yes (`notes`) |
 | `src/pai/documents/` | format registry, spreadsheet tools, uploads, index, `document.ask`, OCR, chat attachments | yes (`documents`; the `BuiltinPlugin` id is `document`) |
 | `src/pai/text/` | `text.summarize` | no (offered whenever a model router exists) |
-| `src/pai/dataops/` | the pure-code tools `data.select`, `text.format`, `text.render_list` (`pai/textlist` re-exports it for one release) | no (always offered) |
+| `src/pai/dataops/` | the pure-code tools `data.select`, `text.format`, `text.render_list` | no (always offered) |
 | `packages/pai-providers/` (`pai_providers`) | standalone package: `ServiceProvider` contract, `ProviderError` / failure kinds, readiness, `ProviderChain`, `QuotaLedger`, probes ([pai_providers_package](pai_providers_package.md)) | n/a |
 | `src/pai/common/provider.py` | PAI's `ServiceProvider` subclass (`.env` key naming and wording) | n/a |
 
