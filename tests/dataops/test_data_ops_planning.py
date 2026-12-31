@@ -343,3 +343,19 @@ def test_a_value_a_declared_field_can_never_hold_is_refused():
         plan(LIST, step("t2", "data.select", items=ref("t1", "/items"), where=[pdf]))
     ok = [{"field": "kind", "op": "eq", "value": "File"}, {"field": "name", "op": "matches_glob", "value": "*.pdf"}]
     assert plan(LIST, step("t2", "data.select", items=ref("t1", "/items"), where=ok))
+
+
+def test_a_field_another_tool_of_the_family_has_is_pointed_at():
+    from pai.planning.data_ops import select_problem
+
+    stats = {"type": "object", "properties": {"name": _S, "memory_percent": {"type": "number"}}}
+    tools = {
+        "docker.ps": {"output": DOCKER_PS_OUT},
+        "docker.stats": {"output": {"type": "object", "properties": {"containers": {"type": "array", "items": stats}}}},
+        "docker.logs": {},
+        "process.list": {"output": {"type": "object", "properties": {"items": {"type": "array", "items": stats}}}},
+    }
+    params = {"items": {"$ref": {"task": "a", "path": "/containers"}}, "sort_by": "memory_percent"}
+    why = select_problem(params, lambda step: "docker.ps", lambda step: DOCKER_PS_OUT, tools) or ""
+    assert "docker.stats" in why and "process.list" not in why
+    assert "instead" not in (select_problem(params, lambda step: "docker.ps", lambda step: DOCKER_PS_OUT) or "")

@@ -34,6 +34,7 @@ from pai.planning.references import REF_KEY, TaskRef, is_ref, parse_ref
 NAMED_VALUE_CAPABILITIES = frozenset({FORMAT_ID})
 _VALUES_KEY = "values"
 _MAX_FIELDS_SHOWN = 12
+_MAX_TOOLS_SHOWN = 2  # that have the missing field
 #: goal wording that asks for ONE item ranked by a value ("the one using the most memory", "the 3 largest logs");
 #: "at most" is a limit, not a ranking
 _SUPERLATIVE = re.compile(r"(?<!\bat )\b(?:most|biggest|largest|newest|oldest|top)\b", re.I)
@@ -115,20 +116,52 @@ def _enum_problem(item: dict[str, Any] | None, field: str, op: SelectOp, value: 
     )
 
 
-def _field_problem(name: str, what: str, fields: list[str] | None, producer: str | None) -> str | None:
+def _tools_with_field(name: str, producer: str | None, available: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Tools of the producer's family whose list items do have the field (``docker.stats`` knows the memory use that
+    ``docker.ps`` does not)."""
+    if not producer:
+        return []
+    family = producer.split(".", 1)[0] + "."
+    found: list[str] = []
+    for capability in sorted(available):
+        lists = ((available[capability].get("output") or {}).get("properties") or {}).values()
+        if (
+            capability != producer
+            and capability.startswith(family)
+            and any(isinstance(shape, dict) and name in (_declared_fields(shape.get("items")) or ()) for shape in lists)
+        ):
+            found.append(capability)
+    return found[:_MAX_TOOLS_SHOWN]
+
+
+def _field_problem(
+    name: str,
+    what: str,
+    fields: list[str] | None,
+    producer: str | None,
+    available: Mapping[str, Mapping[str, Any]],
+) -> str | None:
     if fields is None or name in fields:
         return None
     shown = ", ".join(fields[:_MAX_FIELDS_SHOWN])
-    return f"{what} {name!r} is not a field of the items of {producer or 'that list'}; the fields are: {shown}"
+    others = _tools_with_field(name, producer, available)
+    instead = (
+        f". {others[0]} has {name!r}: put a {others[0]} step in the place of the {producer} step (or beside it, when its "
+        f"result is needed too) and take the items from THAT step"
+        if others
+        else ""
+    )
+    return f"{what} {name!r} is not a field of the items of {producer or 'that list'}; the fields are: {shown}{instead}"
 
 
 def select_problem(
     params: Mapping[str, Any],
     producer_of: Callable[[str], str | None],
     shape_of: Callable[[str], dict[str, Any] | None],
+    available: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str | None:
     """Why a data.select step cannot run as planned (None = fine). `producer_of` / `shape_of` give a step id's
-    capability and declared result shape."""
+    capability and declared result shape; `available` (the user's tools) lets the answer name one that has the field."""
     src = selection_source(params)
     if src is None:
         return (
@@ -162,13 +195,13 @@ def select_problem(
     fields = _declared_fields(item)
     for clause in clauses:
         if clause.field is not None:
-            why = _field_problem(clause.field, "`where` field", fields, producer) or _enum_problem(
+            why = _field_problem(clause.field, "`where` field", fields, producer, available or {}) or _enum_problem(
                 item, clause.field, clause.op, clause.value
             )
             if why:
                 return why
     if isinstance(sort_by, str):
-        return _field_problem(sort_by, "`sort_by`", fields, producer)
+        return _field_problem(sort_by, "`sort_by`", fields, producer, available or {})
     return None
 
 
@@ -210,10 +243,11 @@ def plan_problem(
     params: Mapping[str, Any],
     producer_of: Callable[[str], str | None],
     shape_of: Callable[[str], dict[str, Any] | None],
+    available: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str | None:
     """The plan-time check of one data-operation step (None for any other capability)."""
     if capability == SELECT_ID:
-        return select_problem(params, producer_of, shape_of)
+        return select_problem(params, producer_of, shape_of, available)
     if capability == FORMAT_ID:
         return format_problem(params)
     return None

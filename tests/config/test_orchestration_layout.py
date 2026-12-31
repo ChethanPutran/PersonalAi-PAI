@@ -34,7 +34,7 @@ def test_borrowed_settings_and_links_exist():
 def test_everything_about_choosing_tools_is_in_one_group():
     group = next(g for g in GROUPS if g.label == "Capability retrieval")
     about = {n for n in OrchestratorConfig.model_fields if n.startswith("capability_")}
-    assert set(group.fields) == about | {"llm_reasoning.planner_capability_select"}
+    assert set(group.fields) == about | {"compact_tool_text", "llm_reasoning.planner_capability_select"}
     assert [link.section for link in group.links] == ["llm_routes"]
 
 

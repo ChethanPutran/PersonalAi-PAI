@@ -15,7 +15,15 @@ from pai.integrations.wiring import register_connector
 from pai.planning.capability_index import CapabilityIndex, parts_of
 from pai.planning.capability_retrieval import CapabilityRetriever, Chooser
 from pai.planning.capability_select import Selection
-from pai.planning.tool_pick import MAX_PARTS, is_service, pick_tools, with_companions, without_paths
+from pai.planning.tool_pick import (
+    CHOOSE_ITEM,
+    JOIN_RESULTS,
+    MAX_PARTS,
+    is_service,
+    pick_tools,
+    with_companions,
+    without_paths,
+)
 from tests.planning.live.tiers.catalog import capabilities
 
 FLUTTER = (
@@ -167,3 +175,19 @@ async def test_a_failing_warm_up_is_not_an_error():
         raise RuntimeError("no model")
 
     await CapabilityIndex(broken).warm({"files.read": {"description": "Read"}})
+
+
+@pytest.mark.parametrize(
+    ("goal", "joins", "chooses"),
+    [
+        ("Find the docker container that has exited, and show me its last log lines", True, True),
+        ("Look up Priya in my contacts and show her phone number as a notification on my laptop.", True, False),
+    ],
+)
+def test_a_request_with_parts_gets_the_tools_that_join_its_steps(tools, goal, joins, chooses):
+    ids = pick_tools(parts_of(goal), tools).ids
+    assert (JOIN_RESULTS in ids, CHOOSE_ITEM in ids) == (joins, chooses)
+
+
+def test_a_request_with_one_part_has_nothing_to_join(tools):
+    assert JOIN_RESULTS not in pick_tools(parts_of("List the docker containers"), tools).ids

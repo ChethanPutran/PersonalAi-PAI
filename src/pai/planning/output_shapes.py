@@ -132,7 +132,8 @@ def output_reference_problem(schema: dict[str, Any] | None, pointer: str, want_t
     if pointer and any(ch.isspace() for ch in pointer):
         return (
             f"{pointer!r} is not a path: a reference names ONE field of the result, never several joined together. Its "
-            f"shape is {describe_shape(schema)}. To save several fields, reference ONE of them, or use one step per field"
+            f"shape is {describe_shape(schema)}. To save several fields, reference ONE of them, or use one step per field. A maps "
+            "position takes the whole result: leave `path` out"
         )
     exists, node = resolve_shape(schema, pointer)
     if not exists:

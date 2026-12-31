@@ -54,6 +54,11 @@ def local_time_text(now: datetime, tz_name: str) -> str:
     return f"{local:%A %Y-%m-%d %H:%M} ({offset}), tomorrow is {local + timedelta(days=1):%A %Y-%m-%d}"
 
 
+SCHEDULE_CAPABILITY = "schedule.create"
+#: time parameter of schedule.create -> the ``repeat`` it belongs to
+_REPEAT_OF_TIME = {"when": "one_shot", "after_seconds": "one_shot", "cron": "cron", "interval_seconds": "interval"}
+
+
 def _planned_time(parameters: dict[str, Any], tz_name: str) -> datetime | None:
     """The clock time of a one-time schedule, or None when it has none that can be read here."""
     when = parameters.get("when")
@@ -90,6 +95,17 @@ def _off_tomorrow(planned: datetime, now: datetime, tz_name: str) -> str:
         return ""
     right = clock.replace(year=tomorrow.year, month=tomorrow.month, day=tomorrow.day)
     return f"for the user tomorrow is {tomorrow:%A %Y-%m-%d}, so use {right.isoformat(timespec='seconds')}"
+
+
+def with_repeat(capability: str, parameters: dict[str, Any]) -> dict[str, Any]:
+    """The parameters of a ``schedule.create`` with the ``repeat`` its own time says, when the plan left it out.
+
+    A delay or a clock time fires once, a cron expression is ``cron``: asking the user "one_shot, interval or cron?" about
+    "remind me in 10 minutes" is a question about the tool, not about the request. Two kinds of time stay a question."""
+    if capability != SCHEDULE_CAPABILITY or parameters.get("repeat"):
+        return parameters
+    said = {kind for name, kind in _REPEAT_OF_TIME.items() if parameters.get(name) not in (None, "")}
+    return {**parameters, "repeat": said.pop()} if len(said) == 1 else parameters
 
 
 def schedule_note(

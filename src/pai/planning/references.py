@@ -16,6 +16,7 @@ only (no nesting, no string templating).
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -34,8 +35,11 @@ ITEM_KEY = "$item"
 FANOUT_RESULTS_KEY = "results"
 #: The value a `collect` slot holds for an item that failed or has no value at the path: the gap stays visible.
 GAP_KEY = "_error"
-MAX_REFS_PER_TASK = 8
+#: Of one step. Each value is bounded (MAX_INLINE_BYTES) and taints the step on its own, so this only bounds the work.
+MAX_REFS_PER_TASK = 12
 MAX_POINTER_LEN = 200
+_BOTH_COORDINATES = re.compile(r"/lat(?:itude)?\s*,\s*(?:lng:|lon:)?\s*/?(?:lng|lon|longitude)")
+_REF_INSIDE_TEXT = re.compile(r'\$ref(?:\s*\(\s*"?[\w-]+|"?\s*:\s*\{\s*"?task"?\s*:)')
 MAX_INLINE_BYTES = 64 * 1024
 
 #: Control-plane capabilities: what they do is decided by their parameters, so those must be literals the user can see.
@@ -206,6 +210,29 @@ def find_refs(parameters: Mapping[str, Any]) -> dict[str, TaskRef]:
     if len(refs) > MAX_REFS_PER_TASK:
         raise RefError("reference_invalid", f"at most {MAX_REFS_PER_TASK} references per task")
     return refs
+
+
+def with_whole_position(capability: str, parameters: dict[str, Any]) -> dict[str, Any]:
+    """A maps position given as both of its coordinates (``"/latitude, /longitude"``) means the whole result.
+
+    A pointer names one field, so the plan would be refused; but both coordinates together can mean nothing else, and
+    the whole result is what a ``maps.*`` position takes."""
+    if not capability.startswith("maps."):
+        return parameters
+    out = dict(parameters)
+    for name, value in parameters.items():
+        body = value.get(REF_KEY) if is_ref(value) and set(value) == {REF_KEY} else None
+        if isinstance(body, dict) and _BOTH_COORDINATES.fullmatch(str(body.get("path") or "")):
+            out[name] = {REF_KEY: {k: v for k, v in body.items() if k != "path"}}
+    return out
+
+
+def embedded_reference_parameters(parameters: Mapping[str, Any]) -> list[str]:
+    """Parameters whose text has a reference written INSIDE it (``"Disk: $ref(task_3)/entries"``).
+
+    Nothing fills it in: the note or file would hold those characters, and the step waits for nothing. Only the forms
+    that name a step count, so a JSON schema (``"$ref": "#/definitions/x"``) is still ordinary text."""
+    return [k for k, v in (parameters or {}).items() if isinstance(v, str) and _REF_INSIDE_TEXT.search(v)]
 
 
 def quoted_reference_parameters(parameters: Mapping[str, Any]) -> list[str]:

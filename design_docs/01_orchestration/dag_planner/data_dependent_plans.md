@@ -10,7 +10,7 @@
 | Status | Approved (owner, 2026-12-15) |
 | Implementation status | Phases 1 and 3 built (2026-12-15); phase 5 built (2026-12-15, 7.3 and 7.6: contract files, `unsupported`, native and Android rebuilds, description floor, overlap decisions; the last native gap closed by computer_control 1.0.6 Linux, ISS-0339); phase 4 built (2026-12-15, 7.4: prompt v1.3.16, duplicates and code-enforced rules cut, family rules rendered per shown family; 7.7: prompt v1.3.18 core rewrite, whole-plan constrained schema behind `orchestrator.constrain_plan_output`, off, measured no gain); phase 2 built (2026-12-15, 7.5: `foreach` phase A, `collect`, prompt v1.3.17) |
 | Created / Updated | 2026-12-15 / 2026-12-30 |
-| Version | 2.2 |
+| Version | 2.3 |
 | Related | [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006, adopted here), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md), [planning_strategies.md](planning_strategies.md) (targets, section 11.5), [plan_tiers_live.md](plan_tiers_live.md), [task_references_design.md](task_references_design.md), [staged_planning.md](staged_planning.md), [invented_capability_ids.md](invented_capability_ids.md) |
 | Implementation references (where it lands) | `pai/dataops/` (`text.render_list` moved in from `pai/textlist/` by PAI-BIP-009), `planning/output_shapes.py`, `planning/references.py`, `planning/taint.py`, `planning/dag_scheduler.py`, `planning/planner.py` (`_ask_for_paths`, `create_plan`), `planning/goal_decomposer.py` (`_ungrounded_content`, `_planner_request`), `planning/plan_schema.py`, plugin manifests `outputSchema`, `prompts/planning/goal_decomposition` |
 
@@ -482,6 +482,70 @@ The first draft's tier C drop came from the shortened family and folder text (re
 
 **Not done:** examples in a library outside the template (the two examples stay gated inside it); further cuts of the family rules (each tried cut lost runs); a hosted-model comparison.
 
+### 7.8 Sections, token budgets and the short tool text (2026-12-30, ISS-0513)
+
+Prompt v1.4.0 (a new version; v1.3.25 is unchanged) has eleven short sections: role, output, planning strategy, choosing a tool,
+using the context, passing a result on, missing information, workflows, planning in stages, safety, before you answer. A workflow
+(files, documents, notes, schedules, time, places, sending files, agents) renders only when a tool of its family is shown, and the
+FOLDERS block only when a shown tool takes a path. Then come the tools, the context and the goal, so what is before the context is
+the same for every request with the same tools. From v1.4.0 on, the rules and tools are the system message and the rest the user message
+(`goal_decomposer._messages`, split at the first `## CONTEXT`, which no later text can move).
+
+`orchestration.compact_tool_text` (default off, reloadable) shows each tool in a short form (`planning/tool_text.py`): `name*`
+required, `a|b` choices, `=x` default, a repeated explanation once, no `ok` / `error` / `message` in results, the tool's own description in full (up to 700 characters).
+The plan checker keeps the full schemas, and a refused plan is corrected with the full text.
+
+| Part | Budget (tokens) | Held by |
+| --- | --- | --- |
+| Rules (sections 1 to 11) | 1000 | `tests/prompts/test_goal_decomposition_sections.py`; measured with Qwen's tokenizer: 739 without a workflow, 1000 with nine tool families, 1260 only when every tool is shown |
+| Tools | no fixed cap | the retrieval mode; 28 tools measured about 4150 (full text 5471) |
+| Recent conversation | about 750 | 10 messages of 300 characters |
+| Memory | about 500 | 2000 characters |
+| Results of an earlier stage | about 1500 | `staging.MAX_DIGEST_CHARS` |
+| Attached file names | about 175 | 5 names of 120 characters |
+| Requirement checklist (corrections only) | about 240 | 8 parts of 120 characters |
+| The user's goal | uncut | |
+| The plan (answer) | 6000 | `PLANNER_MAX_TOKENS` |
+
+### 7.9 Why v1.4.0 planned worse, and what was done (2026-12-30, ISS-0515)
+
+On the live planner tiers v1.4.0 with the short tool text planned 115 of 158 runs correctly, v1.3.25 129. The seven development
+scenarios it broke, three runs each: v1.3.25 with the short text 17 of 21, v1.4.0 with the full text 13, both together 4. So both cuts
+hurt. What can be settled in code is settled there, because a rule in the prompt is followed only most of the time:
+
+| What went wrong | Now |
+| --- | --- |
+| Steps that use a file, and the last reply, did not wait for the steps before them | `planning/plan_links.py` adds the wait (never a step or a value, never a circle); trace attribute `waits_added` |
+| A reference written inside a text (`"Disk: $ref(task_3)/entries"`) was accepted and would have been saved as it is | refused, with the way to do it (`references.embedded_reference_parameters`) |
+| The tools that join steps were not offered: no request names them | with more than one part `text.format` is offered, and `data.select` when the request chooses among items ("the one that", "which", "nearest"); offered always, it was used where there is nothing to choose (`tool_pick`) |
+| A maps position written as `/latitude, /longitude` | read as the whole result (`references.with_whole_position`) |
+| "one_shot, interval or cron?" about "in 10 minutes" | taken from the time the plan gives (`schedule_checks.with_repeat`); two kinds of time are still a question |
+| A PDF read as text on one device and written on another | told to use `transfer.send` (`coverage._retyped_files`) |
+| A whole plan refused for one `]` too many | closing brackets after a complete plan are ignored; any other text after it is still refused |
+| "not valid JSON" quoted the start of a one-line plan | quotes the place where it broke |
+| Sorting `docker.ps` by memory | the message names the tool of the family that has the field |
+| At most 8 references per step | 12 (`MAX_REFS_PER_TASK`, `format.MAX_VALUES`); each value stays bounded and tainted on its own |
+
+Prompt v1.4.1 (v1.4.0 is unchanged) shows a chain with a passed result and all five fields, and has a line for joining results, web
+pages, sending files and names that were not found. The short tool text keeps each tool's own description whole and a default that is
+only said in words.
+
+Both prompts on the code above with ISS-0516 fixed (so both are shown the same tools), all 79 scenarios, two runs each
+(Qwen3-32B-AWQ, one planning call, tools chosen by words):
+
+| | v1.3.25, full tool text | v1.4.1, short tool text |
+| --- | --- | --- |
+| Correct plans | 128 of 158 | 129 of 158 |
+| Development / held out | 90 of 108 / 38 of 50 | 90 of 108 / 39 of 50 |
+| Prompt tokens per plan (mean) | 7579 | 5270 |
+| Planning time (median, shared server) | 33.3 s | 35.1 s |
+
+A run before that fix gave 132 and 129 (held out 40 and 36). The two prompts plan about equally well; 50 held-out runs cannot show a
+difference of a few points. They fail at different things: v1.4.1 replies instead of planning again when a name was nearly right
+(`c_replan_container_name`, 0 of 2 in every full run) and asks a needless question in `c_watch_training_and_daily_review`. v1.3.25 stays `current`
+and `compact_tool_text` off until those are fixed. `constrain_plan_output` made both worse (development: 92 to 79 and 93 to 82
+of 108, before ISS-0516), so it stays off.
+
 ## 8. Known Limitations
 
 - `data.select` cannot express "the one whose log mentions X" (that needs reading each item: `foreach` plus a `data.select` over the collected results, or staged planning).
@@ -506,3 +570,5 @@ The first draft's tier C drop came from the shortened family and folder text (re
 | 2.0 | 2026-12-15 | Phase 4 completed (7.7): prompt v1.3.18 core rewrite (first plan with every family 4,013 -> 3,389 tokens, a narrowed calc/maps plan about 1,850-1,960), two rules moved into code (a tool step waiting for the reply; a `<...>` fill-in path is asked for), whole-plan constrained schema behind `orchestrator.constrain_plan_output` (off: no gain measured on the local model); live dev tiers v1.3.17 vs v1.3.18 (ISS-0350, ISS-0351) |
 | 2.1 | 2026-12-29 | Whole-plan schema no longer uses `uniqueItems`, which vLLM's grammar backend refuses; duplicate dependencies are dropped in code (ISS-0451) |
 | 2.2 | 2026-12-30 | Tools the shown rules name are offered with them; prompt v1.3.25 has no notification step after a transfer (7.4a) (ISS-0491) |
+| 2.4 | 2026-12-30 | Prompt v1.4.1 and the plan repairs in code (7.9) (ISS-0515) |
+| 2.3 | 2026-12-30 | Prompt v1.4.0 in eleven sections with token budgets, short tool text, system and user messages (7.8) (ISS-0513) |

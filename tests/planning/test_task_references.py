@@ -15,9 +15,11 @@ from pai.planning.references import (
     EMPTY_LIST_CODE,
     EXPECTED_TYPES_KEY,
     MAX_INLINE_BYTES,
+    MAX_REFS_PER_TASK,
     RefError,
     TaskRef,
     contains_reference,
+    embedded_reference_parameters,
     find_refs,
     parse_ref,
     ref_denied,
@@ -60,7 +62,7 @@ def test_find_refs_is_top_level_only_and_bounded():
     with pytest.raises(RefError):
         find_refs({"a": [ref("t1")]})
     with pytest.raises(RefError):
-        find_refs({f"p{i}": ref("t1") for i in range(9)})
+        find_refs({f"p{i}": ref("t1") for i in range(MAX_REFS_PER_TASK + 1)})
     assert contains_reference({"a": {"b": ref("t1")}}) and not contains_reference({"a": "x"})
 
 
@@ -496,3 +498,26 @@ def test_an_index_into_an_empty_list_is_its_own_code_naming_where():
     with pytest.raises(RefError) as e:  # past the end of a list that has items is still the planner's mistake
         resolve_pointer({"documents": [{"id": "d1"}]}, "/documents/3/id")
     assert e.value.code == "reference_unresolved"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Disk:\n$ref(task_3)/entries",
+        'Disk:\n$ref: {"task": "task_3", "path": ""}',
+        'Disk: {"$ref": {"task": "task_3", "path": "/free"}} left',
+    ],
+)
+def test_a_reference_inside_a_text_is_found(text: str) -> None:
+    assert embedded_reference_parameters({"body": text, "title": "Audit"}) == ["body"]
+
+
+@pytest.mark.parametrize("text", ['{"$ref": "#/definitions/pet"}', "the $ref keyword", "costs $5 (ref 3)", ""])
+def test_ordinary_text_about_references_is_not_one(text: str) -> None:
+    assert embedded_reference_parameters({"body": text, "real": ref("t1")}) == []
+
+
+def test_text_format_takes_as_many_values_as_a_step_may_reference() -> None:
+    from pai.dataops.format import MAX_VALUES
+
+    assert MAX_VALUES == MAX_REFS_PER_TASK

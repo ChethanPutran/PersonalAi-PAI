@@ -46,6 +46,7 @@ from pai.planning.models import (
     TaskSpec,
 )
 from pai.planning.plan_critic import CriticResult, CriticSkip, PlanCritic, is_checkable
+from pai.planning.plan_links import link_final_reply, link_made_files
 from pai.planning.plan_verifier import PlanVerifier
 from pai.planning.requirements import (
     REQUIREMENTS_BLOCK_CONTEXT_KEY,
@@ -880,6 +881,8 @@ class Planner(Lifecycle):
         self._collapse_to_question(task_specs)
         if not context.get(EXPAND_CONTEXT_KEY):  # an outline step has no reply of its own: the run ends with one
             self._ensure_final_reply(task_specs)
+        waits = link_made_files(task_specs) + link_final_reply(task_specs)
+        span.set_attribute("waits_added", [f"{step} waits for {other}" for step, other in waits])
         self._mark_reports_raw(task_specs)
         span.set_attribute(
             "normalize_ms",
