@@ -131,6 +131,7 @@ class Failing:
     failure_class: str  # a pai.tasks.failure.FailureClass value
     error: str
     also: tuple[str, ...] = ()  # other capabilities that serve the same goal and count as "the step"
+    not_after: str | None = None  # the failure cannot happen to a step that takes its value from this capability's result
 
     def matches(self, capability: str | None) -> bool:
         return capability == self.capability or capability in self.also

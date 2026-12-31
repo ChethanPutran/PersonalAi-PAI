@@ -15,7 +15,7 @@ from typing import Any
 
 from pai.dataops.format import FORMAT_ID, format_text, format_values
 from pai.dataops.select import SELECT_ID, select_items
-from pai.planning.references import RefError, resolve_parameters
+from pai.planning.references import RefError, find_refs, resolve_parameters
 from tests.planning.live import harness
 from tests.planning.live.tiers import catalog
 from tests.planning.live.tiers.spec import Code, Failing, Failure, Graph
@@ -52,6 +52,13 @@ def _order(graph: Graph) -> list:
     for task in graph.view.tasks:
         visit(task)
     return done
+
+
+def looked_up_first(view: harness.PlanView, fail: Failing) -> bool:
+    """Whether the step meant to fail reads its value from a lookup (`Failing.not_after`) that returns the real name."""
+    lookups = {t.id for t in view.tasks if fail.not_after and t.capability == fail.not_after}
+    step = next(t for t in view.tasks if fail.matches(t.capability))
+    return any(ref.task in lookups for ref in find_refs(step.parameters or {}).values())
 
 
 def run_plan(

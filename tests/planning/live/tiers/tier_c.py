@@ -542,6 +542,7 @@ TIERC: tuple[Scenario, ...] = (
                 "docker.logs",
                 "invalid_input",
                 "invalid parameter 'container': no such container: web. Running containers: web-1, db-1",
+                not_after="docker.ps",  # its name filter matches a part of the name: it returns web-1
             ),
             replan_allowed=True,
             then=Expect(
