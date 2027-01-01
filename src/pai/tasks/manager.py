@@ -15,7 +15,7 @@ from typing import Any
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pai.common.enums.permission import ConsentScope, Origin
+from pai.common.enums.permission import ConsentScope, Origin, RiskLevel
 from pai.common.manager import Manager
 from pai.common.task_controls import CancelOutcomeKind, TaskControls
 from pai.devices.models import DeviceFrame
@@ -34,7 +34,7 @@ from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.plugins.policies import ADMIN_ASKS_KEY, ASK_EACH_USE_REASON, PluginPolicyService
 from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
-from pai.security.consent.models import ParamPreview
+from pai.security.consent.models import ConfirmationInfo, ParamPreview, PlacePreview
 from pai.security.manager import SecurityManager
 from pai.security.risk.effects import safe_to_repeat
 from pai.security.risk.pre_approval import admin_pre_approval_covers
@@ -43,6 +43,7 @@ from pai.tasks.attempts import attempt_values
 from pai.tasks.failure import RecoveryAction, classify_failure, plugin_error_code, plugin_says_retryable
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError, TaskLifecycle
 from pai.tasks.models import (
+    CONFIRMATION_DENIED,
     TASK_CANCELLED,
     Task,
     TaskAuthorization,
@@ -57,6 +58,7 @@ from pai.tasks.models import (
     utc_now,
 )
 from pai.tasks.private_data import search_reason
+from pai.tasks.reading import Reading, ReadingApprovals
 from pai.tasks.store import DuplicateIdempotencyKey, StaleTaskWrite, TaskStoreProtocol
 from pai.tasks.user_errors import error_fields
 from pai.tasks.verification import verify_output
@@ -75,6 +77,8 @@ def content_fingerprint(spec: TaskSpec) -> str:
     return hashlib.sha256(body.encode()).hexdigest()[:_FINGERPRINT_LENGTH]
 
 
+#: Reading at any other risk is never covered by the one question for a whole script.
+_GROUPED_RISKS = frozenset({RiskLevel.LOW.value, RiskLevel.MEDIUM.value})
 _MIN_DEVICES_TO_CHOOSE = 2  # the device ladder only matters when more than one device could run the step
 
 
@@ -125,6 +129,8 @@ class TaskManager(Manager):
         # Copies a file taken from an earlier task onto the chosen device (transfer.staging.FileStager); None = off.
         self.file_stager: Any = None
         self._pause_events: dict[str, asyncio.Event] = {}
+        # What the user allowed the scripts that run now to read (PAI-ORCH-045, 4.1). Empty while the setting is off.
+        self.reading = ReadingApprovals(self._asks_to_read)
 
     async def _on_initialize(self) -> None:
         if self.scheduler is None:
@@ -1430,7 +1436,9 @@ class TaskManager(Manager):
           2. a standing grant (this session / always, parameter-bound) covers exactly this call
              -> proceed, use counted + audited — the SAME ConsentManager.find_grant the
              authorization pipeline uses, so the two can never disagree;
-          3. otherwise pause, tell the user what they are approving and which scopes the server
+          3. the user already said whether the script of this step may read this place
+             (``tasks/reading.py``) -> proceed, audited, or end as declined;
+          4. otherwise pause, tell the user what they are approving and which scopes the server
              allows (once / session / always), and block until they resume or cancel.
         Pre-approval and grants never override a DENY: authorization ran before this point.
         """
@@ -1475,14 +1483,68 @@ class TaskManager(Manager):
                 span.set_attribute("grant_id", grant.id)
                 return
 
-        # 3. Ask the user.
         if hasattr(sec, "confirmation_info"):
             try:
                 task.confirmation = await sec.confirmation_info(task)
             except Exception:  # noqa: BLE001 - confirmation text is optional; the gate still pauses
                 logger.exception("could not build confirmation info for task {}", task.id)
-        reason = task.confirmation_reason or task.metadata.get("confirmation_reason", "")
-        await self._wait_for_approval(task, pause_event, span, reason)
+
+        try:
+            # 3. What the user said about everything this script reads.
+            if task.confirmation is not None and await self._answered_for_its_place(task, task.confirmation, span):
+                return
+            # 4. Ask the user.
+            reason = task.confirmation_reason or task.metadata.get("confirmation_reason", "")
+            await self._wait_for_approval(task, pause_event, span, reason)
+        finally:
+            self.reading.close(task)  # however it ended: the other steps of the script wait for this
+
+    async def _answered_for_its_place(self, task: Task, info: ConfirmationInfo, span: Span | NoOpSpan) -> bool:
+        """Whether the user already allowed the script of this step to read what it reads.
+
+        A declined place ends the step like a "no" to the step itself. When the step has to ask, and for more than
+        itself, the places are added to its question. Waits while another step of the script is asking."""
+        if self._admin_asks(task) or info.risk not in _GROUPED_RISKS:
+            return False
+        reading, places = await self.reading.check(task)
+        if reading is Reading.ALLOWED:
+            self.authorizer.audit_auto_approved(task, "the user allowed this script to read here")
+            span.set_attribute("outcome", "read_place")
+            task.confirmation = None
+            await self.store.save(task)
+            return True
+        if reading is Reading.DECLINED:
+            # The same end as a declined step. Shielded: the cancel stops this coroutine and has to outlive it.
+            await asyncio.shield(asyncio.ensure_future(self.cancel(task.id, reason=CONFIRMATION_DENIED)))
+            raise PermissionError(f"{CONFIRMATION_DENIED}: reading this place")  # it never goes on, whatever cancel did
+        if places:
+            span.set_attribute("places", len(places))
+            views = [
+                PlacePreview(
+                    id=key, device_id=first.device_id, device_name=await self._device_name(first.device_id), text=first.text
+                )
+                for key, (first, *_) in places.items()
+            ]
+            task.confirmation = info.model_copy(
+                update={"places": views, "allowed_scopes": [ConsentScope.ONCE], "can_bind_params": False}
+            )
+        return False
+
+    async def _asks_to_read(self, user_id: str, capability: str, device_id: str) -> bool:
+        """Whether a reading step would ask the user, and may be asked about together with others."""
+        try:
+            found = await self.capability_resolver.resolve(
+                TaskSpec(capability=capability, preferred_device=device_id), user_id=user_id
+            )
+        except Exception as exc:  # noqa: BLE001 - it is not in the question, so it asks by itself or fails on its own
+            logger.debug("TaskManager: {} is not in the reading question: {}", capability, exc)
+            return False
+        if self.plugin_policies is not None and await self.plugin_policies.asks_each_use(found.plugin_id, capability):
+            return False  # the admin wants a question each time
+        declared = found.plugin_manifest.get_capability(capability) if found.plugin_manifest else None
+        if declared is None:
+            return capability in self.confirming_builtins
+        return bool(declared.requireConfirmation) and str(declared.risk) in _GROUPED_RISKS
 
     async def ask_while_running(self, task: Task, service: str, question: str) -> None:
         """A service asks something in the middle of its call (PAI-PLG-019): put its question to the user.

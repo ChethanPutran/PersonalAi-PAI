@@ -35,7 +35,7 @@ EXPLORE_STAGE = 50  # keeps the looks' runtime tasks apart from stages (1..4) an
 #: Name recorded in ``tainted_inputs`` of a look: its values were chosen after reading results.
 EXPLORE_TAINT_PARAM = "explore"
 #: A person has to be there to answer an approval, so nothing that runs unattended explores.
-_ATTENDED = frozenset({Origin.USER_DIRECT, Origin.VOICE})
+ATTENDED = frozenset({Origin.USER_DIRECT, Origin.VOICE})
 #: Opening something that is not there did nothing, so finding it first is safe. Opening it again asks again.
 _OPENING = frozenset({"app.open"})
 _TOO_RISKY = frozenset({RiskLevel.HIGH, RiskLevel.CRITICAL})
@@ -176,7 +176,7 @@ def may_explore(result: Mapping[str, Any], origin: Origin | None) -> bool:
     to open something that is not there. Any other failed action is not looked into. Looking runs no command and opens
     nothing: a corrected step is a new one, which asks."""
     failed = failed_steps(result)
-    if origin not in _ATTENDED or not failed:
+    if origin not in ATTENDED or not failed:
         return False
     return all(
         command_failed(f)
@@ -216,7 +216,7 @@ _HOME_DEPTH = 3  # /home/<user>/<folder>: a whole home folder is too much for on
 _OTHER_DEPTH = 2
 
 
-def _wide(folder: str) -> bool:
+def is_wide(folder: str) -> bool:
     """Too much to cover with one question: the disk, a home folder, a system folder."""
     parts = [p for p in folder.split("/") if p]
     if not parts or parts[0] in _SYSTEM:
@@ -229,21 +229,30 @@ def folders_named(message: str) -> list[str]:
     found = [m.group(2) for m in _QUOTED_PATH.finditer(message or "")]
     found += [m.group(1).rstrip(".:!?") for m in _BARE_PATH.finditer(message or "")]
     clean = (posixpath.normpath(p) for p in found if ".." not in p.split("/"))
-    return [p for p in dict.fromkeys(clean) if not _wide(p)]
+    return [p for p in dict.fromkeys(clean) if not is_wide(p)]
 
 
-def folder_of_look(capability: str, params: Mapping[str, Any], folders: Iterable[str]) -> str | None:
-    """The named folder this call stays inside with every path it has, or None."""
-    keys = _FOLDER_LOOKS.get(capability)
-    if keys is None:
-        return None
+def path_parameters(capability: str) -> tuple[str, ...]:
+    """The parameters that hold every path this file tool reads; empty for any other tool."""
+    return _FOLDER_LOOKS.get(capability, ())
+
+
+def paths_of_look(capability: str, params: Mapping[str, Any]) -> list[str] | None:
+    """Every path this call reads, or None: no file tool, or a path code cannot judge (relative, with ``..``)."""
     paths: list[Any] = []
-    for key in keys:
+    for key in path_parameters(capability):
         value = params.get(key)
         paths.extend(value if isinstance(value, list) else [value])
     if not paths or not all(isinstance(p, str) and p.startswith("/") and ".." not in p.split("/") for p in paths):
         return None
-    normal = [posixpath.normpath(p) for p in paths]
+    return [posixpath.normpath(p) for p in paths]
+
+
+def folder_of_look(capability: str, params: Mapping[str, Any], folders: Iterable[str]) -> str | None:
+    """The named folder this call stays inside with every path it has, or None."""
+    normal = paths_of_look(capability, params)
+    if normal is None:
+        return None
     return next((f for f in folders if all(p == f or p.startswith(f"{f}/") for p in normal)), None)
 
 

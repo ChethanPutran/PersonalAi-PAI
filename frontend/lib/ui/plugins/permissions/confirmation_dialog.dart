@@ -108,6 +108,8 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
   int _days = kDefaultAlwaysAllowDays;
   bool _busy = false;
   bool _agentTools = false;
+  bool _choosing = false; // the question for everything a script reads: picking some of its places
+  late final Set<String> _chosen = {for (final place in _r.places) place.id};
   String? _error;
 
   ConfirmationRequest get _r => widget.request;
@@ -147,10 +149,18 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
     ),
   };
 
-  bool get _valid => !(_showBinding && _bindingMode == BindingMode.keys && _keys.isEmpty);
+  bool get _reading => _r.places.isNotEmpty;
+  bool get _valid => _reading ? _chosen.isNotEmpty : !(_showBinding && _bindingMode == BindingMode.keys && _keys.isEmpty);
 
   ConfirmationDecision get _decision => switch (_scope) {
-    ConfirmationScope.once => const ConfirmationDecision.once(),
+    ConfirmationScope.once => ConfirmationDecision.once(
+      places: _reading
+          ? [
+              for (final place in _r.places)
+                if (_chosen.contains(place.id)) place.id,
+            ]
+          : null,
+    ),
     ConfirmationScope.session => ConfirmationDecision.session(
       binding: _r.canBindParams ? _binding : null,
       agentTools: _agentTools && _r.agentTools.isNotEmpty,
@@ -158,7 +168,10 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
     ConfirmationScope.always => ConfirmationDecision.always(binding: _r.canBindParams ? _binding : null, days: _days),
   };
 
-  String get _allowLabel => switch (_scope) {
+  String get _allowLabel => _reading ? _readLabel : _scopeAllowLabel;
+  String get _readLabel => _choosing ? 'Allow selected' : 'Allow';
+
+  String get _scopeAllowLabel => switch (_scope) {
     ConfirmationScope.once => 'Allow once',
     ConfirmationScope.session => 'Allow for this session',
     ConfirmationScope.always => 'Always allow',
@@ -202,6 +215,49 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
   }
 
   // ------------------------------------------------------------------ pieces
+
+  /// What a script wants to read, by device; with [_choosing], each with a box to tick.
+  Widget _places() {
+    final p = context.pai;
+    final devices = {for (final place in _r.places) place.deviceName};
+    final style = PaiText.mono(size: 13, color: p.strong);
+    return Column(
+      key: const Key('read-places'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final device in devices) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: PaiSpacing.xs, bottom: 2),
+            child: Text(device, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: p.muted)),
+          ),
+          for (final place in _r.places.where((one) => one.deviceName == device))
+            if (_choosing)
+              CheckboxListTile(
+                key: Key('place-${place.id}'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text(place.text, style: style),
+                value: _chosen.contains(place.id),
+                onChanged: _busy
+                    ? null
+                    : (v) => setState(() => v == true ? _chosen.add(place.id) : _chosen.remove(place.id)),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: SelectableText(place.text, style: style),
+              ),
+        ],
+        if (!_choosing && _r.places.length > 1)
+          TextButton(
+            key: const Key('read-choose'),
+            onPressed: _busy ? null : () => setState(() => _choosing = true),
+            child: const Text('Choose…'),
+          ),
+      ],
+    );
+  }
 
   Widget _row(String label, Widget value) => Padding(
     padding: const EdgeInsets.only(bottom: PaiSpacing.sm),
@@ -443,7 +499,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
     final text = Theme.of(context).textTheme;
     final device = _r.deviceName ?? _r.deviceId ?? 'this device';
     return AlertDialog(
-      title: Text('Approve ${_r.capability}?', key: const Key('confirm-title')),
+      title: Text(_reading ? approvalQuestion(_r) : 'Approve ${_r.capability}?', key: const Key('confirm-title')),
       content: SizedBox(
         width: 440,
         child: SingleChildScrollView(
@@ -456,16 +512,22 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
                   padding: const EdgeInsets.only(bottom: PaiSpacing.md),
                   child: Text(_r.reason!, style: text.bodyMedium),
                 ),
-              _row('Action', Text(_r.capability, style: PaiText.mono(size: 13, color: context.pai.strong))),
-              _row('Device', Text(device)),
-              for (final f in _r.facts) _row(f.name, Text(f.valuePreview)),
-              _row('Risk', Align(alignment: Alignment.centerLeft, child: RiskBadge(_r.risk))),
-              _row('Parameters', _paramList()),
-              const SizedBox(height: PaiSpacing.xs),
-              _riskNote(),
-              Text('How long?', style: text.labelLarge),
-              const SizedBox(height: PaiSpacing.xs),
-              _scopeChoices(),
+              if (_reading) ...[
+                _places(),
+                const SizedBox(height: PaiSpacing.sm),
+                Text(readingNote, style: text.bodySmall?.copyWith(color: context.pai.muted)),
+              ] else ...[
+                _row('Action', Text(_r.capability, style: PaiText.mono(size: 13, color: context.pai.strong))),
+                _row('Device', Text(device)),
+                for (final f in _r.facts) _row(f.name, Text(f.valuePreview)),
+                _row('Risk', Align(alignment: Alignment.centerLeft, child: RiskBadge(_r.risk))),
+                _row('Parameters', _paramList()),
+                const SizedBox(height: PaiSpacing.xs),
+                _riskNote(),
+                Text('How long?', style: text.labelLarge),
+                const SizedBox(height: PaiSpacing.xs),
+                _scopeChoices(),
+              ],
               if (_scope == ConfirmationScope.session && _r.agentTools.isNotEmpty) _agentToolsChoice(),
               if (_showBinding) _bindingChoices(),
               if (_scope == ConfirmationScope.always) _expiryChoice(),
@@ -490,7 +552,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
           key: const Key('confirm-deny'),
           autofocus: true, // the safest action holds the initial focus
           onPressed: _busy ? null : _deny,
-          child: const Text('Deny'),
+          child: Text(_reading ? 'No' : 'Deny'),
         ),
         FilledButton(
           key: const Key('confirm-allow'),
@@ -762,7 +824,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
     final p = context.pai;
     final phone = widget.sheet;
     final note = approvalNote(_r);
-    final subject = _quietSubject(context, phone: phone);
+    final subject = _reading ? _places() : _quietSubject(context, phone: phone);
     final children = <Widget>[
       if (phone) ...[
         Center(
@@ -829,7 +891,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
       if (phone) ...[
         _quietButton(
           key: const Key('confirm-allow'),
-          label: 'Approve',
+          label: _reading ? _readLabel : 'Approve',
           primary: true,
           height: 50,
           busy: _busy,
@@ -838,7 +900,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
         const SizedBox(height: 10),
         _quietButton(
           key: const Key('confirm-deny'),
-          label: 'Deny',
+          label: _reading ? 'No' : 'Deny',
           primary: false,
           height: 50,
           autofocus: true, // the safest action holds the initial focus
@@ -850,7 +912,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
             Expanded(
               child: _quietButton(
                 key: const Key('confirm-deny'),
-                label: 'Deny',
+                label: _reading ? 'No' : 'Deny',
                 primary: false,
                 height: 36,
                 autofocus: true, // the safest action holds the initial focus
@@ -861,7 +923,7 @@ class _ConfirmationDialogState extends State<ConfirmationDialog> {
             Expanded(
               child: _quietButton(
                 key: const Key('confirm-allow'),
-                label: 'Approve',
+                label: _reading ? _readLabel : 'Approve',
                 primary: true,
                 height: 36,
                 busy: _busy,

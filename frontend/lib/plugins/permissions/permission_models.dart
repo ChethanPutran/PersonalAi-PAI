@@ -110,6 +110,26 @@ class ParamSummary {
   }
 }
 
+/// One line of the question for everything a script reads: a folder, a file, or what a tool gives ("logs of containers").
+@immutable
+class ReadPlace {
+  const ReadPlace({required this.id, required this.deviceName, required this.text});
+
+  /// What the answer names it by; only valid for this question.
+  final String id;
+  final String deviceName;
+  final String text;
+
+  static ReadPlace? tryParse(Object? json) {
+    if (json is! Map || json['id'] == null) return null;
+    return ReadPlace(
+      id: json['id'].toString(),
+      deviceName: (json['device_name'] ?? json['device_id'] ?? '').toString(),
+      text: (json['text'] ?? '').toString(),
+    );
+  }
+}
+
 @immutable
 class ConfirmationRequest {
   const ConfirmationRequest({
@@ -128,6 +148,7 @@ class ConfirmationRequest {
     this.requestedByDevice,
     this.untrustedInputs = const [],
     this.facts = const [],
+    this.places = const [],
   });
 
   final String capability;
@@ -163,6 +184,14 @@ class ConfirmationRequest {
   /// parameter is shown as well: other people may get to see them.
   final List<ParamSummary> facts;
 
+  /// Everything the script of this step wants to read. Not empty: the question is about all of these, not about the one
+  /// step, and approving names the places that may be read.
+  final List<ReadPlace> places;
+
+  /// The plain approval of everything this question shows, for this run only.
+  ConfirmationDecision get approveOnce =>
+      ConfirmationDecision.once(places: places.isEmpty ? null : [for (final p in places) p.id]);
+
   /// Should the device `thisDeviceId` ask the user? Yes when this device made the request, or nobody can tell.
   bool isForDevice(String? thisDeviceId) =>
       requestedByDevice == null || thisDeviceId == null || requestedByDevice == thisDeviceId;
@@ -187,13 +216,18 @@ class ConfirmationRequest {
     }
     if (!scopes.contains(ConfirmationScope.once)) scopes.insert(0, ConfirmationScope.once);
     final rawParams = json['parameters_summary'];
-    final reason = json['reason']?.toString();
+    final places = [
+      for (final p in (json['places'] is List ? json['places'] as List : const []))
+        if (ReadPlace.tryParse(p) case final ReadPlace place) place,
+    ];
+    // A question about places is not about the one step that happens to ask it.
+    final reason = places.isEmpty ? json['reason']?.toString() : null;
     return ConfirmationRequest(
       capability: (json['capability'] ?? fallbackCapability ?? 'unknown action').toString(),
       pluginId: json['plugin_id']?.toString(),
       deviceId: json['device_id']?.toString(),
       risk: ConfirmationRisk.fromWire(json['risk']),
-      parametersSummary: rawParams is List ? rawParams.map(ParamSummary.fromJson).toList() : const [],
+      parametersSummary: rawParams is List && places.isEmpty ? rawParams.map(ParamSummary.fromJson).toList() : const [],
       allowedScopes: scopes,
       canBindParams: json['can_bind_params'] == true,
       defaultBinding: ParamBinding.fromJson(json['default_binding']),
@@ -212,6 +246,7 @@ class ConfirmationRequest {
         for (final t in (json['untrusted_inputs'] is List ? json['untrusted_inputs'] as List : const [])) t.toString(),
       ],
       facts: json['facts'] is List ? (json['facts'] as List).map(ParamSummary.fromJson).toList() : const [],
+      places: places,
     );
   }
 
@@ -236,6 +271,7 @@ class ConfirmationRequest {
     requestedByDevice: requestedByDevice,
     untrustedInputs: untrustedInputs,
     facts: facts,
+    places: places,
   );
 
   ConfirmationRequest withDeviceName(String? name) => ConfirmationRequest(
@@ -254,6 +290,7 @@ class ConfirmationRequest {
     requestedByDevice: requestedByDevice,
     untrustedInputs: untrustedInputs,
     facts: facts,
+    places: places,
   );
 
   /// Builds a request from a bare parameters map (legacy chat events that carry no
@@ -284,14 +321,20 @@ const int kDefaultAlwaysAllowDays = 90;
 
 @immutable
 class ConfirmationDecision {
-  const ConfirmationDecision.once() : scope = ConfirmationScope.once, binding = null, agentTools = false, days = null;
+  const ConfirmationDecision.once({this.places})
+    : scope = ConfirmationScope.once,
+      binding = null,
+      agentTools = false,
+      days = null;
 
   const ConfirmationDecision.session({this.binding = ParamBinding.exact, this.agentTools = false})
     : scope = ConfirmationScope.session,
+      places = null,
       days = null;
 
   const ConfirmationDecision.always({this.binding = ParamBinding.exact, this.days = kDefaultAlwaysAllowDays})
     : scope = ConfirmationScope.always,
+      places = null,
       agentTools = false;
 
   final ConfirmationScope scope;
@@ -301,6 +344,10 @@ class ConfirmationDecision {
   /// "this session" only: also approve the acting agent's other tools (one question instead of one per tool).
   final bool agentTools;
 
+  /// Ids of the [ReadPlace]s that may be read; the others are declined. Null: the question was about one action, or this
+  /// screen did not show its places, and then only the one step is approved.
+  final List<String>? places;
+
   /// Body of POST /tasks/{id}/confirm. `binding` only appears for session/always grants
   /// (when the server said parameters can be bound); `days` only for "always".
   Map<String, dynamic> toBody() => {
@@ -308,6 +355,7 @@ class ConfirmationDecision {
     if (scope != ConfirmationScope.once && binding != null) 'binding': binding!.toJson(),
     if (scope == ConfirmationScope.always && days != null) 'days': days,
     if (scope == ConfirmationScope.session && agentTools) 'agent_tools': true,
+    if (places != null) 'places': places,
   };
 
   @override
@@ -316,10 +364,11 @@ class ConfirmationDecision {
       other.scope == scope &&
       other.binding == binding &&
       other.days == days &&
-      other.agentTools == agentTools;
+      other.agentTools == agentTools &&
+      listEquals(other.places, places);
 
   @override
-  int get hashCode => Object.hash(scope, binding, days, agentTools);
+  int get hashCode => Object.hash(scope, binding, days, agentTools, Object.hashAll(places ?? const []));
 }
 
 // ---------------------------------------------------------------------------

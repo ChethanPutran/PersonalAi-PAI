@@ -118,6 +118,15 @@ class ConsentGrant(BaseModel):
         return self.binding.matches(self.params_hash, parameters)
 
 
+class PlacePreview(BaseModel):
+    """One line of the question for everything a script reads (PAI-ORCH-045, section 4.1)."""
+
+    id: str = Field(description="What the answer names it by; only valid for this question")
+    device_id: str
+    device_name: str
+    text: str = Field(description="A folder, a file, or what a tool gives: `logs of containers`")
+
+
 class ConfirmationInfo(BaseModel):
     """What the person is asked to approve, and the choices the SERVER allows them."""
 
@@ -147,6 +156,9 @@ class ConfirmationInfo(BaseModel):
     # True when an admin asks for approval each time this plugin is used (pai.plugins.policies): this run can only be
     # approved once; no remembered approval is offered or accepted.
     admin_asks_each_use: bool = False
+    # Everything the script of this step wants to read. Not empty: approving with `places` answers for all its steps, this
+    # run only. A client that does not know the field approves the one step, and the next one asks again.
+    places: list[PlacePreview] = Field(default_factory=list)
 
 
 class GrantRequest(BaseModel):
@@ -158,6 +170,7 @@ class GrantRequest(BaseModel):
     binding: ParamBinding = DEFAULT_BINDING
     days: int | None = None  # ALWAYS only; default 90, max 365
     agent_tools: bool = False  # SESSION only: also approve the acting agent's other tools
+    places: list[str] | None = None  # ids of `ConfirmationInfo.places` that may be read; the others are declined
 
 
 class PreflightDecision(StrEnum):

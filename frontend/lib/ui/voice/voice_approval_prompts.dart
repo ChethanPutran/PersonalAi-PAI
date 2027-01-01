@@ -147,7 +147,7 @@ class VoiceApprovalPrompts {
     try {
       final waiting = await tasks.getTasks(status: 'paused');
       if (waiting.any((t) => t.id == taskId && t.awaitingConfirmation)) {
-        allow ? await tasks.confirm(taskId, const ConfirmationDecision.once()) : await _deny(taskId);
+        allow ? await tasks.confirm(taskId, a.request.approveOnce) : await _deny(taskId);
       }
       _controller?.approvalAnswered(taskId);
     } on ConfirmationException catch (e) {

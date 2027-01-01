@@ -5,6 +5,7 @@ The planner, the scheduler and the orchestrator's phases are the real ones. Only
 
 from __future__ import annotations
 
+import dataclasses
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
 from types import SimpleNamespace
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
+from pai.common.enums.permission import Origin
 from pai.common.enums.planning import PlanLanguage
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.orchestration.execution_context import ExecutionContext
@@ -30,6 +32,7 @@ from pai.planning.script.record import SCRIPT_KEY
 from pai.planning.strategies import build_registry
 from pai.plans.record import plan_row, spec_from_record
 from pai.plans.resume import PlanResumeError
+from pai.tasks.reading import READING_KEY, ReadingApprovals
 from tests.planning.live import fleet, harness
 from tests.planning.script.test_script_author import Model
 from tests.planning.script.world import LOGS, World
@@ -60,7 +63,7 @@ class Chat:
         o._cancel_requested = OrderedDict()
         o._emit = lambda *_: None
         o.capability_router = SimpleNamespace(describe_capabilities_with_schema=self._no_contracts)
-        o.outcome_check_judge = False
+        o.outcome_check_judge = o.script_group_approvals = False
         o._publish, o._say_directly, o._chat_reply, o._ask_user = self._publish, self._say, self._compose, self._ask
         self.said: list[str] = []
         self.composed: list[dict[str, Any]] = []
@@ -146,6 +149,33 @@ async def test_a_loop_is_answered_by_what_it_prints(ask: Ask) -> None:
     chat, _, result = await ask(f"how many ERROR lines has each log in {LOGS} on the server", EACH)
     assert result["status"] == "completed"
     assert chat.said == ["app.log 2\nweb.log 1"]
+
+
+@pytest.mark.parametrize(
+    ("switch", "origin", "together"),
+    [
+        (True, Origin.USER_DIRECT, True),
+        (False, Origin.USER_DIRECT, False),
+        (True, Origin.SCHEDULED, False),  # nobody is there to ask
+        (True, Origin.AGENT_AUTONOMOUS, False),
+        (True, None, False),
+    ],
+)
+async def test_when_a_script_asks_once_for_all_it_reads(
+    switch: bool, origin: Origin | None, together: bool, ask: Ask, planner: Planner
+) -> None:
+    _, plan, _ = await ask("how many errors?", COUNT)
+    chat = Chat(planner, world := World())
+
+    async def asks(*_: str) -> bool:
+        return True
+
+    chat.orchestrator.script_group_approvals = switch
+    chat.orchestrator.task_manager = SimpleNamespace(reading=ReadingApprovals(asks))
+    await chat.orchestrator._execute_plan(
+        plan=plan, task_specs=plan.tasks, context=dataclasses.replace(CONTEXT, origin=origin)
+    )
+    assert world.specs and all((READING_KEY in spec.metadata) is together for spec in world.specs.values())
 
 
 async def test_a_round_that_failed_is_told(ask: Ask) -> None:

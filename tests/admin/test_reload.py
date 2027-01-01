@@ -290,6 +290,8 @@ async def test_the_language_of_plans_applies_live(tmp_path):
     ctx, new = make(tmp_path)
     assert ctx.orchestrator.planner.plan_language is PlanLanguage.JSON
     new.orchestration.plan_language = PlanLanguage.SCRIPT
+    new.orchestration.script_group_approvals = True
     r = await run(ctx, new)
     assert r["ok"] and r["restart_required"] == [] and [a["group"] for a in r["applied"]] == ["planning"]
     assert ctx.orchestrator.planner.plan_language is PlanLanguage.SCRIPT
+    assert ctx.orchestrator.script_group_approvals is True

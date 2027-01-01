@@ -47,12 +47,10 @@ from pai.planning.script.program import Program
 from pai.planning.script.record import SCRIPT_KEY, ScriptRecord, digest
 from pai.planning.script.shell_names import ResultView
 from pai.planning.script.table import makes_path, takes_file
-from pai.planning.taint import TAINTED_INPUTS_KEY
+from pai.planning.taint import CONDITION, TAINTED_INPUTS_KEY
 from pai.security.risk.effects import CapabilityEffect, effect_of
 from pai.tasks.values import describe_output
 
-#: In ``tainted_inputs`` of a step that runs because of what an outsider wrote.
-CONDITION = "condition"
 #: Harmless in a path: numbers, and what a date is written with.
 _FREE_CHARACTERS = frozenset("0123456789-_")
 

@@ -76,6 +76,11 @@ _SHELL_MANIFEST = (
     Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / "shell" / "1.0.0" / "linux" / "manifest.json"
 )
 CAPS.update({c.id: c for c in load_manifest_file(_SHELL_MANIFEST).capabilities})
+# The newest files plugin of a server and the docker plugin exactly as shipped: what scripts read with.
+for _plugin in ("files_server", "docker_server"):
+    _versions = (Path(__file__).resolve().parents[2] / "plugin_registry" / "plugins" / _plugin).iterdir()
+    _newest = max(_versions, key=lambda folder: [int(part) for part in folder.name.split(".")])
+    CAPS.update({c.id: c for c in load_manifest_file(_newest / "linux" / "manifest.json").capabilities})
 MANIFEST = SimpleNamespace(get_capability=lambda c: CAPS.get(c))
 
 
@@ -141,6 +146,7 @@ class Kit:
         self.user, self.device = USER, DEVICE
         self.invokes = []
         self.failures = []  # errors the device answers its next calls with, before it works again
+        self.reply = lambda frame: {"ok": True}  # what it answers a call with
 
     async def run(
         self,
@@ -210,7 +216,7 @@ async def kit(rig, sec):
                     rig, type="result", request_id=f["request_id"], success=False, error=k.failures.pop(0)
                 )
                 return
-            await device_sends(rig, type="result", request_id=f["request_id"], result={"ok": True})
+            await device_sends(rig, type="result", request_id=f["request_id"], result=k.reply(f))
 
     dev = asyncio.create_task(fake_device(rig, handler, stop))
     yield k

@@ -371,7 +371,7 @@ text, questions); after a failed read, every step that still runs gets the value
 Fixed on the way, both from the parts before: a step behind a certain `ask(...)` ran when it stood in a `try` (the compiler kept it because of an earlier step it had left out), and a step that
 needed one more result failed when that result arrived while the script was being asked. Both were found by comparing random scripts with Python.
 
-Not built yet: a round that needs approval asks by itself, so a loop over files outside the allowed folders asks once per file until PAI-ORCH-045, 4.1 is built. "For each" and "only if" in the plan view come with it.
+Not built yet: a round that needs approval asks by itself, unless `orchestration.script_group_approvals` is on (PAI-ORCH-045, 4.1: one question for everything a script reads). "For each" and "only if" in the plan view are still open.
 
 ### 6.4 Reply
 
