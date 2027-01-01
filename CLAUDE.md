@@ -588,6 +588,7 @@ Things that bit before, so they do not come back:
 ## Script plans (in progress)
 
 - The model writes a short Python script and PAI compiles it to the task DAG (PAI-ORCH-042 to 046). Built so far: P1 (PAI-ORCH-043), `src/pai/planning/script/`, used by nothing yet: `parse_script` checks a script, `arguments_of` / `printed` replay it with the results known so far. PAI's own interpreter walks the syntax tree: **never `exec`, `eval` or a subprocess**, one handler per node and no default, a missing value is never guessed, limits are checked before a large value is made (`security.script.*`, `ScriptLimits`). A new function or method goes into `library.py` with its size check and a line in `test_script_same_as_python.py`.
+- P2 (PAI-ORCH-044 section 4), used by the live tests only: `ScriptAuthor.write` (`script/author.py`, prompt `planning.script`, route `planner_script`, at most 2 corrections). Names come from `script/catalogue.py`; a well-known tool (`ls`, `docker.ps`, `notify`) is a row of `script/shell_names.py`, compared with the newest manifest by `test_script_catalogue.py`, and **every new capability family needs a line in `FAMILIES` there**. Rules on how tools are used: `script/tool_checks.py` (facts from `script/reader.py`; nothing is refused for something unknown). Live: `PAI_LIVE_PLAN_LANGUAGE=script` with `scripts/run_live_planner_tiers.py --split dev`.
 - Tests: `.venv/bin/python -m pytest tests/planning/script -q -n 8` (random scripts are compared with real Python; `random_scripts.py` makes them).
 
 ## Staged planning (plan, run, plan the rest)

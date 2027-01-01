@@ -205,6 +205,7 @@ llm_routes:
   planner_explore:           {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # look around after a reading step failed
   planner_outline:           {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # hierarchical planning: the outline
   planner_expand:            {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # hierarchical planning: one outline step in detail
+  planner_script:            {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # a plan written as a Python script (PAI-ORCH-042)
   planner_capability_select: {provider: airouter, model: inclusionai/ling-3.0-flash}  # which capability families to show
   skill_draft:               {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # "make me a skill that ...": writes the draft
   chat:                      {provider: airouter, model: inclusionai/ling-3.0-flash}  # replies + voice: latency matters most
@@ -234,6 +235,7 @@ llm_reasoning:
   planner_explore: none
   planner_outline: none
   planner_expand: none
+  planner_script: none
   planner_capability_select: none
   skill_draft: none
   chat_router: none

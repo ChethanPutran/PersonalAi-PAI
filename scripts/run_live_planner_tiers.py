@@ -18,6 +18,7 @@ and print a table per tier (PAI-ORCH-031 section 8).
     .venv/bin/python scripts/run_live_planner_tiers.py --compare a.json b.json   # side by side, no model
     ... --split dev                                                        # only development scenarios (fixing the
                                                                           # planner: never look at held-out plans)
+    PAI_LIVE_PLAN_LANGUAGE=script ...                                      # plans written as scripts (PAI-ORCH-044)
     ... --paraphrases 3 --runs 4                                           # runs cycle original, paraphrase 1, 2, 3
 
 A scenario passes a manual run when at least 60% of its runs satisfy every deterministic check (tests/planning/live/

@@ -386,7 +386,10 @@ class PromptGuard:
         raw_text: str,
         span: Any = None,
         request_id: str | None = None,
+        is_script: bool = False,
     ) -> ResponseInspection:
+        """Clean a model's answer. ``is_script``: the answer is a plan written as a script (PAI-ORCH-044), so its calls
+        are the content and stay. Only for text that a strict check reads next and no user sees; secrets still go."""
         result = ResponseInspection(clean_text=raw_text, original=raw_text)
         _resp_mode = self.response_mode.value if hasattr(self.response_mode, "value") else self.response_mode
 
@@ -396,7 +399,7 @@ class PromptGuard:
         text = raw_text or ""
 
         # (a) Strip leaked tool-call envelopes
-        if self.strip_tool_calls:
+        if self.strip_tool_calls and not is_script:
             for pattern, _tag in _TOOL_CALL_PATTERNS:
                 matches = pattern.findall(text)
                 if matches:

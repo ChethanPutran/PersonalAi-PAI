@@ -196,6 +196,7 @@ async def build_planner(
     )
     llm = LLMRouter(default_config=cfg)
     llm.register_route("planner", llm.default_route.provider, LLM_MODEL)
+    llm.register_route("planner_script", llm.default_route.provider, LLM_MODEL)  # PAI_LIVE_PLAN_LANGUAGE=script
     llm.register_route("chat", llm.default_route.provider, LLM_MODEL)  # the capability selector's route
     # The deployed server's reasoning levels (app_context: llm_reasoning + models.yaml): the planner thinks a little,
     # the selector does not. A level the model does not list is not sent (the router checks models.yaml).

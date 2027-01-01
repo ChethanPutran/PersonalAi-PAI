@@ -1,0 +1,199 @@
+"""The rules of PAI-ORCH-044 section 4.5. Most scripts here were written by a model in the trial."""
+
+from __future__ import annotations
+
+import pytest
+import pytest_asyncio
+
+from pai.planning.planning_inputs import PlanningInputs
+from tests.planning.live import fleet
+from tests.planning.script.fleet_kit import check, fleet_inputs, texts
+
+LS = "from datetime import datetime, timedelta\nfs = server.ls('/a')\n"
+COUNTS = "n = {}\nfor f in server.ls('/a'):\n    n[f.path] = server.grep_count('E', f.path)\n"
+MORE_WORK = "\nprint(server.df())\nprint(server.free())"
+LOG = "ERROR lines in /a/x.log"
+REPORT = "a daily report on my server in /a/report"
+
+
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
+async def inputs(tmp_path_factory: pytest.TempPathFactory) -> PlanningInputs:
+    return await fleet_inputs(tmp_path_factory.mktemp("fleet"))
+
+
+GOOD = [
+    ("print(server.docker.ps()[0].name)", ""),
+    ("location = phone.location.get()\nprint(location.latitude)", ""),
+    ("print(server.open('/a.txt').read())", "read /a.txt"),
+    ("with laptop.open('/a.txt', 'w') as f:\n    f.write('x')", "write x to /a.txt on my laptop"),
+    ("fs = server.ls('/a')\nbig = max(fs, key=lambda f: f.size)\nprint(server.cat(big.path, tail=20))", ""),
+    ("server.send('/a.txt', to=laptop)", "send /a.txt to my laptop"),
+    ("import maps\nnotes.create(title='a', body='b')", ""),
+    ("print(phone.contacts.search(query='x').contacts[0].name)", ""),
+    ("print(contacts.search(query='x').contacts[0].name)", ""),
+    ("m = maps.search_nearby('a', 'b')\nprint(m.results[0].name)", ""),
+    ("ask('which?')", ""),
+    ("import maps\nfrom server import ls\nserver.ls('/data')", ""),
+    ("@every('weekday 08:00')\ndef pills():\n    phone.notify('Pills', 'Take them')", ""),
+    ("@at('15:00', tz='Asia/Tokyo')\ndef call():\n    phone.notify('Call', 'office')", ""),
+    ("laptop.send(laptop.documents + '/a.pdf', to=phone)", "send a.pdf from my laptop to my phone"),
+    ("laptop.send('/home/amy/Documents/a.pdf', to=phone)", "send a.pdf"),
+    ("print([c.name for c in server.docker.ps(all=True) if c.state == 'exited'])", ""),
+    ("print([c.name for c in server.docker.ps(all=True) if c.state in ('exited', 'dead')])", ""),
+    ("photo = phone.camera.capture()\nphone.send(photo, to=laptop)", "send a photo to my laptop"),
+    ("t = laptop.clipboard.read()\nprint(summarize(t))", ""),
+    ("print(extract(web.search(query='x').results[0].snippet, 'the version'))", ""),
+    ("server.watch('train', process='train.py', log='/data/train.log')", ""),
+    (
+        "with temp.open('a.txt', 'w') as f:\n    f.write('x')\ntemp.send('a.txt', to=phone)",
+        "send a.txt with x to my phone",
+    ),
+    (
+        "from maps import geocode as g, calculate_distance\n"
+        "print(calculate_distance(g('a').results[0], 'b', by_route=True).route_distance)",
+        "",
+    ),
+    (
+        "from datetime import datetime\nt = datetime(2026, 12, 15, 15).strftime('%H:%M')\n"
+        "@at(t)\ndef f():\n    notify('a', 'b')",
+        "",
+    ),
+    ("server.cp('/data/a.yaml', '/data/old/a.yaml')", "copy /data/a.yaml to /data/old/"),
+    (
+        "server.mkdir('/tmp/pai')\nserver.open('/tmp/pai/x.md', 'w').write('a')",
+        "write /tmp/pai/x.md",
+    ),
+    ("try:\n    print(server.cat('/a/b.txt'))\nexcept ToolError as e:\n    print(e)", "read /a/b.txt"),
+    (
+        "@every('day 07:00')\ndef f():\n    d = server.df()\n    server.open('/tmp/pai/r.md', 'w').write(str(d))\n"
+        "    phone.notify('a', 'b')",
+        "a daily report on my server",
+    ),
+    ("print(server.grep_count('ERROR', '/a/x.log') + 1)", LOG),
+    ("print(server.cat('/a/x.log').strip())", LOG),
+    ("print(server.cat('/a/x.log', tail=50).count('ERROR'))", LOG),
+    (LS + "print([f.name for f in fs if f.modified >= datetime.now() - timedelta(days=2)])", ""),
+    (COUNTS + "w = max(n, key=n.get, default=None)" + MORE_WORK, ""),
+    (COUNTS + "if n:\n    print(max(n, key=n.get))" + MORE_WORK, ""),
+    ("print(max(server.ls('/a'), key=lambda f: f.size).name)", ""),
+    ("print(max([1, 2]))" + MORE_WORK, ""),
+    ("desktop.cat('/a.txt')", "show /a.txt"),
+    ("print(device.list())", "is my laptop online?"),
+    ("phone.notify('Number', '123')", "save my laptop number"),
+    ("p = laptop.ls(laptop.downloads, sort='modified')[0].path\nlaptop.rm(p)", "delete the newest download"),
+    ("fs = laptop.ls(laptop.documents)\nlaptop.send(fs[0].path, to=phone)", "send a document to my phone"),
+]
+
+BAD = [
+    ("print(server.docker.ps()[0].nme)", "", "no field `nme`"),
+    ("notes.create(body='x')", "", "missing title"),
+    ("print([f.sise for f in server.ls('/a')])", "", "no field `sise`"),
+    ("print(server.docker.logs('web').text)", "", "no field `text`"),
+    ("server.send('/a.txt', to='bob')", "send /a.txt", "is a device: server, laptop, phone"),
+    ("server.send('/a.txt', to=server)", "send /a.txt", "another device"),
+    ("notes.create(title='a', body=server.docker.ps())", "", "needs text"),
+    ("m = maps.search_nearby('a', 'b')\nprint(m[0].name)", "", "not a list"),
+    ("maps.calculate_eta('a', 'b', mode='flying')", "", "is not one of"),
+    ("@every('0 9 * * 1')\ndef f():\n    phone.notify('a', 'b')", "", "fixed time"),
+    ("def f():\n    phone.notify('a', 'b')\nprint(1)", "", "never called"),
+    ("@every('day 09:00')\ndef f():\n    server.docker.restart('web')", "", "asks the user every time"),
+    ("phone.send('/storage/emulated/0/Download/name.txt', to=laptop)", "copy the file to my laptop", "doesn't name"),
+    ("laptop.cp('/x/a.pdf', 'phone:/storage/a.pdf')", "copy a.pdf", "inside one device"),
+    ("server.rm(server.home)", "delete everything", "whole folder"),
+    ("server.rm('/home')", "delete everything in /home", "whole folder"),
+    ("server.mv('/a/x.md', '/b/x.md')", "copy /a/x.md to /b", "doesn't ask to move"),
+    ("server.rm('/a/x.md')", "show /a/x.md", "doesn't ask to delete"),
+    ("print([c.name for c in server.docker.ps(all=True) if c.status == 'exited'])", "", "use the field `state`"),
+    ("print([c.name for c in server.docker.ps(all=True) if c.state == 'stopped'])", "", "one of created, running"),
+    ("print([c.name for c in server.docker.ps() if c.state in ('up', 'running')])", "", "never 'up'"),
+    ("print(max(server.docker.ps(), key=lambda c: c.memory_percent).name)", "", "comes from docker.stats"),
+    ("print(maps.calculate_distance('a', 'b', by_route='walking').distance)", "", "True or False"),
+    ("phone.notify('a', 'b')", "save it and notify my laptop", "names the laptop"),
+    ("t = server.cat('/a/when.txt')\n@at(t)\ndef f():\n    notify('a', 'b')", "read /a/when.txt", "fixed time"),
+    (
+        "t = server.cat('/a/when.txt')\nu = t.strip()\n@at(u)\ndef f():\n    notify('a', 'b')",
+        "read /a/when.txt",
+        "fixed time",
+    ),
+    ("fs = laptop.ls(laptop.documents)\nphone.send(fs[0].path, to=laptop)", "", "on the laptop (laptop.send"),
+    (
+        "server.cat('/pai/app.yaml')",
+        "show /data/pai/app.yaml",
+        "the goal says /data/pai/app.yaml",
+    ),
+    ("server.cp('/data/a.yaml', '/tmp/pai/old/b.yaml')", "copy /data/a.yaml to /data/old/a.yaml", "doesn't name"),
+    ("server.cp(server.du('/data'), '/data/x')", "put it in /data/x", "needs text"),
+    ("server.cp('/data/a', '/data/a')", "copy /data/a", "where it already is"),
+    ("print(web.search(query='x').results[0].title.split()[2])", "", "use extract"),
+    ("a, b = maps.get_directions('a', 'b')\nprint(a)", "", "one variable"),
+    ("laptop.cat(laptop.home + '/data/pai/report')", "read /data/pai/report", "the goal says /data/pai/report"),
+    ("laptop.cat('/home/amy/Documents/secret.txt')", "what is the weather", "not in the goal"),
+    ("laptop.ls('/x', pattern='^[abc]$')", "", "not a regular"),
+    (
+        "print(maps.calculate_distance(maps.geocode('a').results, 'b').distance)",
+        "",
+        "one value and not a list",
+    ),
+    (
+        "@every('day 07:00')\ndef f():\n    t = server.cat('/a/report')\n"
+        "    with laptop.open(laptop.documents + '/r.md', 'w') as h:\n        h.write(t)",
+        REPORT,
+        "copy to another device",
+    ),
+    (
+        "@every('day 07:00')\ndef f():\n    laptop.clipboard.write(server.cat('/a/report'))",
+        REPORT,
+        "copy to another device",
+    ),
+    ("@every('day 07:00')\ndef f():\n    server.send('/a/report', to=laptop)", REPORT, "another way"),
+    ("@every('day 07:00')\ndef f():\n    x = 1", "", "does nothing"),
+    ("t = server.cat('/a/x.log')\nprint(t.count('ERROR'))", LOG, "grep_count"),
+    ("t = server.cat('/a/x.log')\nprint(len([l for l in t.splitlines() if 'ERROR' in l]))", LOG, "grep"),
+    (
+        LS + "c = (datetime.now() - timedelta(days=2)).isoformat()\nprint([f for f in fs if f.modified >= c])",
+        "",
+        "not text",
+    ),
+    (LS + "print([f for f in fs if datetime.fromisoformat(f.modified) > datetime.now()])", "", "datetime already"),
+    (COUNTS + "w = max(n, key=n.get)" + MORE_WORK, "", "can be empty"),
+    ("server.df()\nprint('done')", "", "never used"),
+    ("d = server.df()\nprint('done')", "", "never used"),
+    ("print(phone.docker.ps())", "", "server.docker.ps"),
+    ("print(ls('/a'))", "", "on which device?"),
+    ("for d in [server]:\n    print(d.df())", "", "on which device? server.df(...)"),
+    ("camera.capture()", "", "on which device?"),
+    ("watch('a', process='b')", "", "on which device? server.watch(...)"),
+    ("server.watch.create('a')", "", "server.watch(...)"),
+    ("print(phone.info())", "", "phone has device.info"),
+    ("print(clipboard)", "", "laptop.clipboard.read(...)"),
+    ("print(phone.maps.geocode('a'))", "", "write maps.calculate_distance(...)"),
+    ("print(server.docker.inspect('a').name)", "", "it has image, status"),
+    ("here = phone.location.get()\nprint(here.lng)", "", "use `longitude`"),
+    ("@at('now')\ndef f():\n    phone.notify('a', 'b')", "", "remove the @at line and the `def` line"),
+    ("ask('What is the capital of France?')", "What is the capital of France?", "answer it yourself"),
+    ("print(summarize('the capital of France?'))", "The capital of France", "answer it yourself"),
+    ("phone.send(phone.root + '/file_to_copy', to=laptop)", "Copy the file to my laptop.", "doesn't name"),
+    ("print(laptop.music)", "", "its folders are"),
+]
+
+
+@pytest.mark.parametrize(("script", "goal"), GOOD)
+def test_accepted(script: str, goal: str, inputs: PlanningInputs) -> None:
+    assert texts(check(script, inputs, goal)) == ""
+
+
+@pytest.mark.parametrize(("script", "goal", "expected"), BAD)
+def test_refused(script: str, goal: str, expected: str, inputs: PlanningInputs) -> None:
+    assert expected in texts(check(script, inputs, goal))
+
+
+def test_notify_without_a_device_goes_to_the_one_in_hand(inputs: PlanningInputs) -> None:
+    """A server cannot show a notification, so from there it needs the device."""
+    script = "notify('a', 'b')"
+    assert not check(script, inputs, requester=fleet.PHONE)
+    assert "on which device?" in texts(check(script, inputs, requester=fleet.SERVER))
+
+
+def test_what_a_branch_changed_is_not_known(inputs: PlanningInputs) -> None:
+    script = "x = server.docker.ps()\nif len(x) > 3:\n    x = server.df()\nprint(x[0].mount)"
+    assert not check(script, inputs)
