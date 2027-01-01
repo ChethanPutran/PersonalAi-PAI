@@ -11,6 +11,7 @@ from pai.common.enums.llm import LLMRouteName
 from pai.common.enums.planning import (
     CapabilityRetrievalMode,
     CapabilityWordRanking,
+    PlanLanguage,
     PlanningStrategyName,
 )
 from pai.config.models.orchestration_layout import add_layout
@@ -73,6 +74,12 @@ class OrchestratorConfig(BaseModel):
         description="single_shot: the whole plan at once. staged: run the first part, then plan the rest from its "
         "results. hierarchical: an outline first, then one step at a time. auto: staged when a later step depends on "
         "what an earlier one finds, else single_shot.",
+    )
+    # What the model writes (PAI-ORCH-042, planning/script/). Reloadable (group `planning`).
+    plan_language: PlanLanguage = Field(
+        default=PlanLanguage.JSON,
+        description="json: a list of steps. script: a short script that can also compute and choose from results; "
+        "a goal scripts cannot do yet is still planned as json.",
     )
     staged_planning_max_stages: int = Field(default=2, ge=2, le=4)
     # Budgets of the `hierarchical` strategy (PAI-ORCH-031 4.3). Over any of them the plan stops cleanly and the reply

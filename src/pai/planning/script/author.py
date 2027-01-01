@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -60,7 +60,12 @@ class WrittenScript:
     text: str
     program: Program
     catalogue: ScriptCatalogue
+    inputs: PlanningInputs  # with the tools that were described for a correction
     corrections: int
+
+
+#: Looks at a script that passed the checks here; what it finds goes back to the model as well.
+Look = Callable[[WrittenScript], Awaitable[list[ScriptIssue]]]
 
 
 class ScriptAuthor:
@@ -71,14 +76,16 @@ class ScriptAuthor:
         self._decomposer = decomposer
         self._limits = limits or ScriptLimits()
 
-    async def write(self, goal: str, context: dict[str, Any]) -> WrittenScript:
+    async def write(self, goal: str, context: dict[str, Any], look: Look | None = None) -> WrittenScript:
         """The script for ``goal``. ``context`` is the planner's context of the request.
+
+        ``look`` checks it once more; what it raises ends the writing.
 
         Raises ``ScriptNotWritten`` when the last correction still has mistakes."""
         async with get_tracer().span("planner.script", goal=goal[:200]) as span:
             inputs = await self._decomposer.collect_inputs(goal, context, span)
             try:
-                written = await self._write(goal, inputs, context, span)
+                written = await self._write(goal, inputs, context, span, look)
             except ScriptNotWritten as failed:
                 span.set_attribute("corrections", failed.corrections)
                 span.set_attribute("issues", [_told(issue) for issue in failed.issues[:MAX_ISSUES_TOLD]])
@@ -90,7 +97,9 @@ class ScriptAuthor:
             return written
 
     # Any: the planner's context and trace span have no type of their own
-    async def _write(self, goal: str, inputs: PlanningInputs, context: dict[str, Any], span: Any) -> WrittenScript:
+    async def _write(
+        self, goal: str, inputs: PlanningInputs, context: dict[str, Any], span: Any, look: Look | None
+    ) -> WrittenScript:
         requester = context.get("source_device_id") or context.get("device_id")
         attachments = attachment_names_block(context.get(ATTACHMENTS_CONTEXT_KEY))
         words = GoalWords(
@@ -116,7 +125,10 @@ class ScriptAuthor:
             program = parse_script(text, catalogue, self._limits)
             issues = program if isinstance(program, list) else check_tools(program, catalogue, words)
             if not issues and isinstance(program, Program):
-                return WrittenScript(text, program, catalogue, corrections)
+                written = WrittenScript(text, program, catalogue, inputs, corrections)
+                issues = await look(written) if look is not None else []
+                if not issues:
+                    return written
             if corrections >= MAX_CORRECTIONS:
                 raise ScriptNotWritten(issues, corrections)
             corrections += 1

@@ -10,6 +10,7 @@ swapped safely and says plainly what cannot:
                           web_search, maps, generation (providers, keys, auto order)                       -> their services
                           tracing.*, context.summary, memory.curation, appearance, alerts, backups schedule   -> their owners (see LIVE_GROUPS)
                           orchestration.planning_strategy (+ staged_planning_max_stages)      -> TaskOrchestrator.strategies
+                          orchestration.plan_language                                          -> Planner.plan_language
                           orchestration.capability_* (how the planner's tools are chosen)  -> GoalDecomposer.capability_retriever
   needs a restart         everything else (ports, database, storage, security, executors, ...)
 
@@ -47,6 +48,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
                "skills.max_offered", "skills.max_offered_chars"),
     "planning": (
         "orchestration.planning_strategy",
+        "orchestration.plan_language",
         "orchestration.staged_planning_max_stages",
         "orchestration.hierarchical_max_steps",
         "orchestration.hierarchical_max_tasks_per_step",
@@ -262,6 +264,7 @@ def _reload_planning(context: Any, config: Any) -> str:
     # the model-backed goal checks (PAI-ORCH-035): plain flags, swapped as a whole
     orchestrator.apply_goal_check_flags(config.orchestration)
     orchestrator.apply_repair_settings(config.orchestration)
+    orchestrator.apply_plan_language(config.orchestration)
     o = config.orchestration
     logger.info(
         "goal checks: checklist {}, plan check {}, outcome judge {}",

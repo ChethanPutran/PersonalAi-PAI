@@ -50,6 +50,10 @@ _RETRY_PATTERNS = [
 ]
 
 
+#: Parameter of ``chat.ask`` with the text a script printed before its question (never offered to a model).
+BEFORE_KEY = "before"
+
+
 def _raw_answer_block(raw: str) -> str:
     """The planner's draft / raw material for the reply, as DATA: clipped, boundary tokens escaped."""
     from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
@@ -175,6 +179,9 @@ class ReplyComposer:
                 shown = [" ".join(str(o).split())[:60] for o in list(options)[:10] if o is not None and str(o).strip()]
                 if shown:
                     question = f"{question} Options: {', '.join(shown)}."
+            before = str(params.get(BEFORE_KEY) or "").strip()  # what a script printed before it asked
+            if before:
+                question = f"{before}\n\n{question}"
             reply = await self._deliver(question, context=context, reply_sink=reply_sink)
             span.set_attribute("llm_calls", 0)
             span.set_attribute("reply", reply)

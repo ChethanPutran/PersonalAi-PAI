@@ -605,6 +605,7 @@ function stepsBox(){
       if (!row) { settle(d.elapsed_ms); row = rows[d.task_id] = add("", "run", d.elapsed_ms); }
       else if (row.dataset.s === "wait") { settle(d.elapsed_ms); if (typeof d.elapsed_ms === "number") row.dataset.t0 = d.elapsed_ms; }
       const what = label(d);
+      if (st === "not_needed") { text(row, what + " \u00b7 not needed"); mark(row, "wait"); toBottom(); return; }  // the plan's script did not come to it
       text(row, bad ? (st === "skipped" ? "Skipped: " : "Failed: ") + what + (d.error ? " \u2014 " + d.error : "") : what);
       mark(row, ok ? "ok" : bad ? "bad" : "run");
       if (st !== "running") took(row, typeof d.duration_ms === "number" ? d.duration_ms : (typeof d.elapsed_ms === "number" && "t0" in row.dataset ? d.elapsed_ms - Number(row.dataset.t0) : null));

@@ -128,6 +128,12 @@ class _Builder:
         return name
 
 
+def _worked_out(task: Mapping[str, Any]) -> bool:
+    """Whether the script of the plan decided about this step or gave it a value (PAI-ORCH-042)."""
+    script = task.get("script") or {}
+    return bool(script.get("computed") or script.get("decided_by"))
+
+
 def _in_order(tasks: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """The tasks so that each comes after the ones it waits for, otherwise in the plan's order."""
     left, done, out = list(tasks), set[str](), list[Mapping[str, Any]]()
@@ -154,6 +160,8 @@ def draft_from_plans(rows: Iterable[PlanRow], *, name: str = "") -> tuple[SkillD
         raise NotASkillError("Only a request that finished and worked can be saved as a skill.")
     if any((p.get("extra") or {}).get("tasks_truncated") for p in plans):
         raise NotASkillError("That request was too big to keep, so it cannot be saved as a skill.")
+    if any(_worked_out(task) for plan in plans for task in plan.get("tasks") or []):
+        raise NotASkillError("That request worked values out from its own results. A skill cannot do that yet.")
     goal = " ".join(str(plans[0].get("goal") or "").split())
     builder = _Builder(goal)
     for plan in plans:

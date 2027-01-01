@@ -25,6 +25,7 @@ from pai.notifications.feed import (
     NotificationLevel,
     SubjectType,
 )
+from pai.planning.dag_models import NodeStatus
 from pai_bus import Event
 
 CHAT_PREFIX = "chat."
@@ -211,7 +212,7 @@ class NotificationRecorder:
 
     async def _on_step_finished(self, data: dict[str, Any]) -> None:
         req = self._request(data)
-        if req is None or not _acting(data.get("capability")):
+        if req is None or not _acting(data.get("capability")) or data.get("status") == NodeStatus.NOT_NEEDED:
             return
         req.acting = True
         req.task_id = req.task_id or (str(data["task_id"]) if data.get("task_id") else None)

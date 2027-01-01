@@ -171,7 +171,10 @@ def printed(program: Program, host: ToolHost, clock: ScriptClock) -> Printed | S
     """Work out what the script prints. A print that needs a missing value is left out and its reason listed."""
     interpreter = _Interpreter(program, host, clock, program.outputs, printing=True)
     return interpreter.run() or Printed(
-        text="".join(interpreter.printed), question=interpreter.question, missing=interpreter.not_printed
+        text="".join(interpreter.printed),
+        question=interpreter.question,
+        missing=interpreter.not_printed,
+        has_data=interpreter.printed_data,
     )
 
 
@@ -187,6 +190,7 @@ class _Interpreter:
         self.printed: list[str] = []
         self.not_printed: list[Missing] = []
         self.question: str | None = None
+        self.printed_data = False
         self._program = program
         self._regions = Regions(program)
         self._host = host
@@ -795,6 +799,7 @@ class _Interpreter:
         missing = missing_in((value, spec)) or self._missing_inside(value)
         if missing is not None:
             return missing
+        self._note_data(value)
         if node.conversion in _CONVERSIONS:
             value = _CONVERSIONS[node.conversion](value)
         return self.meter.made(format_value(value, spec, self.meter.limits))
@@ -1100,11 +1105,16 @@ class _Interpreter:
         separator, end = (default if options.get(name) is None else options[name] for name, default in _PRINT_DEFAULTS)
         if type(separator) is not str or type(end) is not str:
             raise TypeError("sep and end have to be text")
+        self._note_data(*args)
         parts = [str(arg) for arg in args]
         size = sum(map(len, parts)) + len(separator) * len(parts) + len(end)
         self.meter.chars(size + sum(map(len, self.printed)))
         self.printed.append(self.meter.made(separator.join(parts) + end))
         return None
+
+    def _note_data(self, *values: Value) -> None:
+        """A list or record that becomes text, in ``print(rows)`` or ``f"{rows}"``, reads like code."""
+        self.printed_data |= any(isinstance(value, dict | list | set | tuple) for value in values)
 
     def _ask(self, node: ast.Call, question: Value) -> Value:
         """The script ends here; the user is asked."""

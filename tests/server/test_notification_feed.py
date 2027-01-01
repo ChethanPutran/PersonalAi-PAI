@@ -104,6 +104,9 @@ async def test_an_acting_request_is_recorded_once_and_a_chat_answer_is_not(sessi
     await bus.emit(
         "dag.task_finished", {**_route("u1", "r1"), "task_id": "T1", "capability": "files.list", "status": "completed"}
     )
+    await bus.emit(  # a step the plan's script did not come to is neither done nor failed
+        "dag.task_finished", {**_route("u1", "r1"), "task_id": "T0", "capability": "files.read", "status": "not_needed"}
+    )
     await bus.emit("dag.completed", {**_route("u1", "r1"), "status": "completed"})
     await bus.emit(
         "dag.task_finished", {**_route("u1", "r1"), "task_id": "T2", "capability": "files.read", "status": "failed"}

@@ -34,6 +34,8 @@ from pai.orchestration.retry_request import (
     unsafe_timeouts,
 )
 from pai.planning.models import Plan
+from pai.planning.script.record import SCRIPT_KEY
+from pai.planning.script.runner import ScriptRunner, StoredScriptError
 from pai.plans.record import spec_from_record
 from pai.plans.resume import request_id_of
 from pai_trace.tracer import get_tracer
@@ -160,6 +162,11 @@ class RetryFlow:
         goal_rows = await repo.list_for_goal(row["goal_id"], user_id=context.user_id)
         if attempts is None or not rerunnable(goal_rows):
             return self._replan(goal, row, RetryChoice(RetryDecision.REPLAN, RetryReason.NOT_RERUNNABLE))
+        script = (row.get("extra") or {}).get(SCRIPT_KEY)
+        try:
+            ScriptRunner.of_plan(row.get("extra"))
+        except StoredScriptError:
+            return self._replan(goal, row, RetryChoice(RetryDecision.REPLAN, RetryReason.NOT_RERUNNABLE))
         specs = [spec_from_record(t) for t in row["tasks"]]
         prior, adopted = await carried_state(self.host.task_manager, row, goal_rows, specs, user_id=context.user_id)
         if not await repo.claim_failed(row["id"]):
@@ -173,6 +180,7 @@ class RetryFlow:
                 "kind": RETRY_KIND,
                 "version": int(row.get("version") or 1) + 1,
                 "retry_reason": choice.reason.value,
+                **({SCRIPT_KEY: script} if script is not None else {}),
             },
         )
         # Trusted server code only: join what an earlier run still owns. pre_approved stays False: every step that runs

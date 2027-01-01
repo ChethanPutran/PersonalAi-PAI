@@ -1,0 +1,95 @@
+"""The reply of a plan that was written as a script (PAI-ORCH-044, section 6.4).
+
+What the script printed is the reply only if everything went well. After a failure the model writes it from the results,
+because a script can print "copied" although the user said no.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Protocol
+
+from pai.planning.models import TaskSpec
+from pai.planning.script.host import is_cut
+from pai.planning.script.models import Printed, ScriptFailure
+from pai.planning.script.prepared import StepOutcome
+from pai.planning.script.runner import ScriptRunner
+from pai_trace.tracer import get_tracer
+
+#: A longer text is raw material for the reply.
+MAX_SAID_CHARS = 4_000
+#: With one of these a step returns a part because the script asked for one.
+_ASKED_FOR_A_PART = frozenset({"limit", "tail", "top"})
+
+_LINK = re.compile(r"\](?=[(\[])")  # [text](address) and [text][name], also of a picture
+_LINK_TARGET = re.compile(r"^([ \t>]*\[[^\]\n]*\]):", re.MULTILINE)  # [name]: address
+_TAG = re.compile(r"<(?=[a-zA-Z/!])")
+
+
+class SaidAs(StrEnum):
+    """What becomes of the text of a script (trace attribute ``script_reply``)."""
+
+    REPLY = "reply"  # the user gets it as it is
+    QUESTION = "question"  # the script asks; the answer is planned again
+    MATERIAL = "material"  # the model writes the reply, from this text and the results
+    NOTHING = "nothing"  # the model writes the reply from the results
+
+
+@dataclass(frozen=True, slots=True)
+class ScriptAnswer:
+    """What the script said."""
+
+    said_as: SaidAs
+    text: str = ""
+    question: str = ""
+
+
+class RunOfScript(Protocol):
+    """What is looked at of a plan that ran."""
+
+    tool_tasks: list[TaskSpec]
+    failed: list[str]
+    outcomes: dict[str, StepOutcome]
+
+
+async def answer_of(script: ScriptRunner, run: RunOfScript, *, not_done: bool) -> ScriptAnswer:
+    """What the script said, and what it is good for.
+
+    ``not_done``: the outcome check found a step that worked and did not do what it should."""
+    async with get_tracer().span("orchestrator.script_reply") as span:
+        answer = _judged(script, run, await script.printed(run.outcomes), not_done)
+        span.set_attribute("said_as", answer.said_as.value)
+        span.set_attribute("chars", len(answer.text))
+        return answer
+
+
+def _judged(script: ScriptRunner, run: RunOfScript, said: Printed | ScriptFailure, not_done: bool) -> ScriptAnswer:
+    if run.failed or not_done or not isinstance(said, Printed) or said.missing:
+        return ScriptAnswer(SaidAs.NOTHING)
+    text = said.text.strip()
+    if any(outcome.untrusted for outcome in run.outcomes.values()):
+        text = without_links(text)
+    if said.question:
+        return ScriptAnswer(SaidAs.QUESTION, text[:MAX_SAID_CHARS], without_links(said.question))
+    if not text:
+        return ScriptAnswer(SaidAs.NOTHING)
+    if said.has_data or len(text) > MAX_SAID_CHARS or _is_partial(script, run.tool_tasks, run.outcomes):
+        return ScriptAnswer(SaidAs.MATERIAL, text)
+    return ScriptAnswer(SaidAs.REPLY, text)
+
+
+def without_links(text: str) -> str:
+    """The same text with links and pictures as plain text: an address in a file or page must not become a button."""
+    return _TAG.sub("< ", _LINK_TARGET.sub(r"\1 :", _LINK.sub("] ", text)))
+
+
+def _is_partial(script: ScriptRunner, tasks: Iterable[TaskSpec], outcomes: Mapping[str, StepOutcome]) -> bool:
+    """Whether a tool stopped before the end without having been told to: a count of its result would be wrong."""
+    return any(
+        is_cut(script.view_of(task.id), outcomes[task.id].output)
+        for task in tasks
+        if task.id in outcomes and not _ASKED_FOR_A_PART & task.parameters.keys()
+    )

@@ -12,6 +12,9 @@ from pai.planning.script.language import LANGUAGE_VERSION
 from pai.planning.script.models import ScriptClock
 from pai.planning.script.table import ScriptTable
 
+#: Where a plan keeps its script (``Plan.metadata``, and ``extra`` of a stored plan).
+SCRIPT_KEY = "script"
+
 
 class ScriptRecord(BaseModel):
     """Everything a later look at the script needs to give the same values."""

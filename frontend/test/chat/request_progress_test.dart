@@ -41,6 +41,23 @@ void main() {
     expect(p.title, 'Failed · 1 step');
   });
 
+  test('a step the script did not come to stays muted and is not counted', () {
+    final p = RequestProgress();
+    p.step(const ChatStreamStep(taskId: 'c1', capability: 'files.list', state: 'completed'));
+    p.step(
+      const ChatStreamStep(
+        taskId: 'c2',
+        capability: 'notifications.send',
+        state: 'not_needed',
+        title: 'Telling the phone',
+      ),
+    );
+    p.finish();
+    expect(p.entries.last.text, 'Telling the phone · not needed');
+    expect(p.entries.last.state, ProgressState.pending);
+    expect(p.title, 'Done · 1 step');
+  });
+
   test('status, step and done frames carry the server time', () {
     final st = ChatStreamEvent.fromSse(
       const SseEvent(event: 'status', data: '{"stage":"planning","message":"Planning","elapsed_ms":120}'),

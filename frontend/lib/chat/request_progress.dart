@@ -203,6 +203,15 @@ class RequestProgress extends ChangeNotifier {
     } else if (row.startedMs == null && row.state == ProgressState.pending) {
       _settle(s.elapsedMs); // a planned step starting ends the stage line before it, as a new one does
     }
+    if (st == 'not_needed') {
+      // The plan's script did not come to this step: it stays muted, as one that never started.
+      row
+        ..title = s.title ?? row.title
+        ..state = ProgressState.pending
+        ..text = '${s.title ?? row.title ?? cap} · not needed';
+      notifyListeners();
+      return;
+    }
     if (st == 'running') row.startedMs ??= s.elapsedMs;
     if (s.capability.isNotEmpty) row.capability = s.capability;
     if (s.title != null) row.title = s.title;

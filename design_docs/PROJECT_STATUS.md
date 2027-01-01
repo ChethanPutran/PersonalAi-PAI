@@ -156,6 +156,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2027-01-01 | Script plans phase P3 (PAI-ORCH-044): with `orchestration.plan_language: script` (default `json`) the planner model writes a Python script, which is compiled to tasks and run by the scheduler. The printed text is the reply when everything worked. Conditions and loops around a tool, schedules, recovery and skills are still planned as JSON |
 | 2027-01-01 | Script plans phase P2 (PAI-ORCH-044): the tools and devices a script may use (`script/catalogue.py`), the checks on how it uses them (`script/tool_checks.py`), the prompt `planning.script` with the route `planner_script`, and `ScriptAuthor`, which lets the model write a script and correct it. Only the live tests use it |
 | 2027-01-01 | Script plans phase P1 (PAI-ORCH-043): the script language and its interpreter, `src/pai/planning/script/`. It checks a script and works out the arguments of its calls from the results known so far; it runs nothing. Compared with real Python on random scripts. Nothing in PAI uses it yet |
 | 2026-12-31 | Designed, no code: script plans, where the model writes a short Python script and PAI compiles it to tasks. All phases, from the language to the removal of what JSON plans leave unused (PAI-ORCH-042 to 046, ADR-0006 accepted). Found on the way: ISS-0519, ISS-0520 |

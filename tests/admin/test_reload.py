@@ -282,3 +282,14 @@ async def test_the_tool_index_is_built_before_the_first_request_and_after_a_relo
     await run(ctx, new)
     await asyncio.sleep(0)
     assert len(built) == 1  # nothing to build for word matching
+
+
+async def test_the_language_of_plans_applies_live(tmp_path):
+    from pai.common.enums.planning import PlanLanguage
+
+    ctx, new = make(tmp_path)
+    assert ctx.orchestrator.planner.plan_language is PlanLanguage.JSON
+    new.orchestration.plan_language = PlanLanguage.SCRIPT
+    r = await run(ctx, new)
+    assert r["ok"] and r["restart_required"] == [] and [a["group"] for a in r["applied"]] == ["planning"]
+    assert ctx.orchestrator.planner.plan_language is PlanLanguage.SCRIPT
