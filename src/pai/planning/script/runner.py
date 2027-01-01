@@ -25,7 +25,8 @@ from pai.planning.artifacts import (
 )
 from pai.planning.goal_decomposer import fitted_parameters
 from pai.planning.models import ScriptCall, ScriptCallForm, TaskSpec
-from pai.planning.references import MAX_INLINE_BYTES, ref_denied
+from pai.planning.references import MAX_INLINE_BYTES
+from pai.planning.script.bound import LIST_CONTAINERS, BoundValue, bound_value, refused_in_script
 from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
 from pai.planning.script.host import RunHost, seen
@@ -180,13 +181,14 @@ class ScriptRunner:
                     ):
                         raise ScriptStepError("order_matters", call.line, "two rounds of the loop use the same file")
 
-    def _paths_of(self, capability: str, run: PreparedCall) -> list[str]:
-        """The files and folders one call works on, as far as they are known."""
+    def _paths_of(self, capability: str, run: PreparedCall, *, only_made: bool = False) -> list[str]:
+        """The files and folders one call works on, as far as they are known. ``only_made``: those it makes."""
         try:
             parameters = self.record.table.parameters_of(run.tool, capability, run.arguments)
         except ValueError:  # it cannot run
             return []
-        values = [value for name, value in parameters.items() if takes_file(capability, name)]
+        wanted = makes_path if only_made else takes_file
+        values = [value for name, value in parameters.items() if wanted(capability, name)]
         every = [path for value in values for path in (value if isinstance(value, list) else [value])]
         return [posixpath.normpath(path) for path in every if isinstance(path, str) and path]
 
@@ -206,13 +208,16 @@ class ScriptRunner:
             raise ScriptStepError(ScriptErrorCode.SCRIPT_ERROR, call.line, str(err)) from err
         values = {name: every[name] for name in call.computed if name in every}
         for name in values:
-            if why := ref_denied(capability, name):
+            if why := refused_in_script(capability, name):
                 raise ScriptStepError("value_not_allowed", call.line, why)
         values = self._fitted(task, call, values)
         metadata: dict[str, Any] = {}
         records = [self._record_of(name, value, call) for name, value in values.items()]
+        bound = [name for name in values if bound_value(capability, name) is not None]
         for name, value in values.items():
-            if takes_file(capability, name):
+            if name in bound:
+                self._check_bound(task, call, run, name, value, outcomes)
+            elif takes_file(capability, name):
                 self._check_path(task, call, name, value, outcomes, metadata)
         untrusted = {step for step, outcome in outcomes.items() if outcome.untrusted}
         tainted = {
@@ -221,7 +226,7 @@ class ScriptRunner:
         }
         if tainted:
             metadata[TAINTED_INPUTS_KEY] = sorted({*((task.metadata or {}).get(TAINTED_INPUTS_KEY) or ()), *tainted})
-        return Ready(values, metadata, records)
+        return Ready(values, metadata, records, asks_again=tuple(bound))
 
     def _fitted(self, task: TaskSpec, call: ScriptCall, values: dict[str, JsonValue]) -> dict[str, JsonValue]:
         """The values as the capability declares them; ``"5"`` becomes 5 where a number is needed."""
@@ -237,6 +242,66 @@ class ScriptRunner:
         if kind.size_bytes > MAX_INLINE_BYTES:
             raise ScriptStepError("value_too_large", call.line, f"`{name}` is longer than {MAX_INLINE_BYTES} bytes")
         return {"param": name, "from_steps": list(call.reads), "kind": kind.kind.value, "size_bytes": kind.size_bytes}
+
+    def _check_bound(
+        self,
+        task: TaskSpec,
+        call: ScriptCall,
+        run: PreparedCall,
+        name: str,
+        value: JsonValue,
+        outcomes: Mapping[str, StepOutcome],
+    ) -> None:
+        """The value of an action that asks every time: one the script wrote itself, or exactly one a result names.
+
+        Stricter than ``_check_path``: nothing is put together from a name and a folder unless it gives a listed file."""
+        sources = {step: outcomes[step] for step in (*call.reads, *call.decided_by) if step in outcomes}
+        if bound_value(task.capability or "", name) is BoundValue.CONTAINER:
+            known = self._containers(sources, task.preferred_device)
+            problem = "is not a container docker.ps of that device returned"
+        else:
+            sender = self.record.table.tools[run.tool].device
+            listed = {
+                found.path
+                for step, one in sources.items()
+                for found in self._files(step, one)
+                if found.device == sender
+            }
+            known = listed | self._made_on(sender, task.id, outcomes)
+            problem = "is not a file a listing on the sending device returned or an earlier step made there"
+        if not isinstance(value, str) or value not in known | self._written_out(value):
+            raise ScriptStepError("value_not_from_result", call.line, f"`{name}` {problem}")
+
+    def _written_out(self, value: str) -> set[str]:
+        """``value`` when the script wrote it: as one text, or behind a folder it names. Not a whole folder."""
+        in_folder = any(
+            value.startswith(f"{folder}/") and value.removeprefix(folder).lstrip("/") in self._written
+            for folder in self._folders
+        )
+        return {value} if (value in self._written or in_folder) and ".." not in value.split("/") else set()
+
+    def _containers(self, sources: Mapping[str, StepOutcome], device: str | None) -> set[str]:
+        return {
+            row["name"]
+            for step, outcome in sources.items()
+            if outcome.capability == LIST_CONTAINERS and outcome.device_id == device
+            for output in outcome.outputs()
+            for row in seen(self.view_of(step), output)
+            if isinstance(row["name"], str)
+        }
+
+    def _made_on(self, device: str, step: str, outcomes: Mapping[str, StepOutcome]) -> set[str]:
+        """The files the steps before ``step`` wrote or copied to on ``device``."""
+        made: set[str] = set()
+        for earlier, outcome in outcomes.items():
+            if earlier == step or outcome.device_id != device or outcome.error is not None:
+                continue
+            calls = arguments_of(self._program, earlier, RunHost(self.record.table, outcomes), self.record.clock)
+            for run in () if isinstance(calls, ScriptFailure) else calls.runs:
+                worked = outcome.rounds is None or ((one := outcome.round(run.key.round)) is not None and one.ok)
+                if worked:
+                    made.update(self._paths_of(outcome.capability, run, only_made=True))
+        return made
 
     def _check_path(
         self,

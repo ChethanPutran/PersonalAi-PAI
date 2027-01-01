@@ -56,6 +56,8 @@ class World:
     specs: dict[str, TaskSpec] = field(default_factory=dict)  # what reached the devices, in order
     notified: list[tuple[str, str]] = field(default_factory=list)
     notes: list[tuple[str, str]] = field(default_factory=list)
+    restarted: list[str] = field(default_factory=list)
+    sent: list[tuple[str, str, str]] = field(default_factory=list)  # from, path, to
     events: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     slow: Callable[[], int] = lambda: 0  # how many turns of the event loop a step takes
 
@@ -129,6 +131,10 @@ class World:
         rows = [{"name": "web", "state": "running"}, {"name": "db", "state": "exited"}]
         return {"containers": rows if all else rows[:1]}
 
+    def docker_restart(self, _device: str, container: str) -> dict[str, Any]:
+        self.restarted.append(container)
+        return {"ok": True}
+
     def docker_logs(self, _device: str, container: str, tail: int = 100) -> dict[str, Any]:
         return {"text": f"log of {container}", "truncated": False}
 
@@ -157,6 +163,7 @@ class World:
         return {"file": "art_0123456789abcdef", "name": name}
 
     def transfer_send(self, _device: None, path: str, to_device: str, from_device: str) -> dict[str, Any]:
+        self.sent.append((from_device, path, to_device))
         return {"id": "t1", "status": "done"}
 
 

@@ -1873,6 +1873,8 @@ def _with_values(spec: TaskSpec, prepared: Ready, *, taint: bool) -> TaskSpec:
     open_names = spec.script.computed if spec.script is not None else {}
     known = {name: value for name, value in spec.parameters.items() if name not in open_names}
     marks = {name: value for name, value in prepared.metadata.items() if taint or name != TAINTED_INPUTS_KEY}
+    if prepared.asks_again:
+        marks[TAINTED_INPUTS_KEY] = sorted({*marks.get(TAINTED_INPUTS_KEY, ()), *prepared.asks_again})
     return dataclasses.replace(
         spec, parameters={**known, **prepared.parameters}, metadata={**(spec.metadata or {}), **marks}
     )

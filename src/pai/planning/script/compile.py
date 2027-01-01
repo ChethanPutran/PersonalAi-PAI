@@ -21,7 +21,8 @@ from pai.planning.goal_decomposer import checked_task
 from pai.planning.models import STEP_TITLE_MAX_CHARS, ScriptCall, ScriptCallForm, TaskSpec
 from pai.planning.plan_links import link_made_files
 from pai.planning.planning_inputs import PlanningInputs
-from pai.planning.references import REF_KEY, computed, ref_denied
+from pai.planning.references import REF_KEY, computed
+from pai.planning.script.bound import LIST_CONTAINERS, BoundValue, bound_value, refused_in_script
 from pai.planning.script.catalogue import TEMP, ScriptCatalogue
 from pai.planning.script.errors import ScriptErrorCode
 from pai.planning.script.host import RunHost
@@ -236,8 +237,9 @@ class _Compiler:
         elif call.capability == CREATE_FILE and "append" in parameters:
             raise ScriptNotSupported("a file PAI holds cannot be added to", line)
         for name in later:
-            if why := ref_denied(call.capability, name):
+            if why := refused_in_script(call.capability, name):
                 raise ScriptNotSupported(why, line)
+            self._refuse_container_from_elsewhere(step, name)
             self._refuse_path_from_text(step, name)
         try:
             task = checked_task(
@@ -297,6 +299,17 @@ class _Compiler:
         sources = read | step.use.decided_by
         if not any(self._gives_files(self._steps[source]) for source in sources if source in self._steps):
             raise ScriptNotSupported("a path that no listing returned", step.use.site.line)
+
+    def _refuse_container_from_elsewhere(self, step: _Step, parameter: str) -> None:
+        """Only a name ``docker.ps`` of the same device returned, or one the script wrote itself in a loop."""
+        if bound_value(step.call.capability, parameter) is not BoundValue.CONTAINER:
+            return
+        read = {*chain.from_iterable(step.use.reads[name] for name in step.later)}
+        if not read and step.in_loop:
+            return
+        sources = [self._steps[source].call for source in read | step.use.decided_by if source in self._steps]
+        if not any(call.capability == LIST_CONTAINERS and call.device == step.call.device for call in sources):
+            raise ScriptNotSupported("a container that docker.ps of that device did not return", step.use.site.line)
 
     @staticmethod
     def _gives_files(step: _Step) -> bool:

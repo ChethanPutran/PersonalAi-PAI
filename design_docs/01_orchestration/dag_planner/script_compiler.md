@@ -264,7 +264,7 @@ Steps without a device count as one device called PAI. Inside a loop, changes ru
 - **Today's checks.** `goal_decomposer.checked_task` puts one step through `_normalize_tasks`, with the parameters that come later taken out of the schema. The verifier also checks the placeholders
   (`_validate_computed`): only in a step of a script, never where a reference is refused, and only if the step waits for every result it needs.
 - `temp.send("x.md", laptop)` becomes the `$ref` JSON plans use for a file PAI holds.
-- `transfer.send` and a tool with a pinned parameter (`process.kill`, `docker.stop`) cannot take a value from a result, as in JSON plans. The goal is then planned as JSON.
+- `process.kill` and the target of a `send` cannot take a value from a result, as in JSON plans. The goal is then planned as JSON. The file of a `send` and the container of `docker.start|stop|restart` can, under the rules of PAI-ORCH-045, 4.5.
 
 - **A call that is never made is no step**: an unused helper, or what stands behind a question the script always asks. (Until version 1.5 the whole script was refused.)
 - **A path read in a text** (`server.cat(server.cat("/list").strip())`) is refused here already: the run would stop it (6.2). That leaves 28 of the 47 trial scripts for P3.
