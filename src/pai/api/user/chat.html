@@ -211,6 +211,14 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 .dlg-scope-t small{color:var(--mut)}
 .dlg-check{display:flex;gap:8px;align-items:flex-start;font-size:.88rem;color:var(--mut);margin:6px 0}
 .dlg-check input{margin-top:3px;accent-color:var(--acc)}
+.dlg-lines{display:grid;gap:6px;margin-bottom:10px;max-height:min(52vh,460px);overflow:auto}
+.dlg-line{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border:1px solid var(--bd);border-radius:10px;cursor:pointer}
+.dlg-line input{margin-top:4px;accent-color:var(--acc)}
+.dlg-line-t{display:grid;gap:2px;min-width:0}
+.dlg-line-t small{color:var(--mut)}
+.dlg-line .dlg-params{margin:4px 0 0;padding:6px 10px;font-size:.82rem;max-height:none}
+.dlg-line .dlg-params dd{overflow-wrap:anywhere}
+.dlg-line-w{color:var(--warn);font-size:.82rem}
 .dlg-input{width:100%;margin:10px 0 4px;padding:9px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit}
 .dlg-input:focus{outline:2px solid var(--acc);outline-offset:-1px}
 .dlg-places{margin:10px 0 12px;display:grid;justify-items:start;gap:6px;max-height:40vh;overflow:auto}
@@ -626,16 +634,28 @@ function stepsBox(){
     } };
 }
 /* A step of this request needs approval: show the page's own dialog; the answer goes to /tasks/{id}/confirm|deny. */
-let approvalDlg = null, approvalTask = null;
-function closeApproval(){ if (approvalDlg) { approvalDlg.close(); approvalDlg = null; approvalTask = null; } }
-/* answered on another device (or the run ended): close this dialog if it is for that step */
-function approvalAnswered(d){ if (approvalDlg && (!d || !d.task_id || d.task_id === approvalTask)) closeApproval(); }
-function askApproval(req){
-  closeApproval(); approvalTask = req.task_id;
-  approvalDlg = PAIDialogs.approval(req, { deviceName: id => deviceNames[id] || null,
+/* Several steps can wait at the same time: `approvals` says which question to show, one dialog at a time. An answer given
+   here comes back as the same events as one given on another device. */
+const approvals = PAIDialogs.questions();
+let approvalDlg = null, approvalShown = null;
+function closeApproval(){ approvals.clear(); showApproval(); }
+/* answered on another device (or the run ended): close the dialog if it is for that step, or take out its line */
+function approvalAnswered(d){
+  if (!d || !d.task_id) return closeApproval();
+  if (approvalShown && approvalShown.items && approvalDlg) approvalDlg.drop(d.task_id);
+  approvals.done(d.task_id); showApproval();
+}
+function askApproval(req){ approvals.ask(req); showApproval(); }
+function approvalGroup(g){ approvals.group(g); showApproval(); }
+function showApproval(){
+  const next = approvals.shown(); if (next === approvalShown) return;
+  if (approvalDlg) approvalDlg.close();
+  approvalShown = next; approvalDlg = null; if (!next) return;
+  const opts = { deviceName: id => deviceNames[id] || null,
     api: async (path, opts) => { const r = await fetch(API + path, { method: opts.method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(opts.body || {}) });
       if (r.status === 401) { signOut(); throw new Error("Session ended"); }
-      if (!r.ok) throw new Error(errText(await r.json().catch(() => ({})))); return r.json().catch(() => ({})); } });
+      if (!r.ok) throw new Error(errText(await r.json().catch(() => ({})))); return r.json().catch(() => ({})); } };
+  approvalDlg = next.items ? PAIDialogs.several(next, opts) : PAIDialogs.approval(next, opts);
 }
 function addHistoryBot(msg){
   const { m, b } = addBot();
@@ -870,6 +890,7 @@ async function send(text, edited){
       else if (ev === "skill.waiting") waiting = d;
       else if (ev === "confirm") askApproval(d);
       else if (ev === "confirm_done") approvalAnswered(d);
+      else if (ev === "approval_group") approvalGroup(d);
       else if (ev === "delta") { closeApproval(); reply += d.delta; b.innerHTML = markdown(reply); toBottom(); }
       else if (ev === "done") final = d;
       else if (ev === "error") failed = d.message || "Something went wrong.";

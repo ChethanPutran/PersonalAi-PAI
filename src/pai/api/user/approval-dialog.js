@@ -10,6 +10,7 @@
     session: ["For this chat", "Don't ask again for this action until the chat ends."],
     always: ["Always (90 days)", "Remember this approval. You can revoke it in Settings."],
   };
+  var GROUP_READY_MS = 600;
   var RISK = { low: "Low risk", medium: "Medium risk", high: "High risk", critical: "Critical risk" };
 
   /* The lines of the one question for everything a script reads, by device: [{device, places: [{id, text}]}]. */
@@ -26,6 +27,52 @@
   function placesBody(info, chosen) {
     var asked = ((info && info.places) || []).map(function (p) { return p.id; });
     return { scope: "once", places: asked.filter(function (id) { return chosen.indexOf(id) >= 0; }) };
+  }
+
+  /* What waits for the user, and which question to show: one about several steps, or the oldest about one step that is
+     in no such group. The one that is shown stays until it is answered, so that nothing changes under the pointer;
+     only a step that became part of a group goes over to it. */
+  function questions() {
+    var single = [], group = null, shown = null;
+    function inGroup(id) { return !!group && group.items.some(function (i) { return i.task_id === id; }); }
+    function choose() {
+      var still = shown && (shown.items ? shown === group : single.indexOf(shown) >= 0 && !inGroup(shown.task_id));
+      if (!still) shown = group || single.filter(function (q) { return !inGroup(q.task_id); })[0] || null;
+      return shown;
+    }
+    return {
+      shown: function () { return shown; },
+      /* a `confirm` event: one step waits; a step that asks again replaces its question */
+      ask: function (req) { single = single.filter(function (q) { return q.task_id !== req.task_id; }).concat(req); return choose(); },
+      /* `confirm_done`: this step has its answer, wherever it was given */
+      done: function (taskId) {
+        single = single.filter(function (q) { return q.task_id !== taskId; });
+        if (group) { group.items = group.items.filter(function (i) { return i.task_id !== taskId; }); if (!group.items.length) group = null; }
+        return choose();
+      },
+      /* an `approval_group` event: open, or over */
+      group: function (g) {
+        if (g.status === "open" && (g.items || []).length) group = { id: g.id, items: g.items.slice() };
+        else if (group && group.id === g.id) group = null;
+        return choose();
+      },
+      clear: function () { single = []; group = null; shown = null; },
+    };
+  }
+
+  /* The lines of a question about several steps: what is hard to undo on its own, before the rest. */
+  function groupParts(items) {
+    return [
+      { title: "Hard to undo", items: items.filter(function (i) { return i.alone; }) },
+      { title: "Other changes", items: items.filter(function (i) { return !i.alone; }) },
+    ].filter(function (p) { return p.items.length; });
+  }
+
+  /* The body for POST /approvals/{id}: every line has its answer, ticked or not. */
+  function groupBody(items, unticked) {
+    var ids = items.map(function (i) { return i.task_id; });
+    return { approve: ids.filter(function (id) { return unticked.indexOf(id) < 0; }),
+             decline: ids.filter(function (id) { return unticked.indexOf(id) >= 0; }) };
   }
 
   /* The /confirm body for the user's choice. `info` is the server's confirmation object. */
@@ -224,7 +271,78 @@
     return { close: close };
   }
 
-  var api = { buildBody: buildBody, placeGroups: placeGroups, placesBody: placesBody, ask: ask, promptText: promptText, approval: approval, SCOPE_TEXT: SCOPE_TEXT };
+  /* One question for several steps that wait (`group` of `questions`). `opts` as for `approval`.
+     Returns {close(), drop(taskId)}: a step that was answered elsewhere loses its line, the other ticks stay. What
+     became of each step comes back as events, also of those the server did not take the answer for. */
+  function several(group, opts) {
+    var items = group.items.slice(), unticked = [], closed = false, busy = false, ready = false;
+    var m = modal("dlg-t", function () { answer(false); });
+    var t = el("h2", "dlg-title"); t.id = "dlg-t";
+    var list = el("div", "dlg-lines"), err = el("p", "dlg-err"); err.setAttribute("role", "alert"); err.hidden = true;
+    var no = el("button", "btn", "No to all"), ok = el("button", "btn primary"); no.type = ok.type = "button";
+    function buttons() {
+      var n = items.length - unticked.length;
+      ok.textContent = n === items.length ? "Allow all " + n : "Allow selected (" + n + ")";
+      ok.disabled = busy || !ready || !n; no.disabled = busy;
+    }
+    function line(item) {
+      var info = item.confirmation || {}, lab = el("label", "dlg-line"), cb = el("input"), what = el("span", "dlg-line-t");
+      cb.type = "checkbox"; cb.checked = unticked.indexOf(item.task_id) < 0;
+      cb.onchange = function () {
+        unticked = unticked.filter(function (id) { return id !== item.task_id; });
+        if (!cb.checked) unticked.push(item.task_id);
+        buttons();
+      };
+      var device = (opts.deviceName && info.device_id && opts.deviceName(info.device_id)) || "";
+      what.append(el("b", "", item.title), el("small", "", (info.capability || "") + (device ? " on " + device : "")));
+      // Name and value in two columns: a value of several lines cannot look like another parameter.
+      var dl = el("dl", "dlg-params");
+      (info.facts || []).concat(info.parameters_summary || []).forEach(function (p) {
+        dl.append(el("dt", "", p.name), el("dd", "", p.value_preview));
+      });
+      if (dl.children.length) what.append(dl);
+      if ((info.untrusted_inputs || []).length)
+        what.append(el("span", "dlg-line-w", info.untrusted_inputs.every(function (n) { return n === "condition"; })
+          ? "This runs because of something PAI read." : "Part of this came from something PAI read."));
+      lab.append(cb, what); return lab;
+    }
+    function draw() {
+      t.textContent = "PAI wants to do " + items.length + (items.length === 1 ? " thing" : " things");
+      list.replaceChildren();
+      groupParts(items).forEach(function (part, _, all) {
+        if (all.length > 1 || part.items[0].alone) list.append(el("span", "dlg-k", part.title));
+        part.items.forEach(function (item) { list.append(line(item)); });
+      });
+      buttons();
+    }
+    draw();
+    m.card.append(t, el("p", "dlg-body", "Only this once. What you leave out does not run; the rest goes on without it."), list, err);
+    var bar = el("div", "dlg-actions"); bar.append(no, ok); m.card.append(bar);
+    no.onclick = function () { answer(false); }; ok.onclick = function () { answer(true); };
+    no.focus();                                    // the safe choice has focus
+    // It can take the place of a question about one step: a click that was meant for that one must not allow these.
+    setTimeout(function () { ready = true; buttons(); }, GROUP_READY_MS);
+
+    function close() { if (closed) return; closed = true; m.close(); }
+    async function answer(yes) {
+      if (busy || closed || (yes && ok.disabled)) return; busy = true; buttons(); err.hidden = true;
+      var ids = items.map(function (i) { return i.task_id; });
+      try {
+        await opts.api("/approvals/" + encodeURIComponent(group.id), { method: "POST", body: groupBody(items, yes ? unticked : ids) });
+        close();
+      } catch (e) {
+        busy = false; buttons();
+        err.textContent = (e && e.message) || "That did not work. Try again."; err.hidden = false;
+      }
+    }
+    return { close: close, drop: function (id) {
+      items = items.filter(function (i) { return i.task_id !== id; });
+      unticked = unticked.filter(function (one) { return one !== id; });
+      draw();
+    } };
+  }
+
+  var api = { questions: questions, groupParts: groupParts, groupBody: groupBody, several: several, buildBody: buildBody, placeGroups: placeGroups, placesBody: placesBody, ask: ask, promptText: promptText, approval: approval, SCOPE_TEXT: SCOPE_TEXT };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PAIDialogs = api;
 })(typeof window !== "undefined" ? window : globalThis);

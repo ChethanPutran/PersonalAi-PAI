@@ -45,3 +45,48 @@ test("the answer names the chosen places, only ones the server asked about, for 
   assert.deepEqual(d.placesBody(reading, ["3", "1"]), { scope: "once", places: ["1", "3"] });
   assert.deepEqual(d.placesBody(reading, ["9"]), { scope: "once", places: [] });
 });
+
+// ---------- one question for several steps (PAI-ORCH-045, 4.2)
+const step = (id, o = {}) => ({ task_id: id, title: `Step ${id}`, alone: false, confirmation: info({ capability: "files.write" }), ...o });
+const open = (id, ...ids) => ({ id, status: "open", items: ids.map(i => step(i)) });
+
+test("every line has an answer, and only the ticked ones are allowed", () => {
+  const items = ["a", "b", "c"].map(i => step(i));
+  assert.deepEqual(d.groupBody(items, []), { approve: ["a", "b", "c"], decline: [] });
+  assert.deepEqual(d.groupBody(items, ["b"]), { approve: ["a", "c"], decline: ["b"] });
+  assert.deepEqual(d.groupBody(items, ["a", "b", "c"]), { approve: [], decline: ["a", "b", "c"] });
+});
+test("what is hard to undo comes first, under its own title", () => {
+  const parts = d.groupParts([step("a"), step("b", { alone: true })]);
+  assert.deepEqual(parts.map(p => [p.title, p.items.map(i => i.task_id)]), [["Hard to undo", ["b"]], ["Other changes", ["a"]]]);
+});
+test("a group takes the place of the questions about its steps", () => {
+  const q = d.questions();
+  assert.equal(q.ask({ task_id: "a" }).task_id, "a");
+  assert.equal(q.ask({ task_id: "b" }).task_id, "a", "the one that is shown stays");
+  assert.equal(q.group(open("g", "a", "b")).id, "g");
+  assert.equal(q.group({ id: "g", status: "answered", items: [] }).task_id, "a", "what was left out of the answer is asked by itself");
+  assert.equal(q.done("a").task_id, "b");
+  assert.equal(q.done("b"), null);
+});
+test("a question that is in no group stays on the screen until it is answered", () => {
+  const q = d.questions();
+  q.ask({ task_id: "shell" });
+  assert.equal(q.group(open("g", "a", "b")).task_id, "shell");
+  assert.equal(q.done("shell").id, "g");
+});
+test("a step that was answered elsewhere leaves the group, and the last one ends it", () => {
+  const q = d.questions();
+  const shown = q.group(open("g", "a", "b"));
+  assert.equal(q.done("a"), shown, "the same question, so its dialog stays");
+  assert.deepEqual(shown.items.map(i => i.task_id), ["b"]);
+  assert.equal(q.done("b"), null);
+});
+test("the end of another group changes nothing; a new one replaces the old one", () => {
+  const q = d.questions();
+  q.group(open("g", "a", "b"));
+  assert.equal(q.group({ id: "old", status: "expired", items: [] }).id, "g");
+  assert.equal(q.group(open("h", "b", "c")).id, "h");
+  q.clear();
+  assert.equal(q.shown(), null);
+});

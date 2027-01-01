@@ -9,28 +9,12 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../core/api/api_client.dart';
+import '../plugins/permissions/approval_group.dart';
 import '../plugins/permissions/permission_models.dart';
+import 'open_questions.dart';
 import 'task_service.dart';
 
-class PendingConfirmation {
-  final String taskId;
-  final String capability;
-  final Map<String, dynamic> parameters;
-  final String reason;
-
-  /// What the approval dialog shows: risk, parameter summary and — from the server — which
-  /// scopes (once / session / always) and parameter bindings may be offered. Built from the
-  /// event's `confirmation` block; older events without one get a "once only" request.
-  final ConfirmationRequest request;
-
-  PendingConfirmation({
-    required this.taskId,
-    required this.capability,
-    required this.parameters,
-    required this.reason,
-    ConfirmationRequest? request,
-  }) : request = request ?? ConfirmationRequest.legacy(capability: capability, parameters: parameters, reason: reason);
-}
+export 'open_questions.dart' show PendingConfirmation;
 
 /// The WebSocket that carries `task.*` events (incl. `task.confirmation_requested`) for one chat session:
 /// `WS /tasks/{session_id}/stream?ticket=<single use>` (ISS-0442; `?token=<jwt>` only from a server without tickets).
@@ -59,13 +43,21 @@ class ConfirmationService extends ChangeNotifier {
   WebSocketChannel? _ws;
   StreamSubscription? _sub;
 
-  PendingConfirmation? _pending;
-  PendingConfirmation? get pending => _pending;
+  final _questions = OpenQuestions();
+
+  /// The step the user is asked about; null while [group] is asked, or nothing waits.
+  PendingConfirmation? get pending => _questions.pending;
+
+  /// Several steps that are asked about together (PAI-ORCH-045, 4.2).
+  ApprovalGroup? get group => _questions.group;
 
   /// A step can ask twice (a connected service has its own question). The second one may arrive before the answer to
-  /// the first has returned: it is kept until then, so that finishing the first does not close it.
+  /// the first has returned: what arrives meanwhile is kept until then, so that finishing the first does not close it.
   bool _answering = false;
-  dynamic _nextQuestion;
+  final List<dynamic> _later = [];
+
+  /// Counts the messages and answers, so that [lookUp] can tell that its list is old.
+  int _changes = 0;
   bool _disposed = false;
 
   ConfirmationService({required this.api, required this.sessionId});
@@ -97,30 +89,54 @@ class ConfirmationService extends ChangeNotifier {
 
   /// Shows what already waits for approval in this chat and drops a question that was answered meanwhile.
   Future<void> lookUp() async {
-    final before = _pending;
+    final before = _changes;
     try {
       final waiting = [
         for (final t in await TaskService(api).getTasks(status: 'paused'))
-          if (t.awaitingConfirmation && t.sessionId == sessionId && t.confirmation!.isForDevice(api.deviceId)) t,
-      ];
-      // Anything that arrived or was answered during the request is newer than this list.
-      if (_disposed || _answering || !identical(before, _pending)) return;
-      if (before != null && waiting.any((t) => t.id == before.taskId)) return;
-      if (before == null && waiting.isEmpty) return;
-      final next = waiting.firstOrNull;
-      _pending = next == null
-          ? null
-          : PendingConfirmation(
-              taskId: next.id,
-              capability: next.confirmation!.capability,
+          if (t.awaitingConfirmation && t.sessionId == sessionId && t.confirmation!.isForDevice(api.deviceId))
+            PendingConfirmation(
+              taskId: t.id,
+              capability: t.confirmation!.capability,
               parameters: const {},
-              reason: next.confirmation!.reason ?? '',
-              request: next.confirmation,
-            );
-      notifyListeners();
+              reason: t.confirmation!.reason ?? '',
+              request: t.confirmation,
+            ),
+      ];
+      final group = waiting.length < 2 ? null : await _openGroup();
+      // Anything that arrived or was answered during the requests is newer than this list.
+      if (_disposed || _answering || before != _changes) return;
+      _update(() => _questions.replace(waiting, group));
     } on Object catch (e) {
       debugPrint('[ConfirmationService] Could not look up what waits for approval: $e');
     }
+  }
+
+  /// The open question about several steps of this chat. Null as well when the server cannot say (an older one has no
+  /// such route): then each step is asked by itself.
+  Future<ApprovalGroup?> _openGroup() async {
+    try {
+      final body = await api.get('/approvals');
+      final groups = body is Map && body['groups'] is List ? body['groups'] as List : const [];
+      return groups.map(ApprovalGroup.tryParseOpen).nonNulls.where(_isHere).firstOrNull;
+    } on ApiException catch (e) {
+      debugPrint('[ConfirmationService] No questions about several steps: ${e.statusCode}');
+      return null;
+    }
+  }
+
+  bool _isHere(ApprovalGroup group) =>
+      (group.sessionId == null || group.sessionId == sessionId) && _forThisDevice(group.requestedByDevice);
+
+  /// Asked for by ANOTHER of the user's devices (e.g. the desktop started an agent that acts on this phone): that
+  /// device's user answers it, not this one.
+  bool _forThisDevice(String? by) => by == null || by.isEmpty || api.deviceId == null || by == api.deviceId;
+
+  /// Applies [change]; the listeners hear of it only when another question, or other steps, are to be shown.
+  void _update(void Function() change) {
+    final (pending, group) = (_questions.pending, _questions.group);
+    change();
+    if (_disposed) return;
+    if (!identical(pending, _questions.pending) || !identical(group, _questions.group)) notifyListeners();
   }
 
   Future<void> connect() async {
@@ -175,41 +191,68 @@ class ConfirmationService extends ChangeNotifier {
     try {
       _failures = 0;
       final data = raw is String ? jsonDecode(raw) : raw;
-      if (data is Map && (data['type'] ?? data['event']) == 'task.confirmation_resolved') {
-        // Answered on another screen or device (the pop-up over other apps, the web).
-        if (!_answering && _pending != null && _pending!.taskId == (data['task_id'] ?? data['id'])) {
-          _pending = null;
-          notifyListeners();
-        }
+      if (data is! Map) return;
+      final type = data['event'] ?? data['type']; // a task's payload can have a "type" of its own
+      if (type != 'task.confirmation_requested' && type != 'task.confirmation_resolved' && type != 'approval.group') {
         return;
       }
-      if (data is Map &&
-          (data['type'] == 'task.confirmation_requested' || data['event'] == 'task.confirmation_requested')) {
-        final capability = data['capability'] as String? ?? 'Unknown Capability';
-        final parameters = Map<String, dynamic>.from(data['parameters'] ?? {});
-        final reason = data['reason'] as String? ?? '';
-        final request = data['confirmation'] is Map
-            ? ConfirmationRequest.fromJson(data['confirmation'], fallbackCapability: capability)
-            : null;
-        // Asked for by ANOTHER of the user's devices (e.g. the desktop started an agent that acts on this
-        // phone): that device's user answers it, not this one.
-        final by = (data['requested_by_device'] ?? request?.requestedByDevice)?.toString();
-        if (by != null && by.isNotEmpty && api.deviceId != null && by != api.deviceId) return;
-        if (_answering) {
-          _nextQuestion = raw;
-          return;
-        }
-        _pending = PendingConfirmation(
-          taskId: (data['task_id'] ?? data['id']) as String,
-          capability: capability,
-          parameters: parameters,
-          reason: reason,
-          request: request,
-        );
-        notifyListeners();
+      if (_answering) {
+        _later.add(raw);
+        return;
+      }
+      _changes++;
+      switch (type) {
+        case 'task.confirmation_requested':
+          _asked(data);
+        case 'task.confirmation_resolved': // here, on another screen or device (the pop-up over other apps, the web)
+          _update(() => _questions.done((data['task_id'] ?? data['id']).toString()));
+        case 'approval.group':
+          final group = ApprovalGroup.tryParseOpen(data);
+          if (group == null) {
+            _update(() => _questions.close(data['id'].toString()));
+          } else if (_isHere(group)) {
+            _update(() => _questions.open(group));
+          }
       }
     } catch (e) {
       debugPrint('[ConfirmationService] Error parsing incoming WS message: $e');
+    }
+  }
+
+  void _asked(Map<dynamic, dynamic> data) {
+    final capability = data['capability'] as String? ?? 'Unknown Capability';
+    final request = data['confirmation'] is Map
+        ? ConfirmationRequest.fromJson(data['confirmation'], fallbackCapability: capability)
+        : null;
+    if (!_forThisDevice((data['requested_by_device'] ?? request?.requestedByDevice)?.toString())) return;
+    final question = PendingConfirmation(
+      taskId: (data['task_id'] ?? data['id']) as String,
+      capability: capability,
+      parameters: Map<String, dynamic>.from(data['parameters'] ?? {}),
+      reason: data['reason'] as String? ?? '',
+      request: request,
+    );
+    _update(() => _questions.ask(question));
+  }
+
+  /// Runs [send]; a refusal of the server is thrown as [ConfirmationException], so that the dialog can show it and the
+  /// question stays. What arrives meanwhile is handled afterwards, once the open dialog has closed itself.
+  Future<T> _answer<T>(Future<T> Function() send) async {
+    _answering = true;
+    try {
+      return await send();
+    } on ApiException catch (e) {
+      debugPrint('[ConfirmationService] answer rejected: ${e.statusCode} ${e.body}');
+      if (const {400, 403, 404, 409, 422}.contains(e.statusCode)) {
+        throw ConfirmationException.fromBody(e.statusCode, e.body);
+      }
+      rethrow;
+    } finally {
+      _answering = false;
+      _changes++;
+      final later = [..._later];
+      _later.clear();
+      if (later.isNotEmpty) Timer.run(() => _disposed ? null : later.forEach(handleMessage));
     }
   }
 
@@ -217,53 +260,54 @@ class ConfirmationService extends ChangeNotifier {
   /// dialog calls this). Unlike [confirm] it does NOT swallow server errors: a 409/422 is
   /// thrown as [ConfirmationException] so the dialog can show it and keep the task pending.
   Future<void> confirmWith(ConfirmationDecision decision) async {
-    final taskId = _pending?.taskId;
+    final taskId = pending?.taskId;
     if (taskId == null) {
       throw const ConfirmationException('There is nothing waiting for approval.');
     }
-    _answering = true;
+    await _answer(() => api.post('/tasks/$taskId/confirm', decision.toBody()));
+    _update(() => _questions.done(taskId));
+  }
+
+  /// Answers the steps of [group]: those in [approve] may run, this once; those in [decline] do not. When the
+  /// server did not take the answer for one of them, [lookUp] finds out whether it still waits, and for what.
+  Future<void> answerGroup({required List<String> approve, required List<String> decline}) async {
+    final id = group?.id;
+    if (id == null) {
+      throw const ConfirmationException('There is nothing waiting for approval.');
+    }
+    final dynamic body;
     try {
-      await api.post('/tasks/$taskId/confirm', decision.toBody());
-    } on ApiException catch (e) {
-      debugPrint('[ConfirmationService] confirm($taskId) rejected: ${e.statusCode} ${e.body}');
-      if (e.statusCode == 409 || e.statusCode == 422 || e.statusCode == 400 || e.statusCode == 403) {
-        throw ConfirmationException.fromBody(e.statusCode, e.body);
+      body = await _answer(() => api.post('/approvals/$id', {'approve': approve, 'decline': decline}));
+    } on ConfirmationException catch (e) {
+      if (e.statusCode != 404) rethrow;
+      // Answered on another screen, or its request ended, and this device did not hear of it.
+      _update(() => _questions.close(id));
+      unawaited(lookUp());
+      return;
+    }
+    final results = body is Map && body['results'] is List ? body['results'] as List : const [];
+    _update(() {
+      for (final taskId in [...approve, ...decline]) {
+        _questions.done(taskId);
       }
-      rethrow;
-    } finally {
-      _answering = false;
-      final next = _nextQuestion;
-      _nextQuestion = null;
-      // After the open dialog closed itself.
-      if (next != null) Timer.run(() => _disposed ? null : handleMessage(next));
-    }
-    _pending = null;
-    notifyListeners();
+      _questions.close(id);
+    });
+    if (results.any((one) => one is Map && one['outcome'] == 'not_answered')) unawaited(lookUp());
   }
 
-  Future<void> confirm() async {
-    if (_pending == null) return;
-    final taskId = _pending!.taskId;
-    try {
-      await api.post('/tasks/$taskId/confirm', {});
-    } catch (e) {
-      debugPrint('[ConfirmationService] Failed to confirm task $taskId: $e');
-    } finally {
-      _pending = null;
-      notifyListeners();
-    }
-  }
+  Future<void> confirm() => _answerQuietly('confirm');
 
-  Future<void> deny() async {
-    if (_pending == null) return;
-    final taskId = _pending!.taskId;
+  Future<void> deny() => _answerQuietly('deny');
+
+  Future<void> _answerQuietly(String verb) async {
+    final taskId = pending?.taskId;
+    if (taskId == null) return;
     try {
-      await api.post('/tasks/$taskId/deny', {});
+      await _answer(() => api.post('/tasks/$taskId/$verb', {}));
     } catch (e) {
-      debugPrint('[ConfirmationService] Failed to deny task $taskId: $e');
+      debugPrint('[ConfirmationService] Failed to $verb task $taskId: $e');
     } finally {
-      _pending = null;
-      notifyListeners();
+      _update(() => _questions.done(taskId));
     }
   }
 

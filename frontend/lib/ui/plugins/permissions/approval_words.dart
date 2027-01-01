@@ -115,7 +115,15 @@ String? approvalNote(ConfirmationRequest r) {
   return null;
 }
 
-/// The warning when part of the request came from content PAI read.
-String untrustedWarning(ConfirmationRequest r) =>
-    'Part of this ${r.capability == 'shell.exec' ? 'command' : 'request'} came from something PAI read (a web page, '
-    'a file or a message).';
+/// The mark for an action that a condition on something PAI read let through (`CONDITION` in `pai.planning.taint`).
+const String _condition = 'condition';
+
+/// The warning when part of the request came from content PAI read, or when that content decided that it runs.
+String untrustedWarning(ConfirmationRequest r) {
+  final what = r.capability == 'shell.exec' ? 'command' : 'request';
+  const source = 'something PAI read (a web page, a file or a message)';
+  if (r.untrustedInputs.every((name) => name == _condition) && r.untrustedInputs.isNotEmpty) {
+    return 'This $what runs because of $source.';
+  }
+  return 'Part of this $what came from $source.';
+}
