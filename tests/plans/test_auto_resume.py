@@ -16,7 +16,7 @@ def row(**over):
         "kind": "initial",
         "created_at": NOW - timedelta(minutes=5),
         "extra": {"origin": "user_direct"},
-        "tasks": [{"id": "a", "capability": "files.read"}, {"id": "b", "capability": "mail.send"}],
+        "tasks": [{"id": "a", "capability": "files.read"}, {"id": "b", "capability": "files.write"}],
     }
     base.update(over)
     return base
@@ -51,11 +51,19 @@ def test_ineligible_reasons(over, reason):
 
 
 def test_an_irreversible_step_that_has_not_completed_keeps_the_plan_manual():
-    assert why(row(), irreversible={"mail.send"}) == "irreversible_step_left"
+    assert why(row(), irreversible={"files.write"}) == "irreversible_step_left"
+
+
+@pytest.mark.parametrize("capability", ["files.delete", "notifications.send", "shell.exec", "somebody.elses"])
+def test_a_step_that_must_not_happen_twice_keeps_the_plan_manual_without_any_declaration(capability: str) -> None:
+    """No plugin declares `sideEffects`, so the table in code has to know it (ISS-0520)."""
+    tasks = [{"id": "a", "capability": "files.read"}, {"id": "b", "capability": capability}]
+    assert why(row(tasks=tasks)) == "irreversible_step_left"
+    assert why(row(tasks=tasks), completed={"b"}) is None
 
 
 def test_an_irreversible_step_that_already_completed_does_not_block():
-    assert why(row(), completed={"b"}, irreversible={"mail.send"}) is None
+    assert why(row(), completed={"b"}, irreversible={"files.write"}) is None
 
 
 def test_a_naive_timestamp_from_sqlite_is_read_as_utc():

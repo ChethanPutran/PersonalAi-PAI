@@ -44,6 +44,7 @@ from typing import Any
 
 from pai.planning.recovery import REPLANNABLE
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
+from pai.security.risk.effects import safe_to_repeat
 from pai.tasks.failure import FailureClass
 
 
@@ -280,7 +281,9 @@ def unsafe_timeouts(
         if _class(cls) is not FailureClass.TIMEOUT:
             continue
         task = by_id.get(step) or {}
-        if task.get("retryable") is False or str(task.get("capability") or "") in unsafe_capabilities:
+        capability = str(task.get("capability") or "")
+        unsafe = capability in unsafe_capabilities or not safe_to_repeat(capability, task.get("parameters"))
+        if unsafe or task.get("retryable") is False:
             out.append(step)
     return sorted(out)
 

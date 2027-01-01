@@ -228,14 +228,18 @@ A computed parameter is stored as `{"$computed": "<its text>"}`. `ref_denied`, t
 
 ```python
 class CapabilityEffect(StrEnum):
-    READS = "reads"                  # stage_first.only_reads, plus readers that ask: docker.logs, docker.inspect, process.list,
-                                     # network.check, clipboard.read, notifications.read, contacts.*, app.list, device.info
+    READS = "reads"                  # stage_first.only_reads, plus readers that ask: docker.logs, process.list, clipboard.read, ...
     CHANGES = "changes"              # also camera, screen and location: they look at the person, so they are never "just reading"
-    HARD_TO_UNDO = "hard_to_undo"    # files.delete, files.move, process.kill, docker.stop/restart, everything that reaches others
+    HARD_TO_UNDO = "hard_to_undo"    # files.delete, files.move, process.kill, docker.stop/restart, a command, a key press, a click,
+                                     # a form, an agent of its own, everything that reaches others or costs money
 
-
-def effect_of(capability: str, parameters: Mapping[str, Any]) -> CapabilityEffect: ...   # overwrite=true makes a copy hard to undo
+def effect_of(capability, parameters) -> CapabilityEffect: ...   # overwrite=true makes a copy hard to undo
+def safe_to_repeat(capability, parameters) -> bool: ...          # asked before PAI runs something again by itself
 ```
+
+**Built** on 2027-01-01 (ISS-0520). "Can it be undone" and "may it happen twice" are two questions: a notification is harmless to approve in a group, but must not be sent twice. So `safe_to_repeat` also refuses
+a notification, a sound, `media.control` and a write with `append`. It is asked by the automatic retry after an unknown outcome (`tasks/manager.py`), the automatic resume (`plans/auto_resume.py`) and "try again"
+(`orchestration/retry_request.py`). A plugin's own `sideEffects` can only make it stricter. Not changed: a single step interrupted by a restart is still sent again under its idempotency key, unless it is declared not retryable.
 
 Connected services take it from their tool's `effect`. **A capability that is not in the table is `HARD_TO_UNDO`**, and a test fails until every plugin capability and built-in has an entry. `only_reads` stays the smaller list it is.
 
@@ -380,7 +384,7 @@ other ("never called, put `@every` above it", then "`@every` needs a fixed time"
 | # | Work item | File |
 |---|---|---|
 | 1 | Record keeps `script`, `after` (`foreach`: done, ISS-0519) | `plans/record.py`, `planning/models.py` |
-| 2 | Table of effects (5.4), also used by `capability_effects.repeat_needs_user` and the automatic retry (ISS-0520); own small pull request | `security/risk/effects.py`, `orchestration/capability_effects.py`, `tasks/manager.py` |
+| 2 | Table of effects (5.4): **done** (ISS-0520) | `security/risk/effects.py`, `plans/auto_resume.py`, `orchestration/retry_request.py`, `tasks/manager.py` |
 | 3 | Sites, what a call reads, order, `TaskSpec`s; anything with `if`, `for`, `try` around a call is "not supported yet" | `script/sites.py`, `script/compile.py` |
 | 4 | `after`, `NOT_NEEDED`, `prepare` before a start | `planning/dag_scheduler.py`, `script/runner.py` |
 | 5 | Checks at run time, taint | `script/runner.py`, `planning/references.py`, `planning/taint.py` |

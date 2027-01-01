@@ -506,10 +506,10 @@ async def test_a_broken_attempt_store_never_fails_the_task(rig):
     assert out.status == "completed"
 
 
-def _contract(**k):
+def _contract(capability="notification.send", **k):
     from rig import FakeResolver
 
-    return FakeResolver(contracts_by_capability={"notification.send": k})
+    return FakeResolver(contracts_by_capability={capability: k})
 
 
 async def test_a_result_that_breaks_a_postcondition_fails_the_task_and_is_not_retried(rig):
@@ -542,14 +542,25 @@ async def test_a_result_that_meets_its_postconditions_completes_normally(rig):
     assert out.status == "completed"
 
 
-async def test_an_irreversible_action_is_not_re_sent_after_an_unknown_outcome(rig):
+@pytest.mark.parametrize(
+    ("capability", "declared"),
+    [
+        ("files.mkdir", "irreversible"),  # the plugin's own word can only make it stricter
+        ("files.delete", None),
+        ("notifications.send", None),
+        ("somebody.elses", "none"),  # a plugin's word does not make an unknown action safe
+    ],
+)
+async def test_an_irreversible_action_is_not_re_sent_after_an_unknown_outcome(rig, capability, declared):
     dev = SilentDevice(rig)  # receives the call, never answers: a timeout
     tm = await rig.make_tm(
         TaskRetryPolicy(default_max_retries=3, base_delay_seconds=0.01, jitter=0.0),
-        resolver=_contract(sideEffects="irreversible"),
+        resolver=_contract(capability, sideEffects=declared),
     )
     out = await asyncio.wait_for(
-        DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("task_1", timeout=0.3, retry_count=3)], ctx()),
+        DAGScheduler(event_bus=rig.bus, task_manager=tm).execute(
+            [spec("task_1", timeout=0.3, retry_count=3, capability=capability)], ctx()
+        ),
         10,
     )
     await asyncio.sleep(0.2)
@@ -570,10 +581,12 @@ async def test_every_other_kind_of_action_is_still_retried_after_a_timeout(rig, 
     dev = Device(rig, behave)
     tm = await rig.make_tm(
         TaskRetryPolicy(default_max_retries=2, base_delay_seconds=0.01, jitter=0.0),
-        resolver=_contract(sideEffects=side_effects) if side_effects else None,
+        resolver=_contract("files.mkdir", sideEffects=side_effects) if side_effects else None,
     )
     out = await asyncio.wait_for(
-        DAGScheduler(event_bus=rig.bus, task_manager=tm).execute([spec("task_1", timeout=0.3, retry_count=2)], ctx()),
+        DAGScheduler(event_bus=rig.bus, task_manager=tm).execute(
+            [spec("task_1", timeout=0.3, retry_count=2, capability="files.mkdir")], ctx()
+        ),
         10,
     )
     await asyncio.sleep(0.2)
@@ -828,7 +841,9 @@ async def _scenario(rig, *, spec_, security=None, answers=True, retries=3):
 
 
 async def test_a_task_whose_device_vanished_moves_to_another_capable_device_and_completes(rig):
-    out, task, dev1, two = await _scenario(rig, spec_=spec("task_1", timeout=20, retry_count=3))
+    out, task, dev1, two = await _scenario(
+        rig, spec_=spec("task_1", timeout=20, retry_count=3, capability="files.mkdir")
+    )
     assert out.status == "completed" and task.status == TaskStatus.COMPLETED
     assert len(dev1.invokes) == 1 and len(two.invokes) == 1  # tried dev-1 once, finished on dev-2
     assert task.device_id == "dev-2" and task.metadata["tried_devices"] == ["dev-1"]

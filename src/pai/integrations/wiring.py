@@ -34,6 +34,7 @@ from pai.orchestration.builtin_metadata import (
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.plugins.manager import PluginManager
 from pai.security.manager import SecurityManager
+from pai.security.risk.effects import register_effect
 from pai.security.risk.registry import register_risk
 from pai.storage.repositories.oauth_store import DatabaseOAuthStore
 from pai_providers.quota import QuotaLedger
@@ -47,6 +48,7 @@ def register_connector(spec: ConnectorSpec, plugins: PluginManager) -> None:
     for tool, rule in spec.tools.items():
         capability = spec.capability_id(tool)
         register_risk(capability, EFFECT_POLICIES[rule.effect].risk)
+        register_effect(capability, EFFECT_POLICIES[rule.effect].effect)
         register_literal(capability, rule.literal)
         if spec.auth is not AuthKind.NONE:
             register_private(capability)
