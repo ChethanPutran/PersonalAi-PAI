@@ -14,6 +14,7 @@ COUNTS = "n = {}\nfor f in server.ls('/a'):\n    n[f.path] = server.grep_count('
 MORE_WORK = "\nprint(server.df())\nprint(server.free())"
 LOG = "ERROR lines in /a/x.log"
 REPORT = "a daily report on my server in /a/report"
+THREE_FILES = "Copy a.pdf and b.pdf from my laptop's Documents folder to my phone's Documents folder"
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
@@ -89,6 +90,16 @@ GOOD = [
     ("server.rm('/data/reports')", "remove the whole folder in '/data/reports'"),
     ("server.rm('/data/reports/a.txt')", "delete /data/reports/a.txt, the oldest in /data/reports"),
     ("server.rm('/data/reports')", "delete the folder reports in /data/reports/old or in /data"),
+    ("laptop.send('/home/amy/Documents/a.pdf', to=phone, dest=phone.documents)", "send a.pdf to my phone"),
+    ("laptop.cp(laptop.documents + '/a.pdf', laptop.downloads)", "copy a.pdf from my Documents to my Downloads"),
+    ("for f in phone.ls(phone.downloads, pattern='a.txt'):\n    phone.send(f.path, to=laptop)", "send a.txt to my laptop"),
+    ("for f in phone.ls(phone.downloads, pattern='*.pdf'):\n    phone.send(f.path, to=laptop)", "send the PDFs"),
+    ("print(server.ls('/data/web', pattern='README.md'))", "what is in /data/web"),
+    ("print(laptop.ls(phone.documents))", "what is in /storage/emulated/0/Documents on my laptop"),
+    (
+        "to = laptop.documents\nif laptop.ls(to):\n    to = phone.documents\nlaptop.cp(laptop.home + '/a.pdf', f'{to}/a.pdf')",
+        "copy a.pdf into Documents",
+    ),
 ]
 
 BAD = [
@@ -184,6 +195,27 @@ BAD = [
     ("print(summarize('the capital of France?'))", "The capital of France", "answer it yourself"),
     ("phone.send(phone.root + '/file_to_copy', to=laptop)", "Copy the file to my laptop.", "doesn't name"),
     ("print(laptop.music)", "", "its folders are"),
+    ("laptop.cp(laptop.documents + '/a.pdf', phone.documents)", THREE_FILES, "laptop.send(path, to=phone"),
+    ("to = phone.documents\nlaptop.cp(f'{laptop.documents}/a.pdf', f'{to}/a.pdf')", THREE_FILES, "laptop.send(path"),
+    (
+        "for name in ['a.pdf', 'b.pdf']:\n    to = f'{phone.documents}/{name}'\n"
+        "    laptop.cp(f'{laptop.documents}/{name}', to)",
+        THREE_FILES,
+        "laptop.send(path",
+    ),
+    ("for name in ['a', 'b']:\n    print(laptop.cat(phone.documents + '/' + name))", "show a and b", "call it on the phone"),
+    ("print(laptop.ls(phone.downloads))", "what is on my phone", "call it on the phone"),
+    (
+        "for f in phone.ls(phone.downloads, pattern='file.txt'):\n    phone.send(f.path, to=laptop)",
+        "Copy the file to my laptop.",
+        "doesn't name file.txt",
+    ),
+    (
+        "f = phone.ls(phone.downloads, pattern='file.txt', type='file')[0]\nphone.send(f.path, to=laptop)",
+        "Copy the file to my laptop.",
+        "doesn't name file.txt",
+    ),
+    ("fs = server.ls('/data', pattern='old.log')\nserver.rm(fs[0].path)", "delete the log in /data", "doesn't name old.log"),
 ]
 
 
@@ -195,6 +227,17 @@ def test_accepted(script: str, goal: str, inputs: PlanningInputs) -> None:
 @pytest.mark.parametrize(("script", "goal", "expected"), BAD)
 def test_refused(script: str, goal: str, expected: str, inputs: PlanningInputs) -> None:
     assert expected in texts(check(script, inputs, goal))
+
+
+@pytest.mark.parametrize("is_known", [True, False])
+def test_a_folder_that_both_devices_have_is_on_either(is_known: bool, inputs: PlanningInputs) -> None:
+    """Two computers of one person often have the same paths: as a folder with a name, or as one that may be used."""
+    script, goal = "print(server.ls(phone.documents))", "what is in Documents on my server"
+    assert "call it on the phone" in texts(check(script, inputs, goal))
+    phone = inputs.folders[fleet.PHONE]
+    same = {"known": phone.known if is_known else None, "allowed_roots": [] if is_known else ["/data/pai", "/storage"]}
+    folders = {**inputs.folders, fleet.SERVER: inputs.folders[fleet.SERVER].model_copy(update=same)}
+    assert not check(script, inputs.model_copy(update={"folders": folders}), goal)
 
 
 def test_notify_without_a_device_goes_to_the_one_in_hand(inputs: PlanningInputs) -> None:

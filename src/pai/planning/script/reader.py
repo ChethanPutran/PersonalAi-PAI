@@ -26,6 +26,12 @@ class Known:
     kind: Kind | None = None
     calls: frozenset[ast.Call] = frozenset()
     text: str | None = None  # of a device: its script name
+    begins: str = ""  # how a text begins for certain when its end is not known: a folder with a file from a loop
+
+    @property
+    def start(self) -> str:
+        """What the text certainly begins with; empty when nothing is known."""
+        return self.begins if self.text is None else self.text
 
 
 UNKNOWN = Known()
@@ -164,7 +170,8 @@ class _Reader:
         for value in known[1:]:
             kind = merged(kind, value.kind)
         text = known[0].text if len({value.text for value in known}) == 1 else None
-        return Known(kind, frozenset().union(*(value.calls for value in known)), text)
+        begins = known[0].start if len({value.start for value in known}) == 1 else ""
+        return Known(kind, frozenset().union(*(value.calls for value in known)), text, begins)
 
     def _if(self, node: ast.If) -> None:
         self.value(node.test)
@@ -272,15 +279,14 @@ class _Reader:
 
     def _made_text(self, node: ast.JoinedStr) -> Known:
         calls = self._parts(node)
-        texts = [self._text_of_part(part) for part in node.values]
-        return Known(MADE_TEXT, calls, None if None in texts else "".join(filter(None, texts)))
+        return Known(MADE_TEXT, calls, *_joined([self._part(part) for part in node.values]))
 
-    def _text_of_part(self, part: ast.expr) -> str | None:
-        """The certain text of one piece of an f-string."""
+    def _part(self, part: ast.expr) -> Known:
+        """What is known about one piece of an f-string."""
         if isinstance(part, ast.FormattedValue):
             plain = part.format_spec is None and part.conversion == _NO_CONVERSION
-            return self.reading.values[part.value].text if plain else None
-        return self.reading.values[part].text
+            return self.reading.values[part.value] if plain else UNKNOWN
+        return self.reading.values[part]
 
     def _name(self, node: ast.Name) -> Known:
         return self._constant_of(node) or self._names.get(node.id, UNKNOWN)
@@ -362,9 +368,8 @@ class _Reader:
 
     def _calculated(self, node: ast.BinOp) -> Known:
         left, right = self.value(node.left), self.value(node.right)
-        joined = isinstance(node.op, ast.Add) and left.text is not None and right.text is not None
-        text = f"{left.text}{right.text}" if joined else None
-        return Known(merged(left.kind, right.kind), left.calls | right.calls, text)
+        text, begins = _joined([left, right]) if isinstance(node.op, ast.Add) else (None, "")
+        return Known(merged(left.kind, right.kind), left.calls | right.calls, text, begins)
 
     def _comprehension(self, node: ast.ListComp | ast.SetComp | ast.GeneratorExp | ast.DictComp) -> Known:
         before = dict(self._names)
@@ -533,6 +538,16 @@ class _Reader:
         if name in _ONE_OF and len(plain) == 1:
             return Known(item.kind, calls)
         return Known(_RESULT_OF.get(name), calls)
+
+
+def _joined(parts: Sequence[Known]) -> tuple[str | None, str]:
+    """The certain text of pieces put together (``None``: not all of it is known), and how it certainly begins."""
+    begins = ""
+    for part in parts:
+        begins += part.start
+        if part.text is None:
+            return None, begins
+    return begins, begins
 
 
 def _result_kind(call: UsedCall) -> Kind | None:
