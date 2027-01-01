@@ -42,6 +42,9 @@ class DagResult(BaseModel):
         default_factory=list
     )  # spec ids taken from `prior_outputs` instead of being run (also in `completed`)
     not_needed: list[str] = Field(default_factory=list, exclude_if=_is_empty)  # a script did not come to these steps
+    handled: list[str] = Field(  # failed or skipped, and the script said what to do then (`try`)
+        default_factory=list, exclude_if=_is_empty
+    )
     outcomes: dict[str, StepOutcome] = Field(  # how each step of a script ended, for what the script prints
         default_factory=dict, exclude=True
     )

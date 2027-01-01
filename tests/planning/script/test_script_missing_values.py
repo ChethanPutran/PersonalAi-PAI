@@ -280,6 +280,11 @@ def test_a_pending_result_in_try_leaves_open_what_either_part_sets() -> None:
     assert _missing(f"{TRY}print(b)", _host(MissingReason.PENDING)) == [MissingReason.PENDING]
 
 
+def test_writing_a_text_changes_no_value_of_the_script() -> None:
+    script = "rows = [1]\nif server.cat('p'):\n    server.open('q', 'w').write(str(rows))\nprint(rows)"
+    assert said(script, _host(MissingReason.PENDING)) == "[1]\n"
+
+
 def test_a_known_result_in_try_goes_on() -> None:
     assert said(f"{TRY}print(b)", Host({"server.cat": "x"})) == "body\n"
 

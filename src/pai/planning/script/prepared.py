@@ -42,6 +42,14 @@ class Blocked:
 
 
 @dataclass(frozen=True, slots=True)
+class NotYet:
+    """The step needs the result of a step that has not ended, which the compiler did not see."""
+
+    step: str
+    problem: ScriptStepError  # what is wrong if that step cannot be waited for
+
+
+@dataclass(frozen=True, slots=True)
 class Ready:
     """The step can start, with these parameters in place of the ones that were open."""
 
@@ -50,7 +58,7 @@ class Ready:
     records: list[dict[str, Any]] = field(default_factory=list)  # Any: what a trace may show of each value
 
 
-Prepared = NotNeeded | Blocked | Ready
+Prepared = NotNeeded | Blocked | NotYet | Ready
 
 
 class ScriptStepError(ValueError):

@@ -25,7 +25,6 @@ class Around(StrEnum):
 
     CONDITION = "condition"
     LOOP = "loop"
-    TRY = "try"
     SCHEDULE = "schedule"
     EXIT = "exit"  # behind a line that may end the script, the function or the loop: `if not files: ask(...)`
 
@@ -39,7 +38,8 @@ class SiteUse:
     around: frozenset[Around]
     reads: Mapping[str, frozenset[str]]  # parameter as the script names it -> ids of the places it can come from
     decided_by: frozenset[str]  # ids of the places that can decide whether it runs
-    # Both hold earlier places only, except in a loop: there a call can depend on a later place of the round before.
+    in_try: bool  # the script says what to do when it fails
+    # ``reads`` and ``decided_by`` hold earlier places only, except in a loop: there a call can depend on a later place of the round before.
 
 
 #: A name of the script, one of the made-up names below, or the tool call a value comes from.
@@ -164,6 +164,7 @@ class _Walk:
                 if _number(name) < _number(site.id) or (node in looping and call in looping)
             )
 
+        handled = self._handled()
         found = []
         for path, site in self._program.sites.items():
             node = nodes[path[-1]]
@@ -177,9 +178,25 @@ class _Walk:
                     around=self._around(call),
                     reads={name: before(sources, site, node) for name, sources in call.given.items()},
                     decided_by=before(call.control, site, node),
+                    in_try=any(number in numbers for numbers in handled for number in path),
                 )
             )
         return sorted(found, key=lambda use: _number(use.site.id))
+
+    def _handled(self) -> list[frozenset[int]]:
+        """For every ``try`` with an ``except``, the numbers of the nodes whose failure that ``except`` catches."""
+        spans = self._program.spans
+        found = []
+        for node in ast.walk(self._program.tree):
+            if isinstance(node, ast.Try) and node.handlers:
+                inside: set[int] = set()
+                for statement in node.body:
+                    inside.update(range(*spans[statement]))
+                    for part in ast.walk(statement):
+                        if isinstance(part, ast.Lambda | ast.FunctionDef):  # may be called somewhere else
+                            inside.difference_update(range(*spans[part]))
+                found.append(frozenset(inside))
+        return found
 
     def _around(self, call: _Call) -> frozenset[Around]:
         around, todo, seen = set(call.around), [call.function], set()
@@ -251,7 +268,6 @@ class _Walk:
 
     def _try(self, node: ast.Try, control: _Sources, around: frozenset[Around]) -> None:
         inside = control.union(*(self._anywhere(statement) for statement in node.body))
-        around |= {Around.TRY}
         self.block(node.body, inside, around)
         for handler in node.handlers:
             if handler.name:

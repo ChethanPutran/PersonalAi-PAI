@@ -113,6 +113,24 @@ async def test_a_call_behind_a_question_may_not_be_needed(inputs: PlanningInputs
     assert set(task.script.computed) == {"message"}
 
 
+async def test_calls_under_a_condition_and_in_try(inputs: PlanningInputs) -> None:
+    script = """
+if len("abc") > 5:
+    server.mkdir("/never")
+try:
+    text = server.cat("/a")
+except ToolError:
+    phone.notify("T", "no file")
+"""
+    found = steps(script, inputs)
+    assert list(found) == ["c2", "c3"], "a condition that is known already leaves no step behind"
+    read, told = found["c2"].script, found["c3"].script
+    assert read is not None and (read.form, read.in_try) == (ScriptCallForm.ONCE, True)
+    assert told is not None and (told.form, told.in_try) == (ScriptCallForm.MAYBE, False)
+    assert told.decided_by == ("c2",)
+    assert found["c3"].parameters == {"title": "T", "message": "no file"}
+
+
 _ORDER = [
     # two calls, and how the second waits: for the end of the first, for its success, or not at all
     ("server.ls('/a')\nserver.cat('/b')", "no"),
@@ -170,8 +188,6 @@ async def test_a_file_pai_holds_is_sent_by_reference(inputs: PlanningInputs) -> 
     [
         ("for name in ['/a', '/b']:\n    server.cat(name)", "in a loop"),
         ("x = [server.cat(name) for name in ['/a', '/b']]", "in a loop"),
-        ("if server.ls('/a'):\n    phone.notify('a', 'b')", "under a condition"),
-        ("try:\n    server.cat('/a')\nexcept ToolError:\n    print('no')", "inside try"),
         ("@every('day 09:00')\ndef job():\n    phone.notify('a', 'b')", "scheduled"),
         ("if len('a') > 5:\n    ask('?')\n    print('x')\nserver.cat(1 / 0)", "ZeroDivisionError"),
         ("temp.send('a.md', laptop)", "no earlier step made"),

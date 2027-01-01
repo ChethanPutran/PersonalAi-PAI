@@ -45,8 +45,6 @@ _MAX_TEXT = 200
 _MAX_IN_TITLE = 60
 _NOT_YET = {
     Around.LOOP: "a tool is called in a loop",
-    Around.CONDITION: "a tool is called under a condition",
-    Around.TRY: "a tool is called inside try",
     Around.SCHEDULE: "something is scheduled",
 }
 _TITLES = {READ_FILE: "Reading {path}", WRITE_FILE: "Writing {path}", CREATE_FILE: "Writing {path}"}
@@ -235,6 +233,7 @@ class _Compiler:
             computed=later,
             reads=self._in_order(frozenset(chain.from_iterable(step.use.reads[name] for name in step.later))),
             decided_by=decided,
+            in_try=step.use.in_try,
         )
         return task
 

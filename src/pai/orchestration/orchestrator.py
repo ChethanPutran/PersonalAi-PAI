@@ -206,6 +206,7 @@ class StageRun:
     script: ScriptRunner | None = None  # of a plan that was written as a script
     outcomes: dict[str, StepOutcome] = field(default_factory=dict)  # how its steps ended
     not_needed: list[str] = field(default_factory=list)  # steps the script did not come to
+    handled: list[str] = field(default_factory=list)  # steps that failed inside a `try` of the script
 
 
 class TaskOrchestrator(Manager):
@@ -1582,7 +1583,8 @@ class TaskOrchestrator(Manager):
             run.results.extend({**r.model_dump(mode="json"), "stage": stage} for r in dag_result.results)
             explain_failures(run.results)
             run.completed.extend(dag_result.completed)
-            run.failed.extend(dag_result.failed + dag_result.skipped)
+            run.handled.extend(dag_result.handled)
+            run.failed.extend(t for t in dag_result.failed + dag_result.skipped if t not in dag_result.handled)
             run.not_needed.extend(dag_result.not_needed)
             run.outcomes.update(dag_result.outcomes)
             # The outcome of each step; the outputs are in the parent's `orchestrator.execute_plan.results`.
@@ -1649,7 +1651,8 @@ class TaskOrchestrator(Manager):
             and not asks_user
             and not self._request_strategy().wants_next_stage(task_specs, provisional, stage=run.stage)
         ):
-            run.outcome = await OutcomeFlow(self).check(plan, run.results, context)
+            meant = [r for r in run.results if (r.get("spec_id") or r.get("task_id")) not in run.handled]  # the script had an answer to those
+            run.outcome = await OutcomeFlow(self).check(plan, meant, context)
 
     async def _reply(self, run: StageRun, chat_task: TaskSpec, reply_sink: ReplySink | None) -> None:
         """Answer the user: ask the planner's question, say its own answer, or have the reply composed from the results."""
@@ -1761,6 +1764,8 @@ class TaskOrchestrator(Manager):
         }
         if run.not_needed:
             result["not_needed"] = run.not_needed
+        if run.handled:
+            result["handled"] = run.handled
         if run.outcome is not None:
             result["goal_met"] = run.outcome.goal_met.value
             result["outcome_check"] = run.outcome.model_dump(mode="json")
