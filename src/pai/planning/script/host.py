@@ -1,44 +1,102 @@
-"""What the interpreter is told about the tools of a plan and about the results that are there (PAI-ORCH-044)."""
+"""What a script sees of the steps that ended: their results in the shape the prompt promised (PAI-ORCH-044, 4.2)."""
 
 from __future__ import annotations
 
+import posixpath
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
-from pai.planning.script.catalogue import ScriptCatalogue
+from pai.planning.references import RefError, resolve_in_output
+from pai.planning.script.language import READ_MODE
 from pai.planning.script.models import CallKey, Missing, MissingReason, ToolCall
+from pai.planning.script.prepared import StepOutcome
+from pai.planning.script.shell_names import ResultView, ViewKind
+from pai.planning.script.table import ScriptTable
+
+#: What ``except ToolError as e`` sees of an error, at most.
+_MAX_MESSAGE = 300
+_UNEXPECTED = "it gave a result of another shape than expected"
 
 
-class CatalogueHost:
-    """The names of a plan's catalogue, at a time when no call has a result yet."""
+class RunHost:
+    """The names of a script and the results that are there."""
 
-    def __init__(self, catalogue: ScriptCatalogue) -> None:
-        """``catalogue`` is the one the script was written with."""
-        self.catalogue = catalogue
+    def __init__(self, table: ScriptTable, outcomes: Mapping[str, StepOutcome] | None = None) -> None:
+        """``outcomes`` by the id of the step; empty before anything ran."""
+        self._table = table
+        self._outcomes = outcomes or {}
+        self.is_tool = table.is_tool
+        self.is_namespace = table.is_namespace
+        self.parameters = table.parameters
+        self.constant = table.constant
+        self.may_be_variable = table.may_be_variable
+        self.hint = table.hint
 
-    def is_tool(self, name: str) -> bool:
-        """Whether ``name`` can be called."""
-        return self.catalogue.is_tool(name)
+    def result(self, key: CallKey, call: ToolCall) -> Any:  # Any: plain data with datetimes, or ``Missing``
+        """The result of one call as the script sees it."""
+        outcome = self._outcomes.get(key.site)
+        if outcome is None:
+            return Missing(reason=MissingReason.PENDING, source=key)
+        if outcome.error is not None:
+            return Missing(reason=MissingReason.FAILED, source=key, message=outcome.error[:_MAX_MESSAGE])
+        if call.arguments.get("mode", READ_MODE) != READ_MODE and call.tool.endswith(".open"):
+            return None
+        try:
+            return seen(self._table.tools[call.tool].view, outcome.output)
+        except (RefError, ValueError, OverflowError, OSError):
+            return Missing(reason=MissingReason.FAILED, source=key, message=_UNEXPECTED)
 
-    def is_namespace(self, name: str) -> bool:
-        """Whether ``name`` is a device or a tool family."""
-        return self.catalogue.is_namespace(name)
 
-    def parameters(self, name: str) -> tuple[str, ...]:
-        """The parameter names of a tool, in the order of positional arguments."""
-        return self.catalogue.parameters(name)
+def seen(view: ResultView, output: Any) -> Any:  # Any: JSON in, plain data with datetimes out
+    """``output`` as a script sees it.
 
-    def constant(self, name: str) -> Any:  # Any: the value of a constant
-        """A device or one of its folders."""
-        return self.catalogue.constant(name)
+    Raises ``RefError`` or ``ValueError`` when it does not have the shape the view was written for."""
+    if view.kind is ViewKind.NOTHING:
+        return None
+    found = resolve_in_output(output, view.path)
+    if view.kind is ViewKind.VALUE:
+        return found
+    if view.kind is ViewKind.RECORD:
+        return _record(view, found, None) if view.fields or view.times else found
+    if not isinstance(found, list):
+        raise ValueError("not a list")
+    folder = resolve_in_output(output, "/path") if view.full_path else None
+    return [_record(view, row, folder) for row in found]
 
-    def may_be_variable(self, name: str) -> bool:
-        """Whether a script may use the name of a tool family for itself."""
-        return self.catalogue.may_be_variable(name)
 
-    def hint(self, name: str) -> str:
-        """What to write instead of a name that does not exist."""
-        return self.catalogue.hint(name)
+def is_cut(view: ResultView, output: Any) -> bool:  # Any: what the capability returned
+    """Whether the capability says that it returned only a part."""
+    if not view.cut_at:
+        return False
+    try:
+        return bool(resolve_in_output(output, f"/{view.cut_at}"))
+    except RefError:
+        return False
 
-    def result(self, key: CallKey, _call: ToolCall) -> Any:  # Any: plain data or ``Missing``
-        """Nothing has run yet."""
-        return Missing(reason=MissingReason.PENDING, source=key)
+
+def _record(view: ResultView, row: Any, folder: Any) -> dict[str, Any]:  # Any: JSON of a capability
+    if not isinstance(row, Mapping):
+        raise ValueError("not a record")
+    record = {name: row.get(name) for name in view.fields} if view.fields else dict(row)
+    for name in view.times:
+        record[name] = _time(record.get(name))
+    if view.full_path:
+        record["path"] = _path_in(folder, row.get("name"))
+    return record
+
+
+def _path_in(folder: Any, name: Any) -> str:  # Any: JSON of a capability
+    """A listed name as a whole path. A name never leads out of the folder that was listed."""
+    if not isinstance(folder, str) or not isinstance(name, str) or not name:
+        raise ValueError("a listing without a folder or a name")
+    path = posixpath.normpath(posixpath.join(folder, name))
+    if path != folder.rstrip("/") and not path.startswith(f"{folder.rstrip('/')}/"):
+        raise ValueError("a listed name outside its folder")
+    return path
+
+
+def _time(value: Any) -> datetime | None:  # Any: ISO text, or seconds since 1970
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return datetime.fromtimestamp(value, UTC)
+    return datetime.fromisoformat(value) if isinstance(value, str) and value else None

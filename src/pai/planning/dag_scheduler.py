@@ -82,6 +82,7 @@ from pai.planning.references import (
     server_file_to_transfer,
 )
 from pai.planning.resources import add_resource_edges
+from pai.planning.script.prepared import Blocked, NotNeeded, PreparesSteps, Ready, ScriptStepError, StepOutcome
 from pai.planning.step_summary import summarize_output
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_tainted, output_untrusted, tainted_inputs
 from pai.tasks.failure import classify_failure
@@ -154,7 +155,7 @@ class _DagRun:
                 spec_id=tid,
                 capability=spec.capability,
                 task_type=getattr(spec.type, "value", str(spec.type)),
-                depends_on=list(spec.depends_on),
+                depends_on=_waits_for(spec),
             )
 
     def mark_running(self, tid: str) -> None:
@@ -278,6 +279,7 @@ class DAGScheduler(Lifecycle):
         wait: bool = True,
         prior_outputs: dict[str, dict[str, Any]] | None = None,
         context_outputs: dict[str, dict[str, Any]] | None = None,
+        script: PreparesSteps | None = None,
     ) -> DagResult:
         """Run the plan. ``prior_outputs`` maps a step id to what that step already produced
         (``{"output": ..., "task_id": <runtime task>, "device_id": ...}``): such a step is NOT run again, it counts as
@@ -287,7 +289,10 @@ class DAGScheduler(Lifecycle):
 
         ``context_outputs`` are steps of EARLIER STAGES (staged planning), keyed ``s<stage>_<id>`` (planning/stage_refs.py):
         not part of this run (never run, never in the results), only readable through ``$ref``. A step that references
-        one has that dependency satisfied; its output is untrusted when the capability that made it is, as inside a plan."""
+        one has that dependency satisfied; its output is untrusted when the capability that made it is, as inside a plan.
+
+        ``script`` works out the open parameters of the tasks that were compiled from a script (PAI-ORCH-044, section 6);
+        without it such a task fails."""
 
         tracer = get_tracer()
 
@@ -299,7 +304,7 @@ class DAGScheduler(Lifecycle):
             tasks=[task_spec_view(t) for t in tasks],
         ) as dag_span:
             tasks = [self._with_implied_dependencies(t) for t in tasks]
-            if self.resource_locks:
+            if self.resource_locks and script is None:  # the steps of a script are in order already
                 tasks, edges, skipped_edges = add_resource_edges(tasks)
                 if edges or skipped_edges:
                     dag_span.set_attribute("resource_edges", edges)
@@ -357,7 +362,7 @@ class DAGScheduler(Lifecycle):
             fanouts = frozenset(tid for tid, t in task_map.items() if t.foreach is not None)
 
             # Dependencies only mean something if we wait for results.
-            if not wait and any(t.depends_on for t in task_map.values()):
+            if not wait and any(_waits_for(t) for t in task_map.values()):
                 logger.warning("DAG has dependencies; ignoring wait=False")
                 wait = True
 
@@ -373,7 +378,7 @@ class DAGScheduler(Lifecycle):
                             capability=t.capability,
                             title=t.title,
                             device_id=t.preferred_device,
-                            depends_on=list(t.depends_on),
+                            depends_on=_waits_for(t),
                         )
                         for tid, t in task_map.items()
                     ],
@@ -386,6 +391,8 @@ class DAGScheduler(Lifecycle):
             # TaskResult.task_id is the runtime task's id and differs.
             completed: set[str] = set()
             failed: set[str] = set()
+            not_needed: set[str] = set()  # steps the script did not come to: they count as done
+            ended: dict[str, StepOutcome] = {}  # steps of a script that ended with a result or without one
             outputs: dict[str, Any] = {}  # spec id -> output of a task that completed (what references read)
             handles: dict[str, FileHandle] = {}  # spec id -> the file a completed task produced (Phase 2)
             tainted: set[str] = set()  # spec ids whose output may hold text an outsider wrote (planning/taint.py)
@@ -398,7 +405,33 @@ class DAGScheduler(Lifecycle):
             semaphore = asyncio.Semaphore(self.max_concurrency)
             started_at = time.perf_counter()
 
-            async def run_one(task_spec: TaskSpec) -> TaskResult | None:
+            async def run_scripted(task_spec: TaskSpec) -> TaskResult | NotNeeded | Blocked | None:
+                """Ask the script for the values of a step, then run it like any other."""
+                async with tracer.span(
+                    f"script.prepare:{task_spec.id}", task_id=task_spec.id, capability=task_spec.capability
+                ) as span:
+                    try:
+                        if script is None or task_spec.script is None:
+                            raise ScriptStepError("script_missing", 1, "the plan came without its script")
+                        prepared = await script.prepare(task_spec, dict(ended))
+                    except ScriptStepError as exc:
+                        span.set_attribute("code", exc.code)
+                        span.set_error(str(exc))
+                        return TaskResult(
+                            task_id=task_spec.id,
+                            success=False,
+                            error=str(exc),
+                            retryable=False,
+                            failure_class=exc.failure.value,
+                        )
+                    span.set_attribute("outcome", type(prepared).__name__)
+                    if not isinstance(prepared, Ready):
+                        return prepared
+                    span.set_attribute("inputs", prepared.records)
+                    span.set_attribute("tainted_inputs", prepared.metadata.get(TAINTED_INPUTS_KEY) or [])
+                return await run_one(task_spec, prepared)
+
+            async def run_one(task_spec: TaskSpec, prepared: Ready | None = None) -> TaskResult | None:
                 task_id = task_spec.id
                 async with semaphore, self._user_slot(context.user_id):
                     async with tracer.span(
@@ -450,6 +483,9 @@ class DAGScheduler(Lifecycle):
                                 # Where each value came from and what it is (kind, size, sha256): never the value.
                                 task_span.set_attribute("inputs", inputs)
                                 ref_params = [i["param"] for i in inputs]
+                            if prepared is not None:
+                                task_spec = _with_values(task_spec, prepared, taint=self.taint_tracking)
+                                ref_params += prepared.parameters
                             with hide_referenced(ref_params):
                                 result = await self.task_manager.run(
                                     task_spec,
@@ -652,21 +688,54 @@ class DAGScheduler(Lifecycle):
                         unknown = _unknown_deps(t)
                         if bad or unknown:
                             reason = f"dependency failed: {bad}" if bad else f"unknown dependency: {unknown}"
-                            skipped[tid] = reason
-                            run.mark_done(tid, NodeStatus.SKIPPED, error=reason)
-                            results.append(SkippedTask(task_id=tid, error=reason, capability=t.capability))
-                            self._emit_model(
-                                EventType.DAG_TASK_FINISHED,
-                                DagTaskFinishedEvent(
-                                    task_id=tid,
-                                    capability=t.capability,
-                                    status="skipped",
-                                    error=reason,
-                                    title=t.title,
-                                    **routing,
-                                ),
-                            )
+                            _skip(tid, reason)
                             changed = True
+
+            def _skip(tid: str, reason: str) -> None:
+                t = task_map[tid]
+                skipped[tid] = reason
+                run.mark_done(tid, NodeStatus.SKIPPED, error=reason)
+                results.append(SkippedTask(task_id=tid, error=reason, capability=t.capability))
+                self._emit_model(
+                    EventType.DAG_TASK_FINISHED,
+                    DagTaskFinishedEvent(
+                        task_id=tid,
+                        capability=t.capability,
+                        status="skipped",
+                        error=reason,
+                        title=t.title,
+                        **routing,
+                    ),
+                )
+
+            def _leave_out(tid: str) -> None:
+                """The script does not come to this step: done, without having run."""
+                not_needed.add(tid)
+                run.mark_done(tid, NodeStatus.NOT_NEEDED)
+                self._emit_model(
+                    EventType.DAG_TASK_FINISHED,
+                    DagTaskFinishedEvent(
+                        task_id=tid,
+                        capability=task_map[tid].capability,
+                        status="not_needed",
+                        title=task_map[tid].title,
+                        **routing,
+                    ),
+                )
+
+            def _note_ended() -> None:
+                """Keep how the steps of a script ended, for the steps after them."""
+                for result in results[len(ended) :]:  # every step has one result
+                    tid = str(getattr(result, "spec_id", None) or result.task_id)
+                    worked = isinstance(result, TaskResult) and result.success
+                    ended[tid] = StepOutcome(
+                        capability=task_map[tid].capability or "",
+                        output=result.output if isinstance(result, TaskResult) and worked else None,
+                        error=None if worked else result.error or "failed",
+                        device_id=result.device_id if isinstance(result, TaskResult) else None,
+                        untrusted=tid in tainted,
+                    )
+
 
             reused: list[str] = []
             for tid, prior in (prior_outputs or {}).items():
@@ -719,7 +788,7 @@ class DAGScheduler(Lifecycle):
                         if tid not in tainted and output_tainted(
                             spec.capability,
                             reads_tainted=bool((spec.metadata or {}).get(TAINTED_INPUTS_KEY))
-                            or any(r.task in tainted for r in _refs_of(spec)),
+                            or any(step in tainted for step in _read_by(spec)),
                         ):
                             tainted.add(tid)
             external = set(context_outputs or {})
@@ -738,16 +807,21 @@ class DAGScheduler(Lifecycle):
             try:  # never ran, or died before its own span, has no other record)
                 while True:
                     _propagate_skips()
+                    if script is not None:
+                        _note_ended()
                     # Launch everything whose dependencies are ALL complete — right
                     # now, regardless of unrelated tasks still running.
                     for tid, t in task_map.items():
                         if tid in started or tid in skipped:
                             continue
-                        if all(d in completed or d in external for d in t.depends_on):
+                        if all(d in completed or d in external or d in not_needed for d in t.depends_on) and all(
+                            a in completed or a in failed or a in skipped or a in not_needed for a in t.after
+                        ):
                             started.add(tid)
                             run.mark_running(tid)
                             fut = asyncio.create_task(
-                                run_fanout(t) if tid in fanouts else run_one(t), name=f"dag:{tid}"
+                                run_fanout(t) if tid in fanouts else run_scripted(t) if _is_open(t) else run_one(t),
+                                name=f"dag:{tid}",
                             )
                             running[fut] = tid
                             run.futures[tid] = fut
@@ -777,6 +851,12 @@ class DAGScheduler(Lifecycle):
                             logger.error("DAG task {} raised: {}", tid, exc)
                             error = f"{type(exc).__name__}: {exc}"
                             res = TaskResult(task_id=tid, success=False, error=error)
+                        if isinstance(res, NotNeeded):
+                            _leave_out(tid)
+                            continue
+                        if isinstance(res, Blocked):
+                            _skip(tid, f"dependency failed: {[res.step]}")
+                            continue
                         if tid in run.user_cancelled and (res is None or not res.success):
                             # The user killed this node; however the unwinding surfaced (a cancelled
                             # DB call can raise instead of CancelledError), it is a cancellation.
@@ -801,7 +881,7 @@ class DAGScheduler(Lifecycle):
                                     or output_tainted(
                                         task_map[tid].capability,
                                         reads_tainted=bool((task_map[tid].metadata or {}).get(TAINTED_INPUTS_KEY))
-                                        or any(r.task in tainted for r in _refs_of(task_map[tid])),
+                                        or any(step in tainted for step in _read_by(task_map[tid])),
                                     )
                                 ):
                                     tainted.add(tid)
@@ -851,7 +931,7 @@ class DAGScheduler(Lifecycle):
                         )
                         if status == "failed" and error != TASK_CANCELLED:
                             new_failure = tid
-                    if new_failure is not None and self.cancel_llm_on_failure:
+                    if new_failure is not None and self.cancel_llm_on_failure and script is None:
                         # A step failed: the plan has already lost. Stop the model calls still running (they would only
                         # spend time and tokens for a result nothing can use) and let the plan end as failed.
                         for other_fut, other in list(running.items()):
@@ -899,6 +979,8 @@ class DAGScheduler(Lifecycle):
                 dag_span.set_attribute("failed_errors", failed_errors)
             if skipped:
                 dag_span.set_attribute("skipped_reasons", dict(skipped))
+            if not_needed:
+                dag_span.set_attribute("not_needed", sorted(not_needed))
             dag_span.set_attribute("duration_ms", round(elapsed_total_s * 1000, 1))
 
             self._emit_model(
@@ -920,6 +1002,8 @@ class DAGScheduler(Lifecycle):
                 failed=list(failed),
                 skipped=list(skipped),
                 reused=reused,
+                not_needed=sorted(not_needed),
+                outcomes=ended,
             )
 
     # ------------------------------------------------------------------
@@ -1468,7 +1552,7 @@ class DAGScheduler(Lifecycle):
 
         def _deps(tid: str) -> list[str]:
             data = DAGScheduler._dict(task_map[tid])
-            return [str(d) for d in (data.get("depends_on") or [])]
+            return [str(d) for d in (*(data.get("depends_on") or []), *(data.get("after") or []))]
 
         def dfs(tid: str) -> list[str]:
             colour[tid] = GRAY
@@ -1525,3 +1609,28 @@ def _refs_of(spec: TaskSpec) -> Iterable[Any]:
         return find_refs(spec.parameters).values()
     except RefError:
         return ()
+
+
+def _read_by(spec: TaskSpec) -> set[str]:
+    """The steps whose results a step is given: by reference, or by the script it belongs to."""
+    return {ref.task for ref in _refs_of(spec)} | set(spec.script.reads if spec.script is not None else ())
+
+
+def _waits_for(spec: TaskSpec) -> list[str]:
+    """Every step that has to be over before this one starts."""
+    return list(dict.fromkeys([*spec.depends_on, *spec.after]))
+
+
+def _is_open(spec: TaskSpec) -> bool:
+    """Whether its script still has to say something about a step: a value, or whether it is needed at all."""
+    return spec.script is not None and bool(spec.script.computed or spec.script.decided_by)
+
+
+def _with_values(spec: TaskSpec, prepared: Ready, *, taint: bool) -> TaskSpec:
+    """The step with what its script worked out in place of the placeholders."""
+    open_names = spec.script.computed if spec.script is not None else {}
+    known = {name: value for name, value in spec.parameters.items() if name not in open_names}
+    marks = {name: value for name, value in prepared.metadata.items() if taint or name != TAINTED_INPUTS_KEY}
+    return dataclasses.replace(
+        spec, parameters={**known, **prepared.parameters}, metadata={**(spec.metadata or {}), **marks}
+    )

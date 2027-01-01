@@ -7,7 +7,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from pai.planning.script.prepared import StepOutcome
 from pai.tasks.models import TaskResult
+
+
+def _is_empty(value: object) -> bool:
+    """A field only script plans use is left out of everything else, which keeps its shape."""
+    return not value
 
 
 class DagStatus(StrEnum):
@@ -35,6 +41,10 @@ class DagResult(BaseModel):
     reused: list[str] = Field(
         default_factory=list
     )  # spec ids taken from `prior_outputs` instead of being run (also in `completed`)
+    not_needed: list[str] = Field(default_factory=list, exclude_if=_is_empty)  # a script did not come to these steps
+    outcomes: dict[str, StepOutcome] = Field(  # how each step of a script ended, for what the script prints
+        default_factory=dict, exclude=True
+    )
 
 
 class CancelOutcome(StrEnum):
@@ -87,7 +97,7 @@ class DagTaskStartedEvent(DagEvent):
 class DagTaskFinishedEvent(DagEvent):
     task_id: str
     capability: str | None = None
-    status: Literal["completed", "failed", "skipped", "submitted"]
+    status: Literal["completed", "failed", "skipped", "submitted", "not_needed"]
     error: str | None = None
     title: str | None = None
     device_id: str | None = None  # the device that ran it (TaskResult.device_id), when known
@@ -125,6 +135,7 @@ class NodeStatus(StrEnum):
     FAILED = "failed"
     SKIPPED = "skipped"  # a dependency failed / was cancelled
     CANCELLED = "cancelled"  # killed by a user / admin
+    NOT_NEEDED = "not_needed"  # the script of the plan did not come to this step; counts as done
 
 
 class DagRunStatus(StrEnum):
@@ -161,6 +172,7 @@ class DagCounts(BaseModel):
     failed: int = 0
     skipped: int = 0
     cancelled: int = 0
+    not_needed: int = Field(default=0, exclude_if=_is_empty)
 
 
 class DagSnapshot(BaseModel):
