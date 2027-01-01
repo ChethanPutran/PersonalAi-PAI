@@ -100,6 +100,7 @@ class Ready:
     parameters: dict[str, JsonValue] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)  # Any: marks other parts of PAI read
     records: list[dict[str, Any]] = field(default_factory=list)  # Any: what a trace may show of each value
+    asks_again: tuple[str, ...] = ()  # parameters no earlier approval covers, also with taint tracking switched off
 
 
 @dataclass(frozen=True, slots=True)

@@ -8,10 +8,10 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Left in P5: names from a listing (4.5) |
+| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. Next: schedules (P7) and `this_device` (P8) |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.4 |
+| Version | 1.5 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
 | Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. New: `planning/script/scheduled.py` |
@@ -188,6 +188,20 @@ Today `transfer.send`, `docker.start|stop|restart` and `process.kill` take no va
 
 The user approves the real value in the end, as when a second stage writes it. It still widens a security rule, so it is only built after its security review. Decided by the owner (section 8).
 
+**Built on 2027-01-01** (`script/bound.py`, security review 7.3). It needs no switch of its own: it works for scripts only, and those are off by default. JSON plans keep the old rule.
+
+| Question | How it is |
+|---|---|
+| Where it is checked | When the script is compiled, in the verifier, and with the real value just before the step starts (`ScriptRunner._check_bound`). One list says which parameters may do it (`refused_in_script`) |
+| A file to send | Exactly a path that a listing of the **sending** device returned, that an earlier step wrote or copied to on that device, or a photo or screenshot made there. `folder + "/" + file.name` is fine when it gives that same path. `file.path + ".gz"` is not |
+| A file made by a step that failed | Does not count; in a loop only the rounds that worked |
+| A container | Exactly a name of `docker.ps` on the same device. `docker.stats` also gives names, but the decision says `docker.ps`, so such a script is planned as JSON |
+| A value the script wrote itself, in a loop over written names | Allowed, as if it stood in the call |
+| `dest` of `send` | Still has to be written down |
+| Asks every time | The value is marked like text PAI read, so no approval from before covers it, also with `task_reference_taint` off |
+| The file is not fetched first | `send` runs in PAI and not on the device. The usual mark "this file is on device X" is left out, or the file would be copied to PAI before it is sent |
+| What the user sees when it does not fit | The step fails with `value_not_from_result`; nothing was sent or restarted |
+
 ## 5. Schedules (P7)
 
 ### 5.1 In the script
@@ -312,6 +326,25 @@ Each rule was switched off once in a copy, and a test failed each time.
 
 **Accepted limit:** a step can be approved before an earlier one ended that it does not need. If that one fails, the approved step still runs, as it did before; the user just could not see the failure first.
 
+### 7.3 Security review of names from a result (2027-01-01)
+
+Attacker: whoever can put text, a file name or a container name on a device. Goal: make PAI send another file, or stop another container, than the user wants.
+
+| Checked | Result |
+|---|---|
+| A path or name out of a text (a web page, a log, a model's answer) | Refused when compiled, and again at the start: only exact names of a listing, `docker.ps` or an earlier step count |
+| A real name put together with something else, cut or replaced | Refused; the whole value is compared |
+| A listing or a container of another device | Refused; the device of the result is compared |
+| `..` in a path, a listed name that leads out of its folder | Refused (`_written_out`, `host._path_in`) |
+| An approval "for this session" for the same container or file | Does not cover it (`test_script_bound_values_ask.py`) |
+| Where it goes, the process to end, commands, keyboard and mouse | Never from a result |
+| A stored plan that was changed to another action | Stopped by the verifier and again before the step starts |
+| Many at once | Each is one line of a group, under "Hard to undo" when it is, and at most `foreach_max_items` rounds |
+
+Each rule was switched off once in a copy, and a test failed each time.
+
+**Accepted limit:** a file name can be chosen to look harmless. The user reads the full path and the marking "came from something PAI read", and decides.
+
 Each is its own pull request with its own switch: `orchestration.script_group_approvals`, `script_changing_loops`, `script_schedules`, all off at first.
 
 ## 8. Decisions (by the owner, 2026-12-31)
@@ -326,6 +359,7 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.5 | 2027-01-01 | Names from a result in bound actions (4.5) built; security review 7.3. P5 is complete |
 | 1.4 | 2027-01-01 | The dialogs for several steps in the web chat and the app (4.2) |
 | 1.3 | 2027-01-01 | P5, part 2: the server side of one question for several steps (4.2); security review 7.2 |
 | 1.2 | 2027-01-01 | P5, part 1: loops that change something (4.3) built, with rules for calls that would have to take turns |

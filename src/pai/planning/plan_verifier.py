@@ -16,6 +16,7 @@ from pai.planning.data_ops import selected_file_problem
 from pai.planning.foreach import ForeachLimits, spec_problem
 from pai.planning.models import Plan, ScriptCallForm, TaskSpec
 from pai.planning.references import RefError, aggregate_problem, find_items, find_refs, is_computed, ref_denied
+from pai.planning.script.bound import refused_in_script
 from pai.planning.script.prepared import ScriptRunLimits
 from pai_trace.tracer import get_tracer
 
@@ -239,7 +240,7 @@ class PlanVerifier(Lifecycle):
             if needed.difference(task.after, task.depends_on) & ids:
                 issues.append(f"Task {task.id} does not wait for every result it needs")
             for name in sorted(waiting):
-                why = ref_denied(task.capability, name)
+                why = refused_in_script(task.capability or "", name)
                 if why:
                     issues.append(f"Task {task.id}: {why}")
         return issues

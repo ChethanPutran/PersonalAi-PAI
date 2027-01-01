@@ -190,7 +190,9 @@ async def test_a_file_pai_holds_is_sent_by_reference(inputs: PlanningInputs) -> 
         ("if len('a') > 5:\n    ask('?')\n    print('x')\nserver.cat(1 / 0)", "ZeroDivisionError"),
         ("temp.send('a.md', laptop)", "no earlier step made"),
         ("with temp.open('a.md', 'a') as f:\n    f.write('hi')", "cannot be added to"),
-        ("files = server.ls('/a')\nserver.send(files[0].path, phone)", "parameters the user can see"),
+        ("pid = server.ps()[0].pid\nserver.kill(pid)", "parameters the user can see"),
+        ("server.send(server.cat('/a'), phone)", "no listing returned"),
+        ("name = server.cat('/a')\nserver.docker.restart(name)", "docker.ps of that device did not return"),
         ("server.ls('/a', sort='colour')", "sort"),
     ],
 )
