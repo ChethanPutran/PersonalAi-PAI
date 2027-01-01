@@ -74,11 +74,14 @@ _READS_PATH = {
     _COPY: ("source",),
     _MOVE: ("source",),
 }
+#: What is done to these must be a file somebody means, and no name the model thought of.
+_MEANT_FILE = {_SEND: "path", _DELETE: "path", _COPY: "source", _MOVE: "source"}
 #: A path here is made by the script.
 _MAKES_PATH = {WRITE_FILE: "path", CREATE_FILE: "path", _MAKE_FOLDER: "path", _COPY: "dest", _MOVE: "dest"}
 
 _PATH_IN_TEXT = re.compile(r"(?<![\w.~])/[\w./-]+")
 _NOT_A_GLOB = re.compile(r"[\^$\\|(]")
+_HAS_WILDCARD = re.compile(r"[*?\[]")
 _MOVE_WORDS = re.compile(r"\b(mov\w+|renam\w+|organi[sz]\w+|sort\w*|tid(?:y|ied|ying)|put|archiv\w+)\b", re.IGNORECASE)
 _DELETE_WORDS = re.compile(
     r"\b(delet\w+|remov\w+|clean\w*|clear\w*|eras\w+|wip\w+|purg\w+|free up|get rid|throw away|trash)\b", re.IGNORECASE
@@ -228,6 +231,8 @@ class _ToolChecker:
                 )
         if call.capability in (_COPY, _MOVE):
             self._check_copy(call)
+        self._check_folder_of_other_device(call)
+        self._check_guessed_name(call)
         pattern = call.text("pattern")
         if call.capability == _LIST and pattern and _NOT_A_GLOB.search(pattern):
             self.reading.issue(call.node, "`pattern` of ls is a simple one such as *.pdf, not a regular expression")
@@ -289,6 +294,42 @@ class _ToolChecker:
             )
         elif source is not None and source == dest:
             self.reading.issue(call.node, f"`{tool}` would put the file where it already is")
+
+    def _check_folder_of_other_device(self, call: UsedCall) -> None:
+        """``laptop.cp(path, phone.documents)`` is a copy inside the laptop: nothing would reach the phone."""
+        here = call.found.device
+        if here is None:
+            return
+        for parameter in call.found.tool.parameters:
+            known = call.values.get(parameter.name)
+            if known is None or parameter.is_device or not is_path_like_param(call.capability, parameter.target):
+                continue
+            path = known.start
+            if not path or _is_within(path, (*here.folders.values(), *here.allowed, *self._goal_paths)):
+                continue
+            other = next((one for one in self._catalogue.devices if _is_within(path, one.folders.values())), None)
+            if other is not None:
+                is_target = call.capability in (_COPY, _MOVE) and parameter.name == "dest"
+                send = f"to another device: {here.name}.send(path, to={other.name}, dest=...)"
+                self.reading.issue(
+                    call.node,
+                    f"`{call.name}` works on the {here.name}, and `{parameter.name}` is a folder of the {other.name}",
+                    send if is_target else f"call it on the {other.name}",
+                )
+
+    def _check_guessed_name(self, call: UsedCall) -> None:
+        """"Copy the file to my laptop" names no file, so ``ls(pattern="file.txt")`` looks for one the model made up."""
+        known = call.values.get(_MEANT_FILE.get(call.capability, ""))
+        if known is None:
+            return
+        for listing in self.reading.calls:
+            name = listing.text("pattern") if listing.capability == _LIST and listing.node in known.calls else None
+            if name and not _HAS_WILDCARD.search(name) and name.casefold() not in self._all_words():
+                self.reading.issue(
+                    listing.node,
+                    f"the goal doesn't name {name}",
+                    "when it doesn't say which file, the whole script is ask(...)",
+                )
 
     def _check_targets(self) -> None:
         """Nothing is deleted, moved, overwritten or sent that nobody named: the rule JSON plans have."""
@@ -560,6 +601,11 @@ class _ToolChecker:
     def _goal_names(self, device: str) -> bool:
         """ "my phone", but not "my phone number"."""
         return re.search(rf"\bmy {re.escape(device)}\b(?! number)", self._words.goal, re.IGNORECASE) is not None
+
+
+def _is_within(path: str, folders: Iterable[str]) -> bool:
+    """Whether a path is one of the folders or inside one."""
+    return any(f"{path.rstrip('/')}/".startswith(f"{folder.rstrip('/')}/") for folder in folders)
 
 
 def _written_texts(node: ast.expr) -> Iterator[str]:

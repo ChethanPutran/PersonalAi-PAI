@@ -11,7 +11,7 @@
 | Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first are built (section 7); skills are pending |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.12 |
+| Version | 1.13 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -142,11 +142,13 @@ After the language check, for every call: the tool exists, is shown, runs on tha
 | `max` / `min` of a list that may be empty has a `default` or a test before it | |
 | A call that only reads and whose result is never used; copying a file onto itself | |
 | A file of one device is used on that device | `laptop.cat(server_file.path)` |
+| A folder of one device is used on that device; a copy to another one is `send` (ISS-0523) | `laptop.cp(path, phone.documents)` |
+| A file that is sent, copied, moved or deleted is not found by an exact name nobody said (ISS-0522) | `ls(phone.downloads, pattern="file.txt")` for "copy the file" |
 
 The rules for files, folders, destructive targets and schedules exist for JSON plans. They are **called**, not written again: constant arguments go through `literal_parameter_problem` and `unnamed_targets` (`goal_decomposer.py`).
 
 **Built** in two files. `script/reader.py` goes through the script once, in order, and notes for every value its kind, the calls it was made from, and its text if that is certain already (`laptop.documents + "/a.pdf"`). What a
-branch or a loop may have changed is "not known" afterwards, and nothing is refused for something unknown. `script/tool_checks.py` has the rules. Differences:
+branch or a loop may have changed is "not known" afterwards, and nothing is refused for something unknown. Of a text whose end is not known it keeps the beginning (`f"{phone.documents}/{name}"`). `script/tool_checks.py` has the rules. Differences:
 
 - `fixed_task` is not used: it is asynchronous and asks the router again for what the catalogue already has.
 - Also refused: a schedule that is not a fixed time, a scheduled step that asks every time or copies to another device, `page.split()[2]` on a found text, a list where one value is needed.
@@ -494,7 +496,7 @@ much, they guess too much: they filter by a word of their own, find nothing and 
 
 **Measured** on 2027-01-02 (local Qwen3-32B-AWQ, simulated devices, eight goals, four runs each; `tests/planning/live/test_script_looks_first_live.py`): six goals were reached in every run. Two mostly were not: an invoice that only its text
 identifies, and a backup with another name. They end in a question, or in an error that is reported; nothing wrong was changed. Both need a third script, and two stages are the default. The six goals of part 2 stay as they were: 18 of 18 (three runs each). 54 development
-goals with `auto`: 49 reached in one run, against 51 with the script of part 2 (`staged`). The five misses are no result of looking first: four of them repeated 12 times with the prompt of part 2 and with this one gave 1 and 1 ("copy the file to my laptop"), 0 and 0 (a contact's number), 3 and 0 (three files to the phone) and 12 and 12 (an incident). Two of these are real mistakes of scripts and open: ISS-0522 and ISS-0523. JSON plans were tried on the same eight goals, but the simulated devices lack steps JSON needs (`plan.continue`, `data.select`), so those numbers are no comparison. One thing is: two of three JSON plans tried to delete the whole folder as well, and nothing refuses that for JSON yet (ISS-0521).
+goals with `auto`: 49 reached in one run, against 51 with the script of part 2 (`staged`). The five misses are no result of looking first: four of them repeated 12 times with the prompt of part 2 and with this one gave 1 and 1 ("copy the file to my laptop"), 0 and 0 (a contact's number), 3 and 0 (three files to the phone) and 12 and 12 (an incident). Two of these are real mistakes of scripts, fixed in version 1.13: ISS-0522 and ISS-0523. With the two rules, 12 runs each: no guessed file is sent any more (4 ask at once, 8 look first and have sent nothing), and the three files reach the phone in 11 runs. JSON plans were tried on the same eight goals, but the simulated devices lack steps JSON needs (`plan.continue`, `data.select`), so those numbers are no comparison. One thing is: two of three JSON plans tried to delete the whole folder as well, and nothing refuses that for JSON yet (ISS-0521).
 Rewording the prompt moved results between goals more than it raised them, so the wording was kept at the version that lost nothing.
 
 ## 8. Errors and Fallback
@@ -610,3 +612,4 @@ are byte for byte those of before.
 | 1.10 | 2027-01-01 | P6, part 1: a script with a failed step is written again, and finished calls are not repeated (section 7) |
 | 1.11 | 2027-01-02 | P6, part 2: `more(...)`, a script that reads first and is then written again with the rest (section 7) |
 | 1.12 | 2027-01-02 | P6, part 3: a script looks first when the goal only describes a thing, and is written again when it chose nothing (section 7) |
+| 1.13 | 2027-01-02 | Two rules in 4.5: a folder of another device (ISS-0523), a file by a made-up name (ISS-0522) |
