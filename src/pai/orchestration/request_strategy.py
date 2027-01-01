@@ -52,12 +52,13 @@ async def choose_strategy(
     return registry.choose(requested, override_allowed=allowed)
 
 
-def settle_strategy(strategy: PlanningStrategy, goal: str) -> PlanningStrategy:
+def settle_strategy(strategy: PlanningStrategy, goal: str, *, scripts: bool = False) -> PlanningStrategy:
     """What the request runs with, now that the goal to plan is known (an answer or "try again" stands for an earlier
-    one): ``auto`` picks here and its pick is pinned for the rest of the request. Any other strategy is returned as is."""
+    one): ``auto`` picks here and its pick is pinned for the rest of the request. Any other strategy is returned as is.
+    ``scripts``: plans are written as scripts."""
     if not isinstance(strategy, AutoStrategy):
         return strategy
-    picked = strategy.pick(goal)
+    picked = strategy.pick(goal, scripts=scripts)
     REQUEST_STRATEGY.set(picked)  # `run` resets it to what was there before the request
     return picked[0]
 

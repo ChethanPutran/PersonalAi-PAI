@@ -1,7 +1,7 @@
 """Going on with a script: after a step failed because of its own call, or after it ended with ``more(...)`` to see what
-its calls returned (PAI-ORCH-044, section 7).
+its calls returned, or after it should have changed something and chose nothing (PAI-ORCH-044, section 7).
 
-Both times the model gets its script back with what happened and writes the whole script again. The new one runs like any
+Every time the model gets its script back with what happened and writes the whole script again. The new one runs like any
 script, but a call that is done is not made a second time (``pai.planning.script.calls``). Whether a failure may be
 repaired at all is decided by ``pai.planning.recovery``, as for JSON plans: a denial or a lost device is never worked
 around. How often a script may ask for more is the limit of staged planning.
@@ -10,6 +10,7 @@ around. How often a script may ask for more is the limit of staged planning.
 from __future__ import annotations
 
 import dataclasses
+import re
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -29,7 +30,7 @@ from pai.planning.recovery import (
     replan_stage,
 )
 from pai.planning.script.calls import CallLog
-from pai.planning.script.history import ScriptSoFar, notes_of, shown_results
+from pai.planning.script.history import ScriptSoFar, WrittenAgain, notes_of, shown_results
 from pai.planning.script.models import Printed
 from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.runner import ScriptRunner
@@ -40,11 +41,15 @@ from pai.planning.staging import (
     taint_stage,
 )
 from pai.planning.strategies.base import PlanningStrategy
+from pai.security.risk.effects import CapabilityEffect, effect_of
 from pai.tasks.private_data import EXPLORED_KEY
 from pai_trace.tracer import get_tracer
 
 #: What the planner's own answer and question are called in the parameters of the last step.
 _SAID = ("answer", "question", "before")
+#: A goal with a condition of its own: that nothing had to be done is then an answer (English, like the other checks of
+#: goals).
+_CONDITION = re.compile(r"\b(?:if|when|whenever|unless|in case|only|any)\b", re.IGNORECASE)
 
 
 class WentOn(StrEnum):
@@ -103,7 +108,8 @@ class ScriptHost(Protocol):
 class _Turn:
     """One more script: why, and what it is called in the records."""
 
-    failed: list[dict[str, Any]]  # what it has to repair; empty when the script before asked for more
+    reason: WrittenAgain
+    failed: list[dict[str, Any]]  # what it has to repair
     stage: int  # of the request, for the runtime tasks and the plan record
     record: dict[str, Any]  # metadata of its plan
 
@@ -114,7 +120,7 @@ class ScriptContinuation:
     def __init__(self, host: ScriptHost, run: RunOfScript) -> None:
         self.host = host
         self.run = run
-        self._stage = max(1, run.stage)  # of staged planning: counts the scripts that asked for more
+        self._stage = max(1, run.stage)  # of staged planning: counts the scripts that were written after a look
         self._repairs = 0
         self._parent = host._get_id(run.plan)
 
@@ -141,18 +147,36 @@ class ScriptContinuation:
             return None
         self._repairs += 1
         record = {"kind": REPLAN_KIND, "version": self._repairs + 1}
-        return _Turn(decision.failed, replan_stage(self._stage, self._repairs), record)
+        return _Turn(WrittenAgain.FAILED, decision.failed, replan_stage(self._stage, self._repairs), record)
 
     async def _more(self) -> _Turn | None:
-        """Whether the script got to its ``more(...)``, and another one may follow."""
+        """Whether the script got to its ``more(...)`` or chose nothing, and another one may follow."""
         script = self.run.script
-        if script is None or not script.wants_more or not continue_offered(self._planning_context(), False):
+        if script is None or not continue_offered(self._planning_context(), False):
+            return None
+        chose_nothing = self._chose_nothing()
+        if not script.wants_more and not chose_nothing:
             return None
         said = await script.printed(self.run.outcomes)
-        if not isinstance(said, Printed) or said.more is None:
+        if not isinstance(said, Printed) or said.question is not None:
+            return None
+        if said.more is None and not chose_nothing:
             return None
         self._stage += 1
-        return _Turn([], self._stage, {})
+        reason = WrittenAgain.CHOSE_NOTHING if said.more is None else WrittenAgain.ASKED_FOR_MORE
+        return _Turn(reason, [], self._stage, {})
+
+    def _chose_nothing(self) -> bool:
+        """The script would change something and came to none of it, though the goal names no condition. Mostly the script
+        then looked for a name or word the thing does not have."""
+        changing = [
+            step.id
+            for step in self.run.tool_tasks
+            if effect_of(step.capability or "", step.parameters) is not CapabilityEffect.READS
+        ]
+        if not changing or _CONDITION.search(getattr(self.run.plan, "goal", "") or ""):
+            return False
+        return all(step in self.run.not_needed for step in changing)
 
     # ------------------------------------------------------------- one more script
 
@@ -165,7 +189,7 @@ class ScriptContinuation:
             "orchestrator.script_goes_on",
             plan_id=self._parent,
             stage=turn.stage,
-            asked_for_more=not turn.failed,
+            reason=turn.reason.value,
             failed_steps=[entry.get("spec_id") for entry in turn.failed],
         ) as span:
             self._tell(turn)
@@ -234,7 +258,7 @@ class ScriptContinuation:
             results=shown_results([entry for entry in entries if not self._is_note(entry)], calls),
             calls=calls,
             next_call=script.next_call,
-            asked=not turn.failed,
+            reason=turn.reason,
         )
 
     def _take_over(self, part: RunOfScript, calls: CallLog, turn: _Turn) -> None:

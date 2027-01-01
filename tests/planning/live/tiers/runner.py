@@ -193,7 +193,7 @@ async def run_once(
         s = replace(s, goal=goal)
     chosen = strategy_named(strategy)
     if isinstance(chosen, AutoStrategy):
-        chosen = chosen.pick(s.goal)[0]  # as the orchestrator does once it knows the goal
+        chosen = chosen.pick(s.goal, scripts=scripts.writes_scripts())[0]  # as the orchestrator does once it knows the goal
     staged = s.flags.staged_planning or chosen.offers_continue  # `staged` offers plan.continue to every goal
     planner = await pool.get(s.fleet, s.flags.retrieval, staged)
     first_ctx = _context(s, run, **({"stage": 1, "max_stages": chosen.max_stages} if staged else {}))

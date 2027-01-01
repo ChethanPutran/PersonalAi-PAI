@@ -11,7 +11,7 @@
 | Implementation status | Phase 0 done, phases 1 to 4 not started |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040: this is its stage 1), [explore_then_act.md](../dag_planner/explore_then_act.md) (PAI-ORCH-038), [replan_on_failure.md](../dag_planner/replan_on_failure.md) (PAI-ORCH-022), [failure_classification.md](failure_classification.md) (PAI-ORCH-019), [staged_planning.md](../dag_planner/staged_planning.md) (PAI-ORCH-018), [planning_strategies.md](../dag_planner/planning_strategies.md) (PAI-ORCH-031) |
 | Implementation references | Existing: `planning/dag_scheduler.py`, `tasks/failure.py`, `tasks/manager.py`, `orchestration/{explore_flow,explore_repair,recovery_flow}.py`. New (proposed): `planning/step_repair.py`, `orchestration/step_repair.py`, `prompts/planning/step_repair` |
 
@@ -428,6 +428,9 @@ off and the reason is written here before phase 3 starts.
 
 ### 10.3 Phase 3: look first
 
+**For scripts this is built** in another way (2027-01-02, [script_compiler.md](../dag_planner/script_compiler.md), section 7): a first script only looks and ends with `more(...)`. What follows is for JSON plans, and only
+needed if they stay.
+
 1. `PlanningStrategyName.EXPLORE` and `strategies/explore.py`. `AutoStrategy.pick` returns it for the words of 5.8; `AutoReason` gets a fixed text for it.
 2. `plan_first` runs `ExploreFlow.explore` with the goal instead of failed steps, with the same limits (`explore_max_*`).
 3. What happens with the outcome:
@@ -502,3 +505,4 @@ kept by stage 3 of [assistant_direction.md](../assistant_direction.md), not here
 | 1.0 | 2026-12-31 | First design: step repair, look first, one looking tool |
 | 1.1 | 2026-12-31 | Phase 0: the plugin error codes have a decided class (4.3, ISS-0518) |
 | 1.2 | 2026-12-31 | Phase 0 merged; placed as stage 1 of PAI-ORCH-040; fixed decisions; phases 1 to 4 with work items and conditions (10.1 to 10.4) |
+| 1.3 | 2027-01-02 | Look first is built for scripts (10.3) |

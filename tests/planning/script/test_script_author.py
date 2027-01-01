@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -20,6 +21,7 @@ from pai.planning.script.author import (
 )
 from pai.planning.script.calls import CallLog
 from pai.planning.script.history import ScriptSoFar
+from pai.planning.staging import OFFER_CONTINUE_CONTEXT_KEY
 from pai_prompts.config import PromptRegistryConfig
 from pai_prompts.registry import PromptRegistry
 from tests.planning.live import fleet, harness
@@ -155,6 +157,26 @@ async def test_the_examples_of_the_prompt_pass_the_checks(planner: Planner) -> N
     assert written.corrections == 0
 
 
+@pytest.mark.parametrize(
+    "example",
+    [
+        'for offer in laptop.ls("/home/me/offers"):\n    laptop.cat(offer.path)\nmore("which offer is better")',
+        'texts = {f.path: server.cat(f.path) for f in server.ls("/data/offers")}\n'
+        'fitting = [path for path, text in texts.items() if "Acme" in text]',
+    ],
+)
+@pytest.mark.asyncio(loop_scope="module")
+async def test_the_examples_of_looking_pass_the_checks(planner: Planner, example: str) -> None:
+    """A model copies what the prompt shows."""
+    registry = PromptRegistry(PromptRegistryConfig(root="prompts", frozen=True))
+    prompt = Path("prompts/planning/script", f"{registry.get(SCRIPT_PROMPT_ID).version}.j2").read_text(encoding="utf-8")
+    assert all(line.strip() in prompt for line in example.splitlines())
+    text = example if "more(" in example else f"{example}\nprint(fitting)"
+    goal = "which offer in /home/me/offers on the laptop or /data/offers on the server is from Acme"
+    written = await _write(planner, Model(f"```python\n{text}\n```"), goal, **{OFFER_CONTINUE_CONTEXT_KEY: True})
+    assert written.corrections == 0
+
+
 @pytest.mark.asyncio(loop_scope="module")
 async def test_results_cannot_leave_their_block(planner: Planner) -> None:
     planner.goal_decomposer.llm = model = Model(GOOD)
@@ -178,7 +200,7 @@ def test_a_new_goal_gets_the_prompt_it_always_got() -> None:
     more = ("guides_block", "memory_block", "history_block", "attachments_block", "local_time", "requester", "goal")
     values = {name: name for name in (*names, *more)}
     now = registry.get(SCRIPT_PROMPT_ID).render(
-        **values, script_so_far="", results_so_far="", may_continue=False, asked_for_more=False
+        **values, script_so_far="", results_so_far="", may_continue=False, reason=""
     )
     assert now.rstrip() == registry.get(SCRIPT_PROMPT_ID, version="v1.0.0").render(**values).rstrip()
 

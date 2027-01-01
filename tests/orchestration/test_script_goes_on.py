@@ -123,6 +123,16 @@ async def test_its_steps_ask_again_whatever_was_read(planner: Planner, monkeypat
     assert all(went.world.specs[step].metadata[TAINTED_INPUTS_KEY] for step in ("c4", "c5"))
 
 
+async def test_it_may_ask_whether_the_one_it_found_is_meant(planner: Planner) -> None:
+    """After a name was wrong, "did you mean app.log?" is a fair question, though it names what a listing returned."""
+    listed = f'print([file.name for file in server.ls("{LOGS}")])'
+    wrong = f'{listed}\nprint(server.cat("{LOGS}/application.log"))'
+    question = f'{listed}\nask("Did you mean app.log?")'
+    went = await go(planner, wrong, question, goal=f"show me {LOGS}/application.log on the server")
+    assert went.chat.asked[0]["question"] == "Did you mean app.log?"
+    assert len(went.model.asked) == 2
+
+
 async def test_no_two_steps_of_a_request_have_the_same_id(planner: Planner) -> None:
     went = await go(planner, FIRST, SECOND)
     assert went.world.calls == ["notifications.send c1", "files.copy c2", "files.mkdir c4", "files.copy c5"]

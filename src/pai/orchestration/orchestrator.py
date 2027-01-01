@@ -22,7 +22,7 @@ from loguru import logger
 from pai.agents.manager import AgentManager
 from pai.common.enums.llm import LLMRouteName
 from pai.common.enums.permission import Origin
-from pai.common.enums.planning import PlanningStrategyName
+from pai.common.enums.planning import PlanLanguage, PlanningStrategyName
 from pai.common.enums.skills import SkillRunStatus
 from pai.common.manager import Manager
 from pai.config.models.orchestration import OrchestratorConfig
@@ -1048,7 +1048,8 @@ class TaskOrchestrator(Manager):
         planning_context.update(request_context)
         planning_context["user_id"] = context.user_id
         planning_context["source_device_id"] = source_device_id
-        strategy = settle_strategy(self._request_strategy(), planning_goal)
+        scripts = getattr(self.planner, "plan_language", PlanLanguage.JSON) is PlanLanguage.SCRIPT
+        strategy = settle_strategy(self._request_strategy(), planning_goal, scripts=scripts)
         planning_context[OFFER_CONTINUE_CONTEXT_KEY] = strategy.offers_continue  # the planner offers plan.continue
         planning_context.pop(STRATEGY_OVERRIDE_KEY, None)  # a request knob, not planner input
         pinned = REQUEST_STRATEGY.get()

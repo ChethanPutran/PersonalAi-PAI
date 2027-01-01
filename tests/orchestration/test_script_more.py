@@ -345,3 +345,95 @@ async def test_not_possible_is_believed_after_looking(planner: Planner, monkeypa
     went = await go(planner, LOOK, 'print("I can\'t tell which one is worse: both are empty.")')
     assert went.chat.said == ["I can't tell which one is worse: both are empty."]
     assert len(went.model.asked) == 2
+
+
+# ------------------------------------------------------------------ looking first
+
+COPY_BAD = f"copy the log in {LOGS} on the server that reports a crash to /data/pai/backup"
+NO_MATCH = f"""
+bad = [f.path for f in server.ls("{LOGS}") if "crash" in f.name]
+if bad:
+    server.cp(bad[0], "/data/pai/backup")
+"""
+BY_TEXT = f"""
+texts = {{f.path: server.cat(f.path) for f in server.ls("{LOGS}")}}
+bad = [path for path, text in texts.items() if "ERROR two" in text]
+server.cp(bad[0], "/data/pai/backup")
+"""
+
+
+async def test_a_script_that_chose_nothing_sees_what_there_is(planner: Planner) -> None:
+    """It filtered by a word that no name has. "Nothing found" would be wrong."""
+    went = await go(planner, NO_MATCH, BY_TEXT, goal=COPY_BAD, world=Folders(folders={"/data/pai"}))
+    shown = went.model.asked[1][-1].content
+    assert "ITS CONDITIONS FITTED NOTHING" in shown
+    assert "app.log" in shown.partition("WHAT THE CALLS RETURNED")[2]
+    assert went.world.calls[0] == "files.list c1"
+    assert went.world.calls[-1].startswith("files.copy")
+    assert went.result["failed"] == []
+    assert [stage for _, stage in went.chat.plans] == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("script", "goal", "stages"),
+    [
+        (NO_MATCH, f"{COPY_BAD}, if there is one", 2),  # nothing to do is an answer
+        (NO_MATCH, COPY_BAD, 1),  # no other script may follow
+        (f'{NO_MATCH}else:\n    ask("Which log is meant?")', COPY_BAD, 2),  # the user is asked
+        (f'print(len(server.ls("{LOGS}")))', f"how many files are in {LOGS} on the server", 2),  # it changes nothing
+    ],
+    ids=["a condition", "no stage left", "a question", "only reads"],
+)
+async def test_nothing_done_is_often_right(planner: Planner, script: str, goal: str, stages: int) -> None:
+    model = planner.goal_decomposer.llm = Model(f"```python\n{script}\n```")
+    plan = await planner.create_plan(goal, context_of())
+    chat = chat_of(planner, Folders(), stages=2)
+    if stages == 1:
+        chat = Chat(planner, Folders())
+    result = await chat.run(plan)
+    assert len(model.asked) == 1
+    assert result["failed"] == []
+
+
+async def test_a_change_that_was_made_is_no_wrong_guess(planner: Planner) -> None:
+    script = f"{TELL}\n{NO_MATCH}"
+    went = await go(planner, script, goal=f"{COPY_BAD} and tell my phone that you are looking")
+    assert len(went.model.asked) == 1
+
+
+async def test_a_loop_without_rounds_chose_nothing(planner: Planner) -> None:
+    planner.script_changing_loops = True
+    try:
+        loop = f'for f in server.ls("{LOGS}", pattern="crash*"):\n    server.cp(f.path, "/data/pai/backup")'
+        went = await go(planner, loop, 'print("There is no such log.")', goal=COPY_BAD)
+    finally:
+        planner.script_changing_loops = False
+    assert "ITS CONDITIONS FITTED NOTHING" in went.model.asked[1][-1].content
+    assert went.chat.said == ["There is no such log."]
+
+
+async def test_a_loop_that_cannot_run_becomes_a_look(planner: Planner) -> None:
+    """A change in a loop is not possible here. The script is not thrown away: it looks, and chooses afterwards."""
+    loop = f'for f in server.ls("{LOGS}"):\n    if "crash" in f.name:\n        server.cp(f.path, "/data/pai/backup")'
+    look = f'for f in server.ls("{LOGS}"):\n    print(f.name, server.cat(f.path))\nmore("which log reports a crash")'
+    copy = f'server.cp("{LOGS}/app.log", "/data/pai/backup")'
+    went = await go(planner, loop, look, copy, goal=COPY_BAD, world=Folders(folders={"/data/pai"}))
+    assert "this loop cannot run (line 3: something is changed in a loop)" in went.model.asked[1][-1].content
+    assert went.world.calls[-1] == "files.copy c3"
+    assert went.result["failed"] == []
+
+
+async def test_a_script_that_does_nothing_goes_back(planner: Planner) -> None:
+    went = await go(planner, 'name = "/data/a.txt"', 'ask("Which document?")', goal="send the document to my phone")
+    assert "calls no tool and says nothing" in went.model.asked[1][-1].content
+    assert went.chat.asked[0]["question"] == "Which document?"
+
+
+async def test_what_it_read_is_not_asked(planner: Planner) -> None:
+    """Told once. When the model stays with its question, the user is asked."""
+    question = f'{READ}\nask("Which one is worse? (e.g. app.log)")'
+    went = await go(planner, LOOK, question, ANSWER)
+    assert "your question already names app.log" in went.model.asked[2][-1].content
+    assert went.chat.said == ["app.log looks worst: two errors in three lines."]
+    went = await go(planner, LOOK, question, question)
+    assert went.chat.asked[0]["question"] == "Which one is worse? (e.g. app.log)"
