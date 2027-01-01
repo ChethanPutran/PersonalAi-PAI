@@ -47,8 +47,8 @@ Authorization lives in security; this module calls it.
 | [execution_engine/intelligent_executor.md](execution_engine/intelligent_executor.md) | The executor corrects a failed step while the plan runs; requests that depend on unknown facts look first (PAI-ORCH-039) | Draft | Phase 0 done |
 | [assistant_direction.md](assistant_direction.md) | Direction: one loop (notice, understand, decide, act, check, learn) in four stages (PAI-ORCH-040) | Draft | Not started |
 | [dag_planner/tool_search.md](dag_planner/tool_search.md) | The planner finds a tool it was not shown, before it says "I can't" (PAI-ORCH-041) | Draft | Not started |
-| [dag_planner/script_plans.md](dag_planner/script_plans.md) | The model writes a short Python script, PAI compiles it to the task DAG: overview, decisions, phases (PAI-ORCH-042) | Draft | Not started |
-| [dag_planner/script_language.md](dag_planner/script_language.md) | Which Python a script may use, and the interpreter that works out its values (PAI-ORCH-043) | Draft | Not started |
+| [dag_planner/script_plans.md](dag_planner/script_plans.md) | The model writes a short Python script, PAI compiles it to the task DAG: overview, decisions, phases (PAI-ORCH-042) | Draft | In progress (P1 built, unused) |
+| [dag_planner/script_language.md](dag_planner/script_language.md) | Which Python a script may use, and the interpreter that works out its values (PAI-ORCH-043) | Draft | Implemented (P1), unused |
 | [dag_planner/script_compiler.md](dag_planner/script_compiler.md) | Tool catalogue, prompt, compiling to tasks, running, going on after a failure (PAI-ORCH-044) | Draft | Not started |
 | [dag_planner/script_approvals_and_schedules.md](dag_planner/script_approvals_and_schedules.md) | One question for many steps, scripts on a schedule, `this_device` (PAI-ORCH-045) | Draft | Not started |
 | [dag_planner/script_takeover.md](dag_planner/script_takeover.md) | How scripts and the assistant stages fit together, when scripts become the default, what is removed (PAI-ORCH-046) | Draft | Not started |

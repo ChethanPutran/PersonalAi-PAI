@@ -61,6 +61,7 @@ dependencies = [
     { name = "pyjwt" },
     { name = "pypdf" },
     { name = "python-docx" },
+    { name = "regex" },
     { name = "segno" },
     { name = "sentence-transformers" },
     { name = "sqlalchemy", extra = ["asyncio"] },
@@ -85,6 +86,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-xdist" },
     { name = "ruff" },
+    { name = "types-regex" },
 ]
 
 [package.metadata]
@@ -123,6 +125,7 @@ requires-dist = [
     { name = "pyjwt", specifier = ">=2.15.1" },
     { name = "pypdf", specifier = ">=4.0" },
     { name = "python-docx", specifier = ">=1.1" },
+    { name = "regex", specifier = ">=2024.11.6" },
     { name = "segno", specifier = ">=1.6" },
     { name = "sentence-transformers", specifier = ">=6.2.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = "==2.1.9" },
@@ -142,6 +145,7 @@ dev = [
     { name = "pytest-cov", specifier = "==7.1.0" },
     { name = "pytest-xdist", specifier = "==3.9.0" },
     { name = "ruff", specifier = "==0.17.7" },
+    { name = "types-regex", specifier = ">=2024.11.6" },
 ]
 
 [[package]]
@@ -4996,6 +5000,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ad/8f/21021859316f44289101638dc74d82e13d722d8533e4b8708a3ab7c8461a/typer-0.28.0.tar.gz", hash = "sha256:69ab84ef79fd601cff071bbd2566d855ecadfd93adbc4b3360b9924359bdd857", size = 205415, upload-time = "2026-11-06T08:37:19.779Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/19/98/8ef60c7cd773dbab9d276a4c7bff505913a25b61acd8a9ef01ceeb70f554/typer-0.28.0-py3-none-any.whl", hash = "sha256:afd18929180b706c5e9a239f53c3c8136903553c0c2d460598bbaa924191d4ab", size = 123253, upload-time = "2026-11-06T08:37:18.611Z" },
+]
+
+[[package]]
+name = "types-regex"
+version = "2026.12.31.20261229"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d3/00/04e39030d21ff99b551c1f70d4af61a6fc09ea96346ce41d5ef835118e08/types_regex-2026.12.31.20261229.tar.gz", hash = "sha256:93964fd6668970d786539b3e8257bf813b59dd9fc0426fe08f92329993c9c822", size = 15277, upload-time = "2026-12-29T08:54:41.446Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/77/43/4cb6680c6f8de04e0cb3374f8d577caedfaa2b9b88eae39dd5ed182386af/types_regex-2026.12.31.20261229-py3-none-any.whl", hash = "sha256:f1be2ba2a251b9f601fe147e03b22d5c8385efdc95eefe1754db1ff8644e5d4e", size = 11271, upload-time = "2026-12-29T08:54:40.738Z" },
 ]
 
 [[package]]

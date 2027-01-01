@@ -62,6 +62,7 @@ dependencies = [
     # Utilities
     "loguru>=0.7.3",
     "croniter==7.0.0",
+    "regex>=2024.11.6",           # regular expressions with a time limit (pai.planning.script)
     "argcomplete>=3.7.2",
 
     # Optional embedded device agent
@@ -255,6 +256,7 @@ dev = [
     # docs/developer_guides/coding_standards.md and scripts/lint_ratchet.py.
     "ruff==0.17.7",
     "mypy==2.4.1",
+    "types-regex>=2024.11.6",  # type stubs of `regex`
 
     # Testing
     "pytest==9.0.3",

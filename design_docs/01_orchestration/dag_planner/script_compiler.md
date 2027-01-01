@@ -10,8 +10,8 @@
 | Status | Draft |
 | Implementation status | Not started |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-31 / 2027-01-01 |
+| Version | 1.1 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,runner,author}.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -147,7 +147,7 @@ Errors come back all at once, at most 2 corrections (`MAX_REPLANS`). A tool used
 ### 5.1 Steps
 
 1. **Sites.** Walk the script in order. A function is followed into, so a call in a function used twice gives two sites. Each site gets `c1`, `c2`, ... in script order, its line, and the `if`, `for` and `try`
-   around it. At most 40.
+   around it. At most 40. *Since P1 the ids and lines come from `Program.calls` (`script/program.py`); `script/sites.py` adds what is around a call and what it reads.*
 2. **What a call reads.** Follow values through variables, containers, functions and changes such as `append` until nothing new is found. Two names for one list count as one variable. The result is, per
    parameter, the set of sites it can depend on, and for the conditions around the call a second set.
 3. **What decides it.** After an `ask`, `return`, `break` or `continue` under a condition, everything that follows in that block also depends on that condition.
@@ -421,3 +421,4 @@ are byte for byte those of before.
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First detailed design, split from PAI-ORCH-042. Changed against its version 1.0: own setting instead of a strategy (C1), no extra tasks for computing (C2), `$ref` only for produced files (C4), one mechanism for going on (P6) |
+| 1.1 | 2027-01-01 | The call sites are numbered by P1 (PAI-ORCH-043, section 7) |
