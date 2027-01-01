@@ -261,7 +261,8 @@ test('settings of other sections about the same thing are shown with the orchest
   const moved = section('llm_reasoning').movedTo.find((m) => m.group === 'Capability retrieval');
   assert.deepEqual([moved.key, moved.fields.length], ['orchestration', 1]);
   const authorization = section('security').children.find((c) => c.path === 'security.authorization');
-  assert.equal(authorization.movedTo[0].fields.length, 3);                        // a nested section says so itself
+  assert.deepEqual(authorization.movedTo.map((m) => [m.group, m.fields.length]),  // a nested section says so itself
+    [['Planning strategy', 2], ['Passing results between steps', 3]]);
 });
 
 test('a borrowed setting follows the switch it depends on, and keeps the order of its group', needsSchema, () => {
