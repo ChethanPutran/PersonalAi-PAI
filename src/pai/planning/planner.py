@@ -64,6 +64,7 @@ from pai.planning.requirements import (
     requirements_from_record,
     requirements_record,
 )
+from pai.planning.script.history import ScriptSoFar
 from pai.planning.script.planner import ScriptPlanner
 from pai.planning.stage_first import probe_problems, stage_first_feedback
 from pai.planning.staging import CONTINUE_CAPABILITY_ID, EXPAND_CONTEXT_KEY, continue_offered, has_continue
@@ -529,10 +530,25 @@ class Planner(Lifecycle):
 
     async def _plan_as_script(self, goal: str, context: dict[str, Any], span: Any) -> Plan | None:
         """The plan as a script (PAI-ORCH-042), or the question to ask instead. ``None``: plan as JSON."""
-        plan = await self.script_planner.plan(goal, context, changing_loops=self.script_changing_loops)
+        plan = await self._scripted(goal, context, span)
         if plan is None:
             span.set_attribute("plan_language", "json after script")
             await self._status(context, "Planning another way...")
+        return plan
+
+    async def go_on_with_script(self, goal: str, context: dict[str, Any], so_far: ScriptSoFar) -> Plan | None:
+        """The whole script again after one that did not get to the end (PAI-ORCH-044, section 7). ``None``: the model
+        has no better one, and nothing else is tried."""
+        async with get_tracer().span("planner.go_on_with_script", goal=goal[:200]) as span:
+            return await self._scripted(goal, context, span, so_far)
+
+    async def _scripted(
+        self, goal: str, context: dict[str, Any], span: Any, so_far: ScriptSoFar | None = None
+    ) -> Plan | None:
+        plan = await self.script_planner.plan(
+            goal, context, changing_loops=self.script_changing_loops, so_far=so_far
+        )
+        if plan is None:
             return None
         user_id = context.get("user_id")
         devices = await self.goal_decomposer._online_devices(user_id)

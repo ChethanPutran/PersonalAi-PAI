@@ -20,8 +20,9 @@ from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY
 from pai.planning.models import Plan, PlanStatus, TaskSpec
 from pai.planning.plan_verifier import PlanVerifier, is_policy_denial
 from pai.planning.script.author import ScriptAuthor, ScriptNotWritten, WrittenScript
-from pai.planning.script.compile import CompiledScript, ScriptNotSupported, compile_script
+from pai.planning.script.compile import CompiledScript, ScriptNotSupported, ValueNotGiven, compile_script
 from pai.planning.script.errors import ScriptErrorCode
+from pai.planning.script.history import ScriptSoFar
 from pai.planning.script.host import RunHost
 from pai.planning.script.interpreter import printed
 from pai.planning.script.models import Printed, ScriptClock, ScriptIssue
@@ -35,6 +36,12 @@ REPLY_ID = "reply"
 _MADE_UP = (
     "the text to save was made up: build it from the results of the steps before, or use the user's own words; "
     "if you do not have it, ask(...)"
+)
+
+_SAY_OR_ASK = "write what the goal says; when it does not say, the whole script is ask(...)"
+_REPEATED = (
+    "this call failed already with the same values, so it is not made again: change it, first do what it needs, or leave it "
+    "out and say with print what is not possible"
 )
 
 
@@ -72,20 +79,33 @@ class ScriptPlanner:
         """Whether this is a new request and not one that goes on from earlier steps."""
         return not any(context.get(key) for key in _GOES_ON)
 
-    async def plan(self, goal: str, context: dict[str, Any], *, changing_loops: bool = False) -> Plan | None:
+    async def plan(
+        self,
+        goal: str,
+        context: dict[str, Any],
+        *,
+        changing_loops: bool = False,
+        so_far: ScriptSoFar | None = None,
+    ) -> Plan | None:
         """The verified plan, or ``None`` when the goal has to be planned as JSON. Never raises.
 
-        ``changing_loops``: a loop may change something (``orchestration.script_changing_loops``)."""
+        ``changing_loops``: a loop may change something (``orchestration.script_changing_loops``).
+        ``so_far``: a script for this goal that ran and did not get to the end; the new one goes on from there."""
         drafts: list[_Draft] = []
 
         async def look(written: WrittenScript) -> list[ScriptIssue]:
-            draft = _Draft(written.text, self._plan_of(goal, context, written, changing_loops=changing_loops))
+            try:
+                draft = _Draft(written.text, self._plan_of(goal, context, written, changing_loops=changing_loops))
+            except ValueNotGiven as open_value:
+                return [_issue(f"{open_value.args[0]}; {_SAY_OR_ASK}", open_value.line)]
             drafts.append(draft)
+            if so_far is not None and (repeated := so_far.calls.repeated(draft.plan.tasks)):
+                return [_issue(_REPEATED, task.script.line if task.script is not None else 1) for task in repeated]
             return await self._issues(goal, written, draft.plan)
 
         async with get_tracer().span("planner.script_plan", goal=goal[:200]) as span:
             try:
-                written = await self._author.write(goal, context, look)
+                written = await self._author.write(goal, context, look, so_far)
             except ScriptNotWritten as why:
                 reason, text = FallbackReason.NOT_WRITTEN, str(why)
             except ScriptNotSupported as why:
@@ -103,7 +123,7 @@ class ScriptPlanner:
                 span.set_attribute("corrections", written.corrections)
                 span.set_attribute("steps", len(plan.tasks))
                 return plan
-            logger.info("Planning as JSON, the script was no use ({}): {}", reason.value, text[:200])
+            logger.info("The script was no use ({}): {}", reason.value, text[:200])
             span.set_attribute("outcome", "fallback")
             span.set_attribute("fallback_reason", reason.value)
             span.set_attribute("fallback_detail", text[:300])

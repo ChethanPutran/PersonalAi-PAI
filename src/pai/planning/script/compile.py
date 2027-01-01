@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import JsonValue
 
 from pai.planning.artifacts import PRODUCERS
-from pai.planning.goal_decomposer import checked_task
+from pai.planning.goal_decomposer import ClarificationNeeded, checked_task
 from pai.planning.models import STEP_TITLE_MAX_CHARS, ScriptCall, ScriptCallForm, TaskSpec
 from pai.planning.plan_links import link_made_files
 from pai.planning.planning_inputs import PlanningInputs
@@ -60,6 +60,10 @@ class ScriptNotSupported(ValueError):
         """``line`` of the script."""
         super().__init__(f"line {line}: {text}")
         self.line = line
+
+
+class ValueNotGiven(ScriptNotSupported):
+    """A tool needs to be told something the script leaves open. The text is for the model, which can write it or ask."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,7 +168,7 @@ class _Compiler:
         tasks = [step.task for step in self._steps.values()]
         link_made_files(tasks)
         schemas = {step.id: self._open_schema(step) for step in self._steps.values() if step.later}
-        return CompiledScript(tasks, ScriptRecord.of(self._program.text, self._clock, self._table, schemas))
+        return CompiledScript(tasks, ScriptRecord.of(self._program.text, self._clock, self._table, schemas, self._program.first_call))
 
     @staticmethod
     def _refuse_what_is_not_built(use: SiteUse) -> None:
@@ -252,6 +256,9 @@ class _Compiler:
                 device=device.id if device is not None and not tool.device_parameter else None,
                 goal=self._goal,
             )
+        except ClarificationNeeded as err:
+            names = ", ".join(f"`{issue.parameter}`" for issue in err.issues)
+            raise ValueNotGiven(f"`{call.name}` has to be told {names}", line) from err
         except ValueError as err:
             raise ScriptNotSupported(f"{call.name}: {err}", line) from err
         task.parameters |= {name: computed(text) for name, text in later.items()}

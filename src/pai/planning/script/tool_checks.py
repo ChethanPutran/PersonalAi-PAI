@@ -26,6 +26,7 @@ from pai.planning.script.models import ScriptIssue
 from pai.planning.script.program import NameKind, Program
 from pai.planning.script.reader import Reading, UsedCall, read_script
 from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, WRITE_FILE
+from pai.planning.script.table import takes_file
 from pai.planning.stage_first import only_reads
 from pai.security.consent.binding import BOUND_PARAMETERS
 
@@ -177,7 +178,7 @@ class _ToolChecker:
         if parameter.value is None:
             # A place on the map, for example: text or one object. A list is never one of them.
             return "one value and not a list" if kind.type is KindType.LIST and parameter.one_value else ""
-        is_file = kind.type is KindType.RECORD and is_path_like_param(call.capability, parameter.target)
+        is_file = kind.type is KindType.RECORD and takes_file(call.capability, parameter.target)
         if is_file or kind.type not in _NEVER_FITS.get(parameter.value.type, ()):
             return ""
         return _NEEDS[parameter.value.type]

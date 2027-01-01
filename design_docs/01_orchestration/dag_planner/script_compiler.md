@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. P5 and P6 pending |
+| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step is built (section 7); `more(...)`, look first and skills are pending |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.9 |
+| Version | 1.10 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -117,7 +117,7 @@ which. Names are cleaned to letters, digits and `_`, at most 30 characters. An o
 
 ### 4.4 Prompt
 
-`prompts/planning/script/v1.0.0.j2`, taken from the frozen trial version. Order: rules, language notes, devices, tool lines, names of the families that are not shown, then everything that changes per
+`prompts/planning/script/` (v1.0.0 taken from the frozen trial version; v1.1.0 adds the block for going on, empty otherwise). Order: rules, language notes, devices, tool lines, names of the families that are not shown, then everything that changes per
 request (time, history, memory, attachments, corrections, goal). The start is the same for the same tools, so it can be cached. The route is `planner_script`, with a default in `config.yaml` and
 `llm_reasoning: none`. All data blocks pass `PromptGuard` as today.
 
@@ -395,7 +395,7 @@ Links and pictures in printed text that comes from untrusted results are shown a
 - Links become text as soon as any step of the plan had an untrusted result: text and results are not told apart.
 - Text printed before `ask(...)` stands in front of the question (`before` of `chat.ask`).
 - A script without tools has no record. What it says becomes one `chat.reply` or `chat.ask` when it is planned.
-- The checklist and the critic of JSON plans (PAI-ORCH-035) are not used for scripts, and a failed script is not planned again by itself (P6).
+- The checklist and the critic of JSON plans (PAI-ORCH-035) are not used for scripts. A script with a failed step is written again since P6 (section 7).
 
 ### 6.5 Resume and "try again"
 
@@ -432,6 +432,33 @@ really wants the same action twice gets it twice.
 - A failed call that is repeated exactly is refused (`repeated_calls`). Limits stay: `replan_max_attempts`, `staged_planning_max_stages`.
 - A **change** that completed is never run a second time without the user seeing it: if the new script holds it with other arguments, it is a new step and asks.
 
+**Built (P6, part 1: a failed step)** on 2027-01-01, behind the switches of JSON plans (`orchestration.replan_on_failure`, `replan_max_attempts`): `orchestration/script_recovery.py` (`ScriptRecovery`), `script/history.py` (the script with
+what happened), `script/calls.py` (`CallLog`, which calls are not made again), `script` prompt v1.1.0. When it is tried is the rule of JSON plans: only after a failure of the call itself, never after a denial, a lost device or a timeout.
+What is decided beyond the design, or differs from it:
+
+- What happened stands **above** each line (`# c2 server.cp: FAILED (missing_dependency)`), in fixed words and numbers only. Text of results is only in the guarded data block.
+- Whether a call is made again is decided at run time, with its final values (`DAGScheduler.run_one` asks the `CallLog`), so a value the script works out counts as what it became.
+
+| The same call in the new script | What happens |
+|---|---|
+| It read something | Its result is used, until the new script itself changed something; then it reads again |
+| It changed something and completed | Its result is used. It is made again only if the new script worked on the same file, or one above or below it, on the same device |
+| It failed | It fails the same way without being made, unless the new script changed something first and the failure is one that can go away by that |
+| The user said no | Stays no |
+
+- A call with fixed values that would only fail again is refused while planning, so the model can still correct it. Inside `try` it is allowed.
+- A completed change that the new script does not mention stays in the results, so the reply tells about it.
+- Step ids count on (`first_call` in the record): an id never stands for two steps of one request. A step whose result is used shows "already done".
+- The new script is stored as a plan of its own (`kind: replan`). All its steps are tainted and ask one by one, never as a group.
+- No second script, or none that is better: the failures stand and the reply says so. JSON is not tried.
+- A loop in which only some rounds failed counts as done, as with JSON fan-outs: it is not repaired.
+- After a restart such a plan is not resumed (the user is told to ask again): the results it builds on are not stored with it. "Try again" plans anew.
+- Found on the way and fixed: `image.describe(photo)`, an example of the prompt itself, was refused by the checker (a record of a file is now accepted for every file parameter); a value the user has to give ended in JSON and is now told
+  to the model, which asks for it.
+
+**Measured** on 2027-01-01 (local Qwen3-32B-AWQ, simulated devices, six goals whose first call fails, three runs each; `tests/planning/live/test_script_goes_on_live.py`): scripts reached the goal or said correctly why not in 18 of 18 runs, JSON
+plans in 8 of 18. Four of the ten misses of JSON ran into the 100 seconds the measurement allows a run, so they say little about the plans. The prompt block was written with these six goals in view: the held-out scenarios are the fair test (P9).
+
 ## 8. Errors and Fallback
 
 | Situation | What happens |
@@ -445,7 +472,7 @@ really wants the same action twice gets it twice.
 
 - The finished tasks are checked too, and what is found counts as a correction: text to save that nobody gave (a script that looked something up and uses it nowhere), a wrong "I can't", and the rules of the plan verifier.
 - `fallback_reason` is `not_written`, `not_supported`, `not_allowed` (a rule forbids a step: the model is not asked for a way around it) or `error`.
-- Going on from earlier steps (recovery, stage two, skills, a corrected plan) is JSON from the start, until P6.
+- Going on from earlier steps (stage two, skills, a corrected plan) is JSON from the start, until the rest of P6. Recovery of a script is a script (section 7).
 - The steps a script did not come to are shown muted as "not needed" in the app, the web chat and the admin graph, and count neither as done nor as failed. The script beside the steps in the admin Overview is still to do.
 
 The fallback happens only before the first step ran. The span `planner.script` has `outcome`, `corrections`, `fallback_reason` (a `StrEnum`), number of calls, computed parameters and loops. The admin
@@ -502,8 +529,8 @@ are byte for byte those of before.
 
 | # | Work item | File |
 |---|---|---|
-| 1 | Script with outcomes as text; reuse of finished calls | `script/history.py`, `script/runner.py` |
-| 2 | Recovery, stage two, `more(...)` | `orchestration/recovery_flow.py`, `planning/strategies/staged.py` |
+| 1 | Script with outcomes as text; reuse of finished calls. **Done** | `script/history.py`, `script/calls.py`, `planning/dag_scheduler.py` |
+| 2 | Recovery: **done**. Stage two, `more(...)` | `orchestration/script_recovery.py`, `planning/strategies/staged.py` |
 | 3 | Look first as a script | with E3 of PAI-ORCH-039 |
 | 4 | Worded skill steps; "save as skill" from a script: constant calls become steps, a script with computed values is refused at first | `skills/run.py`, `skills/from_plan.py` |
 
@@ -518,6 +545,7 @@ are byte for byte those of before.
 | Runner | Failed, declined and skipped producers; empty list; a round that fails; too many rounds (fails, never cut); value of the wrong type |
 | Paths | Each case of 6.2 number 3, a listing of another device, `..`, a name with `/`, a path found in a file |
 | Taint | Through a computation, a loop, a condition |
+| Going on | 80 random scripts that break and are written again, with and without group questions: no completed change is made twice (`test_script_goes_on_random.py`) |
 | Resume | After every step of the example; changed arguments; other language version |
 | Off | JSON plans unchanged: recorded prompts, plans and events of the existing tests |
 
@@ -541,3 +569,4 @@ are byte for byte those of before.
 | 1.7 | 2027-01-01 | P4, part 1: conditions and `try` (after 6.3) |
 | 1.8 | 2027-01-01 | P4, part 2: loops that read (after 6.3) |
 | 1.9 | 2027-01-01 | P4, part 3: "for each" and "only if" in the titles of the steps (section 5). P4 is complete |
+| 1.10 | 2027-01-01 | P6, part 1: a script with a failed step is written again, and finished calls are not repeated (section 7) |

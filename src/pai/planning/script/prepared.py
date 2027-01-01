@@ -16,6 +16,7 @@ from pai.tasks.failure import FailureClass
 
 if TYPE_CHECKING:
     from pai.planning.models import TaskSpec
+    from pai.tasks.models import TaskResult
 
 
 #: Metadata of one round of a step in a loop (set by the scheduler): ``{"parent", "index", "of"}``. Unlike an item of
@@ -130,6 +131,23 @@ class ScriptStepError(ValueError):
         """``code`` is stable, for the trace and the user's message."""
         super().__init__(f"{code}: line {line} of the script: {text}")
         self.code = code
+
+
+class KnowsCalls(Protocol):
+    """What the scheduler needs from the record of the calls a request made (``script/calls.py``)."""
+
+    @property
+    def goes_on(self) -> bool:
+        """Whether the script that runs follows another one."""
+
+    def take(self, spec: TaskSpec) -> TaskResult | None:
+        """The result of a call that need not be made, ``None`` when it has to be made."""
+
+    def keep(self, spec: TaskSpec, result: TaskResult) -> None:
+        """A call was made and ended."""
+
+    def keep_error(self, spec: TaskSpec, error: Exception) -> None:
+        """A call was refused or broke."""
 
 
 class PreparesSteps(Protocol):
