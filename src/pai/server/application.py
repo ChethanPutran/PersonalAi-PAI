@@ -17,6 +17,7 @@ from pai.api.routes import admin_ai as admin_ai_routes
 from pai.api.routes import agents as agents_routes
 from pai.api.routes import alerts as alerts_routes
 from pai.api.routes import appearance as appearance_routes
+from pai.api.routes import approvals as approvals_routes
 from pai.api.routes import auth, chat, devices, plugins, system, tasks
 from pai.api.routes import channels as channels_routes
 from pai.api.routes import consents as consents_routes
@@ -123,6 +124,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.include_router(devices.router, prefix=config.api.prefix)
     app.include_router(plugins.router, prefix=config.api.prefix)
     app.include_router(tasks.router, prefix=config.api.prefix)
+    app.include_router(approvals_routes.router, prefix=config.api.prefix)
     app.include_router(consents_routes.router, prefix=config.api.prefix)
     app.include_router(chat.router, prefix=config.api.prefix)
     app.include_router(voice_routes.router, prefix=config.api.prefix)

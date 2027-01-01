@@ -12,7 +12,7 @@ import hashlib
 import json
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
@@ -127,6 +127,7 @@ from pai.skills import entry as skill_entry
 from pai.skills.run import SkillStrategy
 from pai.skills.service import RUN_COMMAND, SkillError, SkillService, status_of
 from pai.storage.repositories.chat import ChatRepository
+from pai.tasks.approval_groups import PlanSteps
 from pai.tasks.manager import TaskManager
 from pai.tasks.private_data import EXPLORED_KEY
 from pai.tasks.task_tracker import TaskTracker
@@ -213,6 +214,7 @@ class TaskOrchestrator(Manager):
     name = "TaskOrchestrator"
     skills: SkillService | None = None  # wired in app_context; None = /run is not offered
     explore_limits: ExploreLimits | None = None  # None = never look around after a failure
+    script_group_approvals: bool = False  # set by apply_plan_language; off = every step asks by itself
 
     # Set by app_context once file transfers exist: a plan -> the question to ask instead (pai.transfer.preflight).
     transfer_check: Callable[[Plan, ExecutionContext], Awaitable[Plan | None]] | None = None
@@ -1521,12 +1523,20 @@ class TaskOrchestrator(Manager):
             await self._reply(run, chat_task, reply_sink)
         return await self._finish_stage(run, task_specs)
 
-    def _one_question_for_reading(self, run: StageRun) -> contextlib.AbstractContextManager[None]:
-        """While open, the user is asked once for everything the script of this plan reads (PAI-ORCH-045, 4.1). Only when
-        a person is there to ask."""
-        if run.script is None or not self.script_group_approvals or run.context.origin not in ATTENDED:
-            return contextlib.nullcontext()
-        return self.task_manager.reading.of_script(run.context.user_id, run.tool_tasks)
+    @contextlib.contextmanager
+    def _approvals_of(self, run: StageRun) -> Iterator[PlanSteps | None]:
+        """While open, the user is asked once for everything the script of this plan reads, and together for steps of
+        any plan that wait at the same time (PAI-ORCH-045, 4.1 and 4.2). Only when a person is there to ask; what is
+        asked by voice is approved one by one."""
+        user, tasks, origin = run.context.user_id, run.tool_tasks, run.context.origin
+        together = self.script_group_approvals
+        with contextlib.ExitStack() as stack:
+            if together and run.script is not None and origin in ATTENDED:
+                stack.enter_context(self.task_manager.reading.of_script(user, tasks))
+            if together and origin is Origin.USER_DIRECT:
+                yield stack.enter_context(self.task_manager.groups.of_plan(user, run.context.request_id, tasks))
+            else:
+                yield None
 
     async def _run_tools(
         self,
@@ -1549,7 +1559,7 @@ class TaskOrchestrator(Manager):
             task_ids=[t.id for t in run.tool_tasks],
         ) as tools_span:
             try:
-                with self._one_question_for_reading(run):
+                with self._approvals_of(run) as approvals:
                     dag_result = await self.dag_scheduler.execute(
                         run.tool_tasks,
                         # a later stage shares the request id; its stage keeps its runtime tasks apart
@@ -1557,6 +1567,7 @@ class TaskOrchestrator(Manager):
                         prior_outputs=prior_outputs,
                         context_outputs=context_outputs,
                         script=run.script,
+                        approvals=approvals,
                     )
             except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                 logger.exception("DAG execution failed: {}", exc)

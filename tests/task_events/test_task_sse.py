@@ -52,17 +52,23 @@ async def test_stream_frames_ids_filtering_and_cleanup(bus):
         await bus.publish("task.started", {"session_id": "s1", "user_id": "u1", "task_id": "t1"})
         await bus.publish("task.started", {"session_id": "OTHER", "user_id": "u1", "task_id": "x"})  # other session
         await bus.publish("dag.task_finished", {"session_id": "s1", "user_id": "u1", "task_id": "a", "status": "completed"})
+        await bus.publish("approval.group", {"session_id": "s1", "user_id": "u1", "id": "g1", "status": "open"})
+        await bus.publish("approval.group", {"session_id": "s1", "user_id": "u2", "id": "OTHER", "status": "open"})
         await bus.publish("chat.status", {"session_id": "s1"})  # not task./dag.: ignored
         await asyncio.sleep(0.1)
 
         chunks = []
-        is_disc = await gone_after(2)
+        is_disc = await gone_after(3)
         async for c in sse_events(stream, session_id="s1", is_disconnected=is_disc, heartbeat_seconds=0.05):
             chunks.append(c)
 
     assert chunks[0].startswith("retry: ") and chunks[1].startswith(": connected session=s1")
     frames = [parse(c) for c in chunks if c.startswith("id:")]
-    assert [(f["id"], f["event"]) for f in frames] == [("1", "task.started"), ("2", "dag.task_finished")]
+    assert [(f["id"], f["event"]) for f in frames] == [
+        ("1", "task.started"),
+        ("2", "dag.task_finished"),
+        ("3", "approval.group"),
+    ]
     assert frames[0]["data"]["task_id"] == "t1" and frames[1]["data"]["status"] == "completed"
     assert all("OTHER" not in json.dumps(f) for f in frames)
     # unsubscribed on exit

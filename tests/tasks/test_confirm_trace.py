@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from pai.tasks.approval_groups import ApprovalGroups
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import Task, TaskStatus, TaskType
 from pai.tasks.reading import ReadingApprovals
@@ -35,6 +36,7 @@ def _manager(**auth):
     m._emit = lambda *a, **k: None
     m.authorizer = SimpleNamespace(audit_auto_approved=lambda *a, **k: None, record_grant_use=_none, **auth)
     m.reading = ReadingApprovals(_none)
+    m.groups = ApprovalGroups(lambda *_: None)
     return m
 
 

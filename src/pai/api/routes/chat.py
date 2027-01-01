@@ -607,6 +607,7 @@ class ChatStreamEvent(StrEnum):
     SKILL_RUN = "skill.run"  # a skill run started: its steps
     SKILL_STEP = "skill.step"  # one of them changed
     SKILL_WAITING = "skill.waiting"  # it stopped at a checkpoint: the question to the user
+    APPROVAL_GROUP = "approval_group"  # one question for several steps: open, or not any more
 
 
 class StreamPlanStep(BaseModel):
@@ -836,6 +837,16 @@ async def chat_stream(
             return
         hub.put("confirm_done", {"task_id": d.get("task_id"), "outcome": d.get("outcome")})
 
+    async def _on_approval_group(event: Event) -> None:
+        """Several steps of THIS chat wait: the page shows one question for them, or closes it."""
+        d = event.data
+        if d.get("user_id") != user_id or not body.session_id or d.get("session_id") != body.session_id:
+            return
+        by = d.get("requested_by_device")
+        if by and body.device_id and by != body.device_id:
+            return
+        hub.put(ChatStreamEvent.APPROVAL_GROUP, {"id": d.get("id"), "status": d.get("status"), "items": d.get("items")})
+
     device_names = await _device_names(orchestrator, user_id)
     sub_id = await orchestrator.event_bus.subscribe("chat.status", _on_status)
     step_ids = [await orchestrator.event_bus.subscribe(EventType.DAG_STARTED.value, _on_plan)]
@@ -844,6 +855,7 @@ async def chat_stream(
     step_ids += [await orchestrator.event_bus.subscribe(t, _on_skill) for t in skill_events]
     step_ids.append(await orchestrator.event_bus.subscribe("task.confirmation_requested", _on_confirm))
     step_ids.append(await orchestrator.event_bus.subscribe("task.confirmation_resolved", _on_confirm_done))
+    step_ids.append(await orchestrator.event_bus.subscribe(EventType.APPROVAL_GROUP, _on_approval_group))
     runner = asyncio.create_task(_run(), name=f"chat_stream:{request_id}")
 
     async def _body() -> AsyncIterator[str]:

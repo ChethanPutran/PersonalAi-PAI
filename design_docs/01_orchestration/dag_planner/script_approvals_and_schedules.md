@@ -8,13 +8,13 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default |
+| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. The question for changing (4.2): the server side is built, the dialogs of app and web are next |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
-| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`. New: `tasks/approval_groups.py`, `planning/script/scheduled.py` |
+| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. New: `planning/script/scheduled.py` |
 
 ## 2. Problem Statement
 
@@ -115,13 +115,30 @@ class ApprovalItem(BaseModel):
 
 The app (both looks) and the web chat get one dialog. The admin panel shows group and items in the trace.
 
+**Built on 2027-01-01 (server side)**, with the switch of 4.1 (`orchestration.script_group_approvals`), for scripts and JSON plans. What is different from the text above, or was missing in it:
+
+| Question | How it is |
+|---|---|
+| Steps on one device run in order, so they would never wait at the same time | A step that changes something **asks** as soon as its values are known, and **acts** when everything before it is over. Only when nothing but the order is missing: if an earlier step gives it a value, decides whether it runs, or has to have worked, it waits as before (`dag_scheduler._only_in_order`) |
+| Waiting steps filled the four places of a plan | A step gives its places back while it waits, and takes them again afterwards (`tasks/step_turn.py`) |
+| Rounds of a loop | All ask at once, and act one after another. "Over" means every round before it, because a declined one is over at once |
+| Which field shows the condition | No `only_if`: the title of the step says it already ("Only if total > 0: Restarting web-1"), and `confirmation.untrusted_inputs` holds `condition` when untrusted text decided it |
+| `parameters_hash` | Of the action, the device and the parameters |
+| A question with places (4.1) | Never a line of a group; it has its own lines |
+| At most 3 groups | Three *answered* groups per run. After that a new question that could be in a group fails with `too_many_questions`; what always asks alone still asks. Answering one by one does not count |
+| A group when the user answers one of its steps by itself | The same group with one line less. It ends as `expired` when nobody waits for it |
+| Order of the answer | Declined steps first, then the approved ones in the order of the question |
+| After a reconnect | `GET /api/v1/approvals` lists the open groups of the caller |
+| Notifications | The further rounds of one loop make no entry of their own |
+| Trace | Span `approval.group` of the request: how long it was open, its lines, how it ended |
+
 ### 4.3 Loops that change something (P5)
 
 - Every round is a task, so every round is a line in the group. More than `foreach_max_items` (20) rounds fail; the list is never cut.
 - Rounds run one after another in the order of the script. If one is declined or fails, the others go on; what needs its result does not.
 - `foreach_needs_confirmation` stays for JSON plans. A child of a script waits for its approval like any task.
 
-**Built** on 2027-01-01 (`orchestration.script_changing_loops`, off by default). Rounds ask one after another until 4.2 is built. What the design above did not say:
+**Built** on 2027-01-01 (`orchestration.script_changing_loops`, off by default). With `script_group_approvals` all rounds ask at once (4.2); without it one after another. What the design above did not say:
 
 PAI makes all calls of a step before the next step starts; Python takes turns. For a loop that only reads there is no difference. For one that changes something there can be:
 
@@ -259,6 +276,25 @@ Attacker: text in a file, file name or web page that reaches the model or a valu
 **Accepted limits:** a link inside an allowed folder can lead to another folder that the owner opened for PAI on that device; the files plugin resolves links and never leaves those folders, and PAI cannot see the target beforehand. Exploring has
 the same limit (PAI-ORCH-038, 5.9). What is read goes to the model that writes the reply, as with any approved read.
 
+### 7.2 Security review of the question for several steps (2027-01-01)
+
+| Checked | Result |
+|---|---|
+| A step that the user did not see is approved | An answer names task ids; an id that is not in the group refuses the whole answer (422) and nothing was answered |
+| The action changes after the question | Action, device and parameters are compared by hash when the answer comes; a step that differs stays waiting (`not_answered`) |
+| Another user, or a device credential | Another user gets 404, the same as for an unknown id; device credentials may not use `/approvals` (`test_device_enrollment.py`) |
+| Two answers at the same time | The second gets 409 or 404 |
+| More than "this run" through a group | Not possible: the body has no scope, each step is confirmed with `once` |
+| Commands, keyboard and mouse, looking at the screen, ending a process, "ask before each use", a service's own question | Never in a group |
+| A made-up mark in a stored plan | Opens nothing: the run id is random and known only in memory, and the user is compared |
+| Time between approval and action | The step is authorized again after it waited for its turn, so access that was taken away meanwhile counts |
+| A group that stays open for ever | It ends with its plan; `expired` is sent to the clients |
+| Voice, agents, schedules | No group (`test_when_a_script_asks_once_for_several_steps`) |
+
+Each rule was switched off once in a copy, and a test failed each time.
+
+**Accepted limit:** a step can be approved before an earlier one ended that it does not need. If that one fails, the approved step still runs, as it did before; the user just could not see the failure first.
+
 Each is its own pull request with its own switch: `orchestration.script_group_approvals`, `script_changing_loops`, `script_schedules`, all off at first.
 
 ## 8. Decisions (by the owner, 2026-12-31)
@@ -273,6 +309,7 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.3 | 2027-01-01 | P5, part 2: the server side of one question for several steps (4.2); security review 7.2 |
 | 1.2 | 2027-01-01 | P5, part 1: loops that change something (4.3) built, with rules for calls that would have to take turns |
 | 1.1 | 2027-01-01 | 4.1 built; the differences are in its table, the security review is 7.1 |
 | 1.0 | 2026-12-31 | First detailed design, split from PAI-ORCH-042. A group confirms existing tasks one by one instead of keeping a list of allowed calls |

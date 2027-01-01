@@ -158,6 +158,9 @@ class NotificationRecorder:
         if not user_id or not task_id:
             self._skip("no_owner")
             return
+        if data.get("further_round"):  # twenty files to delete are one entry, not twenty
+            self._skip("further_round")
+            return
         title = data.get("title") or self._titles.get(str(task_id)) or str(data.get("capability") or "A step")
         await self._record(
             NewNotification(

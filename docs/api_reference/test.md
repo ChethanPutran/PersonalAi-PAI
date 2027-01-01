@@ -181,7 +181,8 @@ curl -s -X POST -H "$AUTH" -H "$HDEV" -H 'Content-Type: application/json' \
 `POST /chat` plans, runs and replies in one call. An action that needs approval (browser, shell, file transfer from
 chat, ...) **pauses until a person approves it in the app**, then the call continues; it fails with
 "Execution exceeded 120s" if nobody does. Approving is the user's decision: `POST /tasks/{id}/confirm`
-(`{"scope":"once"}`) and `POST /tasks/{id}/deny` exist for the app. **Do not script them to approve your own test
+(`{"scope":"once"}`) and `POST /tasks/{id}/deny` exist for the app, and `POST /approvals/{group_id}` for several steps at
+once (`{"approve":[...],"decline":[...]}`, task ids from `GET /approvals`). **Do not script them to approve your own test
 requests, and never from an agent or CI that is not the user.** To test an approval-gated capability, send the request,
 approve it by hand in the app, and read the result.
 

@@ -99,6 +99,8 @@ def test_device_token_works_on_its_device_routes_only(world):
         ("POST", "/devices/other/heartbeat"),
         ("PUT", "/devices/dev-scope/remote-access"),
         ("POST", "/tasks/t1/confirm"),
+        ("GET", "/approvals"),
+        ("POST", "/approvals/g1"),
         ("POST", "/devices/dev-scope/invoke"),
         ("GET", "/system/users/usage"),
     ):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import io
 import json
 import random
@@ -22,7 +23,7 @@ from pai.planning.script.runner import ScriptRunner
 from tests.planning.live import fleet
 from tests.planning.script.fleet_kit import fleet_inputs
 from tests.planning.script.test_script_compile import compiled
-from tests.planning.script.world import LOGS, ToolFailed, World, run
+from tests.planning.script.world import LOGS, AskedWorld, ToolFailed, World, run
 
 SCRIPTS = 150
 TRIAL: list[dict[str, str]] = json.loads(
@@ -220,15 +221,18 @@ async def inputs(tmp_path: Path) -> PlanningInputs:
     return await fleet_inputs(tmp_path)
 
 
+@pytest.mark.parametrize("by_user", [False, True])
 @pytest.mark.parametrize("first", range(0, 4 * SCRIPTS, SCRIPTS))
-async def test_pai_does_what_python_does(first: int, inputs: PlanningInputs) -> None:
+async def test_pai_does_what_python_does(first: int, by_user: bool, inputs: PlanningInputs) -> None:
+    """``by_user``: somebody has to allow every step, and answers in any order (PAI-ORCH-045, 4.2)."""
     asked_times = 0
     for seed in range(first, first + SCRIPTS):
         rng = random.Random(seed)
         script = Writer(rng).script()
         plain = World()
         text, asked = in_python(script, plain)
-        ran = await run(compiled(script, inputs), World(slow=lambda rng=rng: rng.randint(0, 6)))
+        kind = functools.partial(AskedWorld, rng=rng) if by_user else World
+        ran = await run(compiled(script, inputs), kind(slow=lambda rng=rng: rng.randint(0, 6)))
         where = f"seed {seed}\n{script}\n{ran.result}"
         assert ran.result.status == "completed", where
         assert ran.world.files == plain.files, where
