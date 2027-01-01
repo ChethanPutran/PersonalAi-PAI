@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pai.planning.models import Plan, TaskSpec
+from pai.planning.models import ForeachSpec, Plan, TaskSpec
 
 MAX_TASKS_JSON_BYTES = 512 * 1024
 
@@ -45,6 +45,8 @@ def spec_record(spec: TaskSpec) -> dict[str, Any]:
             "metadata": spec.metadata or {},
         }
     )
+    if spec.foreach is not None:  # only when set: a plan without fan-out keeps its stored shape
+        record["foreach"] = spec.foreach.model_dump(exclude_none=True)
     return record
 
 
@@ -64,6 +66,7 @@ def spec_from_record(rec: dict[str, Any]) -> TaskSpec:
         retry_count=int(rec.get("retry_count", 3)),
         retryable=rec.get("retryable", True),
         metadata=dict(rec.get("metadata") or {}),
+        foreach=ForeachSpec.model_validate(rec["foreach"]) if rec.get("foreach") else None,
     )
 
 
