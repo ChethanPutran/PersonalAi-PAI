@@ -36,6 +36,7 @@ from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
 from pai.security.consent.models import ParamPreview
 from pai.security.manager import SecurityManager
+from pai.security.risk.effects import safe_to_repeat
 from pai.security.risk.pre_approval import admin_pre_approval_covers
 from pai.tasks.approval_use import APPROVAL_USED_UP_NOTE, approval_is_used_up
 from pai.tasks.attempts import attempt_values
@@ -1934,7 +1935,10 @@ class TaskManager(Manager):
             code=plugin_error_code(result),
         )
         will_retry = retryable and analysis.retryable and task.retryable and task.retry_count < task.max_retries
-        if will_retry and analysis.may_have_run and task.side_effects == "irreversible":
+        once_only = task.side_effects == "irreversible" or (
+            task.capability is not None and not safe_to_repeat(task.capability, task.parameters)
+        )
+        if will_retry and analysis.may_have_run and once_only:
             # The outcome is unknown (timeout, lost device) and the capability cannot be undone or repeated safely:
             # sending it again could do it twice. A person decides; manual retry stays possible.
             will_retry = False

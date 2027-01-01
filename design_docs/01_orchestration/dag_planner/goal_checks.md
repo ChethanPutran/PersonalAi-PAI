@@ -216,7 +216,7 @@ A comes first because it is pure code, cheap, and removes the worst user-facing 
 | any `permission` (whatever else failed) | `denied`: a code-written reply names the step's capability, says trying again asks again and nothing is approved in advance, and waits for an explicit yes |
 | any `invalid_input` / `missing_dependency` / `verification_failed` / `plan_error` / `unknown` (or an unrecognised class) | `replan` (`plan_failure` / `unknown_failure`) |
 | a `not_done` reason `empty_effect` / `reported_failure` / `not_planned` | `replan` (`not_done`) |
-| any `timeout` of a step that is not safe to repeat (its spec `retryable: false`, a capability a manifest declares `irreversible`, or a built-in that asks first) | `ask_first`: explain (it may already have happened), wait for an explicit yes |
+| any `timeout` of a step that is not safe to repeat (its spec `retryable: false`, a capability a manifest declares `irreversible` or `security/risk/effects.py` does not call safe to repeat, or a built-in that asks first) | `ask_first`: explain (it may already have happened), wait for an explicit yes |
 | otherwise all transient / network / rate_limit / external_service / executor_unavailable / device_lost / resource_exhausted, or a safe `timeout` | `rerun` (`not_the_plan` / `timeout_safe`) |
 | failed but no class recorded (an older record) | `replan` |
 

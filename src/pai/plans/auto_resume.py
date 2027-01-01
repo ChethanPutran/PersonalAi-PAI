@@ -11,6 +11,8 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pai.security.risk.effects import safe_to_repeat
+
 # Origins an automatic resume may serve: the user typed or tapped it. Voice (can be spoofed), agents (own their state),
 # schedules and plugins are never resumed on their own; a plan from before origins were recorded has none: not resumed.
 RESUMABLE_ORIGINS = frozenset({"user_direct"})
@@ -55,7 +57,8 @@ def ineligible_reason(
     for step in row["tasks"]:
         if step.get("id") in done:
             continue
-        if step.get("capability") in risky:
+        capability = str(step.get("capability") or "")
+        if capability in risky or not safe_to_repeat(capability, step.get("parameters")):
             return "irreversible_step_left"
         if step.get("capability") in gone:
             return "capability_unavailable"

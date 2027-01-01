@@ -163,7 +163,7 @@ The trial code (`handoff-bash-plans/p0/`, outside the repository) shows the word
 
 ## 8. Implementation Status
 
-P1 is built and used by nothing yet (section 7). Found while designing: stored plans lost their `foreach` (ISS-0519, fixed 2027-01-01); to be fixed before or in P3: actions of plugins are never recognised as "cannot be undone" (ISS-0520).
+P1 is built and used by nothing yet (section 7). Found while designing: stored plans lost their `foreach` (ISS-0519) and actions of plugins were never recognised as "cannot be undone" (ISS-0520); both fixed 2027-01-01.
 
 ## 9. Testing and Validation
 

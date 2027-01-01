@@ -121,9 +121,10 @@ def test_unsafe_timeouts_are_steps_that_are_not_retryable_or_irreversible():
         {"id": "a", "capability": "files.read", "retryable": True},
         {"id": "b", "capability": "files.read", "retryable": False},
         {"id": "c", "capability": "transfer.send", "retryable": True},
+        {"id": "d", "capability": "files.delete", "retryable": True},  # nobody declares it: the table knows (ISS-0520)
     ]
-    classes = {"a": "timeout", "b": "timeout", "c": "timeout"}
-    assert unsafe_timeouts(classes, tasks, {"transfer.send"}) == ["b", "c"]
+    classes = {"a": "timeout", "b": "timeout", "c": "timeout", "d": "timeout"}
+    assert unsafe_timeouts(classes, tasks, {"transfer.send"}) == ["b", "c", "d"]
 
 
 # ------------------------------------------------------------------ what can be retried

@@ -15,6 +15,7 @@ from pai.common.enums.task import TaskType
 from pai.integrations.catalog import ConnectorSpec, ToolRule
 from pai.plugins.manifest import PluginManifest
 from pai.plugins.manifest_enums import PluginLanguage, RuntimeKind
+from pai.security.risk.effects import CapabilityEffect
 from pai.version import MANIFEST_SCHEMA_MAX, RUNTIME_VERSION
 
 #: The task may take this much longer than the call itself, so the call's own, clearer timeout is the one reported.
@@ -28,15 +29,16 @@ class EffectPolicy:
     risk: RiskLevel
     asks: bool
     side_effects: str  # the manifest's word for what running it again does
+    effect: CapabilityEffect
     broadest_grant: ConsentScope | None = None  # None: whatever the risk level allows
 
 
 EFFECT_POLICIES: Mapping[ToolEffect, EffectPolicy] = {
-    ToolEffect.READ: EffectPolicy(RiskLevel.MEDIUM, asks=False, side_effects="none"),
-    ToolEffect.WRITE: EffectPolicy(RiskLevel.MEDIUM, asks=True, side_effects="reversible"),
-    ToolEffect.OUTWARD: EffectPolicy(RiskLevel.HIGH, True, "irreversible", ConsentScope.ONCE),
-    ToolEffect.DESTRUCTIVE: EffectPolicy(RiskLevel.HIGH, True, "irreversible", ConsentScope.ONCE),
-    ToolEffect.UNKNOWN: EffectPolicy(RiskLevel.HIGH, True, "irreversible", ConsentScope.SESSION),
+    ToolEffect.READ: EffectPolicy(RiskLevel.MEDIUM, asks=False, side_effects="none", effect=CapabilityEffect.READS),
+    ToolEffect.WRITE: EffectPolicy(RiskLevel.MEDIUM, asks=True, side_effects="reversible", effect=CapabilityEffect.CHANGES),
+    ToolEffect.OUTWARD: EffectPolicy(RiskLevel.HIGH, True, "irreversible", CapabilityEffect.HARD_TO_UNDO, ConsentScope.ONCE),
+    ToolEffect.DESTRUCTIVE: EffectPolicy(RiskLevel.HIGH, True, "irreversible", CapabilityEffect.HARD_TO_UNDO, ConsentScope.ONCE),
+    ToolEffect.UNKNOWN: EffectPolicy(RiskLevel.HIGH, True, "irreversible", CapabilityEffect.HARD_TO_UNDO, ConsentScope.SESSION),
 }
 
 

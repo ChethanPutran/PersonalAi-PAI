@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
 | Implementation status | Implemented: classification, retry decision, backoff factor and jitter. `retry` and `reselect_device` are acted on (a task whose device was lost moves to another capable device, see below); `repair_input`, `replan` and `ask_user` are acted on by replanning (PAI-ORCH-022) and the irreversible-retry gate (PAI-ORCH-021) |
-| Created / Updated | 2026-12-12 / 2026-12-30 |
-| Version | 1.2 |
+| Created / Updated | 2026-12-12 / 2027-01-01 |
+| Version | 1.4 |
 | Related | [task_lifecycle.md](task_lifecycle.md) (PAI-ORCH-007), [execution_records_and_provenance.md](execution_records_and_provenance.md), [../../06_executors/device_executor_protocol.md](../../06_executors/device_executor_protocol.md) |
 | Implementation references | `src/pai/tasks/failure.py` (`FailureClass`, `RecoveryAction`, `FailureAnalysis`, `classify_failure`), `tasks/manager.py` (`_handle_failure`), `tasks/models.py` (`TaskRetryPolicy.delay_for`, `Task.failure_class`) |
 
@@ -84,6 +84,7 @@ Implemented (2026-12-12): module, retry integration, `Task.failure_class`, jitte
 | 1.1 | 2026-12-12 | `reselect_device` is acted on: a lost device's task moves to another capable device when it can be authorized without asking again |
 | 1.2 | 2026-12-30 | An unknown error is not retried; a step whose one-time approval is used up is not retried (4b); a bare "busy" is `executor_unavailable` (ISS-0492) |
 | 1.3 | 2026-12-31 | Every error code of the registry plugins has a class or a written reason to have none ([intelligent_executor.md](intelligent_executor.md) 4.3, ISS-0518) |
+| 1.4 | 2027-01-01 | What may not be sent twice after an unknown outcome comes from a table in code (`security/risk/effects.py`), not only from `sideEffects`, which no plugin declares (ISS-0520) |
 
 ## 12. References
 
