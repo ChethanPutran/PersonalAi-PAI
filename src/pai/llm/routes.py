@@ -89,6 +89,12 @@ ROUTE_SPECS: dict[LLMRouteName, RouteSpec] = {
             tools=True,
         ),
         _spec(
+            R.PLANNER_SCRIPT,
+            G.PLANNING,
+            "Plan as a script",
+            "Goal to a short Python script that PAI checks and turns into steps, corrections included.",
+        ),
+        _spec(
             R.PLANNER_CAPABILITY_SELECT,
             G.PLANNING,
             "Capability selection",

@@ -260,7 +260,7 @@ DESTRUCTIVE_PARAMETERS: dict[str, tuple[DestructiveTarget, ...]] = {
     "transfer.stage": (DestructiveTarget("path", TargetKind.SENT, "file to send"),),
 }
 # Words of a file name that name no file ("copy the file" -> `file.txt`, `file_path`; live tier t0_which_file_to_copy).
-_NO_FILE_NAMED = frozenset({"file", "files", "filename", "path", "name", "document", "copy", "send", "the", "my", "your", "this"})
+_NO_FILE_NAMED = frozenset({"to", "file", "files", "filename", "path", "name", "document", "copy", "send", "the", "my", "your", "this"})
 _NAME_WORDS = re.compile(r"[^\W_]+")
 #: where the planner prompt (v1.4.0 and later) starts, and where its per-request part does
 SYSTEM_START = "## 1. ROLE"
@@ -537,6 +537,15 @@ def literal_parameter_problem(
     except ValueError as exc:
         return str(exc)
     return None
+
+
+def unnamed_targets(
+    tasks: list[TaskSpec], *, said: str, goal: str, found: str, folders: Mapping[str, DeviceFolders]
+) -> list[ParameterIssue]:
+    """Files these steps would delete, move, overwrite or send although nobody named them.
+
+    ``said``: the goal and the conversation; ``found``: what else may name a file to send."""
+    return GoalDecomposer._ungrounded_destructive(tasks, said, folders, goal, found=found)
 
 
 class GoalDecomposer(Lifecycle):

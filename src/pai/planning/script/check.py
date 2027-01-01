@@ -348,8 +348,23 @@ class _Checker:
 
     def _check_assignments(self) -> None:
         for name, node in self._variables.items():
-            if name in RESERVED_NAMES or self._names.is_tool(name) or self._names.is_namespace(name):
+            if (
+                name in RESERVED_NAMES
+                or self._names.is_tool(name)
+                or (self._names.is_namespace(name) and not self._may_be_variable(name))
+            ):
                 self._issue(node, f"`{name}` already means something else and cannot be a variable", f"use `my_{name}`")
+
+    def _may_be_variable(self, name: str) -> bool:
+        """``location = phone.location.get()`` is fine, ``location = location.get()`` is not: Python would look for the
+        method in the variable."""
+        return self._names.may_be_variable(name) and not any(
+            self._names.is_tool(dotted)
+            for node in self._nodes
+            if isinstance(node, ast.Attribute)
+            and (dotted := _dotted(node)) is not None
+            and dotted.startswith(f"{name}.")
+        )
 
     def _resolve_names(self) -> None:
         done: set[ast.AST] = set()
@@ -370,7 +385,8 @@ class _Checker:
             elif isinstance(node, ast.Name):
                 self._unknown_name(node)
             elif self._leads_to_names(node):
-                self._issue(node, f"there is no `{whole}`", NAME_HINTS.get(root, METHOD_HINTS.get(node.attr, "")))
+                hint = self._names.hint(whole) or NAME_HINTS.get(root, METHOD_HINTS.get(node.attr, ""))
+                self._issue(node, f"there is no `{whole}`", hint)
                 done.update(_chain(node))
 
     def _reference(self, name: str) -> Reference | None:
@@ -403,9 +419,11 @@ class _Checker:
             if not isinstance(self._parents.get(node), ast.ExceptHandler):
                 self._issue(node, "`ToolError` only goes with `except`")
         elif self._names.is_namespace(node.id) or node.id in MODULES:
-            self._issue(node, f"`{node.id}` is not a value", f"call one of its functions: {node.id}.name(...)")
+            hint = self._names.hint(node.id) or f"call one of its functions: {node.id}.name(...)"
+            self._issue(node, f"`{node.id}` is not a value", hint)
         else:
-            self._issue(node, f"`{node.id}` does not exist", NAME_HINTS.get(node.id, "give it a value first"))
+            hint = self._names.hint(node.id) or NAME_HINTS.get(node.id, "give it a value first")
+            self._issue(node, f"`{node.id}` does not exist", hint)
 
     # -------------------------------------------------------------- calls and effects
 
@@ -432,7 +450,7 @@ class _Checker:
                 self._issue(
                     node,
                     f"there is no method `{node.func.attr}`",
-                    METHOD_HINTS.get(node.func.attr, "see the tool list"),
+                    METHOD_HINTS.get(node.func.attr) or self._names.hint(node.func.attr) or "see the tool list",
                 )
             return
         match reference.kind:

@@ -84,6 +84,12 @@ class Host:
     def constant(self, name: str) -> Any:
         return self.constants.get(name)
 
+    def may_be_variable(self, name: str) -> bool:
+        return name not in self.constants
+
+    def hint(self, name: str) -> str:
+        return ""
+
     def result(self, key: CallKey, call: ToolCall) -> Any:
         self.asked.append(key)
         if call.tool in self.failed or key.site in self.failed:
