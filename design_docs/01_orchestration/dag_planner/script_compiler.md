@@ -179,7 +179,7 @@ class ScriptCall(BaseModel, frozen=True):
 | `TaskSpec.after: list[str]` | Wait until these have **ended**, whatever the outcome. `depends_on` keeps its meaning |
 | `NodeStatus.NOT_NEEDED`, step status `not_needed` | Counts as done. The app, web chat and admin DAG view show it muted, "not needed" |
 | `plan.metadata["script"]` | `ScriptRecord`: text, hash, start time, time zone, language version, names of the devices |
-| `plans/record.py` | Keeps `script`, `after` **and `foreach`**, which is lost today (ISS-0519) |
+| `plans/record.py` | Keeps `script`, `after` (`foreach` is kept since 2027-01-01, ISS-0519) |
 
 A computed parameter is stored as `{"$computed": "<its text>"}`. `ref_denied`, the verifier and the schedule check treat it like a `$ref`: wherever a `$ref` is refused, so is this.
 
@@ -353,7 +353,7 @@ Overview shows the script beside the steps, each step with its line.
 
 | # | Work item | File |
 |---|---|---|
-| 1 | Record keeps `foreach` (ISS-0519), `script`, `after`; own small pull request for `foreach` | `plans/record.py`, `planning/models.py` |
+| 1 | Record keeps `script`, `after` (`foreach`: done, ISS-0519) | `plans/record.py`, `planning/models.py` |
 | 2 | Table of effects (5.4), also used by `capability_effects.repeat_needs_user` and the automatic retry (ISS-0520); own small pull request | `security/risk/effects.py`, `orchestration/capability_effects.py`, `tasks/manager.py` |
 | 3 | Sites, what a call reads, order, `TaskSpec`s; anything with `if`, `for`, `try` around a call is "not supported yet" | `script/sites.py`, `script/compile.py` |
 | 4 | `after`, `NOT_NEEDED`, `prepare` before a start | `planning/dag_scheduler.py`, `script/runner.py` |

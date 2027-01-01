@@ -1,8 +1,10 @@
 """Persisted plans: the record, the repository and the rules about status."""
 
+from dataclasses import fields
+
 import pytest
 
-from pai.planning.models import Plan, TaskSpec
+from pai.planning.models import ForeachSpec, Plan, TaskSpec
 from pai.plans.record import plan_row, spec_from_record, spec_record
 from pai.storage.repositories.plan import PlanRepository
 
@@ -48,6 +50,39 @@ def test_a_step_survives_the_round_trip_and_never_stores_a_confirmation_flag():
         [],
     )
     assert back.requires_confirmation is False  # decided at run time, never from storage
+
+
+def test_every_field_of_a_step_is_kept_or_left_out_on_purpose() -> None:
+    """A field added to ``TaskSpec`` and forgotten in the record would be lost when a plan is resumed (ISS-0519)."""
+    left_out = {"status", "requires_confirmation", "confirmation_reason"}  # decided when the step runs
+    full = TaskSpec(
+        name="Read each log",
+        input="in",
+        type="long_running",
+        parameters={"path": {"$item": "/path"}},
+        id="task_2",
+        capability="files.read",
+        preferred_executor="device",
+        preferred_device="d1",
+        depends_on=["task_1"],
+        timeout=33,
+        retry_count=1,
+        metadata={"k": "v"},
+        retryable=False,
+        foreach=ForeachSpec(task="task_1", path="/items", max_items=5),
+    )
+    plain = TaskSpec(id="other")
+    back = spec_from_record(spec_record(full))
+    for field in fields(TaskSpec):
+        if field.name not in left_out:
+            value = getattr(full, field.name)
+            assert value != getattr(plain, field.name), f"give `{field.name}` a value of its own in this test"
+            assert getattr(back, field.name) == value, f"`{field.name}` is lost in the stored plan"
+
+
+def test_a_step_without_fan_out_keeps_its_stored_shape() -> None:
+    assert "foreach" not in spec_record(spec("task_1"))
+    assert spec_from_record(spec_record(spec("task_1"))).foreach is None
 
 
 def test_the_planning_context_is_not_stored():
