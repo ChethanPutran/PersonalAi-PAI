@@ -57,6 +57,7 @@ class World:
     specs: dict[str, TaskSpec] = field(default_factory=dict)  # what reached the devices, in order
     notified: list[tuple[str, str]] = field(default_factory=list)
     notes: list[tuple[str, str]] = field(default_factory=list)
+    schedules: list[dict[str, Any]] = field(default_factory=list)
     restarted: list[str] = field(default_factory=list)
     sent: list[tuple[str, str, str]] = field(default_factory=list)  # from, path, to
     events: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
@@ -145,6 +146,11 @@ class World:
     def notifications_send(self, _device: str, title: str, message: str) -> dict[str, Any]:
         self.notified.append((title, message))
         return {"sent": True}
+
+    def schedule_create(self, _device: None, **schedule: Any) -> dict[str, Any]:
+        """A reminder runs; an action waits until the user approves it."""
+        self.schedules.append(schedule)
+        return {"id": "s1", "title": schedule["title"], "requires_consent": "capability" in schedule}
 
     def notes_create(self, _device: None, title: str, body: str) -> dict[str, Any]:
         self.notes.append((title, body))

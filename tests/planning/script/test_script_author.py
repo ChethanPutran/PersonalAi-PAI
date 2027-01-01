@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from difflib import unified_diff
 from pathlib import Path
 from typing import Any
 
@@ -199,10 +200,16 @@ def test_a_new_goal_gets_the_prompt_it_always_got() -> None:
     names = ("device_tools", "common_tools", "other_tools", "hidden_families", "temporary_files", "devices_block")
     more = ("guides_block", "memory_block", "history_block", "attachments_block", "local_time", "requester", "goal")
     values = {name: name for name in (*names, *more)}
-    now = registry.get(SCRIPT_PROMPT_ID).render(
+    now = registry.get(SCRIPT_PROMPT_ID, version="v1.4.0").render(
         **values, script_so_far="", results_so_far="", may_continue=False, reason=""
     )
     assert now.rstrip() == registry.get(SCRIPT_PROMPT_ID, version="v1.0.0").render(**values).rstrip()
+
+
+def test_only_the_lines_on_schedules_are_new() -> None:
+    new, old = (Path("prompts/planning/script", f"{version}.j2").read_text() for version in ("v1.5.0", "v1.4.0"))
+    changed = [line for line in unified_diff(old.splitlines(), new.splitlines(), n=0, lineterm="") if line[0] == "-"]
+    assert [line[1:20].strip() for line in changed[1:]] == ["LATER OR REPEATING.", '@every("weekday 0', '@at("15:00", tz="']
 
 
 @pytest.mark.parametrize(

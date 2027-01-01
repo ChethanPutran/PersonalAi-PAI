@@ -28,10 +28,9 @@ from pai.planning.script.program import NameKind, Program
 from pai.planning.script.reader import Reading, UsedCall, read_script
 from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, WRITE_FILE
 from pai.planning.script.table import takes_file
+from pai.planning.script.when import AT, TIME_EXAMPLES, is_time
 from pai.planning.stage_first import only_reads
 from pai.security.consent.binding import BOUND_PARAMETERS
-
-AT, EVERY = SCHEDULES
 
 
 class GoalWords(BaseModel):
@@ -90,19 +89,6 @@ _MOVE_WORDS = re.compile(r"\b(mov\w+|renam\w+|organi[sz]\w+|sort\w*|tid(?:y|ied|
 _DELETE_WORDS = re.compile(
     r"\b(delet\w+|remov\w+|clean\w*|clear\w*|eras\w+|wip\w+|purg\w+|free up|get rid|throw away|trash)\b", re.IGNORECASE
 )
-_DAY = "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
-_WHEN = {
-    EVERY: re.compile(
-        rf"(?:(?:day|weekday|weekend|{_DAY}(?:\s*,\s*{_DAY})*) \d{{1,2}}:\d\d|\d+ (?:minute|hour|day)s?)", re.IGNORECASE
-    ),
-    AT: re.compile(
-        r"(?:(?:\d{4}-\d\d-\d\d |today |tomorrow )?\d{1,2}:\d\d|in \d+ (?:minute|hour|day)s?)", re.IGNORECASE
-    ),
-}
-_WHEN_EXAMPLES = {
-    EVERY: '@every("weekday 08:00"), "day 09:00", "Monday 09:00" or "2 hours"',
-    AT: '@at("15:00"), "2026-12-16 09:30" or "in 10 minutes"',
-}
 _NEEDS = {
     KindType.TEXT: "text",
     KindType.WHOLE: "a whole number",
@@ -423,7 +409,7 @@ class _ToolChecker:
 
     def _check_when(self, decorator: ast.expr) -> None:
         if not (
-            isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Name) and decorator.func.id in _WHEN
+            isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Name) and decorator.func.id in SCHEDULES
         ):
             return
         name = decorator.func.id
@@ -433,11 +419,11 @@ class _ToolChecker:
         text = known.text if known is not None else None
         # A time worked out from the clock is certain when the plan starts; one from a result is not.
         worked_out = name == AT and known is not None and text is None and not known.calls
-        if not worked_out and not (text is not None and _WHEN[name].fullmatch(text.strip())):
+        if not worked_out and not (text is not None and is_time(name, text)):
             self.reading.issue(
                 decorator,
                 f"@{name} needs a fixed time",
-                f"{_WHEN_EXAMPLES[name]}. For work that runs now, remove the @{name} line and the `def` line and write "
+                f"{TIME_EXAMPLES[name]}. For work that runs now, remove the @{name} line and the `def` line and write "
                 "the lines directly",
             )
 

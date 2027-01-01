@@ -642,6 +642,8 @@ LIBRARY: dict[str, Value] = {
     "math.e": math.e,
     **{f"re.{name}": int(getattr(re, name)) for name in ("I", "M", "S", "IGNORECASE", "MULTILINE", "DOTALL")},
 }
+#: These give another value each time a script runs.
+READS_THE_CLOCK = frozenset({"datetime.now", "datetime.date.today"})
 #: Other ways to write a name of ``LIBRARY``.
 SAME_NAME = {
     "datetime.datetime": "datetime",

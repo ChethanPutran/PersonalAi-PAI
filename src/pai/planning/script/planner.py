@@ -6,6 +6,7 @@ A script that is refused goes back to the model as part of its corrections: for 
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -20,10 +21,13 @@ from pai.planning.false_refusal import refusal_feedback
 from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, GoalDecomposer, made_up_text
 from pai.planning.models import Plan, PlanStatus, TaskSpec
 from pai.planning.plan_verifier import PlanVerifier, is_policy_denial
+from pai.planning.schedule_checks import SCHEDULE_CAPABILITY_ID, ScheduleNote, schedule_note
 from pai.planning.script.author import ScriptAuthor, ScriptNotWritten, WrittenScript
 from pai.planning.script.compile import (
+    NOTIFICATION,
     CompiledScript,
     NotInALoop,
+    ScheduleMistake,
     ScriptNotSupported,
     ValueFromText,
     ValueNotGiven,
@@ -68,6 +72,20 @@ _DO_SOMETHING = (
 _REPEATED = (
     "this call failed already with the same values, so it is not made again: change it, first do what it needs, or leave it "
     "out and say with print what is not possible"
+)
+#: Said once: a time that does not fit the words of the goal.
+_OTHER_TIME = {
+    ScheduleNote.NOT_TOMORROW: '@at does not run tomorrow, as the goal says: write @at("tomorrow 09:00") with the time of the goal',
+    ScheduleNote.NOT_ASKED_TO_REPEAT: '@every repeats, and the goal names no repetition: write @at("15:00") for one time',
+}
+#: Said once: it tells the user now what the goal wants for later.
+_NOT_NOW = (
+    'this notifies the user now, and the goal wants it later: write @at("21:45") above a function that does it, with the time of '
+    "the goal. When the goal gives no time, the whole script is ask(...)"
+)
+_FOR_LATER = re.compile(
+    r"\bremind(?:er)?\b|\b(?:at|for)\s+\d{1,2}(?::\d\d|\s*[ap]\.?m\b)|\bin\s+(?:an?|half an|\d+)\s+(?:min|hour|day)",
+    re.IGNORECASE,
 )
 #: What a step of a skill starts from is known already, so some mistakes show before anything runs.
 _READ_AGAIN = (
@@ -145,19 +163,22 @@ class ScriptPlanner:
         drafts: list[_Draft] = []
         own_goal = str(context.get(EXPAND_CONTEXT_KEY) or goal)
         doubted = False  # said once: perhaps there really is nothing to do
+        timed = False  # said once: only English words are known
 
         async def look(written: WrittenScript) -> list[ScriptIssue]:
-            nonlocal doubted
+            nonlocal doubted, timed
             try:
                 draft = self._draft(goal, context, written, changing_loops=changing_loops)
             except ValueNotGiven as open_value:
                 return [_issue(f"{open_value.args[0]}; {_SAY_OR_ASK}", open_value.line)]
+            except ScheduleMistake as mistake:
+                return [_issue(mistake.text, mistake.line)]
             except ValueFromText as value:
                 if not written.may_continue:
                     raise
                 return [_issue(_READ_IT.format(value.args[0]), value.line)]
-            except _Stops as mistake:
-                return [_issue(_STOPS.format(mistake.why), mistake.line)]
+            except _Stops as stop:
+                return [_issue(_STOPS.format(stop.why), stop.line)]
             except _DoesNothing as silent:
                 return [_issue(_DO_SOMETHING, silent.line)]
             except NotInALoop as loop:
@@ -170,6 +191,9 @@ class ScriptPlanner:
             if not doubted and chose_nothing(_tools(draft.plan), draft.idle, own_goal):
                 doubted = True
                 return [_issue(_FITS_NOTHING)]
+            if not timed and (other_time := _other_time(draft.plan.tasks, own_goal, written)):
+                timed = True
+                return [other_time]
             return await self._issues(goal, own_goal, written, draft.plan, so_far)
 
         async with get_tracer().span("planner.script_plan", goal=goal[:200]) as span:
@@ -314,6 +338,21 @@ def _said_now(written: WrittenScript, compiled: CompiledScript, clock: ScriptClo
         capability=CHAT_CAPABILITY_ID,
         parameters={"answer": said.text.strip(), "raw": False},
     )
+
+
+def _other_time(tasks: Sequence[TaskSpec], goal: str, written: WrittenScript) -> ScriptIssue | None:
+    """A schedule that repeats although nobody said so, or is not tomorrow as the goal says; or none where one is meant."""
+    told = [task for task in tasks if task.capability == NOTIFICATION]
+    if told and _FOR_LATER.search(goal) and not any(task.capability == SCHEDULE_CAPABILITY_ID for task in tasks):
+        return _issue(_NOT_NOW, told[0].script.line if told[0].script is not None else 1)
+    for task in tasks:
+        note = schedule_note(
+            [task], goal=goal, history=written.inputs.history, now=datetime.now(UTC), tz_name=written.inputs.timezone
+        )
+        text = next((text for kind, text in _OTHER_TIME.items() if note and kind in note), None)
+        if text is not None:
+            return _issue(text, task.script.line if task.script is not None else 1)
+    return None
 
 
 def _issue(text: str, line: int = 1) -> ScriptIssue:

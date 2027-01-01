@@ -13,6 +13,7 @@ from enum import StrEnum
 from typing import Protocol
 
 from pai.planning.models import TaskSpec
+from pai.planning.schedule_checks import SCHEDULE_CAPABILITY_ID
 from pai.planning.script.host import is_cut
 from pai.planning.script.models import Printed, ScriptFailure
 from pai.planning.script.prepared import StepOutcome
@@ -81,7 +82,8 @@ def _judged(script: ScriptRunner, run: RunOfScript, said: Printed | ScriptFailur
     if not text:
         return ScriptAnswer(SaidAs.NOTHING)
     # The script had an answer to a failure, but it may have printed "copied" all the same: the results are told too.
-    if run.handled or said.has_data or len(text) > MAX_SAID_CHARS or _is_partial(script, run.tool_tasks, run.outcomes):
+    unsaid = run.handled or _waits_for_approval(run.outcomes) or _is_partial(script, run.tool_tasks, run.outcomes)
+    if unsaid or said.has_data or len(text) > MAX_SAID_CHARS:
         return ScriptAnswer(SaidAs.MATERIAL, text)
     return ScriptAnswer(SaidAs.REPLY, text)
 
@@ -89,6 +91,16 @@ def _judged(script: ScriptRunner, run: RunOfScript, said: Printed | ScriptFailur
 def without_links(text: str) -> str:
     """The same text with links and pictures as plain text: an address in a file or page must not become a button."""
     return _TAG.sub("< ", _LINK_TARGET.sub(r"\1 :", _LINK.sub("] ", text)))
+
+
+def _waits_for_approval(outcomes: Mapping[str, StepOutcome]) -> bool:
+    """Whether a schedule was made that runs only when the user approves it, which the script could not know."""
+    return any(
+        isinstance(output, Mapping) and output.get("requires_consent") is True
+        for outcome in outcomes.values()
+        if outcome.capability == SCHEDULE_CAPABILITY_ID
+        for output in outcome.outputs()
+    )
 
 
 def _is_partial(script: ScriptRunner, tasks: Iterable[TaskSpec], outcomes: Mapping[str, StepOutcome]) -> bool:

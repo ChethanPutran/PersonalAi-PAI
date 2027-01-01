@@ -8,10 +8,10 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. Next: schedules (P7) and `this_device` (P8) |
+| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Next: scheduled scripts (P7) and `this_device` (P8) |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.5 |
+| Created / Updated | 2026-12-31 / 2027-01-02 |
+| Version | 1.6 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
 | Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. New: `planning/script/scheduled.py` |
@@ -252,6 +252,41 @@ A scheduled function reads nothing from the script around it except constants. A
 
 A schedule is changed by asking for a new one. The approval then shows both versions line by line. The Schedules screen shows the steps in words, next runs, last result, and the script under "details".
 
+### 5.5 Built: one fixed call (P7, part 1)
+
+Built on 2027-01-02: `script/when.py` (times), `script/alone.py` (takes the function out of its script), `script/compile.py` (`_schedule_task`), `script/planner.py` (what the model is told), prompt `planning/script` v1.5.0.
+It needs no switch of its own: what comes out is a `schedule.create` step like the one a JSON plan has, with the same validation, approval and screens.
+
+- **P7 has three parts:** this one; scheduled scripts (5.2 to 5.4, `orchestration.script_schedules`); the Schedules screens.
+- **The function becomes a script of its own:** the imports, the fixed values and functions it uses, its body, and a call of it. That script is checked and compiled like any other. If it has exactly one call, runs once, needs no
+  result, does not read the clock and prints nothing that needs a result, the call is scheduled. Everything else is planned as JSON until part 2.
+- **The step** has the id of the line with `@at` / `@every`. It keeps its place among the other steps, so "delete the old reminder, make a new one" stays in order, and it may stand under a condition. In a loop: JSON.
+- **`notify`** becomes the plain reminder (title and text, no approval). `phone.notify` goes to that phone; `notify` without a device to whichever device is online then. Any other call is stored with its device and its parameters.
+
+| Form | Becomes |
+|---|---|
+| `"15:00"` | The next time it is 15:00 in the time zone |
+| `"today 15:00"`, `"tomorrow 15:00"`, `"Friday 15:00"`, `"2027-01-05 15:00"`, a `datetime` worked out from the clock | That moment. Over for more than 2 minutes: the model is told, with the time it is now |
+| `"in 10 minutes"` (hours, days) | `after_seconds`, counted from when the schedule is made |
+| `"weekday 08:00"`, `"weekend ..."`, `"day ..."`, `"Monday, Friday ..."` | Cron |
+| `"2 hours"` (minutes, days) | Interval |
+
+What goes back to the model as a mistake:
+
+| Mistake | Why |
+|---|---|
+| The function uses a value from a call, from the clock, or one that is set more than once or changed later | It would have another value by then. Said with the name and "get or work it out inside" |
+| It puts something in a list or dict from outside | Nothing is kept from one run to the next |
+| `ask` or `more` inside it; a call that makes, changes or deletes schedules or tasks | Nobody is there to answer; a schedule must not make more of itself |
+| The goal wants something later ("remind me at 21:45") and the script notifies now | Said once. In the live check the model did this in 22 of 24 runs of three goals |
+| A repetition the goal does not name; "tomorrow" in the goal and another day in the script | The checks of JSON plans (`schedule_note`), said once |
+
+- **The reply.** An action that needs approval does not run until the user approves it in the Reminders screen. The script cannot know that, so its printed text is then only material: the model writes the reply and sees the result
+  of the step, which says so.
+- **Live check, local model:** 13 goals for later, 8 runs each, measured twice with the final wording: 103 and 104 of 104 become the right schedule. Before the new prompt and the check for "now": 73 of 104, and 8 more made two
+  correct schedules instead of one. A goal for now ("send a notification to my phone that says dinner is ready") was done at once in all its runs. `tests/planning/live/test_script_schedules_live.py` has eight of the goals.
+- **Limits.** A `print` with fixed text inside the function says nothing to anybody. "In a loop" and everything that works something out is JSON until part 2.
+
 ## 6. `this_device` (P8)
 
 `this_device` in a script is the device the request came from (`X-PAI-Device-Id`).
@@ -359,6 +394,7 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.6 | 2027-01-02 | P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5) |
 | 1.5 | 2027-01-01 | Names from a result in bound actions (4.5) built; security review 7.3. P5 is complete |
 | 1.4 | 2027-01-01 | The dialogs for several steps in the web chat and the app (4.2) |
 | 1.3 | 2027-01-01 | P5, part 2: the server side of one question for several steps (4.2); security review 7.2 |
