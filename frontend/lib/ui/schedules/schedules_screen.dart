@@ -5,10 +5,13 @@ import 'package:pai_mobile/tasks/task_service.dart';
 import 'package:pai_mobile/ui/schedules/schedule_history_screen.dart';
 
 import '../../models/schedule.dart';
+import '../../schedules/schedule_runs.dart';
 import '../../schedules/schedule_service.dart';
+import '../../schedules/script_versions.dart';
 import 'consent_widgets.dart';
 import 'schedule_card.dart';
 import 'schedule_editor_sheet.dart';
+import 'scheduled_script_view.dart';
 import '../../tasks/task.dart';
 import '../plugins/plugins_screen.dart' show pluginTile;
 import '../theme/theme.dart';
@@ -47,7 +50,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
 
   // Quiet look: the automation shown beside the list (null = the first) and each one's runs, loaded once.
   String? _quietSelected;
-  final Map<String, Future<List<Task>>> _quietHistory = {};
+  final Map<String, Future<List<ScheduleRun>>> _quietHistory = {};
 
   // "Run now" requests in flight (the button says "Starting…" meanwhile).
   final Set<String> _runningNow = {};
@@ -82,10 +85,14 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
     }
   }
 
+  String _deviceName(String id) => _deviceNames[id] ?? id;
+
   String _deviceLabel(Schedule s) {
+    final script = s.script;
+    if (script != null) return scriptDevicesLabel(script, _deviceName);
     final id = s.targetDeviceId;
     if (id == null) return 'any online device';
-    return _deviceNames[id] ?? id;
+    return _deviceName(id);
   }
 
   Future<void> _load() async {
@@ -124,7 +131,15 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
   }
 
   Future<void> _approve(Schedule s) async {
-    final days = await showApproveConsentDialog(context, ApprovalRequest.fromSchedule(s, deviceLabel: _deviceLabel(s)));
+    final days = await showApproveConsentDialog(
+      context,
+      ApprovalRequest.fromSchedule(
+        s,
+        deviceLabel: _deviceLabel(s),
+        deviceName: _deviceName,
+        earlier: earlierVersion(s, _schedules),
+      ),
+    );
     if (days == null || !mounted) return; // cancelled: nothing is approved
     try {
       await widget.service.approve(s.id, days: days);
@@ -223,6 +238,7 @@ class _SchedulesScreenState extends State<SchedulesScreen> {
           scheduleService: widget.service,
           taskService: widget.taskService,
           deviceLabel: _deviceLabel(s),
+          deviceName: _deviceName,
           onEdit: (x) => _openEditor(existing: x),
           onRunNow: _runNow,
           onToggle: _toggle,

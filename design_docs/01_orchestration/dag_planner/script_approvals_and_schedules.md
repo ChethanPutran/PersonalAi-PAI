@@ -8,13 +8,13 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, off by default). Next: the Schedules screens (P7, part 3) and `this_device` (P8) |
+| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, off by default). Part 3: the screens of the app (5.7), so P7 is complete. Next: `this_device` (P8) |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.7 |
+| Version | 1.8 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
-| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. `planning/script/when.py`, `alone.py`, `scheduled.py`, `unattended.py`, `scheduler/scripts.py` |
+| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. `planning/script/when.py`, `alone.py`, `scheduled.py`, `unattended.py`, `scheduler/scripts.py`. App: `ui/schedules/scheduled_script_view.dart`, `models/scheduled_script.dart`, `schedules/script_versions.dart`, `schedules/schedule_runs.dart` |
 
 ## 2. Problem Statement
 
@@ -312,7 +312,7 @@ text, not a result, and is allowed.
 | Designed | Built | Why |
 |---|---|---|
 | The table tells trusted from untrusted results | A result is a result. Text may come from any, everything else from none, except a path that is only read | The user approves before any result exists. One rule is easier to check and to tell the model |
-| A text from a result is shown in the approval as "text from `app.log`" | The steps in words and the script are in the answer of the API. The dialog comes with part 3 | The screens are a part of their own |
+| A text from a result is shown in the approval as "text from `app.log`" | Each step names the steps whose results it uses, and shows what it works out as the script writes it (5.7) | It is exact for every step, also where a text comes from several results |
 | Approval is decided by each call alone | A script also needs approval when one of its calls is not fully known beforehand, even if that call alone would not ask | "What it does depends on what it finds" is for the user to accept |
 | The end is told as for a skill | Only when it failed, or when it printed something. A run that found nothing says nothing | The script notifies the user itself. "Finished" every morning would be noise |
 | Printed text is kept in the history | The last one is kept, at most 4000 characters, in `schedules.last_run_said` | A schedule has no list of runs |
@@ -352,6 +352,38 @@ schedule. Three things had to be changed for that:
 - A call behind a condition on a result, whose path holds the date, is not checked for its folder until it runs. It then fails and the user is told.
 - Nothing is remembered from one run to the next, so "tell me when it changed since yesterday" is not possible, unless the script saves it in a file itself.
 - Loops keep the limits of 4.3: a loop whose calls would have to take turns is planned as JSON, which cannot do such work on a schedule.
+
+### 5.7 Built: the screens (P7, part 3)
+
+Built on 2027-01-02 in the app, in both looks, on a phone and on a desktop. The web has no page for schedules, so there is nothing to change there.
+
+**What the API gives.** `parameters` of a schedule with `script.run` is `{"steps": [...], "script": text}` (`ShownScript` in `planning/script/scheduled.py`). It is made from the stored script, so it is what is approved.
+
+| Field of a step | Meaning |
+|---|---|
+| `title` | The step in words, with "For each ..." and "Only if ..." |
+| `device` | The device id; `self` for what PAI does itself; empty for a notification that goes wherever the user is then |
+| `open` | The values each run works out, by parameter, as the script writes them: `{"path": "f'/data/pai/{day}.md'"}`. The title can only say "Writing …" |
+| `uses` | The numbers of the steps whose results it uses |
+
+**What the screens show**
+
+| Screen | Shows |
+|---|---|
+| Approval | The steps with their devices, the script itself (open from the start: the approval is for exactly this text), when it runs, the risk |
+| Approval of a new version | The two scripts line by line instead, with the whole one behind a button. If the earlier one is still on, the dialog says so, because both would run |
+| List, and the pane beside it | "Script", all its devices by name, the steps, what the last run printed |
+| History | The same, and the runs. A run with several steps opens in place and lists them; each opens its task |
+| Editor | Title, times and the rule for missed runs can be changed, and the approval stays. What it does is only shown, with "ask PAI for a new one". The app sends no action, parameters or device |
+
+- **Which one is the earlier version.** Nothing says which schedule a new one replaces. The app takes an older script with the same title, or with at least half of the lines in common, and of several the one with the most.
+  When the old one was deleted before, there is nothing to compare with, and the whole script is shown.
+- **Runs, not steps.** Every task of a run carries the same `schedule_run` in its metadata. Before, a skill on a schedule with three steps counted as three runs (ISS-0526). A run counts as failed when one of its steps failed,
+  also where the script had an answer to that (`try`). The state on the list ("Ran OK") knows better: it is the one of the whole script.
+- **What a run printed** is shown as plain text, never as Markdown or as a link. It can quote a file.
+- **Tests:** `frontend/test/schedules/script_schedule_test.dart` (every screen in both looks, light and dark, phone and desktop), `tests/planning/script/test_script_unattended.py`, `tests/scheduler/test_scheduled_scripts.py`.
+  Twelve rules of the app were switched off one at a time; a test failed each time.
+- **Limits.** The approval shows a custom time as "Cron: 0 7 * * 1-5", as for any other schedule. A script of more than 600 lines is not compared.
 
 ## 6. `this_device` (P8)
 
@@ -481,6 +513,7 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.8 | 2027-01-02 | P7, part 3: the screens (5.7). P7 is complete |
 | 1.7 | 2027-01-02 | P7, part 2: a whole script on a schedule (5.6), security review 7.4. The first example of `@every` in the prompt is a day, no longer a weekday |
 | 1.6 | 2027-01-02 | P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5) |
 | 1.5 | 2027-01-01 | Names from a result in bound actions (4.5) built; security review 7.3. P5 is complete |

@@ -1,4 +1,5 @@
 import '../ui/theme/pai_clock.dart';
+import 'scheduled_script.dart';
 
 /// Capability id of the classic notification reminder (the "Reminder" action).
 const String kReminderCapability = 'system.notifications.show';
@@ -115,6 +116,9 @@ class Schedule {
   final DateTime? lastRunAt;
   final LastRunStatus? lastRunStatus;
   final String? lastRunError;
+
+  /// What the last run of a script printed. It can quote a file or a page: shown as it is, never followed.
+  final String? lastRunSaid;
   final ScheduleRisk risk;
   final String? executor;
 
@@ -143,6 +147,7 @@ class Schedule {
     this.lastRunAt,
     this.lastRunStatus,
     this.lastRunError,
+    this.lastRunSaid,
     this.risk = ScheduleRisk.low,
     this.executor,
   });
@@ -172,6 +177,7 @@ class Schedule {
     lastRunAt: _parse(j['last_run_at']),
     lastRunStatus: LastRunStatus.fromWire(j['last_run_status']),
     lastRunError: j['last_run_error']?.toString(),
+    lastRunSaid: j['last_run_said']?.toString(),
     risk: ScheduleRisk.fromWire(j['risk']),
     executor: j['executor']?.toString(),
   );
@@ -179,9 +185,14 @@ class Schedule {
   /// True for the classic notification reminder; false for a plugin action.
   bool get isReminder => capability == kReminderCapability;
 
+  /// What it does when it runs a script, else null.
+  ScheduledScript? get script => capability == kScriptAction ? ScheduledScript.fromParameters(parameters) : null;
+
   /// What it runs, for a person: an id where there is nothing better.
   String get actionLabel => isReminder
       ? 'Reminder'
+      : capability == kScriptAction
+      ? 'Script'
       : capability.startsWith(kSkillActionPrefix)
       ? 'Skill'
       : capability;

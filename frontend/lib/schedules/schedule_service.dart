@@ -5,6 +5,7 @@ import '../core/api/api_client.dart';
 import '../models/schedule.dart';
 import '../models/schedule_capability.dart';
 import 'schedule_errors.dart';
+import 'schedule_runs.dart';
 
 export 'schedule_errors.dart';
 
@@ -23,12 +24,24 @@ class ScheduleService {
     return const [];
   }
 
+  /// The most runs shown, and the most tasks asked for: a run of a script or a skill has one per step.
+  static const int _maxRuns = 50;
+  static const int _maxTasks = 200;
+
   Future<List<Task>> getHistory(String scheduleId) async {
-    final data = await api.get('$_base/$scheduleId/history', query: {'limit': '50'});
+    final data = await api.get('$_base/$scheduleId/history', query: {'limit': '$_maxTasks'});
     if (data is Map && data['tasks'] is List) {
       return (data['tasks'] as List).whereType<Map>().map((m) => Task.fromJson(m.cast<String, dynamic>())).toList();
     }
     return const [];
+  }
+
+  /// The latest runs, newest first. The oldest is left out where the limit may have cut it.
+  Future<List<ScheduleRun>> getRuns(String scheduleId) async {
+    final tasks = await getHistory(scheduleId);
+    final runs = ScheduleRun.of(tasks);
+    if (tasks.length >= _maxTasks && runs.length > 1) runs.removeLast();
+    return runs.take(_maxRuns).toList();
   }
 
   /// Every action a user may schedule (always includes the plain reminder).

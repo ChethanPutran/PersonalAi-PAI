@@ -161,10 +161,27 @@ async def test_what_is_stored(inputs: PlanningInputs) -> None:
     kept = stored.parameters()
     assert ScheduledScript.stored_in(kept) == stored
     assert list(kept) == [STORED_KEY]
-    shown = readable(kept)
-    assert shown["script"] == stored.record.text
-    assert shown["steps"][0] == stored.steps()[0].title
     assert readable({}) == readable({STORED_KEY: {"record": 1}}) == {}
+
+
+async def test_what_the_user_reads_before_approving(inputs: PlanningInputs) -> None:
+    script = daily(
+        f"texts = [server.cat(f.path) for f in server.ls('{LOGS}')]",
+        "short = summarize(texts[0])",
+        "server.open(f'/data/pai/{datetime.now():%Y}.md', 'w').write(short)",
+        "phone.notify('Logs', short)",
+        "notify('Logs', 'Done')",
+    )
+    _, stored = scheduled(script, inputs)
+    shown = readable(stored.parameters())
+    assert list(shown) == ["steps", "script"] and shown["script"] == stored.record.text
+    steps = shown["steps"]
+    assert [step["title"] for step in steps] == [step.title for step in stored.steps()]
+    assert [step["device"] for step in steps] == [fleet.SERVER, fleet.SERVER, "self", fleet.SERVER, fleet.PHONE, None]
+    assert [step["uses"] for step in steps] == [[], [1], [1, 2], [3], [3], []]
+    assert steps[0]["open"] == steps[5]["open"] == {}
+    assert steps[3]["open"]["path"] == "f'/data/pai/{datetime.now():%Y}.md'"  # the title only says "Writing …"
+    assert steps[4]["open"] == {"message": "short"}
 
 
 async def test_the_clock_is_the_one_of_each_run(inputs: PlanningInputs) -> None:

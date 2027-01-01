@@ -60,7 +60,8 @@ class _ScheduleCardState extends State<ScheduleCard> {
     return HudPanel(
       onTap: widget.onToggle,
       accent: s.enabled ? null : p.faint,
-      semanticLabel: '${plugin ? 'Plugin action' : 'Reminder'} ${s.title}, ${s.enabled ? 'enabled' : 'disabled'}',
+      semanticLabel:
+          '${s.script != null ? 'Script' : (plugin ? 'Plugin action' : 'Reminder')} ${s.title}, ${s.enabled ? 'enabled' : 'disabled'}',
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

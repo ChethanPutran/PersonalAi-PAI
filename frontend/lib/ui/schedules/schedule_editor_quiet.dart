@@ -289,9 +289,26 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
     return [for (final w in out) Padding(padding: const EdgeInsets.only(top: 10), child: w)];
   }
 
+  /// What a script does, to read: it is changed by asking for a new one.
+  List<Widget> _qScript() {
+    final script = _script;
+    if (script == null) return const [];
+    return [
+      const SizedBox(height: 16),
+      _qLabelled('What it does', ScheduledScriptView(script: script, deviceName: _deviceName)),
+      const SizedBox(height: 4),
+      Text(
+        kScriptChangeHint,
+        key: const Key('script-change-hint'),
+        style: TextStyle(fontSize: 13, height: 1.4, color: context.pai.muted),
+      ),
+    ];
+  }
+
   /// The approval note: for a new action, what the board says; when editing, the HUD sheet's chip, banner and lines.
   List<Widget> _qConsent() {
     final cap = _capability;
+    if (_script != null) return [const SizedBox(height: 16), ..._consentSection(context, null)];
     if (_kind != ActionKind.plugin || cap == null) return const [];
     if (_current == null) {
       if (!cap.requiresConsent) return const [];
@@ -324,9 +341,10 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
   }
 
   Widget? _qSummary() {
-    if (_kind != ActionKind.plugin || _capability == null) return null;
+    final words = _summaryWords;
+    if (words == null) return null;
     return Text(
-      'Runs ${_capability!.label} on $_deviceLabel ${describeTiming(_effectiveTiming)}.',
+      words,
       key: const Key('editor-summary'),
       style: paiIsPhone(context)
           ? TextStyle(fontSize: 13, color: context.pai.muted)
@@ -334,7 +352,9 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
     );
   }
 
-  String get _qHeading => _editing
+  String get _qHeading => _script != null
+      ? 'Edit script'
+      : _editing
       ? (_kind == ActionKind.plugin ? 'Edit plugin action' : 'Edit reminder')
       : (_kind == ActionKind.plugin ? 'New plugin action' : 'New reminder');
 
@@ -487,8 +507,7 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: p.strong),
             ),
             const SizedBox(height: 14),
-            _qKindSegments(),
-            const SizedBox(height: 14),
+            if (_script == null) ...[_qKindSegments(), const SizedBox(height: 14)],
             _qLabelled(
               'Title',
               PaiTextBox(
@@ -543,7 +562,8 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
                   style: TextStyle(fontSize: 12, color: p.red),
                 ),
               ),
-            if (plugin) ...[
+            ..._qScript(),
+            if (_picksAction) ...[
               const SizedBox(height: 12),
               _qLabelled('Action', _qActionBox(), error: _fieldErrors['capability']),
               ..._qPluginNotes(),
@@ -704,7 +724,7 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
               onChanged: (_) => _touch(),
             ),
           ),
-        if (plugin)
+        if (_picksAction)
           PaiRow(
             key: const Key('editor-action'),
             title: 'Action',
@@ -815,10 +835,10 @@ extension _QuietScheduleEditor on _ScheduleEditorSheetState {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _qKindSegments(),
-                const SizedBox(height: 16),
+                if (_script == null) ...[_qKindSegments(), const SizedBox(height: 16)],
                 first,
-                if (plugin) ..._qPluginNotes(),
+                ..._qScript(),
+                if (_picksAction) ..._qPluginNotes(),
                 if (plugin && _params != null && !_params!.spec.isEmpty) ...[
                   const SizedBox(height: 16),
                   const PaiGroupLabel('Parameters'),

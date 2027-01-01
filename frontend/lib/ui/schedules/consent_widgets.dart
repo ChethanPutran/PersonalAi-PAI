@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import '../../models/schedule.dart';
+import '../../models/scheduled_script.dart';
+import '../../schedules/script_versions.dart';
 import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
+import 'scheduled_script_view.dart';
 
 /// Wording shared by the editor banner, the list card and tests.
 const String kConsentNeededMessage = 'This action needs your approval to run on its own.';
@@ -204,20 +207,36 @@ class ApprovalRequest {
   final Map<String, dynamic> parameters;
   final String scheduleLabel;
   final ScheduleRisk risk;
+
+  /// What is approved when it is a script, the names of its devices, and the schedule it may be a new version of.
+  final ScheduledScript? script;
+  final DeviceName? deviceName;
+  final Schedule? earlier;
   const ApprovalRequest({
     required this.capability,
     required this.deviceLabel,
     required this.parameters,
     required this.scheduleLabel,
     required this.risk,
+    this.script,
+    this.deviceName,
+    this.earlier,
   });
 
-  factory ApprovalRequest.fromSchedule(Schedule s, {required String deviceLabel}) => ApprovalRequest(
-    capability: s.actionLabel == 'Skill' ? 'Skill “${s.title}”' : s.capability,
+  factory ApprovalRequest.fromSchedule(
+    Schedule s, {
+    required String deviceLabel,
+    DeviceName? deviceName,
+    Schedule? earlier,
+  }) => ApprovalRequest(
+    capability: s.actionLabel == 'Skill' || s.script != null ? '${s.actionLabel} “${s.title}”' : s.capability,
     deviceLabel: deviceLabel,
     parameters: s.parameters,
     scheduleLabel: s.repeatLabel,
     risk: s.risk,
+    script: s.script,
+    deviceName: deviceName,
+    earlier: earlier,
   );
 }
 
@@ -254,6 +273,37 @@ class _ApproveConsentDialogState extends State<ApproveConsentDialog> {
     ),
   );
 
+  /// What a script does, and its text: what is approved is exactly this text.
+  List<Widget> _script(BuildContext context, ScheduledScript script, Schedule? earlier) {
+    final muted = Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.muted);
+    final before = earlier?.script;
+    final changes = before == null ? null : compareLines(before.text, script.text);
+    final same = changes != null && changes.every((l) => l.$1 == LineChange.same);
+    return [
+      Text('What it does', style: muted),
+      const SizedBox(height: PaiSpacing.xs),
+      ScriptStepsView(script: script, deviceName: widget.request.deviceName ?? (id) => id),
+      if (changes != null && !same) ...[
+        const SizedBox(height: PaiSpacing.md),
+        Text('Changed since “${earlier!.title}” of ${_date(earlier.createdAt)}', style: muted),
+        const SizedBox(height: PaiSpacing.xs),
+        ScriptChangesView(changes),
+      ],
+      ScriptTextView(script.text, open: changes == null || same),
+      if (changes != null && earlier!.enabled)
+        Padding(
+          padding: const EdgeInsets.only(top: PaiSpacing.sm),
+          child: Text(
+            '“${earlier.title}” of ${_date(earlier.createdAt)} is still on. Turn it off or delete it if this one '
+            'replaces it.',
+            key: const Key('earlier-still-on'),
+            style: muted?.copyWith(color: context.pai.amber),
+          ),
+        ),
+      const SizedBox(height: PaiSpacing.md),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = widget.request;
@@ -273,12 +323,15 @@ class _ApproveConsentDialogState extends State<ApproveConsentDialog> {
             ),
             const SizedBox(height: PaiSpacing.md),
             _row(context, 'Action', Text(r.capability, style: PaiText.mono(size: 13, color: context.pai.strong))),
-            _row(context, 'Device', Text(r.deviceLabel)),
-            _row(
-              context,
-              'Parameters',
-              Text(parametersSummary(r.parameters), style: PaiText.mono(size: 12, color: context.pai.strong)),
-            ),
+            _row(context, (r.script?.devices.length ?? 1) > 1 ? 'Devices' : 'Device', Text(r.deviceLabel)),
+            if (r.script == null)
+              _row(
+                context,
+                'Parameters',
+                Text(parametersSummary(r.parameters), style: PaiText.mono(size: 12, color: context.pai.strong)),
+              )
+            else
+              ..._script(context, r.script!, r.earlier),
             _row(context, 'Runs', Text(r.scheduleLabel)),
             _row(context, 'Risk', Align(alignment: Alignment.centerLeft, child: RiskChip(r.risk))),
             const SizedBox(height: PaiSpacing.sm),
