@@ -33,6 +33,7 @@ from pai.planning.script.library import (
     METHODS,
     TAKE_A_FUNCTION,
     Function,
+    NoEntriesError,
     items_of,
     run_function,
     run_method,
@@ -90,6 +91,7 @@ _ERROR_TEXTS: dict[type[Exception], str] = {
     ZeroDivisionError: "ZeroDivisionError: division by zero",
     OverflowError: "OverflowError: a number or date is out of range",
     TypeError: "TypeError: an operation does not work with this kind of value",
+    NoEntriesError: "ValueError: nothing fits, the list is empty",
     ValueError: "ValueError: a value does not fit, for example text that is not a number",
     AttributeError: "AttributeError: the value has no such field",
 }

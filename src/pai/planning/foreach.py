@@ -128,6 +128,11 @@ class ForeachResult(BaseModel):
     results: list[ForeachItemResult] = Field(default_factory=list)
 
 
+def is_fan_out_result(output: Any) -> bool:  # Any: what a step returned
+    """Whether an output is that of a step that ran several times, and not of the capability itself."""
+    return isinstance(output, Mapping) and output.keys() == ForeachResult.model_fields.keys()
+
+
 def capability_problem(capability: str | None, entry: Mapping[str, Any] | None = None) -> str | None:
     """Why this capability may not fan out in phase A (None = it may). ``entry``: its planner description, when known
     (``requires_confirmation`` from the manifest)."""
@@ -295,6 +300,7 @@ __all__ = [
     "child_spec",
     "expected_item_types",
     "failure_entry",
+    "is_fan_out_result",
     "plan_foreach",
     "preview",
     "spec_problem",

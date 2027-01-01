@@ -7,16 +7,25 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import update
 
 from pai.planning.staging import EXPAND_CONTEXT_KEY
-from pai.planning.strategies.hierarchical import HierarchicalLimits, StopReason, drive
+from pai.planning.strategies.hierarchical import SAID_RECORD_KEY, HierarchicalLimits, StopReason, drive
 from pai.server.factory import create_application
 from pai.skills.entry import _answer_command, starts_run
-from pai.skills.run import WAITING_RECORD_KEY, PausedRun, SkillStrategy, skill_limits
+from pai.skills.pause import SkillPauses
+from pai.skills.run import (
+    LAUNCH_RECORD_KEY,
+    WAITING_RECORD_KEY,
+    WAVE_RECORD_KEY,
+    PausedRun,
+    SkillStrategy,
+    skill_limits,
+)
 from pai.storage.models import SkillRunModel
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -42,6 +51,31 @@ def test_nothing_to_wait_for_after_the_last_step_or_a_failed_one() -> None:
     runner = Runner(fail={"x.one": ("timeout", "slow")})
     failed = execute(skill(fixed("a", "x.one", checkpoint=QUESTION), fixed("b", "x.two")), Planner(), runner)
     assert (failed.stop, failed.question) == (StopReason.STEP_FAILED, None)
+
+
+def test_what_a_step_only_told_is_there_after_the_pause() -> None:
+    """No task has that text, so the plan record keeps it."""
+    strategy, run = start(skill({"id": "a", "say": "Judge it", "checkpoint": QUESTION}, fixed("b", "x.two")), Planner())
+    assert run.outline is not None
+    record = {
+        "outline": run.outline.model_dump(mode="json"),
+        LAUNCH_RECORD_KEY: strategy.launch.model_dump(mode="json"),
+        WAITING_RECORD_KEY: 1,
+        WAVE_RECORD_KEY: 1,
+        SAID_RECORD_KEY: {"1": "It looks fine."},
+    }
+
+    class Rows:
+        async def list_for_goal(self, goal_id: str, *, user_id: str | None = None) -> list[dict[str, Any]]:
+            return [{"id": "p", "stage": 1, "tasks": [], "extra": record}]
+
+    class Outputs:
+        async def latest_completed_outputs(self, *_: Any, **__: Any) -> dict[str, dict[str, Any]]:
+            return {}
+
+    waiting = SkillRunModel(id="r", request_id="q", user_id="u")
+    paused = asyncio.run(SkillPauses(MagicMock(), Rows(), Outputs()).load(waiting))
+    assert [(one["stage"], one["output"]) for one in paused.results] == [(1, "It looks fine.")]
 
 
 def test_a_change_plans_that_step_again_with_the_note_and_the_old_result_as_data() -> None:

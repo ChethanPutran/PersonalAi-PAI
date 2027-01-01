@@ -114,7 +114,12 @@ from pai.planning.strategies import (
     StrategyRegistry,
     build_registry,
 )
-from pai.planning.strategies.hierarchical import HierarchicalRun, HierarchicalStrategy
+from pai.planning.strategies.hierarchical import (
+    QUESTION_RESULT_KEY,
+    SAID_RESULT_KEY,
+    HierarchicalRun,
+    HierarchicalStrategy,
+)
 from pai.plans.resume import ResumeJob
 from pai.plugins.manager import PluginManager
 from pai.plugins.store import PluginArtifactStore
@@ -1815,6 +1820,9 @@ class TaskOrchestrator(Manager):
             result["not_needed"] = run.not_needed
         if run.handled:
             result["handled"] = run.handled
+        if run.script is not None and not run.chat_tasks:  # one step of a skill: what it says is a result of the step
+            said = await answer_of(run.script, run, not_done=False)
+            result |= {SAID_RESULT_KEY: said.text, QUESTION_RESULT_KEY: said.question}
         if run.outcome is not None:
             result["goal_met"] = run.outcome.goal_met.value
             result["outcome_check"] = run.outcome.model_dump(mode="json")

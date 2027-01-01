@@ -204,6 +204,7 @@ BAD = [
         "laptop.send(path",
     ),
     ("for name in ['a', 'b']:\n    print(laptop.cat(phone.documents + '/' + name))", "show a and b", "call it on the phone"),
+    ("print(laptop.ls(server.root + '/logs'))", "list the logs in /data/pai/logs on my server", "call it on the server"),
     ("print(laptop.ls(phone.downloads))", "what is on my phone", "call it on the phone"),
     (
         "for f in phone.ls(phone.downloads, pattern='file.txt'):\n    phone.send(f.path, to=laptop)",

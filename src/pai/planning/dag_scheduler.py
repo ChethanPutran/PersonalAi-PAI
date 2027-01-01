@@ -97,6 +97,7 @@ from pai.planning.script.prepared import (
     ScriptRunLimits,
     ScriptStepError,
     StepOutcome,
+    outcomes_of,
 )
 from pai.planning.step_summary import DONE_BEFORE, summarize_output
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_tainted, output_untrusted, tainted_inputs
@@ -314,7 +315,7 @@ class DAGScheduler(Lifecycle):
         one has that dependency satisfied; its output is untrusted when the capability that made it is, as inside a plan.
 
         ``script`` works out the open parameters of the tasks that were compiled from a script (PAI-ORCH-044, section 6);
-        without it such a task fails.
+        without it such a task fails. It may name results in ``context_outputs`` as steps of its own (``script.given``).
 
         ``approvals``: the steps may be asked about together (PAI-ORCH-045, 4.2). What changes something then asks as
         soon as its values are known, all rounds of a loop at once, and still acts in the order of the script.
@@ -445,7 +446,7 @@ class DAGScheduler(Lifecycle):
                     try:
                         if script is None or task_spec.script is None:
                             raise ScriptStepError("script_missing", 1, "the plan came without its script")
-                        prepared = await script.prepare(task_spec, dict(ended))
+                        prepared = await script.prepare(task_spec, {**given, **ended})
                     except ScriptStepError as exc:
                         if task_spec.id in early:  # asked again when everything before it is over
                             return NotYet("", exc)
@@ -949,6 +950,7 @@ class DAGScheduler(Lifecycle):
                             or any(step in tainted for step in _read_by(spec)),
                         ):
                             tainted.add(tid)
+            given: dict[str, StepOutcome] = {}  # results of earlier plans a script uses, by its own step ids
             external = set(context_outputs or {})
             for label, prior in (context_outputs or {}).items():
                 if isinstance(prior, dict) and "output" in prior:
@@ -960,6 +962,10 @@ class DAGScheduler(Lifecycle):
                         tainted.add(label)
                 else:
                     external.discard(label)
+            if script is not None and script.given:
+                before = outcomes_of(context_outputs or {}, tainted)
+                given = {step: before[label] for step, label in script.given.items() if label in before}
+                tainted.update(step for step, outcome in given.items() if outcome.untrusted)
             running: dict[asyncio.Task[Any], str] = {}
             failed_errors: dict[str, str] = {}  # task id -> why it failed (for the trace: the span of a task that
             try:  # never ran, or died before its own span, has no other record)
@@ -1178,7 +1184,7 @@ class DAGScheduler(Lifecycle):
                 reused=reused,
                 not_needed=sorted(not_needed),
                 handled=sorted(handled),
-                outcomes=ended,
+                outcomes={**given, **ended},
             )
 
     # ------------------------------------------------------------------

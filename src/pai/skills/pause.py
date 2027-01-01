@@ -14,6 +14,7 @@ from typing import Any, Protocol
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pai.common.enums.skills import SkillRunStatus
+from pai.planning.strategies.hierarchical import said_entries
 from pai.planning.strategies.outline import Outline
 from pai.plans.resume import restore_step_results
 from pai.skills.run import LAUNCH_RECORD_KEY, WAITING_RECORD_KEY, WAVE_RECORD_KEY, PausedRun, SkillLaunch
@@ -74,7 +75,10 @@ class SkillPauses:
             outline=outline,
             step=int(record[WAITING_RECORD_KEY]),
             wave=int(record[WAVE_RECORD_KEY]),
-            results=await restore_step_results(
-                rows, self.outputs, goal_id=run.request_id, user_id=run.user_id, outline=outline
-            ),
+            results=[
+                *await restore_step_results(
+                    rows, self.outputs, goal_id=run.request_id, user_id=run.user_id, outline=outline
+                ),
+                *said_entries(record),
+            ],
         )

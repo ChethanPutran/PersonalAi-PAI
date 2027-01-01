@@ -11,7 +11,7 @@ request. A guide (`kind: guide`) has only guidance: the planner and agents read 
 | `lint.py` | Errors that refuse a save, warnings that come back with it |
 | `draft.py` | `SkillDrafter`: PAI writes or changes a skill (route `skill_draft`, prompt `skills.draft`); the answer is a draft, checked by `lint.py` |
 | `commands.py` drafts | "make me a skill that ..." = `/skill new`; then `/skill change`, `save`, `discard` |
-| `from_plan.py` | "Save as skill": the last finished request as a draft, by code. Values chosen from earlier results become parameters |
+| `from_plan.py` | "Save as skill": the last finished request as a draft, by code. Values chosen from earlier results become parameters; what a script worked out becomes one step in the user's words |
 | `phrases.py` | A whole message that is a skill's phrase starts it |
 | `guides.py` | Which guides fit a request (words only, no model) and their text for a prompt |
 | `run.py` | `SkillLaunch` (one run, fixed when it starts), `SkillRun` (the outline engine with these steps), `SkillStrategy` (pins it for the request) |
@@ -24,6 +24,9 @@ request. A guide (`kind: guide`) has only guidance: the planner and agents read 
 How a run goes: the chat message `/run weekly-report recipient=dana` reaches `TaskOrchestrator.run`, which asks
 `SkillService.launch` for a `SkillStrategy` and runs the request with it pinned. Everything after that is the
 `hierarchical` engine: each step becomes a plan and goes through `_execute_plan`.
+
+With `orchestration.plan_language: script` a worded step is written as one script, alone in its plan, and uses the results of
+the steps before it by name (`step1`, `step2_1`; `planning/script/given.py`, design PAI-ORCH-044, section 7).
 
 Rules that must stay true:
 - **A skill has no authority.** Nothing here executes or approves anything; every action is authorized, confirmed and
