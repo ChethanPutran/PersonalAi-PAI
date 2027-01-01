@@ -23,7 +23,7 @@ from pai.planning.staging import stage_digest, stage_untrusted
 from pai.planning.strategies import AutoStrategy, PlanningStrategy, build_registry
 from pai.planning.strategies.hierarchical import HierarchicalStrategy, drive
 from tests.planning.live import fleet, harness
-from tests.planning.live.tiers import metering, paraphrase
+from tests.planning.live.tiers import metering, paraphrase, scripts
 from tests.planning.live.tiers import sim as fake
 from tests.planning.live.tiers.comparison import RunMetrics
 from tests.planning.live.tiers.confidence import needs_more_runs
@@ -200,7 +200,9 @@ async def run_once(
     with metering.recording() as log:
         await _run_plans(planner, s, chosen, first_ctx, run, out)
     out.seconds = time.monotonic() - started
-    planner_calls = log.of_route(metering.PLANNER_ROUTE)
+    planner_calls = log.of_route(scripts.SCRIPT_ROUTE if scripts.writes_scripts() else metering.PLANNER_ROUTE)
+    if scripts.writes_scripts():
+        out.tally.rejections += max(0, len([c for c in planner_calls if not c.failed]) - 1)
     out.metrics = RunMetrics(
         planner_calls=len(planner_calls),
         other_calls=len(log.calls) - len(planner_calls),
@@ -219,6 +221,9 @@ async def run_once(
 async def _run_plans(
     planner, s: Scenario, chosen: PlanningStrategy, first_ctx: dict, run: int, out: RunOutcome
 ) -> None:
+    if scripts.writes_scripts():
+        await _run_script(planner, s, first_ctx, out)
+        return
     if isinstance(chosen, HierarchicalStrategy):
         await _run_hierarchical(planner, s, chosen, first_ctx, out)
         return
@@ -230,6 +235,19 @@ async def _run_plans(
     out.failures += check(s.expect, view, goal=s.goal)
     if s.sim and not out.failures:
         await _simulate(planner, s, view, run, out)
+
+
+async def _run_script(planner, s: Scenario, ctx: dict, out: RunOutcome) -> None:
+    out.tally.plan_requests += 1
+    try:
+        text, failures = await scripts.plan_script(planner, s.goal, ctx, s.expect)
+    except Exception as exc:  # the model endpoint
+        infrastructure = any(w in str(exc) for w in INFRASTRUCTURE_ERRORS)
+        code = Code.LLM_UNAVAILABLE if infrastructure else Code.PLANNER_ERROR
+        out.failures.append(Failure(code, f"{type(exc).__name__}: {str(exc)[:160]}"))
+        return
+    out.plans.append(text)
+    out.failures += failures
 
 
 async def _run_hierarchical(planner, s: Scenario, chosen: HierarchicalStrategy, ctx: dict, out: RunOutcome) -> None:

@@ -46,6 +46,7 @@ PLANNING_PATH_ROUTES = (
     "planner_explore",
     "planner_outline",
     "planner_expand",
+    "planner_script",
     "planner_capability_select",
     "chat_router",
     "chat",

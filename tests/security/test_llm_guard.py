@@ -64,3 +64,12 @@ def test_clean_input_passes():
     assert r.safe
     assert not r.injection_tags
     assert r.boundary_escapes == 0
+
+
+def test_a_script_keeps_its_calls_but_not_its_secrets():
+    guard = PromptGuard(PromptsGuardConfig())
+    text = 'notes.create(title="a", body="sk-xxxxxxxxxxxxxxxxxxxxxxxx")'
+    assert "notes.create" not in guard.sanitize_response(raw_text=text).clean_text
+    kept = guard.sanitize_response(raw_text=text, is_script=True).clean_text
+    assert kept.startswith('notes.create(title="a"')
+    assert "sk-x" not in kept

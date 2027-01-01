@@ -92,6 +92,7 @@ llm_routes:                      # EVERY route in the catalogue, each with provi
 | `planner_explore` | looking around after a reading step failed (PAI-ORCH-038) | yes |
 | `planner_outline` | hierarchical strategy outline call | yes |
 | `planner_expand` | decompose with the hierarchical expand key (the detailed steps of one outline milestone) | yes |
+| `planner_script` | writing a plan as a Python script, corrections included (PAI-ORCH-044) | no |
 | `planner_capability_select` | `LLMCapabilitySelector` (capability retrieval, `llm`/`hybrid`) | no |
 | `chat` | reply composition (`chat.reply`, streaming, voice replies) | no |
 | `chat_router` | `FastRouter` CHAT/ACT classifier | no |

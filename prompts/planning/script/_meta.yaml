@@ -1,0 +1,28 @@
+id: planning.script
+current: v1.0.0
+description: >
+  Turns a user goal into one short Python script that PAI reads, checks and compiles into a plan (script plans,
+  PAI-ORCH-042 to 046). Output is the script only. Everything before "## CONTEXT" becomes the system message and is the
+  same for the same tools, so it can be cached; what belongs to this user and request comes after it.
+
+variables:
+  device_tools:       "The well-known tools that run on a device, one signature per line (built by code)"
+  common_tools:       "The well-known tools that need no device, one signature per line (built by code)"
+  other_tools:        "The other tools that fit the goal, one signature per line (optional; empty when none)"
+  hidden_families:    "Tool families that are not described, one line each (optional; empty when everything is shown)"
+  temporary_files:    "True when PAI can make a file itself and deliver it (temp.open)"
+  devices_block:      "The user's devices with their script names and folders; names and paths escaped (built by code)"
+  guides_block:       "The user's guides that fit this goal, escaped by their source (optional, omitted when none)"
+  memory_block:       "Relevant memories, escaped (empty string if none)"
+  history_block:      "Recent conversation turns, escaped (empty string if none)"
+  attachments_block:  "Files attached to this message: names and ids only (optional, omitted when none)"
+  local_time:         "The user's own weekday, date and time with UTC offset"
+  requester:          "Script name of the device the user is holding (optional, omitted when unknown)"
+  goal:               "User's goal as plain text (boundary tokens escaped)"
+
+versions:
+  v1.0.0:
+    created_at: "2027-01-01"
+    notes: >
+      Initial version, the wording of the frozen trial (PAI-ORCH-042). Different: devices, time and history moved behind
+      the tools, and the tools that are not available are named.

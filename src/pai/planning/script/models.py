@@ -193,6 +193,12 @@ class ToolNames(Protocol):
     def constant(self, name: str) -> Any:  # Any: plain data, checked when it enters the script
         """The value of a name such as ``laptop.downloads`` or ``laptop``, ``None`` when it has none."""
 
+    def may_be_variable(self, name: str) -> bool:
+        """Whether a script may use a namespace for its own variable, when it does not use it as a namespace too."""
+
+    def hint(self, name: str) -> str:
+        """What to write instead of a dotted name that does not exist, empty when there is nothing to say."""
+
 
 class ToolHost(ToolNames, Protocol):
     """What the interpreter needs from the compiler. It never runs a tool.

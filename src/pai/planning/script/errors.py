@@ -17,6 +17,7 @@ class ScriptErrorCode(StrEnum):
     SYNTAX = "syntax"
     TOO_LONG = "too_long"
     EMPTY = "empty"
+    WRONG_USE = "wrong_use"  # allowed Python, but the tool, its result or the goal does not fit
     # Found while a value is worked out; the step fails.
     VALUE_MISSING = "value_missing"
     UNDECIDED = "undecided"

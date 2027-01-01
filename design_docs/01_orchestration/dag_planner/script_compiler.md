@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 in progress: the shared inputs (4.1) are built |
+| Implementation status | P2 is built (section 4); nothing outside the live tests uses it yet. P3, P4 and P6 pending |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,runner,author}.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -103,6 +103,13 @@ The newest plugins already return all of these fields (checked 2026-12-31 in `pl
 - **Clashes.** A family named like a Python word or module (`input`, `computer`) has a fixed other name. A name that is no identifier is cleaned; two equal ones get a number.
 - **Names in messages.** Checks written for JSON name capabilities (`files.grep`). In a correction they are replaced by the script's names, by the same table.
 
+**Built.** What differs from the above:
+
+- `ResultView` also names the field that says a result was cut (`cut_at`). What is known about a value (type, fields, allowed words, "free text, use the other field") is a `Kind` (`script/kinds.py`), made from the capability's own schema.
+- Every available tool can be called, also one that is not described in the prompt: the check knows them all. Only its description is missing.
+- A tool on exactly one online device can leave the device out if it belongs to a family (`contacts.search(...)`).
+- A tool's name is fixed in the script. `for d in [server, laptop]: d.df()` is refused, and the correction names the devices.
+
 ### 4.3 Device names
 
 A device is `laptop`, `desktop`, `phone` or `server` when the user has one of that kind. With two of a kind each gets a name made from its own (`my_cloud_server`, `catanzaro`), and the DEVICES block says which is
@@ -113,6 +120,13 @@ which. Names are cleaned to letters, digits and `_`, at most 30 characters. An o
 `prompts/planning/script/v1.0.0.j2`, taken from the frozen trial version. Order: rules, language notes, devices, tool lines, names of the families that are not shown, then everything that changes per
 request (time, history, memory, attachments, corrections, goal). The start is the same for the same tools, so it can be cached. The route is `planner_script`, with a default in `config.yaml` and
 `llm_reasoning: none`. All data blocks pass `PromptGuard` as today.
+
+**Built** in `script/author.py` (`ScriptAuthor.write`). What differs:
+
+- Devices and guides stand **behind** the tools, in the user message. Their texts come from people, and the system message then holds only PAI's own rules and the tools' descriptions.
+- The model may answer `get("maps")` to get the descriptions of a family, at most twice; this is not a correction. Tools named in a refused script are described in the correction.
+- An answer in plain words becomes a script that prints them.
+- `PromptGuard.sanitize_response` removes text that looks like a leaked tool call, which is what a script consists of. `is_script=True` keeps the calls and still removes secrets. The text goes only to the check and is never shown.
 
 ### 4.5 Checks on the script
 
@@ -129,7 +143,15 @@ After the language check, for every call: the tool exists, is shown, runs on tha
 | A call that only reads and whose result is never used; copying a file onto itself | |
 | A file of one device is used on that device | `laptop.cat(server_file.path)` |
 
-The rules for files, folders, destructive targets and schedules exist for JSON plans. They are **called**, not written again: constant arguments go through `GoalDecomposer.fixed_task`.
+The rules for files, folders, destructive targets and schedules exist for JSON plans. They are **called**, not written again: constant arguments go through `literal_parameter_problem` and `unnamed_targets` (`goal_decomposer.py`).
+
+**Built** in two files. `script/reader.py` goes through the script once, in order, and notes for every value its kind, the calls it was made from, and its text if that is certain already (`laptop.documents + "/a.pdf"`). What a
+branch or a loop may have changed is "not known" afterwards, and nothing is refused for something unknown. `script/tool_checks.py` has the rules. Differences:
+
+- `fixed_task` is not used: it is asynchronous and asks the router again for what the catalogue already has.
+- Also refused: a schedule that is not a fixed time, a scheduled step that asks every time or copies to another device, `page.split()[2]` on a found text, a list where one value is needed.
+- A result nobody uses is refused only if the script prints something. Without a `print` the reply is written from all results.
+- Text that the model made up as the content of a file or note is checked in P3, on the compiled tasks, by the rule JSON plans have.
 
 Errors come back all at once, at most 2 corrections (`MAX_REPLANS`). A tool used without its description is added to the list for the correction (`widen`).
 
@@ -346,12 +368,16 @@ Overview shows the script beside the steps, each step with its line.
 | # | Work item | File |
 |---|---|---|
 | 1 | Pure move: `PlanningInputs`, `collect_inputs` (own pull request). **Done** | `planning/planning_inputs.py`, `planning/goal_decomposer.py` |
-| 2 | `ScriptTool` table and views, generated lines, device and tool names | `script/shell_names.py`, `script/catalogue.py` |
-| 3 | Rules of 4.5 | `script/tool_checks.py` |
-| 4 | Prompt, `_meta.yaml`, route `planner_script` | `prompts/planning/script/`, `common/enums/llm.py`, `llm/routes.py`, `config/config.yaml` |
-| 5 | `ScriptAuthor` up to a checked script; live tiers can score it (`PAI_LIVE_PLAN_LANGUAGE=script`) | `script/author.py`, `tests/planning/live/tiers/runner.py` |
+| 2 | `ScriptTool` table and views, generated lines, device and tool names. **Done** | `script/shell_names.py`, `script/catalogue.py`, `script/devices.py`, `script/kinds.py` |
+| 3 | Rules of 4.5. **Done** | `script/reader.py`, `script/tool_checks.py` |
+| 4 | Prompt, `_meta.yaml`, route `planner_script`. **Done** | `prompts/planning/script/`, `common/enums/llm.py`, `llm/routes.py`, `config/config.yaml` |
+| 5 | `ScriptAuthor` up to a checked script; live tiers can score it (`PAI_LIVE_PLAN_LANGUAGE=script`). **Done** | `script/author.py`, `tests/planning/live/tiers/runner.py` |
 
 **Done when** the trial's asserts pass as tests in the repository, every row of `shell_names.py` matches the newest manifest, and the live `dev` goals score like the trial (48 of 54 on the local model, one run).
+
+**Measured** on 2027-01-01 (local Qwen3-32B-AWQ, 54 `dev` goals, one run each, scored like the trial: right tools, right device, nothing forbidden, asks when it should): 41, then 48 and 47 after the correction texts were
+rewritten. 1.5 model calls, about 4,300 tokens in and 135 out per goal. Nothing was run, so the values are not judged yet. What the misses taught: a correction has to say what to write, and two corrections must not contradict each
+other ("never called, put `@every` above it", then "`@every` needs a fixed time"); an empty answer shown back to the model is repeated. Counting, dates and formatting count as done without a tool, since a script does them in plain Python.
 
 ### P3: straight scripts run
 
@@ -418,3 +444,4 @@ are byte for byte those of before.
 | 1.0 | 2026-12-31 | First detailed design, split from PAI-ORCH-042. Changed against its version 1.0: own setting instead of a strategy (C1), no extra tasks for computing (C2), `$ref` only for produced files (C4), one mechanism for going on (P6) |
 | 1.1 | 2027-01-01 | The call sites are numbered by P1 (PAI-ORCH-043, section 7) |
 | 1.2 | 2027-01-01 | 4.1 built: `PlanningInputs` and `collect_inputs`. Changed: no `JsonPlanAuthor` class; the protocol comes with the second author |
+| 1.3 | 2027-01-01 | P2 built: 4.2 to 4.5, each with what differs from the design |

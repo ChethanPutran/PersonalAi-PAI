@@ -1,0 +1,572 @@
+"""Does a script use its tools the way the goal asks? (PAI-ORCH-044, section 4.5)
+
+Runs after the language check and before anything is compiled. Every finding goes back to the model, all at once, with what
+to write instead. The rules about files the user never named are the ones JSON plans have; they are called here.
+"""
+
+from __future__ import annotations
+
+import ast
+import posixpath
+import re
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from itertools import pairwise
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from pai.files import DeviceFolders
+from pai.planning.artifacts import is_path_like_param
+from pai.planning.goal_decomposer import literal_parameter_problem, unnamed_targets
+from pai.planning.models import TaskSpec
+from pai.planning.script.catalogue import ScriptCatalogue, ScriptParameter
+from pai.planning.script.kinds import Kind, KindType
+from pai.planning.script.language import SCHEDULES
+from pai.planning.script.models import ScriptIssue
+from pai.planning.script.program import NameKind, Program
+from pai.planning.script.reader import Reading, UsedCall, read_script
+from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, WRITE_FILE
+from pai.planning.stage_first import only_reads
+from pai.security.consent.binding import BOUND_PARAMETERS
+
+AT, EVERY = SCHEDULES
+
+
+class GoalWords(BaseModel):
+    """What was said, to tell a value the user gave from one the model made up."""
+
+    model_config = ConfigDict(frozen=True)
+
+    goal: str
+    conversation: str = ""
+    found: str = Field(default="", description="Memory, attachments, results of an earlier stage")
+    folders: Mapping[str, DeviceFolders] = Field(default_factory=dict, description="Device id to its folders")
+
+    @property
+    def said(self) -> str:
+        """The goal and the conversation."""
+        return f"{self.goal}\n{self.conversation}"
+
+
+def check_tools(program: Program, catalogue: ScriptCatalogue, words: GoalWords) -> list[ScriptIssue]:
+    """Check how a script that passed the language check uses its tools. Empty: everything fits."""
+    checker = _ToolChecker(program, catalogue, words)
+    checker.run()
+    return sorted(checker.reading.issues, key=lambda issue: issue.line)
+
+
+_DELETE = "files.delete"
+_COPY = "files.copy"
+_MOVE = "files.move"
+_MAKE_FOLDER = "files.mkdir"
+_SEND = "transfer.send"
+_LIST = "files.list"
+_DEVICE_LIST = "device.list"
+_CLIPBOARD_WRITE = "clipboard.write"
+_SUMMARIZE = "text.summarize"
+#: A path here is one that exists already, so somebody has to have said it or a call has to have returned it.
+_READS_PATH = {
+    READ_FILE: ("path",),
+    "files.hash": ("path",),
+    "files.diff": ("a", "b"),
+    _COPY: ("source",),
+    _MOVE: ("source",),
+}
+#: A path here is made by the script.
+_MAKES_PATH = {WRITE_FILE: "path", CREATE_FILE: "path", _MAKE_FOLDER: "path", _COPY: "dest", _MOVE: "dest"}
+
+_PATH_IN_TEXT = re.compile(r"(?<![\w.~])/[\w./-]+")
+_NOT_A_GLOB = re.compile(r"[\^$\\|(]")
+_MOVE_WORDS = re.compile(r"\b(mov\w+|renam\w+|organi[sz]\w+|sort\w*|tid(?:y|ied|ying)|put|archiv\w+)\b", re.IGNORECASE)
+_DELETE_WORDS = re.compile(
+    r"\b(delet\w+|remov\w+|clean\w*|clear\w*|eras\w+|wip\w+|purg\w+|free up|get rid|throw away|trash)\b", re.IGNORECASE
+)
+_DAY = "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+_WHEN = {
+    EVERY: re.compile(
+        rf"(?:(?:day|weekday|weekend|{_DAY}(?:\s*,\s*{_DAY})*) \d{{1,2}}:\d\d|\d+ (?:minute|hour|day)s?)", re.IGNORECASE
+    ),
+    AT: re.compile(
+        r"(?:(?:\d{4}-\d\d-\d\d |today |tomorrow )?\d{1,2}:\d\d|in \d+ (?:minute|hour|day)s?)", re.IGNORECASE
+    ),
+}
+_WHEN_EXAMPLES = {
+    EVERY: '@every("weekday 08:00"), "day 09:00", "Monday 09:00" or "2 hours"',
+    AT: '@at("15:00"), "2026-12-16 09:30" or "in 10 minutes"',
+}
+_NEEDS = {
+    KindType.TEXT: "text",
+    KindType.WHOLE: "a whole number",
+    KindType.NUMBER: "a number",
+    KindType.TRUTH: "True or False",
+    KindType.LIST: "a list",
+}
+#: What cannot become a value of this type. Everything else is left to the run.
+_NEVER_FITS = {
+    KindType.TEXT: {KindType.LIST, KindType.RECORD},
+    KindType.WHOLE: {KindType.LIST, KindType.RECORD, KindType.TEXT, KindType.TRUTH, KindType.DATETIME},
+    KindType.NUMBER: {KindType.LIST, KindType.RECORD, KindType.TEXT, KindType.TRUTH, KindType.DATETIME},
+    KindType.TRUTH: {KindType.LIST, KindType.RECORD, KindType.TEXT, KindType.WHOLE, KindType.NUMBER},
+    KindType.LIST: {KindType.RECORD, KindType.WHOLE, KindType.NUMBER, KindType.TRUTH},
+}
+_ENOUGH_LATER_WORK = 2  # calls that would be lost when an empty list stops the script
+
+
+class _ToolChecker:
+    """One run of the checks. Findings are added to ``reading.issues``."""
+
+    def __init__(self, program: Program, catalogue: ScriptCatalogue, words: GoalWords) -> None:
+        self._program = program
+        self._catalogue = catalogue
+        self._words = words
+        self._said = words.said.casefold()
+        self._goal_paths = [path.rstrip("./") for path in _PATH_IN_TEXT.findall(words.goal)]
+        self.reading: Reading = read_script(program, catalogue)
+        self._made = {
+            path.rstrip("/")
+            for call in self.reading.calls
+            if (path := call.text(_MAKES_PATH.get(call.capability, ""))) is not None
+        }
+
+    def run(self) -> None:
+        """Run every check."""
+        for call in self.reading.calls:
+            self._check_required(call)
+            self._check_types(call)
+            self._check_written_values(call)
+            self._check_paths(call)
+            self._check_devices(call)
+            if call.capability == _SUMMARIZE and "text" in call.arguments:
+                self._check_not_the_goal(call.node, call.arguments["text"], "this is the user's question and no text")
+            if call.scheduled:
+                self._check_scheduled(call)
+        self._check_targets()
+        for node in ast.walk(self._program.tree):
+            check = _NODE_CHECKS.get(type(node))
+            if check is not None:
+                check(self, node)
+        self._check_unused_results()
+        self._check_whole_goal()
+
+    # -------------------------------------------------------------- arguments
+
+    def _check_required(self, call: UsedCall) -> None:
+        missing = [
+            part.name for part in call.found.tool.parameters if part.required and part.name not in call.arguments
+        ]
+        if missing:
+            self.reading.issue(call.node, f"`{call.name}` is missing {', '.join(missing)}")
+
+    def _check_types(self, call: UsedCall) -> None:
+        for parameter in call.found.tool.parameters:
+            known = call.values.get(parameter.name)
+            kind = known.kind if known is not None else None
+            if kind is None:
+                continue
+            if parameter.is_device:
+                if kind.type is not KindType.DEVICE:
+                    others = ", ".join(device.name for device in self._catalogue.devices)
+                    self.reading.issue(call.node, f"`{parameter.name}` is a device: {others}", "a folder goes in dest=")
+                continue
+            problem = self._type_problem(call, parameter, kind)
+            if problem:
+                self.reading.issue(call.node, f"`{call.name}`: `{parameter.name}` needs {problem}", _how_to_fit(kind))
+
+    @staticmethod
+    def _type_problem(call: UsedCall, parameter: ScriptParameter, kind: Kind) -> str:
+        if parameter.value is None:
+            # A place on the map, for example: text or one object. A list is never one of them.
+            return "one value and not a list" if kind.type is KindType.LIST and parameter.one_value else ""
+        is_file = kind.type is KindType.RECORD and is_path_like_param(call.capability, parameter.target)
+        if is_file or kind.type not in _NEVER_FITS.get(parameter.value.type, ()):
+            return ""
+        return _NEEDS[parameter.value.type]
+
+    def _check_written_values(self, call: UsedCall) -> None:
+        """Values that are certain, against the schema of the capability: an unknown choice, ``by_route="walking"``."""
+        written: dict[str, Any] = {}  # Any: JSON values
+        plain = [
+            part
+            for part in call.found.tool.parameters
+            if not part.is_device and not part.inside and part.wording == "{}"
+        ]
+        for parameter in plain:
+            node = call.arguments.get(parameter.name)
+            text = call.text(parameter.name)
+            if text is not None:
+                written[parameter.target] = text
+            elif isinstance(node, ast.Constant) and node.value is not None:
+                written[parameter.target] = node.value
+        schema = self._catalogue.schema(call.capability)
+        later = set(schema.get("required") or ()) - written.keys()
+        problem = literal_parameter_problem(call.capability, written, schema, given=later)
+        if problem and not self.reading.has_issue_at(call.node):
+            self.reading.issue(call.node, problem)
+
+    # -------------------------------------------------------------- files
+
+    def _check_paths(self, call: UsedCall) -> None:
+        for name in _READS_PATH.get(call.capability, ()):
+            self._check_read_path(call, call.text(name))
+        made = call.text(_MAKES_PATH.get(call.capability, ""))
+        if made is not None:
+            self._check_path_of_goal(call, made)
+        if call.capability in (_DELETE, _MOVE):
+            path = call.text("path") or call.text("source")
+            if path is not None and self._is_whole_folder(path):
+                self.reading.issue(call.node, f"{path} is a whole folder of the user", "ask(...) what exactly is meant")
+        if call.capability in (_COPY, _MOVE):
+            self._check_copy(call)
+        pattern = call.text("pattern")
+        if call.capability == _LIST and pattern and _NOT_A_GLOB.search(pattern):
+            self.reading.issue(call.node, "`pattern` of ls is a simple one such as *.pdf, not a regular expression")
+
+    def _is_whole_folder(self, path: str) -> bool:
+        plain = path.rstrip("/")
+        return plain in self._catalogue.folders() or plain.count("/") <= 1
+
+    def _check_read_path(self, call: UsedCall, path: str | None) -> None:
+        if path is None or self._check_path_of_goal(call, path):
+            return
+        plain = path.rstrip("/")
+        name = posixpath.basename(plain).casefold()
+        if not name or plain in self._made or plain in self._catalogue.folders() or name in self._all_words():
+            return
+        self.reading.issue(
+            call.node,
+            f"{path} is not in the goal and no call returned it",
+            "find it with ls, or ask(...) the user when only they know",
+        )
+
+    def _all_words(self) -> str:
+        return f"{self._said}\n{self._words.found.casefold()}"
+
+    def _check_path_of_goal(self, call: UsedCall, path: str) -> bool:
+        """The goal gives a whole path and the script uses another one with the same name. Returns whether it does."""
+        plain = path.rstrip("/")
+        if plain in self._made and call.capability not in _MAKES_PATH:
+            return False
+        same_name = [
+            goal_path for goal_path in self._goal_paths if posixpath.basename(goal_path) == posixpath.basename(plain)
+        ]
+        # A copy keeps the name of its source, which the goal also gives: `unnamed_targets` looks at where it goes.
+        if not plain.startswith("/") or not same_name or plain in same_name or call.capability in (_COPY, _MOVE):
+            return False
+        if any(plain.startswith(f"{goal_path}/") for goal_path in self._goal_paths):
+            return False
+        self.reading.issue(
+            call.node, f"the goal says {same_name[0]} and not {path}", "use the path as the goal gives it"
+        )
+        return True
+
+    def _check_copy(self, call: UsedCall) -> None:
+        source, dest = call.text("source"), call.text("dest")
+        tool = call.found.tool.name
+        if dest is not None and self._catalogue.device(dest.partition(":")[0]) is not None and ":" in dest:
+            self.reading.issue(
+                call.node,
+                f"`{tool}` works inside one device",
+                f"to another device: {call.device}.send(path, to=phone, dest=...)",
+            )
+        elif source is not None and source == dest:
+            self.reading.issue(call.node, f"`{tool}` would put the file where it already is")
+
+    def _check_targets(self) -> None:
+        """Nothing is deleted, moved, overwritten or sent that nobody named: the rule JSON plans have."""
+        calls = {f"c{number}": call for number, call in enumerate(self.reading.calls, 1)}
+        steps = [
+            TaskSpec(
+                id=label,
+                name=call.name,
+                capability=call.capability,
+                parameters={
+                    part.target: text
+                    for part in call.found.tool.parameters
+                    if not part.is_device and (text := call.text(part.name)) is not None
+                },
+            )
+            for label, call in calls.items()
+        ]
+        for unnamed in unnamed_targets(
+            steps,
+            said=self._words.said,
+            goal=self._words.goal,
+            found=self._words.found,
+            folders=self._words.folders,
+        ):
+            call = calls[unnamed.task_id]
+            name = next(part.name for part in call.found.tool.parameters if part.target == unnamed.parameter)
+            path = call.text(name) or ""
+            if path.rstrip("/") in self._made and name not in _MAKES_PATH.values():
+                continue  # the script itself made this file
+            if not self.reading.has_issue_at(call.node):
+                self.reading.issue(
+                    call.node,
+                    f"the goal doesn't name {path}",
+                    "use the path it gives, a path ls returned, or ask(...) the user",
+                )
+
+    # -------------------------------------------------------------- devices
+
+    def _check_devices(self, call: UsedCall) -> None:
+        if not call.device:
+            return
+        for parameter in call.found.tool.parameters:
+            known = call.values.get(parameter.name)
+            kind = known.kind if known is not None else None
+            if kind is None or not is_path_like_param(call.capability, parameter.target):
+                continue
+            if kind.device and kind.device != call.device:
+                short = call.found.tool.name
+                self.reading.issue(call.node, f"this file is on the {kind.device}", f"{kind.device}.{short}(...)")
+        if call.capability == _SEND and call.text("to") == call.device:
+            self.reading.issue(
+                call.node, "`send` is for another device", f"{call.device}.cp(...) copies on the same one"
+            )
+
+    # -------------------------------------------------------------- later
+
+    def _check_scheduled(self, call: UsedCall) -> None:
+        """Nobody is there to answer when it runs."""
+        advice = "leave it out there and say so with print; do not do the same thing another way"
+        if call.capability in BOUND_PARAMETERS:
+            self.reading.issue(call.node, f"`{call.name}` asks the user every time, so it cannot be scheduled", advice)
+            return
+        if call.capability == WRITE_FILE:
+            sources = self.reading.written.get(call.node, frozenset())
+        elif call.capability == _CLIPBOARD_WRITE:
+            sources = frozenset().union(*(known.calls for known in call.values.values()))
+        else:
+            return
+        others = sorted({other.device for other in self.reading.calls if other.node in sources} - {call.device, ""})
+        if others:
+            self.reading.issue(
+                call.node,
+                f"this writes data of the {', '.join(others)} to the {call.device}: a copy to another device asks the "
+                "user every time, so it cannot be scheduled",
+                advice,
+            )
+
+    def _check_function(self, node: ast.FunctionDef) -> None:
+        if not node.decorator_list:
+            used = any(
+                isinstance(other, ast.Name) and other.id == node.name and isinstance(other.ctx, ast.Load)
+                for other in ast.walk(self._program.tree)
+            )
+            if not used:
+                hint = "remove the `def` line and write its lines directly, so that they run now"
+                self.reading.issue(node, f"`{node.name}` is never called", hint)
+            return
+        for decorator in node.decorator_list:
+            self._check_when(decorator)
+        if not any(call.function == node.name for call in self.reading.calls):
+            self.reading.issue(node, f"`{node.name}` does nothing when its time comes", "phone.notify(title, message)")
+
+    def _check_when(self, decorator: ast.expr) -> None:
+        if not (
+            isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Name) and decorator.func.id in _WHEN
+        ):
+            return
+        name = decorator.func.id
+        named = {keyword.arg: keyword.value for keyword in decorator.keywords}
+        when = decorator.args[0] if decorator.args else named.get("when")
+        known = self.reading.values.get(when) if when is not None else None
+        text = known.text if known is not None else None
+        # A time worked out from the clock is certain when the plan starts; one from a result is not.
+        worked_out = name == AT and known is not None and text is None and not known.calls
+        if not worked_out and not (text is not None and _WHEN[name].fullmatch(text.strip())):
+            self.reading.issue(
+                decorator,
+                f"@{name} needs a fixed time",
+                f"{_WHEN_EXAMPLES[name]}. For work that runs now, remove the @{name} line and the `def` line and write "
+                "the lines directly",
+            )
+
+    # -------------------------------------------------------------- values
+
+    def _kind(self, node: ast.expr) -> Kind | None:
+        known = self.reading.values.get(node)
+        return known.kind if known is not None else None
+
+    def _check_comparison(self, node: ast.Compare) -> None:
+        sides = [node.left, *node.comparators]
+        for (left, right), operator in zip(pairwise(sides), node.ops, strict=True):
+            for side, other in ((left, right), (right, left)):
+                self._check_side(node, side, other, operator)
+
+    def _check_side(self, node: ast.Compare, side: ast.expr, other: ast.expr, operator: ast.cmpop) -> None:
+        kind, other_kind = self._kind(side), self._kind(other)
+        if kind is None:
+            return
+        if kind.type is KindType.DATETIME:
+            if other_kind is not None and other_kind.type is KindType.TEXT:
+                self.reading.issue(
+                    node, "this is a datetime and not text", "compare it with datetime.now() - timedelta(days=2)"
+                )
+            return
+        if not isinstance(operator, ast.Eq | ast.NotEq | ast.In | ast.NotIn):
+            return
+        for value in _written_texts(other):
+            if kind.use_instead and isinstance(operator, ast.Eq | ast.NotEq):
+                self.reading.issue(
+                    node, f"this field is free text and never exactly {value!r}", f"use the field `{kind.use_instead}`"
+                )
+            elif kind.choices and value not in kind.choices:
+                self.reading.issue(node, f"this field is one of {', '.join(kind.choices)}, never {value!r}")
+
+    def _check_call_of_python(self, node: ast.Call) -> None:
+        reference = self._program.references.get(node.func)
+        if reference is not None and reference.kind is NameKind.LIBRARY:
+            if reference.name in ("max", "min"):
+                self._check_may_be_empty(node, reference.name)
+            first = self._kind(node.args[0]) if node.args else None
+            if reference.name == "datetime.fromisoformat" and first is not None and first.type is KindType.DATETIME:
+                self.reading.issue(node, "this field is a datetime already", "use it as it is")
+        elif reference is not None and reference.kind is NameKind.ASK:
+            self._check_not_the_goal(node, node.args[0], "the user asked this, so do not ask it back")
+        elif isinstance(node.func, ast.Attribute) and node.func.attr == "count":
+            kind = self._kind(node.func.value)
+            if kind is not None and kind.first_part_of_file:
+                self._say_part_of_file(node, "count the lines with {}.grep_count(pattern, path)")
+
+    def _check_not_the_goal(self, node: ast.Call, text: ast.expr, problem: str) -> None:
+        """The user's own question, handed back to them or to another model."""
+        known = self.reading.values.get(text)
+        if known is not None and known.text and _plain(known.text) == _plain(self._words.goal):
+            self.reading.issue(node, problem, 'answer it yourself: print("...")')
+
+    def _say_part_of_file(self, node: ast.AST, instead: str) -> None:
+        places = self._catalogue.places("grep")
+        if places:
+            self.reading.issue(
+                node,
+                "cat gives only the first 1 MB of a big file",
+                instead.format(places[0].name if len(places) == 1 else "<device>"),
+            )
+
+    def _check_may_be_empty(self, node: ast.Call, name: str) -> None:
+        """``max`` of nothing stops the script, and with it everything that should still happen."""
+        known = self.reading.values.get(node.args[0]) if len(node.args) == 1 else None
+        if known is None or not known.calls or any(keyword.arg == "default" for keyword in node.keywords):
+            return
+        if self._is_tested(node) or self._is_in_try(node):
+            return
+        end = self._program.spans[node][1]
+        later = sum(self._program.spans[call.node][0] >= end for call in self.reading.calls)
+        if later >= _ENOUGH_LATER_WORK:
+            self.reading.issue(
+                node,
+                f"this list can be empty, and then {name} stops the script and the rest is lost",
+                "test it with `if` first, or give default=None",
+            )
+
+    def _is_tested(self, node: ast.Call) -> bool:
+        """Whether a name the list is made from is tested anywhere, or the list is read under an ``if``."""
+        tests = [test.test for test in ast.walk(self._program.tree) if isinstance(test, ast.If | ast.IfExp)]
+        tested = {name.id for test in tests for name in ast.walk(test) if isinstance(name, ast.Name)}
+        return any(isinstance(name, ast.Name) and name.id in tested for name in ast.walk(node.args[0]))
+
+    def _is_in_try(self, node: ast.AST) -> bool:
+        first = self._program.spans[node][0]
+        return any(
+            self._program.spans[part][0] <= first < self._program.spans[part][1]
+            for attempt in ast.walk(self._program.tree)
+            if isinstance(attempt, ast.Try)
+            for part in attempt.body
+        )
+
+    def _check_filter(self, node: ast.ListComp | ast.GeneratorExp) -> None:
+        for generator in node.generators:
+            kind = self._kind(generator.iter)
+            if generator.ifs and kind is not None and kind.item is not None and kind.item.first_part_of_file:
+                self._say_part_of_file(node, "pick the lines with {}.grep(pattern, path)")
+
+    def _check_word_of_text(self, node: ast.Subscript) -> None:
+        """``page.split()[2]``: nobody knows which word that will be."""
+        call = node.value
+        if not (
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Attribute)
+            and call.func.attr == "split"
+            and not call.args
+            and isinstance(node.slice, ast.Constant)
+        ):
+            return
+        kind = self._kind(call.func.value)
+        if kind is not None and kind.type is KindType.TEXT and not kind.from_script:
+            self.reading.issue(
+                node, "the words of a found text are not in a fixed place", 'use extract(text, "what you need")'
+            )
+
+    # -------------------------------------------------------------- the whole script
+
+    def _check_unused_results(self) -> None:
+        """A look nobody uses. A script that prints nothing is different: the reply is then written from all results."""
+        if not self.reading.printed:
+            return
+        loaded = {
+            node.id
+            for node in ast.walk(self._program.tree)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        }
+        unused = set()
+        for node in ast.walk(self._program.tree):
+            if isinstance(node, ast.Expr):
+                unused.add(node.value)
+            elif isinstance(node, ast.Assign) and all(
+                isinstance(target, ast.Name) and target.id not in loaded for target in node.targets
+            ):
+                unused.add(node.value)
+        for call in self.reading.calls:
+            if call.node in unused and only_reads(call.capability):
+                self.reading.issue(
+                    call.node, f"the result of `{call.name}` is never used", "print it, or leave the call out"
+                )
+
+    def _check_whole_goal(self) -> None:
+        capabilities = {call.capability for call in self.reading.calls}
+        if not capabilities or self.reading.asked:
+            return
+        line = self._program.tree.body[-1]
+        if _DEVICE_LIST not in capabilities:
+            for device in self._catalogue.devices:
+                if device.online and device.name not in self.reading.devices and self._goal_names(device.name):
+                    self.reading.issue(line, f"the goal names the {device.name}, but the script never uses it")
+        if _MOVE in capabilities and not _MOVE_WORDS.search(self._words.said):
+            self.reading.issue(line, "the goal doesn't ask to move anything", "cp copies a file and keeps the original")
+        if _DELETE in capabilities and not _DELETE_WORDS.search(self._words.said):
+            self.reading.issue(line, "the goal doesn't ask to delete anything")
+
+    def _goal_names(self, device: str) -> bool:
+        """ "my phone", but not "my phone number"."""
+        return re.search(rf"\bmy {re.escape(device)}\b(?! number)", self._words.goal, re.IGNORECASE) is not None
+
+
+def _written_texts(node: ast.expr) -> Iterator[str]:
+    """The texts of ``"exited"`` or ``("exited", "dead")``."""
+    parts: Iterable[ast.expr] = node.elts if isinstance(node, ast.Tuple | ast.List | ast.Set) else (node,)
+    for part in parts:
+        if isinstance(part, ast.Constant) and isinstance(part.value, str):
+            yield part.value
+
+
+def _plain(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.casefold()))
+
+
+def _how_to_fit(kind: Kind) -> str:
+    if kind.type is KindType.LIST:
+        return 'take one item, or make text of it: "\\n".join(...)'
+    if kind.type is KindType.RECORD:
+        return f"use one of its fields: {', '.join(kind.fields)}" if kind.fields else "use one of its fields"
+    return ""
+
+
+_NODE_CHECKS: dict[type[ast.AST], Callable[..., None]] = {
+    ast.FunctionDef: _ToolChecker._check_function,
+    ast.Compare: _ToolChecker._check_comparison,
+    ast.Call: _ToolChecker._check_call_of_python,
+    ast.ListComp: _ToolChecker._check_filter,
+    ast.GeneratorExp: _ToolChecker._check_filter,
+    ast.Subscript: _ToolChecker._check_word_of_text,
+}

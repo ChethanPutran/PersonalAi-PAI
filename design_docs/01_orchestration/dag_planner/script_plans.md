@@ -8,10 +8,10 @@
 | Title | Script plans |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: P1 is built, nothing uses it yet. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
+| Implementation status | In progress: P1 and P2 are built; only the live tests use them. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Detailed designs | [script_language.md](script_language.md) (PAI-ORCH-043), [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [script_takeover.md](script_takeover.md) (PAI-ORCH-046) |
 | Replaces | [shell_script_planner_design.md](shell_script_planner_design.md) (PAI-ORCH-013, never built): same idea, with Python instead of a shell |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [task_references_design.md](task_references_design.md) (PAI-ORCH-011), [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [resource_locking.md](resource_locking.md) (PAI-ORCH-026), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
@@ -144,7 +144,7 @@ A security review is part of P1, P4 and P5.
 |---|---|---|---|---|
 | P0 | Compare the frozen trial with today's JSON planner on the same goals | 046, 4.1 | | Local run done (046, 4.1); production model: only after the owner's yes |
 | P1 | Language, interpreter, limits | 043 | none, nothing uses it | Built 2027-01-01 |
-| P2 | Shared planner inputs (own pull request), catalogue, checks, prompt | 044, 4 and 9 | none, only live tests use it | In progress: shared inputs built |
+| P2 | Shared planner inputs (own pull request), catalogue, checks, prompt | 044, 4 and 9 | none, only live tests use it | Built 2027-01-01 |
 | P3 | Straight scripts run end to end; reply, records, fallback | 044, 5, 6 and 9 | `plan_language` | Pending |
 | P4 | Conditions, loops that read, `try`, one question for reading | 044, 9; 045, 4.1 | `script_group_approvals` | Pending |
 | P5 | Loops that change things, one question for changing | 045, 4.2 to 4.5 | `script_changing_loops` | Pending |
@@ -163,7 +163,7 @@ The trial code (`handoff-bash-plans/p0/`, outside the repository) shows the word
 
 ## 8. Implementation Status
 
-P1 is built and used by nothing yet (section 7). Found while designing: stored plans lost their `foreach` (ISS-0519) and actions of plugins were never recognised as "cannot be undone" (ISS-0520); both fixed 2027-01-01.
+P1 and P2 are built and used by the live tests only (section 7). Found while designing: stored plans lost their `foreach` (ISS-0519) and actions of plugins were never recognised as "cannot be undone" (ISS-0520); both fixed 2027-01-01.
 
 ## 9. Testing and Validation
 
@@ -229,3 +229,4 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 | 1.1 | 2026-12-31 | Every phase designed in four documents of its own; this one is the overview. The owner decided to build now (D11) and to remove unused code (D12). Changed: the language is a setting and not a strategy; values are worked out right before a call instead of in extra tasks; a `$ref` only for files a step made; new phase P6 (going on with a script), P9 (default) and P10 (removal) |
 | 1.2 | 2026-12-31 | The owner decided the open questions (section 11) |
 | 1.3 | 2027-01-01 | P1 built; what changed against its design is in PAI-ORCH-043, section 12 |
+| 1.4 | 2027-01-01 | P2 built; what changed against its design is in PAI-ORCH-044, section 4 |

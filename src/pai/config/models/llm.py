@@ -59,6 +59,9 @@ class LLMReasoningConfig(BaseModel):
     planner_expand: ReasoningEffort | None = Field(
         default=None, description="Hierarchical planning: one outline step in detail. " + _EFFORT_HELP
     )
+    planner_script: ReasoningEffort | None = Field(
+        default=None, description="Writing a plan as a script, corrections included. " + _EFFORT_HELP
+    )
     planner_capability_select: ReasoningEffort | None = Field(
         default=None, description="Choosing which capability families the planner is shown. " + _EFFORT_HELP
     )
