@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). Of P4, conditions, `try` and loops that read are built; the question for reading comes next. P6 pending |
+| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. P5 and P6 pending |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.8 |
+| Version | 1.9 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -287,7 +287,9 @@ print(f"{total} errors in {len(top)} files")
 | `c2` | `files.grep` on server | EACH | `pattern` | `path` | `c1` |
 | `c3` | `notifications.send` on phone | MAYBE | `title` | `message` | `c1`, `c2` |
 
-What the user sees: "List /data/pai/logs · for each: count "ERROR" · only if total > 0: notify phone".
+What the user sees: "Listing /data/pai/logs", "For each file: Counting ERROR in …", "Only if total > 0: Notifying: Server". The words in front are made by `script/wording.py` from the text of the script: the nearest loop, and the nearest condition if results
+decide whether the step runs (`unless` for an `else` or a `not`). A call in a function that is called in a loop says "For each". A long condition is cut, so that the title keeps its room (80 characters in all).
+Behind an early end (`if not files: ask(...)`) nothing is said. It is part of the step's title, so the app, the web chat and the admin panel needed no change.
 
 ## 6. Running (P3, P4)
 
@@ -371,7 +373,7 @@ text, questions); after a failed read, every step that still runs gets the value
 Fixed on the way, both from the parts before: a step behind a certain `ask(...)` ran when it stood in a `try` (the compiler kept it because of an earlier step it had left out), and a step that
 needed one more result failed when that result arrived while the script was being asked. Both were found by comparing random scripts with Python.
 
-Not built yet: a round that needs approval asks by itself, unless `orchestration.script_group_approvals` is on (PAI-ORCH-045, 4.1: one question for everything a script reads). "For each" and "only if" in the plan view are still open.
+Not built yet: a round that needs approval asks by itself, unless `orchestration.script_group_approvals` is on (PAI-ORCH-045, 4.1: one question for everything a script reads).
 
 ### 6.4 Reply
 
@@ -491,7 +493,7 @@ are byte for byte those of before.
 | 1 | `MAYBE` and `EACH`, shared child running, order inside loops | `script/compile.py`, `planning/dag_scheduler.py` |
 | 2 | Limits `security.authorization.script_max_loops` (10) and `script_max_calls` (100 per run) | `config/models/`, `config/config.yaml` |
 | 3 | One question for reading (PAI-ORCH-045, section 4) | there |
-| 4 | "for each", "only if" in the plan view | app, web chat, admin |
+| 4 | "for each", "only if" in the plan view | `script/wording.py`, used for the titles in `script/compile.py`. **Done** |
 | 5 | A loop that changes something is refused until P5 | `script/compile.py` |
 
 **Done when** the health check script runs in simulation without its changing loop, a failed round is a gap and not a stop, and `if` on a failed value fails only what needs it.
@@ -538,3 +540,4 @@ are byte for byte those of before.
 | 1.6 | 2027-01-01 | P3, part 3: the setting, the fallback, the reply, resume, "try again" and the plan view, each with what differs |
 | 1.7 | 2027-01-01 | P4, part 1: conditions and `try` (after 6.3) |
 | 1.8 | 2027-01-01 | P4, part 2: loops that read (after 6.3) |
+| 1.9 | 2027-01-01 | P4, part 3: "for each" and "only if" in the titles of the steps (section 5). P4 is complete |

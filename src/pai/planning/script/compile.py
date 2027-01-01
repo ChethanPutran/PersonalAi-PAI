@@ -18,7 +18,7 @@ from pydantic import JsonValue
 
 from pai.planning.artifacts import PRODUCERS
 from pai.planning.goal_decomposer import checked_task
-from pai.planning.models import ScriptCall, ScriptCallForm, TaskSpec
+from pai.planning.models import STEP_TITLE_MAX_CHARS, ScriptCall, ScriptCallForm, TaskSpec
 from pai.planning.plan_links import link_made_files
 from pai.planning.planning_inputs import PlanningInputs
 from pai.planning.references import REF_KEY, computed, ref_denied
@@ -34,6 +34,7 @@ from pai.planning.script.record import ScriptRecord
 from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, SEND_FILE, WRITE_FILE
 from pai.planning.script.sites import CONTENT, Around, SiteUse, site_uses
 from pai.planning.script.table import label, makes_path, table_of, takes_file
+from pai.planning.script.wording import when_it_runs
 from pai.security.risk.effects import CapabilityEffect, effect_of
 
 #: The name of the server where a transfer starts from a file PAI holds.
@@ -292,9 +293,21 @@ class _Compiler:
                 return earlier.id
         raise ScriptNotSupported("a file PAI holds is sent that no earlier step made", step.use.site.line)
 
+    def _title(self, step: _Step) -> str:
+        """What the user reads while it runs: when it runs, and what it does."""
+        doing = self._doing(step)
+        when = when_it_runs(
+            self._program.tree,
+            step.use.node,
+            in_loop=step.in_loop,
+            decided=bool(step.use.decided_by & self._made),
+            room=STEP_TITLE_MAX_CHARS - len(doing),
+        )
+        return when + doing
+
     @staticmethod
-    def _title(step: _Step) -> str:
-        """What the user reads while it runs. A value that is not known yet is left open."""
+    def _doing(step: _Step) -> str:
+        """A value that is not known yet is left open."""
         doing = _TITLES.get(step.call.capability) or step.call.found.tool.doing or step.call.capability
 
         def value(place: re.Match[str]) -> str:
