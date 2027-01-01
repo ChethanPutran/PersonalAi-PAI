@@ -18,7 +18,7 @@ from typing import Protocol
 
 from pai.planning.script import dates, patterns
 from pai.planning.script.errors import limit_error, script_error
-from pai.planning.script.models import Missing, ScriptClock
+from pai.planning.script.models import CallKey, Missing, MissingReason, ScriptClock
 from pai.planning.script.operators import add_in_place, calculate
 from pai.planning.script.values import (
     ENTRIES_PER_OPERATION,
@@ -343,6 +343,16 @@ def _timed(function: Callable[..., Value]) -> Callable[..., Value]:
     return lambda runtime, *args, **kwargs: function(runtime.clock, *args, **kwargs)
 
 
+def _clock_read(function: Callable[..., Value]) -> Callable[..., Value]:
+    """A function whose value is the time of the run. Before that is known it has none, like a call that did not run."""
+
+    def run(runtime: Runtime, *args: Value, **kwargs: Value) -> Value:
+        value = function(runtime.clock, *args, **kwargs)
+        return value if runtime.clock.known else Missing(reason=MissingReason.PENDING, source=CallKey(site="clock"))
+
+    return run
+
+
 def _strptime(runtime: Runtime, text: Value, pattern: Value, /) -> Value:
     return dates.parse_datetime(runtime.clock, runtime.meter.limits, text, pattern)
 
@@ -613,12 +623,12 @@ LIBRARY: dict[str, Value] = {
         Function("isinstance", _isinstance, looks_inside=False),
         Function("next", _next, looks_inside=False),
         Function("datetime", _timed(dates.make_datetime), types=(datetime,)),
-        Function("datetime.now", _timed(dates.now)),
+        Function("datetime.now", _clock_read(dates.now)),
         Function("datetime.strptime", _strptime),
         Function("datetime.fromisoformat", _timed(dates.read_datetime)),
         Function("datetime.combine", _timed(dates.combine)),
         Function("datetime.date", _plain(dates.make_date), types=(date,)),
-        Function("datetime.date.today", _timed(dates.today)),
+        Function("datetime.date.today", _clock_read(dates.today)),
         Function("datetime.date.fromisoformat", _plain(date.fromisoformat)),
         Function("datetime.time", _plain(dates.make_time), types=(time,)),
         Function("datetime.timedelta", _plain(timedelta), types=(timedelta,)),

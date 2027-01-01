@@ -17,6 +17,7 @@ from croniter import croniter
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from pai.common.enums.device import DeviceType
 from pai.common.enums.permission import Origin
 from pai.common.enums.task import TaskType
 from pai.devices.manager import DeviceManager
@@ -30,6 +31,7 @@ from pai.scheduler.validation import (
     REMINDER_CAPABILITY,
     ScheduleValidationError,
     ScheduleValidator,
+    ScriptRun,
     SkillPlan,
     SkillStepCall,
 )
@@ -37,7 +39,7 @@ from pai.security.audit.models import AuditEventType
 from pai.storage.models import ScheduleModel
 from pai.storage.repositories.schedule import ScheduleRepository
 from pai.tasks.manager import TaskManager
-from pai.tasks.models import LastRunStatus, Task, TaskSource
+from pai.tasks.models import LastRunStatus, Task, TaskResult, TaskSource, TaskStatus
 from pai_trace.tracer import get_tracer
 
 logger = logging.getLogger(__name__)
@@ -50,6 +52,10 @@ _RUN_GRACE_SECONDS = 120.0
 MAX_REPLAY_PER_TICK = 50
 # A skill that ends the same way again within this time is not announced again (one that runs every few minutes).
 QUIET_REPEAT = timedelta(minutes=30)
+# A run of a script that takes longer is ended: the next one would be skipped for ever.
+MAX_SCRIPT_SECONDS = 1800.0
+# Of a notification a script worked out, at most this much is shown.
+_MAX_TITLE_CHARS, _MAX_BODY_CHARS = 200, 2_000
 _MAX_SCAN = 10_000
 
 
@@ -102,6 +108,25 @@ class SkillRunner(Protocol):
     ) -> str | None: ...
 
 
+class ScriptEnd(Protocol):
+    """How a run of a script ended."""
+
+    error: str | None
+    said: str
+
+
+class ScriptJobs(Protocol):
+    """Runs scheduled scripts (``pai.scheduler.scripts`` implements it)."""
+
+    async def run(
+        self,
+        run: ScriptRun,
+        context: ExecutionContext,
+        show: Callable[[str, str, str | None, str], Awaitable[TaskResult]],
+        metadata: dict[str, Any],
+    ) -> ScriptEnd: ...
+
+
 class FireJob(BaseModel):
     """Plain snapshot of a due schedule, safe to hand to a background task (no ORM row)."""
 
@@ -118,6 +143,7 @@ class FireJob(BaseModel):
     request_id: str
     manual: bool = False  # started by the owner with "Run now", not by the clock
     skill: SkillPlan | None = None  # the action is a skill: its steps run one after another
+    script: ScriptRun | None = None  # the action is a script
 
 
 _CRON_HOUR_FIELD = 1  # minute hour day month weekday
@@ -164,6 +190,8 @@ class SchedulerService:
         self._stop = asyncio.Event()
         self._last_undeliverable: dict[str, str] = {}
         self.skill_runner: SkillRunner | None = None  # wired in app_context
+        self.script_runner: ScriptJobs | None = None  # wired in app_context
+        self._script_running: set[str] = set()  # schedule ids whose script is still going
         self.notifier: Notifier | None = None  # wired in app_context: tells the user how a scheduled skill ended
         self._manual_running: set[str] = set()  # schedule ids with a "Run now" in flight
 
@@ -351,11 +379,7 @@ class SchedulerService:
         except Exception:  # noqa: BLE001 - unknown presence means offline
             device_online = False
 
-        has_push = False
-        if is_notification and self.push_service and self.push_service.enabled:
-            async with self.session_factory() as ps:
-                tokens = await PushTokenRepository(ps).get_for_device(target_device)
-                has_push = bool(tokens)
+        has_push = is_notification and await self._has_push(target_device)
 
         # Decide delivery channel before creating a Task so we never
         # leave orphaned CREATED tasks in history.
@@ -459,6 +483,10 @@ class SchedulerService:
         4. the run goes through TaskManager.run (real task, real authorization + token) with
            ``Origin.SCHEDULED``; ``pre_approved`` only ever resolves APPROVAL_REQUIRED.
         """
+        if sched.id in self._script_running:
+            logger.info("Schedule %s: its last run is still going, this one is skipped", sched.id)
+            await self._advance(sched, repo, now, due_at)
+            return
         if self.validator is None:
             await self._record(sched, repo, now, "failed", error="scheduler is not set up for actions")
             await self._advance(sched, repo, now, due_at)
@@ -523,6 +551,7 @@ class SchedulerService:
             plugin_id=ft.plugin_id,
             executor_id=ft.executor_id,
             skill=ft.skill,
+            script=ft.script,
             approved=approved,
             request_id=f"schedule:{sched.id}:{(due_at or now).isoformat()}",
         )
@@ -534,6 +563,8 @@ class SchedulerService:
             ft.executor_id,
             approved,
         )
+        if job.script is not None:
+            self._script_running.add(sched.id)
         # Background: a slow device must not stall every other due schedule.
         t = asyncio.create_task(self._execute_job(job), name=f"schedule-run:{sched.id}")
         self._bg.add(t)
@@ -541,8 +572,15 @@ class SchedulerService:
         await self._advance(sched, repo, now, due_at)
 
     async def _execute_job(self, job: FireJob) -> None:
+        try:
+            await self._run_job(job)
+        finally:
+            self._script_running.discard(job.schedule_id)
+
+    async def _run_job(self, job: FireJob) -> None:
         status: LastRunStatus = "ok"
         error: str | None = None
+        said: str | None = None  # what a script printed
         task_id: str | None = None
         spec = self._spec(job)
         ctx = ExecutionContext(
@@ -573,7 +611,10 @@ class SchedulerService:
             },
         ) as trace:
             try:
-                error = await (self._run_skill(job, ctx) if job.skill is not None else self._run_spec(spec, ctx))
+                if job.script is not None:
+                    error, said = await self._run_script(job, job.script, ctx)
+                else:
+                    error = await (self._run_skill(job, ctx) if job.skill is not None else self._run_spec(spec, ctx))
                 if error is not None:
                     status, error = "failed", error[:500]
             except asyncio.CancelledError:
@@ -600,10 +641,12 @@ class SchedulerService:
                 repo = ScheduleRepository(session)
                 before = await repo.get(job.schedule_id)
                 last = (before.last_run_status, before.last_run_at) if before is not None else (None, None)
-                await repo.record_run(job.schedule_id, status=status, at=now, error=error, task_id=task_id)
+                await repo.record_run(job.schedule_id, status=status, at=now, error=error, task_id=task_id, said=said)
                 await session.commit()
-            if job.skill is not None and before is not None:
-                await self._tell_skill_ended(job, status, now, *last)
+            # A script tells the user itself what it found. Only what it printed, or that it failed, nobody saw.
+            unseen = job.skill is not None or (job.script is not None and (status != "ok" or bool(said)))
+            if unseen and before is not None:
+                await self._tell_ended(job, status, now, *last)
         except Exception:
             logger.exception("Could not record outcome of schedule %s", job.schedule_id)
         self._last_undeliverable.pop(job.schedule_id, None)  # ISS-0153: the run got through
@@ -666,11 +709,93 @@ class SchedulerService:
             job.user_id, job.skill, request_id=job.request_id, session_id=ctx.session_id or "", call=call
         )
 
-    async def _tell_skill_ended(
+    async def _run_script(
+        self, job: FireJob, run: ScriptRun, ctx: ExecutionContext
+    ) -> tuple[str | None, str | None]:
+        """Run a script; what went wrong, or None, and what it printed."""
+        if self.script_runner is None:
+            return "scripts are not set up on this server", None
+        marks = dict(self._spec(job).metadata)
+
+        async def show(title: str, text: str, device: str | None, step: str) -> TaskResult:
+            return await self._show(job, title, text, device, step, marks)
+
+        where = replace(ctx, metadata={"allowed_devices": run.devices})
+        ended = await asyncio.wait_for(self.script_runner.run(run, where, show, marks), timeout=MAX_SCRIPT_SECONDS)
+        return ended.error, ended.said
+
+    async def _show(
+        self, job: FireJob, title: str, text: str, device: str | None, step: str, metadata: dict[str, Any]
+    ) -> TaskResult:
+        """Show what a script has to say, like a reminder: pushed to a phone that can be away, else to a connected device.
+
+        ``device``: the one the script names, ``None`` for any of the user's."""
+        note = ScheduleModel(
+            id=job.schedule_id,
+            user_id=job.user_id,
+            target_device_id=device,
+            title=title[:_MAX_TITLE_CHARS] or job.title,
+            body=text[:_MAX_BODY_CHARS],
+        )
+        target = device or await self._device_of_the_user(job.user_id)
+        pushed = target is not None and await self._has_push(target)
+        if target is None or not (pushed or await self._device_connected(target)):
+            return TaskResult(task_id=step, success=False, error="no device to show it on", retryable=False)
+        task = await self.task_manager.create_task(
+            TaskSpec(
+                id=f"schedule_{job.schedule_id}_{step}",
+                name=note.title,
+                input=note.body or note.title,
+                type=TaskType.ONE_SHOT,
+                capability=REMINDER_CAPABILITY,
+                parameters={"title": note.title, "body": note.body},
+                timeout=60.0,
+                retry_count=1,
+            ),
+            user_id=job.user_id,
+            session_id=f"schedule:{job.schedule_id}",
+            executor_id=self.device_executor_name,
+            device_id=target,
+            source=TaskSource.SCHEDULED,
+            metadata=metadata,
+            idempotency_key=f"{job.request_id}:{step}",
+        )
+        if pushed:
+            await self._deliver_push(note, task, target)
+            failed = (await self.task_manager.get(task.id)).status is TaskStatus.FAILED
+        else:
+            result = await self.task_manager.submit(task.id, wait=True)
+            failed = result is None or not result.success
+        return TaskResult(
+            task_id=task.id,
+            success=not failed,
+            output={"sent": not failed},
+            error="it could not be shown" if failed else None,
+            device_id=target,
+        )
+
+    async def _device_of_the_user(self, user_id: str) -> str | None:
+        """A device that reaches the user now: a phone before a computer, never a server, which nobody looks at."""
+        kinds = {str(one.id): DeviceType(one.device_type) for one in await self.device_manager.list_devices(user_id)}
+        for device in sorted(kinds, key=lambda device: kinds[device] is not DeviceType.PHONE):
+            if kinds[device] is DeviceType.SERVER:
+                continue
+            if await self._has_push(device) or await self._device_connected(device):
+                return device
+        return None
+
+    async def _has_push(self, device_id: str) -> bool:
+        """Whether a notification can be pushed to a device, also when it is not connected."""
+        if not (self.push_service and self.push_service.enabled):
+            return False
+        async with self.session_factory() as session:
+            return bool(await PushTokenRepository(session).get_for_device(device_id))
+
+    async def _tell_ended(
         self, job: FireJob, status: LastRunStatus, now: datetime, last_status: str | None, last_at: datetime | None
     ) -> None:
-        """Tell the user how a scheduled skill ended: nobody watched it. The text is fixed, a step's own error (which
-        can quote a device or a page) stays in the history. Never raises."""
+        """Tell the user how a scheduled skill or script ended: nobody watched it. The text is fixed; a step's own error
+        and what a script printed (which can quote a device or a page) stay in the history. Never raises."""
         if self.notifier is None:
             return
         if status == last_status and last_at is not None and now - _utc(last_at) < QUIET_REPEAT:
@@ -751,7 +876,7 @@ class SchedulerService:
         is never queued for later. ``next_fire_at`` is not changed; the outcome is recorded like a timed run and the
         run's task carries ``manual: true``.
         """
-        if sched.id in self._manual_running:
+        if sched.id in self._manual_running | self._script_running:
             return ManualRunResult(outcome=ManualRunOutcome.ALREADY_RUNNING, detail="It is already running.")
         now = datetime.now(UTC)
         request_id = f"schedule:{sched.id}:manual:{now.isoformat()}"
@@ -790,12 +915,15 @@ class SchedulerService:
             plugin_id=ft.plugin_id,
             executor_id=ft.executor_id,
             skill=ft.skill,
+            script=ft.script,
             approved=approved,
             request_id=request_id,
             manual=True,
         )
         logger.info("Run now: scheduled action %s (%s) on %s", sched.id, sched.capability, ft.device_id)
         self._manual_running.add(sched.id)
+        if job.script is not None:
+            self._script_running.add(sched.id)
         t = asyncio.create_task(self._execute_manual(job), name=f"schedule-run-now:{sched.id}")
         self._bg.add(t)
         t.add_done_callback(self._bg.discard)

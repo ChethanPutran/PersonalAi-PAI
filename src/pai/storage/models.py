@@ -596,6 +596,7 @@ class ScheduleModel(Base):
     )
     last_run_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
     last_run_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_run_said: Mapped[str | None] = mapped_column(Text, nullable=True)  # what a scheduled script printed
     last_task_id: Mapped[str | None] = mapped_column(String, nullable=True)
 
     __table_args__ = (Index("ix_schedules_due", "enabled", "next_fire_at"),)

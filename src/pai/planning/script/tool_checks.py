@@ -28,7 +28,7 @@ from pai.planning.script.program import NameKind, Program
 from pai.planning.script.reader import Reading, UsedCall, read_script
 from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, WRITE_FILE
 from pai.planning.script.table import takes_file
-from pai.planning.script.when import AT, TIME_EXAMPLES, is_time
+from pai.planning.script.when import AT, TIME_EXAMPLES, is_time, other_form
 from pai.planning.stage_first import only_reads
 from pai.security.consent.binding import BOUND_PARAMETERS
 
@@ -423,7 +423,8 @@ class _ToolChecker:
             self.reading.issue(
                 decorator,
                 f"@{name} needs a fixed time",
-                f"{TIME_EXAMPLES[name]}. For work that runs now, remove the @{name} line and the `def` line and write "
+                (other_form(name, text) if text is not None else None)
+                or f"{TIME_EXAMPLES[name]}. For work that runs now, remove the @{name} line and the `def` line and write "
                 "the lines directly",
             )
 
@@ -432,6 +433,11 @@ class _ToolChecker:
     def _kind(self, node: ast.expr) -> Kind | None:
         known = self.reading.values.get(node)
         return known.kind if known is not None else None
+
+    def _check_operation(self, node: ast.BinOp) -> None:
+        kinds = [self._kind(side) for side in (node.left, node.right)]
+        if isinstance(node.op, ast.Div) and any(kind is not None and kind.type is KindType.TEXT for kind in kinds):
+            self.reading.issue(node, "`/` does not join paths, they are text", 'f"{folder}/name"')
 
     def _check_comparison(self, node: ast.Compare) -> None:
         sides = [node.left, *node.comparators]
@@ -630,6 +636,7 @@ def _how_to_fit(kind: Kind) -> str:
 _NODE_CHECKS: dict[type[ast.AST], Callable[..., None]] = {
     ast.FunctionDef: _ToolChecker._check_function,
     ast.Compare: _ToolChecker._check_comparison,
+    ast.BinOp: _ToolChecker._check_operation,
     ast.Call: _ToolChecker._check_call_of_python,
     ast.ListComp: _ToolChecker._check_filter,
     ast.GeneratorExp: _ToolChecker._check_filter,

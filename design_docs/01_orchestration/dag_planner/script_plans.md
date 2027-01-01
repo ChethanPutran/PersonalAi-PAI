@@ -8,10 +8,10 @@
 | Title | Script plans |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: P1 to P6 and the first part of P7 are built; scripts run with `orchestration.plan_language: script`, which is off by default. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
+| Implementation status | In progress: P1 to P6 and the first two parts of P7 are built; scripts run with `orchestration.plan_language: script`, which is off by default. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.16 |
+| Version | 1.17 |
 | Detailed designs | [script_language.md](script_language.md) (PAI-ORCH-043), [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [script_takeover.md](script_takeover.md) (PAI-ORCH-046) |
 | Replaces | [shell_script_planner_design.md](shell_script_planner_design.md) (PAI-ORCH-013, never built): same idea, with Python instead of a shell |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [task_references_design.md](task_references_design.md) (PAI-ORCH-011), [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [resource_locking.md](resource_locking.md) (PAI-ORCH-026), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
@@ -149,7 +149,7 @@ A security review is part of P1, P4 and P5.
 | P4 | Conditions, loops that read, `try`, one question for reading | 044, 9; 045, 4.1 | `script_group_approvals` | **Built** |
 | P5 | Loops that change things, one question for changing | 045, 4.2 to 4.5 | `script_changing_loops` | Complete |
 | P6 | Going on with a script: recovery, second stage, look first, skills | 044, 7 | | Complete |
-| P7 | `@at`, `@every` | 045, 5 | `script_schedules` | In progress: one fixed call built (045, 5.5) |
+| P7 | `@at`, `@every` | 045, 5 | `script_schedules` | In progress: one fixed call (045, 5.5) and whole scripts (045, 5.6) built. Next: the Schedules screens |
 | P8 | `this_device` | 045, 6 | | Pending |
 | P9 | Decide the default | 046, 4.2 | `plan_language_fallback` | Pending |
 | P10 | Remove what nothing uses any more | 046, 5 | | Pending |
@@ -233,6 +233,7 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 | 1.5 | 2027-01-01 | P3 built; what changed against its design is in PAI-ORCH-044, sections 5, 6 and 8 |
 | 1.6 | 2027-01-01 | P4: conditions, `try`, loops that read (PAI-ORCH-044) and one question for reading (PAI-ORCH-045, 4.1) built |
 | 1.7 | 2027-01-01 | P4 complete: "for each" and "only if" in the titles of the steps |
+| 1.17 | 2027-01-02 | P7, part 2: a whole script on a schedule (PAI-ORCH-045, 5.6) |
 | 1.16 | 2027-01-02 | P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (PAI-ORCH-045, 5.5) |
 | 1.15 | 2027-01-02 | P6, part 4: worded steps of skills are written as scripts (PAI-ORCH-044, section 7). P6 is complete |
 | 1.14 | 2027-01-02 | P6, part 3: a script looks first instead of guessing (PAI-ORCH-044, section 7) |

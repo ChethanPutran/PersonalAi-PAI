@@ -127,6 +127,21 @@ async def test_an_acting_request_is_recorded_once_and_a_chat_answer_is_not(sessi
 
 
 @pytest.mark.asyncio
+async def test_a_scheduled_script_is_no_request(session_factory: Any) -> None:
+    """The scheduler says how its runs ended, and only when there is something to say."""
+    feed, bus = _feed(session_factory, _Clock()), _Bus()
+    rec = NotificationRecorder(event_bus=bus, feed=feed, devices=_Devices())
+    await rec.start()
+    run = _route("u1", "schedule:7:2027-01-04T07:00:00")
+    steps = [{"task_id": "c1", "capability": "files.list", "title": "List the logs"}]
+    await bus.emit("dag.started", {**run, "steps": steps})
+    await bus.emit("dag.task_finished", {**run, "task_id": "T1", "capability": "files.list", "status": "failed"})
+    await bus.emit("dag.failed", {**run, "status": "failed"})
+    assert (await feed.page("u1")).items == []
+    await rec.stop()
+
+
+@pytest.mark.asyncio
 async def test_an_approval_is_recorded_and_read_once_answered(session_factory: Any) -> None:
     feed, bus = _feed(session_factory, _Clock()), _Bus()
     rec = NotificationRecorder(event_bus=bus, feed=feed)

@@ -134,6 +134,7 @@ class ScheduleOut(BaseModel):
     last_run_at: str | None = None
     last_run_status: LastRunStatus | None = None
     last_run_error: str | None = None
+    last_run_said: str | None = None  # what a scheduled script printed: data, it can quote a file or a page
     last_task_id: str | None = None  # lets the UI link a run to the Tasks screen
     risk: str = "low"
     executor: str | None = None
@@ -152,7 +153,8 @@ class ScheduleOut(BaseModel):
                 v = v.replace(tzinfo=UTC)
             return v.isoformat()
 
-        from pai.scheduler.consent import evaluate  # lazy: keeps the import graph acyclic
+        from pai.planning.script.scheduled import SCRIPT_RUN, readable  # lazy: keeps the import graph acyclic
+        from pai.scheduler.consent import evaluate
 
         state = evaluate(row)
         return cls(
@@ -167,7 +169,7 @@ class ScheduleOut(BaseModel):
             interval_seconds=row.interval_seconds,
             timezone=row.timezone,
             capability=row.capability,
-            parameters=row.parameters or {},
+            parameters=readable(row.parameters or {}) if row.capability == SCRIPT_RUN else row.parameters or {},
             catch_up=row.catch_up,
             misfire_grace_seconds=row.misfire_grace_seconds,
             enabled=row.enabled,
@@ -180,6 +182,7 @@ class ScheduleOut(BaseModel):
             last_run_at=iso(row.last_run_at),
             last_run_status=row.last_run_status,
             last_run_error=row.last_run_error,
+            last_run_said=row.last_run_said,
             last_task_id=row.last_task_id,
             risk=row.risk or "low",
             executor=row.executor,

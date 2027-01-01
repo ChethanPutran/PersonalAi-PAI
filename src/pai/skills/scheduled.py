@@ -194,7 +194,7 @@ class ScheduledSkills:
                 parameters=call.parameters,
             )
             calls.append(call)
-            outcome = _together(outcome, checked, f"step {number} ({step.goal})")
+            outcome = outcome.then(checked, f"step {number} ({step.goal})")
             if outcome.blocked:
                 break
         on_device = any(c.executor_id == DEVICE_EXECUTOR for c in calls)
@@ -274,16 +274,6 @@ class ScheduledSkills:
         finally:
             await self._service.record_end(user_id, run_id, plan.skill_id, status)
         return "; ".join(problems) or None
-
-
-def _together(before: Preflight, step: Preflight, where: str) -> Preflight:
-    """The outcome of a whole skill: blocked or needing approval as soon as one step is, with the highest risk."""
-    risk = max_risk(before.risk, step.risk)
-    if step.blocked:
-        return Preflight(effect="deny", risk=risk, reason=f"{where}: {step.blocked_reason}")
-    if step.requires_consent and not before.requires_consent:
-        return Preflight(effect="approval_required", risk=risk, reason=f"{where}: {step.reason}")
-    return before.model_copy(update={"risk": risk})
 
 
 def _approved_steps(skill: Skill, order: list[int]) -> list[dict[str, Any]]:

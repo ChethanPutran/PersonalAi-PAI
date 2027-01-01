@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from pai.common.ref_match import resolve_ref
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.orchestration.builtin_plugins import BuiltinPlugin
+from pai.planning.script.scheduled import DIGEST_KEY, SCHEDULED_SCRIPT_KEY, SCRIPT_RUN, STORED_KEY
 from pai.scheduler.validation import (
     REMINDER_CAPABILITY,
     ScheduleSpec,
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from pai.scheduler.scheduler_service import SchedulerService
+    from pai.tasks.models import Task
 
 # How far in the past an absolute `when` may be and still be honoured (slow planning, not a stale request).
 PLAN_LATENCY_GRACE_SECONDS = 120
@@ -43,6 +45,15 @@ def _utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
+def _planned_script(task: Task | None, given: dict[str, Any]) -> dict[str, Any]:
+    """The script the schedule is to run. It comes with the task from the compiler, never in the parameters, which a
+    model or an agent can write."""
+    script = ((task.metadata if task is not None else None) or {}).get(SCHEDULED_SCRIPT_KEY)
+    if script is None or script["record"]["sha256"] != given.get(DIGEST_KEY):
+        raise ValueError("schedule.create: a script is scheduled by asking for it, not with its name")
+    return {STORED_KEY: script}
 
 
 def _same_schedule(row: Any, existing: Iterable[Any]) -> Any | None:
@@ -74,7 +85,7 @@ def build_schedule_capabilities(
     scheduler_service: SchedulerService,
     validator: ScheduleValidator | None = None,
 ) -> list[BuiltinCapability]:
-    async def _create(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
+    async def _create(params: dict[str, Any], *, user_id: str, task: Task | None = None, **_: Any) -> dict[str, Any]:
         """Create a reminder or a scheduled action (chat / voice path).
 
         Same validation as the REST route. This path can NEVER grant consent: whatever the
@@ -86,6 +97,8 @@ def build_schedule_capabilities(
         plugin_params = parse_structured(params.get("parameters") or {})  # tolerate "{'a': 1}" text
         if not isinstance(plugin_params, dict):
             raise ValueError("schedule.create: 'parameters' must be an object")
+        if capability == SCRIPT_RUN:
+            plugin_params = _planned_script(task, plugin_params)
         kind = params["repeat"]
         fire_at = None
         if kind == "one_shot":
@@ -157,6 +170,7 @@ def build_schedule_capabilities(
                         capability=capability,
                         parameters=row.parameters,
                         target_device_id=row.target_device_id,
+                        planned_script=capability == SCRIPT_RUN,
                     ),
                 )
             except ScheduleValidationError as exc:

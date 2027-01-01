@@ -8,13 +8,13 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Next: scheduled scripts (P7) and `this_device` (P8) |
+| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, off by default). Next: the Schedules screens (P7, part 3) and `this_device` (P8) |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.6 |
+| Version | 1.7 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
-| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. New: `planning/script/scheduled.py` |
+| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. `planning/script/when.py`, `alone.py`, `scheduled.py`, `unattended.py`, `scheduler/scripts.py` |
 
 ## 2. Problem Statement
 
@@ -225,6 +225,8 @@ A scheduled function reads nothing from the script around it except constants. A
 
 ### 5.2 Storing and approving
 
+As designed; what was built differs in a few points, listed in 5.6.
+
 - The schedule row gets `capability = "script.run"` and `parameters = {"_script": ScheduledScript}`: text, hash, language version, compiled calls with devices. As with skills, what the user approves
   **is** the stored content: another hash ends the standing approval.
 - `script.run` cannot be planned, called by an agent or sent through the API. Only the compiler makes it.
@@ -285,7 +287,71 @@ What goes back to the model as a mistake:
   of the step, which says so.
 - **Live check, local model:** 13 goals for later, 8 runs each, measured twice with the final wording: 103 and 104 of 104 become the right schedule. Before the new prompt and the check for "now": 73 of 104, and 8 more made two
   correct schedules instead of one. A goal for now ("send a notification to my phone that says dinner is ready") was done at once in all its runs. `tests/planning/live/test_script_schedules_live.py` has eight of the goals.
-- **Limits.** A `print` with fixed text inside the function says nothing to anybody. "In a loop" and everything that works something out is JSON until part 2.
+- **Limits.** A `print` with fixed text inside the function says nothing to anybody. A schedule made in a loop is JSON, and so is everything that works something out while `orchestration.script_schedules` is off.
+
+### 5.6 Built: scripts on a schedule (P7, part 2)
+
+Built on 2027-01-02, behind `orchestration.script_schedules` (off by default, reloadable; prompt `planning/script` v1.6.0). A function that does more than one fixed call is stored as a script, approved once and run without a model.
+
+| Part | Where |
+|---|---|
+| What may run with nobody there | `planning/script/unattended.py` (`check_unattended`), called by `compile.py` (`_script_that_runs`) |
+| What is stored | `planning/script/scheduled.py` (`ScheduledScript`: the script record and its compiled steps) |
+| Checking it when it is made and before each run; running it | `scheduler/scripts.py` (`ScheduledScripts`), wired in `app_context.py` |
+| Due times, one run at a time, time limit, history, telling the user | `scheduler/scheduler_service.py` (`_run_script`, `_show`, `_tell_ended`) |
+| A step that would have to ask fails | `tasks/manager.py` (`NEVER_ASKS_KEY`) |
+
+**How the script gets there.** The step is an ordinary `schedule.create` with `capability: script.run`. Its parameters hold only the hash. The script itself is in the metadata of the task, where no model, agent or request can write;
+the handler compares the two. The API refuses `script.run`, and refuses to change what such a schedule does ("asking for a new one"). Its time, title and on/off can be changed.
+
+**The clock.** `datetime.now()` in the function has no value when the schedule is made, so nobody mistakes the day of making for the day of running. Each run puts its own time in. A path with the date in it is the script's own
+text, not a result, and is allowed.
+
+**Where the built version differs from 5.2 and 5.3**
+
+| Designed | Built | Why |
+|---|---|---|
+| The table tells trusted from untrusted results | A result is a result. Text may come from any, everything else from none, except a path that is only read | The user approves before any result exists. One rule is easier to check and to tell the model |
+| A text from a result is shown in the approval as "text from `app.log`" | The steps in words and the script are in the answer of the API. The dialog comes with part 3 | The screens are a part of their own |
+| Approval is decided by each call alone | A script also needs approval when one of its calls is not fully known beforehand, even if that call alone would not ask | "What it does depends on what it finds" is for the user to accept |
+| The end is told as for a skill | Only when it failed, or when it printed something. A run that found nothing says nothing | The script notifies the user itself. "Finished" every morning would be noise |
+| Printed text is kept in the history | The last one is kept, at most 4000 characters, in `schedules.last_run_said` | A schedule has no list of runs |
+
+**A run**
+
+1. Every device the script works on has to be connected, else the rules for a missed run apply. A device that only shows a notification need not be: the notification goes the way of a reminder and is pushed to a phone that is away.
+   `notify` without a device goes to a phone before a computer, and never to a server.
+2. Every call is checked as far as it is known: the tool is there, the values fit, and the authorization allows it. A file whose path is known only later (one of a listing, or a dated one behind a condition) is checked when the
+   step starts.
+3. The steps run with the approval of the schedule. They carry no mark for values from results: the approval covers what the table allows. What it does not cover fails with "nobody is there to give it".
+4. A run that is still going when the next is due: the next is skipped. After 30 minutes a run is ended. Summaries count as the user's usage.
+5. Turning the switch off stops the scripts that are on a schedule already. They say so in their history.
+
+**What goes back to the model as a mistake**
+
+| Mistake | Told |
+|---|---|
+| A path that is changed, a recipient, a title or another value from a result | "the user approves it before it runs. Write the value itself" |
+| Writing on one device what came from another, also through a summary or a note | "Notify the user instead, or save it as a note" |
+| A tool that needs the approval every time (`docker.restart`, `shell.exec`, `process.kill`) | "Leave it out and notify the user instead" |
+| More than 20 calls; a function that calls nothing | The limit; "nobody sees what it prints: notify the user" |
+| `@every("22:10")` or `@at("weekday 08:00")` | Both right forms: once, and again and again |
+| `server.root / "name"` | Paths are text and are joined in an f-string |
+
+**Live check, local model, 8 runs each.** 5 goals that work something out (errors of a log, a full disk, a summary of logs, a copy with the date in its name, a container that stopped) and 16 that do not: all 168 became the right
+schedule. Three things had to be changed for that:
+
+| Seen | Cause | Change |
+|---|---|---|
+| "Every morning at 8" became weekdays only, 8 of 8, also with v1.5.0 | The first example of `@every` was `"weekday 08:00"` | It is `"day 08:00"` |
+| "Set a reminder for 22:10" failed 8 of 8 | `@every("22:10")`, and an error text that spoke of work for now | The text names both right forms |
+| The dated copy lost its date, or failed on `/` | The prompt asked to write out every path; `/` was only a `TypeError` | "With the date in it where the goal wants one"; a check before the script is compiled |
+
+**Limits**
+
+- A call behind a condition on a result, whose path holds the date, is not checked for its folder until it runs. It then fails and the user is told.
+- Nothing is remembered from one run to the next, so "tell me when it changed since yesterday" is not possible, unless the script saves it in a file itself.
+- Loops keep the limits of 4.3: a loop whose calls would have to take turns is planned as JSON, which cannot do such work on a schedule.
 
 ## 6. `this_device` (P8)
 
@@ -380,6 +446,27 @@ Each rule was switched off once in a copy, and a test failed each time.
 
 **Accepted limit:** a file name can be chosen to look harmless. The user reads the full path and the marking "came from something PAI read", and decides.
 
+### 7.4 Security review of scripts on a schedule (2027-01-02)
+
+Attacker: whoever can put text, a file or a page where the script reads it, and a model that wants more than it was asked. Goal: make a run that nobody watches change, send or read something the user did not approve.
+
+| Checked | Result |
+|---|---|
+| A path to write, move or delete, a recipient, a query for the web, out of a result | Refused when it is made |
+| Data of one device written on another, directly, through a summary, through a note | Refused when it is made |
+| A file from a listing | Only read, only an exact name of that listing, and the folder is checked before the step starts |
+| A model, an agent or a request schedules a script of its own | Refused: the script comes only from the compiler, and its hash has to fit |
+| Another schedule is turned into a script, or the script's device or content is changed | Refused by the API |
+| The stored script, its steps or its language version are changed in the database | The approval ends, or the script is refused ("ask for it again") |
+| A device that was removed, a plugin that was switched off, a folder taken away, "ask before each use" set by an admin | Checked before each run |
+| A step needs more than was approved | It fails at the gate. Nothing waits, and nothing is asked at night |
+| What a file or page says reaches a notification about the run | No: that text is fixed. What the script printed is only in the history |
+| One run on top of another, or one without an end | The next is skipped; a run ends after 30 minutes |
+
+Each rule was switched off once in a copy, and a test failed each time.
+
+**Accepted limit:** a notification of the script can hold words of a file ("3 errors: ..."). That is what the user asked for, and it goes only to the user's own devices.
+
 Each is its own pull request with its own switch: `orchestration.script_group_approvals`, `script_changing_loops`, `script_schedules`, all off at first.
 
 ## 8. Decisions (by the owner, 2026-12-31)
@@ -394,6 +481,7 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.7 | 2027-01-02 | P7, part 2: a whole script on a schedule (5.6), security review 7.4. The first example of `@every` in the prompt is a day, no longer a weekday |
 | 1.6 | 2027-01-02 | P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5) |
 | 1.5 | 2027-01-01 | Names from a result in bound actions (4.5) built; security review 7.3. P5 is complete |
 | 1.4 | 2027-01-01 | The dialogs for several steps in the web chat and the app (4.2) |

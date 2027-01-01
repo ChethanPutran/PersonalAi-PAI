@@ -62,6 +62,20 @@ def is_time(name: str, text: str) -> bool:
     return any(form.fullmatch(text.strip()) for form in _FORMS[name])
 
 
+def other_form(name: str, text: str) -> str | None:
+    """What to write when ``text`` is no time for ``@name`` but one for the other of the two: once, or again and again."""
+    text = text.strip()
+    if name == EVERY and is_time(AT, text):
+        clock = re.search(_CLOCK, text)
+        again = f'@every("day {clock[0]}")' if clock else f'@every("{text.removeprefix("in ")}")'
+        return f'once is @at("{text}"), again and again is {again}'
+    if name == AT and is_time(EVERY, text):
+        clock = re.search(_CLOCK, text)
+        once = f'@at("{clock[0]}")' if clock else f'@at("in {text}")'
+        return f'once is {once}, again and again is @every("{text}")'
+    return None
+
+
 def schedule_time(name: str, when: JsonValue, tz: JsonValue, clock: ScriptClock) -> ScheduleTime:
     """What ``@name(when, tz=tz)`` means at the start of the plan. Raises ``TimeMistake``."""
     zone_name = clock.timezone if tz is None else str(tz)

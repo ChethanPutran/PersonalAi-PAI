@@ -43,10 +43,11 @@ async def test_upgrade_adds_missing_column_once():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
         await conn.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY)"))
+        await conn.execute(text("CREATE TABLE schedules (id VARCHAR PRIMARY KEY)"))
         first = await upgrade_schema(conn)
         second = await upgrade_schema(conn)
     await engine.dispose()
-    assert "users.display_name" in first
+    assert {"users.display_name", "schedules.last_run_said"} <= set(first)
     assert second == []
 
 

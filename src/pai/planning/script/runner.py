@@ -64,16 +64,22 @@ class StoredScriptError(ValueError):
 class ScriptRunner:
     """One plan's script."""
 
-    def __init__(self, record: ScriptRecord, program: Program) -> None:
+    def __init__(self, record: ScriptRecord, program: Program, *, approved_before: bool = False) -> None:
         """Use ``from_record``."""
         self.record = record
         self._program = program
         self._written = _pieces_of(program)
         self._folders = frozenset(path.rstrip("/") for path in record.table.constants.values())
+        self._approved_before = approved_before
 
     @classmethod
-    def from_record(cls, record: ScriptRecord, limits: ScriptLimits | None = None) -> ScriptRunner:
+    def from_record(
+        cls, record: ScriptRecord, limits: ScriptLimits | None = None, *, approved_before: bool = False
+    ) -> ScriptRunner:
         """The runner of a stored script. It is checked again, as if the model had just written it.
+
+        ``approved_before``: the user approved the whole script, with what it may take from results (``unattended.py``).
+        So a value from a result does not make a step ask.
 
         Raises ``StoredScriptError`` when it was written for another version of the language or is not what it was."""
         if record.language_version != LANGUAGE_VERSION:
@@ -85,7 +91,7 @@ class ScriptRunner:
         )
         if not isinstance(program, Program):
             raise StoredScriptError("the stored script does not pass the checks any more")
-        return cls(record, program)
+        return cls(record, program, approved_before=approved_before)
 
     @classmethod
     def of_plan(cls, metadata: Mapping[str, Any] | None) -> ScriptRunner | None:
@@ -119,6 +125,25 @@ class ScriptRunner:
             return Ready()
         # A replay may take its whole second, so it must not hold up everything else that is going on.
         return await asyncio.to_thread(self._prepare, task, call, outcomes)
+
+    def foreseen(self, task: TaskSpec) -> tuple[list[dict[str, Any]], bool]:  # Any: JSON parameters
+        """The calls of a step as far as they are known before anything ran, and whether that is everything.
+
+        No call at all is an answer: the script does not come to it. Raises ``ValueError`` for a value that does not fit."""
+        call = task.script
+        if call is None or not call.is_open:
+            return [dict(task.parameters)], True
+        known = {name: value for name, value in task.parameters.items() if name not in call.computed}
+        answer = arguments_of(self._program, task.id, RunHost(self.record.table), self.record.clock)
+        if isinstance(answer, ScriptFailure):
+            if answer.cause is None:
+                raise ValueError(answer.text)
+            return [known], False
+        found = []
+        for run in answer.runs:
+            every = self.record.table.parameters_of(run.tool, task.capability or "", run.arguments)
+            found.append({**known, **{name: value for name, value in every.items() if name in call.computed}})
+        return found, all(run.failure is None for run in answer.runs)
 
     async def printed(self, outcomes: Mapping[str, StepOutcome]) -> Printed | ScriptFailure:
         """What the script prints with the results that are there."""
@@ -251,7 +276,7 @@ class ScriptRunner:
             *(values if untrusted & set(call.reads) else ()),
             *([CONDITION] if untrusted & set(call.decided_by) else ()),
         }
-        if tainted:
+        if tainted and not self._approved_before:
             metadata[TAINTED_INPUTS_KEY] = sorted({*((task.metadata or {}).get(TAINTED_INPUTS_KEY) or ()), *tainted})
         return Ready(values, metadata, records, asks_again=tuple(bound))
 

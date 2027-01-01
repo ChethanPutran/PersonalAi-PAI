@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
@@ -14,6 +14,7 @@ from pai.planning.script.errors import ScriptErrorCode
 DEFAULT_MAX_TEXT_CHARS = 12_000
 DEFAULT_MAX_OPERATIONS = 200_000
 DEFAULT_MAX_SECONDS = 1.0
+_NO_TIME = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 class ScriptLimits(BaseModel):
@@ -44,6 +45,7 @@ class ScriptClock(BaseModel):
 
     start: AwareDatetime
     timezone: str
+    known: bool = Field(default=True, description="False for a script that runs later: each time at another time")
 
     @field_validator("timezone")
     @classmethod
@@ -62,6 +64,14 @@ class ScriptClock(BaseModel):
     def now(self) -> datetime:
         """The start time of the plan in the user's zone."""
         return self.start.astimezone(self.zone)
+
+    def at(self, moment: datetime) -> ScriptClock:
+        """The clock of a run that starts at ``moment``."""
+        return ScriptClock(start=moment, timezone=self.timezone)
+
+    def later(self) -> ScriptClock:
+        """The clock of a script whose time has not come: what it reads from the clock has no value yet."""
+        return ScriptClock(start=_NO_TIME, timezone=self.timezone, known=False)
 
 
 class CallKey(BaseModel):

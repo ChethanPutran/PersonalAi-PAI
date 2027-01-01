@@ -29,6 +29,7 @@ from pai.planning.dag_models import NodeStatus
 from pai_bus import Event
 
 CHAT_PREFIX = "chat."
+SCHEDULED_PREFIX = "schedule:"  # of the request id of a scheduled run
 MAX_TRACKED_REQUESTS = 1000
 MAX_TRACKED_TASK_TITLES = 2000
 FAILED_PLUGIN_STATUS = "failed"
@@ -182,7 +183,7 @@ class NotificationRecorder:
     # ------------------------------------------------------------------ requests
     def _request(self, data: dict[str, Any]) -> _Request | None:
         rid, uid = data.get("request_id"), data.get("user_id")
-        if not rid or not uid:
+        if not rid or not uid or str(rid).startswith(SCHEDULED_PREFIX):  # the scheduler says how its runs ended
             return None
         req = self._requests.get(str(rid))
         if req is None:

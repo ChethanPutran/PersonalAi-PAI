@@ -51,6 +51,7 @@ from pai.plugins.policies import PluginPolicyService
 from pai.plugins.store import LocalArtifactStore
 from pai.prompts.tracker import PromptVersionTracker
 from pai.scheduler.scheduler_service import SchedulerService
+from pai.scheduler.scripts import ScheduledScripts
 from pai.scheduler.validation import ScheduleValidator
 from pai.security.guards.llm_guard import PromptGuard
 from pai.security.guards.plugin_guard import PluginGuard
@@ -503,7 +504,10 @@ def create_app_context(config: Config) -> PAIAppContext:
             feed=notification_feed,
         )
 
-    scheduler_service.notifier = _notifier()  # a scheduled skill ended
+    scheduler_service.notifier = _notifier()  # a scheduled skill or script ended
+    scheduler_service.script_runner = schedule_validator.scripts = ScheduledScripts(
+        schedule_validator, dag_scheduler, task_manager, enabled=lambda: orchestrator.planner.script_schedules
+    )
 
     agent_runtime = AgentRuntime(
         event_bus=event_bus,

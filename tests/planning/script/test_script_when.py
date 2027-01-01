@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from pai.planning.script.models import ScriptClock
-from pai.planning.script.when import AT, EVERY, TimeMistake, is_time, schedule_time
+from pai.planning.script.when import AT, EVERY, TimeMistake, is_time, other_form, schedule_time
 
 #: Friday 2027-01-01, 09:30 in Kolkata and 13:00 in Tokyo.
 CLOCK = ScriptClock(start=datetime(2027, 1, 1, 4, 0, tzinfo=UTC), timezone="Asia/Kolkata")
@@ -108,6 +108,22 @@ def test_what_is_no_time(name: str, text: str, tz: str | None, why: str) -> None
 def test_the_time_now_is_told_with_one_that_is_over() -> None:
     with pytest.raises(TimeMistake, match="Friday 2027-01-01 09:30"):
         schedule_time(AT, "today 08:00", None, CLOCK)
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "instead"),
+    [
+        (EVERY, "22:10", 'once is @at("22:10"), again and again is @every("day 22:10")'),
+        (EVERY, "tomorrow 9:00", 'once is @at("tomorrow 9:00"), again and again is @every("day 9:00")'),
+        (EVERY, "in 2 hours", 'once is @at("in 2 hours"), again and again is @every("2 hours")'),
+        (AT, "weekday 08:00", 'once is @at("08:00"), again and again is @every("weekday 08:00")'),
+        (AT, "2 hours", 'once is @at("in 2 hours"), again and again is @every("2 hours")'),
+        (AT, "soon", None),
+        (EVERY, "0 9 * * 1", None),
+    ],
+)
+def test_a_time_of_the_other_kind_is_told_with_both(name: str, text: str, instead: str | None) -> None:
+    assert other_form(name, text) == instead
 
 
 @pytest.mark.parametrize(
