@@ -19,6 +19,8 @@ from pai.orchestration.builtin_metadata import output_trusted
 
 #: Set on a task's metadata by the DAG scheduler (never by the planner): the parameters that hold tainted values.
 TAINTED_INPUTS_KEY = "tainted_inputs"
+#: Among them, instead of a parameter: whether the step runs at all was decided by what an outsider wrote.
+CONDITION = "condition"
 
 #: Outputs that describe the user's own system or are computed from literals in the plan.
 TRUSTED_OUTPUT_IDS = frozenset(

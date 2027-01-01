@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Mapping
-from typing import Any, Protocol
+from collections.abc import Callable, Collection, Mapping
+from typing import TYPE_CHECKING, Any, Protocol
 
 from loguru import logger
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -70,6 +70,9 @@ from .scopes.evaluator import ScopeEvaluator
 from .scopes.filesystem import PATH_KEYS, device_home_from, known_folders_from, request_paths
 from .tokens.issuer import TokenIssuer
 from .tokens.validator import TokenValidator
+
+if TYPE_CHECKING:
+    from pai.tasks.models import Task
 
 _ANY_BINDING = ParamBinding(mode=BindingMode.ANY)
 
@@ -880,6 +883,24 @@ class SecurityManager(Manager):
             task_id=task.id,
             reason=f"auto-approved: {why}",
             metadata={"why": why},
+        )
+
+    def audit_read_places(self, task: Task, *, user_id: str, allowed: Collection[str]) -> None:
+        """The user allowed a script to read some places (PAI-ORCH-045, 4.1): which ones, and which they declined."""
+        said: dict[bool, list[str]] = {True: [], False: []}
+        for place in task.confirmation.places if task.confirmation is not None else ():
+            said[place.id in allowed].append(f"{place.device_id}: {place.text}")
+        if not said[True]:
+            return  # a "no" ends the steps, and the audit log records what ran
+        self.audit_logger.consent_event(
+            AuditEventType.CONSENT_APPROVED_ONCE,
+            user_id=user_id,
+            plugin_id=task.plugin or "builtin",
+            capability=task.capability or "",
+            device_id=task.device_id,
+            task_id=task.id,
+            reason=f"the script may read {len(said[True])} of {len(said[True]) + len(said[False])} places",
+            metadata={"allowed": said[True], "declined": said[False]},
         )
 
     async def grant_from_confirmation(

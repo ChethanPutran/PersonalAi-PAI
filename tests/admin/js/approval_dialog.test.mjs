@@ -28,3 +28,20 @@ test("agent tools only with a session approval", () => {
   assert.equal(d.buildBody(info(), "session", false, true).agent_tools, true);
   assert.equal(d.buildBody(info(), "always", false, true).agent_tools, undefined);
 });
+
+// ---------- one question for everything a script reads (PAI-ORCH-045, 4.1)
+const reading = info({ allowed_scopes: ["once"], places: [
+  { id: "1", device_id: "s", device_name: "Cloud", text: "/data/pai/logs" },
+  { id: "2", device_id: "l", device_name: "Laptop", text: "/home/amy/Documents" },
+  { id: "3", device_id: "s", device_name: "Cloud", text: "logs of containers" }] });
+
+test("the places are grouped by device", () => {
+  assert.deepEqual(d.placeGroups(reading), [
+    { device: "Cloud", places: [{ id: "1", text: "/data/pai/logs" }, { id: "3", text: "logs of containers" }] },
+    { device: "Laptop", places: [{ id: "2", text: "/home/amy/Documents" }] }]);
+  assert.deepEqual(d.placeGroups(info()), []);
+});
+test("the answer names the chosen places, only ones the server asked about, for this run only", () => {
+  assert.deepEqual(d.placesBody(reading, ["3", "1"]), { scope: "once", places: ["1", "3"] });
+  assert.deepEqual(d.placesBody(reading, ["9"]), { scope: "once", places: [] });
+});

@@ -8,13 +8,13 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | Not started |
+| Implementation status | In progress: the question for reading (4.1) is built, off by default (`orchestration.script_group_approvals`) |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-31 / 2027-01-01 |
+| Version | 1.1 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
-| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. New: `tasks/approval_groups.py`, `planning/script/places.py`, `planning/script/scheduled.py` |
+| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`. New: `tasks/approval_groups.py`, `planning/script/scheduled.py` |
 
 ## 2. Problem Statement
 
@@ -60,6 +60,23 @@ class ReadPlace(BaseModel, frozen=True):
   the path is in an allowed folder, and it passed "a listing on that device returned it" (PAI-ORCH-044, 6.2). For any other parameter the rule stays. This needs the security review of P4.
 - A step that reads outside the places asks by itself.
 - Declined place: its steps count as declined; the others run.
+
+**Built (P4), and what differs from the above:**
+
+| Design | Built | Why |
+|---|---|---|
+| Places in `ExecutionContext.read_places` | `tasks/reading.py` (`ReadingApprovals`, on the task manager), open only while one script runs (`of_script`). A step carries a random run id in its metadata | The gate has the task and not the context. An answer ends with its script, which is narrower than "the request" |
+| Rule in `apply_authorization` | In `TaskManager._confirm_gate`, after refusals, the admin policy, pre-approval and remembered approvals | It can then only take the place of the user's answer, never of a refusal. Every covered read is audited (`consent_auto_approved`), the answer too (allowed and declined places) |
+| A path written in the script: its folder | That file only | The user should not open a folder because one file in it is read |
+| Untrusted paths only | Also "whether the step runs at all" (`condition`) | `if f.size > 0:` is decided by a listing, and would bring back one question per file. Nothing is read that the user did not allow |
+| - | `condition` and paths are all: an untrusted search text, container name or anything else still asks by itself | As designed |
+| Who asks | The first step that would ask; `ConfirmationInfo.places` lists everything. The other steps wait for that answer | One existing question with its stored state, instead of a second kind |
+| Answer | `POST /tasks/{id}/confirm` with `places: [ids]` (the others are declined), `POST /tasks/{id}/deny` = none of them | - |
+| Old clients | They show and approve the one step; the next step asks again. Their "no" declines all places | Nothing is allowed that was not shown; declining more is safe |
+| - | A single step asks as before, with "this session" and "always" | Nothing to group |
+| - | Folders too wide for one question (a whole home folder, `/etc`, `/var`), relative and `~` paths: the step asks by itself | `explore.is_wide` |
+
+"For each" and "only if" in the plan view are the last open item of P4.
 
 ### 4.2 The question for changing (P5)
 
@@ -207,6 +224,24 @@ The model writes `this_device` only when the goal says "this", "here" or the lik
 | P7 | `script/scheduled.py`, `script.run` in validator and scheduler, Schedules screens | The weekday health check runs in a test with a moved clock, without a model, and each refused case is refused when it is made |
 | P8 | Compiler, planner question, prompt line, about 12 new goals (4 held out) | Each row of section 6 is tested |
 
+### 7.1 Security review of the question for reading (2027-01-01)
+
+Attacker: text in a file, file name or web page that reaches the model or a value. Goal: read something the user did not allow.
+
+| Checked | Result |
+|---|---|
+| Path tricks: `..`, `.`, `//`, a folder that only begins alike, relative, `~`, line break in a name | Compared after normalising; anything code cannot judge is not covered and asks (`test_script_places.py`) |
+| A listed name that leads out of its folder | Refused before the gate (`host._path_in`, PAI-ORCH-044, 6.2) |
+| Another device, another script, another user, a stored or made-up mark | Not covered: device in the place, random run id, user compared (`test_reading_question.py`) |
+| Changing, HIGH risk, bound tools, "ask before each use" | Never covered; checked from the static tables and again from the risk the question itself shows |
+| A path that disguises the dialog (hidden or direction characters, line breaks) | Shown as `?`; clients write it as text |
+| The answer: unknown ids, longer than this run, sent twice, after a restart | 422, 422, 409, and after a restart only the one step or nothing |
+| A step that is interrupted while it asks | The question closes, the others ask again; nobody waits for ever |
+| The device moves the step to another device after the answer | Not possible: a step of a script names its device |
+
+**Accepted limits:** a link inside an allowed folder can lead to another folder that the owner opened for PAI on that device; the files plugin resolves links and never leaves those folders, and PAI cannot see the target beforehand. Exploring has
+the same limit (PAI-ORCH-038, 5.9). What is read goes to the model that writes the reply, as with any approved read.
+
 Each is its own pull request with its own switch: `orchestration.script_group_approvals`, `script_changing_loops`, `script_schedules`, all off at first.
 
 ## 8. Decisions (by the owner, 2026-12-31)
@@ -221,4 +256,5 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.1 | 2027-01-01 | 4.1 built; the differences are in its table, the security review is 7.1 |
 | 1.0 | 2026-12-31 | First detailed design, split from PAI-ORCH-042. A group confirms existing tasks one by one instead of keeping a list of allowed calls |

@@ -388,11 +388,13 @@ async def confirm_task(
             "scope": "once" | "session" | "always",
             "binding": {"mode": "any" | "exact" | "keys", "keys": [...]},
             "days": 90,
+            "places": ["1", "3"],
         }
 
     ``session`` / ``always`` store a grant so the same action does not ask again. The server
     decides what may be remembered (risk and the manifest's ``maxGrantScope``): asking for more
-    is a 422. Nothing here is taken on the client's word except the user's own choice.
+    is a 422. ``places`` answers the one question for everything a script reads (``confirmation.places``): these may be
+    read, the others are declined. Nothing here is taken on the client's word except the user's own choice.
     """
     tm = context.orchestrator.task_manager
     try:
@@ -417,6 +419,11 @@ async def confirm_task(
             raise ConsentError(
                 "agent_tools_need_session", "approving an agent's tools together is for this session only"
             )
+        if task.confirmation.places and req.scope != ConsentScope.ONCE:
+            raise ConsentError("scope_not_allowed", "what a script reads is approved for this run only")
+        if req.places is not None and not _may_read(context, task, user_id, req.places):
+            await tm.cancel(task_id, reason=CONFIRMATION_DENIED)
+            return {"task_id": task_id, "status": "denied", "confirmed": False}
         grant = await context.orchestrator.security_manager.grant_from_confirmation(task, user_id=user_id, request=req)
     except ConsentError as exc:
         raise HTTPException(
@@ -453,8 +460,26 @@ async def deny_task(
         raise HTTPException(404, "Task not found")
     if task.user_id != user_id:
         raise HTTPException(404, "Task not found")
+    if task.confirmation is not None and task.confirmation.places:
+        tm.reading.answer(task, ())  # the question named them all, so "no" is the answer for all
     await tm.cancel(task_id, reason=CONFIRMATION_DENIED)
     return {"task_id": task_id, "status": "denied"}
+
+
+def _may_read(context: PAIAppContext, task: Task, user_id: str, places: list[str]) -> bool:
+    """Keep which places of its question the user allows. Returns whether the asking step itself may read.
+
+    Raises:
+        ConsentError: The question had no places, or not these.
+    """
+    if task.confirmation is None or not task.confirmation.places:
+        raise ConsentError("no_places", "this question is about one action")
+    try:
+        may_read = bool(context.orchestrator.task_manager.reading.answer(task, places))
+    except ValueError as err:
+        raise ConsentError("unknown_place", str(err)) from err
+    context.orchestrator.security_manager.audit_read_places(task, user_id=user_id, allowed=places)
+    return may_read
 
 
 @router.websocket("/{session_id}/stream")

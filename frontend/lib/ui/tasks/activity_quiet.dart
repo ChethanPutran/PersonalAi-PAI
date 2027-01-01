@@ -682,7 +682,7 @@ class _QuietActivityState extends State<QuietActivity> {
                   opacity: _deciding ? 0.5 : 1,
                   child: PaiPillButton(
                     key: const Key('activity-approve-once'),
-                    label: 'Approve once',
+                    label: r.places.isEmpty ? 'Approve once' : 'Allow',
                     height: 32,
                     radius: 8,
                     onPressed: _deciding ? null : () => _decide(widget.onApproveOnce, t),
@@ -700,11 +700,11 @@ class _QuietActivityState extends State<QuietActivity> {
               ),
             ],
           ),
-          if (!r.allowsOnly) ...[
+          if (!r.allowsOnly || r.places.length > 1) ...[
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerLeft,
-              child: PaiLink('More choices…', onTap: () => widget.onReview(t), size: 12.5),
+              child: PaiLink(r.places.isEmpty ? 'More choices…' : 'Choose…', onTap: () => widget.onReview(t), size: 12.5),
             ),
           ],
         ],

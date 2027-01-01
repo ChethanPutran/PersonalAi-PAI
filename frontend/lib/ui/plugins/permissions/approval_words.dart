@@ -45,6 +45,7 @@ String _action(String capability) {
 
 /// "Run a shell command on Desk Linux?"; without a device name, without "on ...".
 String approvalQuestion(ConfirmationRequest r) {
+  if (r.places.isNotEmpty) return 'PAI wants to read';
   if (r.facts.isNotEmpty) {
     return '${r.facts.first.valuePreview}: ${r.capability.split('.').last.replaceAll('_', ' ')}?';
   }
@@ -54,6 +55,7 @@ String approvalQuestion(ConfirmationRequest r) {
 
 /// What to show in a box: the shell command (and the folder it runs in), for a connected service everything it gets, or null.
 String? approvalSubject(ConfirmationRequest r) {
+  if (r.places.isNotEmpty) return [for (final p in r.places) '${p.deviceName}: ${p.text}'].join('\n');
   if (r.facts.isNotEmpty) {
     return [
       for (final x in [...r.facts, ...r.parametersSummary]) '${x.name}: ${x.valuePreview}',
@@ -98,8 +100,12 @@ Color riskColor(BuildContext context, ConfirmationRisk risk) => switch (risk) {
   ConfirmationRisk.low => PaiTileColors.grey,
 };
 
+/// What an answer to the question for everything a script reads means.
+const String readingNote = 'Only to read, and only for this request. PAI cannot change anything there.';
+
 /// Why the decision has to be made here ("…asks every time and only for this exact command").
 String? approvalNote(ConfirmationRequest r) {
+  if (r.places.isNotEmpty) return readingNote;
   if (r.untrustedInputs.isNotEmpty) return null; // the warning box says it
   if (r.capability == 'shell.exec') {
     return 'Shell commands can change or delete anything you can, so PAI asks every time and only for this exact '

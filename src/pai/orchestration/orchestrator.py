@@ -83,7 +83,7 @@ from pai.planning.capability_index import CapabilityIndex
 from pai.planning.capability_retrieval import STEPS, CapabilityRetriever, Chooser
 from pai.planning.dag_models import DagResult, DagStatus, KillRunResult
 from pai.planning.dag_scheduler import DAGScheduler
-from pai.planning.explore import ExploreLimits
+from pai.planning.explore import ATTENDED, ExploreLimits
 from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, CHAT_CAPABILITY_IDS
 from pai.planning.held_events import HELD_PLANNER_EVENTS, HeldEvents
 from pai.planning.llm_capability_select import LLMCapabilitySelector
@@ -1454,9 +1454,10 @@ class TaskOrchestrator(Manager):
         self.planner.plan_check_llm = bool(orchestrator_config.plan_check_llm)
 
     def apply_plan_language(self, orchestrator_config: OrchestratorConfig) -> None:
-        """What the model writes a plan in (PAI-ORCH-042). At start and by the settings reload; a plan that is under way
-        goes on as it was made."""
+        """What the model writes a plan in (PAI-ORCH-042), and whether a script asks once for all it reads (PAI-ORCH-045).
+        At start and by the settings reload; a plan that is under way goes on as it was made."""
         self.planner.plan_language = orchestrator_config.plan_language
+        self.script_group_approvals = orchestrator_config.script_group_approvals
 
     def apply_repair_settings(self, orchestrator_config: OrchestratorConfig) -> None:
         """What happens after a step failed because of its own call: replacing it (``replan_on_failure``) and looking
@@ -1518,6 +1519,13 @@ class TaskOrchestrator(Manager):
             await self._reply(run, chat_task, reply_sink)
         return await self._finish_stage(run, task_specs)
 
+    def _one_question_for_reading(self, run: StageRun) -> contextlib.AbstractContextManager[None]:
+        """While open, the user is asked once for everything the script of this plan reads (PAI-ORCH-045, 4.1). Only when
+        a person is there to ask."""
+        if run.script is None or not self.script_group_approvals or run.context.origin not in ATTENDED:
+            return contextlib.nullcontext()
+        return self.task_manager.reading.of_script(run.context.user_id, run.tool_tasks)
+
     async def _run_tools(
         self,
         run: StageRun,
@@ -1539,14 +1547,15 @@ class TaskOrchestrator(Manager):
             task_ids=[t.id for t in run.tool_tasks],
         ) as tools_span:
             try:
-                dag_result = await self.dag_scheduler.execute(
-                    run.tool_tasks,
-                    # a later stage shares the request id; its stage keeps its runtime tasks apart
-                    context=context if stage <= 1 else dataclasses.replace(context, stage=stage),
-                    prior_outputs=prior_outputs,
-                    context_outputs=context_outputs,
-                    script=run.script,
-                )
+                with self._one_question_for_reading(run):
+                    dag_result = await self.dag_scheduler.execute(
+                        run.tool_tasks,
+                        # a later stage shares the request id; its stage keeps its runtime tasks apart
+                        context=context if stage <= 1 else dataclasses.replace(context, stage=stage),
+                        prior_outputs=prior_outputs,
+                        context_outputs=context_outputs,
+                        script=run.script,
+                    )
             except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                 logger.exception("DAG execution failed: {}", exc)
                 tools_span.set_attribute("error_detail", error_view(exc))

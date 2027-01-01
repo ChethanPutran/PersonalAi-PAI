@@ -213,7 +213,7 @@ class _ChatScreenState extends State<ChatScreen> {
     return QuietApprovalCard(
       key: ValueKey('chat-approval-${p.taskId}'),
       request: request,
-      onApproveOnce: () => svc.confirmWith(const ConfirmationDecision.once()),
+      onApproveOnce: () => svc.confirmWith(request.approveOnce),
       onDeny: svc.deny,
       onMore: () => _showConfirmationDialog(p),
     );

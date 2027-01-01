@@ -16,6 +16,7 @@ from pai.security.consent.models import ConsentScope
 from pai.security.manager import SecurityManager
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import Task, TaskResult, TaskType
+from pai.tasks.reading import ReadingApprovals
 
 
 def ref(task, path=""):
@@ -175,6 +176,7 @@ def _manager(*, requires_confirmation=True):
         audit_auto_approved=lambda *a, **k: None,
         record_grant_use=_async_none,
     )
+    m.reading = ReadingApprovals(_async_none)
     return m
 
 

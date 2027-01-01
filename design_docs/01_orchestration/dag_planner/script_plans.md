@@ -146,7 +146,7 @@ A security review is part of P1, P4 and P5.
 | P1 | Language, interpreter, limits | 043 | none, nothing uses it | Built 2027-01-01 |
 | P2 | Shared planner inputs (own pull request), catalogue, checks, prompt | 044, 4 and 9 | none, only live tests use it | Built 2027-01-01 |
 | P3 | Straight scripts run end to end; reply, records, fallback | 044, 5, 6 and 9 | `plan_language` | Built 2027-01-01 |
-| P4 | Conditions, loops that read, `try`, one question for reading | 044, 9; 045, 4.1 | `script_group_approvals` | In progress: conditions, `try` and loops that read are built |
+| P4 | Conditions, loops that read, `try`, one question for reading | 044, 9; 045, 4.1 | `script_group_approvals` | In progress: conditions, `try`, loops that read and the question for reading are built; left: "for each" and "only if" in the plan view |
 | P5 | Loops that change things, one question for changing | 045, 4.2 to 4.5 | `script_changing_loops` | Pending |
 | P6 | Going on with a script: recovery, second stage, look first, skills | 044, 7 | | Pending |
 | P7 | `@at`, `@every` | 045, 5 | `script_schedules` | Pending |
@@ -231,3 +231,4 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 | 1.3 | 2027-01-01 | P1 built; what changed against its design is in PAI-ORCH-043, section 12 |
 | 1.4 | 2027-01-01 | P2 built; what changed against its design is in PAI-ORCH-044, section 4 |
 | 1.5 | 2027-01-01 | P3 built; what changed against its design is in PAI-ORCH-044, sections 5, 6 and 8 |
+| 1.6 | 2027-01-01 | P4: conditions, `try`, loops that read (PAI-ORCH-044) and one question for reading (PAI-ORCH-045, 4.1) built |

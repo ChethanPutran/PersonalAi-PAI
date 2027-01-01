@@ -81,6 +81,11 @@ class OrchestratorConfig(BaseModel):
         description="json: a list of steps. script: a short script that can also compute and choose from results; "
         "a goal scripts cannot do yet is still planned as json.",
     )
+    script_group_approvals: bool = Field(
+        default=False,
+        description="Ask once for everything a script reads (folders, logs of containers) instead of once per step. "
+        "Only for reading, only while that script runs; you can allow some places and not others.",
+    )
     staged_planning_max_stages: int = Field(default=2, ge=2, le=4)
     # Budgets of the `hierarchical` strategy (PAI-ORCH-031 4.3). Over any of them the plan stops cleanly and the reply
     # says what ran and what did not. Planner calls count one per outline, expansion or revision request (a call that

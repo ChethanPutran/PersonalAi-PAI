@@ -305,7 +305,7 @@ class _TasksScreenState extends State<TasksScreen> {
         onRefresh: load,
         onOpen: _openTask,
         onReview: _resumeTask,
-        onApproveOnce: (t) => _decide('Approve', () => widget.service.confirm(t.id, const ConfirmationDecision.once())),
+        onApproveOnce: (t) => _decide('Approve', () => widget.service.confirm(t.id, t.confirmation?.approveOnce ?? const ConfirmationDecision.once())),
         onDeny: (t) => _decide('Deny', () => widget.service.deny(t.id)),
         onCancel: _cancelTask,
         onOpenTimeline: _openTimeline,

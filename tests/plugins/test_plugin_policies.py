@@ -20,6 +20,7 @@ from pai.security.consent.models import ConfirmationInfo, ConsentScope
 from pai.security.manager import SecurityManager
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import Task, TaskType
+from pai.tasks.reading import ReadingApprovals
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "leaks"))
 from helpers import isolated_config
@@ -117,6 +118,7 @@ def _manager(asks: bool):
         audit_auto_approved=lambda *a, **k: None,
         record_grant_use=_none,
     )
+    m.reading = ReadingApprovals(_none)
     return m
 
 

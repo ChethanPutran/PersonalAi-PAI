@@ -121,16 +121,16 @@ class _QuietApprovalCardState extends State<QuietApprovalCard> {
                         opacity: _busy ? 0.5 : 1,
                         child: PaiPillButton(
                           key: const Key('chat-approve-once'),
-                          label: 'Approve once',
+                          label: r.places.isEmpty ? 'Approve once' : 'Allow',
                           height: 30,
                           radius: 7,
                           onPressed: _busy ? null : () => _run(widget.onApproveOnce),
                         ),
                       ),
                       _DenyButton(onPressed: _busy ? null : () => _run(widget.onDeny)),
-                      if (!r.allowsOnly)
+                      if (!r.allowsOnly || r.places.length > 1)
                         PaiLink(
-                          'More choices…',
+                          r.places.isEmpty ? 'More choices…' : 'Choose…',
                           key: const Key('chat-approval-more'),
                           onTap: widget.onMore,
                           size: 12.5,
