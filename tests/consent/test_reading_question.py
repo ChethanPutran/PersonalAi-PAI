@@ -26,6 +26,7 @@ from pai.common.enums.permission import Origin
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.dag_models import DagResult
 from pai.planning.dag_scheduler import DAGScheduler
+from pai.planning.models import TaskSpec
 from pai.planning.planning_inputs import PlanningInputs
 from pai.planning.script.record import ScriptRecord
 from pai.planning.script.runner import ScriptRunner
@@ -54,7 +55,7 @@ print(server.cat("{NOTES}"))
 """
 
 
-def _device(frame: dict[str, Any]) -> dict[str, Any]:
+def device(frame: dict[str, Any]) -> dict[str, Any]:
     """The plugins of the made-up server."""
     given = frame["parameters"]
     match frame["capability"]:
@@ -85,12 +86,21 @@ class Bench:
         self.audited: list[AuditEvent] = []
         kit.sec.audit_logger.add_listener(self.audited.append)
         self._run: asyncio.Task[DagResult] | None = None
-        kit.reply = _device
+        kit.reply = device
+        self.tasks: list[TaskSpec] = []
+        self.context: ExecutionContext | None = None
         self.rights = {"allowed_devices": [kit.device], "filesystem_roots": ["/data/pai"]}
 
-    def start(self, script: str, *, grouped: bool = True) -> None:
-        """Start the script; it goes on until it asks."""
-        plan = compiled(script, self._inputs)
+    def start(
+        self,
+        script: str,
+        *,
+        grouped: bool = True,
+        changing_loops: bool = False,
+        adopted: dict[str, str] | None = None,
+    ) -> None:
+        """Start the script; it goes on until it asks. ``adopted``: what an earlier run of it has done already."""
+        plan = compiled(script, self._inputs, changing_loops=changing_loops)
         stored = plan.record.model_dump_json().replace(fleet.SERVER, self.kit.device)
         for task in plan.tasks:
             task.preferred_device, task.retry_count = task.preferred_device and self.kit.device, 0
@@ -99,7 +109,9 @@ class Bench:
             session_id="s1",
             origin=Origin.USER_DIRECT,
             metadata=self.rights,
+            adopted_tasks=dict(adopted or {}),
         )
+        self.tasks, self.context = plan.tasks, context
         scheduler = DAGScheduler(event_bus=self.kit.rig.bus, task_manager=self.kit.tm)
         scheduler.task_references = True
         runner = ScriptRunner.from_record(ScriptRecord.model_validate_json(stored))

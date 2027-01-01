@@ -1454,9 +1454,11 @@ class TaskOrchestrator(Manager):
         self.planner.plan_check_llm = bool(orchestrator_config.plan_check_llm)
 
     def apply_plan_language(self, orchestrator_config: OrchestratorConfig) -> None:
-        """What the model writes a plan in (PAI-ORCH-042), and whether a script asks once for all it reads (PAI-ORCH-045).
+        """What the model writes a plan in (PAI-ORCH-042), whether a script may change something in a loop, and whether it
+        asks once for all it reads (PAI-ORCH-045).
         At start and by the settings reload; a plan that is under way goes on as it was made."""
         self.planner.plan_language = orchestrator_config.plan_language
+        self.planner.script_changing_loops = orchestrator_config.script_changing_loops
         self.script_group_approvals = orchestrator_config.script_group_approvals
 
     def apply_repair_settings(self, orchestrator_config: OrchestratorConfig) -> None:

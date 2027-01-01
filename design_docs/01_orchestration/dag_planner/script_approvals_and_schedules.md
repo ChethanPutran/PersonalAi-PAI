@@ -8,10 +8,10 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: the question for reading (4.1) is built, off by default (`orchestration.script_group_approvals`) |
+| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
 | Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`. New: `tasks/approval_groups.py`, `planning/script/scheduled.py` |
@@ -120,6 +120,23 @@ The app (both looks) and the web chat get one dialog. The admin panel shows grou
 - Every round is a task, so every round is a line in the group. More than `foreach_max_items` (20) rounds fail; the list is never cut.
 - Rounds run one after another in the order of the script. If one is declined or fails, the others go on; what needs its result does not.
 - `foreach_needs_confirmation` stays for JSON plans. A child of a script waits for its approval like any task.
+
+**Built** on 2027-01-01 (`orchestration.script_changing_loops`, off by default). Rounds ask one after another until 4.2 is built. What the design above did not say:
+
+PAI makes all calls of a step before the next step starts; Python takes turns. For a loop that only reads there is no difference. For one that changes something there can be:
+
+| Script | Without a rule | Rule |
+|---|---|---|
+| `if server.df()[0].free_gb < 10: server.rm(f)` | Looks ten times first, then deletes everything | Planned as JSON. Every look in such a loop has to be at something of its own round (`script/loops.py`), on the same device |
+| `server.cp(f, "/x"); server.cat("/x")` | Reads the last copy every time | Planned as JSON: a call after a change has to work on something of its own round |
+| `server.cp(f, b); server.rm(f)`, one copy fails | Deletes the file that was not copied | The delete of that round does not run. After the loop, or in another loop, nothing of the delete runs while the copies have a gap |
+| Two rounds turn out to use the same file | Another result than Python | `order_matters`: the step fails before its first call |
+| Two such calls in a function of the script | Cannot be told from the text | Planned as JSON |
+
+- **Limit:** `security.authorization.foreach_max_items` (20) rounds for a step that changes something, besides `script_max_calls` for all loops.
+- **Going on with a plan** (resume, "try again"): a round that ran is joined and not repeated. It is found by what it asked for and not by its number, because a listing can be shorter the second time.
+- `server.open(p, "w").write(text)` in a loop counted as depending on itself. Fixed in `script/sites.py`.
+- Tests: `test_script_changing_loops.py` (600 random loops do what Python does, are planned as JSON, or stop with `order_matters`; each rule was switched off once to see the tests fail), `tests/consent/test_changing_loops.py` (the real gate, a declined round, a resumed plan).
 
 ### 4.4 Never in a group
 
@@ -256,5 +273,6 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.2 | 2027-01-01 | P5, part 1: loops that change something (4.3) built, with rules for calls that would have to take turns |
 | 1.1 | 2027-01-01 | 4.1 built; the differences are in its table, the security review is 7.1 |
 | 1.0 | 2026-12-31 | First detailed design, split from PAI-ORCH-042. A group confirms existing tasks one by one instead of keeping a list of allowed calls |

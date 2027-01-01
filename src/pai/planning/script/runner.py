@@ -141,8 +141,12 @@ class ScriptRunner:
     ) -> Rounds | NotYet:
         """Every round of a step in a loop. One that cannot start is a gap and does not stop the others."""
         found: list[Round] = []
+        self._check_turns(task, call, runs, outcomes)
         for run in runs:
             start: Ready | Blocked | ScriptStepError
+            if lost := _lost_before(task, call, run.key.round, outcomes):
+                found.append(Round(run.key.round, Blocked(lost)))
+                continue
             try:
                 answer = _no_answer(run.failure) if run.failure is not None else None
                 if isinstance(answer, NotYet):
@@ -152,6 +156,39 @@ class ScriptRunner:
                 start = problem
             found.append(Round(run.key.round, start))
         return Rounds(found)
+
+    def _check_turns(
+        self, task: TaskSpec, call: ScriptCall, runs: Sequence[PreparedCall], outcomes: Mapping[str, StepOutcome]
+    ) -> None:
+        """Python would take turns in a loop; here an earlier step has made all its calls. Nothing of this step runs when
+        a later round of that step worked on a file this step needs in an earlier round."""
+        own = [(run.key.round, self._paths_of(task.capability or "", run)) for run in runs]
+        reads = effect_of(task.capability or "", task.parameters) is CapabilityEffect.READS
+        for step, loops in call.beside.items():
+            outcome = outcomes.get(step)
+            if outcome is None:  # the script did not come to it
+                continue
+            before = arguments_of(self._program, step, RunHost(self.record.table, outcomes), self.record.clock)
+            if isinstance(before, ScriptFailure):
+                continue
+            read_before = effect_of(outcome.capability) is CapabilityEffect.READS
+            for other in before.runs:
+                theirs = self._paths_of(outcome.capability, other)
+                for round_, mine in own:
+                    if other.key.round[:loops] > round_[:loops] and any(
+                        _is_same_file(one, two, in_one=read_before, in_two=reads) for one in theirs for two in mine
+                    ):
+                        raise ScriptStepError("order_matters", call.line, "two rounds of the loop use the same file")
+
+    def _paths_of(self, capability: str, run: PreparedCall) -> list[str]:
+        """The files and folders one call works on, as far as they are known."""
+        try:
+            parameters = self.record.table.parameters_of(run.tool, capability, run.arguments)
+        except ValueError:  # it cannot run
+            return []
+        values = [value for name, value in parameters.items() if takes_file(capability, name)]
+        every = [path for value in values for path in (value if isinstance(value, list) else [value])]
+        return [posixpath.normpath(path) for path in every if isinstance(path, str) and path]
 
     # -------------------------------------------------------------- checks
 
@@ -281,6 +318,24 @@ def _no_answer(failure: ScriptFailure) -> Blocked | NotYet:
         raise problem
     step = failure.cause.source.site
     return Blocked(step) if failure.cause.reason is MissingReason.FAILED else NotYet(step, problem)
+
+
+def _lost_before(
+    task: TaskSpec, call: ScriptCall, round_: tuple[int, ...], outcomes: Mapping[str, StepOutcome]
+) -> str | None:
+    """The step this round needs to have worked and whose call in the same round did not: a copy before a delete."""
+    for step, loops in call.beside.items():
+        outcome = outcomes.get(step)
+        if step not in task.depends_on or outcome is None or outcome.rounds is None:
+            continue
+        if any(not one.ok and (one.round or ())[:loops] == round_[:loops] for one in outcome.rounds.results):
+            return step
+    return None
+
+
+def _is_same_file(one: str, two: str, *, in_one: bool, in_two: bool) -> bool:
+    """Whether two paths are the same file, or one is in a folder the other call reads (``in_one``, ``in_two``)."""
+    return one == two or (in_one and two.startswith(f"{one}/")) or (in_two and one.startswith(f"{two}/"))
 
 
 def _pieces_of(program: Program) -> frozenset[str]:
