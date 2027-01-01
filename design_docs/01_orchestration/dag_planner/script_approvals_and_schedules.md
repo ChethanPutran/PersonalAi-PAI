@@ -8,10 +8,10 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. The question for changing (4.2): the server side is built, the dialogs of app and web are next |
+| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Left in P5: names from a listing (4.5) |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
 | Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. New: `planning/script/scheduled.py` |
@@ -131,6 +131,21 @@ The app (both looks) and the web chat get one dialog. The admin panel shows grou
 | After a reconnect | `GET /api/v1/approvals` lists the open groups of the caller |
 | Notifications | The further rounds of one loop make no entry of their own |
 | Trace | Span `approval.group` of the request: how long it was open, its lines, how it ended |
+
+**Dialogs, built on 2027-01-01.** The web chat (`PAIDialogs.several`), the HUD look (a dialog) and the quiet look (a card in the conversation; both `approval_group_prompt.dart`) show the same:
+
+| Question | How it is |
+|---|---|
+| What a line shows | The title of the step, then what really runs: capability, device and every value in full. Name and value are in two columns, so a value of several lines cannot look like another parameter |
+| Order and buttons | "Hard to undo" first, then "Other changes". All are ticked. "No to all" has the focus; "Allow all 3" becomes "Allow selected (2)". An answer names every line: what is not ticked is declined |
+| A click that was meant for the question before | "Allow" works after 0.6 seconds |
+| Which question is on the screen | One at a time. It stays until it is answered; only a step that joins a group goes over to the group. Same rule in web (`questions`) and app (`OpenQuestions`) |
+| A step is answered on another device | Its line goes, the other ticks stay. With no line left the question closes |
+| The app was offline | `lookUp` reads the waiting tasks and `GET /approvals`. A server without that route: one question per step |
+| The server did not take the answer for a step | It is asked about again if it still waits |
+| Voice call and the pop-up over other apps | One question per step, as before |
+
+Fixed on the way: when two steps waited at the same time, the app showed only the newest question and forgot the other until the next reconnect.
 
 ### 4.3 Loops that change something (P5)
 
@@ -290,6 +305,8 @@ the same limit (PAI-ORCH-038, 5.9). What is read goes to the model that writes t
 | Time between approval and action | The step is authorized again after it waited for its turn, so access that was taken away meanwhile counts |
 | A group that stays open for ever | It ends with its plan; `expired` is sent to the clients |
 | Voice, agents, schedules | No group (`test_when_a_script_asks_once_for_several_steps`) |
+| The dialog hides or disguises something | The title comes from the plan, so the capability, the device and all values stand below it, as plain text. Content that PAI read is marked on its line |
+| A question appears under the finger | "Allow" is off for the first 0.6 seconds; "No to all" has the focus |
 
 Each rule was switched off once in a copy, and a test failed each time.
 
@@ -309,6 +326,7 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.4 | 2027-01-01 | The dialogs for several steps in the web chat and the app (4.2) |
 | 1.3 | 2027-01-01 | P5, part 2: the server side of one question for several steps (4.2); security review 7.2 |
 | 1.2 | 2027-01-01 | P5, part 1: loops that change something (4.3) built, with rules for calls that would have to take turns |
 | 1.1 | 2027-01-01 | 4.1 built; the differences are in its table, the security review is 7.1 |

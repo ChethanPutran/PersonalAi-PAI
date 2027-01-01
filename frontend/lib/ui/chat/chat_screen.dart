@@ -9,8 +9,10 @@ import 'package:pai_mobile/core/api/api_client.dart';
 import 'package:pai_mobile/models/chat.dart';
 import 'package:pai_mobile/models/device.dart';
 import 'package:pai_mobile/tasks/confirmation_service.dart';
+import 'package:pai_mobile/ui/plugins/permissions/approval_group_prompt.dart';
 import 'package:pai_mobile/ui/plugins/permissions/confirmation_dialog.dart';
 import 'package:pai_mobile/ui/plugins/permissions/quiet_approval_card.dart';
+import 'package:pai_mobile/plugins/permissions/approval_group.dart';
 import 'package:pai_mobile/plugins/permissions/permission_models.dart';
 
 import 'package:uuid/uuid.dart';
@@ -103,6 +105,7 @@ class _ChatScreenState extends State<ChatScreen> {
   ChatStatusService? _statusService;
   ReplyRecovery? _recovery; // of the reply being written
   ConfirmationService? _confirmationService;
+  bool _asking = false; // a HUD approval dialog is open
   // Stages and tool steps of the request running now (tap the status to read them), and of each finished reply.
   RequestProgress? _progress;
   final Map<String, RequestProgress> _progressByMessage = {};
@@ -191,25 +194,61 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {});
       return;
     }
-    final pending = _confirmationService?.pending;
-    if (pending == null) return;
+    final question = _questionNow;
+    if (question == null) return;
     // A running voice call of this chat asks by itself, above every screen (VoiceApprovalPrompts): never two dialogs.
     final call = VoiceCallScope.maybeOf(context)?.controller;
     if (call != null && call.chatSessionId == widget.service.sessionId) return;
-    _showConfirmationDialog(pending);
+    // One dialog at a time: the open one closes itself when its question is over, and the next is asked then.
+    if (_asking) return;
+    unawaited(_ask(question));
+  }
+
+  /// The HUD dialog for the question that is shown now, then for the one that waits behind it.
+  Future<void> _ask(Object question) async {
+    final svc = _confirmationService!;
+    _asking = true;
+    if (question is PendingConfirmation) {
+      await _showConfirmationDialog(question);
+    } else {
+      await showApprovalGroupDialog(
+        context,
+        changes: svc,
+        current: () => svc.group == null ? null : _withDeviceNames(svc.group!),
+        onAnswer: svc.answerGroup,
+      );
+    }
+    _asking = false;
+    // Closed without an answer (the back button): not asked again until something changes.
+    if (mounted && _questionNow != question) _onConfirmationChanged();
+  }
+
+  /// What the user is asked about now: a step, or the id of a group.
+  Object? get _questionNow => _confirmationService?.pending ?? _confirmationService?.group?.id;
+
+  ApprovalGroup _withDeviceNames(ApprovalGroup group) => group.withRequests(_withDeviceName);
+
+  ConfirmationRequest _withDeviceName(ConfirmationRequest request) {
+    final deviceId = request.deviceId;
+    if ((request.deviceName ?? '').isNotEmpty || deviceId == null) return request;
+    final name = widget.devices?.call().where((d) => d.id == deviceId).firstOrNull?.name;
+    return name == null ? request : request.withDeviceName(name);
   }
 
   /// The quiet look's approval card for the pending confirmation, or null.
   Widget? _quietApproval() {
     final svc = _confirmationService;
+    final group = svc?.group;
+    if (svc != null && group != null) {
+      return ApprovalGroupPrompt(
+        key: ValueKey('chat-approval-group-${group.id}'),
+        group: _withDeviceNames(group),
+        onAnswer: svc.answerGroup,
+      );
+    }
     final p = svc?.pending;
     if (svc == null || p == null) return null;
-    var request = p.request;
-    final deviceId = request.deviceId;
-    if ((request.deviceName ?? '').isEmpty && deviceId != null) {
-      final name = widget.devices?.call().where((d) => d.id == deviceId).firstOrNull?.name;
-      if (name != null) request = request.withDeviceName(name);
-    }
+    final request = _withDeviceName(p.request);
     return QuietApprovalCard(
       key: ValueKey('chat-approval-${p.taskId}'),
       request: request,
@@ -790,8 +829,9 @@ class _ChatScreenState extends State<ChatScreen> {
     final attach = _attachments;
     if (attach == null || loading) return;
     if (!attach.canAddMore) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('You can attach up to $kMaxChatAttachments files to a message.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('You can attach up to $kMaxChatAttachments files to a message.')));
       return;
     }
     PickedUpload? f;
@@ -1660,8 +1700,9 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (!await _dictation.init()) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_dictation.lastError ?? 'Dictation is not available.')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(_dictation.lastError ?? 'Dictation is not available.')));
       return;
     }
     _dictationBase = controller.text.isEmpty || controller.text.endsWith(' ') ? controller.text : '${controller.text} ';

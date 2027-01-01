@@ -50,3 +50,10 @@ def test_stream_and_voice_tell_the_page_when_the_prompt_was_answered_elsewhere()
     assert (
         'ev === "confirm_done"' in page and 'case "approval.requested"' in page and 'case "approval.resolved"' in page
     )
+
+
+def test_several_steps_that_wait_are_answered_in_one_dialog():
+    page = (USER_DIR / "chat.html").read_text(encoding="utf-8")
+    assert 'ev === "approval_group"' in page and "PAIDialogs.several" in page
+    script = (USER_DIR / "approval-dialog.js").read_text(encoding="utf-8")
+    assert '"/approvals/" + encodeURIComponent(group.id)' in script
