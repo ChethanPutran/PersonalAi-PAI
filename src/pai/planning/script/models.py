@@ -178,6 +178,18 @@ class ScriptFailure(BaseModel):
     cause: Missing | None = None
 
 
+class ScriptRecord(BaseModel):
+    """The script of a plan as it is stored with it: everything a later look at it needs to give the same values."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    text: str
+    sha256: str
+    clock: ScriptClock
+    language_version: int
+    devices: dict[str, str] = Field(default_factory=dict, description="Name in the script -> id of the device")
+
+
 class ToolNames(Protocol):
     """Which dotted names are tools. ``server.docker.ps`` is a tool, ``server`` and ``server.docker`` lead to tools."""
 

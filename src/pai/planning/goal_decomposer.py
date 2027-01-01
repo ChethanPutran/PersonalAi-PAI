@@ -539,6 +539,30 @@ def literal_parameter_problem(
     return None
 
 
+def checked_task(
+    task_id: str,
+    title: str,
+    capability: str,
+    parameters: dict[str, Any],
+    inputs: PlanningInputs,
+    *,
+    later: frozenset[str],
+    device: str | None,
+    goal: str,
+) -> TaskSpec:
+    """One step of a plan that was not written as JSON, through the checks of a JSON plan.
+
+    ``later``: parameters that get their value while the plan runs; they are neither checked nor part of the task.
+    Raises ``ValueError`` (``ClarificationNeeded`` for what only the user can say)."""
+    entry = inputs.capabilities[capability]
+    schema = GoalDecomposer._schema_without(entry.get("parameters") or {}, set(later))
+    raw = {"id": task_id, "name": title, "capability": capability, "parameters": parameters, "device": device}
+    available = {capability: {**entry, "parameters": schema}}
+    return GoalDecomposer._normalize_tasks(
+        [raw], available, devices=inputs.devices, folders=inputs.folders, goal=goal
+    )[0]
+
+
 def unnamed_targets(
     tasks: list[TaskSpec], *, said: str, goal: str, found: str, folders: Mapping[str, DeviceFolders]
 ) -> list[ParameterIssue]:

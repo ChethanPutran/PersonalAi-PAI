@@ -4,7 +4,7 @@ from dataclasses import fields
 
 import pytest
 
-from pai.planning.models import ForeachSpec, Plan, TaskSpec
+from pai.planning.models import ForeachSpec, Plan, ScriptCall, ScriptCallForm, TaskSpec
 from pai.plans.record import plan_row, spec_from_record, spec_record
 from pai.storage.repositories.plan import PlanRepository
 
@@ -70,6 +70,8 @@ def test_every_field_of_a_step_is_kept_or_left_out_on_purpose() -> None:
         metadata={"k": "v"},
         retryable=False,
         foreach=ForeachSpec(task="task_1", path="/items", max_items=5),
+        script=ScriptCall(line=3, form=ScriptCallForm.MAYBE, computed={"path": "top.path"}, reads=("c1",)),
+        after=["task_0"],
     )
     plain = TaskSpec(id="other")
     back = spec_from_record(spec_record(full))
@@ -81,7 +83,9 @@ def test_every_field_of_a_step_is_kept_or_left_out_on_purpose() -> None:
 
 
 def test_a_step_without_fan_out_keeps_its_stored_shape() -> None:
-    assert "foreach" not in spec_record(spec("task_1"))
+    for field in ("foreach", "script", "after"):
+        assert field not in spec_record(spec("task_1"))
+        assert field not in spec("task_1").to_dict()
     assert spec_from_record(spec_record(spec("task_1"))).foreach is None
 
 
