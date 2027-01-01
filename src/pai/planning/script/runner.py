@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from pai.planning.artifacts import (
     FILE_LIST_REFS_KEY,
@@ -34,7 +34,8 @@ from pai.planning.script.language import LANGUAGE_VERSION
 from pai.planning.script.models import MissingReason, PreparedCall, Printed, ScriptFailure, ScriptLimits
 from pai.planning.script.prepared import Blocked, NotNeeded, Prepared, Ready, ScriptStepError, StepOutcome
 from pai.planning.script.program import Program
-from pai.planning.script.record import ScriptRecord, digest
+from pai.planning.script.record import SCRIPT_KEY, ScriptRecord, digest
+from pai.planning.script.shell_names import ResultView
 from pai.planning.script.table import makes_path, takes_file
 from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.security.risk.effects import CapabilityEffect, effect_of
@@ -74,6 +75,19 @@ class ScriptRunner:
             raise StoredScriptError("the stored script does not pass the checks any more")
         return cls(record, program)
 
+    @classmethod
+    def of_plan(cls, metadata: Mapping[str, Any] | None) -> ScriptRunner | None:
+        """The runner of a plan, from its metadata. ``None`` for a plan that is no script.
+
+        Raises ``StoredScriptError`` when the script of a stored plan cannot be used any more."""
+        stored = (metadata or {}).get(SCRIPT_KEY)
+        if stored is None:
+            return None
+        try:
+            return cls.from_record(ScriptRecord.model_validate(stored))
+        except ValidationError as err:
+            raise StoredScriptError("the stored script cannot be read") from err
+
     async def prepare(self, task: TaskSpec, outcomes: Mapping[str, StepOutcome]) -> Prepared:
         """Whether ``task`` is needed, and the values of its open parameters.
 
@@ -93,6 +107,11 @@ class ScriptRunner:
     async def printed(self, outcomes: Mapping[str, StepOutcome]) -> Printed | ScriptFailure:
         """What the script prints with the results that are there."""
         return await asyncio.to_thread(printed, self._program, RunHost(self.record.table, outcomes), self.record.clock)
+
+    def view_of(self, step: str) -> ResultView:
+        """How the script sees the result of a step."""
+        tool = next(site.tool for site in self._program.calls if site.id == step)
+        return self.record.table.tools[tool].view
 
     def _prepare(self, task: TaskSpec, call: ScriptCall, outcomes: Mapping[str, StepOutcome]) -> Prepared:
         answer = arguments_of(self._program, task.id, RunHost(self.record.table, outcomes), self.record.clock)
@@ -214,8 +233,7 @@ class ScriptRunner:
         made = file_from_output(outcome.capability, outcome.output, outcome.device_id, step)
         if made is not None:
             yield _Listed(made.device_id, made.path, made.name)
-        tool = next(site.tool for site in self._program.calls if site.id == step)
-        view = self.record.table.tools[tool].view
+        view = self.view_of(step)
         if view.full_path:
             for row in seen(view, outcome.output):
                 yield _Listed(outcome.device_id, row["path"], row["name"])

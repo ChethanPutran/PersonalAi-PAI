@@ -20,6 +20,8 @@ from pai.orchestration.failure_report import outcome_for_trace
 from pai.orchestration.hierarchical_flow import HierarchicalFlow
 from pai.orchestration.request_strategy import REQUEST_STRATEGY, own_steps
 from pai.planning.models import Plan, TaskSpec
+from pai.planning.script.record import SCRIPT_KEY
+from pai.planning.script.runner import ScriptRunner, StoredScriptError
 from pai.planning.strategies import StrategyChoice, StrategyChosenBy, StrategyRegistry
 from pai.planning.strategies.hierarchical import HierarchicalStrategy
 from pai.plans.record import spec_from_record
@@ -27,6 +29,7 @@ from pai.plans.resume import PlanResumeError, ResumeJob, request_id_of, request_
 from pai.skills.run import LAUNCH_RECORD_KEY, SkillStrategy
 from pai_trace.tracer import get_tracer
 
+NOT_USABLE = "This plan was written for an earlier version of PAI."
 OnDone = Callable[[ResumeJob, Any], Awaitable[None]]
 
 
@@ -112,6 +115,10 @@ class ResumeFlow:
             )
         if not row["tasks"]:
             raise PlanResumeError("not_resumable", "The steps of this plan were not kept, so it cannot be resumed.")
+        try:
+            ScriptRunner.of_plan(row.get("extra"))
+        except StoredScriptError as err:
+            raise PlanResumeError("not_resumable", f"{NOT_USABLE} Please ask again.") from err
         specs = [spec_from_record(t) for t in row["tasks"]]
         rows = await repo.list_for_goal(row["goal_id"], user_id=user_id)
         prior, adopted = await carried_state(self.host.task_manager, row, rows, specs, user_id=user_id)
@@ -127,7 +134,7 @@ class ResumeFlow:
                 "version": row["version"] + 1,
                 **({"auto_resume": True} if auto else {}),
                 # a wave of a hierarchical outline keeps what the rest of the outline needs (no approval is carried)
-                **{k: v for k, v in (row.get("extra") or {}).items() if k.startswith("outline")},
+                **{k: v for k, v in (row.get("extra") or {}).items() if k.startswith("outline") or k == SCRIPT_KEY},
             },
         )
         context = ExecutionContext(

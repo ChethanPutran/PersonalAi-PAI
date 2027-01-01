@@ -49,7 +49,7 @@
 .chip.running::before { animation: pulse-dot 1.2s var(--ease) infinite; box-shadow: 0 0 8px currentColor; }
 .chip.completed { background: var(--ok-soft); color: var(--ok); }
 .chip.failed { background: var(--danger-soft); color: var(--danger); }
-.chip.cancelled { background: var(--cancelled-soft); color: var(--cancelled); }
+.chip:is(.cancelled, .not_needed) { background: var(--cancelled-soft); color: var(--cancelled); }
 .chip.skipped { background: var(--skipped-soft); color: var(--skipped); }
 .chip.paused { background: var(--warn-soft); color: var(--warn); }
 .chip.pending, .chip.created { background: var(--pending-soft); color: var(--text-dim); }

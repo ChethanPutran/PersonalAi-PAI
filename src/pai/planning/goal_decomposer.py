@@ -105,6 +105,7 @@ from pai.planning.tool_text import ASK_IF_UNSPECIFIED_KEY, compact_tools
 from pai.prompts.shrink import planner_steps, shrink
 from pai.prompts.tracker import PromptVersionTracker
 from pai.security.guards.llm_guard import PromptGuard
+from pai.security.risk.effects import CapabilityEffect, effect_of
 from pai.security.scopes.filesystem import PATH_KEYS
 from pai.storage.repositories.chat import ChatRepository
 from pai.utils.structured import parse_structured
@@ -536,6 +537,23 @@ def literal_parameter_problem(
     except ValueError as exc:
         return str(exc)
     return None
+
+
+def _reads_for_nothing(tasks: list[TaskSpec], task: TaskSpec) -> bool:
+    """Whether a script looked something up before ``task`` and no step uses it.
+
+    Written out, the steps of a script are not linked, so this is the sign that the text should have come from there."""
+    used = {name for other in tasks if other.script for name in (*other.script.reads, *other.script.decided_by)}
+    earlier = tasks[: [other.id for other in tasks].index(task.id)]
+    return any(
+        other.id not in used and effect_of(other.capability or "", other.parameters) is CapabilityEffect.READS
+        for other in earlier
+    )
+
+
+def made_up_text(tasks: list[TaskSpec], goal: str, history: str) -> list[ParameterIssue]:
+    """Steps that save a text which neither a step returned nor the user said or asked to be written."""
+    return GoalDecomposer._ungrounded_content(tasks, goal, history)
 
 
 def fitted_parameters(
@@ -2393,6 +2411,8 @@ class GoalDecomposer(Lifecycle):
 
         def has_upstream_work(task: TaskSpec) -> bool:
             """A step it depends on (directly or not) that does real work: the text should come from its output."""
+            if task.script is not None:
+                return _reads_for_nothing(tasks, task)
             seen, stack = set(), list(task.depends_on or [])
             while stack:
                 dep = by_id.get(stack.pop())

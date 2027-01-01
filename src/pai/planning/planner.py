@@ -10,6 +10,7 @@ from typing import Any
 
 from loguru import logger
 
+from pai.common.enums.planning import PlanLanguage
 from pai.common.enums.task import TaskType
 from pai.core.lifecycle import Lifecycle
 from pai.llm.router import LLMRouter
@@ -47,7 +48,7 @@ from pai.planning.models import (
 )
 from pai.planning.plan_critic import CriticResult, CriticSkip, PlanCritic, is_checkable
 from pai.planning.plan_links import link_final_reply, link_made_files
-from pai.planning.plan_verifier import PlanVerifier
+from pai.planning.plan_verifier import PlanVerifier, is_policy_denial
 from pai.planning.requirements import (
     REQUIREMENTS_BLOCK_CONTEXT_KEY,
     REQUIREMENTS_CONTEXT_KEY,
@@ -63,6 +64,7 @@ from pai.planning.requirements import (
     requirements_from_record,
     requirements_record,
 )
+from pai.planning.script.planner import ScriptPlanner
 from pai.planning.stage_first import probe_problems, stage_first_feedback
 from pai.planning.staging import CONTINUE_CAPABILITY_ID, EXPAND_CONTEXT_KEY, continue_offered, has_continue
 from pai.planning.strategies.outline import Outline, OutlineRevision
@@ -77,12 +79,6 @@ from pai_trace.tracer import Tracer, get_tracer, set_attribute_once
 #: Most model calls a request may spend correcting its plan (validation errors, verifier issues, coverage gaps together).
 MAX_REPLANS = 2
 FILE_FROM_TEXT = "names a file, so it takes a file from an earlier task"  # artifacts.file_reference_problem
-
-
-def _is_policy_denial(issue: str) -> bool:
-    """A verifier issue that is a rule the plan must not get around, not a mistake worth correcting."""
-    low = str(issue).lower()
-    return "cannot take values from another task" in low or "must be written in the plan" in low
 
 
 def _is_reference_denial(issue: str) -> bool:
@@ -107,6 +103,7 @@ class Planner(Lifecycle):
     # Class-level default so a Planner built without `__init__` (tests use `__new__`) reads the flag as off.
     requirement_checklist: bool = False
     plan_check_llm: bool = False
+    plan_language: PlanLanguage = PlanLanguage.JSON
 
     def __init__(
         self,
@@ -134,6 +131,8 @@ class Planner(Lifecycle):
             prompt_guard=prompt_guard,
         )
         self.verifier = PlanVerifier(capability_router=capability_router)
+        # A plan written as a script (PAI-ORCH-042), used while `plan_language` is `script`.
+        self.script_planner = ScriptPlanner(self.goal_decomposer, self.verifier)
         # The outline and revise calls of the hierarchical strategy (PAI-ORCH-031); the steps of an outline are planned
         # by `create_plan` itself (with EXPAND_CONTEXT_KEY in the context), so they pass the same checks.
         self.outline_planner = OutlinePlanner(self.goal_decomposer)
@@ -234,6 +233,11 @@ class Planner(Lifecycle):
             goal=goal[:200],
         ) as span:
             logger.info("Creating plan for goal: {}", goal)
+
+            if self.plan_language is PlanLanguage.SCRIPT and ScriptPlanner.can_plan(context):
+                scripted = await self._plan_as_script(goal, context, span)
+                if scripted is not None:
+                    return scripted
 
             replans = 0  # model calls spent correcting a plan; capped at MAX_REPLANS in total
             asked = False
@@ -343,7 +347,7 @@ class Planner(Lifecycle):
                 plan, verification, asked = await self._settle_stage_first(plan, verification, fallback, context, span)
             if replans < MAX_REPLANS and not asked and fallback is None and not verification["valid"]:
                 gap_only = all(i in coverage_issues(check_goal, plan.tasks) for i in verification["issues"])  # step 5's case
-                fixable = [i for i in verification["issues"] if not _is_policy_denial(i) or _is_reference_denial(i)]
+                fixable = [i for i in verification["issues"] if not is_policy_denial(i) or _is_reference_denial(i)]
                 if not gap_only and fixable and len(fixable) == len(verification["issues"]):
                     replans += 1
                     corrections += fixable
@@ -503,27 +507,48 @@ class Planner(Lifecycle):
                 plan.metadata["corrections"] = [c.value for c in classify(corrections)]
             plan.status = PlanStatus.VERIFIED
             plan.updated_at = datetime.now(UTC)
-
-            await self._publish(
-                "plan.created",
-                {
-                    "plan_id": plan.id,
-                    "goal": plan.goal[:500],
-                    "task_count": len(plan.tasks),
-                    "session_id": context.get("session_id"),
-                    "user_id": context.get("user_id"),
-                    "request_id": context.get("request_id"),
-                    "capabilities": sorted({t.capability for t in plan.tasks if t.capability}),
-                },
-            )
-
-            logger.info(
-                "Created verified plan {} with {} tasks",
-                plan.id,
-                len(plan.tasks),
-            )
-
+            await self._announce(plan, context)
             return plan
+
+    async def _announce(self, plan: Plan, context: dict[str, Any]) -> None:
+        """Tell everybody about a plan that passed the checks."""
+        await self._publish(
+            "plan.created",
+            {
+                "plan_id": plan.id,
+                "goal": plan.goal[:500],
+                "task_count": len(plan.tasks),
+                "session_id": context.get("session_id"),
+                "user_id": context.get("user_id"),
+                "request_id": context.get("request_id"),
+                "capabilities": sorted({t.capability for t in plan.tasks if t.capability}),
+            },
+        )
+        logger.info("Created verified plan {} with {} tasks", plan.id, len(plan.tasks))
+
+    async def _plan_as_script(self, goal: str, context: dict[str, Any], span: Any) -> Plan | None:
+        """The plan as a script (PAI-ORCH-042), or the question to ask instead. ``None``: plan as JSON."""
+        plan = await self.script_planner.plan(goal, context)
+        if plan is None:
+            span.set_attribute("plan_language", "json after script")
+            await self._status(context, "Planning another way...")
+            return None
+        user_id = context.get("user_id")
+        devices = await self.goal_decomposer._online_devices(user_id)
+        question = await self._missing_kind_question(goal, goal, context, plan, devices, span)
+        if question is not None:
+            question.status = PlanStatus.VERIFIED
+            plan = question
+        else:
+            self._add_reply_notes(
+                plan.tasks, unmet_requests(goal, plan.tasks, await self._offered_capabilities(user_id))
+            )
+        span.set_attribute("plan_language", PlanLanguage.SCRIPT.value)
+        span.set_attribute("plan_id", plan.id)
+        span.set_attribute("task_count", len(plan.tasks))
+        set_attribute_once(span, "plan", plan_view(plan))
+        await self._announce(plan, context)
+        return plan
 
     async def _publish(
         self,

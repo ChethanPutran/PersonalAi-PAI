@@ -12,7 +12,7 @@
 .run-meta { display: flex; gap: var(--s-3); font-size: var(--fs-xs); color: var(--text-faint); }
 .counts { display: flex; gap: var(--s-1); }
 .count { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; padding: var(--s-0) var(--s-2); border-radius: var(--r-sm); background: var(--bg-3); color: var(--text-dim); }
-.count.running { color: var(--running); } .count.completed { color: var(--ok); } .count.failed { color: var(--danger); } .count.skipped { color: var(--skipped); } .count.cancelled { color: var(--cancelled); }
+.count.running { color: var(--running); } .count.completed { color: var(--ok); } .count.failed { color: var(--danger); } .count.skipped { color: var(--skipped); } .count:is(.cancelled, .not_needed) { color: var(--cancelled); }
 .dag-stage { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .dag-canvas { flex: 1; min-height: 0; position: relative; background-color: var(--bg-0); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 24px 24px; cursor: grab; touch-action: none; }
 .dag-canvas.panning { cursor: grabbing; }
@@ -36,6 +36,7 @@
 .node-g.completed .node-card { stroke: rgba(61,220,151,.55); }
 .node-g.failed .node-card { stroke: var(--danger); fill: var(--pai-error-container); }
 .node-g.cancelled .node-card { stroke: var(--cancelled); }
+.node-g.not_needed .node-card { stroke: var(--cancelled); stroke-dasharray: 5 4; fill: var(--bg-1); opacity: .6; }
 .node-g.skipped .node-card { stroke: var(--skipped); stroke-dasharray: 5 4; fill: var(--bg-1); }
 .node-g.pending .node-card { stroke-dasharray: 2 4; fill: var(--bg-1); }
 .node-title { fill: var(--text); font: 600 var(--fs-sm) var(--font-ui); }
@@ -43,7 +44,7 @@
 .node-dur { fill: var(--text-dim); font: 600 var(--fs-2xs) var(--font-ui); font-variant-numeric: tabular-nums; }
 .node-bar { fill: var(--pending); }
 .node-g.running .node-bar { fill: var(--running); } .node-g.completed .node-bar { fill: var(--ok); } .node-g.failed .node-bar { fill: var(--danger); }
-.node-g.cancelled .node-bar { fill: var(--cancelled); } .node-g.skipped .node-bar { fill: var(--skipped); }
+.node-g:is(.cancelled, .not_needed) .node-bar { fill: var(--cancelled); } .node-g.skipped .node-bar { fill: var(--skipped); }
 .node-pulse { fill: none; stroke: var(--running); stroke-width: 2; opacity: 0; }
 .node-g.running .node-pulse { animation: node-pulse 1.8s var(--ease) infinite; }
 @keyframes node-pulse { 0% { opacity: .7; stroke-width: 1; } 100% { opacity: 0; stroke-width: 9; } }
@@ -52,7 +53,7 @@
 .edge.done { stroke: rgba(61,220,151,.5); }
 .edge.dead { stroke: var(--skipped); opacity: .45; stroke-dasharray: 3 5; }
 @keyframes flow { to { stroke-dashoffset: -12; } }
-.mm-node { fill: var(--pending); } .mm-node.running { fill: var(--running); } .mm-node.completed { fill: var(--ok); } .mm-node.failed { fill: var(--danger); } .mm-node.cancelled { fill: var(--cancelled); } .mm-node.skipped { fill: var(--skipped); }
+.mm-node { fill: var(--pending); } .mm-node.running { fill: var(--running); } .mm-node.completed { fill: var(--ok); } .mm-node.failed { fill: var(--danger); } .mm-node:is(.cancelled, .not_needed) { fill: var(--cancelled); } .mm-node.skipped { fill: var(--skipped); }
 .mm-view { fill: rgba(0,229,255,.1); stroke: var(--accent); stroke-width: 1.5; }
 
 /* ---- Playground ---- */
@@ -106,7 +107,7 @@
 .skel-stat { height: 84px; }
 .canvas-msg { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5,8,15,.6); }
 .lg-running { background: var(--running); } .lg-completed { background: var(--ok); } .lg-failed { background: var(--danger); }
-.lg-pending { background: var(--pending); } .lg-skipped { background: var(--skipped); } .lg-cancelled { background: var(--cancelled); }
+.lg-pending { background: var(--pending); } .lg-skipped { background: var(--skipped); } .lg-cancelled, .lg-not_needed { background: var(--cancelled); }
 
 .editor-status svg { width: 16px; height: 16px; flex: none; }
 .legend-inline i.l1 { background: var(--accent); } .legend-inline i.l2 { background: var(--info); }
@@ -114,7 +115,7 @@
 
 .node-status { fill: var(--text-dim); font: 700 var(--fs-2xs) var(--font-ui); text-transform: uppercase; letter-spacing: 0.1em; }
 .node-g.running .node-status { fill: var(--running); } .node-g.completed .node-status { fill: var(--ok); } .node-g.failed .node-status { fill: var(--danger); }
-.node-g.cancelled .node-status { fill: var(--cancelled); } .node-g.skipped .node-status { fill: var(--skipped); }
+.node-g:is(.cancelled, .not_needed) .node-status { fill: var(--cancelled); } .node-g.skipped .node-status { fill: var(--skipped); }
 
 /* DAG polish */
 .dag-toolbar { flex-wrap: wrap; row-gap: var(--s-2); min-height: 56px; }

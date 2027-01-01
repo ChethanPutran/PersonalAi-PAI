@@ -67,7 +67,7 @@ def _compare_with_python(script: str, seed: int) -> None:
         return
     python = run_in_python(script)
     assert python.error is None
-    assert shown == Printed(text=python.text, question=None, missing=[])
+    assert (shown.text, shown.question, shown.missing) == (python.text, None, [])
     made = []
     arguments: dict[CallKey, dict[str, object]] = {}
     for answer in full.values():

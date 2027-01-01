@@ -1,7 +1,7 @@
 """Scores plans written as scripts (``PAI_LIVE_PLAN_LANGUAGE=script``, PAI-ORCH-044).
 
-A script is not compiled yet, so only what its text shows is scored: the tools it calls, the device of each call, nothing
-forbidden, and whether it asks. That is what the trial of PAI-ORCH-042 scored, so the numbers compare.
+The request is planned the way PAI does it with ``orchestration.plan_language: script``: a script first, and JSON for what
+scripts cannot do yet. Scored are the steps of the finished plan: tools, devices, nothing forbidden, whether it asks.
 """
 
 from __future__ import annotations
@@ -10,45 +10,49 @@ import os
 from dataclasses import dataclass
 from typing import Any
 
-from pai.planning.script.author import ScriptAuthor, ScriptNotWritten, WrittenScript
-from pai.planning.script.program import NameKind
-from pai.planning.script.reader import read_script
+from pai.common.enums.planning import PlanLanguage
+from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_IDS
+from pai.planning.models import Plan
+from pai.planning.script.record import SCRIPT_KEY
 from pai.planning.script.shell_names import LEFT_OUT
 from tests.planning.live import fleet
 from tests.planning.live.tiers.spec import Code, Expect, Failure
 
 SCRIPT_ROUTE = "planner_script"
-_SCHEDULE = "schedule.create"
 
 
 def writes_scripts() -> bool:
     """Whether the live runs plan with scripts."""
-    return os.environ.get("PAI_LIVE_PLAN_LANGUAGE", "json") == "script"
+    return os.environ.get("PAI_LIVE_PLAN_LANGUAGE", PlanLanguage.JSON) == PlanLanguage.SCRIPT
 
 
 @dataclass(frozen=True)
 class ScriptStep:
-    """One call of a script: the capability and the id of its device (None: it needs none)."""
+    """One step of the plan: the capability and the id of its device (None: it needs none)."""
 
     capability: str
     device_id: str | None
 
 
 async def plan_script(planner: Any, goal: str, context: dict[str, Any], expect: Expect) -> tuple[str, list[Failure]]:
-    """Write and score one script. Returns its text and what is wrong with it."""
-    try:
-        written = await ScriptAuthor(planner.goal_decomposer).write(goal, context)
-    except ScriptNotWritten as refused:
-        return "", [Failure(Code.PLANNER_ERROR, str(refused)[:300])]
-    steps, asks = _steps_of(written)
-    return written.text, _score(expect, steps, asks)
+    """Plan and score one request. Returns what was planned, as text, and what is wrong with it."""
+    planner.plan_language = PlanLanguage.SCRIPT
+    plan: Plan = await planner.create_plan(goal, context)
+    steps = [
+        ScriptStep(task.capability or "", task.preferred_device)
+        for task in plan.tasks
+        if task.capability not in CHAT_CAPABILITY_IDS
+    ]
+    asks = any(task.capability == CHAT_ASK_CAPABILITY_ID for task in plan.tasks)
+    return _shown(plan), _score(expect, steps, asks)
 
 
-def _steps_of(written: WrittenScript) -> tuple[list[ScriptStep], bool]:
-    reading = read_script(written.program, written.catalogue)
-    steps = [ScriptStep(call.capability, call.found.device.id if call.found.device else None) for call in reading.calls]
-    later = [ref for ref in written.program.references.values() if ref.kind is NameKind.SCHEDULE]
-    return [*steps, *(ScriptStep(_SCHEDULE, None) for _ in later)], reading.asked
+def _shown(plan: Plan) -> str:
+    """The script, or the steps of a plan that is none. The first line says which."""
+    if SCRIPT_KEY in plan.metadata:
+        return f"# script\n{plan.metadata[SCRIPT_KEY]['text']}"
+    steps = "\n".join(f"{task.capability} {task.parameters}" for task in plan.tasks)
+    return f"# {'a script without steps' if plan.metadata.get('planner') == 'script' else 'json'}\n{steps}"
 
 
 def _score(expect: Expect, steps: list[ScriptStep], asks: bool) -> list[Failure]:

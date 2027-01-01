@@ -41,6 +41,7 @@ GROUPS: tuple[SettingsGroup, ...] = (
         description="How a goal becomes a plan. auto picks staged or single_shot for each request, never hierarchical.",
         fields=(
             "planning_strategy",
+            "plan_language",
             "staged_planning_max_stages",
             "hierarchical_max_steps",
             "hierarchical_max_tasks_per_step",

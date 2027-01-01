@@ -8,10 +8,10 @@ import { affectsLists } from '../state.js';
 import { windowLabel } from '../history.js';
 import { every } from '../poll.js';
 
-const LEGEND = [['running', 'var(--running)'], ['paused', 'var(--warn)'], ['completed', 'var(--ok)'], ['failed', 'var(--danger)'], ['pending', 'var(--pending)'], ['skipped', 'var(--skipped)'], ['cancelled', 'var(--cancelled)']];
+const LEGEND = [['running', 'var(--running)'], ['paused', 'var(--warn)'], ['completed', 'var(--ok)'], ['failed', 'var(--danger)'], ['pending', 'var(--pending)'], ['skipped', 'var(--skipped)'], ['not_needed', 'var(--cancelled)'], ['cancelled', 'var(--cancelled)']];
 const MIN_READABLE_ZOOM = 0.62;
 const shown = (n) => (n.paused ? 'paused' : n.status);        // a paused task keeps node status `running`; the view says what the user did
-const COUNT_ORDER = ['running', 'completed', 'failed', 'skipped', 'cancelled', 'pending'];
+const COUNT_ORDER = ['running', 'completed', 'failed', 'skipped', 'not_needed', 'cancelled', 'pending'];
 
 export async function mount(container, ctx) {
   let alive = true;
@@ -33,7 +33,7 @@ export async function mount(container, ctx) {
   const toolbarKill = h('span', {});
   const canvas = h('div', { class: 'dag-canvas', tabindex: '0', role: 'application', 'aria-label': 'DAG graph. Drag to pan, scroll to zoom, arrow keys to pan.' });
   const minimap = h('div', { class: 'minimap hidden' });
-  const legend = h('div', { class: 'legend', 'aria-hidden': 'true' }, LEGEND.map(([n, c]) => h('span', {}, h('i', { class: `lg-${n}` }), n)));
+  const legend = h('div', { class: 'legend', 'aria-hidden': 'true' }, LEGEND.map(([n, c]) => h('span', {}, h('i', { class: `lg-${n}` }), n.replace('_', ' '))));
   const zoom = h('div', { class: 'zoom' },
     btn('', { ic: 'plus', size: 'sm', variant: '', title: 'Zoom in', onclick: () => zoomBy(1.25) }),
     btn('', { ic: 'minus', size: 'sm', title: 'Zoom out', onclick: () => zoomBy(0.8) }),
@@ -84,7 +84,7 @@ export async function mount(container, ctx) {
     if (!runs.length) { listBody.append(emptyState(WINDOWS[windowIdx][1] === 0 ? 'No live runs' : 'No runs in this range', `Showing ${windowLabel(WINDOWS[windowIdx][1], retentionDays)}. Run a demo DAG or a goal from the Playground.`, 'dags', btn('Open Playground', { variant: 'primary', ic: 'flask', onclick: () => ctx.navigate('playground') }))); return; }
     const mk = (r) => h('button', { class: 'run-item', 'aria-selected': String(r.request_id === selectedId), onclick: () => select(r.request_id) },
       h('div', { class: 'run-top' }, statusChip(r.status), h('span', { class: 'mono' }, runLabel(r))),
-      h('div', { class: 'counts' }, COUNT_ORDER.filter((k) => r.counts[k]).map((k) => h('span', { class: `count ${k}` }, `${r.counts[k]} ${k}`))),
+      h('div', { class: 'counts' }, COUNT_ORDER.filter((k) => r.counts[k]).map((k) => h('span', { class: `count ${k}` }, `${r.counts[k]} ${k.replace('_', ' ')}`))),
       h('div', { class: 'run-meta' }, r.recovered ? h('span', { class: 'chip paused', title: 'The server restarted while this run was live; its tasks were re-queued' }, 'recovered') : null, h('span', {}, `${r.nodes.length} nodes`), h('span', { title: new Date(r.started_at).toLocaleString() }, fmtAgo(r.started_at)), h('span', {}, fmtDuration(r.duration_ms))));
     const live = runs.filter((r) => r.status === 'running'); const done = runs.filter((r) => r.status !== 'running');
     if (live.length) listBody.append(h('div', { class: 'nav-label' }, `Live · ${live.length}`), ...live.map(mk));
@@ -116,7 +116,7 @@ export async function mount(container, ctx) {
     if (!snap) { showCanvasMessage(h('div', { class: 'state' }, h('div', { class: 'skeleton skel-stat' }))); return; }
     clearCanvasMessage();
     title.append(...[statusChip(snap.status), snap.recovered ? h('span', { class: 'chip paused', title: 'The server restarted while this run was live. Its tasks were re-queued and keep running; tasks that had not started cannot start any more.' }, 'recovered after restart') : null, h('span', { class: 'mono' }, runLabel(snap)), h('span', { class: 'faint' }, `${fmtDuration(snap.duration_ms)}`)].filter(Boolean));
-    COUNT_ORDER.filter((k) => snap.counts[k]).forEach((k) => toolbarCounts.append(h('span', { class: `count ${k}` }, `${snap.counts[k]} ${k}`)));
+    COUNT_ORDER.filter((k) => snap.counts[k]).forEach((k) => toolbarCounts.append(h('span', { class: `count ${k}` }, `${snap.counts[k]} ${k.replace('_', ' ')}`)));
     if (snap.status === 'running') {
       const k = btn('Kill run', { variant: 'danger', size: 'sm', ic: 'stop', onclick: () => killRun(k) });
       toolbarKill.append(k);
@@ -163,7 +163,7 @@ export async function mount(container, ctx) {
       el.g.setAttribute('class', `node-g ${shown(n)}${n.spec_id === selectedNode ? ' selected' : ''}`);
       const ms = n.status === 'running' && !n.paused && n.started_at ? Date.now() - new Date(n.started_at).getTime() : n.duration_ms;
       el.dur.textContent = ms != null ? fmtDuration(ms) : '';
-      el.st.textContent = shown(n);
+      el.st.textContent = shown(n).replace('_', ' ');
       el.g.setAttribute('aria-label', `Node ${n.spec_id}, ${shown(n)}`);
     }
     for (const e of snap.edges) edgeEls.get(`${e.source}>${e.target}`)?.setAttribute('class', `edge ${edgeState(statusOf(e.source), statusOf(e.target))}`);
@@ -230,7 +230,7 @@ export async function mount(container, ctx) {
     if (!n) return;
     const killable = ['running', 'pending'].includes(n.status) && snap.status === 'running';
     const kill = btn('Kill this node', { variant: 'danger', ic: 'stop', onclick: () => killNode(n, kill) });
-    detail.append(h('div', { class: 'card-head' }, h('h2', {}, n.spec_id), statusChip(shown(n)), h('div', { class: 'right' }, btn('', { variant: 'ghost', size: 'sm', ic: 'close', title: 'Close details', onclick: () => { selectedNode = null; updateGraph(); renderDetail(); } }))),
+    detail.append(h('div', { class: 'card-head' }, h('h2', {}, n.spec_id), statusChip(shown(n), shown(n).replace('_', ' ')), h('div', { class: 'right' }, btn('', { variant: 'ghost', size: 'sm', ic: 'close', title: 'Close details', onclick: () => { selectedNode = null; updateGraph(); renderDetail(); } }))),
       h('div', { class: 'card-body stack' },
         n.error ? h('div', { class: 'callout danger', role: 'alert' }, icon('alert'), h('div', {}, n.error)) : null,
         h('dl', { class: 'kv' }, h('dt', {}, 'Capability'), h('dd', { class: 'mono' }, n.capability || '—'), h('dt', {}, 'Type'), h('dd', {}, n.task_type),

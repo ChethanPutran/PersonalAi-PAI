@@ -8,13 +8,13 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 is built (section 4), and of P3 the compiler (5) and the run (6.1 to 6.3). Nothing outside the tests uses them yet: the setting `plan_language`, the reply (6.4) and resume (6.5) come next. P4 and P6 pending |
+| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 and P6 pending |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.5 |
+| Version | 1.6 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
-| Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author}.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
+| Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
 
 ## 2. Overview
 
@@ -356,10 +356,23 @@ text, questions); after a failed read, every step that still runs gets the value
 
 Links and pictures in printed text that comes from untrusted results are shown as text.
 
+**Built (P3)** on 2027-01-01 in `orchestration/script_reply.py` (`answer_of`, span `orchestrator.script_reply` with `said_as`). What differs from the above:
+
+- "Everything worked" also needs the outcome check to have found nothing that was not done.
+- A tool that stopped early makes the printed text raw material, because a count of it would be wrong. That does not hold when the script itself gave `limit`, `tail` or `top`.
+- A list or record inside an f-string (`f"Found: {files}"`) counts like a printed one.
+- Links become text as soon as any step of the plan had an untrusted result: text and results are not told apart.
+- Text printed before `ask(...)` stands in front of the question (`before` of `chat.ask`).
+- A script without tools has no record. What it says becomes one `chat.reply` or `chat.ask` when it is planned.
+- The checklist and the critic of JSON plans (PAI-ORCH-035) are not used for scripts, and a failed script is not planned again by itself (P6).
+
 ### 6.5 Resume and "try again"
 
 The plan record has the script, its start time and every output. A resumed plan replays with them: finished calls give their results, the rest runs and asks again. A round is reused only if its arguments are
 the same as before (`content_fingerprint`); otherwise it runs as a new call. A script of an older language version is planned again instead.
+
+**Built (P3)** on 2027-01-01: both take the path of JSON plans, with the script's record carried along. What differs: a plan with an unusable record cannot be resumed (the user is told to ask again), and "try again" plans it anew.
+"Save as skill" takes a script whose calls are all written out, and refuses one that worked values out (until P6).
 
 ## 7. Going On With a Script (P6)
 
@@ -397,6 +410,13 @@ really wants the same action twice gets it twice.
 | Still wrong, or an error inside the compiler (logged with the script's hash) | JSON |
 | A tool fails while running | Retry, step repair, then recovery, as today |
 
+**Built (P3)** on 2027-01-01 in `script/planner.py` (`ScriptPlanner`, span `planner.script_plan`). What differs from the table:
+
+- The finished tasks are checked too, and what is found counts as a correction: text to save that nobody gave (a script that looked something up and uses it nowhere), a wrong "I can't", and the rules of the plan verifier.
+- `fallback_reason` is `not_written`, `not_supported`, `not_allowed` (a rule forbids a step: the model is not asked for a way around it) or `error`.
+- Going on from earlier steps (recovery, stage two, skills, a corrected plan) is JSON from the start, until P6.
+- The steps a script did not come to are shown muted as "not needed" in the app, the web chat and the admin graph, and count neither as done nor as failed. The script beside the steps in the admin Overview is still to do.
+
 The fallback happens only before the first step ran. The span `planner.script` has `outcome`, `corrections`, `fallback_reason` (a `StrEnum`), number of calls, computed parameters and loops. The admin
 Overview shows the script beside the steps, each step with its line.
 
@@ -427,10 +447,10 @@ other ("never called, put `@every` above it", then "`@every` needs a fixed time"
 | 3 | Sites, what a call reads, order, `TaskSpec`s; anything with `if`, `for`, `try` around a call is "not supported yet" | `script/sites.py`, `script/compile.py`. **Done** |
 | 4 | `after`, `NOT_NEEDED`, `prepare` before a start | `planning/dag_scheduler.py`, `script/runner.py`. **Done** |
 | 5 | Checks at run time, taint | `script/runner.py`, `script/table.py`. **Done** |
-| 6 | Setting `orchestration.plan_language` (reload group `planning`), fallback, traces | `config/models/orchestration.py`, `planning/planner.py`, `config/reload.py` |
-| 7 | Reply from `print`, `ask` | `orchestration/reply_composer.py` |
-| 8 | Resume, "try again", "save as skill" (refused with a plain message until P6) | `orchestration/resume_flow.py`, `retry_request.py`, `skills/from_plan.py` |
-| 9 | Plan view: titles by code, "not needed" | app, web chat, admin |
+| 6 | Setting `orchestration.plan_language` (reload group `planning`), fallback, traces | `config/models/orchestration.py`, `planning/planner.py`, `script/planner.py`, `config/reload.py`. **Done** |
+| 7 | Reply from `print`, `ask` | `orchestration/script_reply.py`, `orchestration/reply_composer.py`. **Done** |
+| 8 | Resume, "try again", "save as skill" (computed values refused until P6) | `orchestration/resume_flow.py`, `retry_flow.py`, `skills/from_plan.py`. **Done** |
+| 9 | Plan view: titles by code, "not needed" | app, web chat, admin. **Done** |
 
 **Done when** straight `dev` goals run end to end against simulated devices (the world of E2 in PAI-ORCH-039, built here if E2 does not have it yet) and the **values** are right; with `plan_language: json` the prompts, plans, events and records
 are byte for byte those of before.
@@ -486,3 +506,4 @@ are byte for byte those of before.
 | 1.3 | 2027-01-01 | P2 built: 4.2 to 4.5, each with what differs from the design |
 | 1.4 | 2027-01-01 | P3, part 1: section 5 built for straight scripts. New rule in 5.4: nothing is deleted after its copy failed |
 | 1.5 | 2027-01-01 | P3, part 2: 6.1 to 6.3 built for straight scripts, each with what differs. The record keeps the tools and devices of its script. A call that is never made is no step |
+| 1.6 | 2027-01-01 | P3, part 3: the setting, the fallback, the reply, resume, "try again" and the plan view, each with what differs |

@@ -15,6 +15,13 @@ class PlanningStrategyName(StrEnum):
     AUTO = "auto"
 
 
+class PlanLanguage(StrEnum):
+    """What the model writes a plan in (``orchestration.plan_language``, PAI-ORCH-042)."""
+
+    JSON = "json"
+    SCRIPT = "script"  # a short script PAI checks and runs itself; JSON for what scripts cannot do yet
+
+
 class StrategyChosenBy(StrEnum):
     """Who picked the strategy of a request (trace attribute ``chosen_by``)."""
 

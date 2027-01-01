@@ -14,7 +14,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 from loguru import logger
@@ -61,7 +61,7 @@ from pai.orchestration.outcome_flow import OutcomeFlow
 from pai.orchestration.outcome_judge import OutcomeJudge
 from pai.orchestration.pending_question import PendingQuestions, resume_goal
 from pai.orchestration.recovery_flow import RecoveryFlow
-from pai.orchestration.reply_composer import ReplyComposer
+from pai.orchestration.reply_composer import BEFORE_KEY, ReplyComposer
 from pai.orchestration.request_strategy import (
     REQUEST_STRATEGY,
     choose_strategy,
@@ -75,6 +75,7 @@ from pai.orchestration.retry_request import (
     RetryOffers,
     RetryTurn,
 )
+from pai.orchestration.script_reply import SaidAs, answer_of
 from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
 from pai.orchestration.state_snapshot import capture_state_snapshot
 from pai.orchestration.streaming import ReplySink
@@ -96,6 +97,8 @@ from pai.planning.requirements import (
     REQUIREMENTS_METADATA_KEY,
     requirements_from_record,
 )
+from pai.planning.script.prepared import StepOutcome
+from pai.planning.script.runner import ScriptRunner
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import (
     OFFER_CONTINUE_CONTEXT_KEY,
@@ -200,6 +203,9 @@ class StageRun:
     failed: list[str]
     replanned: bool = False
     outcome: OutcomeReport | None = None
+    script: ScriptRunner | None = None  # of a plan that was written as a script
+    outcomes: dict[str, StepOutcome] = field(default_factory=dict)  # how its steps ended
+    not_needed: list[str] = field(default_factory=list)  # steps the script did not come to
 
 
 class TaskOrchestrator(Manager):
@@ -329,6 +335,7 @@ class TaskOrchestrator(Manager):
         self.busy_session_wait_seconds = orchestrator_config.busy_session_wait_seconds
         self.staged_max_stages = orchestrator_config.staged_planning_max_stages
         self.apply_repair_settings(orchestrator_config)
+        self.apply_plan_language(orchestrator_config)
         self.outcome_check_enabled = orchestrator_config.outcome_check
         # PAI-ORCH-035: the checklist, the model plan check and the model outcome judge (all off by default; the
         # settings reload keeps them in step, config/reload.py `_reload_planning`)
@@ -1445,6 +1452,11 @@ class TaskOrchestrator(Manager):
         self.planner.requirement_checklist = bool(orchestrator_config.requirement_checklist)
         self.planner.plan_check_llm = bool(orchestrator_config.plan_check_llm)
 
+    def apply_plan_language(self, orchestrator_config: OrchestratorConfig) -> None:
+        """What the model writes a plan in (PAI-ORCH-042). At start and by the settings reload; a plan that is under way
+        goes on as it was made."""
+        self.planner.plan_language = orchestrator_config.plan_language
+
     def apply_repair_settings(self, orchestrator_config: OrchestratorConfig) -> None:
         """What happens after a step failed because of its own call: replacing it (``replan_on_failure``) and looking
         around first (PAI-ORCH-038). At start and by the settings reload."""
@@ -1485,6 +1497,7 @@ class TaskOrchestrator(Manager):
             results=list((carried or {}).get("results") or []),
             completed=list((carried or {}).get("completed") or []),
             failed=list((carried or {}).get("failed") or []),
+            script=ScriptRunner.of_plan(getattr(plan, "metadata", None)),
         )
         logger.info(
             "Executing plan={} ({} tool task(s), {} chat task(s))",
@@ -1494,7 +1507,8 @@ class TaskOrchestrator(Manager):
         )
         if run.tool_tasks:
             await self._run_tools(run, prior_outputs=prior_outputs, context_outputs=context_outputs)
-            if allow_replan and not self.is_cancel_requested(context.request_id):
+            # (a script goes on after a failure by itself; replacing its failed steps comes with PAI-ORCH-044, section 7)
+            if allow_replan and run.script is None and not self.is_cancel_requested(context.request_id):
                 explored = await ExploreRepair(self).repair(run, context_outputs)
                 if self.replan_on_failure and not explored:
                     await self._repair_failed(run, context_outputs)
@@ -1530,6 +1544,7 @@ class TaskOrchestrator(Manager):
                     context=context if stage <= 1 else dataclasses.replace(context, stage=stage),
                     prior_outputs=prior_outputs,
                     context_outputs=context_outputs,
+                    script=run.script,
                 )
             except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                 logger.exception("DAG execution failed: {}", exc)
@@ -1568,6 +1583,8 @@ class TaskOrchestrator(Manager):
             explain_failures(run.results)
             run.completed.extend(dag_result.completed)
             run.failed.extend(dag_result.failed + dag_result.skipped)
+            run.not_needed.extend(dag_result.not_needed)
+            run.outcomes.update(dag_result.outcomes)
             # The outcome of each step; the outputs are in the parent's `orchestrator.execute_plan.results`.
             tools_span.set_attribute(
                 "results",
@@ -1646,6 +1663,17 @@ class TaskOrchestrator(Manager):
             answer = str(chat_params.get("answer") or "").strip()
             raw = chat_params.get("raw") is True or str(chat_params.get("raw")).strip().lower() == "true"
             tools_ran = bool(run.tool_tasks) or run.carried
+            if run.script is not None:
+                said = await answer_of(
+                    run.script, run, not_done=run.outcome is not None and bool(run.outcome.not_done())
+                )
+                if said.said_as is SaidAs.QUESTION:
+                    asks, chat_cap = True, CHAT_ASK_CAPABILITY_ID
+                    chat_task = dataclasses.replace(
+                        chat_task, capability=chat_cap, parameters={"question": said.question, BEFORE_KEY: said.text}
+                    )
+                elif not answer:  # (else the planner left a note on what the plan cannot do: the model words both)
+                    answer, raw = said.text, said.said_as is not SaidAs.REPLY
             if asks:
                 # chat.ask: the planner's own question, shown as it is. No model call, nothing to compose.
                 reply = await self._ask_user(task=chat_task, context=context, reply_sink=reply_sink)
@@ -1661,7 +1689,7 @@ class TaskOrchestrator(Manager):
                 and not raw
                 and not run.failed
                 and not run.replanned
-                and not (run.outcome and run.outcome.needs_report)
+                and not (run.outcome and run.outcome.needs_report and run.script is None)
                 and not (context.metadata or {}).get("attachments")
             ):
                 # chat.reply, raw=false: the planner's answer IS the reply, no model call. When tools ran it was
@@ -1731,6 +1759,8 @@ class TaskOrchestrator(Manager):
                 if r.get("user_message")
             ],
         }
+        if run.not_needed:
+            result["not_needed"] = run.not_needed
         if run.outcome is not None:
             result["goal_met"] = run.outcome.goal_met.value
             result["outcome_check"] = run.outcome.model_dump(mode="json")

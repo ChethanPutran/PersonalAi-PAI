@@ -190,3 +190,15 @@ def test_a_finished_request_is_saved_and_runs_again(
         assert _say(client, alice, "/run two-days", chat_id)["status"] == "completed"
         assert "48" in str(quiet_reply[-1]["prior_results"])
         assert "a skill already" in _say(client, alice, "save this as a skill", chat_id)["message"]
+
+
+@pytest.mark.parametrize("script", [{"computed": {"body": "text"}}, {"decided_by": ["c1"]}])
+def test_a_request_that_computed_something_is_no_skill_yet(script: dict[str, Any]) -> None:
+    """A fixed step has fixed values; the script's own ones are not in it."""
+    with pytest.raises(NotASkillError, match="worked values out"):
+        draft_from_plans([_plan(_task("c1", "files.read"), _task("c2", "notes.create", script=script))])
+
+
+def test_a_script_of_written_out_calls_becomes_a_skill() -> None:
+    draft, _ = draft_from_plans([_plan(_task("c1", "files.list", {"path": "/tmp/pai"}, script={"line": 1}))])
+    assert [step.do for step in draft.steps] == ["files.list"]

@@ -19,6 +19,12 @@ from pai.planning.references import RefError, aggregate_problem, find_items, fin
 from pai_trace.tracer import get_tracer
 
 
+def is_policy_denial(issue: str) -> bool:
+    """A verifier issue that is a rule the plan must not get around, not a mistake worth correcting."""
+    low = str(issue).lower()
+    return "cannot take values from another task" in low or "must be written in the plan" in low
+
+
 class PlanVerifier(Lifecycle):
     #: Set by the orchestrator from config (orchestrator.task_references). Off: any reference is an issue.
     task_references = False
