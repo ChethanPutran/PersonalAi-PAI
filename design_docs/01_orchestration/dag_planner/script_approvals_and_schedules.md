@@ -76,7 +76,7 @@ class ReadPlace(BaseModel, frozen=True):
 | - | A single step asks as before, with "this session" and "always" | Nothing to group |
 | - | Folders too wide for one question (a whole home folder, `/etc`, `/var`), relative and `~` paths: the step asks by itself | `explore.is_wide` |
 
-"For each" and "only if" in the plan view are the last open item of P4.
+"For each" and "only if" in the plan view are in the titles of the steps (PAI-ORCH-044, section 5).
 
 ### 4.2 The question for changing (P5)
 

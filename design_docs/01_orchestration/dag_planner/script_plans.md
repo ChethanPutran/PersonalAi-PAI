@@ -11,7 +11,7 @@
 | Implementation status | In progress: P1 to P3 are built; straight scripts run with `orchestration.plan_language: script`, which is off by default. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.5 |
+| Version | 1.7 |
 | Detailed designs | [script_language.md](script_language.md) (PAI-ORCH-043), [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [script_takeover.md](script_takeover.md) (PAI-ORCH-046) |
 | Replaces | [shell_script_planner_design.md](shell_script_planner_design.md) (PAI-ORCH-013, never built): same idea, with Python instead of a shell |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [task_references_design.md](task_references_design.md) (PAI-ORCH-011), [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [resource_locking.md](resource_locking.md) (PAI-ORCH-026), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
@@ -146,7 +146,7 @@ A security review is part of P1, P4 and P5.
 | P1 | Language, interpreter, limits | 043 | none, nothing uses it | Built 2027-01-01 |
 | P2 | Shared planner inputs (own pull request), catalogue, checks, prompt | 044, 4 and 9 | none, only live tests use it | Built 2027-01-01 |
 | P3 | Straight scripts run end to end; reply, records, fallback | 044, 5, 6 and 9 | `plan_language` | Built 2027-01-01 |
-| P4 | Conditions, loops that read, `try`, one question for reading | 044, 9; 045, 4.1 | `script_group_approvals` | In progress: conditions, `try`, loops that read and the question for reading are built; left: "for each" and "only if" in the plan view |
+| P4 | Conditions, loops that read, `try`, one question for reading | 044, 9; 045, 4.1 | `script_group_approvals` | **Built** |
 | P5 | Loops that change things, one question for changing | 045, 4.2 to 4.5 | `script_changing_loops` | Pending |
 | P6 | Going on with a script: recovery, second stage, look first, skills | 044, 7 | | Pending |
 | P7 | `@at`, `@every` | 045, 5 | `script_schedules` | Pending |
@@ -232,3 +232,4 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 | 1.4 | 2027-01-01 | P2 built; what changed against its design is in PAI-ORCH-044, section 4 |
 | 1.5 | 2027-01-01 | P3 built; what changed against its design is in PAI-ORCH-044, sections 5, 6 and 8 |
 | 1.6 | 2027-01-01 | P4: conditions, `try`, loops that read (PAI-ORCH-044) and one question for reading (PAI-ORCH-045, 4.1) built |
+| 1.7 | 2027-01-01 | P4 complete: "for each" and "only if" in the titles of the steps |
