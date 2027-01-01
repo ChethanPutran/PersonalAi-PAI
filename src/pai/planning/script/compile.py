@@ -27,6 +27,7 @@ from pai.planning.script.errors import ScriptErrorCode
 from pai.planning.script.host import RunHost
 from pai.planning.script.interpreter import arguments_of
 from pai.planning.script.language import SCHEDULES
+from pai.planning.script.loops import Loops, rounds_of
 from pai.planning.script.models import ScriptClock, ScriptFailure
 from pai.planning.script.program import Program
 from pai.planning.script.reader import UsedCall, read_script
@@ -91,7 +92,13 @@ class _Step:
 
 
 def compile_script(
-    program: Program, catalogue: ScriptCatalogue, inputs: PlanningInputs, clock: ScriptClock, goal: str
+    program: Program,
+    catalogue: ScriptCatalogue,
+    inputs: PlanningInputs,
+    clock: ScriptClock,
+    goal: str,
+    *,
+    changing_loops: bool = False,
 ) -> CompiledScript:
     """Make the tasks of ``program``.
 
@@ -101,24 +108,34 @@ def compile_script(
         inputs: What the planner knew: the schemas a task has to fit, the devices and their folders.
         clock: The start time of the plan. It is kept, so that every later look at the script gives the same values.
         goal: The user's words, for the checks tasks go through.
+        changing_loops: A loop may change something (``orchestration.script_changing_loops``).
 
     Raises:
         ScriptNotSupported: Something in it is not built yet, or a step does not pass the checks of a plan.
     """
-    return _Compiler(program, catalogue, inputs, clock, goal).run()
+    return _Compiler(program, catalogue, inputs, clock, goal, changing_loops=changing_loops).run()
 
 
 class _Compiler:
     """One run."""
 
     def __init__(
-        self, program: Program, catalogue: ScriptCatalogue, inputs: PlanningInputs, clock: ScriptClock, goal: str
+        self,
+        program: Program,
+        catalogue: ScriptCatalogue,
+        inputs: PlanningInputs,
+        clock: ScriptClock,
+        goal: str,
+        *,
+        changing_loops: bool,
     ) -> None:
         self._program = program
         self._catalogue = catalogue
         self._inputs = inputs
         self._clock = clock
         self._goal = goal
+        self._changing_loops = changing_loops
+        self._loops = Loops(program.tree)
         self._table = table_of(program, catalogue)
         self._host = RunHost(self._table)
         self._calls = {call.node: call for call in read_script(program, catalogue).calls}
@@ -138,8 +155,8 @@ class _Compiler:
             step.task = self._task(step)
             step.places = self._places(step)
             step.effect = effect_of(step.call.capability, step.task.parameters)
-            if step.in_loop and step.effect is not CapabilityEffect.READS:
-                raise ScriptNotSupported("something is changed in a loop", step.use.site.line)
+            if step.in_loop:
+                self._fit_into_loop(step)
             self._steps[step.id] = step
         for step in self._steps.values():
             self._order(step)
@@ -317,6 +334,28 @@ class _Compiler:
 
         return _PLACE_IN_TITLE.sub(value, doing)
 
+    # -------------------------------------------------------------- loops
+
+    def _fit_into_loop(self, step: _Step) -> None:
+        """Refuse a loop whose calls have to take turns: all calls of a step are made before the next step starts."""
+        line = step.use.site.line
+        if step.effect is not CapabilityEffect.READS and not self._changing_loops:
+            raise ScriptNotSupported("something is changed in a loop", line)
+        beside: dict[str, int] = {}
+        for earlier in self._steps.values():
+            both_read = CapabilityEffect.READS is step.effect is earlier.effect
+            if both_read or not earlier.in_loop or not step.places & earlier.places:
+                continue
+            loops = self._loops.shared(earlier.use.node, step.use.node)
+            # Every look has to be at something of its own round, and so has every change after another one.
+            own = _targets(earlier if earlier.effect is CapabilityEffect.READS else step)
+            if loops is None or (loops and not own) or not all(self._loops.differs(own, loop) for loop in loops):
+                raise ScriptNotSupported("calls in a loop that have to take turns", line)
+            if loops:
+                beside[earlier.id] = rounds_of(loops)
+        if beside and step.task.script is not None:
+            step.task.script = step.task.script.model_copy(update={"beside": beside})
+
     # -------------------------------------------------------------- order
 
     def _places(self, step: _Step) -> frozenset[str]:
@@ -364,6 +403,20 @@ def _form_of(step: _Step, decided: Sequence[str]) -> ScriptCallForm:
     if step.in_loop:
         return ScriptCallForm.EACH
     return ScriptCallForm.MAYBE if decided or not step.sure else ScriptCallForm.ONCE
+
+
+def _targets(step: _Step) -> list[ast.expr]:
+    """What a call works on, as the script writes it: its files and folders, or for any other tool all it is given."""
+    capability = step.call.capability
+    names = {part.name: part.target for part in step.call.found.tool.parameters}
+    files = [
+        node
+        for name, node in step.call.arguments.items()
+        if takes_file(capability, names.get(name, name)) or makes_path(capability, names.get(name, name))
+    ]
+    if files or not step.call.arguments:
+        return files
+    return [ast.Tuple(elts=list(step.call.arguments.values()), ctx=ast.Load())]
 
 
 def _is_same(one: JsonValue, other: JsonValue) -> bool:

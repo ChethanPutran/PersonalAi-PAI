@@ -60,6 +60,7 @@ class ScriptRunLimits(BaseModel):
     max_loops: int = Field(default=10, ge=1, description="Steps in loops one plan may have")
     max_calls: int = Field(default=100, ge=1, description="Calls the loops of one run may make together")
     max_concurrency: int = Field(default=4, ge=1, description="Rounds of one step running at once")
+    max_changing_rounds: int = Field(default=20, ge=1, description="Rounds of one step that changes something")
 
     @classmethod
     def from_config(cls, authorization: Any) -> ScriptRunLimits:  # Any: pai.config is not imported here
@@ -68,6 +69,7 @@ class ScriptRunLimits(BaseModel):
             max_loops=authorization.script_max_loops,
             max_calls=authorization.script_max_calls,
             max_concurrency=authorization.foreach_max_concurrency,
+            max_changing_rounds=authorization.foreach_max_items,
         )
 
 

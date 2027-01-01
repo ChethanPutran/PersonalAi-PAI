@@ -365,7 +365,7 @@ text, questions); after a failed read, every step that still runs gets the value
 - **A failed round is a gap.** What needs it is a gap too, and all other rounds go on. This also holds for an `if` on a failed value: only that round is given up. If every round failed, the step failed. A gap nobody handles means that the model writes the
   reply; with `try` the step counts as handled.
 - **Limits.** `script_max_loops` (10) counts the steps in loops and is checked by the verifier. `script_max_calls` (100) counts the calls of all loops in one run; a step that would go over it fails before its first call.
-- **Planned as JSON:** a loop that changes something (P5), and a call that depends on the round before. That includes `break`, `return` or `ask` in the loop, and a loop inside `try`: there a failed call ends the loop.
+- **Planned as JSON:** a loop that changes something (unless `orchestration.script_changing_loops` is on: PAI-ORCH-045, 4.3), and a call that depends on the round before. That includes `break`, `return` or `ask` in the loop, and a loop inside `try`: there a failed call ends the loop.
 - **What a name means** is worked out per assignment (`script/variables.py`). Before, `text = server.cat(p)` and then `text = summarize(text)` in a loop looked like a value from the round before, and so did `f` in a later `[f.name for f in bad]`.
   Putting something into a list changes the list and not the thing. 1,200 random scripts still find no missing dependency.
 - `_` is allowed as a name: `for _ in range(3)`.

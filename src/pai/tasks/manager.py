@@ -28,8 +28,9 @@ from pai.orchestration.capability_resolver import CapabilityResolution, Capabili
 from pai.orchestration.capability_router import CapabilityTarget, needs_authorization
 from pai.orchestration.device_selector import DeviceSelector
 from pai.orchestration.execution_context import ExecutionContext
-from pai.planning.foreach import FOREACH_CHILD_KEY, ForeachErrorCode
+from pai.planning.foreach import CHILD_SEPARATOR, FOREACH_CHILD_KEY, ForeachErrorCode
 from pai.planning.models import TaskSpec
+from pai.planning.script.prepared import SCRIPT_ROUND_KEY
 from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.plugins.policies import ADMIN_ASKS_KEY, ASK_EACH_USE_REASON, PluginPolicyService
 from pai.security.authorization.context import ScopeContext
@@ -440,6 +441,22 @@ class TaskManager(Manager):
         task.mark_completed(result)
         task.metadata["reconciled_late_result"] = True
         task.metadata.pop("may_have_run", None)
+
+    async def _owned_by_earlier_run(self, spec: TaskSpec, context: ExecutionContext, fingerprint: str) -> Task | None:
+        """The task an earlier run of the goal already has for this step.
+
+        A round of a loop is known by what it asks for and not by its number, which moves when another step returns
+        something else this time; each earlier task stands for one round only."""
+        owned: dict[str, str] = getattr(context, "adopted_tasks", None) or {}
+        round_ = (spec.metadata or {}).get(SCRIPT_ROUND_KEY)
+        if round_ is None:
+            return await self.store.get(owned[spec.id]) if spec.id in owned else None
+        for step in [name for name in owned if name.startswith(f"{round_['parent']}{CHILD_SEPARATOR}")]:
+            task = await self.store.get(owned[step])
+            if task is not None and (task.metadata or {}).get(CONTENT_HASH_KEY) == fingerprint and step in owned:
+                del owned[step]
+                return task
+        return None
 
     async def join_existing(self, task: Task, wait: bool) -> TaskResult | None:
         if not wait:
@@ -870,16 +887,12 @@ class TaskManager(Manager):
             idempotency_key = f"{idempotency_key}#{fingerprint}"
         task_spec = dataclasses.replace(task_spec, metadata={**dict(task_spec.metadata or {}), CONTENT_HASH_KEY: fingerprint})
         # A resumed plan adopts the task an earlier run of the goal already owns (see ExecutionContext.adopted_tasks).
-        adopted_id = (getattr(context, "adopted_tasks", None) or {}).get(task_id)
-        if adopted_id:
-            adopted = await self.store.get(adopted_id)
-            if adopted is not None:
-                logger.info(
-                    "Task {} of step {} is already owned by an earlier run: joining, not sending again",
-                    adopted.id,
-                    task_id,
-                )
-                return await self.join_existing(adopted, wait)
+        adopted = await self._owned_by_earlier_run(task_spec, context, fingerprint)
+        if adopted is not None:
+            logger.info(
+                "Task {} of step {} is already owned by an earlier run: joining, not sending again", adopted.id, task_id
+            )
+            return await self.join_existing(adopted, wait)
         # The check and the create are separated by awaits (capability resolution, authorization), so two
         # concurrent run()s of one key both passed the check and both executed. Claim the key BEFORE checking
         # (no await between seeing it free and taking it): the second caller waits for the first one's task to

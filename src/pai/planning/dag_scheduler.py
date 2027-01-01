@@ -98,6 +98,7 @@ from pai.planning.script.prepared import (
 )
 from pai.planning.step_summary import summarize_output
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_tainted, output_untrusted, tainted_inputs
+from pai.security.risk.effects import CapabilityEffect, effect_of
 from pai.tasks.failure import FailureClass, classify_failure
 from pai.tasks.lifecycle import TaskControlError
 from pai.tasks.manager import TaskManager
@@ -590,17 +591,23 @@ class DAGScheduler(Lifecycle):
                     f"dag.rounds:{parent.id}", task_id=parent.id, capability=parent.capability, items=len(rounds)
                 ) as span:
                     loop_calls += len(rounds)
-                    if loop_calls > self.script_limits.max_calls:  # never cut: a part is not passed off as the whole
-                        line = parent.script.line if parent.script is not None else 1
-                        problem = ScriptStepError(
-                            ForeachErrorCode.TOO_MANY,
-                            line,
-                            f"the loops would make {loop_calls} calls; at most {self.script_limits.max_calls} may run",
+                    limits = self.script_limits
+                    changes = effect_of(parent.capability or "", parent.parameters) is not CapabilityEffect.READS
+                    too_many = ""  # never cut: a part is not passed off as the whole
+                    if loop_calls > limits.max_calls:
+                        too_many = f"the loops would make {loop_calls} calls; at most {limits.max_calls} may run"
+                    elif changes and len(rounds) > limits.max_changing_rounds:
+                        too_many = (
+                            f"the loop would change {len(rounds)} things; at most {limits.max_changing_rounds} may be"
                         )
+                    if too_many:
+                        line = parent.script.line if parent.script is not None else 1
+                        problem = ScriptStepError(ForeachErrorCode.TOO_MANY, line, too_many)
                         span.set_error(str(problem))
                         return _script_problem(parent.id, problem)
                     children = [_round_child(parent, index, one, len(rounds)) for index, one in enumerate(rounds)]
-                    return await run_children(parent, children, self.script_limits.max_concurrency, span)
+                    # What changes something happens in the order of the script.
+                    return await run_children(parent, children, 1 if changes else limits.max_concurrency, span)
 
             async def run_children(
                 parent: TaskSpec, children: Sequence[_Child], concurrency: int, fan_span: Span | NoOpSpan
@@ -724,7 +731,7 @@ class DAGScheduler(Lifecycle):
                     for tid, t in task_map.items():
                         if tid in started or tid in skipped:
                             continue
-                        bad = [d for d in t.depends_on if d in failed or d in skipped]
+                        bad = [d for d in t.depends_on if d in failed or d in skipped or _has_lost(t, d, ended.get(d))]
                         unknown = _unknown_deps(t)
                         if bad or unknown:
                             reason = f"dependency failed: {bad}" if bad else f"unknown dependency: {unknown}"
@@ -872,8 +879,10 @@ class DAGScheduler(Lifecycle):
             failed_errors: dict[str, str] = {}  # task id -> why it failed (for the trace: the span of a task that
             try:  # never ran, or died before its own span, has no other record)
                 while True:
-                    _propagate_skips()
                     if script is not None:
+                        _note_ended()
+                    _propagate_skips()
+                    if script is not None:  # also what was just skipped
                         _note_ended()
                     # Launch everything whose dependencies are ALL complete — right
                     # now, regardless of unrelated tasks still running.
@@ -1719,6 +1728,12 @@ def _with_source(spec: TaskSpec, step: str) -> TaskSpec:
 def _is_handled(spec: TaskSpec | None) -> bool:
     """Whether its script says what to do when this step fails (``try``), so that its failure is not the plan's."""
     return spec is not None and spec.script is not None and spec.script.in_try
+
+
+def _has_lost(spec: TaskSpec, step: str, before: StepOutcome | None) -> bool:
+    """Whether ``step`` is a loop that ``spec`` needs to have worked, and it did not work in every round. In the same loop
+    that is looked at round by round (``ScriptRunner``)."""
+    return before is not None and before.has_gaps and spec.script is not None and step not in spec.script.beside
 
 
 def _is_open(spec: TaskSpec) -> bool:

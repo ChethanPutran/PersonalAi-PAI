@@ -104,6 +104,7 @@ class Planner(Lifecycle):
     requirement_checklist: bool = False
     plan_check_llm: bool = False
     plan_language: PlanLanguage = PlanLanguage.JSON
+    script_changing_loops: bool = False
 
     def __init__(
         self,
@@ -528,7 +529,7 @@ class Planner(Lifecycle):
 
     async def _plan_as_script(self, goal: str, context: dict[str, Any], span: Any) -> Plan | None:
         """The plan as a script (PAI-ORCH-042), or the question to ask instead. ``None``: plan as JSON."""
-        plan = await self.script_planner.plan(goal, context)
+        plan = await self.script_planner.plan(goal, context, changing_loops=self.script_changing_loops)
         if plan is None:
             span.set_attribute("plan_language", "json after script")
             await self._status(context, "Planning another way...")

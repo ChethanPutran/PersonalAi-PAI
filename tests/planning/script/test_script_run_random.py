@@ -194,6 +194,7 @@ def in_python(script: str, world: World) -> tuple[str, bool]:
         cat=lambda path: world.files_read(fleet.SERVER, path)["content"],
         grep_count=lambda pattern, path: world.files_grep(fleet.SERVER, pattern, path)["matches"],
         cp=lambda source, target: world.files_copy(fleet.SERVER, source, target),
+        rm=lambda path: world.files_delete(fleet.SERVER, path),
         open=opened,
     )
     names = {

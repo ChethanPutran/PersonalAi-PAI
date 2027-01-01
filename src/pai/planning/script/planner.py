@@ -72,12 +72,14 @@ class ScriptPlanner:
         """Whether this is a new request and not one that goes on from earlier steps."""
         return not any(context.get(key) for key in _GOES_ON)
 
-    async def plan(self, goal: str, context: dict[str, Any]) -> Plan | None:
-        """The verified plan, or ``None`` when the goal has to be planned as JSON. Never raises."""
+    async def plan(self, goal: str, context: dict[str, Any], *, changing_loops: bool = False) -> Plan | None:
+        """The verified plan, or ``None`` when the goal has to be planned as JSON. Never raises.
+
+        ``changing_loops``: a loop may change something (``orchestration.script_changing_loops``)."""
         drafts: list[_Draft] = []
 
         async def look(written: WrittenScript) -> list[ScriptIssue]:
-            draft = _Draft(written.text, self._plan_of(goal, context, written))
+            draft = _Draft(written.text, self._plan_of(goal, context, written, changing_loops=changing_loops))
             drafts.append(draft)
             return await self._issues(goal, written, draft.plan)
 
@@ -110,10 +112,12 @@ class ScriptPlanner:
     # -------------------------------------------------------------- the plan
 
     @staticmethod
-    def _plan_of(goal: str, context: dict[str, Any], written: WrittenScript) -> Plan:
+    def _plan_of(goal: str, context: dict[str, Any], written: WrittenScript, *, changing_loops: bool) -> Plan:
         """The plan of a script: its steps and the reply, or only the reply or question of a script without steps."""
         clock = ScriptClock(start=datetime.now(UTC), timezone=written.inputs.timezone)
-        compiled = compile_script(written.program, written.catalogue, written.inputs, clock, goal)
+        compiled = compile_script(
+            written.program, written.catalogue, written.inputs, clock, goal, changing_loops=changing_loops
+        )
         metadata: dict[str, Any] = {"planner": "script"}
         if compiled.tasks:
             metadata[SCRIPT_KEY] = compiled.record.model_dump(mode="json")

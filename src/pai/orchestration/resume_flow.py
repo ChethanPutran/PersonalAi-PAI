@@ -19,17 +19,21 @@ from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.failure_report import outcome_for_trace
 from pai.orchestration.hierarchical_flow import HierarchicalFlow
 from pai.orchestration.request_strategy import REQUEST_STRATEGY, own_steps
-from pai.planning.models import Plan, TaskSpec
+from pai.planning.foreach import child_id
+from pai.planning.models import Plan, ScriptCallForm, TaskSpec
 from pai.planning.script.record import SCRIPT_KEY
 from pai.planning.script.runner import ScriptRunner, StoredScriptError
 from pai.planning.strategies import StrategyChoice, StrategyChosenBy, StrategyRegistry
 from pai.planning.strategies.hierarchical import HierarchicalStrategy
 from pai.plans.record import spec_from_record
 from pai.plans.resume import PlanResumeError, ResumeJob, request_id_of, request_ids_of
+from pai.security.risk.effects import CapabilityEffect, effect_of
 from pai.skills.run import LAUNCH_RECORD_KEY, SkillStrategy
 from pai_trace.tracer import get_tracer
 
 NOT_USABLE = "This plan was written for an earlier version of PAI."
+#: As many rounds as ``security.authorization.foreach_max_items`` can allow a loop that changes something.
+MAX_ROUNDS = 100
 OnDone = Callable[[ResumeJob, Any], Awaitable[None]]
 
 
@@ -70,7 +74,8 @@ async def carried_state(
     """What a resume or a retry carries over from earlier runs of the goal: the stored output of every step that
     completed (``prior``), and the runtime task of every other step an earlier run still owns (``adopted``: recovery
     re-queued it after a restart, it finished, or recovery refused to re-send it), which is joined, never sent again
-    under the new run's idempotency key (ISS-0269)."""
+    under the new run's idempotency key (ISS-0269). Also the rounds of a loop that changes something: what was
+    changed once is not changed again."""
     request_ids = request_ids_of(rows, row["goal_id"])
     found = await task_manager.attempt_repo.latest_completed_outputs(request_ids, user_id=user_id, stage=row["stage"])
     prior = {sid: v for sid, v in found.items() if sid in {s.id for s in specs}}
@@ -79,12 +84,21 @@ async def carried_state(
     if callable(adopt):
         adopted = await adopt(
             request_ids,
-            [s.id for s in specs if s.id not in prior],
+            [name for s in specs if s.id not in prior for name in (s.id, *_rounds_that_change(s))],
             stage=row["stage"],
             user_id=user_id,
             session_id=row["session_id"],
         )
     return prior, adopted
+
+
+def _rounds_that_change(spec: TaskSpec) -> list[str]:
+    """The ids the rounds of a step in a loop can have, when it changes something."""
+    if spec.script is None or spec.script.form is not ScriptCallForm.EACH:
+        return []
+    if effect_of(spec.capability or "", spec.parameters) is CapabilityEffect.READS:
+        return []
+    return [child_id(spec.id, index) for index in range(MAX_ROUNDS)]
 
 
 class ResumeFlow:

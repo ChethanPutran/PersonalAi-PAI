@@ -517,7 +517,7 @@ class _Walk:
             self._change(node.func.value, parts, control)
             opened = chained_open(node, self._program.references)
             if opened is not None and node.func.attr == WRITE_METHOD:
-                self._calls[opened].given[CONTENT] = others
+                self._calls[opened].given[CONTENT] = others - {opened}  # the file itself is not part of the text
 
     def _call_function(
         self, function: ast.FunctionDef, node: ast.Call, control: _Sources, around: frozenset[Around]

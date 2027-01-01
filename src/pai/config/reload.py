@@ -10,7 +10,7 @@ swapped safely and says plainly what cannot:
                           web_search, maps, generation (providers, keys, auto order)                       -> their services
                           tracing.*, context.summary, memory.curation, appearance, alerts, backups schedule   -> their owners (see LIVE_GROUPS)
                           orchestration.planning_strategy (+ staged_planning_max_stages)      -> TaskOrchestrator.strategies
-                          orchestration.plan_language                                          -> Planner.plan_language
+                          orchestration.plan_language, script_changing_loops                   -> Planner
                           orchestration.script_group_approvals                                 -> TaskOrchestrator
                           orchestration.capability_* (how the planner's tools are chosen)  -> GoalDecomposer.capability_retriever
   needs a restart         everything else (ports, database, storage, security, executors, ...)
@@ -51,6 +51,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
         "orchestration.planning_strategy",
         "orchestration.plan_language",
         "orchestration.script_group_approvals",
+        "orchestration.script_changing_loops",
         "orchestration.staged_planning_max_stages",
         "orchestration.hierarchical_max_steps",
         "orchestration.hierarchical_max_tasks_per_step",

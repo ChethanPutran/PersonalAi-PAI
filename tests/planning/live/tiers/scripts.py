@@ -37,6 +37,7 @@ class ScriptStep:
 async def plan_script(planner: Any, goal: str, context: dict[str, Any], expect: Expect) -> tuple[str, list[Failure]]:
     """Plan and score one request. Returns what was planned, as text, and what is wrong with it."""
     planner.plan_language = PlanLanguage.SCRIPT
+    planner.script_changing_loops = True
     plan: Plan = await planner.create_plan(goal, context)
     steps = [
         ScriptStep(task.capability or "", task.preferred_device)
