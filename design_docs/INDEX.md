@@ -78,8 +78,8 @@
 | PAI-ORCH-039 | [Intelligent Executor](01_orchestration/execution_engine/intelligent_executor.md) | Draft | **In Progress** (phase 0 done) |
 | PAI-ORCH-040 | [From Planner to Assistant](01_orchestration/assistant_direction.md) | Draft | **Not Started** (stage 1 is PAI-ORCH-039) |
 | PAI-ORCH-041 | [Tool Search](01_orchestration/dag_planner/tool_search.md) | Draft | **Not Started** |
-| PAI-ORCH-042 | [Script Plans](01_orchestration/dag_planner/script_plans.md) | Draft | **Not Started** (all phases designed) |
-| PAI-ORCH-043 | [Script Language and Interpreter](01_orchestration/dag_planner/script_language.md) | Draft | **Not Started** (P1) |
+| PAI-ORCH-042 | [Script Plans](01_orchestration/dag_planner/script_plans.md) | Draft | **In Progress** (P1 built, nothing uses it; all phases designed) |
+| PAI-ORCH-043 | [Script Language and Interpreter](01_orchestration/dag_planner/script_language.md) | Draft | **Implemented** (P1; nothing uses it yet) |
 | PAI-ORCH-044 | [Script Compiler](01_orchestration/dag_planner/script_compiler.md) | Draft | **Not Started** (P2, P3, P4, P6) |
 | PAI-ORCH-045 | [Script Approvals, Schedules and `this_device`](01_orchestration/dag_planner/script_approvals_and_schedules.md) | Draft | **Not Started** (P4, P5, P7, P8) |
 | PAI-ORCH-046 | [Scripts and the Assistant Stages; Removal](01_orchestration/dag_planner/script_takeover.md) | Draft | **Not Started** (P0, P9, P10) |

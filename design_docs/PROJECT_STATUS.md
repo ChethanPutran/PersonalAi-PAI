@@ -156,6 +156,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2027-01-01 | Script plans phase P1 (PAI-ORCH-043): the script language and its interpreter, `src/pai/planning/script/`. It checks a script and works out the arguments of its calls from the results known so far; it runs nothing. Compared with real Python on random scripts. Nothing in PAI uses it yet |
 | 2026-12-31 | Designed, no code: script plans, where the model writes a short Python script and PAI compiles it to tasks. All phases, from the language to the removal of what JSON plans leave unused (PAI-ORCH-042 to 046, ADR-0006 accepted). Found on the way: ISS-0519, ISS-0520 |
 | 2026-12-30 | Speech-to-text on the phone or desktop, chosen per device (PAI-LLM-004, section 3.5.3) |
 | 2026-12-30 | Voices on the phone or desktop, chosen per device; the server's voice can be picked in the app (PAI-LLM-004, section 3.5.4) |

@@ -169,6 +169,18 @@ class AuditConfig(BaseModel):
     )
 
 
+class ScriptConfig(BaseModel):
+    """What one script plan may cost (PAI-ORCH-043). The other bounds of a script are fixed: ``ScriptLimits``."""
+
+    max_text_chars: int = Field(default=12_000, ge=1_000, le=50_000, description="Longest script, in characters.")
+    max_operations: int = Field(
+        default=200_000, ge=10_000, le=2_000_000, description="Work one evaluation of a script may do."
+    )
+    max_seconds: float = Field(
+        default=1.0, ge=0.1, le=10.0, description="Seconds one evaluation of a script may take."
+    )
+
+
 class SecurityConfig(BaseModel):
     """Security configuration."""
 
@@ -176,3 +188,4 @@ class SecurityConfig(BaseModel):
     authorization: AuthorizationConfig = AuthorizationConfig()
     encryption: EncryptionConfig = EncryptionConfig()
     audit: AuditConfig = AuditConfig()
+    script: ScriptConfig = Field(default=ScriptConfig(), description="Limits of script plans.")
