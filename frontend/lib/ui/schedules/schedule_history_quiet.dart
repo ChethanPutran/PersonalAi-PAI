@@ -144,7 +144,7 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
         ],
       );
     }
-    if (_tasks.isEmpty) {
+    if (_runs.isEmpty) {
       return Text(
         'No runs yet. Each time this fires, its task will appear here.',
         key: const Key('history-empty'),
@@ -160,8 +160,9 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
     final d = context.design;
     final p = context.pai;
     final s = _quietSchedule;
-    final done = _tasks.where((t) => t.status == TaskStatus.completed).length;
-    final failed = _tasks.where((t) => t.status == TaskStatus.failed).length;
+    final tasks = [for (final r in _runs) r.task];
+    final done = tasks.where((t) => t.status == TaskStatus.completed).length;
+    final failed = tasks.where((t) => t.status == TaskStatus.failed).length;
     Widget stat(String label, String value, Color color) => Expanded(
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -219,7 +220,7 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
                           else ...[
                             Row(
                               children: [
-                                stat('Runs shown', '${_tasks.length}', p.strong),
+                                stat('Runs shown', '${_runs.length}', p.strong),
                                 const SizedBox(width: 10),
                                 stat('Done', '$done', p.green),
                                 const SizedBox(width: 10),
@@ -235,9 +236,9 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
                               ),
                               child: Column(
                                 children: [
-                                  for (var i = 0; i < _tasks.length; i++) ...[
+                                  for (var i = 0; i < _runs.length; i++) ...[
                                     if (i > 0) Divider(height: 1, thickness: 1, indent: 14, color: d.hairline),
-                                    _desktopRun(context, _tasks[i]),
+                                    _desktopRun(context, _runs[i]),
                                   ],
                                 ],
                               ),
@@ -283,11 +284,12 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
     };
   }
 
-  Widget _desktopRun(BuildContext context, Task t) {
+  Widget _desktopRun(BuildContext context, ScheduleRun run) {
+    final t = run.task;
     final d = context.design;
     final p = context.pai;
     final (label, color) = _statusOf(context, t, phone: false);
-    final open = _quietOpen == t.id;
+    final open = _openRun == t.id;
     final when = t.createdAt.toLocal();
     final stamp = '${when.year}-${_two(when.month)}-${_two(when.day)} ${_two(when.hour)}:${_two(when.minute)}';
     return Column(
@@ -295,7 +297,7 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
       children: [
         InkWell(
           key: Key('history-run-${t.id}'),
-          onTap: () => _set(() => _quietOpen = open ? null : t.id),
+          onTap: () => _set(() => _openRun = open ? null : t.id),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
@@ -351,7 +353,10 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
                   Text(t.error!, style: PaiText.mono(size: 12.5, color: p.red)),
                 ],
                 const SizedBox(height: 8),
-                PaiLink('Open task', key: Key('history-open-${t.id}'), onTap: () => _openTask(t)),
+                if (run.steps.length > 1)
+                  _runSteps(context, run, _openTask)
+                else
+                  PaiLink('Open task', key: Key('history-open-${t.id}'), onTap: () => _openTask(t)),
               ],
             ),
           ),
@@ -380,7 +385,8 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
       ScheduleRisk.high => ('High risk', p.red),
       ScheduleRisk.critical => ('Critical', p.red),
     };
-    final params = s.parameters.entries.map((e) => '${e.key}: ${e.value}').join('\n');
+    final script = _script(s);
+    final params = script != null ? '' : s.parameters.entries.map((e) => '${e.key}: ${e.value}').join('\n');
     Widget fact(String k, Widget v) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(
@@ -513,6 +519,28 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
             ],
           ),
         ),
+        if (script != null) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: d.grouped,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: d.hairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'What it does',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.strong),
+                ),
+                const SizedBox(height: 10),
+                script,
+              ],
+            ),
+          ),
+        ],
         if (widget.onEdit != null || widget.onToggle != null) ...[
           const SizedBox(height: 14),
           Row(
@@ -557,7 +585,11 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
     final p = context.pai;
     final s = _quietSchedule;
     final since = PaiClock.now().subtract(const Duration(days: 30));
-    final month = _tasks.where((t) => t.createdAt.isAfter(since)).toList();
+    final month = [
+      for (final r in _runs)
+        if (r.task.createdAt.isAfter(since)) r.task,
+    ];
+    final script = _script(s);
     final monthFailed = month.where((t) => t.status == TaskStatus.failed).length;
     final next = s.enabled && s.nextFireAt != null ? _runWhen(s.nextFireAt!) : (s.enabled ? 'Not planned' : 'Off');
     final state = _stateBody(context);
@@ -599,6 +631,17 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
               onPressed: () => _act(widget.onApprove),
             ),
           ],
+          if (script != null) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
+              child: Text('What it does', style: TextStyle(fontSize: 13, color: p.muted)),
+            ),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: context.design.raised, borderRadius: BorderRadius.circular(12)),
+              child: script,
+            ),
+          ],
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
             child: Text('History', style: TextStyle(fontSize: 13, color: p.muted)),
@@ -606,7 +649,7 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
           if (state != null)
             state
           else ...[
-            PaiGroup(dividerIndent: 38, children: [for (final t in _tasks) _phoneRun(context, t)]),
+            PaiGroup(dividerIndent: 38, children: [for (final r in _runs) ..._phoneRun(context, r)]),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
               child: Text(
@@ -653,7 +696,10 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
     );
   }
 
-  Widget _phoneRun(BuildContext context, Task t) {
+  List<Widget> _phoneRun(BuildContext context, ScheduleRun run) {
+    final t = run.task;
+    final several = run.steps.length > 1;
+    final open = several && _openRun == t.id;
     final (label, color) = _statusOf(context, t, phone: true);
     final String sub;
     if (t.status == TaskStatus.failed) {
@@ -661,9 +707,9 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
     } else if (t.status == TaskStatus.cancelled) {
       sub = 'Missed run, too late to run';
     } else {
-      sub = 'Sent to $_where';
+      sub = several ? '${run.steps.length} steps · $_where' : 'Sent to $_where';
     }
-    return PaiRow(
+    final row = PaiRow(
       key: Key('history-run-${t.id}'),
       leading: Container(
         width: 8,
@@ -672,11 +718,15 @@ extension _QuietHistory on _ScheduleHistoryScreenState {
       ),
       title: _runWhen(t.createdAt),
       subtitle: sub,
-      onTap: () => _openTask(t),
+      onTap: several ? () => _set(() => _openRun = open ? null : t.id) : () => _openTask(t),
       trailing: Text(
         label,
         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color),
       ),
     );
+    return [
+      row,
+      if (open) Padding(padding: const EdgeInsets.fromLTRB(38, 4, 16, 8), child: _runSteps(context, run, _openTask)),
+    ];
   }
 }

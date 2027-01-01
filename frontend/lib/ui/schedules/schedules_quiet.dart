@@ -80,15 +80,18 @@ String _dayWords(DateTime d) {
 
 String _whenWords(DateTime d) => '${_dayWords(d)} ${_hhmm(d)}';
 
-/// The tile for an automation: a bell for a reminder, else the plugin's own tile.
-(PaiGlyph, Color) _scheduleTile(Schedule s) =>
-    s.isReminder ? (PaiGlyphs.bell, PaiTileColors.teal) : pluginTile(s.capability.split('.').first);
+/// The tile for an automation: a bell for a reminder, a prompt for a script, else the plugin's own tile.
+(PaiGlyph, Color) _scheduleTile(Schedule s) => s.isReminder
+    ? (PaiGlyphs.bell, PaiTileColors.teal)
+    : s.script != null
+    ? (PaiGlyphs.terminal, PaiTileColors.indigo)
+    : pluginTile(s.capability.split('.').first);
 
 extension _QuietSchedules on _SchedulesScreenState {
   Schedule? get _quietSelectedSchedule =>
       _schedules.where((s) => s.id == _quietSelected).firstOrNull ?? _schedules.firstOrNull;
 
-  Future<List<Task>> _historyOf(Schedule s) => _quietHistory[s.id] ??= widget.service.getHistory(s.id);
+  Future<List<ScheduleRun>> _historyOf(Schedule s) => _quietHistory[s.id] ??= widget.service.getRuns(s.id);
 
   Widget _quietBuild(BuildContext context) {
     final d = context.design;
@@ -602,12 +605,17 @@ class _QuietSchedulePane extends StatelessWidget {
                 label('Runs on its own'),
                 _approval(context, consent),
               ],
+              if (s.script case final script?) ...[
+                const SizedBox(height: 18),
+                label('What it does'),
+                ScheduledScriptView(script: script, deviceName: state._deviceName, said: s.lastRunSaid),
+              ],
               const SizedBox(height: 18),
               label(
                 'Recent runs',
                 trailing: PaiLink('History', key: const Key('automation-history'), onTap: () => state._openHistory(s)),
               ),
-              FutureBuilder<List<Task>>(
+              FutureBuilder<List<ScheduleRun>>(
                 future: state._historyOf(s),
                 builder: (context, snap) => _recentRuns(context, snap),
               ),
@@ -699,13 +707,13 @@ class _QuietSchedulePane extends StatelessWidget {
     );
   }
 
-  Widget _recentRuns(BuildContext context, AsyncSnapshot<List<Task>> snap) {
+  Widget _recentRuns(BuildContext context, AsyncSnapshot<List<ScheduleRun>> snap) {
     final p = context.pai;
     final d = context.design;
     if (snap.hasError) {
       return Text('Could not load the runs.', style: TextStyle(fontSize: 12.5, color: p.muted));
     }
-    final tasks = snap.data;
+    final tasks = snap.data?.map((r) => r.task).toList();
     if (tasks == null) return const SizedBox(height: 22);
     if (tasks.isEmpty) {
       return Text(

@@ -12,8 +12,10 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from pai.common.enums.integrations import SERVER_TARGET
 from pai.planning.models import TaskSpec
 from pai.planning.script.record import ScriptRecord
+from pai.planning.script.unattended import NOTIFICATION
 
 #: The action of a schedule that runs a script. It is no capability: nothing can plan or call it.
 SCRIPT_RUN = "script.run"
@@ -63,10 +65,47 @@ class ScheduledScript(BaseModel):
         return [TaskSpec.from_dict(task) for task in self.tasks]
 
 
+class ShownStep(BaseModel):
+    """One step of a scheduled script, as the user reads it before approving."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    title: str
+    device: str | None = Field(description="Where it runs; PAI itself is ``self``. None: wherever the user is then")
+    open: dict[str, str] = Field(description="What each run works out, as the script writes it, by parameter")
+    uses: list[int] = Field(description="Numbers of the steps whose results it uses, from 1")
+
+
+class ShownScript(BaseModel):
+    """A scheduled script as the API gives it in place of its stored parameters."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    steps: list[ShownStep]
+    script: str
+
+    @classmethod
+    def of(cls, stored: ScheduledScript) -> ShownScript:
+        """What ``stored`` does, step by step, and its text."""
+        steps = stored.steps()
+        number = {step.id: at for at, step in enumerate(steps, 1)}
+        return cls(steps=[_shown(step, number) for step in steps], script=stored.record.text)
+
+
+def _shown(step: TaskSpec, number: Mapping[str, int]) -> ShownStep:
+    call = step.script
+    return ShownStep(
+        title=step.title,
+        device=step.preferred_device or (None if step.capability == NOTIFICATION else SERVER_TARGET),
+        open=dict(call.computed) if call is not None else {},
+        uses=[number[one] for one in (call.reads if call is not None else ()) if one in number],
+    )
+
+
 def readable(parameters: Mapping[str, Any]) -> dict[str, Any]:
     """The parameters of a scheduled script as they are shown: what it does, and the script itself."""
     try:
         script = ScheduledScript.stored_in(parameters)
     except ValueError:
         return {}
-    return {"steps": [step.title for step in script.steps()], "script": script.record.text}
+    return ShownScript.of(script).model_dump(mode="json")

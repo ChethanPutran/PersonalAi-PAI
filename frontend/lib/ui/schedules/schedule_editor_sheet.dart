@@ -7,8 +7,10 @@ import 'package:pai_mobile/profile/profile_service.dart';
 
 import '../../models/schedule.dart';
 import '../../models/schedule_capability.dart';
+import '../../models/scheduled_script.dart';
 import '../../schedules/param_form.dart';
 import '../../schedules/schedule_service.dart';
+import '../../schedules/script_versions.dart';
 import '../../schedules/schedule_timing.dart';
 import '../plugins/plugins_screen.dart' show pluginTile;
 import '../theme/theme.dart';
@@ -16,6 +18,7 @@ import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
 import 'capability_picker.dart';
 import 'consent_widgets.dart';
+import 'scheduled_script_view.dart';
 import 'param_form_fields.dart';
 
 part 'schedule_editor_quiet.dart';
@@ -151,6 +154,12 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
   String? _error;
 
   bool get _editing => widget.existing != null;
+
+  /// The script of the schedule being edited: its title and times can be changed here, what it does cannot.
+  late final ScheduledScript? _script = widget.existing?.script;
+
+  /// Whether the form is for a plugin action, with its picker, device and parameters.
+  bool get _picksAction => _kind == ActionKind.plugin && _script == null;
   DateTime get _now => PaiClock.now();
 
   @override
@@ -178,7 +187,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     if (s == null) _titleCtrl.text = widget.initialTitle ?? '';
     _loadTimezone();
     _loadDevices();
-    if (_kind == ActionKind.plugin) _loadCapabilities();
+    if (_picksAction) _loadCapabilities();
   }
 
   @override
@@ -307,6 +316,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
   }
 
   String get _deviceLabel {
+    if (_script case final script?) return scriptDevicesLabel(script, _deviceName);
     if (_kind == ActionKind.reminder) {
       return _reminderDeviceId == null ? 'any online device' : _deviceName(_reminderDeviceId!);
     }
@@ -376,7 +386,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     if (title.isEmpty) errors['title'] = 'Title is required';
 
     Map<String, dynamic>? params;
-    if (_kind == ActionKind.plugin) {
+    if (_picksAction) {
       if (_capability == null) {
         errors['capability'] = 'Choose an action';
       } else if (!_capability!.schedulable) {
@@ -425,8 +435,10 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
           misfireGraceSeconds: _graceSeconds != s.misfireGraceSeconds ? _graceSeconds : null,
           clearMisfireGrace: _graceSeconds == null && s.misfireGraceSeconds != null,
           // Only send what actually changed: these three reset an existing approval.
-          capability: (_kind == ActionKind.plugin && _capability!.id != s.capability) ? _capability!.id : null,
-          parameters: _kind == ActionKind.plugin
+          capability: (_picksAction && _capability!.id != s.capability) ? _capability!.id : null,
+          parameters: _script != null
+              ? null
+              : _kind == ActionKind.plugin
               ? ((_capability!.id != s.capability || _paramsChanged(params, s)) ? params : null)
               : {'title': title, 'body': body ?? ''},
           targetDeviceId: _kind == ActionKind.plugin
@@ -491,11 +503,19 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
   Future<void> _approve() async {
     final s = _current;
     if (s == null) return;
+    final earlier = s.script == null ? null : await _earlierVersion(s);
+    if (!mounted) return;
     final days = await showApproveConsentDialog(
       context,
       ApprovalRequest.fromSchedule(
         s,
-        deviceLabel: s.targetDeviceId == null ? 'any online device' : _deviceName(s.targetDeviceId!),
+        deviceLabel: s.script != null
+            ? _deviceLabel
+            : s.targetDeviceId == null
+            ? 'any online device'
+            : _deviceName(s.targetDeviceId!),
+        deviceName: _deviceName,
+        earlier: earlier,
       ),
     );
     if (days == null || !mounted) return; // cancelled: nothing is approved
@@ -518,6 +538,16 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
         _error = 'Approval failed: $e';
         _approving = false;
       });
+    }
+  }
+
+  /// The script [s] may be a new version of. Without the list there is nothing to compare with: the whole script shows.
+  Future<Schedule?> _earlierVersion(Schedule s) async {
+    try {
+      return earlierVersion(s, await widget.service.list());
+    } catch (e) {
+      debugPrint('[ScheduleEditor] loading the other schedules failed: ${e.runtimeType}: $e');
+      return null;
     }
   }
 
@@ -574,6 +604,8 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     final saved = _saved;
     final heading = saved != null
         ? 'Saved'
+        : _script != null
+        ? 'Edit script'
         : _editing
         ? (_kind == ActionKind.plugin ? 'Edit plugin action' : 'Edit reminder')
         : (_kind == ActionKind.plugin ? 'New plugin action' : 'New reminder');
@@ -663,26 +695,27 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
 
     return [
       // 1. Action selector
-      SegmentedButton<ActionKind>(
-        showSelectedIcon: false,
-        style: const ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(0, 48))),
-        segments: const [
-          ButtonSegment(value: ActionKind.reminder, icon: Icon(Icons.alarm), label: Text('Reminder')),
-          ButtonSegment(value: ActionKind.plugin, icon: Icon(Icons.bolt), label: Text('Plugin action')),
-        ],
-        selected: {_kind},
-        onSelectionChanged: _editing
-            ? null
-            : (s) {
-                setState(() {
-                  _kind = s.first;
-                  _fieldErrors = const {};
-                  _banner = const [];
-                });
-                if (_kind == ActionKind.plugin && _caps.isEmpty && !_capsLoading) _loadCapabilities();
-              },
-      ),
-      const SizedBox(height: PaiSpacing.lg),
+      if (_script == null)
+        SegmentedButton<ActionKind>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(0, 48))),
+          segments: const [
+            ButtonSegment(value: ActionKind.reminder, icon: Icon(Icons.alarm), label: Text('Reminder')),
+            ButtonSegment(value: ActionKind.plugin, icon: Icon(Icons.bolt), label: Text('Plugin action')),
+          ],
+          selected: {_kind},
+          onSelectionChanged: _editing
+              ? null
+              : (s) {
+                  setState(() {
+                    _kind = s.first;
+                    _fieldErrors = const {};
+                    _banner = const [];
+                  });
+                  if (_kind == ActionKind.plugin && _caps.isEmpty && !_capsLoading) _loadCapabilities();
+                },
+        ),
+      if (_script == null) const SizedBox(height: PaiSpacing.lg),
 
       // 2. Title / details
       HudTextField(
@@ -704,7 +737,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
       const SizedBox(height: 16),
 
       // 3. Plugin action: capability, device, parameters, consent
-      if (plugin) ..._pluginSection(context),
+      if (_script != null) ..._scriptSection(context) else if (plugin) ..._pluginSection(context),
 
       // 4. Timing
       DropdownButtonFormField<RepeatChoice>(
@@ -793,12 +826,12 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
       if (_fieldErrors['interval_seconds'] != null) _errorText(context, _fieldErrors['interval_seconds']!),
 
       // 5. Summary
-      if (plugin && _capability != null) ...[
+      if (_summaryWords case final words?) ...[
         const SizedBox(height: PaiSpacing.sm),
         Semantics(
           container: true,
           child: Text(
-            'Runs ${_capability!.label} on $_deviceLabel ${describeTiming(_effectiveTiming)}.',
+            words,
             key: const Key('editor-summary'),
             style: theme.textTheme.bodyMedium?.copyWith(color: context.pai.strong),
           ),
@@ -817,6 +850,28 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
       ),
     ];
   }
+
+  /// What will run where and when, once it is known what runs.
+  String? get _summaryWords {
+    final what = _script != null ? 'the script' : _capability?.label;
+    if (_kind != ActionKind.plugin || what == null) return null;
+    return 'Runs $what on $_deviceLabel ${describeTiming(_effectiveTiming)}.';
+  }
+
+  /// A script: what it does, to read, and its approval.
+  List<Widget> _scriptSection(BuildContext context) => [
+    Text('What it does', style: Theme.of(context).textTheme.titleSmall),
+    const SizedBox(height: PaiSpacing.sm),
+    ScheduledScriptView(script: _script!, deviceName: _deviceName),
+    const SizedBox(height: PaiSpacing.xs),
+    Text(
+      kScriptChangeHint,
+      key: const Key('script-change-hint'),
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.pai.muted),
+    ),
+    const SizedBox(height: 16),
+    ..._consentSection(context, null),
+  ];
 
   // --- missed runs (the app or device was off when it was due) --------------
 
@@ -971,31 +1026,32 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
     return out;
   }
 
-  /// Approval notices inside the editor.
-  List<Widget> _consentSection(BuildContext context, SchedulableCapability cap) {
+  /// Approval notices inside the editor. [cap] is null for a script.
+  List<Widget> _consentSection(BuildContext context, SchedulableCapability? cap) {
     final s = _current;
     final out = <Widget>[];
     final theme = Theme.of(context);
 
     if (s == null) {
       // creating: approval is possible only after the schedule exists
-      if (cap.requiresConsent) {
+      if (cap?.requiresConsent ?? false) {
         out.add(ConsentBanner(detail: 'You can approve it right after saving.'));
         out.add(const SizedBox(height: 16));
       }
       return out;
     }
 
-    final requires = s.requiresConsent || cap.requiresConsent;
+    final requires = s.requiresConsent || (cap?.requiresConsent ?? false);
     if (!requires) return out;
     final status = s.consentStatus(_now);
     final changed = _actionChangedNow();
 
     out.add(
-      Row(
+      Wrap(
+        alignment: WrapAlignment.spaceBetween, // on a phone "Revoke" goes under the chip
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           ConsentChip(status: status, expiresAt: s.consent.expiresAt, compact: false),
-          const Spacer(),
           if (status == ConsentStatus.approved || status == ConsentStatus.expiringSoon)
             TextButton.icon(
               onPressed: _approving ? null : _revoke,
@@ -1024,7 +1080,7 @@ class _ScheduleEditorSheetState extends State<ScheduleEditorSheet> {
           style: theme.textTheme.bodySmall?.copyWith(color: context.pai.amber),
         ),
       );
-    } else {
+    } else if (cap != null) {
       out.add(
         Text(
           'Changing the action, its parameters or the device resets this approval.',

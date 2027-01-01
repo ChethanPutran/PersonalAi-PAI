@@ -679,6 +679,7 @@ class SchedulerService:
                 "source": "scheduler",
                 "schedule_id": job.schedule_id,
                 "schedule_kind": job.kind,
+                "schedule_run": job.request_id,  # the same for every step of one run: the history shows runs
                 **({"manual": True} if job.manual else {}),
             },
         )

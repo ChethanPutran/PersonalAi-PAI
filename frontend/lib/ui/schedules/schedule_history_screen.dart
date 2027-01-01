@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/schedule.dart';
+import '../../schedules/schedule_runs.dart';
 import '../../schedules/schedule_service.dart';
 import '../../tasks/task.dart';
 import '../../tasks/task_service.dart';
@@ -9,6 +10,7 @@ import '../theme/theme.dart';
 import '../widgets/hud/hud.dart';
 import '../widgets/pai/pai.dart';
 import 'consent_widgets.dart';
+import 'scheduled_script_view.dart';
 
 part 'schedule_history_quiet.dart';
 
@@ -23,6 +25,7 @@ class ScheduleHistoryScreen extends StatefulWidget {
     required this.scheduleService,
     required this.taskService,
     this.deviceLabel,
+    this.deviceName,
     this.onEdit,
     this.onRunNow,
     this.onToggle,
@@ -32,6 +35,9 @@ class ScheduleHistoryScreen extends StatefulWidget {
 
   /// The target device's name ("Pixel 8"); the quiet look shows it.
   final String? deviceLabel;
+
+  /// The name of any of the user's devices: a script can work on several.
+  final DeviceName? deviceName;
 
   /// The Automations screen's own actions (editor dialog, on/off, approve, revoke), so this page changes a schedule
   /// exactly as the list does. Null hides the control (quiet look only; the HUD page has none).
@@ -48,16 +54,65 @@ class ScheduleHistoryScreen extends StatefulWidget {
 }
 
 class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
-  List<Task> _tasks = const [];
+  List<ScheduleRun> _runs = const [];
   bool _loading = true;
   String? _error;
 
-  // Quiet look: the schedule as last read (actions on this page change it) and the run opened in place.
+  String? _openRun; // the run opened in place: always in the quiet look, one with several steps in the HUD look
+
+  // Quiet look: the schedule as last read (actions on this page change it).
   late Schedule _quietSchedule = widget.schedule;
-  String? _quietOpen;
   bool _runningNow = false; // a phone "Run now" in flight
 
   void _set(VoidCallback change) => setState(change);
+
+  /// What a script does and last printed; null for anything else.
+  Widget? _script(Schedule s) => switch (s.script) {
+    null => null,
+    final script => ScheduledScriptView(
+      script: script,
+      deviceName: widget.deviceName ?? (id) => id,
+      said: s.lastRunSaid,
+    ),
+  };
+
+  /// The steps of a run that has several, to open one.
+  Widget _runSteps(BuildContext context, ScheduleRun run, void Function(Task) open) => Column(
+    key: Key('run-steps-${run.task.id}'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final t in run.steps)
+        InkWell(
+          key: Key('run-step-${t.id}'),
+          onTap: () => open(t),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  switch (t.status) {
+                    TaskStatus.completed => Icons.check,
+                    TaskStatus.failed => Icons.close,
+                    _ => Icons.remove,
+                  },
+                  size: 16,
+                  semanticLabel: t.status.name,
+                  color: switch (t.status) {
+                    TaskStatus.completed => context.pai.green,
+                    TaskStatus.failed => context.pai.red,
+                    _ => context.pai.muted,
+                  },
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(t.title, style: TextStyle(fontSize: 13.5, color: context.pai.strong)),
+                ),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
 
   @override
   void initState() {
@@ -71,10 +126,10 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
       _error = null;
     });
     try {
-      final list = await widget.scheduleService.getHistory(widget.schedule.id);
+      final list = await widget.scheduleService.getRuns(widget.schedule.id);
       if (!mounted) return;
       setState(() {
-        _tasks = list;
+        _runs = list;
         _loading = false;
       });
     } catch (e, st) {
@@ -122,6 +177,7 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
           ),
           const SizedBox(height: 4),
           Text(sch.repeatLabel, style: text.bodySmall?.copyWith(color: p.muted)),
+          if (_script(sch) case final script?) ...[const SizedBox(height: PaiSpacing.md), script],
         ],
       ),
     );
@@ -141,7 +197,7 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
         ),
       );
     }
-    if (_tasks.isEmpty) {
+    if (_runs.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(PaiSpacing.lg),
         children: [
@@ -161,28 +217,37 @@ class _ScheduleHistoryScreenState extends State<ScheduleHistoryScreen> {
 
     return ListView.separated(
       padding: const EdgeInsets.all(PaiSpacing.lg),
-      itemCount: _tasks.length + 1,
+      itemCount: _runs.length + 1,
       separatorBuilder: (_, _) => const SizedBox(height: PaiSpacing.sm),
       itemBuilder: (_, i) {
         if (i == 0) return _summary(context);
-        final t = _tasks[i - 1];
+        final run = _runs[i - 1];
+        final t = run.task;
+        void open(Task step) => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => TaskDetailScreen(initialTask: step, service: widget.taskService),
+          ),
+        );
+        final several = run.steps.length > 1;
+        final shown = several && _openRun == t.id;
         return HudPanel(
           brackets: false,
           padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.md, vertical: PaiSpacing.sm),
           semanticLabel: 'Run ${_fmt(t.createdAt)}, ${t.status.name}',
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => TaskDetailScreen(initialTask: t, service: widget.taskService),
-            ),
-          ),
-          child: Row(
+          onTap: several ? () => _set(() => _openRun = shown ? null : t.id) : () => open(t),
+          child: Column(
             children: [
-              Expanded(
-                child: Text(_fmt(t.createdAt), style: PaiText.mono(size: 13, color: context.pai.strong)),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(_fmt(t.createdAt), style: PaiText.mono(size: 13, color: context.pai.strong)),
+                  ),
+                  StatusChip(status: HudStatusX.fromTaskStatus(t.status.name), compact: true),
+                  const SizedBox(width: PaiSpacing.sm),
+                  Icon(shown ? Icons.expand_more : Icons.chevron_right, color: context.pai.muted),
+                ],
               ),
-              StatusChip(status: HudStatusX.fromTaskStatus(t.status.name), compact: true),
-              const SizedBox(width: PaiSpacing.sm),
-              Icon(Icons.chevron_right, color: context.pai.muted),
+              if (shown) _runSteps(context, run, open),
             ],
           ),
         );

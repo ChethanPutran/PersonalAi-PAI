@@ -300,6 +300,8 @@ async def test_a_script_that_writes_what_it_finds_runs_only_after_it_was_approve
     assert tm.files[fleet.SERVER][written[0]].startswith("<ok\nERROR one")
     assert all(context.pre_approved for context in tm.contexts)
     assert all("tainted_inputs" not in spec.metadata for spec in tm.ran)  # or the task manager would ask again
+    runs = [spec.metadata["schedule_run"] for spec in tm.ran]
+    assert [runs.count(run) for run in dict.fromkeys(runs)] == [len(runs) // 2] * 2  # the history can tell them apart
     row = await report.row()
     assert row.last_run_said == f"written for {written[1][-13:-3]}"
     assert told.texts == ["Daily report: Finished. The results are in its history."] * 2
@@ -470,7 +472,8 @@ async def test_the_owner_sees_the_script_approves_it_and_can_change_only_when_it
     report = await make(REPORT, approved=False)
     url = f"{URL}/{report.id}"
     [shown] = (await api.get(URL)).json()
-    assert shown["parameters"]["steps"][0] == f"Listing {LOGS}"
+    assert shown["parameters"]["steps"][0]["title"] == f"Listing {LOGS}"
+    assert shown["parameters"]["steps"][0]["device"] == fleet.SERVER
     assert shown["parameters"]["script"].startswith("def daily_report():")
     assert set(shown["parameters"]) == {"steps", "script"}
     for change in ({"parameters": {}}, {"capability": "files.list"}, {"target_device_id": fleet.LAPTOP}):
