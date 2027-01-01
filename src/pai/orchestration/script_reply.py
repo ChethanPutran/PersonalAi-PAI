@@ -68,7 +68,8 @@ async def answer_of(script: ScriptRunner, run: RunOfScript, *, not_done: bool) -
 
 
 def _judged(script: ScriptRunner, run: RunOfScript, said: Printed | ScriptFailure, not_done: bool) -> ScriptAnswer:
-    if run.failed or not_done or not isinstance(said, Printed) or said.missing:
+    gaps = {step for step, outcome in run.outcomes.items() if outcome.has_gaps}
+    if run.failed or gaps.difference(run.handled) or not_done or not isinstance(said, Printed) or said.missing:
         return ScriptAnswer(SaidAs.NOTHING)
     text = said.text.strip()
     if any(outcome.untrusted for outcome in run.outcomes.values()):
@@ -91,7 +92,8 @@ def without_links(text: str) -> str:
 def _is_partial(script: ScriptRunner, tasks: Iterable[TaskSpec], outcomes: Mapping[str, StepOutcome]) -> bool:
     """Whether a tool stopped before the end without having been told to: a count of its result would be wrong."""
     return any(
-        is_cut(script.view_of(task.id), outcomes[task.id].output)
+        is_cut(script.view_of(task.id), output)
         for task in tasks
         if task.id in outcomes and not _ASKED_FOR_A_PART & task.parameters.keys()
+        for output in outcomes[task.id].outputs()
     )

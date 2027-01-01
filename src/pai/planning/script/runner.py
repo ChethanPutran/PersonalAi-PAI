@@ -24,7 +24,7 @@ from pai.planning.artifacts import (
     is_file_param,
 )
 from pai.planning.goal_decomposer import fitted_parameters
-from pai.planning.models import ScriptCall, TaskSpec
+from pai.planning.models import ScriptCall, ScriptCallForm, TaskSpec
 from pai.planning.references import MAX_INLINE_BYTES, ref_denied
 from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
@@ -32,7 +32,17 @@ from pai.planning.script.host import RunHost, seen
 from pai.planning.script.interpreter import arguments_of, printed
 from pai.planning.script.language import LANGUAGE_VERSION
 from pai.planning.script.models import MissingReason, PreparedCall, Printed, ScriptFailure, ScriptLimits
-from pai.planning.script.prepared import Blocked, NotNeeded, NotYet, Prepared, Ready, ScriptStepError, StepOutcome
+from pai.planning.script.prepared import (
+    Blocked,
+    NotNeeded,
+    NotYet,
+    Prepared,
+    Ready,
+    Round,
+    Rounds,
+    ScriptStepError,
+    StepOutcome,
+)
 from pai.planning.script.program import Program
 from pai.planning.script.record import SCRIPT_KEY, ScriptRecord, digest
 from pai.planning.script.shell_names import ResultView
@@ -99,7 +109,7 @@ class ScriptRunner:
             ScriptStepError: The values cannot be worked out, or may not be used.
         """
         call = task.script
-        if call is None or not (call.computed or call.decided_by):
+        if call is None or not call.is_open:
             return Ready()
         # A replay may take its whole second, so it must not hold up everything else that is going on.
         return await asyncio.to_thread(self._prepare, task, call, outcomes)
@@ -119,12 +129,31 @@ class ScriptRunner:
             return _no_answer(answer)
         if not answer.runs:
             return NotNeeded()
-        if len(answer.runs) > 1:  # pragma: no cover - the compiler refuses loops
+        if call.form is ScriptCallForm.EACH:
+            return self._rounds(task, call, answer.runs, outcomes)
+        if len(answer.runs) > 1:  # pragma: no cover - only a call in a loop is made more than once
             raise ScriptStepError(ScriptErrorCode.LIMIT, call.line, "the call is made more than once")
         run = answer.runs[0]
         if run.failure is not None:
             return _no_answer(run.failure)
         return self._ready(task, call, run, outcomes)
+
+    def _rounds(
+        self, task: TaskSpec, call: ScriptCall, runs: Sequence[PreparedCall], outcomes: Mapping[str, StepOutcome]
+    ) -> Rounds | NotYet:
+        """Every round of a step in a loop. One that cannot start is a gap and does not stop the others."""
+        found: list[Round] = []
+        for run in runs:
+            start: Ready | Blocked | ScriptStepError
+            try:
+                answer = _no_answer(run.failure) if run.failure is not None else None
+                if isinstance(answer, NotYet):
+                    return answer
+                start = answer or self._ready(task, call, run, outcomes)
+            except ScriptStepError as problem:
+                start = problem
+            found.append(Round(run.key.round, start))
+        return Rounds(found)
 
     # -------------------------------------------------------------- checks
 
@@ -228,15 +257,16 @@ class ScriptRunner:
 
     def _files(self, step: str, outcome: StepOutcome) -> Iterable[_Listed]:
         """The files and folders a step returned: those of a listing, or the one it made."""
-        if outcome.error is not None or not outcome.device_id:
+        if not outcome.device_id:
             return
-        made = file_from_output(outcome.capability, outcome.output, outcome.device_id, step)
-        if made is not None:
-            yield _Listed(made.device_id, made.path, made.name)
         view = self.view_of(step)
-        if view.full_path:
-            for row in seen(view, outcome.output):
-                yield _Listed(outcome.device_id, row["path"], row["name"])
+        for output in outcome.outputs():
+            made = file_from_output(outcome.capability, output, outcome.device_id, step)
+            if made is not None:
+                yield _Listed(made.device_id, made.path, made.name)
+            if view.full_path:
+                for row in seen(view, output):
+                    yield _Listed(outcome.device_id, row["path"], row["name"])
 
 
 @dataclass(frozen=True, slots=True)

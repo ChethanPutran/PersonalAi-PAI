@@ -38,12 +38,17 @@ class RunHost:
         outcome = self._outcomes.get(key.site)
         if outcome is None:
             return Missing(reason=MissingReason.PENDING, source=key)
-        if outcome.error is not None:
-            return Missing(reason=MissingReason.FAILED, source=key, message=outcome.error[:_MAX_MESSAGE])
+        output, error = outcome.output, outcome.error
+        if outcome.rounds is not None:
+            made = outcome.round(key.round)
+            output = made.output if made is not None else None
+            error = error or "this round was not made" if made is None else None if made.ok else made.error or "failed"
+        if error is not None:
+            return Missing(reason=MissingReason.FAILED, source=key, message=error[:_MAX_MESSAGE])
         if call.arguments.get("mode", READ_MODE) != READ_MODE and call.tool.endswith(".open"):
             return None
         try:
-            return seen(self._table.tools[call.tool].view, outcome.output)
+            return seen(self._table.tools[call.tool].view, output)
         except (RefError, ValueError, OverflowError, OSError):
             return Missing(reason=MissingReason.FAILED, source=key, message=_UNEXPECTED)
 

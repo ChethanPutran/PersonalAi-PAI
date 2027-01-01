@@ -120,10 +120,15 @@ class PreparedCall(BaseModel):
     line: int
     arguments: dict[str, JsonValue]
     missing: dict[str, Missing] = Field(default_factory=dict)
+    undecided: Missing | None = Field(default=None, description="Why it will never be known whether this round is made")
 
     @property
     def failure(self) -> ScriptFailure | None:
         """Why this round cannot run, or ``None`` when every argument is known."""
+        if self.undecided is not None:
+            source = self.undecided.source.site
+            text = f"it cannot be decided whether this runs: that needs the result of {source}"
+            return ScriptFailure(code=ScriptErrorCode.UNDECIDED, line=self.line, text=text, cause=self.undecided)
         if not self.missing:
             return None
         cause = next(

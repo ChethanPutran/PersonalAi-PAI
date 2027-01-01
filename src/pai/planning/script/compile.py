@@ -43,10 +43,7 @@ _NO_DEVICE = "pai"
 _DELETE = "files.delete"
 _MAX_TEXT = 200
 _MAX_IN_TITLE = 60
-_NOT_YET = {
-    Around.LOOP: "a tool is called in a loop",
-    Around.SCHEDULE: "something is scheduled",
-}
+_NOT_YET = {Around.SCHEDULE: "something is scheduled"}
 _TITLES = {READ_FILE: "Reading {path}", WRITE_FILE: "Writing {path}", CREATE_FILE: "Writing {path}"}
 _PLACE_IN_TITLE = re.compile(r"\{(\w+)\}")
 #: The replay could not say, because results are missing. Every other failure is a mistake of the script.
@@ -78,6 +75,7 @@ class _Step:
     call: UsedCall
     known: dict[str, JsonValue]  # by the names of the script
     later: dict[str, str]  # parameter of the script that is worked out later -> its text
+    sure: bool = True  # it is known that the script comes to it
     task: TaskSpec = field(default_factory=TaskSpec)
     places: frozenset[str] = frozenset()
     effect: CapabilityEffect = CapabilityEffect.READS
@@ -85,6 +83,10 @@ class _Step:
     @property
     def id(self) -> str:
         return self.use.site.id
+
+    @property
+    def in_loop(self) -> bool:
+        return Around.LOOP in self.use.around
 
 
 def compile_script(
@@ -135,6 +137,8 @@ class _Compiler:
             step.task = self._task(step)
             step.places = self._places(step)
             step.effect = effect_of(step.call.capability, step.task.parameters)
+            if step.in_loop and step.effect is not CapabilityEffect.READS:
+                raise ScriptNotSupported("something is changed in a loop", step.use.site.line)
             self._steps[step.id] = step
         for step in self._steps.values():
             self._order(step)
@@ -150,6 +154,8 @@ class _Compiler:
         for around, text in _NOT_YET.items():
             if around in use.around:
                 raise ScriptNotSupported(text, use.site.line)
+        if use.needs_round_before:  # all rounds of a step run before the next step starts
+            raise ScriptNotSupported("a call in a loop that depends on the round before", use.site.line)
 
     # -------------------------------------------------------------- one step
 
@@ -164,11 +170,16 @@ class _Compiler:
                 raise ScriptNotSupported(answer.text, answer.line)
             return self._undecided_step(use, call)
         if not answer.runs:
-            return self._undecided_step(use, call) if use.decided_by else None
-        if len(answer.runs) > 1:
-            raise ScriptNotSupported("a call that is made more than once", use.site.line)
-        run = answer.runs[0]
-        return _Step(use, call, run.arguments, {name: self._text_of(call, name) for name in run.missing})
+            return None
+        # In a loop: what is the same in every round is known now, the rest is worked out per round.
+        every = {name for run in answer.runs for name in (*run.arguments, *run.missing)}
+        first = answer.runs[0].arguments
+        known = {
+            name: first[name]
+            for name in every
+            if all(name in run.arguments and _is_same(run.arguments[name], first.get(name)) for run in answer.runs)
+        }
+        return _Step(use, call, known, {name: self._text_of(call, name) for name in every if name not in known})
 
     def _undecided_step(self, use: SiteUse, call: UsedCall) -> _Step:
         """Whether it runs is not known yet. What is written out in the call is known all the same."""
@@ -180,7 +191,8 @@ class _Compiler:
             elif isinstance(node, ast.Constant) and isinstance(node.value, str | int | float | None):
                 known[name] = node.value
         every = {*call.arguments, *use.reads}
-        return _Step(use, call, known, {name: self._text_of(call, name) for name in every if name not in known})
+        later = {name: self._text_of(call, name) for name in every if name not in known}
+        return _Step(use, call, known, later, sure=False)
 
     def _text_of(self, call: UsedCall, name: str) -> str:
         """The argument as the script writes it, for the view of the plan."""
@@ -229,7 +241,7 @@ class _Compiler:
         decided = self._in_order(step.use.decided_by)
         task.script = ScriptCall(
             line=line,
-            form=ScriptCallForm.MAYBE if decided else ScriptCallForm.ONCE,
+            form=_form_of(step, decided),
             computed=later,
             reads=self._in_order(frozenset(chain.from_iterable(step.use.reads[name] for name in step.later))),
             decided_by=decided,
@@ -261,7 +273,10 @@ class _Compiler:
         capability = step.call.capability
         if not takes_file(capability, parameter) or makes_path(capability, parameter):
             return
-        sources = {*chain.from_iterable(step.use.reads[name] for name in step.later), *step.use.decided_by}
+        read = {*chain.from_iterable(step.use.reads[name] for name in step.later)}
+        if not read and step.in_loop:  # `for path in ["/a", "/b"]`: the script wrote them itself
+            return
+        sources = read | step.use.decided_by
         if not any(self._gives_files(self._steps[source]) for source in sources if source in self._steps):
             raise ScriptNotSupported("a path that no listing returned", step.use.site.line)
 
@@ -330,6 +345,16 @@ class _Compiler:
 
     def _in_order(self, names: frozenset[str]) -> tuple[str, ...]:
         return tuple(sorted(names & self._made, key=_number))
+
+
+def _form_of(step: _Step, decided: Sequence[str]) -> ScriptCallForm:
+    if step.in_loop:
+        return ScriptCallForm.EACH
+    return ScriptCallForm.MAYBE if decided or not step.sure else ScriptCallForm.ONCE
+
+
+def _is_same(one: JsonValue, other: JsonValue) -> bool:
+    return type(one) is type(other) and one == other
 
 
 def _number(site: str) -> int:

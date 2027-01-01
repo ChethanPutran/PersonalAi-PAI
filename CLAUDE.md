@@ -601,7 +601,7 @@ Things that bit before, so they do not come back:
 
 ## Script plans
 
-- `orchestration.plan_language` (`json` default, `script`; reload group `planning`; PAI-ORCH-042 to 046): the planner model writes short Python (route `planner_script`), which PAI parses, checks and interprets itself (`planning/script/`, never `exec`), and compiles to the same tasks. Authorization, confirmation and audit are unchanged. Anything scripts cannot do yet (loops around a tool, schedules, recovery, stage two, skills) is planned as JSON. `after` = wait for it whatever its outcome, `depends_on` = it must have worked; a step the script does not come to is `not_needed`. Tests: `.venv/bin/python -m pytest tests/planning/script tests/orchestration/test_script_requests.py -q -n 6`.
+- `orchestration.plan_language` (`json` default, `script`; reload group `planning`; PAI-ORCH-042 to 046): the planner model writes short Python (route `planner_script`), which PAI parses, checks and interprets itself (`planning/script/`, never `exec`), and compiles to the same tasks. Authorization, confirmation and audit are unchanged. A tool in a loop is one step with a call per round (`c2#0`, `c2#1`; limits `security.authorization.script_max_loops|script_max_calls`). Anything scripts cannot do yet (loops that change something or need the round before, schedules, recovery, stage two, skills) is planned as JSON. `after` = wait for it whatever its outcome, `depends_on` = it must have worked; a step the script does not come to is `not_needed`. Tests: `.venv/bin/python -m pytest tests/planning/script tests/orchestration/test_script_requests.py -q -n 6`.
 
 ## Replanning after a failure
 

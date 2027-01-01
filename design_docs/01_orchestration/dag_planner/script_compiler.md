@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). Of P4, conditions and `try` are built; loops and the question for reading come next. P6 pending |
+| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). Of P4, conditions, `try` and loops that read are built; the question for reading comes next. P6 pending |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.7 |
+| Version | 1.8 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -259,7 +259,7 @@ Steps without a device count as one device called PAI. Inside a loop, changes ru
 - **Form.** A call behind a line that may end the script (`if not files: ask(...)`, an early `return`) has nothing around it and still may not run. `sites.py` marks it `Around.EXIT`, its form is `MAYBE`, and it is
   supported since P3. Under a condition, in a loop, in `try` or scheduled: `ScriptNotSupported`, until its phase.
 - **Known now.** When the replay cannot say yet whether a call is made, the arguments that are written out in it are known all the same (`phone.notify("Server", ...)` has its title).
-- **Sites are found by name**, not by following the run: the order of the lines does not count, one name in two functions is one variable. So `reads` may hold a step too many and never one too few. 1,200 random
+- **Sites are found by name**, not by following the run. *Since P4 each assignment makes its own version of a name (`script/variables.py`), see "loops" after 6.3.* So `reads` may hold a step too many and never one too few. 1,200 random
   scripts check it: one result is changed at a time, and every call that changes must have named it.
 - **Today's checks.** `goal_decomposer.checked_task` puts one step through `_normalize_tasks`, with the parameters that come later taken out of the schema. The verifier also checks the placeholders
   (`_validate_computed`): only in a step of a script, never where a reference is refused, and only if the step waits for every result it needs.
@@ -354,6 +354,24 @@ text, questions); after a failed read, every step that still runs gets the value
 - **A step can turn out to need one more result.** The order comes from `script/sites.py`, the values from the interpreter. Where the interpreter is more careful, `prepare` answers `NotYet`: the step waits for that result too,
   counts it as read (so it can be marked untrusted) and asks again. In 12,793 steps of random scripts this was needed 29 times. Two steps that would wait for each other fail instead.
 - Fixed on the way: `server.open(p, "w").write(text)` counted as changing the list `text` was made from.
+
+**Built (P4, loops that read)** on 2027-01-01. What is new, and what differs from 5.1 and 6.1:
+
+- **One step per place, one call per round.** `ScriptRunner.prepare` gives all rounds at once (`Rounds`). The scheduler runs them as `c2#0`, `c2#1`, ... with the code `foreach` uses (`run_children`), at most
+  `security.authorization.foreach_max_concurrency` at once. The output of the step is a `ForeachResult` whose entries also have the `round`; a replay finds a call's result by it, also for a resumed plan. A finished step is used
+  again as a whole.
+- **A failed round is a gap.** What needs it is a gap too, and all other rounds go on. This also holds for an `if` on a failed value: only that round is given up. If every round failed, the step failed. A gap nobody handles means that the model writes the
+  reply; with `try` the step counts as handled.
+- **Limits.** `script_max_loops` (10) counts the steps in loops and is checked by the verifier. `script_max_calls` (100) counts the calls of all loops in one run; a step that would go over it fails before its first call.
+- **Planned as JSON:** a loop that changes something (P5), and a call that depends on the round before. That includes `break`, `return` or `ask` in the loop, and a loop inside `try`: there a failed call ends the loop.
+- **What a name means** is worked out per assignment (`script/variables.py`). Before, `text = server.cat(p)` and then `text = summarize(text)` in a loop looked like a value from the round before, and so did `f` in a later `[f.name for f in bad]`.
+  Putting something into a list changes the list and not the thing. 1,200 random scripts still find no missing dependency.
+- `_` is allowed as a name: `for _ in range(3)`.
+
+Fixed on the way, both from the parts before: a step behind a certain `ask(...)` ran when it stood in a `try` (the compiler kept it because of an earlier step it had left out), and a step that
+needed one more result failed when that result arrived while the script was being asked. Both were found by comparing random scripts with Python.
+
+Not built yet: a round that needs approval asks by itself, so a loop over files outside the allowed folders asks once per file until PAI-ORCH-045, 4.1 is built. "For each" and "only if" in the plan view come with it.
 
 ### 6.4 Reply
 
@@ -519,3 +537,4 @@ are byte for byte those of before.
 | 1.5 | 2027-01-01 | P3, part 2: 6.1 to 6.3 built for straight scripts, each with what differs. The record keeps the tools and devices of its script. A call that is never made is no step |
 | 1.6 | 2027-01-01 | P3, part 3: the setting, the fallback, the reply, resume, "try again" and the plan view, each with what differs |
 | 1.7 | 2027-01-01 | P4, part 1: conditions and `try` (after 6.3) |
+| 1.8 | 2027-01-01 | P4, part 2: loops that read (after 6.3) |

@@ -107,6 +107,9 @@ class ForeachItemResult(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     index: int = Field(ge=0)
+    round: tuple[int, ...] | None = Field(  # of the loops around the call, in a plan that is a script
+        default=None, exclude_if=lambda value: value is None
+    )
     ok: bool
     item: dict[str, Any] = Field(default_factory=dict)  # parameter -> the item value it received (shortened)
     output: Any = None  # the step's output (free-form: whatever the capability returns)

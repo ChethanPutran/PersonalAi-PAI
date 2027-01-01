@@ -248,9 +248,25 @@ class _Interpreter:
     def _skip(self, nodes: Sequence[ast.AST], cause: Missing) -> set[Exit]:
         """Leave out nodes that may or may not run. Returns how they could have ended more than themselves."""
         if self._reaches(nodes):
-            raise _UndecidedError(cause)
+            # What failed in one round of a loop matters to that round only.
+            if cause.reason is not MissingReason.FAILED or not (self._rounds and cause.source.round) or self._printing:
+                raise _UndecidedError(cause)
+            self._leave_gaps(nodes, cause)
         self._forget(nodes, cause)
         return set(self._regions.of(nodes).exits)
+
+    def _leave_gaps(self, nodes: Iterable[ast.AST], cause: Missing) -> None:
+        """Note for every wanted call in ``nodes`` that nobody will know whether this round makes it."""
+        level = len(self._path)
+        for start, end in [self._program.spans[node] for node in nodes]:
+            for path in self._here:
+                if start <= path[level] < end:
+                    site = self._program.sites[path]
+                    key = CallKey(site=site.id, round=tuple(self._rounds))
+                    self.runs.append(
+                        PreparedCall(key=key, tool=site.tool, line=site.line, arguments={}, undecided=cause)
+                    )
+                    self._reach(path)
 
     def _skip_for_good(self, nodes: Sequence[ast.AST], cause: Missing) -> None:
         """``_skip``; when the nodes could have left this part of the script, leave it as "perhaps"."""
