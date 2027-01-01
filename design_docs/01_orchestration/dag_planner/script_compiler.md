@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | Not started |
+| Implementation status | P2 in progress: the shared inputs (4.1) are built |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,runner,author}.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -44,31 +44,22 @@ A script produces the same `Plan` with the same `TaskSpec`s as today's planner. 
 
 ### 4.1 Shared inputs
 
-`GoalDecomposer.decompose` collects everything a planner needs to know and then writes JSON. The first half is moved out unchanged:
+**Built 2027-01-01.** `GoalDecomposer.decompose` used to collect everything a planner needs to know and then write JSON, in one function. It is now two: `collect_inputs` returns `PlanningInputs`
+(`planning/planning_inputs.py`), and `_write_plan` asks the model and checks the answer.
 
-```python
-class PlanningInputs(BaseModel):
-    """What the planning model may know for one goal, already guarded and cut."""
+| In `PlanningInputs` | What |
+|---|---|
+| `capabilities`, `shown`, `minimal_shown`, `chosen_tools`, `missed` | Everything the user may use now; what fits the goal; what is enough when the prompt has to shrink; what was picked; what the last plan used unseen |
+| `devices`, `offline_devices`, `folders` | Online devices with their tool families, offline ones, folders by device |
+| `history`, `summary`, `memory`, `guides` | Texts, **not guarded yet**: whoever writes a prompt passes them through `PromptGuard` |
+| `timezone`, `is_retry`, `offer_continue` | |
 
-    shown: dict[str, CapabilityEntry]        # after retrieval and widening
-    devices: list[OnlineDevice]
-    folders: dict[str, DeviceFolders]
-    requester_device: str | None
-    history: str
-    memory: str
-    attachments: str
-    guides: str
-    # PAI-MEM-013 adds `situation`, PAI-MEM-014 the lessons: one place for both languages
+PAI-MEM-013 adds `situation`, PAI-MEM-014 the lessons: one place for both languages. What is not collected stays in the request's context: feedback on the last plan, results of a stage, attachments, the asking device.
 
-
-class PlanAuthor(Protocol):
-    """Writes the steps for a goal. Raises PlanValidationError with everything that is wrong."""
-
-    async def write(self, goal: str, inputs: PlanningInputs, context: dict[str, Any]) -> list[TaskSpec]: ...
-```
-
-`JsonPlanAuthor` is today's code. `ScriptAuthor` is new. `Planner.create_plan` picks one; its corrections, coverage checks, checklist and questions work on `TaskSpec`s and stay as they are.
-This step is a pure move with today's tests, in a pull request of its own. **T1 of PAI-ORCH-041 changes the same function**: whichever comes second builds on the first.
+- There is **no `JsonPlanAuthor` class**: `GoalDecomposer` stays the JSON author, because its settings, its caches and about 50 test files hang on it. `ScriptAuthor` takes its inputs from `collect_inputs`. The common
+  protocol comes with it, when there are two.
+- The move changes nothing: every model request, trace attribute, plan and error of 29 recorded cases (retrieval, missed tools, shrinking, corrections, refusals, cut answers) is the same as before.
+- **T1 of PAI-ORCH-041 changes the same functions**: whichever comes second builds on the first.
 
 ### 4.2 The tool list
 
@@ -350,7 +341,7 @@ Overview shows the script beside the steps, each step with its line.
 
 | # | Work item | File |
 |---|---|---|
-| 1 | Pure move: `PlanningInputs`, `PlanAuthor`, `JsonPlanAuthor` (own pull request) | `planning/planning_inputs.py`, `planning/goal_decomposer.py`, `planning/planner.py` |
+| 1 | Pure move: `PlanningInputs`, `collect_inputs` (own pull request). **Done** | `planning/planning_inputs.py`, `planning/goal_decomposer.py` |
 | 2 | `ScriptTool` table and views, generated lines, device and tool names | `script/shell_names.py`, `script/catalogue.py` |
 | 3 | Rules of 4.5 | `script/tool_checks.py` |
 | 4 | Prompt, `_meta.yaml`, route `planner_script` | `prompts/planning/script/`, `common/enums/llm.py`, `llm/routes.py`, `config/config.yaml` |
@@ -422,3 +413,4 @@ are byte for byte those of before.
 |---|---|---|
 | 1.0 | 2026-12-31 | First detailed design, split from PAI-ORCH-042. Changed against its version 1.0: own setting instead of a strategy (C1), no extra tasks for computing (C2), `$ref` only for produced files (C4), one mechanism for going on (P6) |
 | 1.1 | 2027-01-01 | The call sites are numbered by P1 (PAI-ORCH-043, section 7) |
+| 1.2 | 2027-01-01 | 4.1 built: `PlanningInputs` and `collect_inputs`. Changed: no `JsonPlanAuthor` class; the protocol comes with the second author |
