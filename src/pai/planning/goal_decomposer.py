@@ -76,6 +76,7 @@ from pai.planning.foreach import ForeachLimits, expected_item_types, plan_foreac
 from pai.planning.models import TaskSpec
 from pai.planning.nested_fields import has_fields, unknown_field_problem
 from pai.planning.output_shapes import describe_shape, output_reference_problem
+from pai.planning.places import is_only_a_place
 from pai.planning.plan_schema import capability_enum_schema
 from pai.planning.planning_inputs import PlanningInputs
 from pai.planning.references import (
@@ -239,8 +240,9 @@ _OVERWRITE_WORDING = re.compile(r"\b(?:overwrit\w*|replac\w*|rewrit\w*|truncat\w
 # they run too; this keeps the plan from inventing the target in the first place. From the file plugins' own semantics
 # (files, files_server, files_android, same ids): copy and move replace an existing destination, write replaces unless
 # `append`; archive and extract never overwrite (they refuse an existing destination), so they are not listed.
+DELETE_CAPABILITY = "files.delete"
 DESTRUCTIVE_PARAMETERS: dict[str, tuple[DestructiveTarget, ...]] = {
-    "files.delete": (DestructiveTarget("path", TargetKind.REMOVED, "file to delete"),),
+    DELETE_CAPABILITY: (DestructiveTarget("path", TargetKind.REMOVED, "file to delete"),),
     "files.move": (
         DestructiveTarget("source", TargetKind.REMOVED, "file to move"),
         DestructiveTarget("destination", TargetKind.DESTINATION, "place to move it to", source_param="source"),
@@ -2366,7 +2368,8 @@ class GoalDecomposer(Lifecycle):
         what to destroy or where to put it: the plan becomes a question instead. `goal` (default: `grounding`) is what the
         overwrite wording is looked for in, so an old message cannot turn a plain save into an overwrite check. A file
         to SEND may also be named by memory, an attachment or an earlier result (`found`), or be a path another step of
-        the plan was given (the file it writes)."""
+        the plan was given (the file it writes). A folder the goal names only as the place of what to delete is no
+        target either (`places.is_only_a_place`)."""
         text = (grounding or "").casefold()
         asked = grounding if goal is None else goal
         named_folders = _named_folder_paths(text, folders)
@@ -2381,7 +2384,11 @@ class GoalDecomposer(Lifecycle):
                     continue
                 if target.only_if_goal is not None and not target.only_if_goal.search(asked or ""):
                     continue
-                if target.kind is TargetKind.SENT:
+                description = f"the exact path of the {target.what}; I will not guess it"
+                if t.capability == DELETE_CAPABILITY and is_only_a_place(str(value), asked or ""):
+                    # "delete the report in /data/reports" names the folder, and deleting that deletes every report
+                    description = f"the exact path of what to delete; {value} is the whole folder it is in"
+                elif target.kind is TargetKind.SENT:
                     in_plan = any(value in (o.parameters or {}).values() for o in tasks if o is not t)
                     if in_plan or _file_named(str(value), f"{text}\n{found.casefold()}"):
                         continue
@@ -2393,7 +2400,7 @@ class GoalDecomposer(Lifecycle):
                         capability=t.capability or "",
                         parameter=target.param,
                         reason="missing",
-                        description=f"the exact path of the {target.what}; I will not guess it",
+                        description=description,
                     )
                 )
         return out

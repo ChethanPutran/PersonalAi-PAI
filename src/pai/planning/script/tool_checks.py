@@ -19,6 +19,7 @@ from pai.files import DeviceFolders
 from pai.planning.artifacts import is_path_like_param
 from pai.planning.goal_decomposer import literal_parameter_problem, unnamed_targets
 from pai.planning.models import TaskSpec
+from pai.planning.places import is_only_a_place
 from pai.planning.script.catalogue import ScriptCatalogue, ScriptParameter
 from pai.planning.script.kinds import Kind, KindType
 from pai.planning.script.language import ASK, SCHEDULES
@@ -86,9 +87,6 @@ _MOVE_WORDS = re.compile(r"\b(mov\w+|renam\w+|organi[sz]\w+|sort\w*|tid(?:y|ied|
 _DELETE_WORDS = re.compile(
     r"\b(delet\w+|remov\w+|clean\w*|clear\w*|eras\w+|wip\w+|purg\w+|free up|get rid|throw away|trash)\b", re.IGNORECASE
 )
-_PLACE_WORDS = r"\b(?:in|inside|from|under|within)\s+(?:the\s+)?(?:(?:folder|directory)\s+)?[\"'`]?"
-_PATH_ENDS = r"(?![\w-]|[/.]\w)"  # no longer path goes on here
-_EVERYTHING = re.compile(r"\b(?:all|every\w*|whole|entire|contents?|empty)\b", re.IGNORECASE)
 _DAY = "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
 _WHEN = {
     EVERY: re.compile(
@@ -223,7 +221,7 @@ class _ToolChecker:
             path = call.text("path") or call.text("source")
             if path is not None and self._is_whole_folder(path):
                 self.reading.issue(call.node, f"{path} is a whole folder of the user", "ask(...) what exactly is meant")
-            elif path is not None and call.capability == _DELETE and self._is_only_a_place(path):
+            elif path is not None and call.capability == _DELETE and is_only_a_place(path, self._words.goal):
                 self.reading.issue(
                     call.node,
                     f"the goal gives {path} as the place of what to delete, and this deletes the whole folder",
@@ -240,14 +238,6 @@ class _ToolChecker:
     def _is_whole_folder(self, path: str) -> bool:
         plain = path.rstrip("/")
         return plain in self._catalogue.folders() or plain.count("/") <= 1
-
-    def _is_only_a_place(self, path: str) -> bool:
-        """"Delete the report in /data/reports": the goal names the folder, but never asks to delete it."""
-        goal = self._words.goal
-        whole_path = re.escape(path.rstrip("/")) + _PATH_ENDS
-        named = len(re.findall(whole_path, goal))
-        as_place = len(re.findall(_PLACE_WORDS + whole_path, goal, re.IGNORECASE))
-        return 0 < named == as_place and not _EVERYTHING.search(goal)
 
     def _check_read_path(self, call: UsedCall, path: str | None) -> None:
         if path is None or self._check_path_of_goal(call, path):
