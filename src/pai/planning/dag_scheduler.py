@@ -87,6 +87,7 @@ from pai.planning.resources import add_resource_edges
 from pai.planning.script.prepared import (
     SCRIPT_ROUND_KEY,
     Blocked,
+    KnowsCalls,
     NotNeeded,
     NotYet,
     PreparesSteps,
@@ -97,7 +98,7 @@ from pai.planning.script.prepared import (
     ScriptStepError,
     StepOutcome,
 )
-from pai.planning.step_summary import summarize_output
+from pai.planning.step_summary import DONE_BEFORE, summarize_output
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_tainted, output_untrusted, tainted_inputs
 from pai.security.risk.effects import CapabilityEffect, effect_of
 from pai.tasks.approval_groups import PlanSteps, asks_alone
@@ -300,6 +301,7 @@ class DAGScheduler(Lifecycle):
         context_outputs: dict[str, dict[str, Any]] | None = None,
         script: PreparesSteps | None = None,
         approvals: PlanSteps | None = None,
+        calls: KnowsCalls | None = None,
     ) -> DagResult:
         """Run the plan. ``prior_outputs`` maps a step id to what that step already produced
         (``{"output": ..., "task_id": <runtime task>, "device_id": ...}``): such a step is NOT run again, it counts as
@@ -315,7 +317,10 @@ class DAGScheduler(Lifecycle):
         without it such a task fails.
 
         ``approvals``: the steps may be asked about together (PAI-ORCH-045, 4.2). What changes something then asks as
-        soon as its values are known, all rounds of a loop at once, and still acts in the order of the script."""
+        soon as its values are known, all rounds of a loop at once, and still acts in the order of the script.
+
+        ``calls``: what the scripts of this request called so far (PAI-ORCH-044, section 7). A call that is in there and
+        need not be made again is not made; its result is used."""
 
         tracer = get_tracer()
 
@@ -533,12 +538,17 @@ class DAGScheduler(Lifecycle):
                             if prepared is not None:
                                 task_spec = _with_values(task_spec, prepared, taint=self.taint_tracking)
                                 ref_params += prepared.parameters
+                            if calls is not None and (known := calls.take(task_spec)) is not None:
+                                task_span.set_attribute("reused", True)
+                                return known
                             with hide_referenced(ref_params):
                                 result = await self.task_manager.run(
                                     task_spec,
                                     context=context,
                                     wait=wait,
                                 )
+                            if calls is not None and isinstance(result, TaskResult):
+                                calls.keep(task_spec, result)
                             task_span.set_attribute("duration_ms", round((time.perf_counter() - t0) * 1000, 1))
                             task_span.set_attribute(
                                 "result",
@@ -551,6 +561,8 @@ class DAGScheduler(Lifecycle):
                             task_span.set_error("cancelled")
                             raise
                         except Exception as exc:
+                            if calls is not None:
+                                calls.keep_error(task_spec, exc)
                             task_span.set_error(f"{type(exc).__name__}: {exc}")
                             task_span.set_attribute("error_detail", error_view(exc))
                             raise
@@ -832,7 +844,9 @@ class DAGScheduler(Lifecycle):
                     return False
                 # also what those steps come after: one that is declined is over before the ones in front of it
                 before = [] if t.script is None else [s for s in _all_before(t.id, task_map) if not _is_over(s)]
-                if before and (approvals is None or t.id in put_back or not _only_in_order(t, before)):
+                # A script that goes on has to see what its steps before changed, to know what is done already.
+                may_ask = approvals is not None and t.id not in put_back and not (calls is not None and calls.goes_on)
+                if before and not (may_ask and _only_in_order(t, before)):
                     return False
                 if before:
                     early[t.id] = [over[step] for step in before]
@@ -1066,6 +1080,8 @@ class DAGScheduler(Lifecycle):
                         )
                         # The activity feed's result line ("12 entries"): from the output's shape, never its text.
                         summary = summarize_output(res.output) if status == "completed" and res is not None else None
+                        if summary is not None and getattr(res, "reused", False):
+                            summary = DONE_BEFORE
                         self._emit_model(
                             EventType.DAG_TASK_FINISHED,
                             DagTaskFinishedEvent(

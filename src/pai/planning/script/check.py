@@ -56,13 +56,17 @@ _KNOWN_METHODS = frozenset(name for table in METHODS.values() for name in table)
 _CALL_FIRST = "call it on a line before, keep the result in a variable and use that"
 
 
-def parse_script(text: str, names: ToolNames, limits: ScriptLimits | None = None) -> Program | list[ScriptIssue]:
+def parse_script(
+    text: str, names: ToolNames, limits: ScriptLimits | None = None, *, first_call: int = 1
+) -> Program | list[ScriptIssue]:
     """Check a script.
 
     Args:
         text: What the model wrote.
         names: Which names are tools, devices and folders.
         limits: Bounds of the script; the defaults when left out.
+        first_call: Number of its first call. A script that goes on after another one counts on, so that no two steps
+            of a request have the same id.
 
     Returns:
         The program, or every mistake found.
@@ -70,7 +74,7 @@ def parse_script(text: str, names: ToolNames, limits: ScriptLimits | None = None
     bounds = limits or ScriptLimits()
     try:
         tree = _parse(text, bounds)
-        return _Checker(text, tree, names, bounds).program()
+        return _Checker(text, tree, names, bounds, first_call).program()
     except ScriptRunError as err:
         return [ScriptIssue(code=err.code, line=max(err.line, 1), text=err.text, hint=err.hint)]
     except _IssuesFoundError as err:
@@ -122,11 +126,14 @@ def _check_size(tree: ast.Module, limits: ScriptLimits) -> None:
 class _Checker:
     """One check of one script."""
 
-    def __init__(self, text: str, tree: ast.Module, names: ToolNames, limits: ScriptLimits) -> None:
+    def __init__(
+        self, text: str, tree: ast.Module, names: ToolNames, limits: ScriptLimits, first_call: int
+    ) -> None:
         self._text = text
         self._tree = tree
         self._names = names
         self._limits = limits
+        self._first_call = first_call
         self._issues: list[ScriptIssue] = []
         self._nodes = list(_without_annotations(tree))
         self._parents = {child: node for node in self._nodes for child in ast.iter_child_nodes(node)}
@@ -152,7 +159,8 @@ class _Checker:
         self._check_recursion()
         self._stop_on_issues()
         spans = number_nodes(self._tree)
-        finder = SiteFinder(self._references, spans, {name: self._functions[name][0] for name in outside}, self._limits)
+        functions = {name: self._functions[name][0] for name in outside}
+        finder = SiteFinder(self._references, spans, functions, self._limits, self._first_call)
         finder.visit(self._tree)
         return Program(
             text=self._text,
@@ -164,6 +172,7 @@ class _Checker:
             sites=finder.calls,
             outputs=frozenset(finder.outputs),
             asking=asking,
+            first_call=self._first_call,
         )
 
     def _issue(self, node: ast.AST, text: str, hint: str = "") -> None:

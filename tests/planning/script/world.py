@@ -20,6 +20,7 @@ from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.dag_models import DagResult
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.models import TaskSpec
+from pai.planning.script.calls import CallLog
 from pai.planning.script.compile import CompiledScript
 from pai.planning.script.models import Printed, ScriptFailure
 from pai.planning.script.runner import ScriptRunner
@@ -230,6 +231,7 @@ async def run(
     compiled: CompiledScript,
     world: World | None = None,
     prior: dict[str, dict[str, Any]] | None = None,
+    calls: CallLog | None = None,
     **settings: Any,
 ) -> Ran:
     """Run the tasks of a script the way PAI does. The script is read back from its stored record first."""
@@ -242,10 +244,12 @@ async def run(
         setattr(scheduler, name, value)
     context = ExecutionContext(user_id="u", session_id="s")
     if not isinstance(world, AskedWorld):
-        result = await scheduler.execute(compiled.tasks, context, prior_outputs=prior, script=runner)
+        result = await scheduler.execute(compiled.tasks, context, prior_outputs=prior, script=runner, calls=calls)
         return Ran(world, result, await runner.printed(result.outcomes))
     user = asyncio.create_task(world.user())
     with world.groups.of_plan("u", "r", compiled.tasks) as steps:
-        result = await scheduler.execute(compiled.tasks, context, prior_outputs=prior, script=runner, approvals=steps)
+        result = await scheduler.execute(
+            compiled.tasks, context, prior_outputs=prior, script=runner, approvals=steps, calls=calls
+        )
     user.cancel()
     return Ran(world, result, await runner.printed(result.outcomes))

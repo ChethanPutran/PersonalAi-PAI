@@ -23,10 +23,12 @@ from pai.planning.schedule_checks import local_time_text
 from pai.planning.script.catalogue import TEMP, ScriptCatalogue
 from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
+from pai.planning.script.history import ScriptSoFar
 from pai.planning.script.language import OPEN
 from pai.planning.script.models import ScriptIssue, ScriptLimits
 from pai.planning.script.program import Program
 from pai.planning.script.tool_checks import GoalWords, check_tools
+from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
 from pai_trace.tracer import get_tracer
 
 SCRIPT_PROMPT_ID = "planning.script"
@@ -76,16 +78,19 @@ class ScriptAuthor:
         self._decomposer = decomposer
         self._limits = limits or ScriptLimits()
 
-    async def write(self, goal: str, context: dict[str, Any], look: Look | None = None) -> WrittenScript:
+    async def write(
+        self, goal: str, context: dict[str, Any], look: Look | None = None, so_far: ScriptSoFar | None = None
+    ) -> WrittenScript:
         """The script for ``goal``. ``context`` is the planner's context of the request.
 
-        ``look`` checks it once more; what it raises ends the writing.
+        ``look`` checks it once more; what it raises ends the writing. ``so_far``: a script for this goal that ran and did
+        not get to the end; the new one goes on from there.
 
         Raises ``ScriptNotWritten`` when the last correction still has mistakes."""
         async with get_tracer().span("planner.script", goal=goal[:200]) as span:
             inputs = await self._decomposer.collect_inputs(goal, context, span)
             try:
-                written = await self._write(goal, inputs, context, span, look)
+                written = await self._write(goal, inputs, context, span, look, so_far)
             except ScriptNotWritten as failed:
                 span.set_attribute("corrections", failed.corrections)
                 span.set_attribute("issues", [_told(issue) for issue in failed.issues[:MAX_ISSUES_TOLD]])
@@ -98,21 +103,31 @@ class ScriptAuthor:
 
     # Any: the planner's context and trace span have no type of their own
     async def _write(
-        self, goal: str, inputs: PlanningInputs, context: dict[str, Any], span: Any, look: Look | None
+        self,
+        goal: str,
+        inputs: PlanningInputs,
+        context: dict[str, Any],
+        span: Any,
+        look: Look | None,
+        so_far: ScriptSoFar | None,
     ) -> WrittenScript:
         requester = context.get("source_device_id") or context.get("device_id")
         attachments = attachment_names_block(context.get(ATTACHMENTS_CONTEXT_KEY))
         words = GoalWords(
             goal=goal,
             conversation=compose_history(inputs.summary, inputs.history),
-            found=f"{inputs.memory}\n{attachments}",
+            found="\n".join([inputs.memory, attachments, *([so_far.results] if so_far else [])]),
             folders=inputs.folders,
         )
         catalogue = ScriptCatalogue(inputs, requester)
+        if so_far is not None:  # the tools it used are needed again
+            used = catalogue.hidden_tools(_names_in(so_far.script))
+            inputs, catalogue = self._widened(inputs, requester, used)
+        first_call = so_far.next_call if so_far is not None else 1
         talk: list[LLMMessage] = []
         corrections = lookups = 0
         while True:
-            messages = [*self._prompt(goal, inputs, catalogue, attachments, span), *talk]
+            messages = [*self._prompt(goal, inputs, catalogue, attachments, span, so_far), *talk]
             answer = await self._ask(messages, context, span)
             wanted = _LOOKUP.findall(answer) if not _BLOCK.search(answer) else []
             if wanted and lookups < MAX_LOOKUPS:
@@ -122,7 +137,7 @@ class ScriptAuthor:
                 talk += [_said("assistant", answer), _said("user", note)]
                 continue
             text = script_in(answer)
-            program = parse_script(text, catalogue, self._limits)
+            program = parse_script(text, catalogue, self._limits, first_call=first_call)
             issues = program if isinstance(program, list) else check_tools(program, catalogue, words)
             if not issues and isinstance(program, Program):
                 written = WrittenScript(text, program, catalogue, inputs, corrections)
@@ -149,13 +164,20 @@ class ScriptAuthor:
         return wider, ScriptCatalogue(wider, requester)
 
     def _prompt(
-        self, goal: str, inputs: PlanningInputs, catalogue: ScriptCatalogue, attachments: str, span: Any
+        self,
+        goal: str,
+        inputs: PlanningInputs,
+        catalogue: ScriptCatalogue,
+        attachments: str,
+        span: Any,
+        so_far: ScriptSoFar | None,
     ) -> list[LLMMessage]:
         """The rules and tools as the system message, what belongs to this request as the user's."""
         guarded = self._decomposer.prompt_guard.inspect_request(
             user_text=goal,
             memory_block=inputs.memory,
             history_block=compose_history(inputs.summary, inputs.history),
+            tool_results_block=so_far.results if so_far is not None else "",
             span=span,
         )
         prompt = self._decomposer.prompts.get(SCRIPT_PROMPT_ID).render(
@@ -172,6 +194,8 @@ class ScriptAuthor:
             local_time=local_time_text(datetime.now(UTC), inputs.timezone),
             requester=catalogue.requester.name if catalogue.requester else "",
             goal=guarded.user_text,
+            script_so_far=_harmless(so_far.script) if so_far is not None else "",
+            results_so_far=guarded.tool_results_block,
         )
         rules, _, request = prompt.partition(CONTEXT_HEADING)
         return [_said("system", rules.rstrip()), _said("user", request)]
@@ -224,6 +248,11 @@ def correction(issues: Sequence[ScriptIssue]) -> str:
 
 def _told(issue: ScriptIssue) -> str:
     return f"line {issue.line}: {issue.text}" + (f"; {issue.hint}" if issue.hint else "")
+
+
+def _harmless(script: str) -> str:
+    """A script of the model, which cannot end the block it is shown in."""
+    return BOUNDARY_ESCAPE_RE.sub(BOUNDARY_REPLACEMENT, script).replace("```", "'''")
 
 
 def _said(role: str, text: str) -> LLMMessage:

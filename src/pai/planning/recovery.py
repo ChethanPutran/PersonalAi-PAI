@@ -169,6 +169,7 @@ def carried_after_failure(result: Mapping[str, Any], failed: list[dict[str, Any]
 
 
 REPLAN_STAGE_BASE = 100
+REPLAN_KIND = "replan"  # of a stored plan that replaces what failed
 
 
 def replan_stage(stage: int, n: int) -> int:

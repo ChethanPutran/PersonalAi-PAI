@@ -25,6 +25,7 @@ from pai.orchestration.outcome_check import (
 
 NOTHING_FOUND = "nothing found"
 REPORTED_FAILURE = "reported it did not work"
+DONE_BEFORE = "already done"  # its result is used again
 MAX_SUMMARY_CHARS = 60
 
 # A field name shown to the user must be a plain lower-case identifier; anything else is called "items".

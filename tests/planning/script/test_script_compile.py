@@ -29,10 +29,12 @@ async def inputs(tmp_path: Path) -> PlanningInputs:
     return await fleet_inputs(tmp_path)
 
 
-def compiled(script: str, inputs: PlanningInputs, *, changing_loops: bool = False) -> CompiledScript:
+def compiled(
+    script: str, inputs: PlanningInputs, *, changing_loops: bool = False, first_call: int = 1
+) -> CompiledScript:
     """The tasks of a script that has to pass the language check."""
     catalogue = ScriptCatalogue(inputs, fleet.LAPTOP)
-    program = parse_script(script, catalogue, ScriptLimits())
+    program = parse_script(script, catalogue, ScriptLimits(), first_call=first_call)
     assert isinstance(program, Program), program
     return compile_script(program, catalogue, inputs, CLOCK, "", changing_loops=changing_loops)
 

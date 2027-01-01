@@ -60,6 +60,7 @@ class Program:
     sites: Mapping[Path, CallSite]
     outputs: frozenset[Path]  # every print and ask
     asking: frozenset[str] = field(default_factory=frozenset)  # functions that may end the script with `ask`
+    first_call: int = 1  # the number of the first call
 
 
 def number_nodes(tree: ast.Module) -> dict[ast.AST, tuple[int, int]]:
@@ -120,12 +121,14 @@ class SiteFinder:
         spans: Mapping[ast.AST, tuple[int, int]],
         functions: Mapping[str, ast.FunctionDef],
         limits: ScriptLimits,
+        first_call: int = 1,
     ) -> None:
         """``functions`` are the ones that reach outside, by name."""
         self._references = references
         self._spans = spans
         self._functions = functions
         self._limits = limits
+        self._first_call = first_call
         self.calls: dict[Path, CallSite] = {}
         self.outputs: set[Path] = set()
 
@@ -181,7 +184,8 @@ class SiteFinder:
             return
         place = (*path, self._spans[node][0])
         if found.kind in CALLS:
-            self.calls[place] = CallSite(id=f"c{len(self.calls) + 1}", tool=found.name, line=node.lineno)
+            number = self._first_call + len(self.calls)
+            self.calls[place] = CallSite(id=f"c{number}", tool=found.name, line=node.lineno)
         else:
             self.outputs.add(place)
         if len(self.calls) > self._limits.max_call_sites:

@@ -29,6 +29,7 @@ from pai.planning.references import MAX_INLINE_BYTES
 from pai.planning.script.bound import LIST_CONTAINERS, BoundValue, bound_value, refused_in_script
 from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
+from pai.planning.script.history import with_notes
 from pai.planning.script.host import RunHost, seen
 from pai.planning.script.interpreter import arguments_of, printed
 from pai.planning.script.language import LANGUAGE_VERSION
@@ -79,7 +80,7 @@ class ScriptRunner:
             raise StoredScriptError("the script was written for another version of PAI")
         if digest(record.text) != record.sha256:
             raise StoredScriptError("the stored script was changed")
-        program = parse_script(record.text, record.table, limits or ScriptLimits())
+        program = parse_script(record.text, record.table, limits or ScriptLimits(), first_call=record.first_call)
         if not isinstance(program, Program):
             raise StoredScriptError("the stored script does not pass the checks any more")
         return cls(record, program)
@@ -96,6 +97,10 @@ class ScriptRunner:
             return cls.from_record(ScriptRecord.model_validate(stored))
         except ValidationError as err:
             raise StoredScriptError("the stored script cannot be read") from err
+
+    def note_steps(self, notes: Mapping[str, str]) -> str:
+        """The script with what happened to its calls as comments; ``notes`` by the id of the step."""
+        return with_notes(self._program, notes)
 
     async def prepare(self, task: TaskSpec, outcomes: Mapping[str, StepOutcome]) -> Prepared:
         """Whether ``task`` is needed, and the values of its open parameters.
@@ -116,6 +121,11 @@ class ScriptRunner:
     async def printed(self, outcomes: Mapping[str, StepOutcome]) -> Printed | ScriptFailure:
         """What the script prints with the results that are there."""
         return await asyncio.to_thread(printed, self._program, RunHost(self.record.table, outcomes), self.record.clock)
+
+    @property
+    def next_call(self) -> int:
+        """The number the calls of a script after this one start with."""
+        return self._program.first_call + len(self._program.calls)
 
     def view_of(self, step: str) -> ResultView:
         """How the script sees the result of a step."""

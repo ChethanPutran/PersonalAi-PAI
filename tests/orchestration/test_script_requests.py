@@ -305,6 +305,16 @@ async def test_made_up_text_goes_back_to_the_model(ask: Ask, planner: Planner) -
     assert chat.composed[0]["prior_results"][-1]["output"]["body"] == "ok\nERROR one\nERROR two\n"
 
 
+async def test_what_only_the_user_knows_goes_back_to_the_model(ask: Ask, planner: Planner) -> None:
+    """Which camera: the manifest says to ask when the goal does not say."""
+    goal = "take a photo with my phone and describe it"
+    photo = "print(image.describe(phone.camera.capture({})))"
+    _, plan, _ = await ask(goal, photo.format(""), photo.format('lens="back"'))
+    told = planner.goal_decomposer.llm.asked[1][-1].content
+    assert "`phone.camera.capture` has to be told `lens`; write what the goal says" in told
+    assert plan.metadata["planner"] == "script"
+
+
 async def test_json_plans_do_not_ask_for_a_script(planner: Planner) -> None:
     planner.plan_language = PlanLanguage.JSON
     try:

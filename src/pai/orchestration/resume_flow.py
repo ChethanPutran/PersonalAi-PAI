@@ -21,6 +21,7 @@ from pai.orchestration.hierarchical_flow import HierarchicalFlow
 from pai.orchestration.request_strategy import REQUEST_STRATEGY, own_steps
 from pai.planning.foreach import child_id
 from pai.planning.models import Plan, ScriptCallForm, TaskSpec
+from pai.planning.recovery import REPLAN_KIND
 from pai.planning.script.record import SCRIPT_KEY
 from pai.planning.script.runner import ScriptRunner, StoredScriptError
 from pai.planning.strategies import StrategyChoice, StrategyChosenBy, StrategyRegistry
@@ -32,6 +33,7 @@ from pai.skills.run import LAUNCH_RECORD_KEY, SkillStrategy
 from pai_trace.tracer import get_tracer
 
 NOT_USABLE = "This plan was written for an earlier version of PAI."
+ASK_AGAIN = "This plan was the second try of a request and cannot be resumed. Please ask again."
 #: As many rounds as ``security.authorization.foreach_max_items`` can allow a loop that changes something.
 MAX_ROUNDS = 100
 OnDone = Callable[[ResumeJob, Any], Awaitable[None]]
@@ -129,8 +131,12 @@ class ResumeFlow:
             )
         if not row["tasks"]:
             raise PlanResumeError("not_resumable", "The steps of this plan were not kept, so it cannot be resumed.")
+        extra = row.get("extra") or {}
+        if row.get("kind") == REPLAN_KIND and SCRIPT_KEY in extra:
+            # It used results of the script before it, which are not kept: what is done would be done again.
+            raise PlanResumeError("not_resumable", ASK_AGAIN)
         try:
-            ScriptRunner.of_plan(row.get("extra"))
+            ScriptRunner.of_plan(extra)
         except StoredScriptError as err:
             raise PlanResumeError("not_resumable", f"{NOT_USABLE} Please ask again.") from err
         specs = [spec_from_record(t) for t in row["tasks"]]

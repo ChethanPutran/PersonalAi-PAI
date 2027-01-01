@@ -75,6 +75,7 @@ from pai.orchestration.retry_request import (
     RetryOffers,
     RetryTurn,
 )
+from pai.orchestration.script_recovery import ScriptRecovery
 from pai.orchestration.script_reply import SaidAs, answer_of
 from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
 from pai.orchestration.state_snapshot import capture_state_snapshot
@@ -97,6 +98,7 @@ from pai.planning.requirements import (
     REQUIREMENTS_METADATA_KEY,
     requirements_from_record,
 )
+from pai.planning.script.calls import CallLog
 from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.runner import ScriptRunner
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
@@ -205,6 +207,7 @@ class StageRun:
     replanned: bool = False
     outcome: OutcomeReport | None = None
     script: ScriptRunner | None = None  # of a plan that was written as a script
+    calls: CallLog | None = None  # what the scripts of this plan called, while it may go on after a failure
     outcomes: dict[str, StepOutcome] = field(default_factory=dict)  # how its steps ended
     not_needed: list[str] = field(default_factory=list)  # steps the script did not come to
     handled: list[str] = field(default_factory=list)  # steps that failed inside a `try` of the script
@@ -1504,6 +1507,7 @@ class TaskOrchestrator(Manager):
             completed=list((carried or {}).get("completed") or []),
             failed=list((carried or {}).get("failed") or []),
             script=ScriptRunner.of_plan(getattr(plan, "metadata", None)),
+            calls=CallLog(),
         )
         logger.info(
             "Executing plan={} ({} tool task(s), {} chat task(s))",
@@ -1513,8 +1517,12 @@ class TaskOrchestrator(Manager):
         )
         if run.tool_tasks:
             await self._run_tools(run, prior_outputs=prior_outputs, context_outputs=context_outputs)
-            # (a script goes on after a failure by itself; replacing its failed steps comes with PAI-ORCH-044, section 7)
-            if allow_replan and run.script is None and not self.is_cancel_requested(context.request_id):
+            if not allow_replan or self.is_cancel_requested(context.request_id):
+                pass
+            elif run.script is not None:
+                if self.replan_on_failure:
+                    await ScriptRecovery(self).repair(run)
+            else:
                 explored = await ExploreRepair(self).repair(run, context_outputs)
                 if self.replan_on_failure and not explored:
                     await self._repair_failed(run, context_outputs)
@@ -1568,6 +1576,7 @@ class TaskOrchestrator(Manager):
                         context_outputs=context_outputs,
                         script=run.script,
                         approvals=approvals,
+                        calls=run.calls if run.script is not None else None,
                     )
             except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                 logger.exception("DAG execution failed: {}", exc)
@@ -1625,6 +1634,24 @@ class TaskOrchestrator(Manager):
             )
             tools_span.set_attribute("completed", len(run.completed))
             tools_span.set_attribute("failed", len(run.failed))
+
+    async def _run_part(self, run: StageRun, plan: Plan, stage: int) -> StageRun:
+        """Run the tools of a plan that goes on with what ``run`` did; its results come back apart."""
+        part = StageRun(
+            plan=plan,
+            context=run.context,
+            stage=stage,
+            tool_tasks=[t for t in plan.tasks if not self._is_chat_task(t)],
+            chat_tasks=[t for t in plan.tasks if self._is_chat_task(t)],
+            carried=True,
+            results=[],
+            completed=[],
+            failed=[],
+            script=ScriptRunner.of_plan(plan.metadata),
+            calls=run.calls,
+        )
+        await self._run_tools(part, prior_outputs=None, context_outputs=None)
+        return part
 
     async def _repair_failed(self, run: StageRun, context_outputs: dict[str, dict[str, Any]] | None) -> None:
         """Replace the steps that failed because of their own call (``replan_on_failure``)."""
