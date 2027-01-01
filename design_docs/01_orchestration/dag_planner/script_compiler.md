@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 is built (section 4); nothing outside the live tests uses it yet. P3, P4 and P6 pending |
+| Implementation status | P2 is built (section 4) and the compiler of P3 (section 5); nothing outside the live tests uses them yet. Running (6), P4 and P6 pending |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,runner,author}.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -220,9 +220,14 @@ A computed parameter is stored as `{"$computed": "<its text>"}`. `ref_denied`, t
 |---|---|
 | A call reads results, or results decide it | `after` those sites; the interpreter decides what a failure means |
 | It uses a file an earlier step made; `send` of a file written before | `depends_on` |
+| It cannot be undone, and an earlier step copied, sent or otherwise used the same file: `cp(a, b)`, then `rm(a)` | `depends_on` |
 | A change follows any earlier call on the same device | `after` |
 | A read follows an earlier change on the same device | `after` |
 | Different devices, no shared values | None: at the same time |
+
+**Nothing is deleted after its copy failed.** A failed step does not stop the others (D5 of PAI-ORCH-042), so with `after` alone `rm(a)` would run although `cp(a, b)` had failed. Found while building P3. The
+rule also sees a copy made through a text (`cat`, `summarize`, `open(..., "w")`), and a folder around the file. Two paths nobody can tell apart before the run count as the same. An earlier `rm` is no reason to
+wait: it saves nothing, so a declined first deletion does not stop the second.
 
 **What is a change** is decided by one table in code, `security/risk/effects.py`, not by the manifest: the field `sideEffects` exists there, but none of the 79 plugin capabilities fills it (checked 2026-12-31, ISS-0520).
 
@@ -245,6 +250,18 @@ Connected services take it from their tool's `effect`. **A capability that is no
 
 Steps without a device count as one device called PAI. Inside a loop, changes run one after another in the order of the rounds, reads up to
 `foreach_max_concurrency` at once. `resource_locks` stays on as a second net.
+
+**Built (P3, straight scripts)** on 2027-01-01 in `script/compile.py` (`compile_script`), `script/sites.py` and `script/host.py`. What differs from the above:
+
+- **Form.** A call behind a line that may end the script (`if not files: ask(...)`, an early `return`) has nothing around it and still may not run. `sites.py` marks it `Around.EXIT`, its form is `MAYBE`, and it is
+  supported since P3. Under a condition, in a loop, in `try` or scheduled: `ScriptNotSupported`, until its phase.
+- **Known now.** When the replay cannot say yet whether a call is made, the arguments that are written out in it are known all the same (`phone.notify("Server", ...)` has its title).
+- **Sites are found by name**, not by following the run: the order of the lines does not count, one name in two functions is one variable. So `reads` may hold a step too many and never one too few. 1,200 random
+  scripts check it: one result is changed at a time, and every call that changes must have named it.
+- **Today's checks.** `goal_decomposer.checked_task` puts one step through `_normalize_tasks`, with the parameters that come later taken out of the schema. The verifier also checks the placeholders
+  (`_validate_computed`): only in a step of a script, never where a reference is refused, and only if the step waits for every result it needs.
+- `temp.send("x.md", laptop)` becomes the `$ref` JSON plans use for a file PAI holds.
+- `transfer.send` and a tool with a pinned parameter (`process.kill`, `docker.stop`) cannot take a value from a result, as in JSON plans. The goal is then planned as JSON.
 
 ### 5.5 Example
 
@@ -383,9 +400,9 @@ other ("never called, put `@every` above it", then "`@every` needs a fixed time"
 
 | # | Work item | File |
 |---|---|---|
-| 1 | Record keeps `script`, `after` (`foreach`: done, ISS-0519) | `plans/record.py`, `planning/models.py` |
+| 1 | Record keeps `script`, `after`: **done** (`foreach`: ISS-0519) | `plans/record.py`, `planning/models.py` |
 | 2 | Table of effects (5.4): **done** (ISS-0520) | `security/risk/effects.py`, `plans/auto_resume.py`, `orchestration/retry_request.py`, `tasks/manager.py` |
-| 3 | Sites, what a call reads, order, `TaskSpec`s; anything with `if`, `for`, `try` around a call is "not supported yet" | `script/sites.py`, `script/compile.py` |
+| 3 | Sites, what a call reads, order, `TaskSpec`s; anything with `if`, `for`, `try` around a call is "not supported yet" | `script/sites.py`, `script/compile.py`. **Done** |
 | 4 | `after`, `NOT_NEEDED`, `prepare` before a start | `planning/dag_scheduler.py`, `script/runner.py` |
 | 5 | Checks at run time, taint | `script/runner.py`, `planning/references.py`, `planning/taint.py` |
 | 6 | Setting `orchestration.plan_language` (reload group `planning`), fallback, traces | `config/models/orchestration.py`, `planning/planner.py`, `config/reload.py` |
@@ -445,3 +462,4 @@ are byte for byte those of before.
 | 1.1 | 2027-01-01 | The call sites are numbered by P1 (PAI-ORCH-043, section 7) |
 | 1.2 | 2027-01-01 | 4.1 built: `PlanningInputs` and `collect_inputs`. Changed: no `JsonPlanAuthor` class; the protocol comes with the second author |
 | 1.3 | 2027-01-01 | P2 built: 4.2 to 4.5, each with what differs from the design |
+| 1.4 | 2027-01-01 | P3, part 1: section 5 built for straight scripts. New rule in 5.4: nothing is deleted after its copy failed |

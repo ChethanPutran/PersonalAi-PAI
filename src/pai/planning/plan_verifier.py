@@ -15,7 +15,7 @@ from pai.planning.coverage import coverage_issues
 from pai.planning.data_ops import selected_file_problem
 from pai.planning.foreach import ForeachLimits, spec_problem
 from pai.planning.models import Plan, TaskSpec
-from pai.planning.references import RefError, aggregate_problem, find_items, find_refs, ref_denied
+from pai.planning.references import RefError, aggregate_problem, find_items, find_refs, is_computed, ref_denied
 from pai_trace.tracer import get_tracer
 
 
@@ -80,6 +80,7 @@ class PlanVerifier(Lifecycle):
             ref_issues = self._validate_references(plan)
             issues.extend(ref_issues)
             issues.extend(self._validate_foreach(plan))
+            issues.extend(self._validate_computed(plan))
 
             gap_issues = coverage_issues(plan.goal, plan.tasks)
             issues.extend(gap_issues)
@@ -151,6 +152,7 @@ class PlanVerifier(Lifecycle):
                     issues.append(f"Task {task.id} depends on unknown task {dependency}")
                 if dependency == task.id:
                     issues.append(f"Task {task.id} depends on itself")
+            issues += [f"Task {task.id} waits for unknown task {step}" for step in task.after if step not in task_ids]
 
         if self._has_cycle(plan):
             issues.append("Plan contains a cyclic dependency")
@@ -207,6 +209,30 @@ class PlanVerifier(Lifecycle):
                     issues.append(f"Task {task.id}: {why}")
         return issues
 
+    @staticmethod
+    def _validate_computed(plan: Plan) -> list[str]:
+        """Parameters a script works out later: only in a step of a script, and never where a reference is refused."""
+        issues: list[str] = []
+        ids = {task.id for task in plan.tasks}
+        for task in plan.tasks:
+            waiting = {name for name, value in task.parameters.items() if is_computed(value)}
+            if task.script is None:
+                if waiting:
+                    issues.append(f"Task {task.id}: {min(waiting)!r} is worked out by a script, and there is none")
+                continue
+            if waiting != task.script.computed.keys():
+                issues.append(f"Task {task.id}: its parameters do not fit its call in the script")
+            needed = {*task.script.reads, *task.script.decided_by}
+            if needed - ids:
+                issues.append(f"Task {task.id} needs unknown task {min(needed - ids)}")
+            if needed.difference(task.after, task.depends_on) & ids:
+                issues.append(f"Task {task.id} does not wait for every result it needs")
+            for name in sorted(waiting):
+                why = ref_denied(task.capability, name)
+                if why:
+                    issues.append(f"Task {task.id}: {why}")
+        return issues
+
     def _validate_foreach(self, plan: Plan) -> list[str]:
         """`foreach` steps and `$item` values (planning/foreach.py, phase A), whoever wrote the plan: enabled, a step that
         may fan out, an earlier step's list it waits for, one level deep, at most `max_per_plan` of them."""
@@ -253,7 +279,7 @@ class PlanVerifier(Lifecycle):
         return issues
 
     def _has_cycle(self, plan: Plan) -> bool:
-        graph = {task.id: task.depends_on for task in plan.tasks}
+        graph = {task.id: [*task.depends_on, *task.after] for task in plan.tasks}
         visiting: set[str] = set()
         visited: set[str] = set()
 

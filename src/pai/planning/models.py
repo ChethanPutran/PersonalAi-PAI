@@ -62,6 +62,31 @@ class ForeachSpec(BaseModel):
         return value
 
 
+class ScriptCallForm(StrEnum):
+    """How often a call of a script is made."""
+
+    ONCE = "once"
+    MAYBE = "maybe"  # only if the results of earlier steps lead there
+    EACH = "each"  # once per round of a loop
+
+
+class ScriptCall(BaseModel):
+    """Ties a task to its call in the script it was compiled from (design PAI-ORCH-044, section 5.2).
+
+    Written by the compiler from the text of the script, never by the model."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    line: int = Field(ge=1)
+    form: ScriptCallForm = ScriptCallForm.ONCE
+    computed: dict[str, str] = Field(
+        default_factory=dict, description="Parameter worked out from results -> its text in the script"
+    )
+    reads: tuple[str, ...] = Field(default=(), description="Steps whose results can reach a parameter")
+    decided_by: tuple[str, ...] = Field(default=(), description="Steps whose results can decide whether it runs")
+    in_try: bool = False
+
+
 @dataclass
 class TaskSpec:
     """
@@ -101,6 +126,10 @@ class TaskSpec:
     retryable: bool = True
     # Fan-out (planning/foreach.py): run once per item of an earlier task's list. None = an ordinary task.
     foreach: ForeachSpec | None = None
+    # A call of a script (planning/script/compile.py). None = a task of a JSON plan.
+    script: ScriptCall | None = None
+    # Steps that have to have ENDED before this one starts, whatever their outcome (`depends_on`: have succeeded).
+    after: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         # The planner often omits these; sensible defaults beat a TypeError mid-plan.
@@ -125,6 +154,10 @@ class TaskSpec:
         out = self._base_dict()
         if self.foreach is not None:  # only when set: plans without fan-out keep their stored shape
             out["foreach"] = self.foreach.model_dump(exclude_none=True)
+        if self.script is not None:  # the same for the two fields of a script
+            out["script"] = self.script.model_dump(mode="json")
+        if self.after:
+            out["after"] = list(self.after)
         return out
 
     def _base_dict(self) -> dict[str, Any]:
@@ -176,6 +209,8 @@ class TaskSpec:
             confirmation_reason=str(data.get("confirmation_reason", "")),
             retryable=bool(data.get("retryable", True)),
             foreach=ForeachSpec.model_validate(data["foreach"]) if data.get("foreach") else None,
+            script=ScriptCall.model_validate(data["script"]) if data.get("script") else None,
+            after=list(data.get("after") or []),
         )
 
 

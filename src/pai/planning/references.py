@@ -31,6 +31,9 @@ from pai_trace.sensitive import referenced_parameters
 REF_KEY = "$ref"
 #: `{"$item": "/pointer"}`: the current item of a `foreach` task (design PAI-ORCH-006, planning/foreach.py).
 ITEM_KEY = "$item"
+#: A value PAI works out from a script when the results it needs are there: ``{"$computed": "<its text>"}``. Written by the
+#: compiler only (planning/script/compile.py); the text is for people and is never run.
+COMPUTED_KEY = "$computed"
 #: Where a fan-out step's output keeps one entry per item, in input order (`foreach.ForeachResult.results`).
 FANOUT_RESULTS_KEY = "results"
 #: The value a `collect` slot holds for an item that failed or has no value at the path: the gap stays visible.
@@ -159,6 +162,16 @@ def contains_reference(parameters: Any) -> bool:
     """True when any parameter value (at any depth) holds a reference or a fan-out item. For callers that do not
     support them (a scheduled action has no plan to read from)."""
     return isinstance(parameters, Mapping) and any(_contains_ref(v) or _contains_item(v) for v in parameters.values())
+
+
+def computed(text: str) -> dict[str, str]:
+    """The placeholder of a parameter that a script works out later."""
+    return {COMPUTED_KEY: text}
+
+
+def is_computed(value: Any) -> bool:  # Any: a parameter value
+    """True for a ``{"$computed": ...}`` placeholder."""
+    return isinstance(value, dict) and set(value) == {COMPUTED_KEY}
 
 
 def is_item(value: Any) -> bool:

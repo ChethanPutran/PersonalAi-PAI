@@ -16,6 +16,8 @@ ASK = "ask"
 TOOL_ERROR = "ToolError"
 #: A schedule is a call too: its arguments are the time. The parameter names are those of ``@at(when, tz=...)``.
 SCHEDULES = ("at", "every")
+#: Changes when a script of an older version could mean something else. A stored script of another version is not resumed.
+LANGUAGE_VERSION = 1
 SCHEDULE_PARAMETERS = ("when", "tz")
 PRINT_OPTIONS = frozenset({"sep", "end"})
 

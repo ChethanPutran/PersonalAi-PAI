@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pai.planning.models import ForeachSpec, Plan, TaskSpec
+from pai.planning.models import ForeachSpec, Plan, ScriptCall, TaskSpec
 
 MAX_TASKS_JSON_BYTES = 512 * 1024
 
@@ -47,6 +47,10 @@ def spec_record(spec: TaskSpec) -> dict[str, Any]:
     )
     if spec.foreach is not None:  # only when set: a plan without fan-out keeps its stored shape
         record["foreach"] = spec.foreach.model_dump(exclude_none=True)
+    if spec.script is not None:
+        record["script"] = spec.script.model_dump(mode="json")
+    if spec.after:
+        record["after"] = list(spec.after)
     return record
 
 
@@ -67,6 +71,8 @@ def spec_from_record(rec: dict[str, Any]) -> TaskSpec:
         retryable=rec.get("retryable", True),
         metadata=dict(rec.get("metadata") or {}),
         foreach=ForeachSpec.model_validate(rec["foreach"]) if rec.get("foreach") else None,
+        script=ScriptCall.model_validate(rec["script"]) if rec.get("script") else None,
+        after=list(rec.get("after") or []),
     )
 
 

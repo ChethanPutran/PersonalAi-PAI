@@ -145,7 +145,7 @@ A security review is part of P1, P4 and P5.
 | P0 | Compare the frozen trial with today's JSON planner on the same goals | 046, 4.1 | | Local run done (046, 4.1); production model: only after the owner's yes |
 | P1 | Language, interpreter, limits | 043 | none, nothing uses it | Built 2027-01-01 |
 | P2 | Shared planner inputs (own pull request), catalogue, checks, prompt | 044, 4 and 9 | none, only live tests use it | Built 2027-01-01 |
-| P3 | Straight scripts run end to end; reply, records, fallback | 044, 5, 6 and 9 | `plan_language` | Pending |
+| P3 | Straight scripts run end to end; reply, records, fallback | 044, 5, 6 and 9 | `plan_language` | In progress: compiled, not run yet |
 | P4 | Conditions, loops that read, `try`, one question for reading | 044, 9; 045, 4.1 | `script_group_approvals` | Pending |
 | P5 | Loops that change things, one question for changing | 045, 4.2 to 4.5 | `script_changing_loops` | Pending |
 | P6 | Going on with a script: recovery, second stage, look first, skills | 044, 7 | | Pending |
