@@ -8,13 +8,13 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 is built (section 4) and the compiler of P3 (section 5); nothing outside the live tests uses them yet. Running (6), P4 and P6 pending |
+| Implementation status | P2 is built (section 4), and of P3 the compiler (5) and the run (6.1 to 6.3). Nothing outside the tests uses them yet: the setting `plan_language`, the reply (6.4) and resume (6.5) come next. P4 and P6 pending |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.4 |
+| Version | 1.5 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
-| Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,runner,author}.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
+| Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author}.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
 
 ## 2. Overview
 
@@ -200,8 +200,11 @@ class ScriptCall(BaseModel, frozen=True):
 | `TaskSpec.script: ScriptCall \| None` | `None` for JSON plans; left out of `to_dict` then, so stored plans keep their shape |
 | `TaskSpec.after: list[str]` | Wait until these have **ended**, whatever the outcome. `depends_on` keeps its meaning |
 | `NodeStatus.NOT_NEEDED`, step status `not_needed` | Counts as done. The app, web chat and admin DAG view show it muted, "not needed" |
-| `plan.metadata["script"]` | `ScriptRecord`: text, hash, start time, time zone, language version, names of the devices |
+| `plan.metadata["script"]` | `ScriptRecord`: text, hash, start time, time zone, language version, the tools, devices and folders it uses (`ScriptTable`), and the schemas of the parameters that come later |
 | `plans/record.py` | Keeps `script`, `after` (`foreach` is kept since 2027-01-01, ISS-0519) |
+
+**The record stands for itself.** `ScriptTable` holds what the script uses: each tool with its device, its parameters and how its result is shown, and the folders. The run and every later look at the plan use the table and
+never ask the catalogue again. So a plugin that was updated, or a device that got another name, does not change a plan that is under way. `ScriptRunner.from_record` checks the script again as if the model had just written it.
 
 A computed parameter is stored as `{"$computed": "<its text>"}`. `ref_denied`, the verifier and the schedule check treat it like a `$ref`: wherever a `$ref` is refused, so is this.
 
@@ -263,6 +266,9 @@ Steps without a device count as one device called PAI. Inside a loop, changes ru
 - `temp.send("x.md", laptop)` becomes the `$ref` JSON plans use for a file PAI holds.
 - `transfer.send` and a tool with a pinned parameter (`process.kill`, `docker.stop`) cannot take a value from a result, as in JSON plans. The goal is then planned as JSON.
 
+- **A call that is never made is no step**: an unused helper, or what stands behind a question the script always asks. (Until version 1.5 the whole script was refused.)
+- **A path read in a text** (`server.cat(server.cat("/list").strip())`) is refused here already: the run would stop it (6.2). That leaves 28 of the 47 trial scripts for P3.
+
 ### 5.5 Example
 
 ```python
@@ -321,6 +327,22 @@ In this order, before `TaskManager.run`:
 
 A task is marked tainted (`tainted_inputs`) for every computed parameter if any site in `reads` gave untrusted output, and with the entry `condition` if any site in `decided_by` did. It is worked out from the
 sets of 5.1 and not from the actual path through the script, so it can only be too careful. Taint has the effect it has today: no remembered approval counts.
+
+**Built (P3, straight scripts)** on 2027-01-01 in `script/runner.py`, `script/prepared.py` and `planning/dag_scheduler.py`. What differs from 6.1 to 6.3:
+
+- **The scheduler does not know the interpreter.** It sees `PreparesSteps` and the answers `Ready`, `NotNeeded` and `Blocked` of `script/prepared.py`. A step of a script without its script fails.
+- **`prepare` gets the task**, not only its id. It raises `ScriptStepError` (`plan_error`, a stable code, the line, never a value). Such a step is not repeated.
+- **Two things are off for a script**: `resource_locks`, because the compiler has made the order, and `cancel_llm_on_failure`, because a failed step does not stop the others (D5).
+- **A path of a file that has to be there** is one a listing returned, or is made of nothing but texts written in the script, its folders, digits, and names a listing **on that device** returned. Where an earlier step
+  made the file (a photo), its path counts as listed and is marked as a file of that device, so it is fetched from there.
+- **A path of a file the step makes** may also use names from another device and the folder of a listed file: `laptop.cp(..., laptop.documents + "/" + phone_file.name)`.
+- **A whole folder is not lost by an empty name**: `server.rm("/data/pai" + "/" + name)` with an empty `name` is refused, unless the script writes that path out.
+- `..` is refused in every path that is worked out.
+- Values are hidden in traces and events like those of a `$ref`. The span `script.prepare:<step>` has the outcome, the sources, kind and size.
+- `DagResult.not_needed` and the count in the snapshot are left out when empty, so JSON plans give the same records as before.
+
+Tests: `test_script_run.py` on simulated devices (`tests/planning/script/world.py`), and `test_script_run_random.py`: 150 random scripts run with random delays and do the same as real Python (files, notifications, printed
+text, questions); after a failed read, every step that still runs gets the values it would have got without the failure.
 
 ### 6.4 Reply
 
@@ -403,8 +425,8 @@ other ("never called, put `@every` above it", then "`@every` needs a fixed time"
 | 1 | Record keeps `script`, `after`: **done** (`foreach`: ISS-0519) | `plans/record.py`, `planning/models.py` |
 | 2 | Table of effects (5.4): **done** (ISS-0520) | `security/risk/effects.py`, `plans/auto_resume.py`, `orchestration/retry_request.py`, `tasks/manager.py` |
 | 3 | Sites, what a call reads, order, `TaskSpec`s; anything with `if`, `for`, `try` around a call is "not supported yet" | `script/sites.py`, `script/compile.py`. **Done** |
-| 4 | `after`, `NOT_NEEDED`, `prepare` before a start | `planning/dag_scheduler.py`, `script/runner.py` |
-| 5 | Checks at run time, taint | `script/runner.py`, `planning/references.py`, `planning/taint.py` |
+| 4 | `after`, `NOT_NEEDED`, `prepare` before a start | `planning/dag_scheduler.py`, `script/runner.py`. **Done** |
+| 5 | Checks at run time, taint | `script/runner.py`, `script/table.py`. **Done** |
 | 6 | Setting `orchestration.plan_language` (reload group `planning`), fallback, traces | `config/models/orchestration.py`, `planning/planner.py`, `config/reload.py` |
 | 7 | Reply from `print`, `ask` | `orchestration/reply_composer.py` |
 | 8 | Resume, "try again", "save as skill" (refused with a plain message until P6) | `orchestration/resume_flow.py`, `retry_request.py`, `skills/from_plan.py` |
@@ -463,3 +485,4 @@ are byte for byte those of before.
 | 1.2 | 2027-01-01 | 4.1 built: `PlanningInputs` and `collect_inputs`. Changed: no `JsonPlanAuthor` class; the protocol comes with the second author |
 | 1.3 | 2027-01-01 | P2 built: 4.2 to 4.5, each with what differs from the design |
 | 1.4 | 2027-01-01 | P3, part 1: section 5 built for straight scripts. New rule in 5.4: nothing is deleted after its copy failed |
+| 1.5 | 2027-01-01 | P3, part 2: 6.1 to 6.3 built for straight scripts, each with what differs. The record keeps the tools and devices of its script. A call that is never made is no step |

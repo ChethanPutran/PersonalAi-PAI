@@ -174,7 +174,6 @@ async def test_a_file_pai_holds_is_sent_by_reference(inputs: PlanningInputs) -> 
         ("try:\n    server.cat('/a')\nexcept ToolError:\n    print('no')", "inside try"),
         ("@every('day 09:00')\ndef job():\n    phone.notify('a', 'b')", "scheduled"),
         ("if len('a') > 5:\n    ask('?')\n    print('x')\nserver.cat(1 / 0)", "ZeroDivisionError"),
-        ("ask('Which one?')\nserver.cat('/a')", "never made"),
         ("temp.send('a.md', laptop)", "no earlier step made"),
         ("with temp.open('a.md', 'a') as f:\n    f.write('hi')", "cannot be added to"),
         ("files = server.ls('/a')\nserver.send(files[0].path, phone)", "parameters the user can see"),
@@ -185,6 +184,17 @@ async def test_what_is_planned_the_other_way(script: str, why: str, inputs: Plan
     with pytest.raises(ScriptNotSupported, match=why) as refused:
         compiled(script, inputs)
     assert refused.value.line >= 1
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "server.ls('/a')\nask('Which one?')\nserver.rm('/a/b')",
+        "def unused(path):\n    return server.cat(path)\nserver.ls('/a')",
+    ],
+)
+async def test_a_call_that_is_never_made_is_no_step(script: str, inputs: PlanningInputs) -> None:
+    assert [task.capability for task in compiled(script, inputs).tasks] == ["files.list"]
 
 
 async def test_the_tasks_pass_the_verifier(inputs: PlanningInputs) -> None:
@@ -230,5 +240,5 @@ async def test_what_is_kept_with_the_plan(inputs: PlanningInputs) -> None:
     record = compiled(script, inputs).record
     assert record.text.strip() == script
     assert record.clock == CLOCK
-    assert record.devices["server"] == fleet.SERVER
+    assert record.table.devices["server"].id == fleet.SERVER
     assert type(record).model_validate_json(record.model_dump_json()) == record

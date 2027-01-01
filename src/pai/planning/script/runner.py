@@ -1,0 +1,268 @@
+"""Works out the values of a script's steps while its plan runs (PAI-ORCH-044, section 6).
+
+The scheduler asks before it starts a step; the results of the steps before are handed in, so there is no state here to
+lose. Every value a script worked out is checked before it reaches a capability: its type and size, whether the parameter
+may take a result at all, and a path has to be one a listing returned or the script itself wrote.
+"""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import posixpath
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import JsonValue
+
+from pai.planning.artifacts import (
+    FILE_LIST_REFS_KEY,
+    FILE_REFS_KEY,
+    file_from_output,
+    is_array_file_param,
+    is_file_param,
+)
+from pai.planning.goal_decomposer import fitted_parameters
+from pai.planning.models import ScriptCall, TaskSpec
+from pai.planning.references import MAX_INLINE_BYTES, ref_denied
+from pai.planning.script.check import parse_script
+from pai.planning.script.errors import ScriptErrorCode
+from pai.planning.script.host import RunHost, seen
+from pai.planning.script.interpreter import arguments_of, printed
+from pai.planning.script.language import LANGUAGE_VERSION
+from pai.planning.script.models import MissingReason, PreparedCall, Printed, ScriptFailure, ScriptLimits
+from pai.planning.script.prepared import Blocked, NotNeeded, Prepared, Ready, ScriptStepError, StepOutcome
+from pai.planning.script.program import Program
+from pai.planning.script.record import ScriptRecord, digest
+from pai.planning.script.table import makes_path, takes_file
+from pai.planning.taint import TAINTED_INPUTS_KEY
+from pai.security.risk.effects import CapabilityEffect, effect_of
+from pai.tasks.values import describe_output
+
+#: In ``tainted_inputs`` of a step that runs because of what an outsider wrote.
+CONDITION = "condition"
+#: Harmless in a path: numbers, and what a date is written with.
+_FREE_CHARACTERS = frozenset("0123456789-_")
+
+
+class StoredScriptError(ValueError):
+    """A stored script cannot be used any more; the goal has to be planned again."""
+
+
+class ScriptRunner:
+    """One plan's script."""
+
+    def __init__(self, record: ScriptRecord, program: Program) -> None:
+        """Use ``from_record``."""
+        self.record = record
+        self._program = program
+        self._written = _pieces_of(program)
+        self._folders = frozenset(path.rstrip("/") for path in record.table.constants.values())
+
+    @classmethod
+    def from_record(cls, record: ScriptRecord, limits: ScriptLimits | None = None) -> ScriptRunner:
+        """The runner of a stored script. It is checked again, as if the model had just written it.
+
+        Raises ``StoredScriptError`` when it was written for another version of the language or is not what it was."""
+        if record.language_version != LANGUAGE_VERSION:
+            raise StoredScriptError("the script was written for another version of PAI")
+        if digest(record.text) != record.sha256:
+            raise StoredScriptError("the stored script was changed")
+        program = parse_script(record.text, record.table, limits or ScriptLimits())
+        if not isinstance(program, Program):
+            raise StoredScriptError("the stored script does not pass the checks any more")
+        return cls(record, program)
+
+    async def prepare(self, task: TaskSpec, outcomes: Mapping[str, StepOutcome]) -> Prepared:
+        """Whether ``task`` is needed, and the values of its open parameters.
+
+        Args:
+            task: A task the compiler made from this script.
+            outcomes: The steps that ended, by id. A step that was not needed is not among them.
+
+        Raises:
+            ScriptStepError: The values cannot be worked out, or may not be used.
+        """
+        call = task.script
+        if call is None or not (call.computed or call.decided_by):
+            return Ready()
+        # A replay may take its whole second, so it must not hold up everything else that is going on.
+        return await asyncio.to_thread(self._prepare, task, call, outcomes)
+
+    async def printed(self, outcomes: Mapping[str, StepOutcome]) -> Printed | ScriptFailure:
+        """What the script prints with the results that are there."""
+        return await asyncio.to_thread(printed, self._program, RunHost(self.record.table, outcomes), self.record.clock)
+
+    def _prepare(self, task: TaskSpec, call: ScriptCall, outcomes: Mapping[str, StepOutcome]) -> Prepared:
+        answer = arguments_of(self._program, task.id, RunHost(self.record.table, outcomes), self.record.clock)
+        if isinstance(answer, ScriptFailure):
+            return _no_answer(answer)
+        if not answer.runs:
+            return NotNeeded()
+        if len(answer.runs) > 1:  # pragma: no cover - the compiler refuses loops
+            raise ScriptStepError(ScriptErrorCode.LIMIT, call.line, "the call is made more than once")
+        run = answer.runs[0]
+        if run.failure is not None:
+            return _no_answer(run.failure)
+        return self._ready(task, call, run, outcomes)
+
+    # -------------------------------------------------------------- checks
+
+    def _ready(
+        self,
+        task: TaskSpec,
+        call: ScriptCall,
+        run: PreparedCall,
+        outcomes: Mapping[str, StepOutcome],
+    ) -> Ready:
+        capability = task.capability or ""
+        try:
+            every = self.record.table.parameters_of(run.tool, capability, run.arguments)
+        except ValueError as err:
+            raise ScriptStepError(ScriptErrorCode.SCRIPT_ERROR, call.line, str(err)) from err
+        values = {name: every[name] for name in call.computed if name in every}
+        for name in values:
+            if why := ref_denied(capability, name):
+                raise ScriptStepError("value_not_allowed", call.line, why)
+        values = self._fitted(task, call, values)
+        metadata: dict[str, Any] = {}
+        records = [self._record_of(name, value, call) for name, value in values.items()]
+        for name, value in values.items():
+            if takes_file(capability, name):
+                self._check_path(task, call, name, value, outcomes, metadata)
+        untrusted = {step for step, outcome in outcomes.items() if outcome.untrusted}
+        tainted = {
+            *(values if untrusted & set(call.reads) else ()),
+            *([CONDITION] if untrusted & set(call.decided_by) else ()),
+        }
+        if tainted:
+            metadata[TAINTED_INPUTS_KEY] = sorted({*((task.metadata or {}).get(TAINTED_INPUTS_KEY) or ()), *tainted})
+        return Ready(values, metadata, records)
+
+    def _fitted(self, task: TaskSpec, call: ScriptCall, values: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        """The values as the capability declares them; ``"5"`` becomes 5 where a number is needed."""
+        try:
+            return fitted_parameters(task.capability or "", values, self.record.schemas.get(task.id, {}))
+        except ValueError as err:
+            raise ScriptStepError("value_does_not_fit", call.line, str(err)) from err
+
+    @staticmethod
+    def _record_of(name: str, value: JsonValue, call: ScriptCall) -> dict[str, Any]:
+        """For the trace: where a value came from and what it is, never the value."""
+        kind = describe_output(value)
+        if kind.size_bytes > MAX_INLINE_BYTES:
+            raise ScriptStepError("value_too_large", call.line, f"`{name}` is longer than {MAX_INLINE_BYTES} bytes")
+        return {"param": name, "from_steps": list(call.reads), "kind": kind.kind.value, "size_bytes": kind.size_bytes}
+
+    def _check_path(
+        self,
+        task: TaskSpec,
+        call: ScriptCall,
+        name: str,
+        value: JsonValue,
+        outcomes: Mapping[str, StepOutcome],
+        metadata: dict[str, Any],
+    ) -> None:
+        """A path comes from a listing, or from the script with names a listing gave. Never from a text."""
+        capability = task.capability or ""
+        known = [
+            found for step in call.reads if (outcome := outcomes.get(step)) for found in self._files(step, outcome)
+        ]
+        makes = makes_path(capability, name)
+        devices: set[str] = set()
+        for path in value if isinstance(value, list) else [value]:
+            if not isinstance(path, str) or ".." in path.split("/"):
+                raise ScriptStepError("path_not_from_listing", call.line, f"`{name}` is no path")
+            listed = {found.device for found in known if found.path == path} - {""}
+            if task.preferred_device is not None:
+                listed &= {task.preferred_device}
+            if makes and self._may_make(path, known, task.preferred_device):
+                continue
+            if not makes and (listed or self._is_listed_name(task, path, known)):
+                devices |= listed
+                continue
+            raise ScriptStepError(
+                "path_not_from_listing", call.line, f"`{name}` is not a path a listing on that device returned"
+            )
+        if len(devices) > 1:
+            raise ScriptStepError("path_not_from_listing", call.line, f"`{name}` may be a file of two devices")
+        if devices and is_file_param(capability, name):
+            metadata.setdefault(FILE_REFS_KEY, {})[name] = min(devices)
+        elif devices and is_array_file_param(capability, name):
+            metadata.setdefault(FILE_LIST_REFS_KEY, {})[name] = min(devices)
+
+    def _is_listed_name(self, task: TaskSpec, path: str, known: Sequence[_Listed]) -> bool:
+        """``laptop.downloads + "/" + file.name``: written in the script, and a name that device returned."""
+        if _is_made_of(path, self._written | self._folders):
+            # `laptop.downloads + "/" + ""` is the whole folder. Only a path that is written out as one may be lost.
+            plain = path.rstrip("/")
+            harmless = effect_of(task.capability or "", task.parameters) is not CapabilityEffect.HARD_TO_UNDO
+            return harmless or (path in self._written and plain not in self._folders)
+        here = _names(file for file in known if file.device == task.preferred_device)
+        return _is_made_of(path, self._written | self._folders | here)
+
+    def _may_make(self, path: str, known: Sequence[_Listed], device: str | None) -> bool:
+        """The path of a new file: also with the name of a file of another device, or beside a listed file."""
+        beside = {folder for file in known if file.device == device for folder in _folders(file.path)}
+        return _is_made_of(path, self._written | self._folders | _names(known) | beside)
+
+    def _files(self, step: str, outcome: StepOutcome) -> Iterable[_Listed]:
+        """The files and folders a step returned: those of a listing, or the one it made."""
+        if outcome.error is not None or not outcome.device_id:
+            return
+        made = file_from_output(outcome.capability, outcome.output, outcome.device_id, step)
+        if made is not None:
+            yield _Listed(made.device_id, made.path, made.name)
+        tool = next(site.tool for site in self._program.calls if site.id == step)
+        view = self.record.table.tools[tool].view
+        if view.full_path:
+            for row in seen(view, outcome.output):
+                yield _Listed(outcome.device_id, row["path"], row["name"])
+
+
+@dataclass(frozen=True, slots=True)
+class _Listed:
+    device: str
+    path: str
+    name: str  # of a listing that looks into folders: "2026/a.log"
+
+
+def _no_answer(failure: ScriptFailure) -> Blocked:
+    """Nothing to start: because a step before it has no result, or because of the script itself."""
+    if failure.cause is not None and failure.cause.reason is MissingReason.FAILED:
+        return Blocked(failure.cause.source.site)
+    raise ScriptStepError(failure.code, failure.line, failure.text)
+
+
+def _pieces_of(program: Program) -> frozenset[str]:
+    """Every text the script itself wrote."""
+    values = (node.value for node in ast.walk(program.tree) if isinstance(node, ast.Constant))
+    return frozenset(value for value in values if isinstance(value, str) and value)
+
+
+def _names(files: Iterable[_Listed]) -> set[str]:
+    """The names of listed files, also without their ending: ``f"{name}.gz"``."""
+    found = {name for file in files for name in (file.name.strip("/"), posixpath.basename(file.path))}
+    return {name for base in found for name in (base, posixpath.splitext(base)[0]) if name}
+
+
+def _folders(path: str) -> Iterable[str]:
+    """The folders around a file, each also with the ``/`` behind it."""
+    while (path := posixpath.dirname(path)) not in ("", "/"):
+        yield path
+        yield path + "/"
+
+
+def _is_made_of(path: str, pieces: Iterable[str]) -> bool:
+    """Whether ``path`` is nothing but ``pieces`` and harmless characters, one behind the other."""
+    usable = [piece for piece in pieces if piece in path]
+    reached, todo = {0}, [0]
+    while todo:
+        start = todo.pop()
+        ends = {start + len(piece) for piece in usable if path.startswith(piece, start)}
+        if start < len(path) and path[start] in _FREE_CHARACTERS:
+            ends.add(start + 1)
+        todo += ends - reached
+        reached |= ends
+    return len(path) in reached

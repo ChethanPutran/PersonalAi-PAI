@@ -531,12 +531,23 @@ def literal_parameter_problem(
     """Why these written-out parameters do not fit a capability's schema (None = they do).
 
     ``given``: parameters that will have a value later (a reference, a placeholder); they count as present."""
-    rest = GoalDecomposer._schema_without(schema, set(given))
     try:
-        GoalDecomposer._validate_params(capability, GoalDecomposer._coerce_params(parameters, rest), rest)
+        fitted_parameters(capability, parameters, schema, given=given)
     except ValueError as exc:
         return str(exc)
     return None
+
+
+def fitted_parameters(
+    capability: str, parameters: dict[str, Any], schema: dict[str, Any], *, given: Collection[str] = ()
+) -> dict[str, Any]:
+    """The parameters with the types the schema asks for (``"5"`` becomes 5). ``ValueError`` when they do not fit it.
+
+    ``given``: parameters that are there and not looked at here."""
+    rest = GoalDecomposer._schema_without(schema, set(given))
+    fitted = GoalDecomposer._coerce_params(parameters, rest)
+    GoalDecomposer._validate_params(capability, fitted, rest)
+    return fitted
 
 
 def checked_task(

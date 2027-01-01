@@ -8,31 +8,32 @@ built yet raises ``ScriptNotSupported``, and the goal is planned the other way.
 from __future__ import annotations
 
 import ast
-import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import chain
+from typing import Any
 
 from pydantic import JsonValue
 
-from pai.planning.artifacts import is_file_param, is_path_like_param
+from pai.planning.artifacts import PRODUCERS
 from pai.planning.goal_decomposer import checked_task
 from pai.planning.models import ScriptCall, ScriptCallForm, TaskSpec
 from pai.planning.plan_links import link_made_files
 from pai.planning.planning_inputs import PlanningInputs
 from pai.planning.references import REF_KEY, computed, ref_denied
 from pai.planning.script.catalogue import TEMP, ScriptCatalogue
-from pai.planning.script.devices import ScriptDevice
 from pai.planning.script.errors import ScriptErrorCode
-from pai.planning.script.host import CatalogueHost
+from pai.planning.script.host import RunHost
 from pai.planning.script.interpreter import arguments_of
-from pai.planning.script.language import LANGUAGE_VERSION, SCHEDULES
-from pai.planning.script.models import ScriptClock, ScriptFailure, ScriptRecord
+from pai.planning.script.language import SCHEDULES
+from pai.planning.script.models import ScriptClock, ScriptFailure
 from pai.planning.script.program import Program
 from pai.planning.script.reader import UsedCall, read_script
+from pai.planning.script.record import ScriptRecord
 from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, SEND_FILE, WRITE_FILE
 from pai.planning.script.sites import CONTENT, Around, SiteUse, site_uses
+from pai.planning.script.table import label, makes_path, table_of, takes_file
 from pai.security.risk.effects import CapabilityEffect, effect_of
 
 #: The name of the server where a transfer starts from a file PAI holds.
@@ -106,44 +107,6 @@ def compile_script(
     return _Compiler(program, catalogue, inputs, clock, goal).run()
 
 
-def parameters_of(call: UsedCall, given: Mapping[str, JsonValue], catalogue: ScriptCatalogue) -> dict[str, JsonValue]:
-    """What the capability is called with when the script gives ``given``. Whatever is not in it is left out."""
-    if call.capability in (READ_FILE, WRITE_FILE, CREATE_FILE):
-        return _file_parameters(call.capability, given)
-    parameters: dict[str, JsonValue] = {}
-    for parameter in call.found.tool.parameters:
-        value = given.get(parameter.name)
-        if value is None:
-            continue  # `limit=None` means: not given
-        if parameter.is_device:
-            value = _label(catalogue.device(str(value)), catalogue)
-        elif isinstance(value, dict) and "path" in value and is_path_like_param(call.capability, parameter.target):
-            value = value["path"]  # `server.cat(file)`: a file of a listing stands for its path
-        elif parameter.wording != "{}":
-            value = parameter.wording.format(value)
-        elif parameter.inside:
-            value = {parameter.inside: value}
-        parameters[parameter.target] = value
-    return parameters
-
-
-def _file_parameters(capability: str, given: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
-    """``open`` is one call that reads, or one that writes everything at once."""
-    path = {} if given.get("path") is None else {"name" if capability == CREATE_FILE else "path": given["path"]}
-    if capability == READ_FILE:
-        return {**path, **{name: value for name, value in given.items() if name in ("head", "tail") and value}}
-    content = {"content": given[CONTENT]} if CONTENT in given else {}
-    return {**path, **content, **({"append": True} if given.get("mode") == "a" else {})}
-
-
-def _label(device: ScriptDevice | None, catalogue: ScriptCatalogue) -> str:
-    """How a parameter names a device: as the user does, because they read it when they are asked. The id if two are alike."""
-    if device is None:
-        raise ValueError("not a device")
-    alike = [other for other in catalogue.devices if other.label.casefold() == device.label.casefold()]
-    return device.label if len(alike) == 1 else device.id
-
-
 class _Compiler:
     """One run."""
 
@@ -155,17 +118,22 @@ class _Compiler:
         self._inputs = inputs
         self._clock = clock
         self._goal = goal
-        self._host = CatalogueHost(catalogue)
+        self._table = table_of(program, catalogue)
+        self._host = RunHost(self._table)
         self._calls = {call.node: call for call in read_script(program, catalogue).calls}
         self._steps: dict[str, _Step] = {}
+        self._made: frozenset[str] = frozenset()  # the calls that may be made
 
     def run(self) -> CompiledScript:
         """Make every task, then the order between them."""
         uses = site_uses(self._program, self._catalogue)
         for use in uses:
             self._refuse_what_is_not_built(use)
-        for use in uses:
-            step = self._step(use)
+        found = [self._step(use) for use in uses]
+        self._made = frozenset(step.id for step in found if step is not None)
+        for step in found:
+            if step is None:  # the script never comes to it, whatever the results are
+                continue
             step.task = self._task(step)
             step.places = self._places(step)
             step.effect = effect_of(step.call.capability, step.task.parameters)
@@ -174,15 +142,8 @@ class _Compiler:
             self._order(step)
         tasks = [step.task for step in self._steps.values()]
         link_made_files(tasks)
-        text = self._program.text
-        record = ScriptRecord(
-            text=text,
-            sha256=hashlib.sha256(text.encode()).hexdigest(),
-            clock=self._clock,
-            language_version=LANGUAGE_VERSION,
-            devices={device.name: device.id for device in self._catalogue.devices if device.online},
-        )
-        return CompiledScript(tasks, record)
+        schemas = {step.id: self._open_schema(step) for step in self._steps.values() if step.later}
+        return CompiledScript(tasks, ScriptRecord.of(self._program.text, self._clock, self._table, schemas))
 
     @staticmethod
     def _refuse_what_is_not_built(use: SiteUse) -> None:
@@ -194,8 +155,8 @@ class _Compiler:
 
     # -------------------------------------------------------------- one step
 
-    def _step(self, use: SiteUse) -> _Step:
-        """What is known about its arguments before anything ran."""
+    def _step(self, use: SiteUse) -> _Step | None:
+        """What is known about its arguments before anything ran. ``None`` for a call that is never made."""
         call = self._calls.get(use.node)
         if call is None:
             raise ScriptNotSupported("a call the reader did not find", use.site.line)
@@ -204,10 +165,10 @@ class _Compiler:
             if answer.code not in _NO_ANSWER_YET:
                 raise ScriptNotSupported(answer.text, answer.line)
             return self._undecided_step(use, call)
-        if len(answer.runs) != 1:
-            if not answer.runs and use.decided_by:
-                return self._undecided_step(use, call)
-            raise ScriptNotSupported("a call that is never made", use.site.line)
+        if not answer.runs:
+            return self._undecided_step(use, call) if use.decided_by else None
+        if len(answer.runs) > 1:
+            raise ScriptNotSupported("a call that is made more than once", use.site.line)
         run = answer.runs[0]
         return _Step(use, call, run.arguments, {name: self._text_of(call, name) for name in run.missing})
 
@@ -233,14 +194,14 @@ class _Compiler:
         call, tool, line = step.call, step.call.found.tool, step.use.site.line
         device = call.found.device
         try:
-            parameters = parameters_of(call, step.known, self._catalogue)
+            parameters = self._table.parameters_of(step.use.site.tool, call.capability, step.known)
         except ValueError as err:
             raise ScriptNotSupported(f"{call.name}: {err}", line) from err
         parameters |= dict(tool.fixed)
         later = self._later(step)
         made_by = ""
         if tool.device_parameter:
-            parameters[tool.device_parameter] = _label(device, self._catalogue) if device is not None else SERVER
+            parameters[tool.device_parameter] = label(device, self._catalogue) if device is not None else SERVER
         if call.name.startswith(f"{TEMP}.") and call.capability == SEND_FILE:
             made_by = self._made_by_pai(step)
             parameters.pop("path", None)
@@ -249,6 +210,7 @@ class _Compiler:
         for name in later:
             if why := ref_denied(call.capability, name):
                 raise ScriptNotSupported(why, line)
+            self._refuse_path_from_text(step, name)
         try:
             task = checked_task(
                 step.id,
@@ -276,6 +238,15 @@ class _Compiler:
         )
         return task
 
+    def _open_schema(self, step: _Step) -> dict[str, Any]:  # Any: a JSON schema
+        """What the parameters that are worked out later have to fit. Kept with the plan: a tool can change."""
+        schema = self._catalogue.schema(step.call.capability)
+        names = step.task.script.computed if step.task.script is not None else {}
+        return {
+            "properties": {name: part for name, part in (schema.get("properties") or {}).items() if name in names},
+            "required": [name for name in schema.get("required") or () if name in names],
+        }
+
     @staticmethod
     def _later(step: _Step) -> dict[str, str]:
         """The parameters of the capability that are worked out later. ``mode`` of a file is no parameter."""
@@ -285,6 +256,19 @@ class _Compiler:
         else:
             names = {part.name: part.target for part in step.call.found.tool.parameters}
         return {names[name]: text for name, text in sorted(step.later.items()) if name in names}
+
+    def _refuse_path_from_text(self, step: _Step, parameter: str) -> None:
+        """A path worked out from a listing is fine, one read in a text is not: the run would refuse it (section 6.2)."""
+        capability = step.call.capability
+        if not takes_file(capability, parameter) or makes_path(capability, parameter):
+            return
+        sources = {*chain.from_iterable(step.use.reads[name] for name in step.later), *step.use.decided_by}
+        if not any(self._gives_files(self._steps[source]) for source in sources if source in self._steps):
+            raise ScriptNotSupported("a path that no listing returned", step.use.site.line)
+
+    @staticmethod
+    def _gives_files(step: _Step) -> bool:
+        return step.call.found.tool.view.full_path or step.call.capability in PRODUCERS
 
     def _made_by_pai(self, step: _Step) -> str:
         """``temp.send("x.md", laptop)`` sends what an earlier step wrote with ``temp.open("x.md", "w")``."""
@@ -345,9 +329,8 @@ class _Compiler:
                 todo += [*task.after, *task.depends_on]
         return found
 
-    @staticmethod
-    def _in_order(names: frozenset[str]) -> tuple[str, ...]:
-        return tuple(sorted(names, key=_number))
+    def _in_order(self, names: frozenset[str]) -> tuple[str, ...]:
+        return tuple(sorted(names & self._made, key=_number))
 
 
 def _number(site: str) -> int:
@@ -380,7 +363,7 @@ def _files(step: _Step) -> list[tuple[str, str | None]]:
     capability = step.call.capability
     found: list[tuple[str, str | None]] = []
     for name, value in step.task.parameters.items():
-        if is_path_like_param(capability, name) or is_file_param(capability, name):
+        if takes_file(capability, name):
             found.append((device, value.rstrip("/") if isinstance(value, str) else None))
     return found
 
