@@ -82,6 +82,13 @@ GOOD = [
     ("phone.notify('Number', '123')", "save my laptop number"),
     ("p = laptop.ls(laptop.downloads, sort='modified')[0].path\nlaptop.rm(p)", "delete the newest download"),
     ("fs = laptop.ls(laptop.documents)\nlaptop.send(fs[0].path, to=phone)", "send a document to my phone"),
+    ("server.rm('/data/reports')", "delete /data/reports"),
+    ("server.rm('/data/reports')", "delete the folder /data/reports on my server"),
+    ("server.rm('/data/reports')", "look in /data/reports, then delete /data/reports"),
+    ("server.rm('/data/reports')", "delete everything in /data/reports"),
+    ("server.rm('/data/reports')", "remove the whole folder in '/data/reports'"),
+    ("server.rm('/data/reports/a.txt')", "delete /data/reports/a.txt, the oldest in /data/reports"),
+    ("server.rm('/data/reports')", "delete the folder reports in /data/reports/old or in /data"),
 ]
 
 BAD = [
@@ -101,6 +108,9 @@ BAD = [
     ("laptop.cp('/x/a.pdf', 'phone:/storage/a.pdf')", "copy a.pdf", "inside one device"),
     ("server.rm(server.home)", "delete everything", "whole folder"),
     ("server.rm('/home')", "delete everything in /home", "whole folder"),
+    ("server.rm('/data/reports')", "delete the report in /data/reports that I don't need", "as the place"),
+    ("server.rm('/data/reports/')", "remove the old report from the folder '/data/reports'.", "as the place"),
+    ("server.rm('/data/reports')", "delete one of the files under /data/reports, not /data/reports/a.txt", "as the place"),
     ("server.mv('/a/x.md', '/b/x.md')", "copy /a/x.md to /b", "doesn't ask to move"),
     ("server.rm('/a/x.md')", "show /a/x.md", "doesn't ask to delete"),
     ("print([c.name for c in server.docker.ps(all=True) if c.status == 'exited'])", "", "use the field `state`"),

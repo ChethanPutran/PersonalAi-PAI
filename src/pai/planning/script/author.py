@@ -24,7 +24,7 @@ from pai.planning.script.catalogue import TEMP, ScriptCatalogue
 from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
 from pai.planning.script.history import ScriptSoFar
-from pai.planning.script.judgement import invented_criterion
+from pai.planning.script.judgement import answer_in_question, invented_criterion
 from pai.planning.script.language import MORE, OPEN
 from pai.planning.script.models import ScriptIssue, ScriptLimits
 from pai.planning.script.program import Program
@@ -45,6 +45,16 @@ NO_MORE = "more(...) is not available now: decide in the script, or print what w
 READ_INSTEAD = (
     "the goal needs a judgement, and searching for {!r} is none: a harmless text can have the word, and a bad one can do "
     "without it. Call what returns the texts, end with more(\"...\"), and judge when you have read them"
+)
+#: Said once: a question after a look that names the answer itself.
+USE_IT = (
+    "you read the results, and your question already names {}. When they show that it is the one that is meant, use it and "
+    "do not ask. Ask only when others fit as well"
+)
+#: Said once: a script that searches for a word after the model has read the texts.
+DECIDE = (
+    "you have read the texts, so decide yourself what the goal asks and write what you decided into the script. Searching for "
+    "{!r} is no judgement"
 )
 NOTHING_TO_SEE = "more(...) shows what the calls before it returned, and there is none"
 NOTHING_WRITTEN = "Write the whole script for this goal now, every step of it, in one ```python block."
@@ -129,7 +139,7 @@ class ScriptAuthor:
             conversation=compose_history(inputs.summary, inputs.history),
             found="\n".join([inputs.memory, attachments, *([so_far.results] if so_far else [])]),
             folders=inputs.folders,
-            looked=so_far is not None and so_far.asked,
+            looked=so_far is not None and so_far.looked,
         )
         catalogue = ScriptCatalogue(inputs, requester)
         if so_far is not None:  # the tools it used are needed again
@@ -139,7 +149,7 @@ class ScriptAuthor:
         may_continue = continue_offered(context, self._decomposer.staged_planning)  # the planning strategy allows another stage
         talk: list[LLMMessage] = []
         corrections = lookups = 0
-        told_to_read = not may_continue
+        hinted = False
         usable: WrittenScript | None = None  # had nothing wrong but the hint to read; taken when nothing better comes
         while True:
             messages = [*self._prompt(goal, inputs, catalogue, attachments, span, so_far, may_continue), *talk]
@@ -160,9 +170,9 @@ class ScriptAuthor:
             if not issues and isinstance(program, Program):
                 written = WrittenScript(text, program, catalogue, inputs, corrections, may_continue)
                 issues = await look(written) if look is not None else []
-            if isinstance(program, Program) and not told_to_read:
-                if hint := _read_instead(program, words.said):
-                    told_to_read = True
+            if isinstance(program, Program) and not hinted:
+                if hint := _hint(program, words, so_far, may_continue):
+                    hinted = True
                     usable = None if issues else written
                     issues = [*issues, hint]
             if written is not None and not issues:
@@ -223,7 +233,7 @@ class ScriptAuthor:
             script_so_far=_harmless(so_far.script) if so_far is not None else "",
             results_so_far=guarded.tool_results_block,
             may_continue=may_continue,
-            asked_for_more=so_far is not None and so_far.asked,
+            reason=so_far.reason.value if so_far is not None else "",
         )
         rules, _, request = prompt.partition(CONTEXT_HEADING)
         return [_said("system", rules.rstrip()), _said("user", request)]
@@ -300,10 +310,15 @@ def _end_issue(text: str, program: Program) -> ScriptIssue:
     return _wrong_use(text, line)
 
 
-def _read_instead(program: Program, said: str) -> ScriptIssue | None:
-    """The hint for a script that searches for a word of its own where the goal needs a judgement."""
-    criterion = None if program.wants_more else invented_criterion(program, said)
-    return _wrong_use(READ_INSTEAD.format(criterion[0]), criterion[1]) if criterion else None
+def _hint(program: Program, words: GoalWords, so_far: ScriptSoFar | None, may_continue: bool) -> ScriptIssue | None:
+    """What the model should think about once more. It is no mistake: the same script again is taken."""
+    if so_far is not None and so_far.looked and (known := answer_in_question(program, so_far.results)):
+        return _wrong_use(USE_IT.format(known[0]), known[1])
+    looked = so_far is not None and so_far.looked
+    if program.wants_more or not (may_continue or looked):
+        return None
+    criterion = invented_criterion(program, words.said)
+    return _wrong_use((DECIDE if looked else READ_INSTEAD).format(criterion[0]), criterion[1]) if criterion else None
 
 
 def _wrong_use(text: str, line: int) -> ScriptIssue:

@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` are built (section 7); look first and skills are pending |
+| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first are built (section 7); skills are pending |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.11 |
+| Version | 1.12 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -476,6 +476,27 @@ plans in 8 of 18. Four of the ten misses of JSON ran into the 100 seconds the me
 
 **Measured** on 2027-01-02 (local Qwen3-32B-AWQ, simulated devices, six goals, four runs each; `tests/planning/live/test_script_more_live.py`): 23 of 24 reached the goal; the four goals that need reading took two scripts each, the two that do not took one. The miss fell back to JSON and used an option the simulated server does not have. The prompt block and the hint were written with these goals in view: the held-out scenarios are the fair test (P9).
 
+**Built (P6, part 3: look first)** on 2027-01-02. There is no look flow of its own and no `strategies/explore.py`: a first script that only looks and ends with `more(...)` is the whole mechanism. The measurement before it showed that scripts do not ask too
+much, they guess too much: they filter by a word of their own, find nothing and say "there is none". `script` prompt v1.3.0.
+
+| What the script does | What happens now |
+|---|---|
+| The goal only describes the thing ("the container that has a problem") | The prompt says to list and read everything without a filter, then `more(...)` |
+| It should change something, its conditions fitted nothing, and the goal has no "if", "when", "only" or "any" | It is written again with what was really there (`WrittenAgain.CHOSE_NOTHING`), within the same stages |
+| A loop that cannot run (changes something, needs the round before, has to take turns) | The model is told to look first and then write the calls one by one. JSON only when no other script may follow |
+| It deletes a folder that the goal names only as the place ("delete the report in /data/reports") | Refused: list it, delete what is meant, or ask. "Everything in ..." and "the folder ..." are not affected |
+| It asks the user after a look, and the question names one thing the results hold | Told once to use it if it is the one. The same question again is asked |
+| It still searches for a word after it read the texts | Told once to decide itself |
+| It calls nothing and says nothing | Told to do something or ask, where it was JSON before |
+
+- `auto` lets every script look first (`AutoReason.SCRIPT_MAY_LOOK`): the words of a goal often do not show the need. JSON plans keep the rule of words.
+- The checks read English words, like all checks of goals.
+
+**Measured** on 2027-01-02 (local Qwen3-32B-AWQ, simulated devices, eight goals, four runs each; `tests/planning/live/test_script_looks_first_live.py`): six goals were reached in every run. Two mostly were not: an invoice that only its text
+identifies, and a backup with another name. They end in a question, or in an error that is reported; nothing wrong was changed. Both need a third script, and two stages are the default. The six goals of part 2 stay as they were: 18 of 18 (three runs each). 54 development
+goals with `auto`: 49 reached in one run, against 51 with the script of part 2 (`staged`). The five misses are no result of looking first: four of them repeated 12 times with the prompt of part 2 and with this one gave 1 and 1 ("copy the file to my laptop"), 0 and 0 (a contact's number), 3 and 0 (three files to the phone) and 12 and 12 (an incident). Two of these are real mistakes of scripts and open: ISS-0522 and ISS-0523. JSON plans were tried on the same eight goals, but the simulated devices lack steps JSON needs (`plan.continue`, `data.select`), so those numbers are no comparison. One thing is: two of three JSON plans tried to delete the whole folder as well, and nothing refuses that for JSON yet (ISS-0521).
+Rewording the prompt moved results between goals more than it raised them, so the wording was kept at the version that lost nothing.
+
 ## 8. Errors and Fallback
 
 | Situation | What happens |
@@ -548,7 +569,7 @@ are byte for byte those of before.
 |---|---|---|
 | 1 | Script with outcomes as text; reuse of finished calls. **Done** | `script/history.py`, `script/calls.py`, `planning/dag_scheduler.py` |
 | 2 | Recovery, stage two with `more(...)`. **Done** | `orchestration/script_continuation.py`, `script/history.py`, `script/judgement.py` |
-| 3 | Look first as a script | with E3 of PAI-ORCH-039 |
+| 3 | Look first as a script (E3 of PAI-ORCH-039). **Done** | `orchestration/script_continuation.py`, `script/judgement.py`, `script/tool_checks.py`, `strategies/auto.py` |
 | 4 | Worded skill steps; "save as skill" from a script: constant calls become steps, a script with computed values is refused at first | `skills/run.py`, `skills/from_plan.py` |
 
 **Done when** the recovery and staged scenarios of the tiers pass at least as often as with JSON, and no completed change ran twice in any test.
@@ -588,3 +609,4 @@ are byte for byte those of before.
 | 1.9 | 2027-01-01 | P4, part 3: "for each" and "only if" in the titles of the steps (section 5). P4 is complete |
 | 1.10 | 2027-01-01 | P6, part 1: a script with a failed step is written again, and finished calls are not repeated (section 7) |
 | 1.11 | 2027-01-02 | P6, part 2: `more(...)`, a script that reads first and is then written again with the rest (section 7) |
+| 1.12 | 2027-01-02 | P6, part 3: a script looks first when the goal only describes a thing, and is written again when it chose nothing (section 7) |

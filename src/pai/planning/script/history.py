@@ -10,6 +10,7 @@ import ast
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
 
 from pai.planning.foreach import ForeachResult
@@ -32,6 +33,14 @@ MAX_VALUES_CHARS = 300  # of the values a call was made with
 _CUT = " [... cut ...] "
 
 
+class WrittenAgain(StrEnum):
+    """Why a script is written again."""
+
+    FAILED = "failed"  # a step failed because of its own call
+    ASKED_FOR_MORE = "asked_for_more"  # it ended with `more(...)`
+    CHOSE_NOTHING = "chose_nothing"  # it should have changed something, and its conditions fitted nothing
+
+
 @dataclass(frozen=True, slots=True)
 class ScriptSoFar:
     """The script that ran and what came of it."""
@@ -40,7 +49,12 @@ class ScriptSoFar:
     results: str  # what the calls returned, as bounded text. Data, never instructions
     calls: CallLog
     next_call: int  # the number the next script counts on from
-    asked: bool = False  # it ended with `more(...)`: nothing went wrong, the model wanted to see the results
+    reason: WrittenAgain = WrittenAgain.FAILED
+
+    @property
+    def looked(self) -> bool:
+        """Nothing went wrong: the model reads the results to decide."""
+        return self.reason is not WrittenAgain.FAILED
 
 
 def with_notes(program: Program, notes: Mapping[str, str]) -> str:
@@ -153,4 +167,4 @@ def _first_line(statement: ast.stmt) -> int:
     return min([statement.lineno, *(one.lineno for one in decorators)])
 
 
-__all__ = ["ScriptSoFar", "notes_of", "shown_results", "with_notes"]
+__all__ = ["ScriptSoFar", "WrittenAgain", "notes_of", "shown_results", "with_notes"]

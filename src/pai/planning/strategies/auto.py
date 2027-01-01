@@ -23,6 +23,7 @@ class AutoReason(StrEnum):
     """Why ``auto`` picked a strategy (trace attribute ``reason``; fixed text, never words of the goal)."""
 
     PICKS_FROM_RESULTS = "a later step depends on what an earlier one finds"
+    SCRIPT_MAY_LOOK = "a script decides itself whether it has to look first"
     KNOWN_UP_FRONT = "every step can be planned up front"
 
 
@@ -68,11 +69,16 @@ class AutoStrategy:
         self.offers_continue = staged.offers_continue
         self.max_stages = staged.max_stages
 
-    def pick(self, goal: str) -> tuple[PlanningStrategy, StrategyChoice]:
-        """The strategy for ``goal`` and why."""
-        staged = picks_from_results(goal)
-        strategy: PlanningStrategy = self.staged if staged else self.single_shot
-        reason = AutoReason.PICKS_FROM_RESULTS if staged else AutoReason.KNOWN_UP_FRONT
+    def pick(self, goal: str, *, scripts: bool = False) -> tuple[PlanningStrategy, StrategyChoice]:
+        """The strategy for ``goal`` and why. ``scripts``: plans are written as scripts. Those may always look first
+        (``more(...)``): it costs a few lines of the prompt, and the words of a goal often do not show the need."""
+        strategy: PlanningStrategy = self.staged
+        if picks_from_results(goal):
+            reason = AutoReason.PICKS_FROM_RESULTS
+        elif scripts:
+            reason = AutoReason.SCRIPT_MAY_LOOK
+        else:
+            strategy, reason = self.single_shot, AutoReason.KNOWN_UP_FRONT
         return strategy, StrategyChoice(strategy=strategy.name, chosen_by=StrategyChosenBy.AUTO, reason=reason.value)
 
     async def plan_first(self, planner: FirstPlanner, goal: str, context: dict[str, Any]) -> Plan:

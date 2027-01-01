@@ -2,7 +2,8 @@
 
 "Which log has the most serious problem" cannot be told from how often ``ERROR`` stands in it. Such a script works and is
 wrong, and nothing later would show it. So the model is told once that it can read the texts itself with ``more(...)``.
-Only told: it may have a reason, and a script that comes back the same is taken.
+Only told: it may have a reason, and a script that comes back the same is taken. The same for a question that already holds
+its answer: "Which invoice is meant? (e.g. inv-002.txt)", asked after the invoices were read.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import ast
 import re
 
+from pai.planning.script.language import ASK
 from pai.planning.script.program import NameKind, Program
 
 #: Words of a goal that ask for a judgement about what something says (English, like the other checks of goals).
@@ -21,6 +23,8 @@ _JUDGEMENT = re.compile(
 _SEARCHING_TOOLS = ("grep", "grep_count")
 _SEARCHING_METHODS = frozenset({"count", "find", "index"})
 _PATTERN_FIRST = "re."
+#: A name as files, containers and hosts have it, and no word of a sentence has.
+_NAME = re.compile(r"\w+(?:[-_.]\w+)+")
 _WORD = re.compile(r"[^\W\d_]{3,}")
 
 
@@ -34,6 +38,20 @@ def invented_criterion(program: Program, said: str) -> tuple[str, int] | None:
         text = _searched_text(program, node)
         if text is not None and any(word.casefold() not in known for word in _WORD.findall(text)):
             return text, getattr(node, "lineno", 1)
+    return None
+
+
+def answer_in_question(program: Program, results: str) -> tuple[str, int] | None:
+    """The one name of ``results`` that the script's question to the user holds, and its line. With two names it is a
+    choice, without any the user is really asked something."""
+    for node in ast.walk(program.tree):
+        reference = program.references.get(node.func) if isinstance(node, ast.Call) else None
+        if reference is None or reference.name != ASK:
+            continue
+        texts = [part.value for part in ast.walk(node) if isinstance(part, ast.Constant) and isinstance(part.value, str)]
+        known = {name for text in texts for name in _NAME.findall(text)} & set(_NAME.findall(results))
+        if len(known) == 1:
+            return known.pop(), getattr(node, "lineno", 1)
     return None
 
 
@@ -60,4 +78,4 @@ def _text(node: ast.AST | None) -> str | None:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
-__all__ = ["invented_criterion"]
+__all__ = ["answer_in_question", "invented_criterion"]

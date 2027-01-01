@@ -121,10 +121,10 @@ class Tried:
     scripts: int  # how many plans were made
 
 
-async def attempt(planner: Planner, case: Case) -> Tried:
+async def attempt(planner: Planner, case: Case, world: Shop | None = None) -> Tried:
     """Send the goal once, with one more stage allowed."""
     request = {"user_id": harness.USER_ID, "session_id": "s", "source_device_id": fleet.LAPTOP}
-    world = Shop()
+    world = world or Shop()
     plan = await planner.create_plan(case.goal, {**request, OFFER_CONTINUE_CONTEXT_KEY: True, "max_stages": 2})
     chat = Chat(planner, world)
     chat.orchestrator.strategies = build_registry(OrchestratorConfig(planning_strategy=PlanningStrategyName.STAGED))

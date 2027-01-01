@@ -23,6 +23,7 @@ from pai.planning.plan_verifier import PlanVerifier, is_policy_denial
 from pai.planning.script.author import ScriptAuthor, ScriptNotWritten, WrittenScript
 from pai.planning.script.compile import (
     CompiledScript,
+    NotInALoop,
     ScriptNotSupported,
     ValueFromText,
     ValueNotGiven,
@@ -50,10 +51,23 @@ _READ_IT = (
     "a program cannot take this value out of a text or another result ({}). End the script with more(\"...\") right after the "
     "call that returns it: you then read it, and write the value itself into the next script"
 )
+_WITHOUT_LOOP = (
+    "this loop cannot run ({}). Write a script that only looks: list everything that could be meant, without a filter or "
+    "condition of your own, read the texts, and end it with more(\"...\"). You then see what there is, choose, and write the "
+    "call for it without a loop"
+)
+_DO_SOMETHING = (
+    "this script calls no tool and says nothing. Write the calls that reach the goal; when the goal does not say what it "
+    "means, the whole script is ask(...)"
+)
 _REPEATED = (
     "this call failed already with the same values, so it is not made again: change it, first do what it needs, or leave it "
     "out and say with print what is not possible"
 )
+
+
+class _DoesNothing(ScriptNotSupported):
+    """Nothing is called, printed or asked."""
 
 
 class FallbackReason(StrEnum):
@@ -113,6 +127,12 @@ class ScriptPlanner:
                 if not written.may_continue:
                     raise
                 return [_issue(_READ_IT.format(value.args[0]), value.line)]
+            except _DoesNothing as silent:
+                return [_issue(_DO_SOMETHING, silent.line)]
+            except NotInALoop as loop:
+                if not written.may_continue:
+                    raise
+                return [_issue(_WITHOUT_LOOP.format(loop.args[0]), loop.line)]
             drafts.append(draft)
             if so_far is not None and (repeated := so_far.calls.repeated(draft.plan.tasks)):
                 return [_issue(_REPEATED, task.script.line if task.script is not None else 1) for task in repeated]
@@ -171,7 +191,7 @@ class ScriptPlanner:
             return []
         if so_far is None and (doubt := refusal_feedback(plan.tasks, written.inputs.chosen_tools)):
             return [_issue(doubt)]
-        looked = so_far is not None and so_far.asked
+        looked = so_far is not None and so_far.looked
         made_up = [
             issue
             for issue in made_up_text(plan.tasks, goal, written.inputs.history)
@@ -208,7 +228,7 @@ def _said_now(written: WrittenScript, compiled: CompiledScript, clock: ScriptClo
     """The reply or question of a script that uses no tool: everything it says is known already."""
     said = printed(written.program, RunHost(compiled.record.table), clock)
     if not isinstance(said, Printed) or not (said.question or said.text.strip()):
-        raise ScriptNotSupported("a script that does nothing and says nothing", 1)
+        raise _DoesNothing("a script that does nothing and says nothing", 1)
     if said.question:
         return TaskSpec(
             id=REPLY_ID,

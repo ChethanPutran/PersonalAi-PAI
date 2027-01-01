@@ -1,10 +1,11 @@
 """``planning_strategy: auto`` (PAI-ORCH-031 4.4): which strategy a goal gets, and that the whole request keeps it."""
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
-from pai.common.enums.planning import PlanningStrategyName, StrategyChosenBy
+from pai.common.enums.planning import PlanLanguage, PlanningStrategyName, StrategyChosenBy
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.orchestrator import TaskOrchestrator
@@ -62,16 +63,24 @@ def test_it_uses_the_configured_stage_budget():
     assert auto(staged_planning_max_stages=4).pick("Open the newest file")[0].max_stages == 4
 
 
-def _orchestrator():
+def _orchestrator(language=PlanLanguage.JSON):
     o = TaskOrchestrator.__new__(TaskOrchestrator)
     o.strategies = build_registry(OrchestratorConfig(planning_strategy="auto"))
     o.busy_session_policy = "allow"
+    o.planner = SimpleNamespace(plan_language=language)
     return o
 
 
-@pytest.mark.parametrize(("goal", "expected"), [("Open the newest file", STAGED), ("Take a photo", SINGLE)])
-def test_the_request_is_pinned_to_the_pick_and_the_planner_is_told(goal, expected):
-    o, seen = _orchestrator(), {}
+@pytest.mark.parametrize(
+    ("goal", "language", "expected"),
+    [
+        ("Open the newest file", PlanLanguage.JSON, STAGED),
+        ("Take a photo", PlanLanguage.JSON, SINGLE),
+        ("Take a photo", PlanLanguage.SCRIPT, STAGED),
+    ],
+)
+def test_the_request_is_pinned_to_the_pick_and_the_planner_is_told(goal, language, expected):
+    o, seen = _orchestrator(language), {}
 
     async def fake_run(**kwargs):
         context = ExecutionContext(user_id="u1", session_id="s1")
@@ -84,6 +93,12 @@ def test_the_request_is_pinned_to_the_pick_and_the_planner_is_told(goal, expecte
     asyncio.run(o.run(user_id="u1", goal=goal))
     assert seen["first"] is expected and seen["later"] is expected  # stages and replans of the request see the same
     assert seen["choice"].chosen_by is StrategyChosenBy.AUTO and seen["offered"] is (expected is STAGED)
+
+
+def test_a_script_may_always_look_first():
+    strategy, choice = auto().pick("Take a photo", scripts=True)
+    assert strategy.name is STAGED and choice.reason == AutoReason.SCRIPT_MAY_LOOK
+    assert auto().pick("Open the newest file", scripts=True)[1].reason == AutoReason.PICKS_FROM_RESULTS
 
 
 def test_a_configured_strategy_is_never_changed_by_the_goal():

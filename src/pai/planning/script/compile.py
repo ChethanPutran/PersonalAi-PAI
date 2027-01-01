@@ -62,6 +62,10 @@ class ScriptNotSupported(ValueError):
         self.line = line
 
 
+class NotInALoop(ScriptNotSupported):
+    """A loop whose calls cannot be made for all rounds at once, or that may not change anything."""
+
+
 class ValueFromText(ScriptNotSupported):
     """A script takes a value out of a result that has to be written out, so that it is seen and approved as it is."""
 
@@ -182,7 +186,7 @@ class _Compiler:
             if around in use.around:
                 raise ScriptNotSupported(text, use.site.line)
         if use.needs_round_before:  # all rounds of a step run before the next step starts
-            raise ScriptNotSupported("a call in a loop that depends on the round before", use.site.line)
+            raise NotInALoop("a call in a loop that depends on the round before", use.site.line)
 
     # -------------------------------------------------------------- one step
 
@@ -364,7 +368,7 @@ class _Compiler:
         """Refuse a loop whose calls have to take turns: all calls of a step are made before the next step starts."""
         line = step.use.site.line
         if step.effect is not CapabilityEffect.READS and not self._changing_loops:
-            raise ScriptNotSupported("something is changed in a loop", line)
+            raise NotInALoop("something is changed in a loop", line)
         beside: dict[str, int] = {}
         for earlier in self._steps.values():
             both_read = CapabilityEffect.READS is step.effect is earlier.effect
@@ -374,7 +378,7 @@ class _Compiler:
             # Every look has to be at something of its own round, and so has every change after another one.
             own = _targets(earlier if earlier.effect is CapabilityEffect.READS else step)
             if loops is None or (loops and not own) or not all(self._loops.differs(own, loop) for loop in loops):
-                raise ScriptNotSupported("calls in a loop that have to take turns", line)
+                raise NotInALoop("calls in a loop that have to take turns", line)
             if loops:
                 beside[earlier.id] = rounds_of(loops)
         if beside and step.task.script is not None:

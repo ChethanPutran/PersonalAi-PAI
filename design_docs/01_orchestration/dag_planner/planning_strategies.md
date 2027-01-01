@@ -10,7 +10,7 @@
 | Status | Approved |
 | Implementation status | Phase 1 done (interface and no-op move): `PlanningStrategyName`, the `PlanningStrategy` protocol, `StrategyRegistry`, `SingleShotStrategy` and `StagedStrategy` wrapping today's code, `orchestration.planning_strategy` (+ the `staged_planning` alias), the `planning` live reload group, the dev-only per-request override and the `orchestrator.strategy` trace span. `hierarchical` and `auto` are named in the enum but refused by the config until phases 3 and 4. Phase 2 done: the tier runner compares strategies (`--strategy all`, calls, tokens, latency, rejections, replans, cost per pass; section 10.2). Phase 3 done: `hierarchical` is built and selectable (outline, expand one step at a time, run, revise, re-expand once, budgets, persistence, resume, cancel; section 10.3); Phase 4 done: `auto` (section 4.4, measured in 11.6); a strategy name is never refused any more. Tests: `tests/planning/test_planning_strategies.py`, `test_hierarchical_outline.py`, `test_hierarchical_run.py`, `tests/orchestration/test_hierarchical_orchestrator.py`, `tests/prompts/test_hierarchical_prompts.py`, `tests/security/test_hierarchical_security.py` |
 | Created / Updated | 2026-12-14 / 2026-12-29 |
-| Version | 0.9 |
+| Version | 1.0 |
 | 0.6 | 2026-12-15 | Added the optimisation framing, targets and budget (section 11.5), proposed for the owner to confirm |
 | 0.4 | 2026-12-14 | Phase 2 built: strategy comparison in the tier runner (section 10.2) |
 | Related | [staged_planning.md](staged_planning.md) (PAI-ORCH-018, the data channel, taint and `plan.continue`), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [plan_scenarios_live.md](plan_scenarios_live.md) (tier A), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033, tiers 0, B and C and the baseline), [builtin_switching_and_text.md](../../12_builtin_plugins/builtin_switching_and_text.md) (`text.render_list`, list to text), [invented_capability_ids.md](invented_capability_ids.md) (PAI-ORCH-032),  [task_references_design.md](task_references_design.md) (PAI-ORCH-013, `$ref`, taint), [plan_checks.md](plan_checks.md) (PAI-ORCH-017), [../execution_engine/plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020), [../../11_agents_and_automation/README.md](../../11_agents_and_automation/README.md) (long-running agents, a different mechanism) |
@@ -311,6 +311,7 @@ A safe failure is a rejected plan, a question to the user, or a plain reply that
 | 0.7 | 2026-12-29 | Phase 4 built: `auto`. Live comparison with `staged` still running, numbers to follow in section 11 |
 | 0.8 | 2026-12-29 | One setting: the old `staged_planning` switch is read as `planning_strategy: staged`; the Settings page groups the section and shows a strategy only its own limits (ISS-0471) |
 | 0.9 | 2026-12-30 | Settings page: settings of other sections about planning and capability retrieval are shown in the matching orchestration group (section 10.1) |
+| 1.0 | 2027-01-02 | `auto` picks `staged` for every goal while plans are written as scripts (`AutoReason.SCRIPT_MAY_LOOK`, PAI-ORCH-044 section 7) |
 
 ## 14. References
 
