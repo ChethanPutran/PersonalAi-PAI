@@ -67,6 +67,7 @@ _LIST = "files.list"
 _DEVICE_LIST = "device.list"
 _CLIPBOARD_WRITE = "clipboard.write"
 _SUMMARIZE = "text.summarize"
+_LOOK_AT_IMAGE = "image.describe"
 #: Text that is kept or shown to somebody. "Send that sentence to my phone" is not the sentence.
 _KEPT_TEXT = {**CONTENT_PARAMETERS, "notifications.send": "message", _CLIPBOARD_WRITE: "text"}
 #: A path here is one that exists already, so somebody has to have said it or a call has to have returned it.
@@ -223,6 +224,12 @@ class _ToolChecker:
             self._check_copy(call)
         self._check_folder_of_other_device(call)
         self._check_guessed_name(call)
+        if call.capability == _LOOK_AT_IMAGE and call.text("image") is not None:
+            self.reading.issue(
+                call.node,
+                f"`{call.name}` takes the file a call returned, not a path",
+                f"picture = laptop.screen.capture(); {call.name}(picture)",
+            )
         pattern = call.text("pattern")
         if call.capability == _LIST and pattern and _NOT_A_GLOB.search(pattern):
             self.reading.issue(call.node, "`pattern` of ls is a simple one such as *.pdf, not a regular expression")
@@ -365,8 +372,15 @@ class _ToolChecker:
                 short = call.found.tool.name
                 self.reading.issue(call.node, f"this file is on the {kind.device}", f"{kind.device}.{short}(...)")
         if call.capability == _SEND and call.text("to") == call.device:
+            others = " or ".join(
+                f"{one.name}.send(path, to={call.device})"
+                for one in self._catalogue.devices
+                if one.online and one.name != call.device
+            )
             self.reading.issue(
-                call.node, "`send` is for another device", f"{call.device}.cp(...) copies on the same one"
+                call.node,
+                "`send` is called on the device that has the file, and `to` is another device",
+                f"{others}; {call.device}.cp(...) copies on the same one",
             )
 
     # -------------------------------------------------------------- later

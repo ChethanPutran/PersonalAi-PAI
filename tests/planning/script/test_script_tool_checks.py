@@ -220,6 +220,11 @@ BAD = [
         "Copy the file to my laptop.",
         "doesn't name file.txt",
     ),
+    (
+        "path = '/home/amy/a.png'\nlaptop.screen.capture(outputPath=path)\nprint(image.describe(path).text)",
+        "describe my screen",
+        "takes the file a call returned, not a path",
+    ),
     ("fs = server.ls('/data', pattern='old.log')\nserver.rm(fs[0].path)", "delete the log in /data", "doesn't name old.log"),
 ]
 

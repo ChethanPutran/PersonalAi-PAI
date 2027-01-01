@@ -459,7 +459,13 @@ class _Compiler:
         if not read and step.in_loop:  # `for path in ["/a", "/b"]`: the script wrote them itself
             return
         sources = read | step.use.decided_by
-        if not any(self._gives_files(self._steps[source]) for source in sources if source in self._steps):
+        steps = [self._steps[source] for source in sources if source in self._steps]
+        if not any(self._gives_files(one) for one in steps):
+            if acting := [one.call.name for one in steps if one.effect is not CapabilityEffect.READS]:
+                raise ValueNotGiven(
+                    f"`{step.call.name}` needs a file that a call returned, and `{acting[0]}` returns none",
+                    step.use.site.line,
+                )
             raise ValueFromText("a path that no listing returned", step.use.site.line)
 
     def _refuse_container_from_elsewhere(self, step: _Step, parameter: str) -> None:

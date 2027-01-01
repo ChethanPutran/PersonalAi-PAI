@@ -315,6 +315,15 @@ async def test_what_only_the_user_knows_goes_back_to_the_model(ask: Ask, planner
     assert plan.metadata["planner"] == "script"
 
 
+async def test_a_file_from_a_call_that_gives_none_goes_back_to_the_model(ask: Ask, planner: Planner) -> None:
+    wrong = 'picture = laptop.mouse.click(button="left")\nprint(image.describe(picture).text)'
+    right = "picture = laptop.screen.capture()\nprint(image.describe(picture).text)"
+    _, plan, _ = await ask("take a screenshot of my computer and describe it", wrong, right)
+    told = planner.goal_decomposer.llm.asked[1][-1].content
+    assert "line 2: `image.describe` needs a file that a call returned, and `laptop.mouse.click` returns none" in told
+    assert plan.metadata["planner"] == "script"
+
+
 async def test_json_plans_do_not_ask_for_a_script(planner: Planner) -> None:
     planner.plan_language = PlanLanguage.JSON
     try:

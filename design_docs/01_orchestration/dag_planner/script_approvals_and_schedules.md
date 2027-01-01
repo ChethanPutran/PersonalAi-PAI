@@ -8,13 +8,13 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, off by default). Part 3: the screens of the app (5.7), so P7 is complete. Next: `this_device` (P8) |
+| Implementation status | Complete: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, off by default). Part 3: the screens of the app (5.7), so P7 is complete. `this_device` (6) is built, so every part of this document is |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.8 |
+| Version | 1.9 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
-| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. `planning/script/when.py`, `alone.py`, `scheduled.py`, `unattended.py`, `scheduler/scripts.py`. App: `ui/schedules/scheduled_script_view.dart`, `models/scheduled_script.dart`, `schedules/script_versions.dart`, `schedules/schedule_runs.dart` |
+| Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. `planning/script/when.py`, `alone.py`, `scheduled.py`, `unattended.py`, `this_device.py`, `scheduler/scripts.py`. App: `ui/schedules/scheduled_script_view.dart`, `models/scheduled_script.dart`, `schedules/script_versions.dart`, `schedules/schedule_runs.dart` |
 
 ## 2. Problem Statement
 
@@ -387,18 +387,56 @@ Built on 2027-01-02 in the app, in both looks, on a phone and on a desktop. The 
 
 ## 6. `this_device` (P8)
 
-`this_device` in a script is the device the request came from (`X-PAI-Device-Id`).
+Built on 2027-01-02: `planning/script/this_device.py`, prompt `planning/script` v1.7.0. It has no switch of its own: it works wherever scripts do (`orchestration.plan_language: script`).
+
+`this_device` in a script is the device the request came from (`X-PAI-Device-Id`, the `device_id` of a chat or voice request).
 
 | Situation | What happens |
 |---|---|
-| Known device | The compiler replaces the word with the real device before anything else. Every later check sees the real one |
+| Known device | The word is replaced with the name of the real device before anything else looks at the script. Every later check, the stored script and the approval see the real one |
 | Request from the web without a device | PAI asks which device, with the online ones as options |
-| The device cannot do it | PAI says so and names the devices that can. It never moves the step by itself |
-| The words do not fit: "this laptop", said on a phone | PAI asks |
+| The device cannot do it | PAI says so and offers the devices that can. It never moves the step by itself |
+| The device is not connected (it can still send a request) | PAI says so and offers the others |
+| The words do not fit: "this laptop", said on a phone | PAI asks, with the devices of that kind first |
 | In a schedule | The real device at the moment the schedule is made; the approval shows its name |
 | Voice | The device the user speaks to |
 
-The model writes `this_device` only when the goal says "this", "here" or the like. "My laptop" is `laptop`. New test goals are needed for this; the existing ones do not say "this device".
+The model writes `this_device` only when the goal says "this", "here" or the like. "My laptop" is `laptop`, and "near here" is a place.
+
+### 6.1 Which name the model wrote does not matter
+
+A model that reads "the containers on this phone" and knows that only the server has containers may write `server.docker.ps()` at once. So code looks at the words of the goal as well: "this phone", "this work laptop", "this device", but not "this phone number" or "this desktop app".
+
+| The script | What happens |
+|---|---|
+| Uses a device the goal names in another way ("from my server to this phone") | Accepted |
+| Uses only other devices, and the device of the request has none of the tools | The question "cannot do it" |
+| Uses only other devices, and the device of the request could do it | The model is told once; if it stays with it, PAI asks which device is meant |
+| Uses no device ("what does this laptop cost?") | Accepted, nobody is asked |
+| "This laptop" after a conversation about "my laptop", said on a phone | The one that was talked about |
+| "This server" | Accepted: nobody holds a server, so it is the one that was talked about |
+
+The question is made by code and is the whole plan (`chat.ask`, `metadata.asked`, also on the trace spans `planner.script` and `planner.script_plan`). The model is not asked for a way around it. The answer is an ordinary next message, understood with the conversation.
+
+### 6.2 Limits
+
+- The words of a goal are known in English only. In another language the word `this_device` still works. When the device is then unknown or cannot do it, the model is told once that the goal does not say "this device"; if it stays with it, PAI asks.
+- JSON plans do not know the word. They go on as before.
+- "Remind me on this phone" written with plain `notify(...)` goes to wherever the user is when it runs, as any reminder does.
+
+### 6.3 Tests
+
+`tests/planning/script/test_script_this_device.py`: every row above, whole plans, schedules, a step of a skill. Each rule was switched off once, and a test failed each time.
+
+Live goals (`tests/planning/live/test_script_this_device_live.py`, local Qwen3-32B-AWQ): 10 for work on the prompt, 4 held out.
+
+| Goals | Result |
+|---|---|
+| The first 8 | 48 of 48 |
+| 2 added later (a file from this phone, a screenshot of this laptop) | 32 of 32 |
+| 4 held out, first run | 19 of 24. 5 misses were one goal, a screenshot that is described: ISS-0528, not caused by `this_device` |
+| 4 held out, after ISS-0528 was fixed with goals of our own | 22 of 24 |
+| The 54 older goals (dev), one run each | 48, as with the prompt before (48 to 51) |
 
 ## 7. Security, Phases and Tests
 
@@ -411,7 +449,7 @@ The model writes `this_device` only when the goal says "this", "here" or the lik
 | Approval fatigue comes back as many small groups | At most 3 groups for changing per run; then the rest fails with a plain message | Yes |
 | A schedule sends data away | 5.2 | Every way: `send`, `open(..., "w")`, clipboard, note, service |
 | A schedule is changed after approval | Hash over text and compiled calls | Yes |
-| A person at a web page without a device gets "this device" wrong | Asks | Yes |
+| A person at a web page without a device gets "this device" wrong | Asks, whichever device the model wrote (6.1) | Yes |
 
 | Phase | Work items | Done when |
 |---|---|---|
@@ -513,6 +551,7 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.9 | 2027-01-02 | P8: `this_device` (6). New against the design: the words of the goal count as well, whichever device the model wrote (6.1), and a device that is not connected |
 | 1.8 | 2027-01-02 | P7, part 3: the screens (5.7). P7 is complete |
 | 1.7 | 2027-01-02 | P7, part 2: a whole script on a schedule (5.6), security review 7.4. The first example of `@every` in the prompt is a day, no longer a weekday |
 | 1.6 | 2027-01-02 | P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5) |
