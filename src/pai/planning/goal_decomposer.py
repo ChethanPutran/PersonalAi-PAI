@@ -77,6 +77,7 @@ from pai.planning.models import TaskSpec
 from pai.planning.nested_fields import has_fields, unknown_field_problem
 from pai.planning.output_shapes import describe_shape, output_reference_problem
 from pai.planning.plan_schema import capability_enum_schema
+from pai.planning.planning_inputs import PlanningInputs
 from pai.planning.references import (
     EXPECTED_TYPES_KEY,
     ITEM_KEY,
@@ -623,368 +624,361 @@ class GoalDecomposer(Lifecycle):
         _show_all: bool = False,
         _extra: Sequence[str] = (),
     ) -> list[TaskSpec]:
-        context = context or {}
-        tracer = get_tracer()
+        """The steps for a goal. Raises ``PlanValidationError`` with what is wrong with the model's plan.
 
-        async with tracer.span(
+        ``_show_all`` shows every tool; ``_extra`` are tools the last plan used without having been shown them."""
+        context = context or {}
+        async with get_tracer().span(
             "decomposer.decompose",
             goal=goal[:200],
         ) as span:
-            user_id = context.get("user_id")
-            session_id = context.get("session_id")
-            if not user_id:
+            if not context.get("user_id"):
                 span.set_error("missing user_id")
                 raise ValueError("GoalDecomposer.decompose() requires context['user_id']")
+            inputs = await self.collect_inputs(goal, context, span, show_all=_show_all, missed=_extra)
+            return await self._write_plan(goal, inputs, context, span)
 
-            # 1. Capabilities (unchanged)
-            t0 = time.perf_counter()
-            router_caps = await self.capability_router.describe_capabilities_with_schema(
-                user_id,
-            )
-            span.set_attribute(
-                "capability_lookup_ms",
-                round((time.perf_counter() - t0) * 1000, 1),
-            )
+    async def collect_inputs(
+        self, goal: str, context: Mapping[str, Any], span: Any, *, show_all: bool = False, missed: Sequence[str] = ()
+    ) -> PlanningInputs:
+        """What the planning model may know for ``goal``. The same for every way a plan is written.
 
-            capabilities: dict[str, dict[str, Any]] = dict(router_caps)
-            capabilities[CHAT_CAPABILITY_ID] = dict(_CHAT_CAPABILITY_SPEC)
-            capabilities[CHAT_ASK_CAPABILITY_ID] = dict(_CHAT_ASK_CAPABILITY_SPEC)
-            # Developer filter (admin Plugin Lab, PAI-PLG-014): plan with ONLY these capabilities (chat.* stays). The
-            # restricted set is also what the plan is validated against, so a plan naming anything else is rejected and
-            # re-planned like any unknown capability. Only ever narrows what the planner may use.
-            only = context.get("only_capabilities")
-            if only:
-                keep = {str(c) for c in only} | {CHAT_CAPABILITY_ID, CHAT_ASK_CAPABILITY_ID}
-                capabilities = {cid: spec for cid, spec in capabilities.items() if cid in keep}
-                span.set_attribute("only_capabilities", sorted(keep))
-            # `plan.continue` exists only while staged planning is on, and not in the last allowed stage.
-            # The orchestrator states the request's strategy in the context (PAI-ORCH-031); without it (a direct caller)
-            # the decomposer's own flag decides, as before.
-            offer_continue = continue_offered(context, self.staged_planning)
-            if not offer_continue:
-                capabilities.pop(CONTINUE_CAPABILITY_ID, None)
-            devices = await self._online_devices(user_id)
-            offline = await self._offline_devices(user_id, {d["id"] for d in devices})
-            offers: dict[str, set[Any]] = {}
-            for cap_id, entry in router_caps.items():
-                for target in entry.get("targets") or []:
-                    if target.get("device_id") not in (None, "self", "server"):
-                        offers.setdefault(target["device_id"], set()).add(cap_id.split(".")[0])
-            for d in devices:
-                d["offers"] = ", ".join(sorted(offers.get(d["id"], ())))
-            span.set_attribute("devices", [d["name"] for d in devices])
-            folder_map = await self._folder_map(user_id, devices, capabilities, router_caps)
-            folders_text = render_folders_block(list(folder_map.values())) if folder_map else ""
-            span.set_attribute("folder_devices", sorted(folder_map))
+        ``show_all`` and ``missed`` are those of ``decompose``; ``span`` is the open planning span (a pai_trace span)."""
+        tracer = get_tracer()
+        user_id = context["user_id"]
+        session_id = context.get("session_id")
 
-            # 2. Chat history for this session
-            #
-            # Pulls the last N turns. The decomposer needs this even on
-            # non-retry turns — "what did you just do?" requires knowing
-            # the previous turn, and a follow-up like "and another one"
-            # needs to know what was just produced.
-            history_block = ""
-            earlier_turns = False  # is there anything in the history besides the request being planned?
-            if self.chat_repo is not None and session_id:
-                try:
-                    msgs = await self.chat_repo.recent_messages(
-                        session_id,
-                        user_id=user_id,
-                        limit=HISTORY_WINDOW,
-                    )
-                    earlier_turns = has_earlier_turns(msgs, goal)
-                    if msgs:
-                        history_block = "\n".join(
-                            f"{getattr(m, 'role', 'unknown')}: {str(getattr(m, 'content', '') or '')[:300]}"
-                            for m in msgs
-                        )
-                        span.set_attribute(
-                            "history_message_count",
-                            len(msgs),
-                        )
-                except Exception as exc:  # noqa: BLE001 - history is optional; the plan works without it
-                    logger.warning(
-                        "GoalDecomposer: failed to fetch history: {}",
-                        exc,
-                    )
+        # 1. Capabilities (unchanged)
+        t0 = time.perf_counter()
+        router_caps = await self.capability_router.describe_capabilities_with_schema(
+            user_id,
+        )
+        span.set_attribute(
+            "capability_lookup_ms",
+            round((time.perf_counter() - t0) * 1000, 1),
+        )
 
-            # The running summary of the turns older than those (PAI-MEM-008; "" while the feature is off): data, it goes
-            # into the history block ahead of the recent messages and is guarded with it.
-            summary_text = ""
-            summarizer = getattr(self, "session_summarizer", None)
-            if summarizer is not None:
-                summary_text = await summarizer.summary_for(user_id, session_id)
-                if summary_text:
-                    span.set_attribute("history_summary_tokens", estimate_tokens(summary_text))
+        capabilities: dict[str, dict[str, Any]] = dict(router_caps)
+        capabilities[CHAT_CAPABILITY_ID] = dict(_CHAT_CAPABILITY_SPEC)
+        capabilities[CHAT_ASK_CAPABILITY_ID] = dict(_CHAT_ASK_CAPABILITY_SPEC)
+        # Developer filter (admin Plugin Lab, PAI-PLG-014): plan with ONLY these capabilities (chat.* stays). The
+        # restricted set is also what the plan is validated against, so a plan naming anything else is rejected and
+        # re-planned like any unknown capability. Only ever narrows what the planner may use.
+        only = context.get("only_capabilities")
+        if only:
+            keep = {str(c) for c in only} | {CHAT_CAPABILITY_ID, CHAT_ASK_CAPABILITY_ID}
+            capabilities = {cid: spec for cid, spec in capabilities.items() if cid in keep}
+            span.set_attribute("only_capabilities", sorted(keep))
+        # `plan.continue` exists only while staged planning is on, and not in the last allowed stage.
+        # The orchestrator states the request's strategy in the context (PAI-ORCH-031); without it (a direct caller)
+        # the decomposer's own flag decides, as before.
+        offer_continue = continue_offered(context, self.staged_planning)
+        if not offer_continue:
+            capabilities.pop(CONTINUE_CAPABILITY_ID, None)
+        devices = await self._online_devices(user_id)
+        offline = await self._offline_devices(user_id, {d["id"] for d in devices})
+        offers: dict[str, set[Any]] = {}
+        for cap_id, entry in router_caps.items():
+            for target in entry.get("targets") or []:
+                if target.get("device_id") not in (None, "self", "server"):
+                    offers.setdefault(target["device_id"], set()).add(cap_id.split(".")[0])
+        for d in devices:
+            d["offers"] = ", ".join(sorted(offers.get(d["id"], ())))
+        span.set_attribute("devices", [d["name"] for d in devices])
+        folder_map = await self._folder_map(user_id, devices, capabilities, router_caps)
+        span.set_attribute("folder_devices", sorted(folder_map))
 
-            # 3. Memory — ALWAYS includes session and failures.
-            #
-            # Rationale:
-            #   • include_session=True: a non-retry follow-up like
-            #     "navigate to that url" needs the previous turn to
-            #     resolve "that url". Excluding the session on non-retry
-            #     was the root cause of the decomposer going blind.
-            #
-            #   • include_failed=True: a previous *failed* attempt is
-            #     still useful context — the URL/parameters it tried are
-            #     what the user is asking to retry. The stale-claim filter
-            #     (_is_stale_given_capabilities) already protects against
-            #     "I can't do X" poison; the failed-attempt filter was
-            #     hiding legitimate context.
-            #
-            # The `include_failed` knob on the memory manager was designed
-            # for _chat_reply (where surfacing a failure as a reply would
-            # mislead the user). For the decomposer the semantics are
-            # different — it's planning, not replying, so failures are
-            # input signal, not output noise.
-            memory_block = ""
-            if self.memory_manager is not None:
-                memory_block = await self.memory_manager.recall_for_prompt(
-                    goal,
-                    user_id=user_id,
-                    limit=5,
-                    session_id=session_id,
-                    exclude_session=False,  # ← always include
-                    current_capabilities=set(capabilities.keys()),
-                    include_failed=True,  # ← always include
-                )
-            memory_block = memory_block[:2000]
-            if self.guides is not None:
-                context = {**context, GUIDES_CONTEXT_KEY: await self.guides.block_for(user_id, goal)}
-
-            span.set_attribute("capability_count", len(capabilities))
-            # A replan repeats the same list (trace 6faad075: 1832 bytes): written once, the repeat points back.
-            set_attribute_once(span, "capabilities", sorted(capabilities.keys()))
-            span.set_attribute(
-                "tool_capability_count",
-                len(router_caps),
-            )
-            span.set_attribute("memory_block_len", len(memory_block))
-            span.set_attribute("history_block_len", len(history_block))
-
-            logger.info(
-                "GoalDecomposer: user={} session={}{} tool capabilities + chat; available={}",
-                user_id,
-                session_id,
-                len(router_caps),
-                sorted(capabilities.keys()),
-            )
-
-            is_retry = _looks_like_retry(goal or "")
-            span.set_attribute("is_retry", is_retry)
-
-            # Capability retrieval: show the planner only what fits the request. Validation below still uses
-            # the FULL set, so a plan that names a capability we did not show is detected and re-planned.
-            shown = capabilities
-            chosen_tools: list[str] = []  # what retrieval picked for this request (false_refusal)
-            minimal_shown: dict[str, Any] | None = None  # a widened re-plan can fall back to this (PAI-MEM-007)
-            # What capability retrieval looks at: the goal, or ONE outline step of it (hierarchical strategy), so the
-            # planner is shown only the capabilities that fit that step.
-            retrieval_goal = str(context.get(EXPAND_CONTEXT_KEY) or goal or "")
-            cache_key = (user_id, session_id, retrieval_goal)
-            previous = self._shown_cache.get(cache_key)
-            named = [*_extra, *named_in(context.get("plan_feedback") or (), capabilities)]
-            if (
-                self.capability_retrieval
-                and not _show_all
-                and not is_retry
-                and previous is not None
-                and (named or context.get("plan_feedback"))
-            ):
-                # A re-plan of the same goal: keep what was shown and add only the families the miss or the
-                # feedback named. No second model call to choose again.
-                shown = widen({c: capabilities[c] for c in previous if c in capabilities}, capabilities, named)
-                shown = self._with_rule_tools(shown, capabilities, offer_continue)
-                minimal_shown = {c: capabilities[c] for c in [*previous, *named] if c in capabilities}
-                self._store_shown(cache_key, shown)
-                span.set_attribute("retrieval_widened", sorted(named))
-                span.set_attribute("retrieval", "widened")
-                span.set_attribute("retrieval_shown", len(shown))
-                span.set_attribute("retrieval_of", len(capabilities))
-                self._record_retrieval_savings(span, capabilities, shown, by="none", select_ms=0.0, reason="widened")
-            elif self.capability_retrieval and not _show_all and not is_retry:
-                select_t0 = time.perf_counter()
-                sticky = list(context.get("last_capabilities") or self._last_capabilities.get(session_id or "", ()))
-                follow_up = (
-                    bool(earlier_turns or summary_text) and len(retrieval_goal.split()) < _SHORT_FOLLOWUP_WORDS
-                )
-                # One span for the whole choice; the model calls (families, tools of a family) are its children.
-                async with tracer.span(
-                    "capability_selector.select",
-                    mode=self.capability_retriever.mode,
-                    total=len(capabilities),
-                    sticky=sticky,
-                    goal=(goal or "")[:200],
-                ) as sel_span:
-                    choice = await self.capability_retriever.choose(
-                        retrieval_goal,
-                        capabilities,
-                        history=history_block,
-                        sticky=sticky,
-                        depends_on_history=follow_up,
-                    )
-                    selection, by = choice.selection, choice.by
-                    for note, value in choice.notes.items():
-                        sel_span.set_attribute(note, value)
-                    sel_span.set_attribute("steps", [step.trace() for step in choice.steps])
-                    sel_span.set_attribute("always_offered", [prefix.rstrip(".") for prefix in ALWAYS_PREFIXES])
-                    if "fallback_from" in choice.notes:
-                        span.set_attribute("retrieval_fallback_from", choice.notes["fallback_from"])
-                    sel_span.set_attribute("by", by)
-                    sel_span.set_attribute("reason", selection.reason)
-                    sel_span.set_attribute("confident", selection.confident)
-                    sel_span.set_attribute("selected", len(selection.ids))
-                span.set_attribute("retrieval_sticky", sticky)
-                # A short follow-up ("and another one") means what the history says, not what it spells. With the
-                # last plan's capabilities kept, that is covered; without them, show everything. Only for a KEYWORD
-                # match, which never sees the history: the model selector read it before it chose (ISS-0450).
-                if by is Chooser.KEYWORDS and selection.confident and follow_up and not sticky:
-                    selection = type(selection)(sorted(capabilities), False, "short_followup")
-                shown = restrict(capabilities, selection)
-                if selection.confident:
-                    chosen_tools = chosen_for_request(selection.ids, sticky)
-                    shown = self._with_rule_tools(shown, capabilities, offer_continue)
-                    self._store_shown(cache_key, shown)
-                span.set_attribute("retrieval", selection.reason)
-                span.set_attribute("retrieval_shown", len(shown))
-                span.set_attribute("retrieval_of", len(capabilities))
-                self._record_retrieval_savings(
-                    span, capabilities, shown, by=by, select_ms=(time.perf_counter() - select_t0) * 1000
-                )
-            elif self.capability_retrieval:
-                # retry or the re-plan after a miss: the full list is shown, nothing saved (visible in the trace)
-                self._record_retrieval_savings(
-                    span,
-                    capabilities,
-                    capabilities,
-                    by="none",
-                    select_ms=0.0,
-                    reason="full_replan" if _show_all else "retry",
-                )
-            if offer_continue and shown is not capabilities and CONTINUE_CAPABILITY_ID in capabilities:
-                shown = {**shown, CONTINUE_CAPABILITY_ID: capabilities[CONTINUE_CAPABILITY_ID]}  # never filtered out
-
-            user_tz = context.get("timezone") or (context.get("user_preferences") or {}).get("timezone") or "UTC"
-            span.set_attribute("user_timezone", user_tz)
-
-            inspection = self.prompt_guard.inspect_request(
-                user_text=goal,
-                memory_block=memory_block,
-                history_block=compose_history(summary_text, history_block),
-                tool_results_block=str(context.get("stage_results") or ""),  # staged planning: data, escaped
-                span=span,
-            )
-
-            stage_data = str(context.get("stage_results") or "")  # staged planning: kept for any re-render below
-            # 4. Build prompt
-            t0 = time.perf_counter()
-
-            prompt_parts: dict[str, str] = {}
-            prompt, template = self._render_prompt(
-                sections=prompt_parts,
-                goal=inspection.user_text,  # boundary tokens escaped, like the two blocks below
-                context=context,
-                capabilities=shown,
-                memory_block=inspection.memory_block,
-                history_block=inspection.history_block,
-                is_retry=is_retry,
-                user_tz=user_tz,
-                plan_feedback=self._plan_feedback_text(context),
-                devices_block=self._devices_block(devices, offline),
-                folders_block=folders_text,
-                staged_planning=offer_continue,
-                stage_results=getattr(inspection, "tool_results_block", "") if context.get("stage_results") else "",
-            )
-            span.set_attribute("prompt_length", len(prompt))
-            prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
-            span.set_attribute("prompt_tokens_estimate", prompt_tokens_by_part)
-            span.set_attribute(
-                "prompt_build_ms",
-                round((time.perf_counter() - t0) * 1000, 1),
-            )
-
-            # 4b. Track usage (non-blocking, non-fatal)
-            await self.prompt_tracker.record(
-                template=template, rendered_text=prompt, user_id=user_id, session_id=session_id, span=span
-            )
-
-            # 5. LLM call, on the route of the kind of planning this is (design PAI-LLM-011)
-            route = planner_route(context, correcting=bool(_extra))
-            span.set_attribute("llm_route", str(route))
+        # 2. Chat history for this session
+        #
+        # Pulls the last N turns. The decomposer needs this even on
+        # non-retry turns — "what did you just do?" requires knowing
+        # the previous turn, and a follow-up like "and another one"
+        # needs to know what was just produced.
+        history_block = ""
+        earlier_turns = False  # is there anything in the history besides the request being planned?
+        if self.chat_repo is not None and session_id:
             try:
-                t0 = time.perf_counter()
-                budget = self.max_tokens
-                try:
-                    llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
-                        route=route,
+                msgs = await self.chat_repo.recent_messages(
+                    session_id,
+                    user_id=user_id,
+                    limit=HISTORY_WINDOW,
+                )
+                earlier_turns = has_earlier_turns(msgs, goal)
+                if msgs:
+                    history_block = "\n".join(
+                        f"{getattr(m, 'role', 'unknown')}: {str(getattr(m, 'content', '') or '')[:300]}"
+                        for m in msgs
                     )
-                except PromptTooLarge as too_big:
-                    # The prompt cannot fit the model's window (PAI-LLM-009): give up the least valuable text in a fixed
-                    # order (PAI-MEM-007) and call once more. Still too big after that = the clear error stands.
-                    def _render(st: dict[str, Any]) -> str:
-                        insp = self.prompt_guard.inspect_request(
-                            user_text=goal,
-                            memory_block=st["memory"],
-                            history_block=compose_history(st["summary"], st["history"]),
-                            tool_results_block=stage_data,
-                            span=span,
-                        )
-                        return self._render_prompt(
-                            goal=insp.user_text,
-                            context=context,
-                            capabilities=st["shown"],
-                            memory_block=insp.memory_block,
-                            history_block=insp.history_block,
-                            is_retry=is_retry,
-                            user_tz=user_tz,
-                            plan_feedback=self._plan_feedback_text(context),
-                            devices_block=self._devices_block(devices, offline),
-                            folders_block=folders_text,
-                            staged_planning=offer_continue,
-                            stage_results=insp.tool_results_block if stage_data else "",
-                        )[0]
+                    span.set_attribute(
+                        "history_message_count",
+                        len(msgs),
+                    )
+            except Exception as exc:  # noqa: BLE001 - history is optional; the plan works without it
+                logger.warning(
+                    "GoalDecomposer: failed to fetch history: {}",
+                    exc,
+                )
 
-                    scale = min(1.6, max(0.8, too_big.prompt_tokens / max(1, estimate_tokens(prompt))))
-                    room = min(budget, PLANNER_ROOM_TOKENS)  # a plan needs room to be written, not just a few tokens
-                    need = too_big.over_by + max(0, room - too_big.min_output)
-                    shrunk = shrink(
-                        {
-                            "shown": shown,
-                            "minimal_shown": minimal_shown,
-                            "history": history_block,
-                            "summary": summary_text,
-                            "memory": memory_block,
-                        },
-                        planner_steps(),
-                        _render,
-                        need_tokens=need,
-                        scale=scale,
-                    )
-                    for k, v in cuts_summary(shrunk).items():
-                        span.set_attribute(f"shrink_{k}", v)
-                    logger.warning(
-                        "Planner prompt too large for the model window; shrank {} -> {} est. tokens ({})",
-                        shrunk.tokens_before,
-                        shrunk.tokens_after,
-                        [c.step for c in shrunk.cuts],
-                    )
-                    if not shrunk.cuts:
-                        raise
-                    shown = shrunk.state["shown"]
+        # The running summary of the turns older than those (PAI-MEM-008; "" while the feature is off): data, it goes
+        # into the history block ahead of the recent messages and is guarded with it.
+        summary_text = ""
+        summarizer = getattr(self, "session_summarizer", None)
+        if summarizer is not None:
+            summary_text = await summarizer.summary_for(user_id, session_id)
+            if summary_text:
+                span.set_attribute("history_summary_tokens", estimate_tokens(summary_text))
+
+        # 3. Memory — ALWAYS includes session and failures.
+        #
+        # Rationale:
+        #   • include_session=True: a non-retry follow-up like
+        #     "navigate to that url" needs the previous turn to
+        #     resolve "that url". Excluding the session on non-retry
+        #     was the root cause of the decomposer going blind.
+        #
+        #   • include_failed=True: a previous *failed* attempt is
+        #     still useful context — the URL/parameters it tried are
+        #     what the user is asking to retry. The stale-claim filter
+        #     (_is_stale_given_capabilities) already protects against
+        #     "I can't do X" poison; the failed-attempt filter was
+        #     hiding legitimate context.
+        #
+        # The `include_failed` knob on the memory manager was designed
+        # for _chat_reply (where surfacing a failure as a reply would
+        # mislead the user). For the decomposer the semantics are
+        # different — it's planning, not replying, so failures are
+        # input signal, not output noise.
+        memory_block = ""
+        if self.memory_manager is not None:
+            memory_block = await self.memory_manager.recall_for_prompt(
+                goal,
+                user_id=user_id,
+                limit=5,
+                session_id=session_id,
+                exclude_session=False,  # ← always include
+                current_capabilities=set(capabilities.keys()),
+                include_failed=True,  # ← always include
+            )
+        memory_block = memory_block[:2000]
+        guides = await self.guides.block_for(user_id, goal) if self.guides is not None else ""
+
+        span.set_attribute("capability_count", len(capabilities))
+        # A replan repeats the same list (trace 6faad075: 1832 bytes): written once, the repeat points back.
+        set_attribute_once(span, "capabilities", sorted(capabilities.keys()))
+        span.set_attribute(
+            "tool_capability_count",
+            len(router_caps),
+        )
+        span.set_attribute("memory_block_len", len(memory_block))
+        span.set_attribute("history_block_len", len(history_block))
+
+        logger.info(
+            "GoalDecomposer: user={} session={}{} tool capabilities + chat; available={}",
+            user_id,
+            session_id,
+            len(router_caps),
+            sorted(capabilities.keys()),
+        )
+
+        is_retry = _looks_like_retry(goal or "")
+        span.set_attribute("is_retry", is_retry)
+
+        # Capability retrieval: show the planner only what fits the request. Validation below still uses
+        # the FULL set, so a plan that names a capability we did not show is detected and re-planned.
+        shown = capabilities
+        chosen_tools: list[str] = []  # what retrieval picked for this request (false_refusal)
+        minimal_shown: dict[str, Any] | None = None  # a widened re-plan can fall back to this (PAI-MEM-007)
+        cache_key = self._shown_key(goal, context)
+        retrieval_goal = cache_key[-1]
+        previous = self._shown_cache.get(cache_key)
+        named = [*missed, *named_in(context.get("plan_feedback") or (), capabilities)]
+        if (
+            self.capability_retrieval
+            and not show_all
+            and not is_retry
+            and previous is not None
+            and (named or context.get("plan_feedback"))
+        ):
+            # A re-plan of the same goal: keep what was shown and add only the families the miss or the
+            # feedback named. No second model call to choose again.
+            shown = widen({c: capabilities[c] for c in previous if c in capabilities}, capabilities, named)
+            shown = self._with_rule_tools(shown, capabilities, offer_continue)
+            minimal_shown = {c: capabilities[c] for c in [*previous, *named] if c in capabilities}
+            self._store_shown(cache_key, shown)
+            span.set_attribute("retrieval_widened", sorted(named))
+            span.set_attribute("retrieval", "widened")
+            span.set_attribute("retrieval_shown", len(shown))
+            span.set_attribute("retrieval_of", len(capabilities))
+            self._record_retrieval_savings(span, capabilities, shown, by="none", select_ms=0.0, reason="widened")
+        elif self.capability_retrieval and not show_all and not is_retry:
+            select_t0 = time.perf_counter()
+            sticky = list(context.get("last_capabilities") or self._last_capabilities.get(session_id or "", ()))
+            follow_up = (
+                bool(earlier_turns or summary_text) and len(retrieval_goal.split()) < _SHORT_FOLLOWUP_WORDS
+            )
+            # One span for the whole choice; the model calls (families, tools of a family) are its children.
+            async with tracer.span(
+                "capability_selector.select",
+                mode=self.capability_retriever.mode,
+                total=len(capabilities),
+                sticky=sticky,
+                goal=(goal or "")[:200],
+            ) as sel_span:
+                choice = await self.capability_retriever.choose(
+                    retrieval_goal,
+                    capabilities,
+                    history=history_block,
+                    sticky=sticky,
+                    depends_on_history=follow_up,
+                )
+                selection, by = choice.selection, choice.by
+                for note, value in choice.notes.items():
+                    sel_span.set_attribute(note, value)
+                sel_span.set_attribute("steps", [step.trace() for step in choice.steps])
+                sel_span.set_attribute("always_offered", [prefix.rstrip(".") for prefix in ALWAYS_PREFIXES])
+                if "fallback_from" in choice.notes:
+                    span.set_attribute("retrieval_fallback_from", choice.notes["fallback_from"])
+                sel_span.set_attribute("by", by)
+                sel_span.set_attribute("reason", selection.reason)
+                sel_span.set_attribute("confident", selection.confident)
+                sel_span.set_attribute("selected", len(selection.ids))
+            span.set_attribute("retrieval_sticky", sticky)
+            # A short follow-up ("and another one") means what the history says, not what it spells. With the
+            # last plan's capabilities kept, that is covered; without them, show everything. Only for a KEYWORD
+            # match, which never sees the history: the model selector read it before it chose (ISS-0450).
+            if by is Chooser.KEYWORDS and selection.confident and follow_up and not sticky:
+                selection = type(selection)(sorted(capabilities), False, "short_followup")
+            shown = restrict(capabilities, selection)
+            if selection.confident:
+                chosen_tools = chosen_for_request(selection.ids, sticky)
+                shown = self._with_rule_tools(shown, capabilities, offer_continue)
+                self._store_shown(cache_key, shown)
+            span.set_attribute("retrieval", selection.reason)
+            span.set_attribute("retrieval_shown", len(shown))
+            span.set_attribute("retrieval_of", len(capabilities))
+            self._record_retrieval_savings(
+                span, capabilities, shown, by=by, select_ms=(time.perf_counter() - select_t0) * 1000
+            )
+        elif self.capability_retrieval:
+            # retry or the re-plan after a miss: the full list is shown, nothing saved (visible in the trace)
+            self._record_retrieval_savings(
+                span,
+                capabilities,
+                capabilities,
+                by="none",
+                select_ms=0.0,
+                reason="full_replan" if show_all else "retry",
+            )
+        if offer_continue and shown is not capabilities and CONTINUE_CAPABILITY_ID in capabilities:
+            shown = {**shown, CONTINUE_CAPABILITY_ID: capabilities[CONTINUE_CAPABILITY_ID]}  # never filtered out
+
+        user_tz = context.get("timezone") or (context.get("user_preferences") or {}).get("timezone") or "UTC"
+        span.set_attribute("user_timezone", user_tz)
+
+        return PlanningInputs(
+            capabilities=capabilities,
+            shown=shown,
+            minimal_shown=minimal_shown,
+            chosen_tools=chosen_tools,
+            missed=list(missed),
+            devices=devices,
+            offline_devices=offline,
+            folders=folder_map,
+            history=history_block,
+            summary=summary_text,
+            memory=memory_block,
+            guides=guides,
+            timezone=user_tz,
+            is_retry=is_retry,
+            offer_continue=offer_continue,
+        )
+
+    @staticmethod
+    def _shown_key(goal: str, context: Mapping[str, Any]) -> tuple[Any, Any, str]:
+        """What the tools shown for a goal are kept under, for a second plan of the same goal.
+
+        The last part is what capability retrieval looks at: the goal, or ONE outline step of it (hierarchical
+        strategy), so the planner is shown only the capabilities that fit that step."""
+        return context.get("user_id"), context.get("session_id"), str(context.get(EXPAND_CONTEXT_KEY) or goal or "")
+
+    async def _write_plan(self, goal: str, inputs: PlanningInputs, context: dict[str, Any], span: Any) -> list[TaskSpec]:
+        """Let the model write the plan as JSON, and check it."""
+        user_id, session_id = context["user_id"], context.get("session_id")
+        capabilities, shown, minimal_shown = inputs.capabilities, inputs.shown, inputs.minimal_shown
+        devices, offline, folder_map = inputs.devices, inputs.offline_devices, inputs.folders
+        history_block, summary_text, memory_block = inputs.history, inputs.summary, inputs.memory
+        is_retry, offer_continue, user_tz = inputs.is_retry, inputs.offer_continue, inputs.timezone
+        folders_text = render_folders_block(list(folder_map.values())) if folder_map else ""
+        if self.guides is not None:
+            context = {**context, GUIDES_CONTEXT_KEY: inputs.guides}
+
+        inspection = self.prompt_guard.inspect_request(
+            user_text=goal,
+            memory_block=memory_block,
+            history_block=compose_history(summary_text, history_block),
+            tool_results_block=str(context.get("stage_results") or ""),  # staged planning: data, escaped
+            span=span,
+        )
+
+        stage_data = str(context.get("stage_results") or "")  # staged planning: kept for any re-render below
+        # 4. Build prompt
+        t0 = time.perf_counter()
+
+        prompt_parts: dict[str, str] = {}
+        prompt, template = self._render_prompt(
+            sections=prompt_parts,
+            goal=inspection.user_text,  # boundary tokens escaped, like the two blocks below
+            context=context,
+            capabilities=shown,
+            memory_block=inspection.memory_block,
+            history_block=inspection.history_block,
+            is_retry=is_retry,
+            user_tz=user_tz,
+            plan_feedback=self._plan_feedback_text(context),
+            devices_block=self._devices_block(devices, offline),
+            folders_block=folders_text,
+            staged_planning=offer_continue,
+            stage_results=getattr(inspection, "tool_results_block", "") if context.get("stage_results") else "",
+        )
+        span.set_attribute("prompt_length", len(prompt))
+        prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
+        span.set_attribute("prompt_tokens_estimate", prompt_tokens_by_part)
+        span.set_attribute(
+            "prompt_build_ms",
+            round((time.perf_counter() - t0) * 1000, 1),
+        )
+
+        # 4b. Track usage (non-blocking, non-fatal)
+        await self.prompt_tracker.record(
+            template=template, rendered_text=prompt, user_id=user_id, session_id=session_id, span=span
+        )
+
+        # 5. LLM call, on the route of the kind of planning this is (design PAI-LLM-011)
+        route = planner_route(context, correcting=bool(inputs.missed))
+        span.set_attribute("llm_route", str(route))
+        try:
+            t0 = time.perf_counter()
+            budget = self.max_tokens
+            try:
+                llm_response = await self.llm.generate_request(
+                    self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
+                    route=route,
+                )
+            except PromptTooLarge as too_big:
+                # The prompt cannot fit the model's window (PAI-LLM-009): give up the least valuable text in a fixed
+                # order (PAI-MEM-007) and call once more. Still too big after that = the clear error stands.
+                def _render(st: dict[str, Any]) -> str:
                     insp = self.prompt_guard.inspect_request(
                         user_text=goal,
-                        memory_block=shrunk.state["memory"],
-                        history_block=compose_history(shrunk.state["summary"], shrunk.state["history"]),
+                        memory_block=st["memory"],
+                        history_block=compose_history(st["summary"], st["history"]),
                         tool_results_block=stage_data,
                         span=span,
                     )
-                    prompt_parts = {}
-                    prompt, _tmpl = self._render_prompt(
-                        sections=prompt_parts,
+                    return self._render_prompt(
                         goal=insp.user_text,
                         context=context,
-                        capabilities=shown,
+                        capabilities=st["shown"],
                         memory_block=insp.memory_block,
                         history_block=insp.history_block,
                         is_retry=is_retry,
@@ -994,166 +988,217 @@ class GoalDecomposer(Lifecycle):
                         folders_block=folders_text,
                         staged_planning=offer_continue,
                         stage_results=insp.tool_results_block if stage_data else "",
-                    )
-                    prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
-                    span.set_attribute("prompt_length", len(prompt))
-                    llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
-                        route=route,
-                    )
-                if (
-                    llm_response.finish_reason == "length"
-                    and (llm_response.metadata or {}).get("truncation") == CONTEXT_FULL
-                ):
-                    # The model's context window was full, not its output cap: a bigger max_tokens cannot help.
-                    span.set_error("llm_context_full")
-                    raise ContextFull(
-                        "The planner prompt filled the model's context window, so the plan was cut off "
-                        "(a larger max_tokens does not help). Shorten the request, show fewer capabilities, "
-                        "or raise the model server's context length (and llm_context.windows)."
-                    )
-                if llm_response.finish_reason == "length":
-                    # Reasoning ate the budget: retry once with double before giving up.
-                    budget *= 2
-                    logger.warning("Planner output truncated; retrying with max_tokens={}", budget)
-                    llm_response = await self.llm.generate_request(
-                        self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
-                        route=route,
-                    )
-                span.set_attribute(
-                    "llm_ms",
-                    round((time.perf_counter() - t0) * 1000, 1),
-                )
-                span.set_attribute(
-                    "finish_reason",
-                    llm_response.finish_reason,
-                )
+                    )[0]
 
-                # Sanitize the LLM response to remove any sensitive information before logging or further processing.
-                sanitized = self.prompt_guard.sanitize_response(
-                    raw_text=llm_response.content or "",
-                    span=span,
-                    request_id=context.get("request_id"),
+                scale = min(1.6, max(0.8, too_big.prompt_tokens / max(1, estimate_tokens(prompt))))
+                room = min(budget, PLANNER_ROOM_TOKENS)  # a plan needs room to be written, not just a few tokens
+                need = too_big.over_by + max(0, room - too_big.min_output)
+                shrunk = shrink(
+                    {
+                        "shown": shown,
+                        "minimal_shown": minimal_shown,
+                        "history": history_block,
+                        "summary": summary_text,
+                        "memory": memory_block,
+                    },
+                    planner_steps(),
+                    _render,
+                    need_tokens=need,
+                    scale=scale,
                 )
-                response = sanitized.clean_text
-
-                span.set_attribute("response_length", len(response))
-                set_attribute_once(span, "response", response)
-            except Exception as exc:
-                logger.exception("LLM goal decomposition failed: {}", exc)
-                span.set_error(f"llm_failed: {exc}")
-                raise
-
-            # Truncation guard: if the LLM hit max_tokens, the JSON is
-            # almost certainly cut off. Raise a specific error so the
-            # operator knows the fix is "increase max_tokens", not
-            # "tighten the prompt" (which is the fix for malformed prose).
-            if llm_response.finish_reason == "length":
-                span.set_error("llm_output_truncated")
-                raise ValueError(
-                    f"Planner LLM response was truncated at max_tokens={budget}. "
-                    "The plan JSON is incomplete. Either raise max_tokens "
-                    "or reduce the capability list size."
-                )
-
-            # 6. Parse (do NOT fall back on retry —
-            #    a failed retry should surface the real plan failure, not
-            #    be masked by a chat.reply)
-            try:
-                raw_tasks = self._parse_response(response)
-                span.set_attribute("raw_task_count", len(raw_tasks))
-
-                tasks = self._normalize_tasks(
-                    raw_tasks,
-                    capabilities,
-                    allow_references=self.task_references,
-                    allow_foreach=self.task_references and self.task_foreach,
-                    foreach_max_per_plan=self.foreach_limits.max_per_plan,
-                    devices=devices,
-                    default_device=device_named_by_name(goal, devices) or device_named_in(goal, devices),
-                    requester_device=(context.get("source_device_id") or context.get("device_id")),
-                    kind_devices=devices_of_kind_named(goal, devices),
-                    prior_tasks=context.get("prior_tasks") or None,
-                    folders=folder_map,
-                    goal=goal,
-                )
-                schedule_fix = schedule_note(
-                    tasks,
-                    goal=goal,
-                    history=history_block,
-                    now=datetime.now(UTC),
-                    tz_name=user_tz,
-                    told=[str(f) for f in context.get("plan_feedback") or ()],
-                )
-                if schedule_fix:
-                    raise PlanValidationError(schedule_fix)
-                attached = attachment_names_block(context.get(ATTACHMENTS_CONTEXT_KEY))
-                ungrounded = self._ungrounded_destructive(
-                    tasks,
-                    f"{goal}\n{history_block}",
-                    folder_map,
-                    goal,
-                    found=f"{memory_block}\n{attached}\n{context.get('stage_results') or ''}",
-                ) or self._ungrounded_content(tasks, goal, history_block)
-                if ungrounded:
-                    span.set_attribute("ungrounded_destructive", [(i.capability, i.parameter) for i in ungrounded])
-                    feedback = context.get("plan_feedback") or ()
-                    told = any(INVENTED_RESULT_TEXT in str(f) for f in feedback)
-                    from_results = all(i.from_results for i in ungrounded)
-                    if from_results and not told:
-                        raise PlanValidationError(self._invented_result_feedback(ungrounded[0], tasks, capabilities))
-                    if from_results and offer_continue and not tried_stage_first(feedback):
-                        # Corrected once and still written by the model: run the steps that produce it first, then
-                        # plan the save from what they returned (section 4.5), before asking the user.
-                        first = ungrounded[0]
-                        raise StageFirstSuggested(
-                            stage_first_feedback(f"the `{first.parameter}` of {first.task_id} ({first.capability})"),
-                            self._clarification_task(ungrounded),
-                            "content",
-                        )
-                    return [self._clarification_task(ungrounded)]
-                unseen = missing_from((t.capability for t in tasks), shown)
-                if unseen:
-                    # The plan used something the planner was not shown its schema for: plan again with all.
-                    logger.info("Capability retrieval missed {}; re-planning with their families added", unseen)
-                    span.set_attribute("retrieval_missed", unseen)
-                    # first miss: add the missed families; missing again after that: the full list
-                    return await self.decompose(goal, context, _show_all=bool(_extra), _extra=unseen)
-                span.set_attribute("task_count", len(tasks))
-                span.set_attribute("task_ids", [t.id for t in tasks])
-                span.set_attribute(
-                    "capabilities_used",
-                    sorted({t.capability for t in tasks if t.capability is not None}),
-                )
-                # Only a first plan: a correction, a later stage or an outline step that says "I can't" is believed.
-                first_plan = not any(context.get(k) for k in ("plan_feedback", "stage_results", "recovery", EXPAND_CONTEXT_KEY))
-                if first_plan and (doubt := refusal_feedback(tasks, chosen_tools)):
-                    span.set_attribute("refusal_checked", chosen_tools)
-                    raise PlanValidationError(doubt)
-                if tasks:
-                    self._shown_cache.pop(cache_key, None)
-                    self._remember_capabilities(session_id, tasks)
-                    return tasks
+                for k, v in cuts_summary(shrunk).items():
+                    span.set_attribute(f"shrink_{k}", v)
                 logger.warning(
-                    "LLM returned an empty plan for goal={!r}; using fallback",
-                    goal,
+                    "Planner prompt too large for the model window; shrank {} -> {} est. tokens ({})",
+                    shrunk.tokens_before,
+                    shrunk.tokens_after,
+                    [c.step for c in shrunk.cuts],
                 )
-                span.set_attribute("used_fallback", True)
-            except ClarificationNeeded as exc:
-                logger.info("Planner needs clarification: {}", exc)
-                span.set_attribute("clarification", True)
-                return [self._clarification_task(exc.issues)]
-            except ValueError as exc:
-                logger.error("Plan validation failed: {}", exc)
-                span.set_error(f"validation_failed: {exc}")
-                if isinstance(exc, PlanValidationError):
+                if not shrunk.cuts:
                     raise
-                raise PlanValidationError(str(exc)) from exc
+                shown = shrunk.state["shown"]
+                insp = self.prompt_guard.inspect_request(
+                    user_text=goal,
+                    memory_block=shrunk.state["memory"],
+                    history_block=compose_history(shrunk.state["summary"], shrunk.state["history"]),
+                    tool_results_block=stage_data,
+                    span=span,
+                )
+                prompt_parts = {}
+                prompt, _tmpl = self._render_prompt(
+                    sections=prompt_parts,
+                    goal=insp.user_text,
+                    context=context,
+                    capabilities=shown,
+                    memory_block=insp.memory_block,
+                    history_block=insp.history_block,
+                    is_retry=is_retry,
+                    user_tz=user_tz,
+                    plan_feedback=self._plan_feedback_text(context),
+                    devices_block=self._devices_block(devices, offline),
+                    folders_block=folders_text,
+                    staged_planning=offer_continue,
+                    stage_results=insp.tool_results_block if stage_data else "",
+                )
+                prompt_tokens_by_part = prompt_breakdown(prompt, prompt_parts)
+                span.set_attribute("prompt_length", len(prompt))
+                llm_response = await self.llm.generate_request(
+                    self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
+                    route=route,
+                )
+            if (
+                llm_response.finish_reason == "length"
+                and (llm_response.metadata or {}).get("truncation") == CONTEXT_FULL
+            ):
+                # The model's context window was full, not its output cap: a bigger max_tokens cannot help.
+                span.set_error("llm_context_full")
+                raise ContextFull(
+                    "The planner prompt filled the model's context window, so the plan was cut off "
+                    "(a larger max_tokens does not help). Shorten the request, show fewer capabilities, "
+                    "or raise the model server's context length (and llm_context.windows)."
+                )
+            if llm_response.finish_reason == "length":
+                # Reasoning ate the budget: retry once with double before giving up.
+                budget *= 2
+                logger.warning("Planner output truncated; retrying with max_tokens={}", budget)
+                llm_response = await self.llm.generate_request(
+                    self._planner_request(prompt, budget, prompt_tokens_by_part, shown, offer_continue),
+                    route=route,
+                )
+            span.set_attribute(
+                "llm_ms",
+                round((time.perf_counter() - t0) * 1000, 1),
+            )
+            span.set_attribute(
+                "finish_reason",
+                llm_response.finish_reason,
+            )
 
-            # 7. Fallback
-            fallback_tasks = self._fallback_decompose(goal, context, capabilities, is_retry=is_retry)
-            span.set_attribute("fallback_task_count", len(fallback_tasks))
-            return fallback_tasks
+            # Sanitize the LLM response to remove any sensitive information before logging or further processing.
+            sanitized = self.prompt_guard.sanitize_response(
+                raw_text=llm_response.content or "",
+                span=span,
+                request_id=context.get("request_id"),
+            )
+            response = sanitized.clean_text
+
+            span.set_attribute("response_length", len(response))
+            set_attribute_once(span, "response", response)
+        except Exception as exc:
+            logger.exception("LLM goal decomposition failed: {}", exc)
+            span.set_error(f"llm_failed: {exc}")
+            raise
+
+        # Truncation guard: if the LLM hit max_tokens, the JSON is
+        # almost certainly cut off. Raise a specific error so the
+        # operator knows the fix is "increase max_tokens", not
+        # "tighten the prompt" (which is the fix for malformed prose).
+        if llm_response.finish_reason == "length":
+            span.set_error("llm_output_truncated")
+            raise ValueError(
+                f"Planner LLM response was truncated at max_tokens={budget}. "
+                "The plan JSON is incomplete. Either raise max_tokens "
+                "or reduce the capability list size."
+            )
+
+        # 6. Parse (do NOT fall back on retry —
+        #    a failed retry should surface the real plan failure, not
+        #    be masked by a chat.reply)
+        try:
+            raw_tasks = self._parse_response(response)
+            span.set_attribute("raw_task_count", len(raw_tasks))
+
+            tasks = self._normalize_tasks(
+                raw_tasks,
+                capabilities,
+                allow_references=self.task_references,
+                allow_foreach=self.task_references and self.task_foreach,
+                foreach_max_per_plan=self.foreach_limits.max_per_plan,
+                devices=devices,
+                default_device=device_named_by_name(goal, devices) or device_named_in(goal, devices),
+                requester_device=(context.get("source_device_id") or context.get("device_id")),
+                kind_devices=devices_of_kind_named(goal, devices),
+                prior_tasks=context.get("prior_tasks") or None,
+                folders=folder_map,
+                goal=goal,
+            )
+            schedule_fix = schedule_note(
+                tasks,
+                goal=goal,
+                history=history_block,
+                now=datetime.now(UTC),
+                tz_name=user_tz,
+                told=[str(f) for f in context.get("plan_feedback") or ()],
+            )
+            if schedule_fix:
+                raise PlanValidationError(schedule_fix)
+            attached = attachment_names_block(context.get(ATTACHMENTS_CONTEXT_KEY))
+            ungrounded = self._ungrounded_destructive(
+                tasks,
+                f"{goal}\n{history_block}",
+                folder_map,
+                goal,
+                found=f"{memory_block}\n{attached}\n{context.get('stage_results') or ''}",
+            ) or self._ungrounded_content(tasks, goal, history_block)
+            if ungrounded:
+                span.set_attribute("ungrounded_destructive", [(i.capability, i.parameter) for i in ungrounded])
+                feedback = context.get("plan_feedback") or ()
+                told = any(INVENTED_RESULT_TEXT in str(f) for f in feedback)
+                from_results = all(i.from_results for i in ungrounded)
+                if from_results and not told:
+                    raise PlanValidationError(self._invented_result_feedback(ungrounded[0], tasks, capabilities))
+                if from_results and offer_continue and not tried_stage_first(feedback):
+                    # Corrected once and still written by the model: run the steps that produce it first, then
+                    # plan the save from what they returned (section 4.5), before asking the user.
+                    first = ungrounded[0]
+                    raise StageFirstSuggested(
+                        stage_first_feedback(f"the `{first.parameter}` of {first.task_id} ({first.capability})"),
+                        self._clarification_task(ungrounded),
+                        "content",
+                    )
+                return [self._clarification_task(ungrounded)]
+            unseen = missing_from((t.capability for t in tasks), shown)
+            if unseen:
+                # The plan used something the planner was not shown its schema for: plan again with all.
+                logger.info("Capability retrieval missed {}; re-planning with their families added", unseen)
+                span.set_attribute("retrieval_missed", unseen)
+                # first miss: add the missed families; missing again after that: the full list
+                return await self.decompose(goal, context, _show_all=bool(inputs.missed), _extra=unseen)
+            span.set_attribute("task_count", len(tasks))
+            span.set_attribute("task_ids", [t.id for t in tasks])
+            span.set_attribute(
+                "capabilities_used",
+                sorted({t.capability for t in tasks if t.capability is not None}),
+            )
+            # Only a first plan: a correction, a later stage or an outline step that says "I can't" is believed.
+            first_plan = not any(context.get(k) for k in ("plan_feedback", "stage_results", "recovery", EXPAND_CONTEXT_KEY))
+            if first_plan and (doubt := refusal_feedback(tasks, inputs.chosen_tools)):
+                span.set_attribute("refusal_checked", inputs.chosen_tools)
+                raise PlanValidationError(doubt)
+            if tasks:
+                self._shown_cache.pop(self._shown_key(goal, context), None)
+                self._remember_capabilities(context.get("session_id"), tasks)
+                return tasks
+            logger.warning(
+                "LLM returned an empty plan for goal={!r}; using fallback",
+                goal,
+            )
+            span.set_attribute("used_fallback", True)
+        except ClarificationNeeded as exc:
+            logger.info("Planner needs clarification: {}", exc)
+            span.set_attribute("clarification", True)
+            return [self._clarification_task(exc.issues)]
+        except ValueError as exc:
+            logger.error("Plan validation failed: {}", exc)
+            span.set_error(f"validation_failed: {exc}")
+            if isinstance(exc, PlanValidationError):
+                raise
+            raise PlanValidationError(str(exc)) from exc
+
+        # 7. Fallback
+        fallback_tasks = self._fallback_decompose(goal, context, capabilities, is_retry=is_retry)
+        span.set_attribute("fallback_task_count", len(fallback_tasks))
+        return fallback_tasks
 
     async def fixed_task(
         self,
