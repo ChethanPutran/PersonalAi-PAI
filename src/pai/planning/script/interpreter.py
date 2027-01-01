@@ -19,6 +19,7 @@ from typing import Any
 from pai.planning.script.dates import format_value
 from pai.planning.script.errors import ScriptErrorCode, ScriptRunError, limit_error, script_error
 from pai.planning.script.language import (
+    MORE,
     OPEN_PARAMETERS,
     READ_MODE,
     SCHEDULE_PARAMETERS,
@@ -173,6 +174,7 @@ def printed(program: Program, host: ToolHost, clock: ScriptClock) -> Printed | S
     return interpreter.run() or Printed(
         text="".join(interpreter.printed),
         question=interpreter.question,
+        more=interpreter.more,
         missing=interpreter.not_printed,
         has_data=interpreter.printed_data,
     )
@@ -190,6 +192,7 @@ class _Interpreter:
         self.printed: list[str] = []
         self.not_printed: list[Missing] = []
         self.question: str | None = None
+        self.more: str | None = None
         self.printed_data = False
         self._program = program
         self._regions = Regions(program)
@@ -981,7 +984,7 @@ class _Interpreter:
             case NameKind.PRINT:
                 return self._print(node, args, kwargs)
             case NameKind.ASK:
-                return self._ask(node, args[0])
+                return self._end(node, args[0], more=reference.name == MORE)
             case NameKind.LIBRARY if isinstance(function := LIBRARY[reference.name], Function):
                 return self._run_library(function, args, kwargs)
         raise TypeError("this is not a function")
@@ -1132,15 +1135,17 @@ class _Interpreter:
         """A list or record that becomes text, in ``print(rows)`` or ``f"{rows}"``, reads like code."""
         self.printed_data |= any(isinstance(value, dict | list | set | tuple) for value in values)
 
-    def _ask(self, node: ast.Call, question: Value) -> Value:
-        """The script ends here; the user is asked."""
+    def _end(self, node: ast.Call, text: Value, *, more: bool) -> Value:
+        """The script ends here: the user is asked, or the model looks at the results."""
         self._reach((*self._path, self._program.spans[node][0]))
         if self._printing:
-            missing = self._missing_inside(question)
-            if missing is not None:
+            missing = self._missing_inside(text)
+            if more:  # the text is a note to the model itself, so a gap in it is no loss
+                self.more = "" if missing is not None else self.meter.made(str(text))
+            elif missing is not None:
                 self.not_printed.append(missing)
             else:
-                self.question = self.meter.made(str(question))
+                self.question = self.meter.made(str(text))
         raise _FinishedSignal
 
     # -------------------------------------------------------------- files on a device

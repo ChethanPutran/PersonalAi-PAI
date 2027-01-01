@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from pai.planning.script.errors import ScriptErrorCode, ScriptRunError
-from pai.planning.script.language import OPEN_MODES, READ_MODE, WRITE_METHOD
+from pai.planning.script.language import MORE, OPEN_MODES, READ_MODE, WRITE_METHOD
 from pai.planning.script.models import CallSite, ScriptLimits
 
 Path = tuple[int, ...]
@@ -29,7 +29,7 @@ class NameKind(StrEnum):
     OPEN = "open"  # <device>.open
     SCHEDULE = "schedule"  # @at, @every
     PRINT = "print"
-    ASK = "ask"
+    ASK = "ask"  # ends the script with a text: `ask` and `more`
     LIBRARY = "library"
     CONSTANT = "constant"
 
@@ -61,6 +61,11 @@ class Program:
     outputs: frozenset[Path]  # every print and ask
     asking: frozenset[str] = field(default_factory=frozenset)  # functions that may end the script with `ask`
     first_call: int = 1  # the number of the first call
+
+    @property
+    def wants_more(self) -> bool:
+        """Whether it may end with ``more(...)``."""
+        return any(reference.name == MORE for reference in self.references.values())
 
 
 def number_nodes(tree: ast.Module) -> dict[ast.AST, tuple[int, int]]:

@@ -16,6 +16,7 @@ from pai.planning.script.author import (
     ScriptAuthor,
     ScriptNotWritten,
     script_in,
+    up_to_more,
 )
 from pai.planning.script.calls import CallLog
 from pai.planning.script.history import ScriptSoFar
@@ -176,7 +177,9 @@ def test_a_new_goal_gets_the_prompt_it_always_got() -> None:
     names = ("device_tools", "common_tools", "other_tools", "hidden_families", "temporary_files", "devices_block")
     more = ("guides_block", "memory_block", "history_block", "attachments_block", "local_time", "requester", "goal")
     values = {name: name for name in (*names, *more)}
-    now = registry.get(SCRIPT_PROMPT_ID).render(**values, script_so_far="", results_so_far="")
+    now = registry.get(SCRIPT_PROMPT_ID).render(
+        **values, script_so_far="", results_so_far="", may_continue=False, asked_for_more=False
+    )
     assert now.rstrip() == registry.get(SCRIPT_PROMPT_ID, version="v1.0.0").render(**values).rstrip()
 
 
@@ -195,3 +198,18 @@ def test_a_new_goal_gets_the_prompt_it_always_got() -> None:
 )
 def test_the_script_in_an_answer(answer: str, script: str) -> None:
     assert script_in(answer) == script
+
+
+@pytest.mark.parametrize(
+    ("text", "left"),
+    [
+        ('a = server.ls("/x")\nmore("which one")\nname = input()\nprint(name)', 'a = server.ls("/x")\nmore("which one")'),
+        ('more(\n    "which one"\n)\nprint(1)', 'more(\n    "which one"\n)'),
+        ('if a:\n    more("which one")\nprint(1)', 'if a:\n    more("which one")\nprint(1)'),  # may still run
+        ("def more(a):\n    return a\nmore(1)\nprint(1)", "def more(a):\n    return a\nmore(1)\nprint(1)"),
+        ("more = str\nmore(1)\nprint(1)", "more = str\nmore(1)\nprint(1)"),
+        ('more("which one")\nprint(', 'more("which one")\nprint('),  # no Python: the model is told
+    ],
+)
+def test_what_stands_behind_more_is_left_out(text: str, left: str) -> None:
+    assert up_to_more(text) == left

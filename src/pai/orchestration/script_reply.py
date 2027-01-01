@@ -71,6 +71,8 @@ def _judged(script: ScriptRunner, run: RunOfScript, said: Printed | ScriptFailur
     gaps = {step for step, outcome in run.outcomes.items() if outcome.has_gaps}
     if run.failed or gaps.difference(run.handled) or not_done or not isinstance(said, Printed) or said.missing:
         return ScriptAnswer(SaidAs.NOTHING)
+    if said.more is not None:  # the rest could not be written: the model answers from the results
+        return ScriptAnswer(SaidAs.NOTHING)
     text = said.text.strip()
     if any(outcome.untrusted for outcome in run.outcomes.values()):
         text = without_links(text)

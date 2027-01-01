@@ -62,6 +62,10 @@ class ScriptNotSupported(ValueError):
         self.line = line
 
 
+class ValueFromText(ScriptNotSupported):
+    """A script takes a value out of a result that has to be written out, so that it is seen and approved as it is."""
+
+
 class ValueNotGiven(ScriptNotSupported):
     """A tool needs to be told something the script leaves open. The text is for the model, which can write it or ask."""
 
@@ -242,7 +246,7 @@ class _Compiler:
             raise ScriptNotSupported("a file PAI holds cannot be added to", line)
         for name in later:
             if why := refused_in_script(call.capability, name):
-                raise ScriptNotSupported(why, line)
+                raise ValueFromText(why, line)
             self._refuse_container_from_elsewhere(step, name)
             self._refuse_path_from_text(step, name)
         try:
@@ -305,7 +309,7 @@ class _Compiler:
             return
         sources = read | step.use.decided_by
         if not any(self._gives_files(self._steps[source]) for source in sources if source in self._steps):
-            raise ScriptNotSupported("a path that no listing returned", step.use.site.line)
+            raise ValueFromText("a path that no listing returned", step.use.site.line)
 
     def _refuse_container_from_elsewhere(self, step: _Step, parameter: str) -> None:
         """Only a name ``docker.ps`` of the same device returned, or one the script wrote itself in a loop."""
@@ -316,7 +320,7 @@ class _Compiler:
             return
         sources = [self._steps[source].call for source in read | step.use.decided_by if source in self._steps]
         if not any(call.capability == LIST_CONTAINERS and call.device == step.call.device for call in sources):
-            raise ScriptNotSupported("a container that docker.ps of that device did not return", step.use.site.line)
+            raise ValueFromText("a container that docker.ps of that device did not return", step.use.site.line)
 
     @staticmethod
     def _gives_files(step: _Step) -> bool:

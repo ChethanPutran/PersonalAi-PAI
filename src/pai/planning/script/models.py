@@ -158,6 +158,7 @@ class Printed(BaseModel):
 
     text: str
     question: str | None = Field(default=None, description="The text of `ask(...)`, when the script got there.")
+    more: str | None = Field(default=None, description="The text of `more(...)`, when the script got there.")
     missing: list[Missing] = Field(default_factory=list, description="Why a print or the question was left out.")
     has_data: bool = Field(default=False, description="A whole list or record was made into text, which is no sentence.")
 

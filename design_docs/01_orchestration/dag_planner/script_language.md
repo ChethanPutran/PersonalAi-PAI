@@ -10,8 +10,8 @@
 | Status | Draft |
 | Implementation status | Implemented (P1). Nothing in PAI uses the package yet, so there is no switch |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.1 |
+| Created / Updated | 2026-12-31 / 2027-01-02 |
+| Version | 1.2 |
 | Phase | P1 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [ADR-0006](../../99_architecture_decisions/ADR-0006-plan-scripts-run-in-own-interpreter.md) |
 | Implementation references | `src/pai/planning/script/`: `models`, `errors` (shapes and codes), `language`, `check`, `program` (syntax, names, call sites), `values`, `operators`, `dates`, `patterns`, `library` (plain data and what can be done with it), `regions`, `scopes`, `interpreter` (the replay). Settings: `config/models/security.py` (`ScriptConfig`). Tests: `tests/planning/script/` |
@@ -83,6 +83,7 @@ code must not be shown to the user as the answer.
 | `len max min sum sorted round abs int float str bool any all range enumerate zip reversed list tuple dict set map filter divmod isinstance next` | `next` only on a generator written in the call |
 | `print` | Collected; `sep` and `end` allowed |
 | `ask("...")` | Ends the script; PAI asks the user |
+| `more("...")` | Ends the script; the model reads the results so far and writes the script again with the rest. Only where another script may follow (PAI-ORCH-044, section 7). Not a reserved name |
 | `datetime.now`, `date.today`, `datetime(...)`, `strptime`, `fromisoformat`, `combine` | `now()` is the start time of the plan. A date without a zone gets the user's |
 | `ZoneInfo("Asia/Tokyo")`, `pytz.timezone(...)` (the same), `timezone(timedelta(...))`, `timezone.utc` | Needed because the catalogue has no `time.*` tools; scripts of the trial used `pytz` |
 | `json.loads`, `json.dumps` | `indent` 0 to 8 |
@@ -248,3 +249,4 @@ took raw bytes unchecked; compiling nested counted repeats had no time limit. No
 |---|---|---|
 | 1.0 | 2026-12-31 | First detailed design, split from PAI-ORCH-042 |
 | 1.1 | 2027-01-01 | Built (P1). Changed against 1.0: `return`, `break`, `continue` and `ask` under an open condition only stop what they could skip; a change through a missing value; `parse_script` gets the tool names; call sites are numbered here; imports give names; time zones; bounds on copies in a pattern; unknown parameters and names without a value are refused; a stricter rule for what is a plain sentence |
+| 1.2 | 2027-01-02 | `more("...")` (P6 of PAI-ORCH-042) |

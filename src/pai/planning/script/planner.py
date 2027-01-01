@@ -15,12 +15,19 @@ from typing import Any
 
 from loguru import logger
 
+from pai.planning.coverage import coverage_issues
 from pai.planning.false_refusal import refusal_feedback
 from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CHAT_CAPABILITY_ID, GoalDecomposer, made_up_text
 from pai.planning.models import Plan, PlanStatus, TaskSpec
 from pai.planning.plan_verifier import PlanVerifier, is_policy_denial
 from pai.planning.script.author import ScriptAuthor, ScriptNotWritten, WrittenScript
-from pai.planning.script.compile import CompiledScript, ScriptNotSupported, ValueNotGiven, compile_script
+from pai.planning.script.compile import (
+    CompiledScript,
+    ScriptNotSupported,
+    ValueFromText,
+    ValueNotGiven,
+    compile_script,
+)
 from pai.planning.script.errors import ScriptErrorCode
 from pai.planning.script.history import ScriptSoFar
 from pai.planning.script.host import RunHost
@@ -39,6 +46,10 @@ _MADE_UP = (
 )
 
 _SAY_OR_ASK = "write what the goal says; when it does not say, the whole script is ask(...)"
+_READ_IT = (
+    "a program cannot take this value out of a text or another result ({}). End the script with more(\"...\") right after the "
+    "call that returns it: you then read it, and write the value itself into the next script"
+)
 _REPEATED = (
     "this call failed already with the same values, so it is not made again: change it, first do what it needs, or leave it "
     "out and say with print what is not possible"
@@ -90,7 +101,7 @@ class ScriptPlanner:
         """The verified plan, or ``None`` when the goal has to be planned as JSON. Never raises.
 
         ``changing_loops``: a loop may change something (``orchestration.script_changing_loops``).
-        ``so_far``: a script for this goal that ran and did not get to the end; the new one goes on from there."""
+        ``so_far``: a script for this goal that ran; the new one goes on from there."""
         drafts: list[_Draft] = []
 
         async def look(written: WrittenScript) -> list[ScriptIssue]:
@@ -98,10 +109,14 @@ class ScriptPlanner:
                 draft = _Draft(written.text, self._plan_of(goal, context, written, changing_loops=changing_loops))
             except ValueNotGiven as open_value:
                 return [_issue(f"{open_value.args[0]}; {_SAY_OR_ASK}", open_value.line)]
+            except ValueFromText as value:
+                if not written.may_continue:
+                    raise
+                return [_issue(_READ_IT.format(value.args[0]), value.line)]
             drafts.append(draft)
             if so_far is not None and (repeated := so_far.calls.repeated(draft.plan.tasks)):
                 return [_issue(_REPEATED, task.script.line if task.script is not None else 1) for task in repeated]
-            return await self._issues(goal, written, draft.plan)
+            return await self._issues(goal, written, draft.plan, so_far)
 
         async with get_tracer().span("planner.script_plan", goal=goal[:200]) as span:
             try:
@@ -146,13 +161,22 @@ class ScriptPlanner:
             tasks = [_said_now(written, compiled, clock)]
         return Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=tasks, context=context, metadata=metadata)
 
-    async def _issues(self, goal: str, written: WrittenScript, plan: Plan) -> list[ScriptIssue]:
-        """What the finished tasks show: made-up text, an "I can't" that is wrong, and the rules of the verifier."""
+    async def _issues(
+        self, goal: str, written: WrittenScript, plan: Plan, so_far: ScriptSoFar | None
+    ) -> list[ScriptIssue]:
+        """What the finished tasks show: made-up text, an "I can't" that is wrong, and the rules of the verifier.
+
+        An "I can't" after a script ran is believed. So is a text the model wrote after it looked at the results."""
         if plan.tasks[0].capability == CHAT_ASK_CAPABILITY_ID:
             return []
-        if doubt := refusal_feedback(plan.tasks, written.inputs.chosen_tools):
+        if so_far is None and (doubt := refusal_feedback(plan.tasks, written.inputs.chosen_tools)):
             return [_issue(doubt)]
-        made_up = made_up_text(plan.tasks, goal, written.inputs.history)
+        looked = so_far is not None and so_far.asked
+        made_up = [
+            issue
+            for issue in made_up_text(plan.tasks, goal, written.inputs.history)
+            if not (looked and issue.from_results)
+        ]
         if made_up:
             lines = {task.id: task.script.line for task in plan.tasks if task.script is not None}
             return [_issue(_MADE_UP, lines.get(issue.task_id, 1)) for issue in made_up]
@@ -160,6 +184,9 @@ class ScriptPlanner:
         if verification["valid"]:
             return []
         found = [str(issue) for issue in verification["issues"]]
+        if written.program.wants_more:  # what the goal still asks for comes with the next script
+            later = coverage_issues(goal, plan.tasks)
+            found = [issue for issue in found if issue not in later]
         if any(is_policy_denial(issue) for issue in found):
             raise _NotAllowed("; ".join(found))
         return [_issue(text) for text in found]

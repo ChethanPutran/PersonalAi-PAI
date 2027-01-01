@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step is built (section 7); `more(...)`, look first and skills are pending |
+| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` are built (section 7); look first and skills are pending |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.10 |
+| Created / Updated | 2026-12-31 / 2027-01-02 |
+| Version | 1.11 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -432,7 +432,7 @@ really wants the same action twice gets it twice.
 - A failed call that is repeated exactly is refused (`repeated_calls`). Limits stay: `replan_max_attempts`, `staged_planning_max_stages`.
 - A **change** that completed is never run a second time without the user seeing it: if the new script holds it with other arguments, it is a new step and asks.
 
-**Built (P6, part 1: a failed step)** on 2027-01-01, behind the switches of JSON plans (`orchestration.replan_on_failure`, `replan_max_attempts`): `orchestration/script_recovery.py` (`ScriptRecovery`), `script/history.py` (the script with
+**Built (P6, part 1: a failed step)** on 2027-01-01, behind the switches of JSON plans (`orchestration.replan_on_failure`, `replan_max_attempts`): `orchestration/script_recovery.py` (`ScriptRecovery`; since part 2 `script_continuation.py`), `script/history.py` (the script with
 what happened), `script/calls.py` (`CallLog`, which calls are not made again), `script` prompt v1.1.0. When it is tried is the rule of JSON plans: only after a failure of the call itself, never after a denial, a lost device or a timeout.
 What is decided beyond the design, or differs from it:
 
@@ -458,6 +458,23 @@ What is decided beyond the design, or differs from it:
 
 **Measured** on 2027-01-01 (local Qwen3-32B-AWQ, simulated devices, six goals whose first call fails, three runs each; `tests/planning/live/test_script_goes_on_live.py`): scripts reached the goal or said correctly why not in 18 of 18 runs, JSON
 plans in 8 of 18. Four of the ten misses of JSON ran into the 100 seconds the measurement allows a run, so they say little about the plans. The prompt block was written with these six goals in view: the held-out scenarios are the fair test (P9).
+
+**Built (P6, part 2: `more(...)`)** on 2027-01-02, offered when the planning strategy of the request allows another stage (`staged`, or `auto` that picked it; `staged_planning_max_stages`), so no new switch. `script` prompt v1.2.0.
+`orchestration/script_continuation.py` (`ScriptContinuation`, was `script_recovery.py`) now does both: the next part after `more(...)` and the repair after a failure. What is decided beyond the design:
+
+- `more("...")` ends a script like `ask`. It is no reserved word: a script's own variable with that name wins. Where it is not offered, or nothing was called before it, the model is told to decide in the script.
+- **Every call and every round is shown to the model with its values** (`history.shown_results`): at most 60 calls and 16,000 characters, shared fairly, beginning and end kept. A loop shown as one cut block hid all but the first file.
+- After `more(...)` the steps of the next script are tainted only when what was shown is untrusted; after a repair always. A web search after files were read asks first (`EXPLORED_KEY`). Links are taken out of an answer about untrusted text.
+- Text the model writes itself may be saved after it has read (it is a verdict, not made up), and "I can't do that" in a later script is believed.
+- A result that is never used, or a goal that asks for more than the script does, is no mistake in a script that ends with `more(...)`.
+- A bound value, or a path that no listing returned, which a script takes out of a text, was planned as JSON. Now the model is told to read it with `more(...)` and to write the value itself. The checks of values at run time (6.2) hold as before.
+- **A word is no judgement** (`script/judgement.py`): a goal that asks for the worst, oddest or most important, with a script that searches for a word the user never said, gets one hint to read the texts. It is only a hint: a script that comes back the same is taken, and
+  one that was fine before the hint is used when nothing better follows.
+- What a model writes behind `more(...)` is cut off before the checks (`author.up_to_more`). It never runs, and a made-up value or an unknown name in it got the whole script refused.
+- After a restart the first script goes on, also into its next part. A next part itself is not resumed, as after a repair.
+- Found on the way and fixed: sorting or choosing with a key (`found.sort(key=...)`, `max(found, key=...)`) after a loop counted as "needs the round before" and ended in JSON; the correction for a file that is opened to write showed how to read.
+
+**Measured** on 2027-01-02 (local Qwen3-32B-AWQ, simulated devices, six goals, four runs each; `tests/planning/live/test_script_more_live.py`): 23 of 24 reached the goal; the four goals that need reading took two scripts each, the two that do not took one. The miss fell back to JSON and used an option the simulated server does not have. The prompt block and the hint were written with these goals in view: the held-out scenarios are the fair test (P9).
 
 ## 8. Errors and Fallback
 
@@ -530,7 +547,7 @@ are byte for byte those of before.
 | # | Work item | File |
 |---|---|---|
 | 1 | Script with outcomes as text; reuse of finished calls. **Done** | `script/history.py`, `script/calls.py`, `planning/dag_scheduler.py` |
-| 2 | Recovery: **done**. Stage two, `more(...)` | `orchestration/script_recovery.py`, `planning/strategies/staged.py` |
+| 2 | Recovery, stage two with `more(...)`. **Done** | `orchestration/script_continuation.py`, `script/history.py`, `script/judgement.py` |
 | 3 | Look first as a script | with E3 of PAI-ORCH-039 |
 | 4 | Worded skill steps; "save as skill" from a script: constant calls become steps, a script with computed values is refused at first | `skills/run.py`, `skills/from_plan.py` |
 
@@ -570,3 +587,4 @@ are byte for byte those of before.
 | 1.8 | 2027-01-01 | P4, part 2: loops that read (after 6.3) |
 | 1.9 | 2027-01-01 | P4, part 3: "for each" and "only if" in the titles of the steps (section 5). P4 is complete |
 | 1.10 | 2027-01-01 | P6, part 1: a script with a failed step is written again, and finished calls are not repeated (section 7) |
+| 1.11 | 2027-01-02 | P6, part 2: `more(...)`, a script that reads first and is then written again with the rest (section 7) |

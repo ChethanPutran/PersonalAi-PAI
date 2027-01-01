@@ -15,6 +15,7 @@ import pytest
 import pytest_asyncio
 
 from pai.common.enums.planning import PlanLanguage
+from pai.orchestration import script_continuation
 from pai.orchestration.resume_flow import ResumeFlow
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.planner import Planner
@@ -102,6 +103,24 @@ async def test_only_what_is_missing_is_done(planner: Planner) -> None:
     assert went.world.notified == [("Backup", "app.log is copied")]
     assert went.result["status"] == "completed"
     assert went.result["failed"] == []
+
+
+async def test_it_is_only_done_when_it_is_switched_on(planner: Planner) -> None:
+    model = planner.goal_decomposer.llm = Model(f"```python\n{FIRST}\n```")
+    context = {"user_id": harness.USER_ID, "session_id": "s", "source_device_id": fleet.LAPTOP}
+    plan = await planner.create_plan(GOAL, context)
+    chat = Chat(planner, Folders())
+    chat.orchestrator.replan_on_failure = False
+    result = await chat.run(plan)
+    assert result["failed"] == ["c2"]
+    assert len(model.asked) == 1
+
+
+async def test_its_steps_ask_again_whatever_was_read(planner: Planner, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nobody saw the new steps when the old ones were approved."""
+    monkeypatch.setattr(script_continuation, "stage_untrusted", lambda _results: False)
+    went = await go(planner, FIRST, SECOND)
+    assert all(went.world.specs[step].metadata[TAINTED_INPUTS_KEY] for step in ("c4", "c5"))
 
 
 async def test_no_two_steps_of_a_request_have_the_same_id(planner: Planner) -> None:
@@ -233,12 +252,25 @@ async def test_it_is_off_with_the_switch_for_all_plans(planner: Planner) -> None
 
 async def test_a_second_try_is_not_resumed(planner: Planner) -> None:
     """The results it used again belong to the first try: after a restart they would be missing."""
-    went = await go(planner, FIRST, SECOND)
-    stored = Plans(went.plan, "interrupted")
-    stored.row["kind"] = REPLAN_KIND
-    host = SimpleNamespace(plan_repo=stored, task_manager=stored)
+    planner.goal_decomposer.llm = Model(*(f"```python\n{text}\n```" for text in (FIRST, SECOND)))
+    plan = await planner.create_plan(GOAL, {"user_id": harness.USER_ID, "session_id": "s"})
+    chat = Chat(planner, Folders())
+    plans: list[Plan] = []
+
+    async def started(stored: Plan, _context: Any, _stage: int) -> None:
+        plans.append(stored)
+
+    chat.orchestrator._record_plan_started = started
+    await chat.run(plan)
+    first, second = (Plans(one, "interrupted") for one in plans)
+    job = await ResumeFlow(SimpleNamespace(plan_repo=first, task_manager=first)).prepare(
+        plan_id=plan.id, user_id=harness.USER_ID
+    )
+    assert job.plan.goal == GOAL
     with pytest.raises(PlanResumeError, match="ask again"):
-        await ResumeFlow(host).prepare(plan_id=went.plan.id, user_id=harness.USER_ID)
+        await ResumeFlow(SimpleNamespace(plan_repo=second, task_manager=second)).prepare(
+            plan_id=plans[1].id, user_id=harness.USER_ID
+        )
 
 
 async def test_the_new_script_is_stored_as_a_plan_of_its_own(planner: Planner) -> None:

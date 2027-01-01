@@ -13,6 +13,9 @@ from pai.planning.script.operators import ARITHMETIC_OPERATORS, COMPARISONS, UNA
 
 PRINT = "print"
 ASK = "ask"
+MORE = "more"
+#: Calls that end the script with a text: a question to the user, or what the model wants to look at before it goes on.
+ENDS = (ASK, MORE)
 TOOL_ERROR = "ToolError"
 #: A schedule is a call too: its arguments are the time. The parameter names are those of ``@at(when, tz=...)``.
 SCHEDULES = ("at", "every")
@@ -32,7 +35,8 @@ READ_METHODS = frozenset({"read", "readlines"})
 WRITE_METHOD = "write"
 
 MODULES = frozenset({"datetime", "json", "math", "re", "zoneinfo", "pytz"})
-#: Names that always mean the same; a script cannot use them for its own variables.
+#: Names that always mean the same; a script cannot use them for its own variables. ``more`` is not one: it is a likely
+#: name for a list, and the variable then wins.
 RESERVED_NAMES = (
     frozenset(name.split(".")[0] for name in (*LIBRARY, *SAME_NAME)) | {PRINT, ASK, TOOL_ERROR, *SCHEDULES}
 ) - FREE_NAMES
@@ -148,6 +152,7 @@ NAME_HINTS = {
     "frozenset": "use set",
 }
 METHOD_HINTS = {
+    "close": "leave it out, a file closes by itself",
     "format": 'use an f-string: f"{value}"',
     "format_map": 'use an f-string: f"{value}"',
     "compile": "give the pattern to re.search, re.findall or re.sub",
@@ -158,6 +163,11 @@ METHOD_HINTS = {
     "symmetric_difference": "use a ^ b",
     "issubset": "use a <= b",
     "issuperset": "use a >= b",
+}
+#: A parameter that models give to a tool without it, and the tool that has it.
+PARAMETER_HINTS = {
+    "tail": "cat(path, tail=5) gives the last lines of a file",
+    "head": "cat(path, head=5) gives the first lines of a file",
 }
 
 

@@ -21,7 +21,7 @@ from pai.planning.goal_decomposer import literal_parameter_problem, unnamed_targ
 from pai.planning.models import TaskSpec
 from pai.planning.script.catalogue import ScriptCatalogue, ScriptParameter
 from pai.planning.script.kinds import Kind, KindType
-from pai.planning.script.language import SCHEDULES
+from pai.planning.script.language import ASK, SCHEDULES
 from pai.planning.script.models import ScriptIssue
 from pai.planning.script.program import NameKind, Program
 from pai.planning.script.reader import Reading, UsedCall, read_script
@@ -41,6 +41,7 @@ class GoalWords(BaseModel):
     goal: str
     conversation: str = ""
     found: str = Field(default="", description="Memory, attachments, results of an earlier stage")
+    looked: bool = Field(default=False, description="The model read what the script before this one returned")
     folders: Mapping[str, DeviceFolders] = Field(default_factory=dict, description="Device id to its folders")
 
     @property
@@ -423,7 +424,7 @@ class _ToolChecker:
             first = self._kind(node.args[0]) if node.args else None
             if reference.name == "datetime.fromisoformat" and first is not None and first.type is KindType.DATETIME:
                 self.reading.issue(node, "this field is a datetime already", "use it as it is")
-        elif reference is not None and reference.kind is NameKind.ASK:
+        elif reference is not None and reference.name == ASK:
             self._check_not_the_goal(node, node.args[0], "the user asked this, so do not ask it back")
         elif isinstance(node.func, ast.Attribute) and node.func.attr == "count":
             kind = self._kind(node.func.value)
@@ -502,8 +503,9 @@ class _ToolChecker:
     # -------------------------------------------------------------- the whole script
 
     def _check_unused_results(self) -> None:
-        """A look nobody uses. A script that prints nothing is different: the reply is then written from all results."""
-        if not self.reading.printed:
+        """A look nobody uses. A script that prints nothing is different: the reply is then written from all results.
+        One that ends with ``more(...)`` shows them to the model, which then used them by reading."""
+        if not self.reading.printed or self.reading.wants_more or self._words.looked:
             return
         loaded = {
             node.id
@@ -529,7 +531,7 @@ class _ToolChecker:
         if not capabilities or self.reading.asked:
             return
         line = self._program.tree.body[-1]
-        if _DEVICE_LIST not in capabilities:
+        if _DEVICE_LIST not in capabilities and not self.reading.wants_more:
             for device in self._catalogue.devices:
                 if device.online and device.name not in self.reading.devices and self._goal_names(device.name):
                     self.reading.issue(line, f"the goal names the {device.name}, but the script never uses it")

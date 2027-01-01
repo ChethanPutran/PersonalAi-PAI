@@ -24,10 +24,12 @@ from pai.planning.script.catalogue import TEMP, ScriptCatalogue
 from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
 from pai.planning.script.history import ScriptSoFar
-from pai.planning.script.language import OPEN
+from pai.planning.script.judgement import invented_criterion
+from pai.planning.script.language import MORE, OPEN
 from pai.planning.script.models import ScriptIssue, ScriptLimits
 from pai.planning.script.program import Program
 from pai.planning.script.tool_checks import GoalWords, check_tools
+from pai.planning.staging import continue_offered
 from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
 from pai_trace.tracer import get_tracer
 
@@ -37,6 +39,14 @@ MAX_CORRECTIONS = 2
 MAX_LOOKUPS = 2
 MAX_ISSUES_TOLD = 10
 TEMPERATURE = 0.1
+#: Said when a script ends with `more(...)` and no other script can follow, or there is nothing to look at.
+NO_MORE = "more(...) is not available now: decide in the script, or print what was found"
+#: Said once: a script that searches for a word of its own to answer a question of judgement.
+READ_INSTEAD = (
+    "the goal needs a judgement, and searching for {!r} is none: a harmless text can have the word, and a bad one can do "
+    "without it. Call what returns the texts, end with more(\"...\"), and judge when you have read them"
+)
+NOTHING_TO_SEE = "more(...) shows what the calls before it returned, and there is none"
 NOTHING_WRITTEN = "Write the whole script for this goal now, every step of it, in one ```python block."
 
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
@@ -64,6 +74,7 @@ class WrittenScript:
     catalogue: ScriptCatalogue
     inputs: PlanningInputs  # with the tools that were described for a correction
     corrections: int
+    may_continue: bool = False  # it could end with `more(...)`, and another script follow
 
 
 #: Looks at a script that passed the checks here; what it finds goes back to the model as well.
@@ -118,16 +129,20 @@ class ScriptAuthor:
             conversation=compose_history(inputs.summary, inputs.history),
             found="\n".join([inputs.memory, attachments, *([so_far.results] if so_far else [])]),
             folders=inputs.folders,
+            looked=so_far is not None and so_far.asked,
         )
         catalogue = ScriptCatalogue(inputs, requester)
         if so_far is not None:  # the tools it used are needed again
             used = catalogue.hidden_tools(_names_in(so_far.script))
             inputs, catalogue = self._widened(inputs, requester, used)
         first_call = so_far.next_call if so_far is not None else 1
+        may_continue = continue_offered(context, self._decomposer.staged_planning)  # the planning strategy allows another stage
         talk: list[LLMMessage] = []
         corrections = lookups = 0
+        told_to_read = not may_continue
+        usable: WrittenScript | None = None  # had nothing wrong but the hint to read; taken when nothing better comes
         while True:
-            messages = [*self._prompt(goal, inputs, catalogue, attachments, span, so_far), *talk]
+            messages = [*self._prompt(goal, inputs, catalogue, attachments, span, so_far, may_continue), *talk]
             answer = await self._ask(messages, context, span)
             wanted = _LOOKUP.findall(answer) if not _BLOCK.search(answer) else []
             if wanted and lookups < MAX_LOOKUPS:
@@ -136,15 +151,25 @@ class ScriptAuthor:
                 note = "These tools are described above now. Write the whole script."
                 talk += [_said("assistant", answer), _said("user", note)]
                 continue
-            text = script_in(answer)
+            text = up_to_more(script_in(answer))
             program = parse_script(text, catalogue, self._limits, first_call=first_call)
             issues = program if isinstance(program, list) else check_tools(program, catalogue, words)
+            if isinstance(program, Program) and program.wants_more and not (may_continue and program.calls):
+                issues = [*issues, _end_issue(NOTHING_TO_SEE if may_continue else NO_MORE, program)]
+            written = None
             if not issues and isinstance(program, Program):
-                written = WrittenScript(text, program, catalogue, inputs, corrections)
+                written = WrittenScript(text, program, catalogue, inputs, corrections, may_continue)
                 issues = await look(written) if look is not None else []
-                if not issues:
-                    return written
+            if isinstance(program, Program) and not told_to_read:
+                if hint := _read_instead(program, words.said):
+                    told_to_read = True
+                    usable = None if issues else written
+                    issues = [*issues, hint]
+            if written is not None and not issues:
+                return written
             if corrections >= MAX_CORRECTIONS:
+                if usable is not None:
+                    return usable
                 raise ScriptNotWritten(issues, corrections)
             corrections += 1
             # A name that was guessed is the usual mistake, so the real descriptions go along with the correction.
@@ -171,6 +196,7 @@ class ScriptAuthor:
         attachments: str,
         span: Any,
         so_far: ScriptSoFar | None,
+        may_continue: bool,
     ) -> list[LLMMessage]:
         """The rules and tools as the system message, what belongs to this request as the user's."""
         guarded = self._decomposer.prompt_guard.inspect_request(
@@ -196,6 +222,8 @@ class ScriptAuthor:
             goal=guarded.user_text,
             script_so_far=_harmless(so_far.script) if so_far is not None else "",
             results_so_far=guarded.tool_results_block,
+            may_continue=may_continue,
+            asked_for_more=so_far is not None and so_far.asked,
         )
         rules, _, request = prompt.partition(CONTEXT_HEADING)
         return [_said("system", rules.rstrip()), _said("user", request)]
@@ -227,6 +255,22 @@ def script_in(answer: str) -> str:
     return f"print({text!r})"
 
 
+def up_to_more(text: str) -> str:
+    """A script without what stands behind its ``more(...)``. That never runs, and models like to write how they think it
+    goes on: with a made-up result, or with names that do not exist, which would get the whole script refused."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return text  # told when it is checked
+    for statement in tree.body:
+        match statement:
+            case ast.Expr(value=ast.Call(func=ast.Name(id=name))) if name == MORE:
+                return "\n".join(text.split("\n")[: statement.end_lineno])
+            case ast.FunctionDef(name=name) | ast.Assign(targets=[ast.Name(id=name)]) if name == MORE:
+                return text  # the script's own
+    return text
+
+
 def _is_python(text: str) -> bool:
     try:
         ast.parse(text)
@@ -248,6 +292,22 @@ def correction(issues: Sequence[ScriptIssue]) -> str:
 
 def _told(issue: ScriptIssue) -> str:
     return f"line {issue.line}: {issue.text}" + (f"; {issue.hint}" if issue.hint else "")
+
+
+def _end_issue(text: str, program: Program) -> ScriptIssue:
+    """A mistake of the line with `more(...)`."""
+    line = min(getattr(node, "lineno", 1) for node, one in program.references.items() if one.name == MORE)
+    return _wrong_use(text, line)
+
+
+def _read_instead(program: Program, said: str) -> ScriptIssue | None:
+    """The hint for a script that searches for a word of its own where the goal needs a judgement."""
+    criterion = None if program.wants_more else invented_criterion(program, said)
+    return _wrong_use(READ_INSTEAD.format(criterion[0]), criterion[1]) if criterion else None
+
+
+def _wrong_use(text: str, line: int) -> ScriptIssue:
+    return ScriptIssue(code=ScriptErrorCode.WRONG_USE, line=line, text=text)
 
 
 def _harmless(script: str) -> str:

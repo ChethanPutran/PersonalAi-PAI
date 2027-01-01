@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from pai.planning.script.catalogue import NamedTool, ScriptCatalogue
 from pai.planning.script.errors import ScriptErrorCode
 from pai.planning.script.kinds import DATETIME, MADE_TEXT, NUMBER, TEXT, WHOLE, Kind, KindType, merged
-from pai.planning.script.language import READ_MODE, SCHEDULES, WRITE_METHOD
+from pai.planning.script.language import MORE, READ_MODE, SCHEDULES, WRITE_METHOD
 from pai.planning.script.models import ScriptIssue
 from pai.planning.script.program import NameKind, Program, chained_open, open_mode
 from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, WRITE_FILE
@@ -66,6 +66,7 @@ class Reading:
     written: dict[ast.Call, frozenset[ast.Call]] = field(default_factory=dict)  # opened file -> calls its text is from
     printed: bool = False
     asked: bool = False
+    wants_more: bool = False  # it may end with `more(...)`, so it need not do everything yet
 
     def issue(self, node: ast.AST, text: str, hint: str = "") -> None:
         """Note a mistake."""
@@ -421,6 +422,8 @@ class _Reader:
                 return self._library(node, reference.name)
             case NameKind.PRINT:
                 self.reading.printed = True
+            case NameKind.ASK if reference.name == MORE:
+                self.reading.wants_more = True
             case NameKind.ASK:
                 self.reading.asked = True
         return Known(None, self._arguments(node))
