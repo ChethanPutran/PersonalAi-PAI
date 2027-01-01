@@ -18,6 +18,7 @@ from pai.plugins.policies import ADMIN_ASKS_KEY, ASK_EACH_USE_REASON, PluginPoli
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
 from pai.security.consent.models import ConfirmationInfo, ConsentScope
 from pai.security.manager import SecurityManager
+from pai.tasks.approval_groups import ApprovalGroups
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import Task, TaskType
 from pai.tasks.reading import ReadingApprovals
@@ -119,6 +120,7 @@ def _manager(asks: bool):
         record_grant_use=_none,
     )
     m.reading = ReadingApprovals(_none)
+    m.groups = ApprovalGroups(_none)
     return m
 
 

@@ -214,6 +214,7 @@ class TaskOrchestrator(Manager):
     name = "TaskOrchestrator"
     skills: SkillService | None = None  # wired in app_context; None = /run is not offered
     explore_limits: ExploreLimits | None = None  # None = never look around after a failure
+    script_group_approvals: bool = False  # set by apply_plan_language; off = every step asks by itself
 
     # Set by app_context once file transfers exist: a plan -> the question to ask instead (pai.transfer.preflight).
     transfer_check: Callable[[Plan, ExecutionContext], Awaitable[Plan | None]] | None = None
