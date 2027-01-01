@@ -138,6 +138,10 @@ def _sorted(runtime: Runtime, value: Value, /, *, key: Value = None, reverse: Va
     return _ordered(runtime, items_of(runtime, value), key, reverse)
 
 
+class NoEntriesError(ValueError):
+    """``max`` or ``next`` of something that is empty."""
+
+
 class _NoDefault:
     """Marks a ``default`` that was not given."""
 
@@ -150,7 +154,7 @@ def _extreme(
     items = items_of(runtime, values[0]) if len(values) == 1 else list(values)
     if not items:
         if default is _NoDefault:
-            raise ValueError("no entries")
+            raise NoEntriesError("no entries")
         return default
     keys = _keys_for(runtime, items, key)
     return keys if isinstance(keys, Missing) else items[choose(range(len(items)), key=keys.__getitem__)]
@@ -278,7 +282,7 @@ def _next(runtime: Runtime, value: Value, default: Value = _NoDefault, /) -> Val
     if items:
         return items[0]
     if default is _NoDefault:
-        raise ValueError("no entries")
+        raise NoEntriesError("no entries")
     return default
 
 

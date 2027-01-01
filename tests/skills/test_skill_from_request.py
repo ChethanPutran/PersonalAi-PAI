@@ -193,10 +193,20 @@ def test_a_finished_request_is_saved_and_runs_again(
 
 
 @pytest.mark.parametrize("script", [{"computed": {"body": "text"}}, {"decided_by": ["c1"]}])
-def test_a_request_that_computed_something_is_no_skill_yet(script: dict[str, Any]) -> None:
+def test_a_request_that_worked_something_out_becomes_one_step_in_words(script: dict[str, Any]) -> None:
     """A fixed step has fixed values; the script's own ones are not in it."""
-    with pytest.raises(NotASkillError, match="worked values out"):
-        draft_from_plans([_plan(_task("c1", "files.read"), _task("c2", "notes.create", script=script))])
+    plan = _plan(_task("c1", "files.read", {"path": "/tmp/x"}), _task("c2", "notes.create", script=script))
+    draft, issues = draft_from_plans([plan])
+    assert [(step.do, step.say) for step in draft.steps] == [(None, plan["goal"])]
+    assert draft.parameters == [] and "/tmp/x" not in draft.model_dump_json()
+    assert [issue.step for issue in issues] == ["step_1"] and "planned anew" in issues[0].message
+
+
+@pytest.mark.parametrize(("goal", "why"), [("x" * 301, "fewer words"), ("fill in {{ name }}", "own values")])
+def test_words_a_step_cannot_hold_are_refused(goal: str, why: str) -> None:
+    plan = {**_plan(_task("c1", "notes.create", script={"computed": {"body": "x"}})), "goal": goal}
+    with pytest.raises(NotASkillError, match=why):
+        draft_from_plans([plan])
 
 
 def test_a_script_of_written_out_calls_becomes_a_skill() -> None:

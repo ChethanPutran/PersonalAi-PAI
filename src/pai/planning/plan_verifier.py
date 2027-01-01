@@ -18,6 +18,7 @@ from pai.planning.models import Plan, ScriptCallForm, TaskSpec
 from pai.planning.references import RefError, aggregate_problem, find_items, find_refs, is_computed, ref_denied
 from pai.planning.script.bound import refused_in_script
 from pai.planning.script.prepared import ScriptRunLimits
+from pai.planning.script.record import given_steps
 from pai_trace.tracer import get_tracer
 
 
@@ -226,6 +227,7 @@ class PlanVerifier(Lifecycle):
         if loops > self.script_limits.max_loops:
             issues.append(f"{loops} tools are called in loops; at most {self.script_limits.max_loops} may be")
         ids = {task.id for task in plan.tasks}
+        known = ids | given_steps(plan.metadata)
         for task in plan.tasks:
             waiting = {name for name, value in task.parameters.items() if is_computed(value)}
             if task.script is None:
@@ -235,8 +237,8 @@ class PlanVerifier(Lifecycle):
             if waiting != task.script.computed.keys():
                 issues.append(f"Task {task.id}: its parameters do not fit its call in the script")
             needed = {*task.script.reads, *task.script.decided_by}
-            if needed - ids:
-                issues.append(f"Task {task.id} needs unknown task {min(needed - ids)}")
+            if needed - known:
+                issues.append(f"Task {task.id} needs unknown task {min(needed - known)}")
             if needed.difference(task.after, task.depends_on) & ids:
                 issues.append(f"Task {task.id} does not wait for every result it needs")
             for name in sorted(waiting):

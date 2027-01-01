@@ -5,7 +5,7 @@ Light on purpose: the scheduler imports this and not the script package's interp
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -51,6 +51,23 @@ class StepOutcome(BaseModel):
     def has_gaps(self) -> bool:
         """Whether a step in a loop worked, but not in every round."""
         return self.error is None and self.rounds is not None and self.rounds.failed > 0
+
+
+def outcomes_of(
+    prior: Mapping[str, Mapping[str, Any]], untrusted: Iterable[str] = ()
+) -> dict[str, StepOutcome]:
+    """Results of earlier plans (``stage_refs``) the way a script gets them. ``untrusted``: labels of tainted ones."""
+    tainted = set(untrusted)
+    return {
+        label: StepOutcome(
+            capability=str(one.get("capability") or ""),
+            output=one["output"],
+            device_id=one.get("device_id"),
+            untrusted=label in tainted,
+        )
+        for label, one in prior.items()
+        if "output" in one
+    }
 
 
 class ScriptRunLimits(BaseModel):
@@ -152,6 +169,10 @@ class KnowsCalls(Protocol):
 
 class PreparesSteps(Protocol):
     """What the scheduler needs from the script of a plan."""
+
+    @property
+    def given(self) -> Mapping[str, str]:
+        """Steps that are none of this plan: results of earlier plans the script uses, by their label there."""
 
     async def prepare(self, task: TaskSpec, outcomes: Mapping[str, StepOutcome]) -> Prepared:
         """Whether ``task`` is needed, and the values of its open parameters. Raises ``ScriptStepError``."""

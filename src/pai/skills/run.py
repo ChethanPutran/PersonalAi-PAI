@@ -15,9 +15,12 @@ from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from pai.common.enums.planning import PlanLanguage
 from pai.common.enums.skills import OnFailure
 from pai.planning.models import Plan, TaskSpec
+from pai.planning.recovery import REPLAN_NOTE_CAPABILITY
 from pai.planning.references import find_refs
+from pai.planning.script.given import GIVEN_CONTEXT_KEY, GivenResults
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import stage_digest, stage_untrusted
 from pai.planning.strategies.hierarchical import (
@@ -156,6 +159,8 @@ class PausedRun:
 class SkillPlanner(HierarchicalPlanner, Protocol):
     """What a skill run needs from the planner."""
 
+    plan_language: PlanLanguage
+
     async def create_fixed_plan(
         self, capability: str, parameters: dict[str, Any], context: dict[str, Any], *, title: str
     ) -> Plan: ...
@@ -256,7 +261,35 @@ class SkillRun(HierarchicalRun):
         the run, the run would have ended."""
         assert self.outline is not None
         over = {s.id for s in self.outline.steps if s.status in _SETTLED}
-        return [s for s in self.outline.with_status(OutlineStepStatus.PENDING) if set(s.depends_on) <= over]
+        ready = [s for s in self.outline.with_status(OutlineStepStatus.PENDING) if set(s.depends_on) <= over]
+        if not self._writes_scripts:
+            return ready
+        # A plan has one script, so a worded step runs alone, after the fixed ones that can run beside each other.
+        return [s for s in ready if not self._needs_planner(s)] or ready[:1]
+
+    @property
+    def _writes_scripts(self) -> bool:
+        return cast("SkillPlanner", self.planner).plan_language is PlanLanguage.SCRIPT
+
+    def _given_to(self, step: OutlineStep, needed: list[dict[str, Any]]) -> dict[str, Any]:
+        """The results a script can use by name: of the steps before, and of an earlier try of this one."""
+        if not self._writes_scripts:
+            return {}
+        before = [r for r in self.results if r.get("stage") == step.id and r.get("capability") != REPLAN_NOTE_CAPABILITY]
+        notes = []
+        if failure := self._failures.get(step.id):
+            notes.append(f"AN EARLIER TRY OF THIS STEP FAILED:\n{failure}")
+        if self._redo is not None and self._redo[0] == step.id:
+            notes.append(f"WHAT THIS STEP RETURNED BEFORE THE USER ASKED FOR A CHANGE:\n{self._redo[2]}")
+        given = GivenResults(
+            entries=tuple([*needed, *before]), notes="\n\n".join(notes), first_call=self._next_call(step.id)
+        )
+        return {GIVEN_CONTEXT_KEY: given}
+
+    def _next_call(self, step_id: int) -> int:
+        """A second script of a step counts on, so that no result of the first is taken for one of its own."""
+        made = [int(t.id[1:]) for t in self._ran.get(step_id, []) if t.script is not None]
+        return max(made, default=0) + 1
 
     def _step_failed(self, step: OutlineStep, reason: StopReason, detail: str) -> None:
         if self._spec(step).on_failure is OnFailure.STOP:

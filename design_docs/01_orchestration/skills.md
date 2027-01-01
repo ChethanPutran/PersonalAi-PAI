@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](README.md) |
 | Status | Accepted |
 | Implementation status | Phase 1 built (2026-12-22): procedures, `/skills`, `/run`, two built-in skills, the app's Skills tab, run form and live checklist; off by default (`skills.enabled`). Phase 2 built (2026-12-23): PAI writes a skill on request, the app editor, "Save as skill", start phrases, checkpoints. Section 9 has the rest. Phase 3 built (2026-12-23): guides in the planner and agent prompts, "which skill fits?", own copies of built-in skills. Phase 4 built (2026-12-23): skills on a schedule, use and failure counts, the admin page, the web Skills list and checklist |
-| Created / Updated | 2026-12-13 / 2026-12-23 |
-| Version | 0.10 |
+| Created / Updated | 2026-12-13 / 2027-01-02 |
+| Version | 0.11 |
 | Related | [dag_planner/staged_planning.md](dag_planner/staged_planning.md) (PAI-ORCH-018), [dag_planner/plan_checks.md](dag_planner/plan_checks.md) (PAI-ORCH-017), [dag_planner/task_references_design.md](dag_planner/task_references_design.md) (taint), [capability_routing.md](capability_routing.md) (capability retrieval is the model for skill selection), [dag_planner/planning_strategies.md](dag_planner/planning_strategies.md) (the `hierarchical` run executes a procedure), [integrations_mcp.md](../02_plugin_system/integrations_mcp.md) (PAI-PLG-019: the services skills use), [routines plan](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006 Part A, replaced by procedures) |
 | Implementation references | `src/pai/skills/` (README there), `src/pai/api/routes/skills.py`, `src/pai/storage/repositories/skill.py`, `src/pai/config/models/skills.py`, `skills/` (built-in skills), `src/pai/planning/strategies/hierarchical.py` (the engine and its hooks), `tests/skills/`. `frontend/lib/skills/`, `frontend/lib/ui/skills/`, `frontend/test/skills/` |
 
@@ -260,6 +260,8 @@ What phase 2b built (Save as skill, start phrases, the form for a fixed call):
   at the matching step. Only a request whose every plan completed and met its goal qualifies; one that used `agent.*` / `schedule.*` does not.
 - **Untrusted text is not copied.** A value of a second or later stage was chosen after reading results, so unless it is a number, a yes/no or the user's own
   words it becomes a required parameter, and that step's title is dropped.
+- A request planned as a script whose script worked something out (a value, a condition, a loop) becomes ONE step in the user's own words, with a warning that it is
+  planned anew at every run (since 2027-01-02). Over 300 characters, or with `{{` in it, it is refused with the reason.
 - A call that cannot be repeated as it is (once per item, or a value that would read as a placeholder) becomes a step in words, as does what reads it.
 - The device an action ran on is not kept; the draft says so on that step.
 - Chat: "save this as a skill [called X]" is `/skill from-last [X]`. The app shows **Save as skill** under the newest reply; it sends the same command.
@@ -366,6 +368,7 @@ Guides and storage: header parsing and lint cases (unknown capability, oversize,
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-13 | First design (proposal), written from the design discussion. Not implemented |
+| 0.11 | 2027-01-02 | With `orchestration.plan_language: script` a worded step is written as a script (PAI-ORCH-044, section 7); "Save as skill" keeps a request whose script worked something out as one step in the user's words |
 | 0.10 | 2026-12-23 | A notification when a scheduled skill ends |
 | 0.9 | 2026-12-23 | Failure counts, admin page, web Skills list and web checklist (phase 4b); `skill_stats` not built |
 | 0.8 | 2026-12-23 | Skills on a schedule (phase 4a); phase 4 split in two |

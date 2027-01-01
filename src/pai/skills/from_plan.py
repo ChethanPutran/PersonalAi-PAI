@@ -2,7 +2,8 @@
 
 Each action becomes a fixed step and the links between steps stay links. What a later stage chose after reading earlier
 results may hold text from a web page or a file, so it is never copied: such a value becomes a parameter the user gives
-at every run, and such a title is left out. The result is a draft to review, like any other.
+at every run, and such a title is left out. A request whose script worked something out becomes one step in the user's own
+words. The result is a draft to review, like any other.
 """
 
 from __future__ import annotations
@@ -35,6 +36,10 @@ _NOT_ACTIONS = ("chat.", "plan.")
 _NAME_WORDS = 6
 _COMPLETED = "completed"
 _SUPERSEDED = "superseded"  # another version of the plan replaced it
+_PLANNED_ANEW = (
+    "What this request did depended on what it found, so it is kept in your words and planned anew at every run. "
+    "Check that the words say everything: a skill does not know the chat they come from."
+)
 _NOT_NAME = re.compile(r"[^a-z0-9_]+")
 
 PlanRow = Mapping[str, Any]
@@ -134,6 +139,19 @@ def _worked_out(task: Mapping[str, Any]) -> bool:
     return bool(script.get("computed") or script.get("decided_by"))
 
 
+def _in_words(goal: str) -> tuple[SkillStep, LintIssue]:
+    """The request as one step. Fixed calls cannot repeat it: what it did depended on what it found."""
+    if len(goal) > MAX_STEP_GOAL_CHARS:
+        raise NotASkillError(
+            f"That request decided things from its own results, so it has to be saved in your words, and a step has room "
+            f"for {MAX_STEP_GOAL_CHARS} characters. Ask for it in fewer words first."
+        )
+    if "{{" in goal:
+        raise NotASkillError("That request has {{ in it, which a skill would read as one of its own values.")
+    step = SkillStep(id="step_1", say=goal)
+    return step, LintIssue(level=LintLevel.WARNING, message=_PLANNED_ANEW, step=step.id)
+
+
 def _in_order(tasks: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """The tasks so that each comes after the ones it waits for, otherwise in the plan's order."""
     left, done, out = list(tasks), set[str](), list[Mapping[str, Any]]()
@@ -160,13 +178,15 @@ def draft_from_plans(rows: Iterable[PlanRow], *, name: str = "") -> tuple[SkillD
         raise NotASkillError("Only a request that finished and worked can be saved as a skill.")
     if any((p.get("extra") or {}).get("tasks_truncated") for p in plans):
         raise NotASkillError("That request was too big to keep, so it cannot be saved as a skill.")
-    if any(_worked_out(task) for plan in plans for task in plan.get("tasks") or []):
-        raise NotASkillError("That request worked values out from its own results. A skill cannot do that yet.")
     goal = " ".join(str(plans[0].get("goal") or "").split())
     builder = _Builder(goal)
-    for plan in plans:
-        for task in _in_order(list(plan.get("tasks") or [])):
-            builder.add(task, int(plan.get("stage") or 1))
+    if any(_worked_out(task) for plan in plans for task in plan.get("tasks") or []):
+        step, issue = _in_words(goal)
+        builder.steps, builder.issues = [step], [issue]
+    else:
+        for plan in plans:
+            for task in _in_order(list(plan.get("tasks") or [])):
+                builder.add(task, int(plan.get("stage") or 1))
     title = clip(name.strip() or " ".join(goal.split()[:_NAME_WORDS]).strip(" .,:;!?"), MAX_NAME_CHARS)
     draft = SkillDraft(
         name=title if slugify(title) else "My skill",

@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pai.files import DeviceFolders
 from pai.planning.artifacts import is_path_like_param
-from pai.planning.goal_decomposer import literal_parameter_problem, unnamed_targets
+from pai.planning.goal_decomposer import CONTENT_PARAMETERS, literal_parameter_problem, unnamed_targets
 from pai.planning.models import TaskSpec
 from pai.planning.places import is_only_a_place
 from pai.planning.script.catalogue import ScriptCatalogue, ScriptParameter
@@ -44,6 +44,7 @@ class GoalWords(BaseModel):
     found: str = Field(default="", description="Memory, attachments, results of an earlier stage")
     looked: bool = Field(default=False, description="The model read what the script before this one returned")
     folders: Mapping[str, DeviceFolders] = Field(default_factory=dict, description="Device id to its folders")
+    used_devices: frozenset[str] = Field(default=frozenset(), description="Ids of devices earlier steps worked on")
 
     @property
     def said(self) -> str:
@@ -67,6 +68,8 @@ _LIST = "files.list"
 _DEVICE_LIST = "device.list"
 _CLIPBOARD_WRITE = "clipboard.write"
 _SUMMARIZE = "text.summarize"
+#: Text that is kept or shown to somebody. "Send that sentence to my phone" is not the sentence.
+_KEPT_TEXT = {**CONTENT_PARAMETERS, "notifications.send": "message", _CLIPBOARD_WRITE: "text"}
 #: A path here is one that exists already, so somebody has to have said it or a call has to have returned it.
 _READS_PATH = {
     READ_FILE: ("path",),
@@ -128,6 +131,7 @@ class _ToolChecker:
         self._said = words.said.casefold()
         self._goal_paths = [path.rstrip("./") for path in _PATH_IN_TEXT.findall(words.goal)]
         self.reading: Reading = read_script(program, catalogue)
+        self._own = self.reading.calls[len(program.given) :]  # without those that stand for an earlier result
         self._made = {
             path.rstrip("/")
             for call in self.reading.calls
@@ -136,7 +140,7 @@ class _ToolChecker:
 
     def run(self) -> None:
         """Run every check."""
-        for call in self.reading.calls:
+        for call in self._own:
             self._check_required(call)
             self._check_types(call)
             self._check_written_values(call)
@@ -144,6 +148,8 @@ class _ToolChecker:
             self._check_devices(call)
             if call.capability == _SUMMARIZE and "text" in call.arguments:
                 self._check_not_the_goal(call.node, call.arguments["text"], "this is the user's question and no text")
+            if self._words.looked:
+                self._check_kept_text(call)
             if call.scheduled:
                 self._check_scheduled(call)
         self._check_targets()
@@ -295,10 +301,13 @@ class _ToolChecker:
             if known is None or parameter.is_device or not is_path_like_param(call.capability, parameter.target):
                 continue
             path = known.start
-            if not path or _is_within(path, (*here.folders.values(), *here.allowed, *self._goal_paths)):
+            if not path or _is_within(path, (*here.folders.values(), *here.allowed)):
                 continue
             other = next((one for one in self._catalogue.devices if _is_within(path, one.folders.values())), None)
-            if other is not None:
+            if other is None:
+                continue
+            means_other = self._goal_names(other.name) and not self._goal_names(here.name)
+            if means_other or not _is_within(path, self._goal_paths):  # the user may mean that path on this device
                 is_target = call.capability in (_COPY, _MOVE) and parameter.name == "dest"
                 send = f"to another device: {here.name}.send(path, to={other.name}, dest=...)"
                 self.reading.issue(
@@ -323,7 +332,7 @@ class _ToolChecker:
 
     def _check_targets(self) -> None:
         """Nothing is deleted, moved, overwritten or sent that nobody named: the rule JSON plans have."""
-        calls = {f"c{number}": call for number, call in enumerate(self.reading.calls, 1)}
+        calls = {f"c{number}": call for number, call in enumerate(self._own, 1)}
         steps = [
             TaskSpec(
                 id=label,
@@ -479,11 +488,24 @@ class _ToolChecker:
             if kind is not None and kind.first_part_of_file:
                 self._say_part_of_file(node, "count the lines with {}.grep_count(pattern, path)")
 
-    def _check_not_the_goal(self, node: ast.Call, text: ast.expr, problem: str) -> None:
+    def _check_not_the_goal(
+        self, node: ast.Call, text: ast.expr, problem: str, hint: str = 'answer it yourself: print("...")'
+    ) -> None:
         """The user's own question, handed back to them or to another model."""
         known = self.reading.values.get(text)
         if known is not None and known.text and _plain(known.text) == _plain(self._words.goal):
-            self.reading.issue(node, problem, 'answer it yourself: print("...")')
+            self.reading.issue(node, problem, hint)
+
+    def _check_kept_text(self, call: UsedCall) -> None:
+        """A text that an earlier step produced was asked for, and the script writes the request in its place."""
+        for parameter in call.found.tool.parameters:
+            if parameter.target == _KEPT_TEXT.get(call.capability) and parameter.name in call.arguments:
+                self._check_not_the_goal(
+                    call.node,
+                    call.arguments[parameter.name],
+                    f"`{parameter.name}` is the request itself and not the text it is about",
+                    "write the text you have read above, word for word",
+                )
 
     def _say_part_of_file(self, node: ast.AST, instead: str) -> None:
         places = self._catalogue.places("grep")
@@ -568,20 +590,21 @@ class _ToolChecker:
                 isinstance(target, ast.Name) and target.id not in loaded for target in node.targets
             ):
                 unused.add(node.value)
-        for call in self.reading.calls:
+        for call in self._own:
             if call.node in unused and only_reads(call.capability):
                 self.reading.issue(
                     call.node, f"the result of `{call.name}` is never used", "print it, or leave the call out"
                 )
 
     def _check_whole_goal(self) -> None:
-        capabilities = {call.capability for call in self.reading.calls}
+        capabilities = {call.capability for call in self._own}
         if not capabilities or self.reading.asked:
             return
         line = self._program.tree.body[-1]
         if _DEVICE_LIST not in capabilities and not self.reading.wants_more:
             for device in self._catalogue.devices:
-                if device.online and device.name not in self.reading.devices and self._goal_names(device.name):
+                used = device.name in self.reading.devices or device.id in self._words.used_devices
+                if device.online and not used and self._goal_names(device.name):
                     self.reading.issue(line, f"the goal names the {device.name}, but the script never uses it")
         if _MOVE in capabilities and not _MOVE_WORDS.search(self._words.said):
             self.reading.issue(line, "the goal doesn't ask to move anything", "cp copies a file and keeps the original")

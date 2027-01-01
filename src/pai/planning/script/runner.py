@@ -80,7 +80,9 @@ class ScriptRunner:
             raise StoredScriptError("the script was written for another version of PAI")
         if digest(record.text) != record.sha256:
             raise StoredScriptError("the stored script was changed")
-        program = parse_script(record.text, record.table, limits or ScriptLimits(), first_call=record.first_call)
+        program = parse_script(
+            record.text, record.table, limits or ScriptLimits(), first_call=record.first_call, given=record.given
+        )
         if not isinstance(program, Program):
             raise StoredScriptError("the stored script does not pass the checks any more")
         return cls(record, program)
@@ -121,6 +123,11 @@ class ScriptRunner:
     async def printed(self, outcomes: Mapping[str, StepOutcome]) -> Printed | ScriptFailure:
         """What the script prints with the results that are there."""
         return await asyncio.to_thread(printed, self._program, RunHost(self.record.table, outcomes), self.record.clock)
+
+    @property
+    def given(self) -> Mapping[str, str]:
+        """The calls that are never made, and the results of earlier plans they stand for."""
+        return self._program.given
 
     @property
     def wants_more(self) -> bool:

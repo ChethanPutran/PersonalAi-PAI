@@ -46,6 +46,8 @@ from pai.planning.recovery import (
     repeated_calls,
     replan_decision,
 )
+from pai.planning.script.judgement import chose_nothing
+from pai.planning.script.record import SCRIPT_KEY
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import (
     CONTINUE_CAPABILITY_ID,
@@ -66,12 +68,20 @@ from pai.planning.strategies.outline import (
     StepTask,
     clip,
 )
+from pai.security.risk.effects import CapabilityEffect, effect_of
+from pai.tasks.private_data import EXPLORED_KEY
 from pai_trace.tracer import get_tracer
 
 CHAT_PREFIX = "chat."
 CHAT_ASK_ID = "chat.ask"
 OUTLINE_NOTE_CAPABILITY = "plan.outline"  # the result entry that says which steps ran (like plan.replan)
 OUTLINE_NOTE_ID = "outline"  # its task id (also what a run that stopped early lists as failed)
+SAID_CAPABILITY = "plan.said"  # the result entry with what the script of a step printed (not a runnable capability)
+SAID_RECORD_KEY = "outline_said"  # where a plan record keeps these texts: no task has them
+SAID_RESULT_KEY = "said"  # of a wave's result: what its script printed ...
+QUESTION_RESULT_KEY = "question"  # ... or asks the user
+MAX_SAID_CHARS = 4000
+CHOSE_NOTHING_TEXT = "its conditions fitted nothing that is there, so nothing was done"
 MAX_DATA_CHARS = 8000  # the whole data block of one expansion or revision
 MAX_FAILURE_LINES = 6
 MAX_FAILURE_TEXT = 200
@@ -151,10 +161,49 @@ class Expansion:
     error: str = ""
     asked: Plan | None = None
     stop: StopReason | None = None
+    script: dict[str, Any] | None = None  # the stored script the tasks belong to; it then is the only step of its wave
+    said: str = ""  # the step needs no task: this is its result
+
+
+def said_by_script(plan: Plan) -> str:
+    """What the script of a step says that calls nothing; empty for every other plan."""
+    if plan.metadata.get("planner") != "script" or len(plan.tasks) != 1:
+        return ""
+    return str(plan.tasks[0].parameters.get("answer") or "").strip()[:MAX_SAID_CHARS]
+
+
+def _comparable(tasks: list[TaskSpec]) -> list[TaskSpec]:
+    """The calls that would fail again when they are made with the same values. In a script not one whose values are worked
+    out later, and not one behind a change: it may be just what was missing."""
+    found = []
+    for task in tasks:
+        if task.script is None or not task.script.is_open:
+            found.append(task)
+        if task.script is not None and effect_of(task.capability or "", task.parameters) is not CapabilityEffect.READS:
+            break
+    return found
 
 
 def _is_chat(task: Any) -> bool:
     return str(getattr(task, "capability", "") or "").startswith(CHAT_PREFIX)
+
+
+def said_entry(step_id: int, text: str) -> dict[str, Any]:
+    """What a step told, as one of its results: later steps and the reply have it."""
+    return {
+        "task_id": f"said_{step_id}",
+        "spec_id": "said",
+        "stage": step_id,
+        "capability": SAID_CAPABILITY,
+        "status": "completed",
+        "success": True,
+        "output": text,
+    }
+
+
+def said_entries(record: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The texts a plan record kept."""
+    return [said_entry(int(step), str(text)) for step, text in (record.get(SAID_RECORD_KEY) or {}).items()]
 
 
 def _entry_key(entry: Mapping[str, Any]) -> str:
@@ -254,7 +303,7 @@ class HierarchicalRun:
             goal,
             context,
             outline=outline,
-            results=results,
+            results=[*results, *said_entries(meta)],
             wave=wave,
             planner_calls=int(meta.get("outline_planner_calls") or 0),
             total_tasks=int(meta.get("outline_total_tasks") or 0),
@@ -287,6 +336,10 @@ class HierarchicalRun:
         """The steps that can start now."""
         assert self.outline is not None
         return self.outline.ready()
+
+    def _given_to(self, step: OutlineStep, needed: list[dict[str, Any]]) -> dict[str, Any]:
+        """More planner context for ``step``, which needs these results."""
+        return {}
 
     def _pauses(self) -> bool:
         """Whether the run stops here until the user has looked (it sets ``stop`` then)."""
@@ -343,6 +396,8 @@ class HierarchicalRun:
         """Take what the last plan did; return the next plan to run, or None when the run is over (``stop`` says why)."""
         assert self.outline is not None  # start() came first
         self._absorb(result)
+        if self.stop is None and (question := result.get(QUESTION_RESULT_KEY)):
+            return self._ask(question, str(result.get(SAID_RESULT_KEY) or ""))
         if self.stop is not None or self._pauses():
             return None
         await self._maybe_revise()
@@ -393,13 +448,16 @@ class HierarchicalRun:
                     "output": self.summary(),
                 }
             )
-        notes = (OUTLINE_NOTE_CAPABILITY, REPLAN_NOTE_CAPABILITY)  # accounts of the run, not tasks that completed
+        # accounts of the run, not tasks that completed
+        notes = (OUTLINE_NOTE_CAPABILITY, REPLAN_NOTE_CAPABILITY, SAID_CAPABILITY)
         done = [
             _entry_key(r)
             for r in results
             if not _is_failed(r) and r.get("status") != "skipped" and r.get("capability") not in notes
         ]
-        failed = [_entry_key(r) for r in results if _is_failed(r) or r.get("status") == "skipped"]
+        failed = [
+            _entry_key(r) for r in results if (_is_failed(r) or r.get("status") == "skipped") and not r.get("handled")
+        ]
         if self.stop not in (None, StopReason.COMPLETED, StopReason.ASKED, StopReason.CHECKPOINT) and OUTLINE_NOTE_ID not in failed:
             failed.append(OUTLINE_NOTE_ID)  # steps that did not run make the request a failure, whatever else succeeded
         return {"results": results, "completed": done, "failed": failed}
@@ -424,6 +482,7 @@ class HierarchicalRun:
     def _absorb(self, result: Mapping[str, Any], *, final: bool = False) -> None:
         """Map the results of the plan that ran back to its steps and decide, per step: done, try once more, or stop."""
         assert self.outline is not None
+        handled, not_needed = set(result.get("handled") or ()), set(result.get("not_needed") or ())  # only of a script
         by_step: dict[int, list[dict[str, Any]]] = {}
         self._wave_done = []
         for raw in result.get("results") or []:
@@ -433,24 +492,68 @@ class HierarchicalRun:
             if not step_id:
                 continue
             entry = {**raw, "stage": step_id, "spec_id": task_id}
+            if task_id in handled:  # its script had an answer to the failure
+                entry["handled"] = True
             by_step.setdefault(step_id, []).append(entry)
         retry: list[int] = []
         for step in self.outline.with_status(OutlineStepStatus.RUNNING):
             entries = by_step.get(step.id, [])
-            bad = [e for e in entries if _is_failed(e) or e.get("status") == "skipped"]
-            ran = {_entry_key(e) for e in entries}
+            bad = [e for e in entries if (_is_failed(e) or e.get("status") == "skipped") and not e.get("handled")]
+            ran = {_entry_key(e) for e in entries} | not_needed
             never_ran = [t.id for t in self._ran.get(step.id, []) if t.id not in ran]
-            if not bad and not never_ran and entries:
-                self.results.extend(entries)
-                step.status = OutlineStepStatus.DONE
-                self._wave_done.append(step.id)
-                self.progress.append((step.id, step.status))
+            asks = bool(result.get(QUESTION_RESULT_KEY))  # a script that asks did not choose yet
+            if not bad and not asks and chose_nothing(self._ran.get(step.id, []), not_needed, step.goal):
+                self._after_nothing(step, entries, retry, final=final)
+                continue
+            if not bad and not never_ran and (entries or not_needed):
+                self._is_done(step, entries, str(result.get(SAID_RESULT_KEY) or ""))
                 continue
             self._after_failure(step, entries, retry, final=final)
         self._wave_retried = bool(retry)
         for step_id in retry:
             step = self.outline.step(step_id)
             step.status = OutlineStepStatus.PENDING
+
+    def _is_done(self, step: OutlineStep, entries: list[dict[str, Any]], said: str) -> None:
+        self.results.extend(entries)
+        if said.strip():
+            self.results.append(said_entry(step.id, said.strip()[:MAX_SAID_CHARS]))
+        step.status = OutlineStepStatus.DONE
+        self._wave_done.append(step.id)
+        self.progress.append((step.id, step.status))
+
+    def _after_nothing(
+        self, step: OutlineStep, entries: list[dict[str, Any]], retry: list[int], *, final: bool
+    ) -> None:
+        """A script that should have changed something and came to none of it. Written once more after it saw what there
+        is; then the step has failed, and is not called done."""
+        self.results.extend(entries)
+        if not final and self._may_plan_again(step):
+            self._failures[step.id] = f"- {CHOSE_NOTHING_TEXT}"
+            self._failed_specs[step.id] = []
+            retry.append(step.id)
+            return
+        step.status, step.note = OutlineStepStatus.FAILED, CHOSE_NOTHING_TEXT
+        self.progress.append((step.id, step.status))
+        self._step_failed(step, StopReason.STEP_FAILED, f"step {step.id}: {CHOSE_NOTHING_TEXT}")
+
+    def _may_plan_again(self, step: OutlineStep) -> bool:
+        return (
+            self._needs_planner(step)
+            and step.attempts < MAX_EXPANSIONS_PER_STEP
+            and self.planner_calls < self.limits.max_planner_calls
+        )
+
+    def _ask(self, question: str, before: str) -> Plan:
+        """The plan that asks what a script asks: the run ends with it, as with a question of the planner."""
+        plan = self.planner.chat_only_plan(self.goal, self.context)
+        plan.tasks[0].capability, plan.tasks[0].parameters = CHAT_ASK_ID, {"question": question, "before": before}
+        self.asked, self.stop = True, StopReason.ASKED
+        plan.metadata.update(self._record_metadata())
+        if self._last_plan_id:
+            plan.metadata["parent_plan_id"] = self._last_plan_id
+        self._last_plan_id = plan.id
+        return plan
 
     def _after_failure(
         self, step: OutlineStep, entries: list[dict[str, Any]], retry: list[int], *, final: bool = False
@@ -461,13 +564,7 @@ class HierarchicalRun:
         # the class of the failure decides first (a denial, a decline, a timeout is never planned around); the attempt
         # count and the budget only limit what a failure of the step's own call may cost
         decision = replan_decision({"results": entries}, replans_used=0, max_replans=1)
-        can_retry = (
-            decision.allowed
-            and not final
-            and self._needs_planner(step)
-            and step.attempts < MAX_EXPANSIONS_PER_STEP
-            and self.planner_calls < self.limits.max_planner_calls
-        )
+        can_retry = decision.allowed and not final and self._may_plan_again(step)
         if can_retry:
             # the failed tasks (and whatever was skipped behind them) are replaced, not kept: a note says so
             self._failures[step.id] = self._describe_failure(failed)
@@ -619,6 +716,7 @@ class HierarchicalRun:
                 self._failures[e.step.id] = f"- planning this step failed: {e.error}"
                 again = await self._expand(e.step)
                 e.tasks, e.error, e.asked, e.stop = again.tasks, again.error, again.asked, again.stop
+                e.script, e.said = again.script, again.said
         for e in expansions:
             if e.stop is not None:
                 e.step.status = OutlineStepStatus.PENDING
@@ -632,8 +730,13 @@ class HierarchicalRun:
                 if self._halted():
                     return None
         expansions = [e for e in expansions if not e.error]
-        if not expansions:  # every step of this wave failed and none of them stops the run
-            return await self._plan_wave()
+        self._wave_done = []
+        for e in expansions:
+            if e.said:
+                self._is_done(e.step, [], e.said)
+        expansions = [e for e in expansions if not e.said]
+        if not expansions:  # no step of this wave has anything to run, and none of them stops the run
+            return None if self._pauses() else await self._plan_wave()
         asked = next((e for e in expansions if e.asked is not None), None)
         if asked is not None and asked.asked is not None:
             self.asked = True
@@ -662,6 +765,7 @@ class HierarchicalRun:
             OFFER_CONTINUE_CONTEXT_KEY: False,
             "stage_results": data,
             "prior_tasks": prior_task_map(prior),
+            **self._given_to(step, needed),
         }
         async with get_tracer().span(
             "hierarchical.expand", step=step.id, attempt=step.attempts, step_goal=step.goal[:200], untrusted=untrusted
@@ -687,6 +791,10 @@ class HierarchicalRun:
                 return out
             tasks = [t for t in plan.tasks if not _is_chat(t) and t.capability != CONTINUE_CAPABILITY_ID]
             span.set_attribute("tasks", [t.id for t in tasks])
+            out.script = plan.metadata.get(SCRIPT_KEY)
+            if not tasks and (said := said_by_script(plan)):
+                out.said = said
+                return out
             if not tasks:
                 out.error = "the planner offered nothing to run for this step"
                 return out
@@ -696,15 +804,18 @@ class HierarchicalRun:
             if self.total_tasks + len(tasks) > self.limits.max_total_tasks:
                 out.stop, out.error = StopReason.TASK_BUDGET, f"{self.total_tasks + len(tasks)} tasks in total"
                 return out
-            repeated = repeated_calls(tasks, self._failed_specs.get(step.id, []))
+            repeated = repeated_calls(_comparable(tasks), self._failed_specs.get(step.id, []))
             if repeated:
                 out.error = "the new plan repeats a call that already failed"
                 span.set_attribute("repeated_calls", repeated)
                 return out
-            if retry:
+            if retry and out.script is None:  # the steps of a script have the names their script knows
                 tasks = rename_tasks(tasks, f"r{step.attempts - 1}_")
             if untrusted or retry:  # a re-expansion is always tainted, as a replan is
                 taint_stage(tasks)
+            if out.script is not None and needed:  # the model read results: a search asks before words of them leave
+                for t in tasks:
+                    t.metadata = {**(t.metadata or {}), EXPLORED_KEY: True}
             self.total_tasks += len(tasks)
             out.tasks = tasks
             return out
@@ -739,7 +850,7 @@ class HierarchicalRun:
         for e in expansions:
             step = e.step
             prefix = f"h{step.id}_"
-            renamed = rename_tasks(e.tasks, prefix)
+            renamed = e.tasks if e.script is not None else rename_tasks(e.tasks, prefix)
             self._ran[step.id] = e.tasks
             step.status = OutlineStepStatus.RUNNING
             step.wave = self.wave
@@ -757,6 +868,9 @@ class HierarchicalRun:
             context={},
             metadata={"planner": "hierarchical", **self._record_metadata()},
         )
+        script = next((e.script for e in expansions if e.script is not None), None)  # such a step runs alone
+        if script is not None:
+            plan.metadata[SCRIPT_KEY] = script
         plan.status = PlanStatus.VERIFIED
         if self._last_plan_id:
             plan.metadata["parent_plan_id"] = self._last_plan_id
@@ -772,7 +886,11 @@ class HierarchicalRun:
             "outline_wave_no": self._wave_stage,
             "outline_planner_calls": self.planner_calls,
             "outline_total_tasks": self.total_tasks,
+            **({SAID_RECORD_KEY: said} if (said := self._said()) else {}),
         }
+
+    def _said(self) -> dict[str, str]:
+        return {str(r["stage"]): str(r["output"]) for r in self.results if r.get("capability") == SAID_CAPABILITY}
 
     def _halt(self, reason: StopReason, detail: str = "") -> None:
         """End the run: every step that has not started is skipped, and the reason is recorded."""
@@ -852,6 +970,9 @@ async def drive(
 
 
 __all__ = [
+    "QUESTION_RESULT_KEY",
+    "SAID_CAPABILITY",
+    "SAID_RESULT_KEY",
     "Expansion",
     "HierarchicalLimits",
     "HierarchicalPlanner",
@@ -861,4 +982,5 @@ __all__ = [
     "StopReason",
     "drive",
     "output_as_expected",
+    "said_entries",
 ]

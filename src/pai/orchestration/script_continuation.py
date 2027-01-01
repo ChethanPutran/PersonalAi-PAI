@@ -10,7 +10,6 @@ around. How often a script may ask for more is the limit of staged planning.
 from __future__ import annotations
 
 import dataclasses
-import re
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -31,6 +30,7 @@ from pai.planning.recovery import (
 )
 from pai.planning.script.calls import CallLog
 from pai.planning.script.history import ScriptSoFar, WrittenAgain, notes_of, shown_results
+from pai.planning.script.judgement import chose_nothing
 from pai.planning.script.models import Printed
 from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.runner import ScriptRunner
@@ -41,15 +41,11 @@ from pai.planning.staging import (
     taint_stage,
 )
 from pai.planning.strategies.base import PlanningStrategy
-from pai.security.risk.effects import CapabilityEffect, effect_of
 from pai.tasks.private_data import EXPLORED_KEY
 from pai_trace.tracer import get_tracer
 
 #: What the planner's own answer and question are called in the parameters of the last step.
 _SAID = ("answer", "question", "before")
-#: A goal with a condition of its own: that nothing had to be done is then an answer (English, like the other checks of
-#: goals).
-_CONDITION = re.compile(r"\b(?:if|when|whenever|unless|in case|only|any)\b", re.IGNORECASE)
 
 
 class WentOn(StrEnum):
@@ -154,29 +150,18 @@ class ScriptContinuation:
         script = self.run.script
         if script is None or not continue_offered(self._planning_context(), False):
             return None
-        chose_nothing = self._chose_nothing()
-        if not script.wants_more and not chose_nothing:
+        goal = getattr(self.run.plan, "goal", "") or ""
+        nothing = chose_nothing(self.run.tool_tasks, self.run.not_needed, goal)
+        if not script.wants_more and not nothing:
             return None
         said = await script.printed(self.run.outcomes)
         if not isinstance(said, Printed) or said.question is not None:
             return None
-        if said.more is None and not chose_nothing:
+        if said.more is None and not nothing:
             return None
         self._stage += 1
         reason = WrittenAgain.CHOSE_NOTHING if said.more is None else WrittenAgain.ASKED_FOR_MORE
         return _Turn(reason, [], self._stage, {})
-
-    def _chose_nothing(self) -> bool:
-        """The script would change something and came to none of it, though the goal names no condition. Mostly the script
-        then looked for a name or word the thing does not have."""
-        changing = [
-            step.id
-            for step in self.run.tool_tasks
-            if effect_of(step.capability or "", step.parameters) is not CapabilityEffect.READS
-        ]
-        if not changing or _CONDITION.search(getattr(self.run.plan, "goal", "") or ""):
-            return False
-        return all(step in self.run.not_needed for step in changing)
 
     # ------------------------------------------------------------- one more script
 

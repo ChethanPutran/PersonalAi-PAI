@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Collection, Iterable
 
+from pai.planning.models import TaskSpec
 from pai.planning.script.language import ASK
 from pai.planning.script.program import NameKind, Program
+from pai.security.risk.effects import CapabilityEffect, effect_of
 
 #: Words of a goal that ask for a judgement about what something says (English, like the other checks of goals).
 _JUDGEMENT = re.compile(
@@ -20,6 +23,8 @@ _JUDGEMENT = re.compile(
     r"|relevant|useful|promising|convincing)\b",
     re.IGNORECASE,
 )
+#: A goal with a condition of its own: that nothing had to be done is then an answer.
+_CONDITION = re.compile(r"\b(?:if|when|whenever|unless|in case|only|any)\b", re.IGNORECASE)
 _SEARCHING_TOOLS = ("grep", "grep_count")
 _SEARCHING_METHODS = frozenset({"count", "find", "index"})
 _PATTERN_FIRST = "re."
@@ -39,6 +44,15 @@ def invented_criterion(program: Program, said: str) -> tuple[str, int] | None:
         if text is not None and any(word.casefold() not in known for word in _WORD.findall(text)):
             return text, getattr(node, "lineno", 1)
     return None
+
+
+def chose_nothing(tasks: Iterable[TaskSpec], not_needed: Collection[str], goal: str) -> bool:
+    """Whether a script would change something and came to none of it, though the goal names no condition. Mostly it then
+    looked for a name or word the thing does not have. ``not_needed``: the steps it did not come to."""
+    changing = [
+        task.id for task in tasks if effect_of(task.capability or "", task.parameters) is not CapabilityEffect.READS
+    ]
+    return bool(changing) and not _CONDITION.search(goal) and all(step in not_needed for step in changing)
 
 
 def answer_in_question(program: Program, results: str) -> tuple[str, int] | None:
@@ -78,4 +92,4 @@ def _text(node: ast.AST | None) -> str | None:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
-__all__ = ["answer_in_question", "invented_criterion"]
+__all__ = ["answer_in_question", "chose_nothing", "invented_criterion"]

@@ -90,8 +90,8 @@ def shown_results(entries: Iterable[Mapping[str, Any]], calls: CallLog) -> str:
         step = str(entry.get("spec_id") or entry.get("task_id"))
         made = calls.ended(step)
         shown += [_returned(step, entry, one) for one in made] if made else [_returned(step, entry, None)]
-    share = _share([len(text) for _, text in shown[:MAX_SHOWN_CALLS]], MAX_SHOWN_CHARS)
-    lines = [f"{front}{_fit(text, share)}" for front, text in shown[:MAX_SHOWN_CALLS] if front]
+    room = share([len(text) for _, text in shown[:MAX_SHOWN_CALLS]], MAX_SHOWN_CHARS)
+    lines = [f"{front}{fit(text, room)}" for front, text in shown[:MAX_SHOWN_CALLS] if front]
     if len(shown) > MAX_SHOWN_CALLS:
         lines.append(f"- and {len(shown) - MAX_SHOWN_CALLS} more calls that are not shown")
     return "\n".join(lines)
@@ -103,14 +103,18 @@ def _returned(step: str, entry: Mapping[str, Any], one: Ended | None) -> tuple[s
     if entry.get("success") is False or entry.get("status") in _DID_NOT_WORK:
         return stage_digest([{**entry, "spec_id": step}], [one.spec] if one is not None else None), ""
     values = json.dumps(one.spec.parameters, default=str, ensure_ascii=False) if one is not None else ""
-    output = entry.get("output")
+    front = f"- {step} ({entry.get('capability') or '?'} {fit(values, MAX_VALUES_CHARS)}) returned: "
+    return front, readable(entry.get("output"))
+
+
+def readable(output: Any) -> str:  # Any: what a capability returned
+    """A result as text."""
     if isinstance(output, Mapping) and output.get("ok") is True and "data" in output:  # the envelope of a device
         output = output["data"]
-    text = output if isinstance(output, str) else json.dumps(output, default=str, ensure_ascii=False)
-    return f"- {step} ({entry.get('capability') or '?'} {_fit(values, MAX_VALUES_CHARS)}) returned: ", text
+    return output if isinstance(output, str) else json.dumps(output, default=str, ensure_ascii=False)
 
 
-def _share(sizes: list[int], room: int) -> int:
+def share(sizes: list[int], room: int) -> int:
     """The longest text that is shown whole, so that all together fit into ``room``."""
     left = sorted(sizes)
     while left and left[0] <= room // len(left):
@@ -118,7 +122,7 @@ def _share(sizes: list[int], room: int) -> int:
     return room // len(left) if left else max(sizes, default=0)
 
 
-def _fit(text: str, size: int) -> str:
+def fit(text: str, size: int) -> str:
     """The start and the end of a text that is too long: of a log the end matters most."""
     if len(text) <= size:
         return text
@@ -167,4 +171,4 @@ def _first_line(statement: ast.stmt) -> int:
     return min([statement.lineno, *(one.lineno for one in decorators)])
 
 
-__all__ = ["ScriptSoFar", "WrittenAgain", "notes_of", "shown_results", "with_notes"]
+__all__ = ["ScriptSoFar", "WrittenAgain", "fit", "notes_of", "readable", "share", "shown_results", "with_notes"]

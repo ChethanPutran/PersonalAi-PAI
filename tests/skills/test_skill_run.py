@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 import pytest
 
 import pai.orchestration.builtin_plugin_list  # noqa: F401  (registers which built-ins return trusted data)
+from pai.common.enums.planning import PlanLanguage
 from pai.common.enums.skills import SkillRunStatus, SkillSource
 from pai.orchestration.orchestrator import TaskOrchestrator
 from pai.planning.models import Plan, TaskSpec
@@ -32,6 +33,8 @@ def task(capability, params=None):
 
 class Planner:
     """Counts model planning (``create_plan``) apart from fixed steps."""
+
+    plan_language = PlanLanguage.JSON
 
     def __init__(self, plans=(), refuse=()):
         self.plans, self.refuse = list(plans), set(refuse)

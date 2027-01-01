@@ -270,6 +270,10 @@ class ScriptCatalogue:
         device = self._device_names.get(root)
         return f"{device.name}{dot}{rest}" if device is not None else name
 
+    def shown_capabilities(self) -> set[str]:
+        """What the prompt describes."""
+        return {self.tools[name].capability for name in self.shown}
+
     def places(self, tool: str) -> tuple[ScriptDevice, ...]:
         """The devices a tool is on."""
         return self._where.get(tool, ())
@@ -310,10 +314,15 @@ class ScriptCatalogue:
         hidden = dict.fromkeys(tool.family for name, tool in self.tools.items() if name not in self.shown)
         return "\n".join(f"- {name}: {FAMILIES[name]}" if name in FAMILIES else f"- {name}" for name in hidden)
 
+    @staticmethod
+    def result_line(tool: ScriptTool) -> str:
+        """What a tool returns, as its line says it."""
+        return describe(tool.result)[:_MAX_RESULT_CHARS]
+
     def line(self, tool: ScriptTool) -> str:
         """One tool: ``ls(path, limit=None)  # list of {name, size: int (bytes)}; biggest first (only server)``."""
         given = ", ".join(_shown_parameter(parameter) for parameter in tool.parameters)
-        result = describe(tool.result)[:_MAX_RESULT_CHARS]
+        result = self.result_line(tool)
         notes = [note for note in ((result if result != TEXT.type else "text"), tool.hint) if note]
         if not tool.always_shown:
             notes = [note for note in (tool.hint, f"returns {result}" if result else "") if note]

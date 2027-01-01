@@ -30,16 +30,21 @@ from pai.planning.script.compile import (
     compile_script,
 )
 from pai.planning.script.errors import ScriptErrorCode
+from pai.planning.script.given import GIVEN_CONTEXT_KEY, GivenResults
 from pai.planning.script.history import ScriptSoFar
 from pai.planning.script.host import RunHost
-from pai.planning.script.interpreter import printed
-from pai.planning.script.models import Printed, ScriptClock, ScriptIssue
+from pai.planning.script.interpreter import arguments_of, printed
+from pai.planning.script.judgement import chose_nothing
+from pai.planning.script.models import Printed, Replay, ScriptClock, ScriptFailure, ScriptIssue
+from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.record import SCRIPT_KEY, digest
 from pai.planning.staging import EXPAND_CONTEXT_KEY
 from pai_trace.tracer import get_tracer
 
-#: A request that goes on from earlier steps is planned as JSON until scripts can do that (phase P6).
+#: A request that goes on from earlier steps of a JSON plan is planned as JSON.
 _GOES_ON = (EXPAND_CONTEXT_KEY, "recovery", "stage_results", "plan_feedback")
+#: The same for a step of a skill, whose earlier results a script can use (``GIVEN_CONTEXT_KEY``).
+_STEP_GOES_ON = ("recovery", "plan_feedback")
 REPLY_ID = "reply"
 _MADE_UP = (
     "the text to save was made up: build it from the results of the steps before, or use the user's own words; "
@@ -64,10 +69,29 @@ _REPEATED = (
     "this call failed already with the same values, so it is not made again: change it, first do what it needs, or leave it "
     "out and say with print what is not possible"
 )
+#: What a step of a skill starts from is known already, so some mistakes show before anything runs.
+_READ_AGAIN = (
+    "Look at them again: a name or path does not hold what only the text of a file says. You have read the texts, so choose "
+    'yourself and write the name you have read: next(f for f in step1 if f.name == "...")'
+)
+_STOPS = f"with the results you have read this line stops the script ({{}}). {_READ_AGAIN}"
+_FITS_NOTHING = (
+    f"with the results you have read no condition of this script fits, so it would do nothing. {_READ_AGAIN}. When what is "
+    "meant is really not there, say so with print"
+)
 
 
 class _DoesNothing(ScriptNotSupported):
     """Nothing is called, printed or asked."""
+
+
+class _Stops(ScriptNotSupported):
+    """It fails with the results that are there, whatever its own calls return."""
+
+    def __init__(self, why: ScriptFailure) -> None:
+        """``why`` it stops."""
+        super().__init__(why.text, why.line)
+        self.why = why.text
 
 
 class FallbackReason(StrEnum):
@@ -89,6 +113,7 @@ class _Draft:
 
     script: str
     plan: Plan
+    idle: frozenset[str] = frozenset()  # steps that will not be needed, as the results it starts with show
 
 
 class ScriptPlanner:
@@ -101,8 +126,9 @@ class ScriptPlanner:
 
     @staticmethod
     def can_plan(context: dict[str, Any]) -> bool:
-        """Whether this is a new request and not one that goes on from earlier steps."""
-        return not any(context.get(key) for key in _GOES_ON)
+        """Whether this is a new request or a step of a skill, and not one that goes on from a JSON plan."""
+        is_step = isinstance(context.get(GIVEN_CONTEXT_KEY), GivenResults)
+        return not any(context.get(key) for key in (_STEP_GOES_ON if is_step else _GOES_ON))
 
     async def plan(
         self,
@@ -117,16 +143,21 @@ class ScriptPlanner:
         ``changing_loops``: a loop may change something (``orchestration.script_changing_loops``).
         ``so_far``: a script for this goal that ran; the new one goes on from there."""
         drafts: list[_Draft] = []
+        own_goal = str(context.get(EXPAND_CONTEXT_KEY) or goal)
+        doubted = False  # said once: perhaps there really is nothing to do
 
         async def look(written: WrittenScript) -> list[ScriptIssue]:
+            nonlocal doubted
             try:
-                draft = _Draft(written.text, self._plan_of(goal, context, written, changing_loops=changing_loops))
+                draft = self._draft(goal, context, written, changing_loops=changing_loops)
             except ValueNotGiven as open_value:
                 return [_issue(f"{open_value.args[0]}; {_SAY_OR_ASK}", open_value.line)]
             except ValueFromText as value:
                 if not written.may_continue:
                     raise
                 return [_issue(_READ_IT.format(value.args[0]), value.line)]
+            except _Stops as mistake:
+                return [_issue(_STOPS.format(mistake.why), mistake.line)]
             except _DoesNothing as silent:
                 return [_issue(_DO_SOMETHING, silent.line)]
             except NotInALoop as loop:
@@ -136,7 +167,10 @@ class ScriptPlanner:
             drafts.append(draft)
             if so_far is not None and (repeated := so_far.calls.repeated(draft.plan.tasks)):
                 return [_issue(_REPEATED, task.script.line if task.script is not None else 1) for task in repeated]
-            return await self._issues(goal, written, draft.plan, so_far)
+            if not doubted and chose_nothing(_tools(draft.plan), draft.idle, own_goal):
+                doubted = True
+                return [_issue(_FITS_NOTHING)]
+            return await self._issues(goal, own_goal, written, draft.plan, so_far)
 
         async with get_tracer().span("planner.script_plan", goal=goal[:200]) as span:
             try:
@@ -167,35 +201,40 @@ class ScriptPlanner:
     # -------------------------------------------------------------- the plan
 
     @staticmethod
-    def _plan_of(goal: str, context: dict[str, Any], written: WrittenScript, *, changing_loops: bool) -> Plan:
+    def _draft(goal: str, context: dict[str, Any], written: WrittenScript, *, changing_loops: bool) -> _Draft:
         """The plan of a script: its steps and the reply, or only the reply or question of a script without steps."""
         clock = ScriptClock(start=datetime.now(UTC), timezone=written.inputs.timezone)
         compiled = compile_script(
             written.program, written.catalogue, written.inputs, clock, goal, changing_loops=changing_loops
         )
         metadata: dict[str, Any] = {"planner": "script"}
+        idle: frozenset[str] = frozenset()
         if compiled.tasks:
+            idle = _try_out(written, compiled, clock)
             metadata[SCRIPT_KEY] = compiled.record.model_dump(mode="json")
             tasks = [*compiled.tasks, _reply(compiled.tasks)]
         else:
             tasks = [_said_now(written, compiled, clock)]
-        return Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=tasks, context=context, metadata=metadata)
+        plan = Plan(id=f"plan_{uuid.uuid4().hex[:12]}", goal=goal, tasks=tasks, context=context, metadata=metadata)
+        return _Draft(written.text, plan, idle)
 
     async def _issues(
-        self, goal: str, written: WrittenScript, plan: Plan, so_far: ScriptSoFar | None
+        self, goal: str, own_goal: str, written: WrittenScript, plan: Plan, so_far: ScriptSoFar | None
     ) -> list[ScriptIssue]:
         """What the finished tasks show: made-up text, an "I can't" that is wrong, and the rules of the verifier.
 
-        An "I can't" after a script ran is believed. So is a text the model wrote after it looked at the results."""
+        ``own_goal``: of a step of a skill only its own words; it need not do what the rest asks for.
+        An "I can't" after something ran is believed. So is a text the model wrote after it read the results."""
         if plan.tasks[0].capability == CHAT_ASK_CAPABILITY_ID:
             return []
-        if so_far is None and (doubt := refusal_feedback(plan.tasks, written.inputs.chosen_tools)):
+        read = written.given is not None and bool(written.given.entries)
+        if so_far is None and not read and (doubt := refusal_feedback(plan.tasks, written.inputs.chosen_tools)):
             return [_issue(doubt)]
         looked = so_far is not None and so_far.looked
         made_up = [
             issue
             for issue in made_up_text(plan.tasks, goal, written.inputs.history)
-            if not (looked and issue.from_results)
+            if not (read or (looked and issue.from_results))
         ]
         if made_up:
             lines = {task.id: task.script.line for task in plan.tasks if task.script is not None}
@@ -204,8 +243,11 @@ class ScriptPlanner:
         if verification["valid"]:
             return []
         found = [str(issue) for issue in verification["issues"]]
-        if written.program.wants_more:  # what the goal still asks for comes with the next script
-            later = coverage_issues(goal, plan.tasks)
+        if written.program.wants_more or own_goal != goal:  # the next script or another step does what is missing
+            later = set(coverage_issues(goal, plan.tasks))
+            tried = written.given is not None and written.given.tried_before
+            if not written.program.wants_more and not tried:  # (an earlier try may have done a part)
+                later -= set(coverage_issues(own_goal, plan.tasks))
             found = [issue for issue in found if issue not in later]
         if any(is_policy_denial(issue) for issue in found):
             raise _NotAllowed("; ".join(found))
@@ -224,9 +266,39 @@ def _reply(steps: Sequence[TaskSpec]) -> TaskSpec:
     )
 
 
+def _try_out(written: WrittenScript, compiled: CompiledScript, clock: ScriptClock) -> frozenset[str]:
+    """Work out the calls of a script from the results it starts with. What needs a result of its own stays open.
+
+    Returns the steps it will not come to; none when it asks the user something."""
+    if not written.program.given:
+        return frozenset()
+    idle = set()
+    host = RunHost(compiled.record.table, _given_outcomes(written))
+    for call in written.program.calls:
+        answer = arguments_of(written.program, call.id, host, clock)
+        if isinstance(answer, ScriptFailure) and answer.cause is None:
+            raise _Stops(answer)
+        if isinstance(answer, Replay) and not answer.runs:
+            idle.add(call.id)
+    said = printed(written.program, host, clock)
+    return frozenset() if isinstance(said, Printed) and said.question else frozenset(idle)
+
+
+def _tools(plan: Plan) -> list[TaskSpec]:
+    return [task for task in plan.tasks if task.id != REPLY_ID]
+
+
+def _given_outcomes(written: WrittenScript) -> dict[str, StepOutcome]:
+    """The results a script starts with, by the calls that stand for them."""
+    before = written.given.outcomes() if written.given is not None else {}
+    return {step: before[label] for step, label in written.program.given.items()}
+
+
 def _said_now(written: WrittenScript, compiled: CompiledScript, clock: ScriptClock) -> TaskSpec:
     """The reply or question of a script that uses no tool: everything it says is known already."""
-    said = printed(written.program, RunHost(compiled.record.table), clock)
+    said = printed(written.program, RunHost(compiled.record.table, _given_outcomes(written)), clock)
+    if isinstance(said, ScriptFailure) and written.program.given and said.cause is None:
+        raise _Stops(said)
     if not isinstance(said, Printed) or not (said.question or said.text.strip()):
         raise _DoesNothing("a script that does nothing and says nothing", 1)
     if said.question:

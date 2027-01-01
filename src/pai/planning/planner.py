@@ -552,13 +552,14 @@ class Planner(Lifecycle):
             return None
         user_id = context.get("user_id")
         devices = await self.goal_decomposer._online_devices(user_id)
-        question = await self._missing_kind_question(goal, goal, context, plan, devices, span)
+        check_goal = str(context.get(EXPAND_CONTEXT_KEY) or goal)  # of a step of a skill only its own words
+        question = await self._missing_kind_question(goal, check_goal, context, plan, devices, span)
         if question is not None:
             question.status = PlanStatus.VERIFIED
             plan = question
         else:
             self._add_reply_notes(
-                plan.tasks, unmet_requests(goal, plan.tasks, await self._offered_capabilities(user_id))
+                plan.tasks, unmet_requests(check_goal, plan.tasks, await self._offered_capabilities(user_id))
             )
         span.set_attribute("plan_language", PlanLanguage.SCRIPT.value)
         span.set_attribute("plan_id", plan.id)

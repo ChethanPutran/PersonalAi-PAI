@@ -61,6 +61,7 @@ class Program:
     outputs: frozenset[Path]  # every print and ask
     asking: frozenset[str] = field(default_factory=frozenset)  # functions that may end the script with `ask`
     first_call: int = 1  # the number of the first call
+    given: Mapping[str, str] = field(default_factory=dict)  # calls that are never made -> the earlier result they stand for
 
     @property
     def wants_more(self) -> bool:

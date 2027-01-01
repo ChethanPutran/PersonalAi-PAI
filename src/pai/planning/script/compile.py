@@ -91,6 +91,7 @@ class _Step:
     known: dict[str, JsonValue]  # by the names of the script
     later: dict[str, str]  # parameter of the script that is worked out later -> its text
     sure: bool = True  # it is known that the script comes to it
+    given: bool = False  # the result of an earlier plan: there is no task
     task: TaskSpec = field(default_factory=TaskSpec)
     places: frozenset[str] = frozenset()
     effect: CapabilityEffect = CapabilityEffect.READS
@@ -160,10 +161,14 @@ class _Compiler:
         uses = site_uses(self._program, self._catalogue)
         for use in uses:
             self._refuse_what_is_not_built(use)
-        found = [self._step(use) for use in uses]
+        given = self._program.given
+        found = [self._given_step(use) if use.site.id in given else self._step(use) for use in uses]
         self._made = frozenset(step.id for step in found if step is not None)
         for step in found:
             if step is None:  # the script never comes to it, whatever the results are
+                continue
+            if step.given:
+                self._steps[step.id] = step
                 continue
             step.task = self._task(step)
             step.places = self._places(step)
@@ -171,12 +176,17 @@ class _Compiler:
             if step.in_loop:
                 self._fit_into_loop(step)
             self._steps[step.id] = step
-        for step in self._steps.values():
+        made = [step for step in self._steps.values() if not step.given]
+        for step in made:
             self._order(step)
-        tasks = [step.task for step in self._steps.values()]
+        tasks = [step.task for step in made]
         link_made_files(tasks)
-        schemas = {step.id: self._open_schema(step) for step in self._steps.values() if step.later}
-        return CompiledScript(tasks, ScriptRecord.of(self._program.text, self._clock, self._table, schemas, self._program.first_call))
+        schemas = {step.id: self._open_schema(step) for step in made if step.later}
+        program = self._program
+        record = ScriptRecord.of(
+            program.text, self._clock, self._table, schemas, program.first_call, tuple(given.values())
+        )
+        return CompiledScript(tasks, record)
 
     @staticmethod
     def _refuse_what_is_not_built(use: SiteUse) -> None:
@@ -189,6 +199,13 @@ class _Compiler:
             raise NotInALoop("a call in a loop that depends on the round before", use.site.line)
 
     # -------------------------------------------------------------- one step
+
+    def _given_step(self, use: SiteUse) -> _Step:
+        """The result of an earlier plan. Nothing is called; it only says where a value comes from."""
+        call = self._calls.get(use.node)
+        if call is None:
+            raise ScriptNotSupported("a result the reader did not find", use.site.line)
+        return _Step(use, call, {}, {}, given=True)
 
     def _step(self, use: SiteUse) -> _Step | None:
         """What is known about its arguments before anything ran. ``None`` for a call that is never made."""
@@ -397,12 +414,14 @@ class _Compiler:
 
     def _order(self, step: _Step) -> None:
         """What has to have ended, and what has to have worked, before this step starts (section 5.4)."""
-        earlier = [other for other in self._steps.values() if _number(other.id) < _number(step.id)]
+        earlier = [
+            other for other in self._steps.values() if _number(other.id) < _number(step.id) and not other.given
+        ]
         script = step.task.script
         needed = frozenset({*script.reads, *script.decided_by}) if script is not None else frozenset[str]()
         worked = [other.id for other in earlier if _saves_what_is_lost(other, step, self._steps)]
         step.task.depends_on = [*step.task.depends_on, *(name for name in worked if name not in step.task.depends_on)]
-        after = list(self._in_order(needed.difference(step.task.depends_on)))
+        after = list(self._in_order(needed.difference(step.task.depends_on, self._program.given)))
         waited = self._waited_for([*after, *step.task.depends_on])
         for other in reversed(earlier):
             both_read = CapabilityEffect.READS is step.effect is other.effect

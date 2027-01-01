@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import ast
+import dataclasses
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 
 from pai.planning.script.dates import date_format_problem
 from pai.planning.script.errors import ScriptErrorCode, ScriptRunError
@@ -60,7 +61,12 @@ _CALL_FIRST = "call it on a line before, keep the result in a variable and use t
 
 
 def parse_script(
-    text: str, names: ToolNames, limits: ScriptLimits | None = None, *, first_call: int = 1
+    text: str,
+    names: ToolNames,
+    limits: ScriptLimits | None = None,
+    *,
+    first_call: int = 1,
+    given: Sequence[str] = (),
 ) -> Program | list[ScriptIssue]:
     """Check a script.
 
@@ -70,6 +76,7 @@ def parse_script(
         limits: Bounds of the script; the defaults when left out.
         first_call: Number of its first call. A script that goes on after another one counts on, so that no two steps
             of a request have the same id.
+        given: The earlier results its first calls stand for (``given.py``). These calls are never made.
 
     Returns:
         The program, or every mistake found.
@@ -77,7 +84,9 @@ def parse_script(
     bounds = limits or ScriptLimits()
     try:
         tree = _parse(text, bounds)
-        return _Checker(text, tree, names, bounds, first_call).program()
+        program = _Checker(text, tree, names, bounds, first_call).program()
+        stand_ins = (site.id for site in program.calls)
+        return dataclasses.replace(program, given=dict(zip(stand_ins, given, strict=False))) if given else program
     except ScriptRunError as err:
         return [ScriptIssue(code=err.code, line=max(err.line, 1), text=err.text, hint=err.hint)]
     except _IssuesFoundError as err:

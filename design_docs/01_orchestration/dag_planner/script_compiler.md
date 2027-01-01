@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first are built (section 7); skills are pending |
+| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.13 |
+| Version | 1.14 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -499,6 +499,42 @@ identifies, and a backup with another name. They end in a question, or in an err
 goals with `auto`: 49 reached in one run, against 51 with the script of part 2 (`staged`). The five misses are no result of looking first: four of them repeated 12 times with the prompt of part 2 and with this one gave 1 and 1 ("copy the file to my laptop"), 0 and 0 (a contact's number), 3 and 0 (three files to the phone) and 12 and 12 (an incident). Two of these are real mistakes of scripts, fixed in version 1.13: ISS-0522 and ISS-0523. With the two rules, 12 runs each: no guessed file is sent any more (4 ask at once, 8 look first and have sent nothing), and the three files reach the phone in 11 runs. JSON plans were tried on the same eight goals, but the simulated devices lack steps JSON needs (`plan.continue`, `data.select`), so those numbers are no comparison. One thing is: two of three JSON plans tried to delete the whole folder as well (ISS-0521, fixed the same day for both).
 Rewording the prompt moved results between goals more than it raised them, so the wording was kept at the version that lost nothing.
 
+**Built (P6, part 4: skills)** on 2027-01-02. With `plan_language: script` every worded step of a skill is written as a script of its own, from what the steps before it returned. `script/given.py`, `strategies/hierarchical.py`, `skills/run.py`; `script` prompt v1.4.0 (the
+text for every other goal is the one of v1.3.0). No new switch. P6 is complete.
+
+The results get names. PAI puts one line above the script, with the names the script uses, and its calls are never made:
+
+```python
+step1 = server.ls(); step2_1 = server.docker.ps()      # written by PAI
+biggest = max(step1, key=lambda f: f.size)             # written by the model
+print(server.cat(biggest.path, tail=2))
+```
+
+So a result of an earlier step is for the checks, the compiler and the runner what a result of the script's own call is: a path has to come from a listing, a text of someone else makes the step ask again, and a restart finds it by the label `s1_c1`.
+
+| What | How it works |
+|---|---|
+| Name | `step<N>`, or `step<N>_<k>` when step N has several usable results, in the order of the plan |
+| No name | A call of a loop, a tool or device that is not there any more, a result of another shape. The model only reads it; of a loop every call is shown with what it was made for |
+| Order | Fixed steps that are ready run together. A worded step runs alone, because a plan has one script |
+| A step that needs no tool ("say which is worst") | Its printed text is its result (`plan.said`), and the next steps read it. The plan record keeps it for a checkpoint and a restart |
+| `ask(...)` | The run ends with the question, as with a question of the planner. `more(...)` is not offered: the next step reads the results anyway |
+| A mistake the known results already show: a line that fails, or conditions that fit nothing | Told before anything runs. Conditions that fit nothing are told once; the same script again is run |
+| Conditions that fitted nothing when it ran, though the step has no "if", "when", "only" or "any" | Written once more, then the step has failed. It is never called done |
+| A failed step | Written once more, when the rules for replanning allow it. Its calls count on, so no finished call is taken for a new one, and a call that failed is not made again with the same values unless a change came before it |
+| The words of the step itself as the text to send or save ("Send that sentence") | Refused: the text that was read belongs there |
+| Words of the skill's name or of its guidance | Only the step's own words say which devices, files and changes are meant |
+| The model writes no usable script | The step is planned as JSON, as before |
+
+"Save as skill" of a request whose script worked something out gives **one worded step with the user's own words** and a warning that it is planned anew at every run. Constant calls become fixed steps as before. Words over 300 characters or with `{{` are refused with the
+reason. Keeping the script itself as a step comes with P7, which stores scripts for schedules.
+
+**Measured** on 2027-01-02 (local Qwen3-32B-AWQ, simulated devices, six skills, 12 runs each; `tests/planning/live/test_skill_steps_live.py`): 68 of 72 runs did what the skill says. Of the four others, two sent the text of the logs in place of the sentence about them, and two fell back to
+JSON, whose transfer the simulated devices refused. Nothing wrong was changed. Earlier runs led to rules in the table (the request sent in place of the sentence; an invoice looked for by its sender in file names, although the texts had been read) and to one for every script:
+`laptop.ls(server.root + "/logs")` is refused when the goal names only the server, also when it gives the path. Before it, 3 of 72 runs listed the wrong device. JSON plans were not measured on these skills.
+
+Not changed: the JSON path of a skill does not mark steps planned from earlier results, so a web search there does not ask first (ISS-0524).
+
 ## 8. Errors and Fallback
 
 | Situation | What happens |
@@ -572,7 +608,7 @@ are byte for byte those of before.
 | 1 | Script with outcomes as text; reuse of finished calls. **Done** | `script/history.py`, `script/calls.py`, `planning/dag_scheduler.py` |
 | 2 | Recovery, stage two with `more(...)`. **Done** | `orchestration/script_continuation.py`, `script/history.py`, `script/judgement.py` |
 | 3 | Look first as a script (E3 of PAI-ORCH-039). **Done** | `orchestration/script_continuation.py`, `script/judgement.py`, `script/tool_checks.py`, `strategies/auto.py` |
-| 4 | Worded skill steps; "save as skill" from a script: constant calls become steps, a script with computed values is refused at first | `skills/run.py`, `skills/from_plan.py` |
+| 4 | Worded skill steps; "save as skill" from a script: constant calls become steps, a script with computed values becomes one step in the user's words. **Done** | `script/given.py`, `strategies/hierarchical.py`, `skills/run.py`, `skills/from_plan.py` |
 
 **Done when** the recovery and staged scenarios of the tiers pass at least as often as with JSON, and no completed change ran twice in any test.
 
@@ -586,6 +622,7 @@ are byte for byte those of before.
 | Paths | Each case of 6.2 number 3, a listing of another device, `..`, a name with `/`, a path found in a file |
 | Taint | Through a computation, a loop, a condition |
 | Going on | 80 random scripts that break and are written again, with and without group questions: no completed change is made twice (`test_script_goes_on_random.py`) |
+| Skills | Names and shown results (`test_script_given.py`); whole runs with a failure, a checkpoint, a restart, a denial and a question (`tests/orchestration/test_skill_steps_as_scripts.py`) |
 | Resume | After every step of the example; changed arguments; other language version |
 | Off | JSON plans unchanged: recorded prompts, plans and events of the existing tests |
 
@@ -613,3 +650,4 @@ are byte for byte those of before.
 | 1.11 | 2027-01-02 | P6, part 2: `more(...)`, a script that reads first and is then written again with the rest (section 7) |
 | 1.12 | 2027-01-02 | P6, part 3: a script looks first when the goal only describes a thing, and is written again when it chose nothing (section 7) |
 | 1.13 | 2027-01-02 | Two rules in 4.5: a folder of another device (ISS-0523), a file by a made-up name (ISS-0522) |
+| 1.14 | 2027-01-02 | P6, part 4: worded steps of skills as scripts, with the results of earlier steps by name; "Save as skill" keeps a computing request in the user's words (section 7). P6 is complete |

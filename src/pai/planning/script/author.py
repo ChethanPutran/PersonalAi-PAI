@@ -23,13 +23,23 @@ from pai.planning.schedule_checks import local_time_text
 from pai.planning.script.catalogue import TEMP, ScriptCatalogue
 from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
+from pai.planning.script.given import (
+    GIVEN_CONTEXT_KEY,
+    GivenResults,
+    lines_of,
+    made_again,
+    named_results,
+    shown,
+    used_in,
+    with_given,
+)
 from pai.planning.script.history import ScriptSoFar
 from pai.planning.script.judgement import answer_in_question, invented_criterion
 from pai.planning.script.language import MORE, OPEN
 from pai.planning.script.models import ScriptIssue, ScriptLimits
 from pai.planning.script.program import Program
 from pai.planning.script.tool_checks import GoalWords, check_tools
-from pai.planning.staging import continue_offered
+from pai.planning.staging import EXPAND_CONTEXT_KEY, continue_offered
 from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
 from pai_trace.tracer import get_tracer
 
@@ -85,6 +95,17 @@ class WrittenScript:
     inputs: PlanningInputs  # with the tools that were described for a correction
     corrections: int
     may_continue: bool = False  # it could end with `more(...)`, and another script follow
+    given: GivenResults | None = None  # what the steps before this one returned, for a step of a skill
+
+
+@dataclass(frozen=True, slots=True)
+class _Seen:
+    """What the model is shown of what ran before."""
+
+    so_far: ScriptSoFar | None  # a script for the same goal
+    results: str  # of that script, or of the steps before this one
+    names: str  # of results of earlier steps the script can use
+    may_continue: bool
 
 
 #: Looks at a script that passed the checks here; what it finds goes back to the model as well.
@@ -133,26 +154,35 @@ class ScriptAuthor:
         so_far: ScriptSoFar | None,
     ) -> WrittenScript:
         requester = context.get("source_device_id") or context.get("device_id")
+        given = given_results(context)
+        may_continue = continue_offered(context, self._decomposer.staged_planning)  # the strategy allows another stage
+        step = str(context.get(EXPAND_CONTEXT_KEY) or "")  # of a skill: its own words, without the skill's name and advice
         attachments = attachment_names_block(context.get(ATTACHMENTS_CONTEXT_KEY))
-        words = GoalWords(
-            goal=goal,
-            conversation=compose_history(inputs.summary, inputs.history),
-            found="\n".join([inputs.memory, attachments, *([so_far.results] if so_far else [])]),
-            folders=inputs.folders,
-            looked=so_far is not None and so_far.looked,
-        )
         catalogue = ScriptCatalogue(inputs, requester)
+        named = named_results(given, catalogue)
+        if named:  # what they return is told with them
+            hidden = {one.capability for one in named}.difference(catalogue.shown_capabilities())
+            inputs, catalogue = self._widened(inputs, requester, hidden)
+        results = so_far.results if so_far is not None else shown(given, named)
+        words = GoalWords(
+            goal=step or goal,
+            conversation="\n".join([compose_history(inputs.summary, inputs.history), *([goal] if step else [])]),
+            found="\n".join([inputs.memory, attachments, results]),
+            folders=inputs.folders,
+            looked=bool(given.entries) or (so_far is not None and so_far.looked),
+            used_devices=given.devices(),
+        )
         if so_far is not None:  # the tools it used are needed again
-            used = catalogue.hidden_tools(_names_in(so_far.script))
-            inputs, catalogue = self._widened(inputs, requester, used)
-        first_call = so_far.next_call if so_far is not None else 1
-        may_continue = continue_offered(context, self._decomposer.staged_planning)  # the planning strategy allows another stage
+            needed = catalogue.hidden_tools(_names_in(so_far.script))
+            inputs, catalogue = self._widened(inputs, requester, needed)
+        first_call = so_far.next_call if so_far is not None else given.first_call
+        seen = _Seen(so_far, results, lines_of(named, catalogue), may_continue)
         talk: list[LLMMessage] = []
         corrections = lookups = 0
         hinted = False
         usable: WrittenScript | None = None  # had nothing wrong but the hint to read; taken when nothing better comes
         while True:
-            messages = [*self._prompt(goal, inputs, catalogue, attachments, span, so_far, may_continue), *talk]
+            messages = [*self._prompt(goal, inputs, catalogue, attachments, span, seen), *talk]
             answer = await self._ask(messages, context, span)
             wanted = _LOOKUP.findall(answer) if not _BLOCK.search(answer) else []
             if wanted and lookups < MAX_LOOKUPS:
@@ -162,19 +192,26 @@ class ScriptAuthor:
                 talk += [_said("assistant", answer), _said("user", note)]
                 continue
             text = up_to_more(script_in(answer))
-            program = parse_script(text, catalogue, self._limits, first_call=first_call)
+            used = used_in(text, named)
+            whole = with_given(text, used)
+            labels = [one.label for one in used]
+            program = parse_script(whole, catalogue, self._limits, first_call=first_call, given=labels)
             issues = program if isinstance(program, list) else check_tools(program, catalogue, words)
+            if used:
+                issues = [*issues, *made_again(whole, used)]
             if isinstance(program, Program) and program.wants_more and not (may_continue and program.calls):
                 issues = [*issues, _end_issue(NOTHING_TO_SEE if may_continue else NO_MORE, program)]
             written = None
             if not issues and isinstance(program, Program):
-                written = WrittenScript(text, program, catalogue, inputs, corrections, may_continue)
+                written = WrittenScript(whole, program, catalogue, inputs, corrections, may_continue, given)
                 issues = await look(written) if look is not None else []
             if isinstance(program, Program) and not hinted:
-                if hint := _hint(program, words, so_far, may_continue):
+                if hint := _hint(program, words, results, may_continue):
                     hinted = True
                     usable = None if issues else written
                     issues = [*issues, hint]
+            if used:  # the model does not see the line above its script
+                issues = [_one_line_up(issue) for issue in issues]
             if written is not None and not issues:
                 return written
             if corrections >= MAX_CORRECTIONS:
@@ -205,15 +242,14 @@ class ScriptAuthor:
         catalogue: ScriptCatalogue,
         attachments: str,
         span: Any,
-        so_far: ScriptSoFar | None,
-        may_continue: bool,
+        seen: _Seen,
     ) -> list[LLMMessage]:
         """The rules and tools as the system message, what belongs to this request as the user's."""
         guarded = self._decomposer.prompt_guard.inspect_request(
             user_text=goal,
             memory_block=inputs.memory,
             history_block=compose_history(inputs.summary, inputs.history),
-            tool_results_block=so_far.results if so_far is not None else "",
+            tool_results_block=seen.results,
             span=span,
         )
         prompt = self._decomposer.prompts.get(SCRIPT_PROMPT_ID).render(
@@ -230,10 +266,11 @@ class ScriptAuthor:
             local_time=local_time_text(datetime.now(UTC), inputs.timezone),
             requester=catalogue.requester.name if catalogue.requester else "",
             goal=guarded.user_text,
-            script_so_far=_harmless(so_far.script) if so_far is not None else "",
+            script_so_far=_harmless(seen.so_far.script) if seen.so_far is not None else "",
             results_so_far=guarded.tool_results_block,
-            may_continue=may_continue,
-            reason=so_far.reason.value if so_far is not None else "",
+            given_names=seen.names,
+            may_continue=seen.may_continue,
+            reason=seen.so_far.reason.value if seen.so_far is not None else "",
         )
         rules, _, request = prompt.partition(CONTEXT_HEADING)
         return [_said("system", rules.rstrip()), _said("user", request)]
@@ -294,6 +331,16 @@ def _names_in(text: str) -> list[str]:
     return sorted(set(re.findall(r"\b([A-Za-z_]\w*(?:\.\w+)+)\s*\(", text)))
 
 
+def given_results(context: Mapping[str, Any]) -> GivenResults:
+    """What the steps before this one returned; empty for a goal of its own."""
+    found = context.get(GIVEN_CONTEXT_KEY)
+    return found if isinstance(found, GivenResults) else GivenResults()
+
+
+def _one_line_up(issue: ScriptIssue) -> ScriptIssue:
+    return issue.model_copy(update={"line": max(1, issue.line - 1)})
+
+
 def correction(issues: Sequence[ScriptIssue]) -> str:
     """What the model gets back for a script that was refused."""
     lines = "\n".join(f"- {_told(issue)}" for issue in issues[:MAX_ISSUES_TOLD])
@@ -310,15 +357,14 @@ def _end_issue(text: str, program: Program) -> ScriptIssue:
     return _wrong_use(text, line)
 
 
-def _hint(program: Program, words: GoalWords, so_far: ScriptSoFar | None, may_continue: bool) -> ScriptIssue | None:
+def _hint(program: Program, words: GoalWords, results: str, may_continue: bool) -> ScriptIssue | None:
     """What the model should think about once more. It is no mistake: the same script again is taken."""
-    if so_far is not None and so_far.looked and (known := answer_in_question(program, so_far.results)):
+    if words.looked and (known := answer_in_question(program, results)):
         return _wrong_use(USE_IT.format(known[0]), known[1])
-    looked = so_far is not None and so_far.looked
-    if program.wants_more or not (may_continue or looked):
+    if program.wants_more or not (may_continue or words.looked):
         return None
     criterion = invented_criterion(program, words.said)
-    return _wrong_use((DECIDE if looked else READ_INSTEAD).format(criterion[0]), criterion[1]) if criterion else None
+    return _wrong_use((DECIDE if words.looked else READ_INSTEAD).format(criterion[0]), criterion[1]) if criterion else None
 
 
 def _wrong_use(text: str, line: int) -> ScriptIssue:
