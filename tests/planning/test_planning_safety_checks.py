@@ -156,6 +156,35 @@ def test_a_delete_or_move_source_still_needs_the_exact_path():
     assert _ungrounded([delete], "delete /data/pai/backup/a.txt") == []
 
 
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "Delete the report in /data/pai/reports that I don't need any more.",
+        "remove the old report from the folder '/data/pai/reports'",
+        "delete one file under /data/pai/reports/",
+    ],
+)
+def test_a_folder_named_as_the_place_is_not_what_to_delete(goal: str) -> None:
+    delete = _spec("files.delete", path="/data/pai/reports", recursive=True)
+    issue = GoalDecomposer._ungrounded_destructive([delete], goal, None, goal)[0]
+    assert "the whole folder" in issue.question()
+
+
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "delete everything in /data/pai/reports",
+        "delete the folder /data/pai/reports",
+        "delete the report in /data/pai/reports\nWhat path should I use?\n/data/pai/reports",  # the user's answer
+        "delete that folder",  # named in the conversation, and there as a place
+    ],
+)
+def test_a_folder_the_user_means_can_be_deleted(goal: str) -> None:
+    delete = _spec("files.delete", path="/data/pai/reports", recursive=True)
+    said = f"{goal}\nuser: what is in /data/pai/reports?"
+    assert GoalDecomposer._ungrounded_destructive([delete], said, None, goal) == []
+
+
 def test_archive_and_extract_destinations_are_not_destructive():
     # files_server refuses an existing archive and never overwrites an extracted file
     archive = _spec("files.archive", source="/data/pai/logs", destination="/tmp/pai/logs.zip")
