@@ -41,6 +41,7 @@ from pai.planning.script.judgement import chose_nothing
 from pai.planning.script.models import Printed, Replay, ScriptClock, ScriptFailure, ScriptIssue
 from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.record import SCRIPT_KEY, digest
+from pai.planning.script.this_device import DeviceUnclear
 from pai.planning.script.unattended import NOTIFICATION
 from pai.planning.staging import EXPAND_CONTEXT_KEY
 from pai_trace.tracer import get_tracer
@@ -50,6 +51,7 @@ _GOES_ON = (EXPAND_CONTEXT_KEY, "recovery", "stage_results", "plan_feedback")
 #: The same for a step of a skill, whose earlier results a script can use (``GIVEN_CONTEXT_KEY``).
 _STEP_GOES_ON = ("recovery", "plan_feedback")
 REPLY_ID = "reply"
+CANCEL = "Cancel"
 _MADE_UP = (
     "the text to save was made up: build it from the results of the steps before, or use the user's own words; "
     "if you do not have it, ask(...)"
@@ -203,6 +205,10 @@ class ScriptPlanner:
         async with get_tracer().span("planner.script_plan", goal=goal[:200]) as span:
             try:
                 written = await self._author.write(goal, context, look, so_far, scheduled_scripts=scheduled_scripts)
+            except DeviceUnclear as unclear:
+                span.set_attribute("outcome", "asked")
+                span.set_attribute("asked", unclear.why.value)
+                return _question(goal, context, unclear)
             except ScriptNotWritten as why:
                 reason, text = FallbackReason.NOT_WRITTEN, str(why)
             except ScriptNotSupported as why:
@@ -323,6 +329,24 @@ def _try_out(written: WrittenScript, compiled: CompiledScript, clock: ScriptCloc
             idle.add(call.id)
     said = printed(written.program, host, clock)
     return frozenset() if isinstance(said, Printed) and said.question else frozenset(idle)
+
+
+def _question(goal: str, context: dict[str, Any], unclear: DeviceUnclear) -> Plan:
+    """A plan that only asks which device is meant."""
+    task = TaskSpec(
+        id=REPLY_ID,
+        name="Ask which device",
+        capability=CHAT_ASK_CAPABILITY_ID,
+        parameters={"question": unclear.question, "options": [*unclear.options, CANCEL]},
+    )
+    return Plan(
+        id=f"plan_{uuid.uuid4().hex[:12]}",
+        goal=goal,
+        tasks=[task],
+        context=context,
+        metadata={"planner": "script", "asked": unclear.why.value},
+        status=PlanStatus.VERIFIED,
+    )
 
 
 def _tools(plan: Plan) -> list[TaskSpec]:

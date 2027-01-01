@@ -43,6 +43,7 @@ class ScriptDevice(BaseModel):
     other_names: tuple[str, ...] = Field(default=(), description="Names that mean the same device")
     id: str
     label: str = Field(description="The name the user gave it")
+    type: str = Field(default="", description="What it reports to be, in lower case: `mobile`")
     online: bool = True
     folders: Mapping[str, str] = Field(default_factory=dict, description="Folder name to its path")
     allowed: tuple[str, ...] = Field(default=(), description="The folders the files tools may use")
@@ -94,6 +95,7 @@ def _device(
         name=name,
         id=device["id"],
         label=label,
+        type=(device.get("type") or "").lower(),
         online=is_online,
         folders=_folder_paths(folders),
         allowed=tuple(folders.allowed_roots) if folders else (),

@@ -38,6 +38,7 @@ from pai.planning.script.judgement import answer_in_question, invented_criterion
 from pai.planning.script.language import MORE, OPEN
 from pai.planning.script.models import ScriptIssue, ScriptLimits
 from pai.planning.script.program import Program
+from pai.planning.script.this_device import DeviceUnclear, ThisDevice
 from pai.planning.script.tool_checks import GoalWords, check_tools
 from pai.planning.staging import EXPAND_CONTEXT_KEY, continue_offered
 from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
@@ -136,7 +137,8 @@ class ScriptAuthor:
         not get to the end; the new one goes on from there. ``scheduled_scripts``: what runs on a schedule may be more
         than one call.
 
-        Raises ``ScriptNotWritten`` when the last correction still has mistakes."""
+        Raises ``ScriptNotWritten`` when the last correction still has mistakes, and ``DeviceUnclear`` when the user has to
+        say first which device is meant."""
         async with get_tracer().span("planner.script", goal=goal[:200]) as span:
             inputs = await self._decomposer.collect_inputs(goal, context, span)
             try:
@@ -145,6 +147,9 @@ class ScriptAuthor:
                 span.set_attribute("corrections", failed.corrections)
                 span.set_attribute("issues", [_told(issue) for issue in failed.issues[:MAX_ISSUES_TOLD]])
                 span.set_error("script_not_written")
+                raise
+            except DeviceUnclear as unclear:
+                span.set_attribute("asked", unclear.why.value)
                 raise
             span.set_attribute("corrections", written.corrections)
             span.set_attribute("calls", len(written.program.calls))
@@ -186,6 +191,7 @@ class ScriptAuthor:
             inputs, catalogue = self._widened(inputs, requester, needed)
         first_call = so_far.next_call if so_far is not None else given.first_call
         seen = _Seen(so_far, results, lines_of(named, catalogue), may_continue, scheduled_scripts)
+        this_device = ThisDevice(words.goal, words.conversation)
         talk: list[LLMMessage] = []
         corrections = lookups = 0
         hinted = False
@@ -200,11 +206,16 @@ class ScriptAuthor:
                 note = "These tools are described above now. Write the whole script."
                 talk += [_said("assistant", answer), _said("user", note)]
                 continue
-            text = up_to_more(script_in(answer))
-            used = used_in(text, named)
+            meant = this_device.settle(up_to_more(script_in(answer)), catalogue)
+            text = meant.text
+            used = used_in(text, named) if meant.issue is None else []
             whole = with_given(text, used)
             labels = [one.label for one in used]
-            program = parse_script(whole, catalogue, self._limits, first_call=first_call, given=labels)
+            program = (
+                [meant.issue]
+                if meant.issue is not None
+                else parse_script(whole, catalogue, self._limits, first_call=first_call, given=labels)
+            )
             issues = program if isinstance(program, list) else check_tools(program, catalogue, words)
             if used:
                 issues = [*issues, *made_again(whole, used)]

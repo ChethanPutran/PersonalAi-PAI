@@ -156,6 +156,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2027-01-02 | Script plans phase P8 (PAI-ORCH-045, 6): "this phone" and "this device" in a goal are the device the request came from. PAI asks when it does not know the device, when the words do not fit it and when it cannot do what is asked; a step never moves to another device by itself. Found on the way: ISS-0528 |
 | 2027-01-02 | Script plans phase P7, part 3 (PAI-ORCH-045, 5.7): the app shows what a scheduled script does, step by step with its devices, the script itself, what changed since the version before, and its runs; its title and times can be edited. P7 is complete |
 | 2027-01-02 | Script plans phase P7, part 2 (PAI-ORCH-045, 5.6): a function under `@at` or `@every` may work something out each time. The user approves it once; it then runs without a model and fails where it would have to ask. `orchestration.script_schedules`, off by default |
 | 2027-01-02 | Script plans phase P7, part 1 (PAI-ORCH-045, 5.5): a function under `@at` or `@every` with one fixed call becomes an ordinary reminder or scheduled action |

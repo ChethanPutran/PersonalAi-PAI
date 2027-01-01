@@ -26,7 +26,7 @@ from pai.planning.script.kinds import (
     kind_of_schema,
     schema_at,
 )
-from pai.planning.script.language import MODULES, OPEN, OPEN_PARAMETERS, RESERVED_NAMES, WRITE_METHOD
+from pai.planning.script.language import MODULES, OPEN, OPEN_PARAMETERS, RESERVED_NAMES, THIS_DEVICE, WRITE_METHOD
 from pai.planning.script.shell_names import (
     CREATE_FILE,
     FAMILIES,
@@ -114,9 +114,11 @@ class ScriptCatalogue:
             inputs.devices,
             inputs.offline_devices,
             inputs.folders,
-            taken={*MODULES, *RESERVED_NAMES, *families, *(tool.name for tool in SHELL_TOOLS), TEMP, OPEN},
+            taken={*MODULES, *RESERVED_NAMES, *families, *(tool.name for tool in SHELL_TOOLS), TEMP, OPEN, THIS_DEVICE},
         )
-        self.requester = next((device for device in self.devices if device.id == requester_id and device.online), None)
+        #: The device the request came from, also when nothing can run on it now.
+        self.holder = next((device for device in self.devices if device.id == requester_id), None)
+        self.requester = self.holder if self.holder is not None and self.holder.online else None
         self._device_names = {name: device for device in self.devices for name in (device.name, *device.other_names)}
         self.tools: dict[str, ScriptTool] = {}
         self._schemas = {name: entry.get("parameters") or {} for name, entry in capabilities.items()}

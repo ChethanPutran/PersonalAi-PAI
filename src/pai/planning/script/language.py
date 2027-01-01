@@ -14,6 +14,8 @@ from pai.planning.script.operators import ARITHMETIC_OPERATORS, COMPARISONS, UNA
 PRINT = "print"
 ASK = "ask"
 MORE = "more"
+#: The device the request came from; replaced by its name before the script is checked (`this_device.py`).
+THIS_DEVICE = "this_device"
 #: Calls that end the script with a text: a question to the user, or what the model wants to look at before it goes on.
 ENDS = (ASK, MORE)
 TOOL_ERROR = "ToolError"

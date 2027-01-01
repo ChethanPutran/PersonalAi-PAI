@@ -383,7 +383,7 @@ class _Checker:
             self._names.is_tool(dotted)
             for node in self._nodes
             if isinstance(node, ast.Attribute)
-            and (dotted := _dotted(node)) is not None
+            and (dotted := dotted_name(node)) is not None
             and dotted.startswith(f"{name}.")
         )
 
@@ -392,7 +392,7 @@ class _Checker:
         for node in self._nodes:  # parents come first, so the longest dotted name wins
             if node in done or not isinstance(node, ast.Name | ast.Attribute):
                 continue
-            dotted = _dotted(node)
+            dotted = dotted_name(node)
             if dotted is None:
                 continue
             root, _, rest = dotted.partition(".")
@@ -430,7 +430,7 @@ class _Checker:
 
     def _leads_to_names(self, node: ast.Attribute) -> bool:
         """Whether what is left of the last dot holds names, so that a missing one is a mistake."""
-        dotted = _dotted(node.value)
+        dotted = dotted_name(node.value)
         if dotted is None:
             return False
         root, _, rest = dotted.partition(".")
@@ -657,7 +657,7 @@ def _is_singleton(node: ast.expr) -> bool:
     return isinstance(node, ast.Constant) and (node.value is None or isinstance(node.value, bool))
 
 
-def _dotted(node: ast.AST) -> str | None:
+def dotted_name(node: ast.AST) -> str | None:
     """``server.docker.ps`` for the nodes that spell it, ``None`` for anything else."""
     parts: list[str] = []
     while isinstance(node, ast.Attribute):
