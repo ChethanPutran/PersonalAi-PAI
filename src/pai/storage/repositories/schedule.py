@@ -86,9 +86,10 @@ class ScheduleRepository:
         at: datetime,
         error: str | None = None,
         task_id: str | None = None,
+        said: str | None = None,
     ) -> None:
-        """Remember the outcome of the latest firing (shown in the Reminders screen)."""
-        values = dict(last_run_at=at, last_run_status=status, last_run_error=error)
+        """Remember the outcome of the latest firing (shown in the Reminders screen). ``said``: what a script printed."""
+        values = dict(last_run_at=at, last_run_status=status, last_run_error=error, last_run_said=said)
         if task_id is not None:
             values["last_task_id"] = task_id
         await self.session.execute(update(ScheduleModel).where(ScheduleModel.id == schedule_id).values(**values))

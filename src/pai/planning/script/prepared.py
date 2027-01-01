@@ -15,6 +15,7 @@ from pai.planning.foreach import ForeachItemResult, ForeachResult
 from pai.tasks.failure import FailureClass
 
 if TYPE_CHECKING:
+    from pai.orchestration.execution_context import ExecutionContext
     from pai.planning.models import TaskSpec
     from pai.tasks.models import TaskResult
 
@@ -176,3 +177,10 @@ class PreparesSteps(Protocol):
 
     async def prepare(self, task: TaskSpec, outcomes: Mapping[str, StepOutcome]) -> Prepared:
         """Whether ``task`` is needed, and the values of its open parameters. Raises ``ScriptStepError``."""
+
+
+class RunsSteps(Protocol):
+    """Runs one step of a plan to its end, as the task manager does."""
+
+    async def run(self, task_spec: TaskSpec, context: ExecutionContext, wait: bool = True) -> TaskResult | None:
+        """Run it. A step that is refused raises or returns a result without success."""

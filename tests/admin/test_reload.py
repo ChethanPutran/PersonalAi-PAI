@@ -292,8 +292,12 @@ async def test_the_language_of_plans_applies_live(tmp_path):
     new.orchestration.plan_language = PlanLanguage.SCRIPT
     new.orchestration.script_group_approvals = True
     new.orchestration.script_changing_loops = True
+    new.orchestration.script_schedules = True
     r = await run(ctx, new)
     assert r["ok"] and r["restart_required"] == [] and [a["group"] for a in r["applied"]] == ["planning"]
     assert ctx.orchestrator.planner.plan_language is PlanLanguage.SCRIPT
     assert ctx.orchestrator.script_group_approvals is True
     assert ctx.orchestrator.planner.script_changing_loops is True
+    assert ctx.orchestrator.planner.script_schedules is True
+    jobs = ctx.orchestrator.scheduler_service.script_runner  # the scheduler asks for the switch before each run
+    assert jobs is ctx.orchestrator.scheduler_service.validator.scripts and jobs._enabled() is True

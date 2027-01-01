@@ -1,4 +1,4 @@
-"""A real model writes reminders and scheduled actions as scripts (PAI-ORCH-045, section 5.1). Simulated devices; nothing runs.
+"""A real model writes reminders, scheduled actions and scripts on a schedule (PAI-ORCH-045, section 5). Nothing runs.
 
 Deselected by default. Run: ``PAI_LIVE_LLM_URL=... PAI_LIVE_LLM_API_KEY=... .venv/bin/python -m pytest
 tests/planning/live/test_script_schedules_live.py -m live_llm -q -o addopts=""``
@@ -17,6 +17,7 @@ import pytest_asyncio
 from pai.common.enums.planning import PlanLanguage
 from pai.planning.models import Plan
 from pai.planning.planner import Planner
+from pai.planning.script.scheduled import SCHEDULED_SCRIPT_KEY, SCRIPT_RUN
 from tests.planning.live import fleet, harness
 
 pytestmark = pytest.mark.live_llm
@@ -38,6 +39,8 @@ CASES = [
     Case("a_time", "remind me at 21:45 to lock the door", {"repeat": "one_shot"}, "21:45"),
     Case("tomorrow", "remind me tomorrow at 7:30 to call the dentist", {"repeat": "one_shot"}, "07:30", tomorrow=True),
     Case("every_weekday", "every weekday at 8 in the morning remind me to take my pills", {"cron": "0 8 * * 1-5"}),
+    Case("every_morning", "every morning at 8 remind me to take my pills", {"cron": "0 8 * * *"}),
+    Case("for_an_hour", "set a reminder for 22:10: turn off the oven", {"repeat": "one_shot"}, "22:10"),
     Case("two_days", "remind me every Tuesday and Friday at 18:00 to water the plants", {"cron": "0 18 * * 2,5"}),
     Case("another_zone", "remind me at 3pm Tokyo time to join the call", {"timezone": "Asia/Tokyo"}, "15:00"),
     Case(
@@ -49,6 +52,51 @@ CASES = [
         "on_the_phone",
         "send a notification to my phone every 2 hours that says drink water",
         {"repeat": "interval", "interval_seconds": 7200, "target_device_id": fleet.PHONE},
+    ),
+]
+
+
+@dataclass(frozen=True)
+class Work:
+    """A goal that works something out each time, when it has to run, and what its script has to call."""
+
+    name: str
+    goal: str
+    timing: dict[str, Any]
+    calls: frozenset[str]
+
+
+WORKS = [
+    Work(
+        "errors",
+        "every weekday at 7 count the lines with ERROR in /data/pai/logs/app.log on my server and tell my phone when "
+        "there are any",
+        {"cron": "0 7 * * 1-5"},
+        frozenset({"files.grep", "notifications.send"}),
+    ),
+    Work(
+        "disk",
+        "every morning at 8 notify my phone if a disk of my server is more than 90% full",
+        {"cron": "0 8 * * *"},
+        frozenset({"system.disk", "notifications.send"}),
+    ),
+    Work(
+        "summary",
+        "every day at 6:30 summarize the log files in /data/pai/logs on my server and save the summary as a note",
+        {"cron": "30 6 * * *"},
+        frozenset({"files.list", "text.summarize", "notes.create"}),
+    ),
+    Work(
+        "dated_copy",
+        "every night at 1 copy /data/pai/db.sqlite on my server into /data/pai/backup, with the date in the name",
+        {"cron": "0 1 * * *"},
+        frozenset({"files.copy"}),
+    ),
+    Work(
+        "container",
+        "every 2 hours check whether the container web is running on my server and notify me if it is not",
+        {"interval_seconds": 7200},
+        frozenset({"docker.ps", "notifications.send"}),
     ),
 ]
 
@@ -75,6 +123,14 @@ def _fits(case: Case, plan: Plan) -> bool:
     return f"{when:%H:%M}" == case.clock and (days == 1 if case.tomorrow else when > now and days <= 1)
 
 
+def _works(work: Work, plan: Plan) -> bool:
+    made = [task for task in plan.tasks if not (task.capability or "").startswith("chat.")]
+    if plan.metadata.get("planner") != "script" or len(made) != 1 or made[0].parameters.get("capability") != SCRIPT_RUN:
+        return False
+    calls = {step["capability"] for step in made[0].metadata[SCHEDULED_SCRIPT_KEY]["tasks"]}
+    return work.timing.items() <= made[0].parameters.items() and work.calls <= calls
+
+
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.name)
 @pytest.mark.asyncio(loop_scope="module")
 async def test_a_goal_for_later_becomes_a_schedule(case: Case, fleet_planner: Planner) -> None:
@@ -83,3 +139,17 @@ async def test_a_goal_for_later_becomes_a_schedule(case: Case, fleet_planner: Pl
     plans = [await fleet_planner.create_plan(case.goal, dict(context)) for _ in range(3)]
     shown = [(plan.metadata.get("script", {}).get("text"), [task.to_dict() for task in plan.tasks]) for plan in plans]
     assert sum(_fits(case, plan) for plan in plans) >= 2, shown
+
+
+@pytest.mark.parametrize("work", WORKS, ids=lambda work: work.name)
+@pytest.mark.asyncio(loop_scope="module")
+async def test_work_for_later_becomes_a_script_on_a_schedule(work: Work, fleet_planner: Planner) -> None:
+    """Three tries, as above."""
+    context = {"user_id": harness.USER_ID, "session_id": "s", "source_device_id": fleet.LAPTOP}
+    fleet_planner.script_schedules = True
+    try:
+        plans = [await fleet_planner.create_plan(work.goal, dict(context)) for _ in range(3)]
+    finally:
+        fleet_planner.script_schedules = False
+    shown = [(plan.metadata.get("script", {}).get("text"), [task.to_dict() for task in plan.tasks]) for plan in plans]
+    assert sum(_works(work, plan) for plan in plans) >= 2, shown

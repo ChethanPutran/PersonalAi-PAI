@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from difflib import unified_diff
 from pathlib import Path
+from textwrap import dedent
 from typing import Any
 
 import pytest
 import pytest_asyncio
 
 from pai.common.enums.llm import LLMRouteName
+from pai.common.enums.planning import PlanLanguage
 from pai.llm.models import LLMMessage, LLMRequest, LLMResponse
 from pai.planning.planner import Planner
 from pai.planning.script.author import (
@@ -22,6 +24,7 @@ from pai.planning.script.author import (
 )
 from pai.planning.script.calls import CallLog
 from pai.planning.script.history import ScriptSoFar
+from pai.planning.script.scheduled import SCRIPT_RUN
 from pai.planning.staging import OFFER_CONTINUE_CONTEXT_KEY
 from pai_prompts.config import PromptRegistryConfig
 from pai_prompts.registry import PromptRegistry
@@ -210,6 +213,41 @@ def test_only_the_lines_on_schedules_are_new() -> None:
     new, old = (Path("prompts/planning/script", f"{version}.j2").read_text() for version in ("v1.5.0", "v1.4.0"))
     changed = [line for line in unified_diff(old.splitlines(), new.splitlines(), n=0, lineterm="") if line[0] == "-"]
     assert [line[1:20].strip() for line in changed[1:]] == ["LATER OR REPEATING.", '@every("weekday 0', '@at("15:00", tz="']
+
+
+@pytest.mark.asyncio(loop_scope="module")
+async def test_scripts_on_a_schedule_are_offered_only_when_they_are_on(planner: Planner) -> None:
+    asked = []
+    for switch in (False, True):
+        planner.goal_decomposer.llm = model = Model(GOOD)
+        await ScriptAuthor(planner.goal_decomposer).write(
+            "which containers run", _context(), scheduled_scripts=switch
+        )
+        asked.append(model.asked[0][0].content)
+    off, on = asked
+    new, old = (Path("prompts/planning/script", f"{version}.j2").read_text() for version in ("v1.6.0", "v1.5.0"))
+    start, end = new.index("{%- if scheduled_scripts %}"), new.index("{%- endif %}", new.index("{%- if scheduled_scripts"))
+    block = new[start:end].partition("%}")[2].strip()
+    assert block in on and block not in off
+    assert on.replace(f"\n{block}", "") == off
+    without = new[:start].rstrip("\n") + new[end:].removeprefix("{%- endif %}")
+    assert without == old.replace(
+        '@every("weekday 08:00")   also "day 09:00"', '@every("day 08:00")   also "weekday 09:00"'
+    )
+
+
+@pytest.mark.asyncio(loop_scope="module")
+async def test_the_example_on_a_schedule_passes_the_checks(planner: Planner) -> None:
+    prompt = Path("prompts/planning/script/v1.6.0.j2").read_text(encoding="utf-8")
+    example = prompt[prompt.index('  @every("day 07:00")\n  def check_disk') :].partition("What it prints")[0]
+    planner.script_schedules, planner.plan_language = True, PlanLanguage.SCRIPT
+    planner.goal_decomposer.llm = Model(f"```python\n{dedent(example)}\n```")
+    try:
+        goal = "every day at 7 tell me on my phone when a disk of my server is over 90%"
+        plan = await planner.create_plan(goal, _context())
+    finally:
+        planner.script_schedules, planner.plan_language = False, PlanLanguage.JSON
+    assert plan.tasks[0].parameters["capability"] == SCRIPT_RUN
 
 
 @pytest.mark.parametrize(

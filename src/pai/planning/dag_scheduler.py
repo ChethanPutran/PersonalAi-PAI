@@ -94,6 +94,7 @@ from pai.planning.script.prepared import (
     Ready,
     Round,
     Rounds,
+    RunsSteps,
     ScriptRunLimits,
     ScriptStepError,
     StepOutcome,
@@ -303,6 +304,7 @@ class DAGScheduler(Lifecycle):
         script: PreparesSteps | None = None,
         approvals: PlanSteps | None = None,
         calls: KnowsCalls | None = None,
+        runs: RunsSteps | None = None,
     ) -> DagResult:
         """Run the plan. ``prior_outputs`` maps a step id to what that step already produced
         (``{"output": ..., "task_id": <runtime task>, "device_id": ...}``): such a step is NOT run again, it counts as
@@ -321,7 +323,10 @@ class DAGScheduler(Lifecycle):
         soon as its values are known, all rounds of a loop at once, and still acts in the order of the script.
 
         ``calls``: what the scripts of this request called so far (PAI-ORCH-044, section 7). A call that is in there and
-        need not be made again is not made; its result is used."""
+        need not be made again is not made; its result is used.
+
+        ``runs``: runs the steps instead of the task manager. A schedule shows its notifications as reminders, which also
+        reach a phone that is not connected."""
 
         tracer = get_tracer()
 
@@ -543,7 +548,7 @@ class DAGScheduler(Lifecycle):
                                 task_span.set_attribute("reused", True)
                                 return known
                             with hide_referenced(ref_params):
-                                result = await self.task_manager.run(
+                                result = await (runs or self.task_manager).run(
                                     task_spec,
                                     context=context,
                                     wait=wait,

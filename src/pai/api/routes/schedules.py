@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.api.dependencies import get_current_user, get_db
 from pai.app_context import PAIAppContext, get_app_context
+from pai.planning.script.scheduled import SCRIPT_RUN
 from pai.scheduler import consent as consent_mod
 from pai.scheduler.scheduler_service import ManualRunOutcome, ManualRunResult
 from pai.scheduler.validation import (
@@ -212,6 +213,8 @@ async def update_schedule(
     row = await _owned(repo, schedule_id, user_id)
     sent = payload.model_dump(exclude_unset=True, exclude_none=True)
 
+    if SCRIPT_RUN in (row.capability, sent.get("capability")) and any(f in sent for f in _ACTION_FIELDS):
+        raise _unprocessable([FieldError(field="capability", message="what a script does is changed by asking for a new one")])
     touches_action = any(f in sent for f in _ACTION_FIELDS + _TIMING_FIELDS) or sent.get("enabled") is True
     if touches_action:
         spec = ScheduleSpec.from_row(row)

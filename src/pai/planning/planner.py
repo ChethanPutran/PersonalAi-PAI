@@ -106,6 +106,7 @@ class Planner(Lifecycle):
     plan_check_llm: bool = False
     plan_language: PlanLanguage = PlanLanguage.JSON
     script_changing_loops: bool = False
+    script_schedules: bool = False
 
     def __init__(
         self,
@@ -546,7 +547,11 @@ class Planner(Lifecycle):
         self, goal: str, context: dict[str, Any], span: Any, so_far: ScriptSoFar | None = None
     ) -> Plan | None:
         plan = await self.script_planner.plan(
-            goal, context, changing_loops=self.script_changing_loops, so_far=so_far
+            goal,
+            context,
+            changing_loops=self.script_changing_loops,
+            scheduled_scripts=self.script_schedules,
+            so_far=so_far,
         )
         if plan is None:
             return None

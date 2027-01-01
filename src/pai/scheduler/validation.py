@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from pai.common.enums.integrations import MCP_EXECUTOR
 from pai.common.enums.permission import Origin
 from pai.planning.references import contains_reference
+from pai.planning.script.scheduled import SCRIPT_RUN, ScheduledScript
 from pai.plugins.policies import ASK_EACH_USE_SCHEDULE_REASON
 from pai.security.authorization.context import ScopeContext
 from pai.security.authorization.decision import DecisionEffect
@@ -36,6 +37,7 @@ DEVICE_EXECUTOR = "device_executor"
 MIN_PLUGIN_INTERVAL_SECONDS = 60
 MIN_REMINDER_INTERVAL_SECONDS = 10
 MAX_PARAMETERS_BYTES = 16_384
+MAX_SCRIPT_BYTES = 262_144  # a stored script: its text, its calls and what is known of their tools
 SKILL_ACTION_PREFIX = "skill."  # a skill as one schedulable action: skill.<skill id>
 CRON_FIELD_COUNT = 5  # standard five-field cron
 # A schedule must not be able to create/delete schedules or tasks (self-replication).
@@ -70,6 +72,7 @@ class ScheduleSpec(BaseModel):
     capability: str = REMINDER_CAPABILITY
     parameters: dict[str, Any] = Field(default_factory=dict)
     target_device_id: str | None = None
+    planned_script: bool = False  # PAI itself put the script there: compiled for a plan, or stored already
 
     @classmethod
     def from_row(cls, row: Any) -> ScheduleSpec:
@@ -88,6 +91,7 @@ class ScheduleSpec(BaseModel):
             capability=row.capability,
             parameters=dict(row.parameters or {}),
             target_device_id=row.target_device_id,
+            planned_script=row.capability == SCRIPT_RUN,
         )
 
 
@@ -113,6 +117,15 @@ class Preflight(BaseModel):
         if self.risk == "critical":
             return "critical-risk actions cannot be scheduled"
         return None
+
+    def then(self, step: Preflight, where: str) -> Preflight:
+        """The outcome of this and one more step: blocked or needing approval as soon as one is, with the highest risk."""
+        risk = max_risk(self.risk, step.risk)
+        if step.blocked:
+            return Preflight(effect="deny", risk=risk, reason=f"{where}: {step.blocked_reason}")
+        if step.requires_consent and not self.requires_consent:
+            return Preflight(effect="approval_required", risk=risk, reason=f"{where}: {step.reason}")
+        return self.model_copy(update={"risk": risk})
 
 
 class ValidatedSchedule(BaseModel):
@@ -165,6 +178,14 @@ class SkillPlan(BaseModel):
     steps: list[SkillStepCall]
 
 
+class ScriptRun(BaseModel):
+    """What one scheduled run of a script does."""
+
+    script: ScheduledScript
+    at: datetime  # what the script sees as now
+    devices: list[str]  # the ones it works on
+
+
 class FireTarget(BaseModel):
     """Where a due schedule will run, resolved NOW (the index may have changed since creation)."""
 
@@ -173,6 +194,7 @@ class FireTarget(BaseModel):
     executor_id: str
     preflight: Preflight
     skill: SkillPlan | None = None  # the action is a skill
+    script: ScriptRun | None = None  # the action is a script
 
     @property
     def requires_device(self) -> bool:
@@ -185,6 +207,14 @@ class SkillActions(Protocol):
     async def catalog(
         self, user_id: str, actions: Mapping[str, SchedulableCapability]
     ) -> list[SchedulableCapability]: ...
+
+    async def validate(self, user_id: str, spec: ScheduleSpec) -> ValidatedSchedule: ...
+
+    async def resolve(self, row: Any) -> FireTarget: ...
+
+
+class ScriptActions(Protocol):
+    """Scripts as scheduled actions (``pai.scheduler.scripts`` implements it)."""
 
     async def validate(self, user_id: str, spec: ScheduleSpec) -> ValidatedSchedule: ...
 
@@ -211,6 +241,7 @@ class ScheduleValidator:
         self.devices = device_manager
         self.security = security_manager
         self.skills: SkillActions | None = None  # wired in app_context; None = skills cannot be scheduled
+        self.scripts: ScriptActions | None = None  # the same for scripts
 
     # ------------------------------------------------------------------ catalog
 
@@ -302,6 +333,10 @@ class ScheduleValidator:
             self._raise(errors)
             return validated.model_copy(update={"fire_at": fire_at})
 
+        if spec.capability == SCRIPT_RUN and self.scripts is not None and spec.planned_script:
+            self._raise(errors)
+            return (await self.scripts.validate(user_id, spec)).model_copy(update={"fire_at": fire_at})
+
         if spec.capability.startswith(_NOT_SCHEDULABLE_PREFIXES):
             errors.append(
                 FieldError(field="capability", message="a schedule cannot create, change or delete schedules or tasks")
@@ -357,8 +392,12 @@ class ScheduleValidator:
         device_id: str,
         executor_id: str,
         parameters: dict[str, Any],
+        path_follows: bool = False,
     ) -> Preflight:
-        """Dry-run the REAL authorization pipeline as a scheduled run. No audit, no token."""
+        """Dry-run the REAL authorization pipeline as a scheduled run. No audit, no token.
+
+        ``path_follows``: the file is known only when the schedule runs. Its folder is checked then; until then the
+        action needs approval."""
         if contains_reference(parameters):
             # A reference reads an earlier task of a plan; a scheduled run has no plan, so it would run with a literal object.
             return Preflight(effect="deny", risk="low", reason="a scheduled action cannot use another task's output")
@@ -384,6 +423,10 @@ class ScheduleValidator:
         if executor_id not in (DEVICE_EXECUTOR, MCP_EXECUTOR):
             # Server plugins and built-ins skip device authorization in TaskManager.run too.
             return Preflight(effect="allow", risk=manifest_risk)
+        if path_follows:
+            return Preflight(
+                effect="approval_required", risk=max_risk("medium", manifest_risk), reason="its file is known when it runs"
+            )
         decision = await self.security.authorize(
             user_id=user_id,
             plugin_id=plugin_id,
@@ -406,6 +449,8 @@ class ScheduleValidator:
 
     async def resolve_for_fire(self, row: Any) -> FireTarget:
         """Resolve a due schedule against the CURRENT index (capability/device may have changed)."""
+        if row.capability == SCRIPT_RUN and self.scripts is not None:
+            return await self.scripts.resolve(row)  # it can need several devices
         device_id = row.target_device_id
         if row.executor == DEVICE_EXECUTOR and device_id and not await self.devices.is_connected(device_id):
             # The index holds only connected devices, so nothing can be looked up now. The caller applies the missed-run
@@ -501,7 +546,8 @@ class ScheduleValidator:
     @staticmethod
     def _check_parameters_size(spec: ScheduleSpec, errors: list[FieldError]) -> None:
         try:
-            if len(json.dumps(spec.parameters)) > MAX_PARAMETERS_BYTES:
+            most = MAX_SCRIPT_BYTES if spec.planned_script else MAX_PARAMETERS_BYTES
+            if len(json.dumps(spec.parameters)) > most:
                 errors.append(FieldError(field="parameters", message="parameters are too large"))
         except (TypeError, ValueError):
             errors.append(FieldError(field="parameters", message="parameters must be plain JSON"))

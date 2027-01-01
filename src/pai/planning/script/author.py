@@ -100,12 +100,13 @@ class WrittenScript:
 
 @dataclass(frozen=True, slots=True)
 class _Seen:
-    """What the model is shown of what ran before."""
+    """What the model is shown of what ran before, and what this script may do."""
 
     so_far: ScriptSoFar | None  # a script for the same goal
     results: str  # of that script, or of the steps before this one
     names: str  # of results of earlier steps the script can use
     may_continue: bool
+    scheduled_scripts: bool  # what runs on a schedule may be more than one call
 
 
 #: Looks at a script that passed the checks here; what it finds goes back to the model as well.
@@ -121,18 +122,25 @@ class ScriptAuthor:
         self._limits = limits or ScriptLimits()
 
     async def write(
-        self, goal: str, context: dict[str, Any], look: Look | None = None, so_far: ScriptSoFar | None = None
+        self,
+        goal: str,
+        context: dict[str, Any],
+        look: Look | None = None,
+        so_far: ScriptSoFar | None = None,
+        *,
+        scheduled_scripts: bool = False,
     ) -> WrittenScript:
         """The script for ``goal``. ``context`` is the planner's context of the request.
 
         ``look`` checks it once more; what it raises ends the writing. ``so_far``: a script for this goal that ran and did
-        not get to the end; the new one goes on from there.
+        not get to the end; the new one goes on from there. ``scheduled_scripts``: what runs on a schedule may be more
+        than one call.
 
         Raises ``ScriptNotWritten`` when the last correction still has mistakes."""
         async with get_tracer().span("planner.script", goal=goal[:200]) as span:
             inputs = await self._decomposer.collect_inputs(goal, context, span)
             try:
-                written = await self._write(goal, inputs, context, span, look, so_far)
+                written = await self._write(goal, inputs, context, span, look, so_far, scheduled_scripts)
             except ScriptNotWritten as failed:
                 span.set_attribute("corrections", failed.corrections)
                 span.set_attribute("issues", [_told(issue) for issue in failed.issues[:MAX_ISSUES_TOLD]])
@@ -152,6 +160,7 @@ class ScriptAuthor:
         span: Any,
         look: Look | None,
         so_far: ScriptSoFar | None,
+        scheduled_scripts: bool,
     ) -> WrittenScript:
         requester = context.get("source_device_id") or context.get("device_id")
         given = given_results(context)
@@ -176,7 +185,7 @@ class ScriptAuthor:
             needed = catalogue.hidden_tools(_names_in(so_far.script))
             inputs, catalogue = self._widened(inputs, requester, needed)
         first_call = so_far.next_call if so_far is not None else given.first_call
-        seen = _Seen(so_far, results, lines_of(named, catalogue), may_continue)
+        seen = _Seen(so_far, results, lines_of(named, catalogue), may_continue, scheduled_scripts)
         talk: list[LLMMessage] = []
         corrections = lookups = 0
         hinted = False
@@ -269,6 +278,7 @@ class ScriptAuthor:
             script_so_far=_harmless(seen.so_far.script) if seen.so_far is not None else "",
             results_so_far=guarded.tool_results_block,
             given_names=seen.names,
+            scheduled_scripts=seen.scheduled_scripts,
             may_continue=seen.may_continue,
             reason=seen.so_far.reason.value if seen.so_far is not None else "",
         )

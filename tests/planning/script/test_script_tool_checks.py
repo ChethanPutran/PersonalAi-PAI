@@ -24,6 +24,7 @@ async def inputs(tmp_path_factory: pytest.TempPathFactory) -> PlanningInputs:
 
 GOOD = [
     ("print(server.docker.ps()[0].name)", ""),
+    ("fs = server.ls('/a')\nprint(sum(f.size for f in fs) / len(fs), fs[0].size / 2)", ""),
     ("location = phone.location.get()\nprint(location.latitude)", ""),
     ("print(server.open('/a.txt').read())", "read /a.txt"),
     ("with laptop.open('/a.txt', 'w') as f:\n    f.write('x')", "write x to /a.txt on my laptop"),
@@ -112,6 +113,9 @@ BAD = [
     ("notes.create(title='a', body=server.docker.ps())", "", "needs text"),
     ("m = maps.search_nearby('a', 'b')\nprint(m[0].name)", "", "not a list"),
     ("maps.calculate_eta('a', 'b', mode='flying')", "", "is not one of"),
+    ("@every('22:10')\ndef f():\n    phone.notify('a', 'b')", "", 'once is @at("22:10"), again and again is'),
+    ("print(server.cat(server.root / 'a.txt'))", "", "`/` does not join paths"),
+    ("name = 'a.txt'\nprint(server.cat('/a' / name))", "", "`/` does not join paths"),
     ("@every('0 9 * * 1')\ndef f():\n    phone.notify('a', 'b')", "", "fixed time"),
     ("def f():\n    phone.notify('a', 'b')\nprint(1)", "", "never called"),
     ("@every('day 09:00')\ndef f():\n    server.docker.restart('web')", "", "asks the user every time"),

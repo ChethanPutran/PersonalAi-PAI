@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pai.planning.planner import Planner
+from pai.planning.script.scheduled import SCHEDULED_SCRIPT_KEY, SCRIPT_RUN
 from tests.orchestration.test_script_requests import Ask, ask, planner
 from tests.planning.live import fleet
 from tests.planning.script.world import World
@@ -105,3 +106,46 @@ async def test_nothing_is_scheduled_when_the_condition_does_not_hold(ask: Ask) -
         chat, _, _ = await ask(goal.format(limit), script.format(limit), world=(world := World()))
         assert len(world.schedules) == made
         assert chat.said == ["2 errors"]
+
+
+CHECK = (
+    "@every('weekday 07:00')\ndef check_log():\n"
+    "    errors = server.grep_count('ERROR', '/data/pai/logs/app.log')\n"
+    "    if errors > 0:\n        phone.notify('Server', f'{errors} errors')\n"
+    "print('I will look every weekday at 7.')"
+)
+LOOK = "every weekday at 7 count ERROR in /data/pai/logs/app.log on the server and tell my phone when there are any"
+
+
+async def test_a_schedule_that_looks_first_is_a_script(ask: Ask, planner: Planner) -> None:
+    planner.script_schedules = True
+    try:
+        chat, plan, _ = await ask(LOOK, CHECK, world=(world := World()))
+    finally:
+        planner.script_schedules = False
+    [schedule] = world.schedules
+    assert (schedule["title"], schedule["capability"], schedule["cron"]) == ("Check log", SCRIPT_RUN, "0 7 * * 1-5")
+    assert [spec.capability for spec in world.specs.values()] == ["schedule.create"]  # nothing is counted now
+    task = plan.tasks[0]
+    assert [step["capability"] for step in task.metadata[SCHEDULED_SCRIPT_KEY]["tasks"]] == [
+        "files.grep",
+        "notifications.send",
+    ]
+    assert chat.said == []  # it waits for approval, which the script cannot know
+
+
+async def test_what_a_scheduled_script_may_not_do_goes_back_to_the_model(ask: Ask, planner: Planner) -> None:
+    script = (
+        "@every('weekday 07:00')\ndef keep():\n"
+        "    server.cp({}, '/data/pai/old')\n    phone.notify('Log', 'It is copied.')"
+    )
+    goal = "every weekday at 7 copy /data/pai/logs/app.log on the server to /data/pai/old and tell my phone"
+    wrong, right = script.format("server.ls('/data/pai/logs')[0].path"), script.format("'/data/pai/logs/app.log'")
+    planner.script_schedules = True
+    try:
+        await ask(goal, wrong, right, world=(world := World()))
+    finally:
+        planner.script_schedules = False
+    told = str(planner.goal_decomposer.llm.asked[1][-1].content)
+    assert "from a result: the user approves it before it runs" in told
+    assert [schedule["title"] for schedule in world.schedules] == ["Keep"]

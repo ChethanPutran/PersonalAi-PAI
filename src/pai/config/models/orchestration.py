@@ -92,6 +92,12 @@ class OrchestratorConfig(BaseModel):
         description="A script may change something in a loop, such as deleting each old log file. Every change still "
         "asks as it does alone; more than foreach_max_items in one loop fail and none of them runs.",
     )
+    script_schedules: bool = Field(
+        default=False,
+        description="A schedule may run a whole script, such as counting the errors of the night and telling you only "
+        "when there are any. You approve it once; it then runs without a model, and what the approval does not cover "
+        "fails. Turned off, scripts that are on a schedule already do not run either.",
+    )
     staged_planning_max_stages: int = Field(default=2, ge=2, le=4)
     # Budgets of the `hierarchical` strategy (PAI-ORCH-031 4.3). Over any of them the plan stops cleanly and the reply
     # says what ran and what did not. Planner calls count one per outline, expansion or revision request (a call that

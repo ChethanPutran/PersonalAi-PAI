@@ -24,7 +24,6 @@ from pai.planning.plan_verifier import PlanVerifier, is_policy_denial
 from pai.planning.schedule_checks import SCHEDULE_CAPABILITY_ID, ScheduleNote, schedule_note
 from pai.planning.script.author import ScriptAuthor, ScriptNotWritten, WrittenScript
 from pai.planning.script.compile import (
-    NOTIFICATION,
     CompiledScript,
     NotInALoop,
     ScheduleMistake,
@@ -42,6 +41,7 @@ from pai.planning.script.judgement import chose_nothing
 from pai.planning.script.models import Printed, Replay, ScriptClock, ScriptFailure, ScriptIssue
 from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.record import SCRIPT_KEY, digest
+from pai.planning.script.unattended import NOTIFICATION
 from pai.planning.staging import EXPAND_CONTEXT_KEY
 from pai_trace.tracer import get_tracer
 
@@ -154,11 +154,13 @@ class ScriptPlanner:
         context: dict[str, Any],
         *,
         changing_loops: bool = False,
+        scheduled_scripts: bool = False,
         so_far: ScriptSoFar | None = None,
     ) -> Plan | None:
         """The verified plan, or ``None`` when the goal has to be planned as JSON. Never raises.
 
         ``changing_loops``: a loop may change something (``orchestration.script_changing_loops``).
+        ``scheduled_scripts``: a schedule may run a whole script (``orchestration.script_schedules``).
         ``so_far``: a script for this goal that ran; the new one goes on from there."""
         drafts: list[_Draft] = []
         own_goal = str(context.get(EXPAND_CONTEXT_KEY) or goal)
@@ -168,7 +170,9 @@ class ScriptPlanner:
         async def look(written: WrittenScript) -> list[ScriptIssue]:
             nonlocal doubted, timed
             try:
-                draft = self._draft(goal, context, written, changing_loops=changing_loops)
+                draft = self._draft(
+                    goal, context, written, changing_loops=changing_loops, scheduled_scripts=scheduled_scripts
+                )
             except ValueNotGiven as open_value:
                 return [_issue(f"{open_value.args[0]}; {_SAY_OR_ASK}", open_value.line)]
             except ScheduleMistake as mistake:
@@ -198,7 +202,7 @@ class ScriptPlanner:
 
         async with get_tracer().span("planner.script_plan", goal=goal[:200]) as span:
             try:
-                written = await self._author.write(goal, context, look, so_far)
+                written = await self._author.write(goal, context, look, so_far, scheduled_scripts=scheduled_scripts)
             except ScriptNotWritten as why:
                 reason, text = FallbackReason.NOT_WRITTEN, str(why)
             except ScriptNotSupported as why:
@@ -225,11 +229,24 @@ class ScriptPlanner:
     # -------------------------------------------------------------- the plan
 
     @staticmethod
-    def _draft(goal: str, context: dict[str, Any], written: WrittenScript, *, changing_loops: bool) -> _Draft:
+    def _draft(
+        goal: str,
+        context: dict[str, Any],
+        written: WrittenScript,
+        *,
+        changing_loops: bool,
+        scheduled_scripts: bool,
+    ) -> _Draft:
         """The plan of a script: its steps and the reply, or only the reply or question of a script without steps."""
         clock = ScriptClock(start=datetime.now(UTC), timezone=written.inputs.timezone)
         compiled = compile_script(
-            written.program, written.catalogue, written.inputs, clock, goal, changing_loops=changing_loops
+            written.program,
+            written.catalogue,
+            written.inputs,
+            clock,
+            goal,
+            changing_loops=changing_loops,
+            scheduled_scripts=scheduled_scripts,
         )
         metadata: dict[str, Any] = {"planner": "script"}
         idle: frozenset[str] = frozenset()

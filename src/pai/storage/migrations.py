@@ -36,6 +36,7 @@ MIGRATIONS: list[AddColumn] = [
     AddColumn("schedules", "last_run_error", "TEXT"),
     AddColumn("schedules", "last_task_id", "VARCHAR"),
     AddColumn("schedules", "misfire_grace_seconds", "INTEGER"),
+    AddColumn("schedules", "last_run_said", "TEXT"),
     # what the user allowed on the device for each installed plugin (device-reported, advisory)
     AddColumn("device_plugins", "permissions", "JSON"),
     AddColumn("device_plugins", "permissions_reported_at", "DATETIME"),

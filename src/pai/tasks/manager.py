@@ -70,6 +70,8 @@ from pai_trace.tracer import NoOpSpan, Span, get_tracer
 
 #: Task metadata key holding the fingerprint of the spec a runtime task was created from (ISS-0146).
 CONTENT_HASH_KEY = "content_hash"
+#: Set by the server on a step nobody is there to approve (a script on a schedule): it fails instead of waiting.
+NEVER_ASKS_KEY = "never_asks"
 _FINGERPRINT_LENGTH = 16
 
 
@@ -1498,6 +1500,10 @@ class TaskManager(Manager):
                 span.set_attribute("outcome", "grant")
                 span.set_attribute("grant_id", grant.id)
                 return
+
+        if (task.metadata or {}).get(NEVER_ASKS_KEY):
+            span.set_attribute("outcome", "nobody_to_ask")
+            raise PermissionError(f"{task.capability} needs your approval, and nobody is there to give it")
 
         if hasattr(sec, "confirmation_info"):
             try:
