@@ -204,7 +204,8 @@ The operation cost also bounds memory: at most about 50 MB can be created in one
 | Order of a set used to change behaviour | L3 | Two processes with different hash seeds give the same output |
 | Result text that looks like code | Results are data; nothing evaluates text | A file containing a script |
 
-`security-review` is run on the pull request of P1 before it is merged.
+The security review of P1 was done by hand on 2027-01-01 (the `security-review` skill could not run in the clone). Found and fixed: `strptime` with a repeated letter let a Python exception out; `datetime`
+took raw bytes unchecked; compiling nested counted repeats had no time limit. No open point. The review of P4 and P5 looks at this package again, because results then decide what runs.
 
 ## 10. Implementation Plan (P1)
 
