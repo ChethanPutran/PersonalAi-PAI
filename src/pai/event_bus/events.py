@@ -24,6 +24,9 @@ class EventType(StrEnum):
     TASK_CONTROL_ACK = "task.control_ack"
     TASK_RETRYING = "task.retrying"
 
+    # One question for several steps of a script: opened, answered or expired (PAI-ORCH-045, 4.2)
+    APPROVAL_GROUP = "approval.group"
+
     # Memory
     MEMORY_UPDATED = "memory.updated"
     MEMORY_CREATED = "memory.created"

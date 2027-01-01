@@ -14,6 +14,7 @@ from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_untrusted
 from pai.security.authorization.decision import AuthorizationDecision, DecisionEffect
 from pai.security.consent.models import ConsentScope
 from pai.security.manager import SecurityManager
+from pai.tasks.approval_groups import ApprovalGroups
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import Task, TaskResult, TaskType
 from pai.tasks.reading import ReadingApprovals
@@ -177,6 +178,7 @@ def _manager(*, requires_confirmation=True):
         record_grant_use=_async_none,
     )
     m.reading = ReadingApprovals(_async_none)
+    m.groups = ApprovalGroups(lambda *_: None)
     return m
 
 

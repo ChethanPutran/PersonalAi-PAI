@@ -83,8 +83,9 @@ class OrchestratorConfig(BaseModel):
     )
     script_group_approvals: bool = Field(
         default=False,
-        description="Ask once for everything a script reads (folders, logs of containers) instead of once per step. "
-        "Only for reading, only while that script runs; you can allow some places and not others.",
+        description="Ask in one question instead of once per step: for everything a script reads (folders, logs of "
+        "containers; you can allow some places and not others), and for several steps of any plan that wait for your "
+        "approval at the same time. Commands, keyboard and mouse always ask alone.",
     )
     script_changing_loops: bool = Field(
         default=False,

@@ -39,6 +39,7 @@ from pai.security.consent.models import ConfirmationInfo, ParamPreview, PlacePre
 from pai.security.manager import SecurityManager
 from pai.security.risk.effects import safe_to_repeat
 from pai.security.risk.pre_approval import admin_pre_approval_covers
+from pai.tasks.approval_groups import TOO_MANY_QUESTIONS, ApprovalGroups, may_share_a_question
 from pai.tasks.approval_use import APPROVAL_USED_UP_NOTE, approval_is_used_up
 from pai.tasks.attempts import attempt_values
 from pai.tasks.failure import RecoveryAction, classify_failure, plugin_error_code, plugin_says_retryable
@@ -132,6 +133,8 @@ class TaskManager(Manager):
         self._pause_events: dict[str, asyncio.Event] = {}
         # What the user allowed the scripts that run now to read (PAI-ORCH-045, 4.1). Empty while the setting is off.
         self.reading = ReadingApprovals(self._asks_to_read)
+        # The steps of the scripts that run now, asked about together when they all wait (PAI-ORCH-045, 4.2).
+        self.groups = ApprovalGroups(self._emit)
 
     async def _on_initialize(self) -> None:
         if self.scheduler is None:
@@ -1507,8 +1510,12 @@ class TaskManager(Manager):
             if task.confirmation is not None and await self._answered_for_its_place(task, task.confirmation, span):
                 return
             # 4. Ask the user.
+            if not self.groups.may_ask(task, admin_asks=self._admin_asks(task)):
+                span.set_attribute("outcome", "too_many_questions")
+                raise PermissionError(TOO_MANY_QUESTIONS)
             reason = task.confirmation_reason or task.metadata.get("confirmation_reason", "")
-            await self._wait_for_approval(task, pause_event, span, reason)
+            shared = may_share_a_question(task, admin_asks=self._admin_asks(task))
+            await self._wait_for_approval(task, pause_event, span, reason, shared=shared)
         finally:
             self.reading.close(task)  # however it ended: the other steps of the script wait for this
 
@@ -1519,7 +1526,7 @@ class TaskManager(Manager):
         itself, the places are added to its question. Waits while another step of the script is asking."""
         if self._admin_asks(task) or info.risk not in _GROUPED_RISKS:
             return False
-        reading, places = await self.reading.check(task)
+        reading, places = await self.reading.check(task, lambda: self.groups.standing_by(task))
         if reading is Reading.ALLOWED:
             self.authorizer.audit_auto_approved(task, "the user allowed this script to read here")
             span.set_attribute("outcome", "read_place")
@@ -1583,9 +1590,17 @@ class TaskManager(Manager):
         await self.store.save(task)
 
     async def _wait_for_approval(
-        self, task: Task, pause_event: asyncio.Event, span: Span | NoOpSpan, reason: str
+        self,
+        task: Task,
+        pause_event: asyncio.Event,
+        span: Span | NoOpSpan,
+        reason: str,
+        *,
+        shared: bool = False,
     ) -> None:
-        """Show ``task.confirmation`` to the user and hold the task until they approve; a denial cancels it."""
+        """Show ``task.confirmation`` to the user and hold the task until they approve; a denial cancels it.
+
+        ``shared``: it may be asked about together with other steps."""
         # Pause the task — uses existing lifecycle
         TaskLifecycle.pause(task)  # RUNNING → PAUSED
         await self.store.save(task)
@@ -1609,6 +1624,7 @@ class TaskManager(Manager):
                 # who asked: only that device's app/panel shows the prompt (None = no single device: show anywhere)
                 "requested_by_device": (task.metadata or {}).get("source_device_id"),
                 "confirmation": (task.confirmation.model_dump(mode="json") if task.confirmation is not None else None),
+                "further_round": shared and self.groups.is_further_round(task),
             },
         )
 
@@ -1630,7 +1646,8 @@ class TaskManager(Manager):
             "requested_by_device": (task.metadata or {}).get("source_device_id"),
         }
         try:
-            await pause_event.wait()
+            async with self.groups.asking(task, shared=shared):
+                await pause_event.wait()
         except asyncio.CancelledError:
             # deny (cancel) or the run was stopped: tell every client that still shows the prompt to close it
             self._emit(EventType.TASK_CONFIRMATION_RESOLVED, {**resolved, "outcome": "denied"})
@@ -1693,6 +1710,8 @@ class TaskManager(Manager):
 
                 # Confirmation gate — no-op if not needed
                 await self._confirm_if_needed(task, pause_event)
+                # A round of a loop that changes something acts after the round before it (PAI-ORCH-045, 4.3)
+                await self.groups.go_on(task)
 
                 # Mint fresh tokens now (they are short-lived, and the user may have
                 # sat on the confirmation prompt). Passing the confirmation gate is

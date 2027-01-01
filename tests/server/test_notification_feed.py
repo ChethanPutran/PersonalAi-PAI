@@ -142,6 +142,8 @@ async def test_an_approval_is_recorded_and_read_once_answered(session_factory: A
     await bus.emit("task.confirmation_resolved", {"user_id": "u1", "task_id": "T9", "outcome": "approved"})
     assert (await feed.page("u1")).items[0].read
     await bus.emit("task.confirmation_requested", {"task_id": "T10"})  # no owner: dropped
+    # another round of the same loop, asked at the same time: one entry is enough
+    await bus.emit("task.confirmation_requested", {"user_id": "u1", "task_id": "T11", "further_round": True})
     assert len((await feed.page("u1")).items) == 1
     await rec.stop()
 

@@ -1,6 +1,6 @@
 """Shared live-status streaming for a chat session (WebSocket and SSE).
 
-Both transports show the same thing: every ``task.*`` and ``dag.*`` event whose
+Both transports show the same thing: every ``task.*``, ``dag.*`` and ``approval.*`` event whose
 payload carries this ``session_id`` AND the caller's ``user_id``. The subscribe / filter /
 bounded-queue logic and the session-ownership rule live here so the two transports cannot
 drift apart.
@@ -8,7 +8,7 @@ drift apart.
 Why both: session ids are not secrets and not all of them have a chat-session row
 (``tester:<user_id>``, ``schedule:<id>``), so the session check alone let any signed-in user
 read another user's task parameters and results (ISS-0435). An event without a ``user_id`` is
-dropped (fail closed); every ``task.*`` / ``dag.*`` publisher sets one.
+dropped (fail closed); every publisher of these sets one.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from pai.api.stream_stop import wait_or_stop
 from pai.storage.models import ChatSessionModel
 from pai_bus import Event
 
-STREAM_PATTERNS: tuple[str, ...] = ("task.*", "dag.*")
+STREAM_PATTERNS: tuple[str, ...] = ("task.*", "dag.*", "approval.*")
 SSE_HEARTBEAT_SECONDS = 15.0
 SSE_RETRY_MS = 3000
 

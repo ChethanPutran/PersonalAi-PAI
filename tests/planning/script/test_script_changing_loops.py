@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import random
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from tests.planning.live import fleet
 from tests.planning.script.fleet_kit import fleet_inputs
 from tests.planning.script.test_script_compile import compiled
 from tests.planning.script.test_script_run_random import in_python
-from tests.planning.script.world import LOGS, Ran, ToolFailed, World, run
+from tests.planning.script.world import LOGS, AskedWorld, Ran, ToolFailed, World, run
 
 SCRIPTS = 150
 BACKUP = "/data/pai/backup"
@@ -160,8 +161,10 @@ def _script(rng: random.Random) -> str:
     return "\n".join([*lines, "print(len(files))"])
 
 
+@pytest.mark.parametrize("asked", [False, True])
 @pytest.mark.parametrize("first", range(0, 4 * SCRIPTS, SCRIPTS))
-async def test_pai_does_what_python_does_or_does_not_start(first: int, inputs: PlanningInputs) -> None:
+async def test_pai_does_what_python_does_or_does_not_start(first: int, asked: bool, inputs: PlanningInputs) -> None:
+    """``asked``: the user is asked for every step, and answers in any order (PAI-ORCH-045, 4.2)."""
     same = refused = stopped = 0
     for seed in range(first, first + SCRIPTS):
         rng = random.Random(seed)
@@ -177,7 +180,8 @@ async def test_pai_does_what_python_does_or_does_not_start(first: int, inputs: P
             assert "take turns" in str(why) or "round before" in str(why), script
             refused += 1
             continue
-        ran = await run(plan, World(slow=lambda rng=rng: rng.randint(0, 6)))
+        kind = functools.partial(AskedWorld, rng=rng) if asked else World
+        ran = await run(plan, kind(slow=lambda rng=rng: rng.randint(0, 6)))
         where = f"seed {seed}\n{script}\n{ran.result}"
         if ran.result.status != "completed":
             assert "order_matters" in str([r.error for r in ran.result.results]), where

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import dataclasses
 import time
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, ClassVar
@@ -99,10 +100,12 @@ from pai.planning.script.prepared import (
 from pai.planning.step_summary import summarize_output
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_tainted, output_untrusted, tainted_inputs
 from pai.security.risk.effects import CapabilityEffect, effect_of
+from pai.tasks.approval_groups import PlanSteps, asks_alone
 from pai.tasks.failure import FailureClass, classify_failure
 from pai.tasks.lifecycle import TaskControlError
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import TASK_CANCELLED, TaskResult
+from pai.tasks.step_turn import StepTurn
 from pai_bus import EventBus
 from pai_trace.tracer import NoOpSpan, Span, get_tracer
 
@@ -296,6 +299,7 @@ class DAGScheduler(Lifecycle):
         prior_outputs: dict[str, dict[str, Any]] | None = None,
         context_outputs: dict[str, dict[str, Any]] | None = None,
         script: PreparesSteps | None = None,
+        approvals: PlanSteps | None = None,
     ) -> DagResult:
         """Run the plan. ``prior_outputs`` maps a step id to what that step already produced
         (``{"output": ..., "task_id": <runtime task>, "device_id": ...}``): such a step is NOT run again, it counts as
@@ -308,7 +312,10 @@ class DAGScheduler(Lifecycle):
         one has that dependency satisfied; its output is untrusted when the capability that made it is, as inside a plan.
 
         ``script`` works out the open parameters of the tasks that were compiled from a script (PAI-ORCH-044, section 6);
-        without it such a task fails."""
+        without it such a task fails.
+
+        ``approvals``: the steps may be asked about together (PAI-ORCH-045, 4.2). What changes something then asks as
+        soon as its values are known, all rounds of a loop at once, and still acts in the order of the script."""
 
         tracer = get_tracer()
 
@@ -415,6 +422,9 @@ class DAGScheduler(Lifecycle):
             selections: dict[str, str] = {}  # spec id of a data.select over a listing -> spec id of that listing
             loop_calls = 0  # made by the loops of a script, all together
             fanout_tainted: set[str] = set()  # fan-out steps at least one of whose items read or made untrusted data
+            early: dict[str, list[asyncio.Event]] = {}  # steps that may ask already -> what is over before they act
+            put_back: set[str] = set()  # steps that could not ask early
+            over: dict[str, asyncio.Event] = collections.defaultdict(asyncio.Event)  # spec id -> the step ended
             run = _DagRun(context=context, task_map=task_map)
             skipped, started, results = run.skipped, run.started, run.results
             self._register_run(run)
@@ -432,6 +442,8 @@ class DAGScheduler(Lifecycle):
                             raise ScriptStepError("script_missing", 1, "the plan came without its script")
                         prepared = await script.prepare(task_spec, dict(ended))
                     except ScriptStepError as exc:
+                        if task_spec.id in early:  # asked again when everything before it is over
+                            return NotYet("", exc)
                         span.set_attribute("code", exc.code)
                         span.set_error(str(exc))
                         return _script_problem(task_spec.id, exc)
@@ -445,9 +457,30 @@ class DAGScheduler(Lifecycle):
                     return await run_rounds(task_spec, prepared.rounds)
                 return await run_one(task_spec, prepared)
 
-            async def run_one(task_spec: TaskSpec, prepared: Ready | None = None) -> TaskResult | None:
+            @contextlib.asynccontextmanager
+            async def turn_of(
+                step: str, gate: asyncio.Semaphore | None, after: Sequence[asyncio.Event]
+            ) -> AsyncIterator[None]:
+                """The places a step holds while it runs. A step that waits for the user gives them back meanwhile."""
+                limits = (semaphore,) if gate is None else (gate, semaphore)
+                turn = StepTurn(lambda: (*limits, self._user_slot(context.user_id)), after=after)
+                with contextlib.nullcontext() if approvals is None else approvals.turn(step, turn):
+                    async with turn:
+                        if gate is not None:
+                            run.mark_running(step)
+                        yield
+
+            async def run_one(
+                task_spec: TaskSpec,
+                prepared: Ready | None = None,
+                *,
+                gate: asyncio.Semaphore | None = None,
+                after: Sequence[asyncio.Event] | None = None,
+            ) -> TaskResult | None:
+                """Run one step, or one item or round of a step: ``gate`` is the limit of its step, ``after`` what has to
+                be over before this one acts."""
                 task_id = task_spec.id
-                async with semaphore, self._user_slot(context.user_id):
+                async with turn_of(task_id, gate, early.get(task_id, ()) if after is None else after):
                     async with tracer.span(
                         f"dag.task:{task_spec.capability}",
                         task_id=task_id,
@@ -606,13 +639,21 @@ class DAGScheduler(Lifecycle):
                         span.set_error(str(problem))
                         return _script_problem(parent.id, problem)
                     children = [_round_child(parent, index, one, len(rounds)) for index, one in enumerate(rounds)]
-                    # What changes something happens in the order of the script.
-                    return await run_children(parent, children, 1 if changes else limits.max_concurrency, span)
+                    # What changes something happens in the order of the script, also when all rounds ask at once.
+                    in_order = changes and approvals is not None and not asks_alone(parent.capability or "")
+                    at_once = 1 if changes and not in_order else limits.max_concurrency
+                    return await run_children(parent, children, at_once, span, in_order=in_order)
 
             async def run_children(
-                parent: TaskSpec, children: Sequence[_Child], concurrency: int, fan_span: Span | NoOpSpan
+                parent: TaskSpec,
+                children: Sequence[_Child],
+                concurrency: int,
+                fan_span: Span | NoOpSpan,
+                *,
+                in_order: bool = False,
             ) -> TaskResult:
-                """Run the items or rounds of one step, at most ``concurrency`` at once, and put their results together."""
+                """Run the items or rounds of one step, at most ``concurrency`` at once, and put their results together.
+                ``in_order``: they start together and act one after another."""
                 for child in children:
                     run.nodes[child.spec.id] = DagNodeSnapshot(
                         spec_id=child.spec.id,
@@ -630,9 +671,10 @@ class DAGScheduler(Lifecycle):
                     if not child.entry.ok:  # known before it started
                         finish_child(spec, child.entry, None)
                         return child.entry
-                    async with gate:
-                        run.mark_running(spec.id)
-                        res = await run_one(spec, child.prepared)
+                    after = list(early.get(parent.id, ()))
+                    if in_order:  # every round before it: one that is declined is over at once
+                        after += [over[one.spec.id] for one in children[: child.entry.index]]
+                    res = await run_one(spec, child.prepared, gate=gate, after=after)
                     if res is not None and res.success:
                         if self.taint_tracking and output_tainted(
                             spec.capability, reads_tainted=any(r.task in tainted for r in _refs_of(spec))
@@ -668,7 +710,17 @@ class DAGScheduler(Lifecycle):
                         ),
                     )
 
-                futures = [asyncio.create_task(run_child(c), name=f"dag:{c.spec.id}") for c in children]
+                async def run_round(child: _Child) -> ForeachItemResult:
+                    try:
+                        return await run_child(child)
+                    finally:
+                        over[child.spec.id].set()
+                        if approvals is not None:
+                            approvals.end_round(parent.id, child.spec.id)
+
+                if approvals is not None:
+                    approvals.split(parent.id, [c.spec.id for c in children])
+                futures = [asyncio.create_task(run_round(c), name=f"dag:{c.spec.id}") for c in children]
                 run.futures.update({c.spec.id: f for c, f in zip(children, futures, strict=True)})
                 try:
                     outcomes = await asyncio.gather(*futures, return_exceptions=True)
@@ -762,9 +814,28 @@ class DAGScheduler(Lifecycle):
                     return False
                 logger.info("DAG: {} also has to wait for {}", tid, step)
                 task_map[tid] = _with_source(task_map[tid], step)
+                _not_started(tid)
+                return True
+
+            def _not_started(tid: str) -> None:
                 started.discard(tid)
                 run.finished.discard(tid)
                 run.nodes[tid].status, run.nodes[tid].started_at = NodeStatus.PENDING, None
+
+            def _is_over(tid: str) -> bool:
+                return tid in completed or tid in failed or tid in skipped or tid in not_needed
+
+            def _may_start(t: TaskSpec) -> bool:
+                """Whether everything before ``t`` is over. What changes something may start earlier when only the order
+                is missing: it asks the user, and waits before it acts."""
+                if not all(d in completed or d in external or d in not_needed for d in t.depends_on):
+                    return False
+                # also what those steps come after: one that is declined is over before the ones in front of it
+                before = [] if t.script is None else [s for s in _all_before(t.id, task_map) if not _is_over(s)]
+                if before and (approvals is None or t.id in put_back or not _only_in_order(t, before)):
+                    return False
+                if before:
+                    early[t.id] = [over[step] for step in before]
                 return True
 
             def _leave_out(tid: str) -> None:
@@ -884,14 +955,15 @@ class DAGScheduler(Lifecycle):
                     _propagate_skips()
                     if script is not None:  # also what was just skipped
                         _note_ended()
+                    for tid in task_map:
+                        if _is_over(tid):
+                            over[tid].set()
                     # Launch everything whose dependencies are ALL complete — right
                     # now, regardless of unrelated tasks still running.
                     for tid, t in task_map.items():
                         if tid in started or tid in skipped:
                             continue
-                        if all(d in completed or d in external or d in not_needed for d in t.depends_on) and all(
-                            a in completed or a in failed or a in skipped or a in not_needed for a in t.after
-                        ):
+                        if _may_start(t):
                             started.add(tid)
                             run.mark_running(tid)
                             fut = asyncio.create_task(
@@ -900,15 +972,21 @@ class DAGScheduler(Lifecycle):
                             )
                             running[fut] = tid
                             run.futures[tid] = fut
+                            if approvals is not None:
+                                approvals.begin(tid)
                             logger.debug("DAG launching {} (deps={})", tid, t.depends_on)
 
                     if not running:
                         break
+                    if approvals is not None:
+                        approvals.settle()
 
                     done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
                     new_failure: str | None = None
                     for fut in done:
                         tid = running.pop(fut)
+                        if approvals is not None:
+                            approvals.end(tid)
                         run.futures.pop(tid, None)
                         run.finished.add(tid)
                         error: str | None = None
@@ -926,6 +1004,10 @@ class DAGScheduler(Lifecycle):
                             logger.error("DAG task {} raised: {}", tid, exc)
                             error = f"{type(exc).__name__}: {exc}"
                             res = TaskResult(task_id=tid, success=False, error=error)
+                        if early.pop(tid, None) is not None and isinstance(res, NotNeeded | NotYet | Blocked):
+                            put_back.add(tid)
+                            _not_started(tid)
+                            continue
                         if isinstance(res, NotNeeded):
                             _leave_out(tid)
                             continue
@@ -1739,6 +1821,15 @@ def _has_lost(spec: TaskSpec, step: str, before: StepOutcome | None) -> bool:
 def _is_open(spec: TaskSpec) -> bool:
     """Whether its script still has to say something about a step."""
     return spec.script is not None and spec.script.is_open
+
+
+def _only_in_order(spec: TaskSpec, steps: Iterable[str]) -> bool:
+    """Whether ``spec`` changes something, may be asked about with others, and needs nothing that ``steps`` give or
+    decide: it only has to act after them."""
+    call, capability = spec.script, spec.capability or ""
+    if call is None or asks_alone(capability) or effect_of(capability, spec.parameters) is CapabilityEffect.READS:
+        return False
+    return not {*call.reads, *call.decided_by, *call.beside}.intersection(steps)
 
 
 def _runs_in_rounds(spec: TaskSpec) -> bool:

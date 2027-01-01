@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import posixpath
 from collections.abc import AsyncIterator
-from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -20,6 +19,7 @@ import pytest_asyncio
 from fastapi import FastAPI
 
 from pai.api.dependencies import get_current_user
+from pai.api.routes import approvals as approval_routes
 from pai.api.routes import tasks as task_routes
 from pai.app_context import get_app_context
 from pai.common.enums.permission import Origin
@@ -117,8 +117,13 @@ class Bench:
         runner = ScriptRunner.from_record(ScriptRecord.model_validate_json(stored))
 
         async def go() -> DagResult:
-            with self.kit.tm.reading.of_script(self.kit.user, plan.tasks) if grouped else nullcontext():
+            if not grouped:
                 return await scheduler.execute(plan.tasks, context, script=runner)
+            with (
+                self.kit.tm.reading.of_script(self.kit.user, plan.tasks),
+                self.kit.tm.groups.of_plan(self.kit.user, context.request_id, plan.tasks) as steps,
+            ):
+                return await scheduler.execute(plan.tasks, context, script=runner, approvals=steps)
 
         self._run = asyncio.ensure_future(go())
 
@@ -170,6 +175,7 @@ async def bench(kit: Any, tmp_path: Path) -> AsyncIterator[Bench]:
     """A bench with the real routes."""
     app = FastAPI()
     app.include_router(task_routes.router)
+    app.include_router(approval_routes.router)
     app.dependency_overrides[get_current_user] = lambda: kit.user
     app.dependency_overrides[get_app_context] = lambda: SimpleNamespace(
         orchestrator=SimpleNamespace(task_manager=kit.tm, security_manager=kit.sec)
@@ -279,8 +285,9 @@ async def test_an_ordinary_question_has_no_places(bench: Bench) -> None:
 
 async def test_a_folder_says_nothing_about_changing(bench: Bench) -> None:
     bench.start(f'{READ_ALL}\nserver.open("{LOGS}/sum.txt", "w").write("x")')
-    for _ in range(2):  # the script's order decides which one is first
-        task = await bench.question()
+    both = await bench.waiting()
+    assert len(both) == 2, "the change does not need what is read, so it is asked about at the same time"
+    for task in both:
         if task.capability == "files.write":
             assert not _places(task)
             await bench.confirm(task)

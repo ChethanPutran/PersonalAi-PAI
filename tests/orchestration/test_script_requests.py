@@ -32,6 +32,7 @@ from pai.planning.script.record import SCRIPT_KEY
 from pai.planning.strategies import build_registry
 from pai.plans.record import plan_row, spec_from_record
 from pai.plans.resume import PlanResumeError
+from pai.tasks.approval_groups import GROUPS_KEY, ApprovalGroups
 from pai.tasks.reading import READING_KEY, ReadingApprovals
 from tests.planning.live import fleet, harness
 from tests.planning.script.test_script_author import Model
@@ -152,17 +153,18 @@ async def test_a_loop_is_answered_by_what_it_prints(ask: Ask) -> None:
 
 
 @pytest.mark.parametrize(
-    ("switch", "origin", "together"),
+    ("switch", "origin", "together", "grouped"),
     [
-        (True, Origin.USER_DIRECT, True),
-        (False, Origin.USER_DIRECT, False),
-        (True, Origin.SCHEDULED, False),  # nobody is there to ask
-        (True, Origin.AGENT_AUTONOMOUS, False),
-        (True, None, False),
+        (True, Origin.USER_DIRECT, True, True),
+        (True, Origin.VOICE, True, False),  # a click on one question at a time
+        (False, Origin.USER_DIRECT, False, False),
+        (True, Origin.SCHEDULED, False, False),  # nobody is there to ask
+        (True, Origin.AGENT_AUTONOMOUS, False, False),
+        (True, None, False, False),
     ],
 )
-async def test_when_a_script_asks_once_for_all_it_reads(
-    switch: bool, origin: Origin | None, together: bool, ask: Ask, planner: Planner
+async def test_when_a_script_asks_once_for_several_steps(
+    switch: bool, origin: Origin | None, together: bool, grouped: bool, ask: Ask, planner: Planner
 ) -> None:
     _, plan, _ = await ask("how many errors?", COUNT)
     chat = Chat(planner, world := World())
@@ -171,11 +173,34 @@ async def test_when_a_script_asks_once_for_all_it_reads(
         return True
 
     chat.orchestrator.script_group_approvals = switch
-    chat.orchestrator.task_manager = SimpleNamespace(reading=ReadingApprovals(asks))
+    chat.orchestrator.task_manager = SimpleNamespace(
+        reading=ReadingApprovals(asks), groups=ApprovalGroups(lambda *_: None)
+    )
     await chat.orchestrator._execute_plan(
         plan=plan, task_specs=plan.tasks, context=dataclasses.replace(CONTEXT, origin=origin)
     )
     assert world.specs and all((READING_KEY in spec.metadata) is together for spec in world.specs.values())
+    assert all((GROUPS_KEY in spec.metadata) is grouped for spec in world.specs.values())
+
+
+@pytest.mark.parametrize("switch", [True, False])
+async def test_steps_of_a_json_plan_are_asked_about_together_too(switch: bool, planner: Planner) -> None:
+    """The place a script reads is worked out from its text, so that question is for scripts only."""
+    plan = Plan(goal="g", tasks=[TaskSpec(id="t1", capability="files.mkdir", parameters={"path": "/data/x"})])
+    chat = Chat(planner, world := World())
+
+    async def asks(*_: str) -> bool:
+        return True
+
+    chat.orchestrator.script_group_approvals = switch
+    chat.orchestrator.task_manager = SimpleNamespace(
+        reading=ReadingApprovals(asks), groups=ApprovalGroups(lambda *_: None)
+    )
+    await chat.orchestrator._execute_plan(
+        plan=plan, task_specs=plan.tasks, context=dataclasses.replace(CONTEXT, origin=Origin.USER_DIRECT)
+    )
+    (spec,) = world.specs.values()
+    assert (GROUPS_KEY in spec.metadata) is switch and READING_KEY not in spec.metadata
 
 
 async def test_a_round_that_failed_is_told(ask: Ask) -> None:

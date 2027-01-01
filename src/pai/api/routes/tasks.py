@@ -24,13 +24,13 @@ from pai.api.routes.task_stream import (
     user_task_sse,
 )
 from pai.app_context import PAIAppContext, get_app_context, get_orchestrator
-from pai.common.enums.permission import ConsentScope
 from pai.orchestration.orchestrator import TaskOrchestrator
 from pai.planning.dag_models import CancelOutcome
 from pai.security.consent.models import ConsentError, GrantRequest
 from pai.security.tokens.stream_ticket import authenticate_stream
+from pai.tasks.answers import Answers
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError
-from pai.tasks.models import CONFIRMATION_DENIED, Task, TaskStatus
+from pai.tasks.models import Task, TaskStatus
 from pai.tasks.store import TaskNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -396,55 +396,25 @@ async def confirm_task(
     is a 422. ``places`` answers the one question for everything a script reads (``confirmation.places``): these may be
     read, the others are declined. Nothing here is taken on the client's word except the user's own choice.
     """
-    tm = context.orchestrator.task_manager
+    answers = Answers(context.orchestrator)
     try:
-        task = await tm.get(task_id)
-    except TaskNotFoundError:
-        task = None
-    if task is None:
-        raise HTTPException(404, "Task not found")
-    if task.user_id != user_id:
-        raise HTTPException(404, "Task not found")
-    if task.status != TaskStatus.PAUSED or task.confirmation is None:
-        raise HTTPException(
-            409,
-            detail=ControlErrorBody(
-                code="invalid_state", message=f"Task is {task.status.value} and is not waiting for confirmation."
-            ).model_dump(),
-        )
-
-    req = body or GrantRequest()
-    try:
-        if req.agent_tools and req.scope != ConsentScope.SESSION:
-            raise ConsentError(
-                "agent_tools_need_session", "approving an agent's tools together is for this session only"
-            )
-        if task.confirmation.places and req.scope != ConsentScope.ONCE:
-            raise ConsentError("scope_not_allowed", "what a script reads is approved for this run only")
-        if req.places is not None and not _may_read(context, task, user_id, req.places):
-            await tm.cancel(task_id, reason=CONFIRMATION_DENIED)
-            return {"task_id": task_id, "status": "denied", "confirmed": False}
-        grant = await context.orchestrator.security_manager.grant_from_confirmation(task, user_id=user_id, request=req)
-    except ConsentError as exc:
-        raise HTTPException(
-            exc.status, detail=ControlErrorBody(code=exc.code, message=exc.message).model_dump()
-        ) from exc
-    agent_granted: list[str] = []
-    if req.agent_tools and grant is not None:
-        agent_granted = await context.orchestrator.grant_agent_tools(task, user_id=user_id)
-    try:
-        task = await tm.resume(task_id)
-    except TaskControlError as exc:
-        raise HTTPException(409, detail=ControlErrorBody(code=exc.code, message=exc.message).model_dump()) from exc
+        done = await answers.confirm(await answers.task_of(task_id, user_id), user_id, body or GrantRequest())
+    except TaskNotFoundError as exc:
+        raise HTTPException(404, "Task not found") from exc
+    except (ConsentError, TaskControlError) as exc:
+        status = exc.status if isinstance(exc, ConsentError) else 409
+        raise HTTPException(status, detail=ControlErrorBody(code=exc.code, message=exc.message).model_dump()) from exc
+    if not done.runs:
+        return {"task_id": task_id, "status": "denied", "confirmed": False}
     return {
         **ConfirmResponse(
-            task=_serialize_task(task),
-            grant=GrantOut.from_grant(grant) if grant else None,
+            task=_serialize_task(done.task),
+            grant=GrantOut.from_grant(done.grant) if done.grant else None,
         ).model_dump(mode="json"),
         # kept for older clients that read these two fields
         "task_id": task_id,
         "status": "confirmed",
-        "agent_tools_granted": agent_granted,
+        "agent_tools_granted": done.agent_tools,
     }
 
 
@@ -454,32 +424,13 @@ async def deny_task(
     context: PAIAppContext = Depends(get_app_context),
     user_id: str = Depends(get_current_user),
 ) -> dict[str, Any]:
-    tm = context.orchestrator.task_manager
-    task = await tm.get(task_id)
-    if task is None:
-        raise HTTPException(404, "Task not found")
-    if task.user_id != user_id:
-        raise HTTPException(404, "Task not found")
-    if task.confirmation is not None and task.confirmation.places:
-        tm.reading.answer(task, ())  # the question named them all, so "no" is the answer for all
-    await tm.cancel(task_id, reason=CONFIRMATION_DENIED)
-    return {"task_id": task_id, "status": "denied"}
-
-
-def _may_read(context: PAIAppContext, task: Task, user_id: str, places: list[str]) -> bool:
-    """Keep which places of its question the user allows. Returns whether the asking step itself may read.
-
-    Raises:
-        ConsentError: The question had no places, or not these.
-    """
-    if task.confirmation is None or not task.confirmation.places:
-        raise ConsentError("no_places", "this question is about one action")
+    """Decline a task that is waiting for confirmation: it ends and did nothing."""
+    answers = Answers(context.orchestrator)
     try:
-        may_read = bool(context.orchestrator.task_manager.reading.answer(task, places))
-    except ValueError as err:
-        raise ConsentError("unknown_place", str(err)) from err
-    context.orchestrator.security_manager.audit_read_places(task, user_id=user_id, allowed=places)
-    return may_read
+        await answers.deny(await answers.task_of(task_id, user_id))
+    except TaskNotFoundError as exc:
+        raise HTTPException(404, "Task not found") from exc
+    return {"task_id": task_id, "status": "denied"}
 
 
 @router.websocket("/{session_id}/stream")

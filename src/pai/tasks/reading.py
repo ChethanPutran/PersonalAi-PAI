@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -90,10 +90,12 @@ class ReadingApprovals:
             if run.question is not None:
                 run.question.closed.set()
 
-    async def check(self, task: Task) -> tuple[Reading, dict[str, tuple[ReadPlace, ...]]]:
+    async def check(
+        self, task: Task, waiting: Callable[[], AbstractAsyncContextManager[None]] = nullcontext
+    ) -> tuple[Reading, dict[str, tuple[ReadPlace, ...]]]:
         """Whether an answer already covers ``task``. If it has to ask, also the places to ask about, by id.
 
-        Waits while another step of the same script is asking. A step that gets places back has to call ``close`` when it
+        Waits while another step of the same script is asking, inside ``waiting``. A step that gets places back has to call ``close`` when it
         does not wait for the user any more."""
         run, place = self._find(task)
         if run is None or place is None:
@@ -103,7 +105,8 @@ class ReadingApprovals:
                 return (Reading.ALLOWED if run.answers[place] else Reading.DECLINED), {}
             if run.question is None:
                 break
-            await run.question.closed.wait()
+            async with waiting():
+                await run.question.closed.wait()
         run.question, run.asked_by = _Question(), task.id  # from here on the others wait
         try:
             run.question.places = await self._to_ask(run, place)

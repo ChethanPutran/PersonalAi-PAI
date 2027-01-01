@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import fnmatch
 import posixpath
+import random
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -22,7 +23,9 @@ from pai.planning.models import TaskSpec
 from pai.planning.script.compile import CompiledScript
 from pai.planning.script.models import Printed, ScriptFailure
 from pai.planning.script.runner import ScriptRunner
-from pai.tasks.models import TaskResult
+from pai.security.consent.models import ConfirmationInfo
+from pai.tasks.approval_groups import ApprovalGroup, ApprovalGroups, ApprovalGroupStatus
+from pai.tasks.models import Task, TaskResult
 from tests.planning.live import fleet
 
 LOGS = "/data/pai/logs"
@@ -158,6 +161,56 @@ class World:
 
 
 @dataclass
+class AskedWorld(World):
+    """Every step asks a user first, who answers in any order, some together and some by themselves."""
+
+    rng: random.Random = field(default_factory=random.Random)
+    declines: float = 0.0
+    groups: ApprovalGroups = field(init=False)
+    shown: list[ApprovalGroup] = field(default_factory=list)
+    declined: set[str] = field(default_factory=set)
+    answers: dict[str, asyncio.Event] = field(default_factory=dict)  # what waits for the user
+
+    def __post_init__(self) -> None:
+        self.groups = ApprovalGroups(self._tell)
+
+    def _tell(self, _event: str, data: dict[str, Any]) -> None:
+        group = ApprovalGroup.model_validate(data)
+        if group.status is ApprovalGroupStatus.OPEN:
+            self.shown.append(group)
+
+    async def user(self) -> None:
+        """Somebody who takes a while and then answers one of the questions that are there."""
+        while True:
+            for _ in range(self.rng.randint(1, 12)):
+                await asyncio.sleep(0)
+            if self.answers:
+                self.answers.pop(self.rng.choice(sorted(self.answers))).set()
+
+    async def run(self, task_spec: TaskSpec, context: ExecutionContext, wait: bool = True) -> TaskResult:
+        capability = task_spec.capability or ""
+        task = Task(
+            id=task_spec.id,
+            spec_id=task_spec.id,
+            name=task_spec.name,
+            user_id=context.user_id,
+            session_id="s",
+            capability=capability,
+            parameters=task_spec.parameters,
+            metadata=task_spec.metadata or {},
+            confirmation=ConfirmationInfo(capability=capability, plugin_id="p", device_id="d", risk="low"),
+        )
+        answer = self.answers[task.id] = asyncio.Event()
+        async with self.groups.asking(task, shared=True):
+            await answer.wait()
+        if self.rng.random() < self.declines:
+            self.declined.add(task.id)
+            return TaskResult(task_id=task.id, success=False, error="declined")
+        await self.groups.go_on(task)
+        return await super().run(task_spec, context, wait)
+
+
+@dataclass
 class Ran:
     """What came of a plan."""
 
@@ -181,5 +234,11 @@ async def run(
     for name, value in settings.items():
         setattr(scheduler, name, value)
     context = ExecutionContext(user_id="u", session_id="s")
-    result = await scheduler.execute(compiled.tasks, context, prior_outputs=prior, script=runner)
+    if not isinstance(world, AskedWorld):
+        result = await scheduler.execute(compiled.tasks, context, prior_outputs=prior, script=runner)
+        return Ran(world, result, await runner.printed(result.outcomes))
+    user = asyncio.create_task(world.user())
+    with world.groups.of_plan("u", "r", compiled.tasks) as steps:
+        result = await scheduler.execute(compiled.tasks, context, prior_outputs=prior, script=runner, approvals=steps)
+    user.cancel()
     return Ran(world, result, await runner.printed(result.outcomes))
