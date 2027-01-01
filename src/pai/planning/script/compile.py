@@ -22,20 +22,25 @@ from pai.planning.models import STEP_TITLE_MAX_CHARS, ScriptCall, ScriptCallForm
 from pai.planning.plan_links import link_made_files
 from pai.planning.planning_inputs import PlanningInputs
 from pai.planning.references import REF_KEY, computed
+from pai.planning.schedule_checks import SCHEDULE_CAPABILITY_ID
+from pai.planning.script.alone import NotAlone, stand_alone
 from pai.planning.script.bound import LIST_CONTAINERS, BoundValue, bound_value, refused_in_script
-from pai.planning.script.catalogue import TEMP, ScriptCatalogue
+from pai.planning.script.catalogue import NOTIFY, TEMP, NamedTool, ScriptCatalogue, ScriptTool
+from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
 from pai.planning.script.host import RunHost
-from pai.planning.script.interpreter import arguments_of
-from pai.planning.script.language import SCHEDULES
+from pai.planning.script.interpreter import arguments_of, printed
+from pai.planning.script.language import SCHEDULE_PARAMETERS
+from pai.planning.script.library import READS_THE_CLOCK
 from pai.planning.script.loops import Loops, rounds_of
-from pai.planning.script.models import ScriptClock, ScriptFailure
+from pai.planning.script.models import Printed, ScriptClock, ScriptFailure
 from pai.planning.script.program import Program
 from pai.planning.script.reader import UsedCall, read_script
 from pai.planning.script.record import ScriptRecord
 from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, SEND_FILE, WRITE_FILE
 from pai.planning.script.sites import CONTENT, Around, SiteUse, site_uses
 from pai.planning.script.table import label, makes_path, table_of, takes_file
+from pai.planning.script.when import TimeMistake, schedule_time
 from pai.planning.script.wording import when_it_runs
 from pai.security.risk.effects import CapabilityEffect, effect_of
 
@@ -46,8 +51,14 @@ _NO_DEVICE = "pai"
 _DELETE = "files.delete"
 _MAX_TEXT = 200
 _MAX_IN_TITLE = 60
-_NOT_YET = {Around.SCHEDULE: "something is scheduled"}
 _TITLES = {READ_FILE: "Reading {path}", WRITE_FILE: "Writing {path}", CREATE_FILE: "Writing {path}"}
+#: ``@at`` and ``@every`` as a tool: the step makes the schedule and does not run what is scheduled.
+_SCHEDULE = NamedTool(
+    ScriptTool(name="schedule", capability=SCHEDULE_CAPABILITY_ID, doing='Scheduling for "{when}": ')
+)
+NOTIFICATION = "notifications.send"
+#: What a schedule can never do (``ScheduleValidator``): it would make more of itself.
+_NOT_SCHEDULABLE = ("schedule.", "task.")
 _PLACE_IN_TITLE = re.compile(r"\{(\w+)\}")
 #: The replay could not say, because results are missing. Every other failure is a mistake of the script.
 _NO_ANSWER_YET = frozenset({ScriptErrorCode.UNDECIDED, ScriptErrorCode.VALUE_MISSING})
@@ -59,6 +70,7 @@ class ScriptNotSupported(ValueError):
     def __init__(self, text: str, line: int) -> None:
         """``line`` of the script."""
         super().__init__(f"line {line}: {text}")
+        self.text = text
         self.line = line
 
 
@@ -72,6 +84,10 @@ class ValueFromText(ScriptNotSupported):
 
 class ValueNotGiven(ScriptNotSupported):
     """A tool needs to be told something the script leaves open. The text is for the model, which can write it or ask."""
+
+
+class ScheduleMistake(ScriptNotSupported):
+    """What is scheduled cannot run on its own, or at no such time. The text is for the model, which can write it anew."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,14 +169,18 @@ class _Compiler:
         self._table = table_of(program, catalogue)
         self._host = RunHost(self._table)
         self._calls = {call.node: call for call in read_script(program, catalogue).calls}
+        self._scheduled = _scheduled_functions(program)
+        self._calls |= {node: _schedule_call(node, program) for node in self._scheduled}
         self._steps: dict[str, _Step] = {}
         self._made: frozenset[str] = frozenset()  # the calls that may be made
 
     def run(self) -> CompiledScript:
         """Make every task, then the order between them."""
+        # (a call in a scheduled function is no place of this script: it belongs to the schedule)
         uses = site_uses(self._program, self._catalogue)
         for use in uses:
-            self._refuse_what_is_not_built(use)
+            if use.needs_round_before:  # all rounds of a step run before the next step starts
+                raise NotInALoop("a call in a loop that depends on the round before", use.site.line)
         given = self._program.given
         found = [self._given_step(use) if use.site.id in given else self._step(use) for use in uses]
         self._made = frozenset(step.id for step in found if step is not None)
@@ -170,7 +190,7 @@ class _Compiler:
             if step.given:
                 self._steps[step.id] = step
                 continue
-            step.task = self._task(step)
+            step.task = self._schedule_task(step) if step.use.node in self._scheduled else self._task(step)
             step.places = self._places(step)
             step.effect = effect_of(step.call.capability, step.task.parameters)
             if step.in_loop:
@@ -188,16 +208,6 @@ class _Compiler:
         )
         return CompiledScript(tasks, record)
 
-    @staticmethod
-    def _refuse_what_is_not_built(use: SiteUse) -> None:
-        if use.site.tool in SCHEDULES:
-            raise ScriptNotSupported(_NOT_YET[Around.SCHEDULE], use.site.line)
-        for around, text in _NOT_YET.items():
-            if around in use.around:
-                raise ScriptNotSupported(text, use.site.line)
-        if use.needs_round_before:  # all rounds of a step run before the next step starts
-            raise NotInALoop("a call in a loop that depends on the round before", use.site.line)
-
     # -------------------------------------------------------------- one step
 
     def _given_step(self, use: SiteUse) -> _Step:
@@ -214,6 +224,8 @@ class _Compiler:
             raise ScriptNotSupported("a call the reader did not find", use.site.line)
         answer = arguments_of(self._program, use.site.id, self._host, self._clock)
         if isinstance(answer, ScriptFailure):
+            if answer.code not in _NO_ANSWER_YET and use.node in self._scheduled:
+                raise ScheduleMistake(f"the time of a schedule is written as text: {answer.text}", answer.line)
             if answer.code not in _NO_ANSWER_YET:
                 raise ScriptNotSupported(answer.text, answer.line)
             return self._undecided_step(use, call)
@@ -290,16 +302,84 @@ class _Compiler:
         if made_by:
             task.parameters["path"] = {REF_KEY: {"task": made_by}}
             task.depends_on = [made_by]
+        task.script = self._script_call(step, later)
+        return task
+
+    def _script_call(self, step: _Step, later: dict[str, str]) -> ScriptCall:
         decided = self._in_order(step.use.decided_by)
-        task.script = ScriptCall(
-            line=line,
+        return ScriptCall(
+            line=step.use.site.line,
             form=_form_of(step, decided),
             computed=later,
             reads=self._in_order(frozenset(chain.from_iterable(step.use.reads[name] for name in step.later))),
             decided_by=decided,
             in_try=step.use.in_try,
         )
+
+    # -------------------------------------------------------------- schedules
+
+    def _schedule_task(self, step: _Step) -> TaskSpec:
+        """The step that makes an ordinary schedule: one call, all of whose values are known now (PAI-ORCH-045, 5.1)."""
+        line, function = step.use.site.line, self._scheduled[step.use.node]
+        if step.in_loop:
+            raise ScriptNotSupported("a schedule is made in a loop", line)
+        if step.later:
+            raise ScriptNotSupported("the time of a schedule is worked out from a result", line)
+        if SCHEDULE_CAPABILITY_ID not in self._inputs.capabilities:
+            raise ScriptNotSupported("nothing can be scheduled here", line)
+        try:
+            time = schedule_time(step.use.site.tool, step.known.get("when"), step.known.get("tz"), self._clock)
+            alone = stand_alone(self._program, function)
+        except (TimeMistake, NotAlone) as err:
+            raise ScheduleMistake(str(err), line) from err
+        doing, what = self._only_call(alone, function.name, line)
+        title = self._title(step) + doing
+        task = checked_task(
+            step.id,
+            title if len(title) <= STEP_TITLE_MAX_CHARS else title[: STEP_TITLE_MAX_CHARS - 1] + "…",
+            SCHEDULE_CAPABILITY_ID,
+            {**what, **time.parameters()},
+            self._inputs,
+            later=frozenset(),
+            device=None,
+            goal=self._goal,
+        )
+        task.script = self._script_call(step, {})
         return task
+
+    def _only_call(self, script: str, name: str, line: int) -> tuple[str, dict[str, Any]]:  # Any: JSON parameters
+        """The title of the one call a scheduled function makes, and what ``schedule.create`` has to know of it."""
+        program = parse_script(script, self._catalogue, self._program.limits)
+        if not isinstance(program, Program):
+            raise ScriptNotSupported(f"`{name}` does not stand alone: {program[0].text}", line)
+        if program.asking:
+            raise ScheduleMistake(f"nobody is there to answer when `{name}` runs, so it cannot ask or end with more", line)
+        try:
+            alone = compile_script(program, self._catalogue, self._inputs, self._clock, self._goal)
+        except ValueNotGiven as err:
+            raise ValueNotGiven(err.text, line) from err
+        except ScriptNotSupported as err:
+            raise ScriptNotSupported(f"in `{name}`: {err.text}", line) from err
+        if any(str(made.capability).startswith(_NOT_SCHEDULABLE) for made in alone.tasks):
+            raise ScheduleMistake(f"`{name}` runs at its time and cannot make, change or delete schedules", line)
+        said = printed(program, RunHost(alone.record.table), self._clock)
+        task = alone.tasks[0] if len(alone.tasks) == 1 else None
+        known = task is not None and task.script is not None and not task.script.is_open
+        reads_clock = any(reference.name in READS_THE_CLOCK for reference in program.references.values())
+        if task is None or not known or reads_clock or not isinstance(said, Printed) or said.missing:
+            raise ScriptNotSupported(f"`{name}` works something out when it runs", line)
+        device = {"target_device_id": task.preferred_device} if task.preferred_device else {}
+        if task.capability == NOTIFICATION:
+            # A reminder. `notify` without a device means the user, wherever they are then.
+            anywhere = program.calls[0].tool == NOTIFY
+            told = {"title": task.parameters["title"], "body": task.parameters["message"]}
+            return str(task.name), {**told, **({} if anywhere else device)}
+        return str(task.name), {
+            "title": task.name,
+            "capability": task.capability,
+            "parameters": task.parameters,
+            **device,
+        }
 
     def _open_schema(self, step: _Step) -> dict[str, Any]:  # Any: a JSON schema
         """What the parameters that are worked out later have to fit. Kept with the plan: a tool can change."""
@@ -444,6 +524,24 @@ class _Compiler:
 
     def _in_order(self, names: frozenset[str]) -> tuple[str, ...]:
         return tuple(sorted(names & self._made, key=_number))
+
+
+def _scheduled_functions(program: Program) -> dict[ast.Call, ast.FunctionDef]:
+    """Every ``@at(...)`` and ``@every(...)``, and the function below it."""
+    return {
+        decorator: node
+        for node in ast.walk(program.tree)
+        if isinstance(node, ast.FunctionDef)
+        for decorator in node.decorator_list
+        if isinstance(decorator, ast.Call)
+    }
+
+
+def _schedule_call(node: ast.Call, program: Program) -> UsedCall:
+    """The line above a scheduled function as a call: its arguments are the time."""
+    named = {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg}
+    arguments = {**dict(zip(SCHEDULE_PARAMETERS, node.args, strict=False)), **named}
+    return UsedCall(node, program.references[node.func].name, _SCHEDULE, SCHEDULE_CAPABILITY_ID, arguments, {})
 
 
 def _form_of(step: _Step, decided: Sequence[str]) -> ScriptCallForm:

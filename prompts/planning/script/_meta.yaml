@@ -1,5 +1,5 @@
 id: planning.script
-current: v1.4.0
+current: v1.5.0
 description: >
   Turns a user goal into one short Python script that PAI reads, checks and compiles into a plan (script plans,
   PAI-ORCH-042 to 046). Output is the script only. Everything before "## CONTEXT" becomes the system message and is the
@@ -51,3 +51,8 @@ versions:
     notes: >
       A worded step of a skill (PAI-ORCH-044, section 7): what the steps before it returned, and the names the script can use
       for it. Without results_so_far, or with script_so_far, the text is the same as v1.3.0.
+  v1.5.0:
+    created_at: "2027-01-02"
+    notes: >
+      Schedules (PAI-ORCH-045, section 5.1): work for a time the goal names is not done now, a scheduled function reads what
+      it needs itself and cannot ask, and several days go in one @every. The rest is the text of v1.4.0.

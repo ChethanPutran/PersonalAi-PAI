@@ -144,6 +144,8 @@ def table_of(program: Program, catalogue: ScriptCatalogue) -> ScriptTable:
             if found is None:
                 raise ValueError(f"the script uses {reference.name}, which is no tool")
             tools[reference.name] = _tool(found, is_open=reference.kind is NameKind.OPEN)
+        elif reference.kind is NameKind.SCHEDULE:
+            tools[reference.name] = TableTool()  # gives nothing, and its time is written into the step
         elif reference.kind is NameKind.CONSTANT:
             constants[reference.name] = str(catalogue.constant(reference.name))
     devices = {name: device for name in names if (device := catalogue.device(name)) is not None}

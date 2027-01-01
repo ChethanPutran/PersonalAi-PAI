@@ -11,7 +11,7 @@
 | Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.14 |
+| Version | 1.15 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -174,6 +174,7 @@ Errors come back all at once, at most 2 corrections (`MAX_REPLANS`). A tool used
 |---|---|
 | A call in a loop that needs a result of the round before | JSON |
 | In one round: a change, followed by another call on the same device | JSON. All first calls run before all second calls, which would mix the rounds |
+| A schedule: one fixed call | An ordinary `schedule.create` step (PAI-ORCH-045, 5.5) |
 | A loop around a schedule, a schedule inside a function that takes arguments | JSON |
 | A construct whose phase is not built | JSON, no correction spent |
 
@@ -651,3 +652,4 @@ are byte for byte those of before.
 | 1.12 | 2027-01-02 | P6, part 3: a script looks first when the goal only describes a thing, and is written again when it chose nothing (section 7) |
 | 1.13 | 2027-01-02 | Two rules in 4.5: a folder of another device (ISS-0523), a file by a made-up name (ISS-0522) |
 | 1.14 | 2027-01-02 | P6, part 4: worded steps of skills as scripts, with the results of earlier steps by name; "Save as skill" keeps a computing request in the user's words (section 7). P6 is complete |
+| 1.15 | 2027-01-02 | Scheduled functions with one fixed call are compiled; the design is PAI-ORCH-045, 5.5 |

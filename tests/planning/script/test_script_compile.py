@@ -188,7 +188,7 @@ async def test_a_file_pai_holds_is_sent_by_reference(inputs: PlanningInputs) -> 
 @pytest.mark.parametrize(
     ("script", "why"),
     [
-        ("@every('day 09:00')\ndef job():\n    phone.notify('a', 'b')", "scheduled"),
+        ("@every('day 09:00')\ndef job():\n    print(server.df())", "works something out when it runs"),
         ("if len('a') > 5:\n    ask('?')\n    print('x')\nserver.cat(1 / 0)", "ZeroDivisionError"),
         ("temp.send('a.md', laptop)", "no earlier step made"),
         ("with temp.open('a.md', 'a') as f:\n    f.write('hi')", "cannot be added to"),
