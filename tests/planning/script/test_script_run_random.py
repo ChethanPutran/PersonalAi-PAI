@@ -37,7 +37,7 @@ class _Asked(Exception):
 
 @dataclass
 class Writer:
-    """Writes one random script without loops around tool calls, as the compiler takes them today."""
+    """Writes one random script. What it calls in a loop only reads, as the compiler takes them today."""
 
     rng: random.Random
     attempts: bool = True  # also `try`
@@ -53,7 +53,7 @@ class Writer:
         self.texts.append("state")
         self._listing()
         ways = [self._listing, self._read, self._count, self._write, self._notify, self._copy, self._both, self._stop]
-        ways += [self._branch, self._attempt] if self.attempts else [self._branch]
+        ways += [self._branch, self._loop, *([self._attempt] if self.attempts else [])]
         for _ in range(self.rng.randint(3, 9)):
             self.rng.choice(ways)()
         self.lines.append(f"print({', '.join(self.texts)})")
@@ -145,6 +145,30 @@ class Writer:
             self.lines.append("else:")
             self._block()
 
+    def _loop(self) -> None:
+        """A tool is called for every listed file; only the list that comes out is used after it."""
+        files, number, word = self.rng.choice(self.lists), self.count, self.rng.choice("oEx")
+        rows = self._name(self.texts)
+        if self.rng.random() < 0.3:
+            self.lines.append(f"{rows} = [server.grep_count('{word}', f.path) for f in {files} if f.size > {number}]")
+            return
+        self.lines += [f"{rows} = []", f"for file in {files}:"]
+        if self.rng.random() < 0.4:
+            self.lines += [f"    if file.size < {self.rng.randint(0, 40)}:", "        continue"]
+        self.lines.append(f"    found = server.grep_count('{word}', file.path)")
+        if self.rng.random() < 0.5:
+            self.lines += ["    if found > 1:", "        found = server.cat(file.path)[:9]"]
+        if self.attempts and self.rng.random() < 0.5:
+            path = self.rng.choice(("file.path", "'/data/pai/missing.txt'"))
+            self.lines += ["    try:", f"        found = f'{{found}} {{summarize(server.cat({path}))}}'"]
+            self.lines += ["    except ToolError as problem:", f"        {rows}.append(str(problem))"]
+        if self.rng.random() < 0.3:
+            self.lines += [
+                "    for word in ['o', 'ERROR']:",
+                f"        {rows}.append(server.grep_count(word, file.path))",
+            ]
+        self.lines.append(f"    {rows}.append((file.name, found))")
+
     def _stop(self) -> None:
         self.lines += [f"if len(str({self._text()})) % 5 == 0:", "    ask('Which one?')"]
 
@@ -195,9 +219,10 @@ async def inputs(tmp_path: Path) -> PlanningInputs:
     return await fleet_inputs(tmp_path)
 
 
-async def test_pai_does_what_python_does(inputs: PlanningInputs) -> None:
+@pytest.mark.parametrize("first", range(0, 4 * SCRIPTS, SCRIPTS))
+async def test_pai_does_what_python_does(first: int, inputs: PlanningInputs) -> None:
     asked_times = 0
-    for seed in range(SCRIPTS):
+    for seed in range(first, first + SCRIPTS):
         rng = random.Random(seed)
         script = Writer(rng).script()
         plain = World()
@@ -213,6 +238,16 @@ async def test_pai_does_what_python_does(inputs: PlanningInputs) -> None:
     assert 10 < asked_times < SCRIPTS - 10, "the scripts have to be of both kinds"
 
 
+class Unchanged(World):
+    """Its files stay as they are, so a write that is left out changes no later listing."""
+
+    def files_write(self, device: str, path: str, content: str, append: bool = False) -> dict[str, Any]:
+        return {"path": path, "bytes_written": len(content)}
+
+    def files_copy(self, device: str, source: str, destination: str) -> dict[str, Any]:
+        return {"source": source, "destination": destination}
+
+
 async def test_a_failed_read_changes_no_other_value(inputs: PlanningInputs) -> None:
     """What still runs after a failure gets the values it would have got without it. (``try`` is there to change them.)"""
     skipped = 0
@@ -220,12 +255,13 @@ async def test_a_failed_read_changes_no_other_value(inputs: PlanningInputs) -> N
         rng = random.Random(seed)
         plan = compiled(Writer(rng, attempts=False).script(), inputs)
         fails = rng.choice([task.id for task in plan.tasks if task.capability in READERS])
-        whole = await run(plan)
-        broken = await run(plan, World(fails={fails}))
+        whole = await run(plan, Unchanged())
+        broken = await run(plan, Unchanged(fails={fails}))
         for name, spec in broken.world.specs.items():
             same = whole.world.specs.get(name)
             assert same is not None and same.parameters == spec.parameters, (seed, name, fails)
-        skipped += len(broken.result.skipped)
+        gaps = sum(outcome.rounds.failed for outcome in broken.result.outcomes.values() if outcome.rounds)
+        skipped += len(broken.result.skipped) + gaps
     assert skipped > SCRIPTS / 3, "the failures have to matter"
 
 

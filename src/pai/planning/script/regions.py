@@ -60,6 +60,7 @@ class Regions:
     def _work_out(self, nodes: Sequence[ast.AST]) -> Region:
         region = Region(exits=self._exits(nodes, in_loop=False))
         sources: dict[str, set[str]] = {}  # name -> names whose value it may hold or hold a part of
+        held: dict[str, set[str]] = {}  # name -> names whose value is put into its list or dict
         for node in own_nodes(list(nodes)):
             match node:
                 case ast.Name(ctx=ast.Load()):
@@ -73,29 +74,29 @@ class Regions:
                     region.assigned.add(str(node.name))
                 case ast.Assign():
                     for target in node.targets:
-                        self._target(region, sources, target, node.value)
+                        self._target(region, sources, held, target, node.value)
                 case ast.AnnAssign(value=ast.expr() as value):
-                    self._target(region, sources, node.target, value)
+                    self._target(region, sources, held, node.target, value)
                 case ast.AugAssign():
                     if isinstance(node.target, ast.Name):
                         region.changed.add(node.target.id)  # `+=` on a list changes the list itself
                     else:
                         region.changed_inside |= _names(node.target)  # `rows[0] += [x]` changes the list in `rows`
-                    self._target(region, sources, node.target, node.value)
+                    self._target(region, sources, held, node.target, node.value)
                 case ast.For():
-                    self._target(region, sources, node.target, node.iter)
+                    self._target(region, sources, held, node.target, node.iter)
                 case ast.comprehension():
                     for name in _names(node.target):
                         sources.setdefault(name, set()).update(_names(node.iter))
                 case ast.withitem(optional_vars=ast.expr()):
-                    self._target(region, sources, node.optional_vars, node.context_expr)
+                    self._target(region, sources, held, node.optional_vars, node.context_expr)
                 case ast.Call(func=ast.Attribute(value=changed, attr=method)) if (
                     method in CHANGING_METHODS and not is_open(changed, self._program.references)
                 ):  # `server.open(...).write(text)` changes a file and no value of the script
-                    self._change(region, sources, changed, [*node.args, *node.keywords])
+                    self._change(region, held, changed, [*node.args, *node.keywords])
             if isinstance(node, ast.Call):
                 self._call(region, node)
-        _spread(region, sources)
+        _spread(region, sources, held)
         return region
 
     def _call(self, region: Region, node: ast.Call) -> None:
@@ -114,20 +115,27 @@ class Regions:
             else:
                 region.anything = True
 
-    def _target(self, region: Region, sources: dict[str, set[str]], target: ast.expr | None, value: ast.AST) -> None:
+    def _target(
+        self,
+        region: Region,
+        sources: dict[str, set[str]],
+        held: dict[str, set[str]],
+        target: ast.expr | None,
+        value: ast.AST,
+    ) -> None:
         if isinstance(target, ast.Name):
             region.assigned.add(target.id)
             sources.setdefault(target.id, set()).update(_names(value))
         elif isinstance(target, ast.Tuple | ast.List):
             for part in target.elts:
-                self._target(region, sources, part, value)
+                self._target(region, sources, held, part, value)
         elif isinstance(target, ast.Starred):
-            self._target(region, sources, target.value, value)
+            self._target(region, sources, held, target.value, value)
         elif isinstance(target, ast.Subscript):
-            self._change(region, sources, target.value, [value])
+            self._change(region, held, target.value, [value])
 
     def _change(
-        self, region: Region, sources: dict[str, set[str]], changed: ast.expr, added: Iterable[ast.AST]
+        self, region: Region, held: dict[str, set[str]], changed: ast.expr, added: Iterable[ast.AST]
     ) -> None:
         names = _names(changed)
         if isinstance(changed, ast.Name):
@@ -136,7 +144,7 @@ class Regions:
             region.changed_inside |= names
         for name in names:
             for node in added:
-                sources.setdefault(name, set()).update(_names(node))
+                held.setdefault(name, set()).update(_names(node))
 
     def _exits(self, nodes: Iterable[ast.AST], *, in_loop: bool) -> set[Exit]:
         exits: set[Exit] = set()
@@ -174,11 +182,14 @@ def _names(node: ast.AST) -> set[str]:
     return {inner.id for inner in ast.walk(node) if isinstance(inner, ast.Name)}
 
 
-def _spread(region: Region, sources: dict[str, set[str]]) -> None:
-    """A change through one name also changes what the name got its value from: ``for row in rows: row["x"] = 1``."""
-    todo = [source for name in region.changed | region.changed_inside for source in sources.get(name, ())]
+def _spread(region: Region, sources: dict[str, set[str]], held: dict[str, set[str]]) -> None:
+    """A change through one name also changes what the name got its value from: ``for row in rows: row["x"] = 1``.
+
+    What was put into a list changes only with a part of the list: ``rows.append(row)`` leaves ``row`` as it is."""
+    todo = [source for name in region.changed_inside for source in held.get(name, ())]
+    todo += [source for name in region.changed | region.changed_inside for source in sources.get(name, ())]
     while todo:
         name = todo.pop()
         if name not in region.changed_inside:
             region.changed_inside.add(name)
-            todo.extend(sources.get(name, ()))
+            todo.extend(sources.get(name, set()) | held.get(name, set()))

@@ -419,3 +419,18 @@ async def test_a_step_that_can_never_get_its_value_fails(inputs: PlanningInputs)
     ran = await run(plan)
     assert ran.result.failed == ["c2"]
     assert ran.world.notes == [("B", "b")]
+
+
+@pytest.mark.parametrize("before", ["ask('Which one?')", "if len('abc') == 3:\n    ask('Which one?')"])
+async def test_nothing_behind_a_question_that_is_certain_runs(before: str, inputs: PlanningInputs) -> None:
+    """Also not a step whose earlier steps the compiler left out."""
+    script = f"""
+{before}
+try:
+    server.cat("/data/pai/notes.txt")
+    server.cp("/data/pai/notes.txt", "/data/pai/copy.txt")
+except ToolError:
+    phone.notify("Copy", "it did not work")
+"""
+    plan = compiled(script, inputs)
+    assert plan.tasks == []

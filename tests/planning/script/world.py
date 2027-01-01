@@ -67,7 +67,7 @@ class World:
         for _ in range(self.slow()):
             await asyncio.sleep(0)
         try:
-            if self.fails & {task_spec.id, task_spec.capability}:
+            if self.fails & {task_spec.id, task_spec.id.partition("#")[0], task_spec.capability}:
                 raise ToolFailed("it did not work")
             tool: Callable[..., Any] = getattr(self, str(task_spec.capability).replace(".", "_"))
             output = tool(device, **task_spec.parameters)

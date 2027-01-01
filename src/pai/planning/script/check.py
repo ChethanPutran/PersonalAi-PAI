@@ -204,7 +204,7 @@ class _Checker:
 
     def _check_node(self, node: ast.AST) -> None:
         for name in _names_in(node):
-            if name.startswith("_"):
+            if name.startswith("_") and name != "_":  # `for _ in range(3)`
                 self._issue(self._with_line(node), f"the name `{name}` {NOT_AVAILABLE}", "a name cannot start with _")
         match node:
             case ast.Constant():

@@ -5,16 +5,22 @@ Light on purpose: the scheduler imports this and not the script package's interp
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from pai.planning.foreach import ForeachItemResult, ForeachResult
 from pai.tasks.failure import FailureClass
 
 if TYPE_CHECKING:
     from pai.planning.models import TaskSpec
+
+
+#: Metadata of one round of a step in a loop (set by the scheduler): ``{"parent", "index", "of"}``. Unlike an item of
+#: ``foreach``, a round may ask the user.
+SCRIPT_ROUND_KEY = "script_round"
 
 
 class StepOutcome(BaseModel):
@@ -27,6 +33,42 @@ class StepOutcome(BaseModel):
     error: str | None = Field(default=None, description="Why there is no result: it failed, was declined or skipped")
     device_id: str | None = Field(default=None, description="The device it ran on")
     untrusted: bool = Field(default=False, description="Its result may hold text an outsider wrote")
+    rounds: ForeachResult | None = Field(default=None, description="Of a step in a loop: how each round ended")
+
+    def round(self, key: tuple[int, ...]) -> ForeachItemResult | None:
+        """One round of a step in a loop, ``None`` when it was not made."""
+        return next((one for one in (self.rounds.results if self.rounds else ()) if one.round == key), None)
+
+    def outputs(self) -> Iterator[Any]:  # Any: what the capability returned
+        """Every result there is: one, or one per round that worked."""
+        if self.rounds is not None:
+            yield from (one.output for one in self.rounds.results if one.ok)
+        elif self.error is None:
+            yield self.output
+
+    @property
+    def has_gaps(self) -> bool:
+        """Whether a step in a loop worked, but not in every round."""
+        return self.error is None and self.rounds is not None and self.rounds.failed > 0
+
+
+class ScriptRunLimits(BaseModel):
+    """How much the loops of one plan may do (``security.authorization.script_*``)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    max_loops: int = Field(default=10, ge=1, description="Steps in loops one plan may have")
+    max_calls: int = Field(default=100, ge=1, description="Calls the loops of one run may make together")
+    max_concurrency: int = Field(default=4, ge=1, description="Rounds of one step running at once")
+
+    @classmethod
+    def from_config(cls, authorization: Any) -> ScriptRunLimits:  # Any: pai.config is not imported here
+        """The limits from a ``security.authorization`` config object."""
+        return cls(
+            max_loops=authorization.script_max_loops,
+            max_calls=authorization.script_max_calls,
+            max_concurrency=authorization.foreach_max_concurrency,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +100,22 @@ class Ready:
     records: list[dict[str, Any]] = field(default_factory=list)  # Any: what a trace may show of each value
 
 
-Prepared = NotNeeded | Blocked | NotYet | Ready
+@dataclass(frozen=True, slots=True)
+class Round:
+    """One round of a step in a loop: it can start, or why it cannot."""
+
+    key: tuple[int, ...]
+    start: Ready | Blocked | ScriptStepError
+
+
+@dataclass(frozen=True, slots=True)
+class Rounds:
+    """The step is in a loop: it runs once for each of these, in this order."""
+
+    rounds: list[Round]
+
+
+Prepared = NotNeeded | Blocked | NotYet | Ready | Rounds
 
 
 class ScriptStepError(ValueError):

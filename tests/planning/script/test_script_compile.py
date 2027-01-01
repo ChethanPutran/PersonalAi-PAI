@@ -186,8 +186,6 @@ async def test_a_file_pai_holds_is_sent_by_reference(inputs: PlanningInputs) -> 
 @pytest.mark.parametrize(
     ("script", "why"),
     [
-        ("for name in ['/a', '/b']:\n    server.cat(name)", "in a loop"),
-        ("x = [server.cat(name) for name in ['/a', '/b']]", "in a loop"),
         ("@every('day 09:00')\ndef job():\n    phone.notify('a', 'b')", "scheduled"),
         ("if len('a') > 5:\n    ask('?')\n    print('x')\nserver.cat(1 / 0)", "ZeroDivisionError"),
         ("temp.send('a.md', laptop)", "no earlier step made"),

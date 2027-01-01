@@ -86,6 +86,11 @@ class ScriptCall(BaseModel):
     decided_by: tuple[str, ...] = Field(default=(), description="Steps whose results can decide whether it runs")
     in_try: bool = Field(default=False, description="The script says what to do when it fails")
 
+    @property
+    def is_open(self) -> bool:
+        """Whether the script still has to say something: a value, whether the step is needed, or how often."""
+        return self.form is not ScriptCallForm.ONCE or bool(self.computed or self.decided_by)
+
 
 @dataclass
 class TaskSpec:

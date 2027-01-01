@@ -14,8 +14,9 @@ from pai.planning.artifacts import SELECTORS, file_reference_problem
 from pai.planning.coverage import coverage_issues
 from pai.planning.data_ops import selected_file_problem
 from pai.planning.foreach import ForeachLimits, spec_problem
-from pai.planning.models import Plan, TaskSpec
+from pai.planning.models import Plan, ScriptCallForm, TaskSpec
 from pai.planning.references import RefError, aggregate_problem, find_items, find_refs, is_computed, ref_denied
+from pai.planning.script.prepared import ScriptRunLimits
 from pai_trace.tracer import get_tracer
 
 
@@ -32,6 +33,8 @@ class PlanVerifier(Lifecycle):
     task_foreach = False
     #: The fan-out caps (security.authorization.foreach_*), set by the app context.
     foreach_limits = ForeachLimits()
+    #: The caps on loops in a script (security.authorization.script_*), set by the app context.
+    script_limits = ScriptRunLimits()
 
     def __init__(self, capability_router: CapabilityRouter) -> None:
         self.capability_router = capability_router
@@ -215,10 +218,12 @@ class PlanVerifier(Lifecycle):
                     issues.append(f"Task {task.id}: {why}")
         return issues
 
-    @staticmethod
-    def _validate_computed(plan: Plan) -> list[str]:
+    def _validate_computed(self, plan: Plan) -> list[str]:
         """Parameters a script works out later: only in a step of a script, and never where a reference is refused."""
         issues: list[str] = []
+        loops = sum(1 for task in plan.tasks if task.script is not None and task.script.form is ScriptCallForm.EACH)
+        if loops > self.script_limits.max_loops:
+            issues.append(f"{loops} tools are called in loops; at most {self.script_limits.max_loops} may be")
         ids = {task.id for task in plan.tasks}
         for task in plan.tasks:
             waiting = {name for name, value in task.parameters.items() if is_computed(value)}

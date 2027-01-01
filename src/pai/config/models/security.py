@@ -132,6 +132,15 @@ class AuthorizationConfig(BaseModel):
     foreach_max_items: int = Field(default=20, ge=1, le=100)
     foreach_max_concurrency: int = Field(default=4, ge=1, le=16)
     foreach_max_per_plan: int = Field(default=2, ge=1, le=8)
+    # The same for plans written as scripts (orchestration.plan_language; PAI-ORCH-044). How many rounds of a loop run
+    # at once is foreach_max_concurrency.
+    script_max_loops: int = Field(default=10, ge=1, le=40, description="Steps in loops one script plan may have.")
+    script_max_calls: int = Field(
+        default=100,
+        ge=1,
+        le=500,
+        description="Calls the loops of one script plan may make together. More fail; the list is never cut.",
+    )
     auth_policy: AuthorizationPolicy = Field(default=AuthorizationPolicy.DEFAULT_POLICY)
     rules: list[PolicyRuleConfig] = Field(default_factory=list)
 

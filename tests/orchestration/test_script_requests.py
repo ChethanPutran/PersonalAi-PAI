@@ -136,6 +136,28 @@ async def test_after_a_failure_the_reply_is_written_from_the_results(ask: Ask) -
     assert {entry["capability"] for entry in composed["prior_results"]} == {"files.list", "notifications.send"}
 
 
+EACH = f"""
+for file in server.ls("{LOGS}", pattern="*.log"):
+    print(file.name, server.grep_count("ERROR", file.path))
+"""
+
+
+async def test_a_loop_is_answered_by_what_it_prints(ask: Ask) -> None:
+    chat, _, result = await ask(f"how many ERROR lines has each log in {LOGS} on the server", EACH)
+    assert result["status"] == "completed"
+    assert chat.said == ["app.log 2\nweb.log 1"]
+
+
+async def test_a_round_that_failed_is_told(ask: Ask) -> None:
+    goal = f"how many ERROR lines has each log in {LOGS} on the server"
+    chat, _, _ = await ask(goal, EACH, world=World(fails={"c2#1"}))
+    assert chat.said == []
+    [composed] = chat.composed
+    assert composed["raw_answer"] == ""
+    counts = next(entry for entry in composed["prior_results"] if entry["spec_id"] == "c2")["output"]
+    assert [(one["ok"], one["error"]) for one in counts["results"]] == [(True, None), (False, "it did not work")]
+
+
 async def test_a_failure_the_script_handles_is_not_a_failed_request(ask: Ask) -> None:
     script = """
 try:
@@ -212,8 +234,8 @@ async def test_a_script_without_steps_is_only_its_reply(
 
 
 async def test_what_scripts_cannot_do_yet_is_planned_as_json(ask: Ask) -> None:
-    loop = f'for name in ["a", "b"]:\n    print(server.cat("{LOGS}/" + name))'
-    chat, plan, _ = await ask(f"show {LOGS}/a and {LOGS}/b on the server", loop, JSON_PLAN)
+    loop = f'for file in server.ls("{LOGS}"):\n    phone.notify("Log", file.name)'
+    chat, plan, _ = await ask(f"list {LOGS} on the server and notify my phone about each file", loop, JSON_PLAN)
     assert plan.metadata["planner"] == "default"
     assert chat.said == ["from json"]
 
