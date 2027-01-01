@@ -149,6 +149,10 @@ def test_an_offline_device_says_so(inputs: PlanningInputs) -> None:
     assert "offline" in catalogue.hint("tablet.ls")
 
 
+def test_writing_is_shown_with_open(catalogue: ScriptCatalogue) -> None:
+    assert catalogue.hint("laptop.write") == 'laptop.open(path, "w").write(text)'
+
+
 def test_folders_need_facts() -> None:
     (device,) = script_devices(
         [_device("x", "server")],

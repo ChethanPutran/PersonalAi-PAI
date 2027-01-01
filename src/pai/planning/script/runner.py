@@ -123,6 +123,16 @@ class ScriptRunner:
         return await asyncio.to_thread(printed, self._program, RunHost(self.record.table, outcomes), self.record.clock)
 
     @property
+    def wants_more(self) -> bool:
+        """Whether the script may end with ``more(...)``."""
+        return self._program.wants_more
+
+    @property
+    def goes_on(self) -> bool:
+        """Whether it followed another script of the same request, whose results it uses."""
+        return self._program.first_call > 1
+
+    @property
     def next_call(self) -> int:
         """The number the calls of a script after this one start with."""
         return self._program.first_call + len(self._program.calls)

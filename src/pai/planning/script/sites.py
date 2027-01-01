@@ -64,6 +64,10 @@ _LEAVES = "leaves:"  # + function: what decides whether it ends the script
 _NEW_VALUES = frozenset({"len", "str", "int", "float", "bool", "abs", "round", "any", "all", "isinstance"})
 #: These give a new list with the parts of the one they were given.
 _NEW_LISTS = frozenset({"sorted", "list", "reversed", "enumerate", "set", "tuple"})
+#: These only look at the items through the function they are given: nothing gets into the list by it.
+_PICKS = frozenset({"min", "max"})
+_ORDERING = _PICKS | {"sorted"}
+_SORT = "sort"
 _NEW_TEXTS = frozenset(
     {"join", "strip", "lstrip", "rstrip", "split", "splitlines", "lower", "upper", "title", "replace", "strftime"}
     | {"startswith", "endswith", "isoformat", "count"}
@@ -475,12 +479,20 @@ class _Walk:
         for part in (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,):
             self._value(part, control, around)
 
-    def _lambda(self, node: ast.Lambda, given: _Sources, control: _Sources, around: frozenset[Around]) -> None:
+    def _lambda(
+        self,
+        node: ast.Lambda,
+        given: _Sources,
+        control: _Sources,
+        around: frozenset[Around],
+        ties: _Ties | None = None,
+    ) -> None:
+        """``ties``: what its parameters have to do with the names of the script, when that is known."""
         for default in (*node.args.defaults, *filter(None, node.args.kw_defaults)):
             given |= self._sources(default)
         for name in map(self._variables.of, _parameters(node.args)):
             self._names.flow(name, given)
-            self._names.tie(name, _any_of(given))
+            self._names.tie(name, _any_of(given) if ties is None else ties)
         self._value(node.body, control | given, around | {Around.LOOP})
 
     def _give_away(self, function: str, given: _Sources, control: _Sources, around: frozenset[Around]) -> None:
@@ -508,16 +520,28 @@ class _Walk:
             others |= self._sources(node.func)
         for part in parts:
             if isinstance(part, ast.Lambda):
-                self._lambda(part, others, control, around)
+                self._lambda(part, others, control, around, self._ties_of_items(node))
             elif isinstance(part, ast.Name) and part.id in self._functions:
                 self._give_away(part.id, others, control, around)
             else:
                 self._value(part, control, around)
         if isinstance(node.func, ast.Attribute) and node.func.attr in CHANGING_METHODS:
-            self._change(node.func.value, parts, control)
+            if node.func.attr == _SORT:  # the order changes, by what the key is made from
+                self._change(node.func.value, (), control | others)
+            else:
+                self._change(node.func.value, parts, control)
             opened = chained_open(node, self._program.references)
             if opened is not None and node.func.attr == WRITE_METHOD:
                 self._calls[opened].given[CONTENT] = others - {opened}  # the file itself is not part of the text
+
+    def _ties_of_items(self, node: ast.Call) -> _Ties | None:
+        """The ties of an item that ``sorted(rows, key=...)`` or ``rows.sort(key=...)`` hands to its function."""
+        rows: ast.expr | None = None
+        if isinstance(node.func, ast.Attribute) and node.func.attr == _SORT:
+            rows = node.func.value
+        elif isinstance(node.func, ast.Name) and node.func.id in _ORDERING and len(node.args) == 1:
+            rows = node.args[0]
+        return None if rows is None else {(name, _Tie.PART) for name in self._means(rows)}
 
     def _call_function(
         self, function: ast.FunctionDef, node: ast.Call, control: _Sources, around: frozenset[Around]
@@ -599,6 +623,8 @@ class _Walk:
             case ast.Attribute() | ast.Subscript() if _is_path(node):
                 tie = _Tie.SHARES if isinstance(node, ast.Subscript) and _is_slice(node.slice) else _Tie.PART
                 return {(name, tie) for name in self._means(_root(node))}
+            case ast.Call() if _picks_item(node) and _is_path(node.args[0]):
+                return {(name, _Tie.PART) for name in self._means(_root(node.args[0]))}
             case ast.Call() if self._makes_new_list(node) and len(node.args) == 1 and _is_path(node.args[0]):
                 return {(name, _Tie.SHARES) for name in self._means(_root(node.args[0]))}
             case _:
@@ -655,6 +681,11 @@ def _parts_of(ties: _Ties) -> _Ties:
 
 def _any_of(sources: _Sources) -> _Ties:
     return {(source, _Tie.ANY) for source in sources if isinstance(source, str) and source != _ANYTHING}
+
+
+def _picks_item(node: ast.Call) -> bool:
+    """``max(rows, key=...)``: one of the items."""
+    return isinstance(node.func, ast.Name) and node.func.id in _PICKS and len(node.args) == 1
 
 
 def _is_path(node: ast.AST) -> bool:

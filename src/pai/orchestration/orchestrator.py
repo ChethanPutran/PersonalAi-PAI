@@ -75,7 +75,7 @@ from pai.orchestration.retry_request import (
     RetryOffers,
     RetryTurn,
 )
-from pai.orchestration.script_recovery import ScriptRecovery
+from pai.orchestration.script_continuation import ScriptContinuation
 from pai.orchestration.script_reply import SaidAs, answer_of
 from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
 from pai.orchestration.state_snapshot import capture_state_snapshot
@@ -1520,8 +1520,7 @@ class TaskOrchestrator(Manager):
             if not allow_replan or self.is_cancel_requested(context.request_id):
                 pass
             elif run.script is not None:
-                if self.replan_on_failure:
-                    await ScriptRecovery(self).repair(run)
+                await ScriptContinuation(self, run).go_on()
             else:
                 explored = await ExploreRepair(self).repair(run, context_outputs)
                 if self.replan_on_failure and not explored:

@@ -1,6 +1,6 @@
 """The calls the scripts of one request made, and which of them a new script need not make again (PAI-ORCH-044, section 7).
 
-When a script goes on after a failure, the model writes the whole script again. A call that is done is not made a second
+When a script goes on after a failure or after `more(...)`, the model writes the whole script again. A call that is done is not made a second
 time: its result is used, each at most once. A call that failed the same way is not made again either.
 
 The scheduler asks right before it starts a call, when every value is known, so this holds for values a script works out
@@ -15,6 +15,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from pai.planning.foreach import CHILD_SEPARATOR
 from pai.planning.models import TaskSpec
 from pai.planning.recovery import REPLANNABLE, failure_class_of
 from pai.planning.script.table import takes_file
@@ -29,7 +30,8 @@ class _Made:
 
     spec: TaskSpec  # with the values it was made with
     result: TaskResult
-    stage: int
+    stage: int  # of the request, for the entry in the results
+    turn: int  # which script of the request made it, counted from 1
     changes: bool
     used: bool = False  # by the script that runs now
 
@@ -38,24 +40,36 @@ class _Made:
         return _key(self.spec)
 
 
+@dataclass(frozen=True, slots=True)
+class Ended:
+    """A call of the script that runs now: made, or taken from an earlier script."""
+
+    spec: TaskSpec  # with the values it was made with
+    result: TaskResult
+
+
 @dataclass
 class CallLog:
     """Everything that was called for one request."""
 
     _made: list[_Made] = field(default_factory=list)
     _stage: int = 1
+    _turn: int = 1
     _changed: bool = False  # the script that runs now changed something itself
     _touched: set[str] = field(default_factory=set)  # the files and folders it did that to
+    _ended: dict[str, Ended] = field(default_factory=dict)  # every call of the script that runs now, by step and round
 
     @property
     def goes_on(self) -> bool:
         """Whether the script that runs now follows another one."""
-        return bool(self._stage > 1)
+        return bool(self._turn > 1)
 
     def go_on(self, stage: int) -> None:
         """A new script starts, as this stage of the request. Every result so far is there for it."""
         self._stage, self._changed = stage, False
+        self._turn += 1
         self._touched.clear()
+        self._ended.clear()
         for call in self._made:
             call.used = False
 
@@ -63,7 +77,13 @@ class CallLog:
         """The result of a call that need not be made, ``None`` when it has to be made.
 
         ``spec`` has the values it would be made with."""
-        before = [call for call in self._made if call.stage < self._stage and call.key == _key(spec)]
+        known = self._known(spec)
+        if known is not None:
+            self._ended[spec.id] = Ended(spec, known)
+        return known
+
+    def _known(self, spec: TaskSpec) -> TaskResult | None:
+        before = [call for call in self._made if call.turn < self._turn and call.key == _key(spec)]
         done = next((call for call in before if call.result.success and not call.used), None)
         if done is not None and self._still_true(done):
             done.used = True
@@ -76,7 +96,8 @@ class CallLog:
     def keep(self, spec: TaskSpec, result: TaskResult) -> None:
         """A call was made and ended."""
         changes = effect_of(spec.capability or "", spec.parameters) is not CapabilityEffect.READS
-        self._made.append(_Made(spec, result, self._stage, changes))
+        self._made.append(_Made(spec, result, self._stage, self._turn, changes))
+        self._ended[spec.id] = Ended(spec, result)
         if changes and result.success:
             self._changed = True
             self._touched |= _paths_of(spec)
@@ -108,14 +129,14 @@ class CallLog:
         """What earlier scripts changed and the last one does not mention, as results of the plan: it happened, so the
         reply has to know."""
         for call in self._made:
-            if call.stage < self._stage and call.changes and call.result.success and not call.used:
+            if call.turn < self._turn and call.changes and call.result.success and not call.used:
                 entry = call.result.model_dump(mode="json")
                 yield {**entry, "spec_id": call.spec.id, "capability": call.spec.capability, "stage": call.stage}
 
-    def as_made(self, tasks: Iterable[TaskSpec]) -> list[TaskSpec]:
-        """The steps with the values they were last called with, for those that were called."""
-        made = {call.spec.id: call.spec for call in self._made if call.stage == self._stage}
-        return [made.get(task.id, task) for task in tasks]
+    def ended(self, step: str) -> list[Ended]:
+        """The calls of one step: one, or one per round in the order of the rounds."""
+        rounds = [name for name in self._ended if name == step or name.startswith(f"{step}{CHILD_SEPARATOR}")]
+        return [self._ended[name] for name in sorted(rounds, key=lambda name: (len(name), name))]
 
     def _still_true(self, done: _Made) -> bool:
         """What was read may be different after the new script changed something. What was changed stays changed, unless
@@ -152,4 +173,4 @@ def _overlap(one: str, two: str) -> bool:
     return one == two or one.startswith(f"{two.rstrip('/')}/") or two.startswith(f"{one.rstrip('/')}/")
 
 
-__all__ = ["CallLog"]
+__all__ = ["CallLog", "Ended"]

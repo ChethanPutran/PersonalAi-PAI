@@ -10,13 +10,16 @@ from pai.planning.script.dates import date_format_problem
 from pai.planning.script.errors import ScriptErrorCode, ScriptRunError
 from pai.planning.script.language import (
     ALLOWED_NODES,
+    ENDS,
     METHOD_HINTS,
     MODULES,
+    MORE,
     NAME_HINTS,
     NOT_AVAILABLE,
     OPEN,
     OPEN_IGNORED_OPTIONS,
     OPEN_PARAMETERS,
+    PARAMETER_HINTS,
     PRINT,
     PRINT_OPTIONS,
     READ_METHODS,
@@ -399,8 +402,10 @@ class _Checker:
                 done.update(_chain(node))
 
     def _reference(self, name: str) -> Reference | None:
-        if name in (PRINT, NameKind.ASK):
-            return Reference(NameKind(name), name)
+        if name == PRINT:
+            return Reference(NameKind.PRINT, name)
+        if name in ENDS:
+            return Reference(NameKind.ASK, name)
         if name in SCHEDULES:
             return Reference(NameKind.SCHEDULE, name)
         if name.endswith(f".{OPEN}") and self._names.is_tool(name):
@@ -476,7 +481,8 @@ class _Checker:
                     self._issue(node, "print only takes `sep` and `end`")
             case NameKind.ASK:
                 if len(node.args) != 1 or keywords:
-                    self._issue(node, "ask takes one text", 'ask("Which folder?")')
+                    example = 'more("which log looks worst")' if reference.name == MORE else 'ask("Which folder?")'
+                    self._issue(node, f"{reference.name} takes one text", example)
             case NameKind.LIBRARY if reference.name == "next":
                 if not node.args or not isinstance(node.args[0], ast.GeneratorExp):
                     self._issue(node, "`next` only takes a generator", "next((x for x in items if ...), None)")
@@ -487,7 +493,9 @@ class _Checker:
         for keyword in node.keywords:
             if keyword.arg and keyword.arg not in parameters:
                 known = ", ".join(parameters) or "nothing"
-                self._issue(node, f"`{name}` has no parameter `{keyword.arg}`", f"it takes: {known}")
+                other = PARAMETER_HINTS.get(keyword.arg)
+                hint = f"it takes: {known}" + (f"; {other}" if other else "")
+                self._issue(node, f"`{name}` has no parameter `{keyword.arg}`", hint)
             if keyword.arg in parameters[: len(node.args)]:
                 self._issue(node, f"`{name}` gets `{keyword.arg}` twice")
 
@@ -510,7 +518,10 @@ class _Checker:
             or parent.attr not in usable
             or not (isinstance(called, ast.Call) and called.func is parent)
         ):
-            self._issue(node, "a file is used where it is opened", f"with {name}(path) as f:, or {name}(path).read()")
+            opened, use = (f'{name}(path, "{mode or "w"}")', f"{WRITE_METHOD}(text)")
+            if mode == READ_MODE:
+                opened, use = f"{name}(path)", "read()"
+            self._issue(node, "a file is used where it is opened", f"with {opened} as f:, or {opened}.{use}")
 
     def _functions_that_reach_outside(self) -> tuple[set[str], frozenset[str]]:
         """Names of the functions that call a tool, print or ask, themselves or through another one."""

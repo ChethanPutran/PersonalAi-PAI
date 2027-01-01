@@ -134,6 +134,8 @@ class Writer:
             f"pick(rows[{self._number(1)} % 2]).append({value})",
             f"(pick if {self._condition(1)} else (lambda row: ys))(xs).append({value})",
             f"pick = pick if {self._condition(1)} else (lambda row: ys)",
+            f"xs.sort(key=lambda v: {self._number(1)} - v)",
+            f"rows.sort(key=lambda row: row.append({value}) or len(row))",
             f"add_x({value})",
             f"add_y({value})",
             f"(add_x if {self._condition(1)} else add_y)({value})",

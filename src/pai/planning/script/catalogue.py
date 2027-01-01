@@ -26,7 +26,7 @@ from pai.planning.script.kinds import (
     kind_of_schema,
     schema_at,
 )
-from pai.planning.script.language import MODULES, OPEN, OPEN_PARAMETERS, RESERVED_NAMES
+from pai.planning.script.language import MODULES, OPEN, OPEN_PARAMETERS, RESERVED_NAMES, WRITE_METHOD
 from pai.planning.script.shell_names import (
     CREATE_FILE,
     FAMILIES,
@@ -220,6 +220,8 @@ class ScriptCatalogue:
             return self._hint_without_device(name)
         if not device.online:
             return f"{device.name} is offline; say so with print, or use another device"
+        if rest == WRITE_METHOD:
+            return f'{device.name}.{OPEN}(path, "w").{WRITE_METHOD}(text)'
         if not rest:
             return f"{device.name} is a device: {device.name}.ls(path)"
         here = [tool for tool, places in self._where.items() if device in places]

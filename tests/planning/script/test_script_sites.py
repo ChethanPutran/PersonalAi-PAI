@@ -119,6 +119,10 @@ def _uses(script: str) -> dict[str, SiteUse]:
         ("a = server.cat('/a')\nwith server.open('/b', 'w') as f:\n    f.write(a)", "c2", {"path": set(), "mode": set(), "content": {"c1"}}, set()),
         ("a = server.cat('/a')\nserver.open('/b', 'w').write(a)", "c2", {"path": set(), "mode": set(), "content": {"c1"}}, set()),
         ("a = server.ls('/a')\nb = sorted(a, key=lambda f: f.size)\nserver.cat(b[0].path)", "c2", {"path": {"c1"}}, set()),
+        # found is sorted after the loop: no round of c2 needs a result of c2
+        ("b = []\nfor f in server.ls('/a'):\n    b.append((f.name, server.cat(f.path)))\nb.sort(key=lambda x: x[1])", "c2", {"path": {"c1"}}, {"c1"}),
+        ("b = []\nfor f in server.ls('/a'):\n    b.append((f.name, server.cat(f.path)))\nc = max(b, key=lambda x: x[1])", "c2", {"path": {"c1"}}, {"c1"}),
+        ("a = server.cat('/a')\nb = ['/x', '/y']\nb.sort(key=lambda x: x in a)\nserver.cat(b[0])", "c2", {"path": {"c1"}}, set()),
     ],
 )  # fmt: skip
 def test_what_a_call_depends_on(script: str, site: str, reads: dict[str, set[str]], decided: set[str]) -> None:

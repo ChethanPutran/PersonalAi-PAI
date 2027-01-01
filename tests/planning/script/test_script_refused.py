@@ -78,6 +78,22 @@ def test_a_method_models_reach_for_gives_its_hint(name: str) -> None:
     assert METHOD_HINTS[name] in [issue.hint for issue in issues(f"a = 'x'\nb = a.{name}(1)")]
 
 
+@pytest.mark.parametrize(
+    ("text", "form"),
+    [
+        ("a = server.open('p')\nb = a.read()", "with server.open(path) as f:, or server.open(path).read()"),
+        ("a = server.open('p', 'w')\na.write('x')", 'with server.open(path, "w") as f:, or server.open(path, "w").write(text)'),
+        ("a = server.open('p', 'a')\na.write('x')", 'with server.open(path, "a") as f:, or server.open(path, "a").write(text)'),
+    ],
+)
+def test_a_file_kept_in_a_name_is_told_the_form_it_needs(text: str, form: str) -> None:
+    assert form in [issue.hint for issue in issues(text)]
+
+
+def test_a_parameter_of_another_tool_names_that_tool() -> None:
+    assert any("cat(path, tail=5)" in issue.hint for issue in issues("server.grep_count('x', '/a', tail=5)"))
+
+
 ESCAPES = [
     "a = ().__class__",
     "a = ().__class__.__mro__[1].__subclasses__()",

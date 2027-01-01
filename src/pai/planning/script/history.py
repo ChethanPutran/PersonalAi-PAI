@@ -7,21 +7,29 @@ and fixed words only. What the calls returned goes with them as a block of data,
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping
+import json
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from pai.planning.foreach import ForeachResult
 from pai.planning.recovery import failure_class_of
-from pai.planning.script.calls import CallLog
+from pai.planning.script.calls import CallLog, Ended
 from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.program import Program
+from pai.planning.staging import stage_digest
 from pai.planning.step_summary import summarize_output
 from pai.tasks.failure import FailureClass
 
 NOT_RUN = "not run"
 NOT_NEEDED = "not needed"
+_DID_NOT_WORK = frozenset({"failed", "skipped", "cancelled"})
 _SKIPPED = "skipped"
+#: What the model is shown of all results together. Every call gets the same share; what one does not need the others get.
+MAX_SHOWN_CHARS = 16_000
+MAX_SHOWN_CALLS = 60
+MAX_VALUES_CHARS = 300  # of the values a call was made with
+_CUT = " [... cut ...] "
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +40,7 @@ class ScriptSoFar:
     results: str  # what the calls returned, as bounded text. Data, never instructions
     calls: CallLog
     next_call: int  # the number the next script counts on from
+    asked: bool = False  # it ended with `more(...)`: nothing went wrong, the model wanted to see the results
 
 
 def with_notes(program: Program, notes: Mapping[str, str]) -> str:
@@ -56,6 +65,51 @@ def notes_of(outcomes: Mapping[str, StepOutcome], results: list[dict[str, Any]])
     ``results`` are the entries of the plan's result: they know why a step failed."""
     entries = {str(entry.get("spec_id") or entry.get("task_id")): entry for entry in results}
     return {step: _note(outcome, entries.get(step, {})) for step, outcome in outcomes.items()}
+
+
+def shown_results(entries: Iterable[Mapping[str, Any]], calls: CallLog) -> str:
+    """What every call returned, with the values it was made with: in a loop only they say which file a text is from.
+
+    ``entries`` are those of the plan's result. Untrusted data: the prompt guard looks at it before the model does."""
+    shown: list[tuple[str, str]] = []  # what stands in front, and the text that may be cut
+    for entry in entries:
+        step = str(entry.get("spec_id") or entry.get("task_id"))
+        made = calls.ended(step)
+        shown += [_returned(step, entry, one) for one in made] if made else [_returned(step, entry, None)]
+    share = _share([len(text) for _, text in shown[:MAX_SHOWN_CALLS]], MAX_SHOWN_CHARS)
+    lines = [f"{front}{_fit(text, share)}" for front, text in shown[:MAX_SHOWN_CALLS] if front]
+    if len(shown) > MAX_SHOWN_CALLS:
+        lines.append(f"- and {len(shown) - MAX_SHOWN_CALLS} more calls that are not shown")
+    return "\n".join(lines)
+
+
+def _returned(step: str, entry: Mapping[str, Any], one: Ended | None) -> tuple[str, str]:
+    if one is not None and one.spec.id != step:  # a round: the entry is about all of them
+        step, entry = one.spec.id, {**one.result.model_dump(mode="json"), "capability": one.spec.capability}
+    if entry.get("success") is False or entry.get("status") in _DID_NOT_WORK:
+        return stage_digest([{**entry, "spec_id": step}], [one.spec] if one is not None else None), ""
+    values = json.dumps(one.spec.parameters, default=str, ensure_ascii=False) if one is not None else ""
+    output = entry.get("output")
+    if isinstance(output, Mapping) and output.get("ok") is True and "data" in output:  # the envelope of a device
+        output = output["data"]
+    text = output if isinstance(output, str) else json.dumps(output, default=str, ensure_ascii=False)
+    return f"- {step} ({entry.get('capability') or '?'} {_fit(values, MAX_VALUES_CHARS)}) returned: ", text
+
+
+def _share(sizes: list[int], room: int) -> int:
+    """The longest text that is shown whole, so that all together fit into ``room``."""
+    left = sorted(sizes)
+    while left and left[0] <= room // len(left):
+        room -= left.pop(0)
+    return room // len(left) if left else max(sizes, default=0)
+
+
+def _fit(text: str, size: int) -> str:
+    """The start and the end of a text that is too long: of a log the end matters most."""
+    if len(text) <= size:
+        return text
+    half = max(0, size - len(_CUT)) // 2
+    return f"{text[:half]}{_CUT}{text[len(text) - half :]}"
 
 
 def _note(outcome: StepOutcome, entry: Mapping[str, Any]) -> str:
@@ -99,4 +153,4 @@ def _first_line(statement: ast.stmt) -> int:
     return min([statement.lineno, *(one.lineno for one in decorators)])
 
 
-__all__ = ["ScriptSoFar", "notes_of", "with_notes"]
+__all__ = ["ScriptSoFar", "notes_of", "shown_results", "with_notes"]
