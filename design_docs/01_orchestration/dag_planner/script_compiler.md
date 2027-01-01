@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 and P6 pending |
+| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). Of P4, conditions and `try` are built; loops and the question for reading come next. P6 pending |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-01 |
-| Version | 1.6 |
+| Version | 1.7 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -344,6 +344,17 @@ sets of 5.1 and not from the actual path through the script, so it can only be t
 Tests: `test_script_run.py` on simulated devices (`tests/planning/script/world.py`), and `test_script_run_random.py`: 150 random scripts run with random delays and do the same as real Python (files, notifications, printed
 text, questions); after a failed read, every step that still runs gets the values it would have got without the failure.
 
+**Built (P4, conditions and `try`)** on 2027-01-01. What is new:
+
+- **A call under a condition** has the form `MAYBE`, and runs when the condition is known. One whose condition is known to be false before anything ran is no step.
+- **A failure the script handles is not the plan's.** A call in the body of a `try` with an `except` has `in_try`. When it fails, or is skipped, it stands in `DagResult.handled`, and the plan still completes. The outcome check
+  leaves it out, and the reply is written by the model from the printed text and all results, because `except ToolError: pass` may be followed by `print("copied")`. A call in `except`, `else` or `finally` is not covered by that
+  `try`, and a function counts per place where it is used.
+- **The text of an error is untrusted** when the result would have been: `except ToolError as e` can put it into a note.
+- **A step can turn out to need one more result.** The order comes from `script/sites.py`, the values from the interpreter. Where the interpreter is more careful, `prepare` answers `NotYet`: the step waits for that result too,
+  counts it as read (so it can be marked untrusted) and asks again. In 12,793 steps of random scripts this was needed 29 times. Two steps that would wait for each other fail instead.
+- Fixed on the way: `server.open(p, "w").write(text)` counted as changing the list `text` was made from.
+
 ### 6.4 Reply
 
 | Situation | Reply |
@@ -507,3 +518,4 @@ are byte for byte those of before.
 | 1.4 | 2027-01-01 | P3, part 1: section 5 built for straight scripts. New rule in 5.4: nothing is deleted after its copy failed |
 | 1.5 | 2027-01-01 | P3, part 2: 6.1 to 6.3 built for straight scripts, each with what differs. The record keeps the tools and devices of its script. A call that is never made is no step |
 | 1.6 | 2027-01-01 | P3, part 3: the setting, the fallback, the reply, resume, "try again" and the plan view, each with what differs |
+| 1.7 | 2027-01-01 | P4, part 1: conditions and `try` (after 6.3) |

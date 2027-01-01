@@ -52,6 +52,7 @@ class RunOfScript(Protocol):
 
     tool_tasks: list[TaskSpec]
     failed: list[str]
+    handled: list[str]
     outcomes: dict[str, StepOutcome]
 
 
@@ -76,7 +77,8 @@ def _judged(script: ScriptRunner, run: RunOfScript, said: Printed | ScriptFailur
         return ScriptAnswer(SaidAs.QUESTION, text[:MAX_SAID_CHARS], without_links(said.question))
     if not text:
         return ScriptAnswer(SaidAs.NOTHING)
-    if said.has_data or len(text) > MAX_SAID_CHARS or _is_partial(script, run.tool_tasks, run.outcomes):
+    # The script had an answer to a failure, but it may have printed "copied" all the same: the results are told too.
+    if run.handled or said.has_data or len(text) > MAX_SAID_CHARS or _is_partial(script, run.tool_tasks, run.outcomes):
         return ScriptAnswer(SaidAs.MATERIAL, text)
     return ScriptAnswer(SaidAs.REPLY, text)
 

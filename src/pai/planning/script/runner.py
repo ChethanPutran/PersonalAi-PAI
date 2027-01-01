@@ -32,7 +32,7 @@ from pai.planning.script.host import RunHost, seen
 from pai.planning.script.interpreter import arguments_of, printed
 from pai.planning.script.language import LANGUAGE_VERSION
 from pai.planning.script.models import MissingReason, PreparedCall, Printed, ScriptFailure, ScriptLimits
-from pai.planning.script.prepared import Blocked, NotNeeded, Prepared, Ready, ScriptStepError, StepOutcome
+from pai.planning.script.prepared import Blocked, NotNeeded, NotYet, Prepared, Ready, ScriptStepError, StepOutcome
 from pai.planning.script.program import Program
 from pai.planning.script.record import SCRIPT_KEY, ScriptRecord, digest
 from pai.planning.script.shell_names import ResultView
@@ -246,11 +246,13 @@ class _Listed:
     name: str  # of a listing that looks into folders: "2026/a.log"
 
 
-def _no_answer(failure: ScriptFailure) -> Blocked:
+def _no_answer(failure: ScriptFailure) -> Blocked | NotYet:
     """Nothing to start: because a step before it has no result, or because of the script itself."""
-    if failure.cause is not None and failure.cause.reason is MissingReason.FAILED:
-        return Blocked(failure.cause.source.site)
-    raise ScriptStepError(failure.code, failure.line, failure.text)
+    problem = ScriptStepError(failure.code, failure.line, failure.text)
+    if failure.cause is None:
+        raise problem
+    step = failure.cause.source.site
+    return Blocked(step) if failure.cause.reason is MissingReason.FAILED else NotYet(step, problem)
 
 
 def _pieces_of(program: Program) -> frozenset[str]:

@@ -310,3 +310,112 @@ async def test_without_its_script_a_step_fails(inputs: PlanningInputs) -> None:
     result = await scheduler.execute(tasks, ExecutionContext(user_id="u", session_id="s"))
     assert result.failed == ["c2"]
     assert world.notified == []
+
+
+_BRANCHES: list[tuple[str, list[str], str]] = [
+    # a script, the steps it does not come to, and what it prints
+    (
+        """
+count = server.grep_count("ERROR", "/data/pai/logs/app.log")
+if count > 5:
+    phone.notify("Bad", f"{count} errors")
+    state = "many"
+elif count:
+    laptop.notify("Some", f"{count} errors")
+    state = "some"
+else:
+    state = summarize("nothing")
+print(state)
+""",
+        ["c2", "c4"],
+        "some\n",
+    ),
+    (
+        """
+try:
+    text = server.cat("/data/pai/missing.txt")
+    phone.notify("Found", text)
+except ToolError as error:
+    text = f"no file ({error})"
+else:
+    laptop.notify("All", "fine")
+print(text)
+""",
+        ["c2", "c3"],
+        "no file (file_not_found)\n",
+    ),
+    (
+        """
+try:
+    text = server.cat("/data/pai/notes.txt")
+except ToolError:
+    text = server.cat("/data/pai/logs/old.txt")
+phone.notify("Note", text)
+print(text)
+""",
+        ["c2"],
+        "remember the milk\n",
+    ),
+]
+
+
+@pytest.mark.parametrize(("script", "left_out", "text"), _BRANCHES)
+async def test_only_the_branch_that_is_taken_runs(
+    script: str, left_out: list[str], text: str, inputs: PlanningInputs
+) -> None:
+    ran = await run(compiled(script, inputs))
+    assert ran.result.status == "completed", "a failure inside `try` is not the plan's"
+    assert ran.result.not_needed == left_out
+    assert not ran.world.specs.keys() & set(left_out)
+    assert said(ran) == text
+
+
+async def test_a_failure_that_the_script_handles_is_told_apart(inputs: PlanningInputs) -> None:
+    script = "try:\n    server.cat('/a')\nexcept ToolError:\n    server.cat('/b')"
+    ran = await run(compiled(script, inputs))
+    assert ran.result.handled == ["c1"]
+    assert sorted(ran.result.failed) == ["c1", "c2"], "an error in the `except` part is nobody's"
+    assert ran.result.status == "failed"
+
+
+async def test_the_text_of_an_error_is_untrusted(inputs: PlanningInputs) -> None:
+    script = """
+try:
+    text = server.cat("/data/pai/missing.txt")
+except ToolError as error:
+    notes.create("Problem", str(error))
+"""
+    ran = await run(compiled(script, inputs))
+    assert ran.world.specs["c2"].metadata[TAINTED_INPUTS_KEY] == ["body", CONDITION]
+
+
+async def test_a_step_waits_for_a_result_the_compiler_did_not_name(inputs: PlanningInputs) -> None:
+    script = """
+first = server.cat("/data/pai/notes.txt")
+second = server.cat("/data/pai/logs/app.log")
+notes.create("Both", first + second)
+"""
+    plan = compiled(script, inputs)
+    last = plan.tasks[2]
+    assert last.script is not None and last.script.reads == ("c1", "c2")
+    plan.tasks[2] = dataclasses.replace(last, after=["c1"], script=last.script.model_copy(update={"reads": ("c1",)}))
+    world = World()
+    turns = iter((0, 20, 0))  # the second one takes long
+    world.slow = lambda: next(turns)
+    ran = await run(plan, world)
+    assert ran.result.status == "completed"
+    assert ran.world.notes == [("Both", "remember the milkok\nERROR one\nERROR two\n")]
+    assert ran.world.specs["c3"].metadata[TAINTED_INPUTS_KEY], "what it needed after all counts as read"
+
+
+async def test_a_step_that_can_never_get_its_value_fails(inputs: PlanningInputs) -> None:
+    """Both wait for each other: the plan ends all the same."""
+    script = 'first = server.cat("/data/pai/notes.txt")\nnotes.create("A", first)\nnotes.create("B", "b")'
+    plan = compiled(script, inputs)
+    plan.tasks[0] = dataclasses.replace(plan.tasks[0], after=["c2"])
+    note = plan.tasks[1]
+    assert note.script is not None
+    plan.tasks[1] = dataclasses.replace(note, after=[], script=note.script.model_copy(update={"reads": ()}))
+    ran = await run(plan)
+    assert ran.result.failed == ["c2"]
+    assert ran.world.notes == [("B", "b")]

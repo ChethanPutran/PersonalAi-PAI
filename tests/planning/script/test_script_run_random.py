@@ -1,4 +1,4 @@
-"""Random straight scripts, run by PAI with random delays, do exactly what Python does with the same script."""
+"""Random scripts, run by PAI with random delays, do exactly what Python does with the same script."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from pai.planning.script.runner import ScriptRunner
 from tests.planning.live import fleet
 from tests.planning.script.fleet_kit import fleet_inputs
 from tests.planning.script.test_script_compile import compiled
-from tests.planning.script.world import LOGS, World, run
+from tests.planning.script.world import LOGS, ToolFailed, World, run
 
 SCRIPTS = 150
 TRIAL: list[dict[str, str]] = json.loads(
@@ -40,6 +40,7 @@ class Writer:
     """Writes one random script without loops around tool calls, as the compiler takes them today."""
 
     rng: random.Random
+    attempts: bool = True  # also `try`
     lines: list[str] = field(default_factory=list)
     texts: list[str] = field(default_factory=lambda: ["'start'"])
     lists: list[str] = field(default_factory=list)
@@ -48,12 +49,13 @@ class Writer:
 
     def script(self) -> str:
         """The text of the script."""
-        self.lines += ["def both(one, two):", "    return summarize(one + two)"]
+        self.lines += ["def both(one, two):", "    return summarize(one + two)", "state = 'new'"]
+        self.texts.append("state")
         self._listing()
+        ways = [self._listing, self._read, self._count, self._write, self._notify, self._copy, self._both, self._stop]
+        ways += [self._branch, self._attempt] if self.attempts else [self._branch]
         for _ in range(self.rng.randint(3, 9)):
-            self.rng.choice(
-                (self._listing, self._read, self._count, self._write, self._notify, self._copy, self._both, self._stop)
-            )()
+            self.rng.choice(ways)()
         self.lines.append(f"print({', '.join(self.texts)})")
         return "\n".join(self.lines)
 
@@ -113,6 +115,36 @@ class Writer:
     def _notify(self) -> None:
         self.lines.append(f"{self.rng.choice(('phone', 'laptop'))}.notify('t', str({self._text()}))")
 
+    def _block(self) -> None:
+        """One to three statements under the line before. Names and files of the block are not used after it."""
+        outside, texts, lists, made = self.lines, list(self.texts), list(self.lists), list(self.made)
+        self.lines = []
+        for _ in range(self.rng.randint(1, 3)):
+            self.rng.choice((self._listing, self._read, self._count, self._write, self._notify, self._copy))()
+        if self.rng.random() < 0.6:
+            self.lines.append(f"state = str({self._text()})")
+        self.lines = outside + [f"    {line}" for line in self.lines]
+        self.texts, self.lists, self.made = texts, lists, made
+
+    def _branch(self) -> None:
+        self.lines.append(f"if len(str({self._text()})) % 3 == 0:")
+        self._block()
+        if self.rng.random() < 0.6:
+            self.lines.append("else:")
+            self._block()
+
+    def _attempt(self) -> None:
+        self.lines.append("try:")
+        self._block()
+        if self.rng.random() < 0.5:
+            self.lines.append("    text = server.cat('/data/pai/missing.txt')")
+        self.lines.append("except ToolError as error:")
+        self.lines.append("    state = str(error)")
+        self._block()
+        if self.rng.random() < 0.4:
+            self.lines.append("else:")
+            self._block()
+
     def _stop(self) -> None:
         self.lines += [f"if len(str({self._text()})) % 5 == 0:", "    ask('Which one?')"]
 
@@ -146,6 +178,7 @@ def in_python(script: str, world: World) -> tuple[str, bool]:
         "laptop": notify(fleet.LAPTOP),
         "summarize": lambda text: world.text_summarize(None, text)["text"],
         "ask": ask,
+        "ToolError": ToolFailed,
     }
     captured, asked = io.StringIO(), False
     with contextlib.redirect_stdout(captured):
@@ -181,11 +214,11 @@ async def test_pai_does_what_python_does(inputs: PlanningInputs) -> None:
 
 
 async def test_a_failed_read_changes_no_other_value(inputs: PlanningInputs) -> None:
-    """What still runs after a failure gets the values it would have got without it."""
+    """What still runs after a failure gets the values it would have got without it. (``try`` is there to change them.)"""
     skipped = 0
     for seed in range(SCRIPTS):
         rng = random.Random(seed)
-        plan = compiled(Writer(rng).script(), inputs)
+        plan = compiled(Writer(rng, attempts=False).script(), inputs)
         fails = rng.choice([task.id for task in plan.tasks if task.capability in READERS])
         whole = await run(plan)
         broken = await run(plan, World(fails={fails}))

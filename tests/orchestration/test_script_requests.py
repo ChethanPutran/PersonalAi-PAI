@@ -136,6 +136,22 @@ async def test_after_a_failure_the_reply_is_written_from_the_results(ask: Ask) -
     assert {entry["capability"] for entry in composed["prior_results"]} == {"files.list", "notifications.send"}
 
 
+async def test_a_failure_the_script_handles_is_not_a_failed_request(ask: Ask) -> None:
+    script = """
+try:
+    text = server.cat("/data/pai/missing.txt")
+except ToolError:
+    text = server.cat("/data/pai/notes.txt")
+print(text)
+"""
+    goal = "read /data/pai/missing.txt on the server, or /data/pai/notes.txt if it is not there"
+    chat, _, result = await ask(goal, script)
+    assert (result["status"], result["failed"], result["handled"]) == ("completed", [], ["c1"])
+    assert result["goal_met"] != "false"
+    assert chat.said == [], "the model is told what failed: the script may have printed anything"
+    assert chat.composed[0]["raw_answer"] == "remember the milk"
+
+
 @pytest.mark.parametrize("said", ["files", 'f"Found: {files}"'])
 async def test_a_whole_list_is_material_for_the_reply(said: str, ask: Ask) -> None:
     script = f'files = server.ls("{LOGS}")\nprint({said})'

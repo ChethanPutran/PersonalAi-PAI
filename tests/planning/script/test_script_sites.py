@@ -137,9 +137,25 @@ def test_what_a_call_depends_on(script: str, site: str, reads: dict[str, set[str
         ("def f():\n    return server.cat('/a')\nx = f()", set()),
         ("def f():\n    return server.cat('/a')\nx = f() if len('a') > 1 else ''", {Around.CONDITION}),
         ("x = len('a') > 1 and server.cat('/a')", {Around.CONDITION}),
-        ("try:\n    server.cat('/a')\nexcept ToolError:\n    pass", {Around.TRY}),
+        ("try:\n    server.cat('/a')\nexcept ToolError:\n    pass", set()),
         ("b = len('a')\nif b:\n    ask('which?')\nserver.cat('/a')", {Around.EXIT}),
     ],
 )
 def test_what_is_around_a_call(script: str, around: set[Around]) -> None:
     assert set(_uses(script)["c1"].around) == around
+
+
+@pytest.mark.parametrize(
+    ("script", "handled"),
+    [
+        ("try:\n    server.cat('/a')\nexcept ToolError:\n    server.cat('/b')\nserver.cat('/c')", {"c1"}),
+        ("try:\n    a = 1\nexcept ToolError:\n    pass\nelse:\n    server.cat('/a')", set()),
+        ("try:\n    server.cat('/a')\nfinally:\n    server.cat('/b')", set()),
+        (
+            "def f():\n    return server.cat('/a')\ntry:\n    x = f()\nexcept ToolError:\n    x = ''\ny = f()",
+            {"c1"},  # the same function, used again outside
+        ),
+    ],
+)
+def test_whose_failure_the_script_handles(script: str, handled: set[str]) -> None:
+    assert {name for name, use in _uses(script).items() if use.in_try} == handled

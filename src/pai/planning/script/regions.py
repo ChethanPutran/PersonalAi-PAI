@@ -13,7 +13,7 @@ from enum import StrEnum
 
 from pai.planning.script.language import ASK
 from pai.planning.script.library import CHANGING_METHODS, KEY_PARAMETER, TAKE_A_FUNCTION
-from pai.planning.script.program import NameKind, Program, own_nodes
+from pai.planning.script.program import NameKind, Program, is_open, own_nodes
 
 
 class Exit(StrEnum):
@@ -89,7 +89,9 @@ class Regions:
                         sources.setdefault(name, set()).update(_names(node.iter))
                 case ast.withitem(optional_vars=ast.expr()):
                     self._target(region, sources, node.optional_vars, node.context_expr)
-                case ast.Call(func=ast.Attribute(value=changed, attr=method)) if method in CHANGING_METHODS:
+                case ast.Call(func=ast.Attribute(value=changed, attr=method)) if (
+                    method in CHANGING_METHODS and not is_open(changed, self._program.references)
+                ):  # `server.open(...).write(text)` changes a file and no value of the script
                     self._change(region, sources, changed, [*node.args, *node.keywords])
             if isinstance(node, ast.Call):
                 self._call(region, node)

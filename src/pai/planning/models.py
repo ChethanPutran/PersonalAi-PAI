@@ -84,7 +84,7 @@ class ScriptCall(BaseModel):
     )
     reads: tuple[str, ...] = Field(default=(), description="Steps whose results can reach a parameter")
     decided_by: tuple[str, ...] = Field(default=(), description="Steps whose results can decide whether it runs")
-    in_try: bool = False
+    in_try: bool = Field(default=False, description="The script says what to do when it fails")
 
 
 @dataclass
