@@ -8,10 +8,10 @@
 | Title | Large files and results: on the device, between steps, to the model; where results go |
 | Module | [01 Orchestration](README.md) |
 | Status | Approved |
-| Implementation status | Steps 1 to 3 are built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, a loop that failed is written again, a file without a place goes to PAI's Documents, servers search files of any size and group lines that are alike, texts up to 256 KiB go from one step into a file, and a long text is summarized in parts. Step 4 is built for PAI's own tools and connected services: a list says whether it is everything, and so does the answer. Its part for the device plugins is open |
+| Implementation status | All four steps are built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, a loop that failed is written again, a file without a place goes to PAI's Documents, servers search files of any size and group lines that are alike, texts up to 256 KiB go from one step into a file, and a long text is summarized in parts. PAI's own tools, connected services and device plugins say whether a list is everything, and so does the answer |
 | Owner | Chethan |
 | Created / Updated | 2027-01-02 / 2027-01-02 |
-| Version | 1.6 |
+| Version | 1.7 |
 | Related | [script_compiler.md](dag_planner/script_compiler.md) (PAI-ORCH-044), [large_value_spilling.md](execution_engine/large_value_spilling.md) (PAI-ORCH-009, built as step 3), [replan_on_failure.md](dag_planner/replan_on_failure.md) (PAI-ORCH-022), [token_budget_and_context_guard.md](../10_llm_and_voice/token_budget_and_context_guard.md) (PAI-LLM-009), [files_plugins.md](../02_plugin_system/files_plugins.md) (PAI-PLG-009) |
 | Implementation references | `llm/text_budget.py`, `llm/router.py` (`text_limit`), `text/handlers.py`, `planning/script/model_text.py`, `shell_names.py` (`READ_AT_MOST`, `ResultView`), `host.py` (`is_cut`), `table.py`, `file_places.py`, `tool_checks.py` (`_check_errors_of_a_log`, `_check_folders_written_to`), `documents/uploads.py` (`DocumentOrigin`), `orchestration/script_reply.py`, `tasks/manager.py` (`_handle_failure`), `plugin_registry/plugins/files_server/1.2.0`, `planning/large_values.py`, `tasks/kept_values.py`, `documents/structure.py`, `common/extent.py`, `integrations/pages.py`, `planning/script/parts.py`, `orchestration/outcome_check.py` (`part`) |
 
@@ -122,7 +122,7 @@ How it works (built 2027-01-02):
 | 1, part 2 | Results without a folder go to Documents (section 6); the model is told which folders it may write to (it chose `/home/pai`, which is not allowed) | **Built 2027-01-02** |
 | 2 | New version of the Files plugins: search line by line without a limit for the size, lines that are alike grouped with their number and first and last time, counting the lines of a file (`wc`), what was covered, a time limit for big files (section 8.2) | **Built 2027-01-02** for servers |
 | 3 | Values over 64 KiB through the scratchpad (PAI-ORCH-009). With it a text that cannot be grouped is summarized in up to 8 parts, and the summary says how much was covered (section 8.3) | **Built 2027-01-02** |
-| 4 | Every tool that returns a list or a text says whether that is everything (section 8.1) | Open |
+| 4 | Every tool that returns a list or a text says whether that is everything (section 8.1) | **Built 2027-01-02** |
 
 **What part 1 changed:**
 
@@ -135,7 +135,7 @@ How it works (built 2027-01-02):
 
 Agreed with the owner on 2027-01-02. Files were only the first place where this was seen. Steps 1 and 3 help every tool (a text for a model, a large value between steps). A list that ends early and does not say so is not covered by them, and it is the worst case: the answer is wrong and looks right ("How many notes do I have?" "20").
 
-Part 1, for everything PAI itself offers and for connected services, was built on 2027-01-02. Part 2 is the device plugins that are left.
+Part 1, for everything PAI itself offers and for connected services, and part 2, the device plugins, were built on 2027-01-02.
 
 **One way to say it** (`common/extent.py`). A result that is a list or a text has `truncated`, and `total` when the tool knows it. Both are in the declared output and come first in the result, so they survive when a reader shortens it.
 
@@ -159,7 +159,16 @@ Part 1, for everything PAI itself offers and for connected services, was built o
 
 **Measured** with the local model and 134 notes: "How many notes do I have?" gives "You have 134 notes" (before: 20), "Show me my 5 newest notes" gives five, and "Find my notes about bread" says "20 of your 134 notes".
 
-**Open, part 2:** `files.read_many` of `files_server`, the three reading tools of `browser_linux`, `app.list` (desktop, phone), `clipboard.read` (desktop), `computer.apps.list`, `contacts.search`. Each needs a new version of its plugin.
+**Part 2, device plugins.** Each needed a new version, and a device says it only once the new version is installed there. `known_gaps` for device plugins is empty.
+
+| Plugin | Version | What it says |
+|---|---|---|
+| `browser_linux` | 1.0.11 | `truncated` when a page has more than 20,000 characters (`browser.navigate`, `fill_form`, `book`) |
+| `files_server` | 1.2.1 | `truncated` when `files.read_many` left a file out because it is too big |
+| `desktop` | 1.2.6 | `total` and `truncated` for `app.list`; `truncated` for `clipboard.read` (10 MB) |
+| `computer_control_linux`, `computer_control_android` | 1.0.7 | `total` and `truncated` for `computer.apps.list` (200) |
+| `phone` | 1.0.5 | `total` and `truncated` for `app.list` |
+| `contacts` | 1.0.4 | `truncated` for `contacts.search`: it looks for one more than it returns |
 
 ### 8.2 Step 2: search on the device
 
@@ -242,6 +251,7 @@ Measured on the local model with 238,000 characters and eight facts spread over 
 
 | Version | Date | Change |
 |---|---|---|
+| 1.7 | 2027-01-02 | Step 4, part 2 built: new versions of six device plugins (8.1). All steps are complete |
 | 1.6 | 2027-01-02 | A list without a limit in a script is all of it (8.1) |
 | 1.5 | 2027-01-02 | Step 4, part 1 built: PAI's own tools and connected services say whether a list is everything, and the answer passes it on |
 | 1.4 | 2027-01-02 | Step 3 built: texts up to 256 KiB between steps, no half files, summaries in up to 8 parts |
