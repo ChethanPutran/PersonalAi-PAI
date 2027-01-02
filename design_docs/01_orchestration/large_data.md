@@ -1,0 +1,138 @@
+# Working With Data of Any Size
+
+## 1. Document Information
+
+| Field | Value |
+|---|---|
+| Document ID | PAI-ORCH-047 |
+| Title | Large files and results: on the device, between steps, to the model; where results go |
+| Module | [01 Orchestration](README.md) |
+| Status | Approved |
+| Implementation status | Step 1, part 1 is built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, and a loop that failed is written again. Results without a folder (part 2), steps 2 and 3 are open |
+| Owner | Chethan |
+| Created / Updated | 2027-01-02 / 2027-01-02 |
+| Version | 1.0 |
+| Related | [script_compiler.md](dag_planner/script_compiler.md) (PAI-ORCH-044), [large_value_spilling.md](execution_engine/large_value_spilling.md) (PAI-ORCH-009, becomes step 3), [replan_on_failure.md](dag_planner/replan_on_failure.md) (PAI-ORCH-022), [token_budget_and_context_guard.md](../10_llm_and_voice/token_budget_and_context_guard.md) (PAI-LLM-009), [files_plugins.md](../02_plugin_system/files_plugins.md) (PAI-PLG-009) |
+| Implementation references | `llm/text_budget.py`, `llm/router.py` (`text_limit`), `text/handlers.py`, `planning/script/model_text.py`, `shell_names.py` (`READ_AT_MOST`, `ResultView`), `host.py` (`is_cut`), `table.py`, `tool_checks.py` (`_check_errors_of_a_log`), `tasks/manager.py` (`_handle_failure`) |
+
+## 2. What Went Wrong
+
+On 2027-01-02 this request failed in production: *"On my server, find the 3 largest log files under /data/pai, summarize the errors in each, write the summary to a file called error_report.txt"*. The logs had 17, 12 and 7 MB.
+
+| # | What happened | Cause |
+|---|---|---|
+| 1 | All three reads were approved and then refused: "the limit for this read is 1048576" | The model was told that `cat` gives the first 1 MB of a big file. The Files plugin gives nothing (ISS-0542) |
+| 2 | No second try, although `replan_on_failure` is on | The class of the failure was kept on the task and not on its result, so the scheduler read it from the text and found "unknown" (ISS-0543) |
+| 3 | With 1 MB it would have failed one step later | A value between two steps may have 64 KiB |
+| 4 | With 64 KiB the report would have been about the oldest 30,000 characters of each log, and would not have said so | Cutting was reported in a field that a script does not see (ISS-0544) |
+
+## 3. Goal
+
+> You can ask about any amount of data on your devices and get a correct answer in reasonable time. If PAI could not look at everything, it says so.
+
+It is reached when all of this is true:
+
+1. The same request works for a file of 1 KB and of 1 GB.
+2. Nothing is cut in silence. What was covered is counted by code and not by the model: "3 of 3 files, 36 MB, all lines".
+3. Each step has a time limit and shows that it goes on.
+4. A step that fails leads to a second try or to a clear reason, never to a partial report that looks complete.
+5. Approvals and folder rules stay as they are. Data leaves a device only when it has to.
+
+## 4. Three Paths, Three Limits
+
+One limit for everything is either too small for a device or too large for a model. Each path has its own reason for a limit:
+
+| Path | Example | What limits it | Limit |
+|---|---|---|---|
+| **On the device** | search, count, group, copy | Time | A time limit and no limit for the size of a file (step 2; today `files.grep` leaves out files over 50 MB) |
+| **Between steps** | the text of a file into another file | A value is stored with the task, traced and sent to the app | 64 KiB as a value. Anything larger is kept in the scratchpad and handed on by its handle (step 3; today it stops the step) |
+| **To the model** | `summarize` | The context window, and how long reading takes | The smaller of the two (section 5) |
+
+The order matters: first let the device reduce the data, then pass on what is left, and give a model only what it can read.
+
+## 5. How Much a Model Reads
+
+Measured on the local model (Qwen3-32B-AWQ, 100 tokens of answer, two runs each):
+
+| Prompt | First word | Whole call |
+|---|---|---|
+| 3,822 tokens | 2.5 s | 5.4 s |
+| 14,978 tokens (30,000 characters of a log) | 11.4 s | 14.8 s |
+| 38,908 tokens | 41 s | 45 s |
+
+So a text that fits the window can still take far too long. The limit is worked out per model (`llm/text_budget.py`):
+
+```
+limit = min(characters that fit the window, max(8,000, min(60,000, llm_context.text_seconds * pace)))
+```
+
+- `llm_context.text_seconds` is 15 by default (decided by the owner), and can be changed in Settings without a restart.
+- `pace` is characters per second over the whole call, the middle one of the last 7 calls with at least 8,000 characters. So one call that waited behind others, or hit a cache, decides nothing.
+- Until there is such a call the limit is 30,000 characters, as before.
+- The window counts 2 characters per token, which is right for logs and careful for prose.
+- 60,000 is the most because the text still travels as a value between steps. Step 3 lifts that.
+
+**A longer text is not refused, it is cut, and that is said:**
+
+| Where | How |
+|---|---|
+| The summary itself | The tool puts a line below it: "(Not everything was read: this is based on the first 30,000 characters.)". It is code that counts, and the line is part of the text, so it also is in a file the script writes |
+| `extract(...)` | The value stays as it is, because a script goes on working with it. The reply is written from the results, which say `truncated` |
+| The text was cut before (a file, a search) | The script passes `is_part`, and the summary says it too |
+
+## 6. Where Files Go
+
+Decided by the owner:
+
+| The user says | The file goes to |
+|---|---|
+| a folder, or a device for the file | That place, with the usual approval |
+| only a name for the file, or nothing | PAI's Documents. The answer says so and offers to send it to a device. "On my server, find the logs ... write a file called x" is this case: the server is where the logs are |
+| a question | No file. The answer is in the chat |
+
+Files that PAI needs only while it works go to the scratchpad, which is the existing `ArtifactStore`. They are deleted by themselves and are never given as a result. If the Documents plugin is off for a user, the file goes there as well, and the answer says when it is deleted and how to keep it. A document that PAI made is marked as such, with the chat it came from.
+
+## 7. Flexible and Reliable
+
+| Flexible | Reliable |
+|---|---|
+| The limit for the model follows the model, nobody has to set it after a change | Limits are kept by code. A hint to the model is never the only thing that holds one |
+| A device tool says what it can handle, and PAI reads that instead of knowing it (step 2) | A test compares what the model is told with what the real plugin does |
+| Time budgets are settings | The class of a failure is kept, so a second try starts |
+| | The simulated devices have the sizes of real ones, also a file of 1 GB |
+
+## 8. Steps
+
+| Step | Content | Status |
+|---|---|---|
+| 1, part 1 | The failed request works; the limit for the model; nothing cut in silence | **Built 2027-01-02** |
+| 1, part 2 | Results without a folder go to Documents (section 6); the model is told which folders it may write to (it chose `/home/pai`, which is not allowed) | Open |
+| 2 | New version of the Files plugins: search line by line without a limit for the size, lines that are alike grouped with their number and first and last time, counting the lines of a file (`wc`), what was covered, a time limit for big files | Open |
+| 3 | Values over 64 KiB through the scratchpad (PAI-ORCH-009). With it a text that cannot be grouped is summarized in up to 8 parts, and the summary says how much was covered | Open |
+
+**What part 1 changed:**
+
+- `cat(path)` and `open(path).read()` ask the device for the first 250,000 bytes (`READ_AT_MOST`, the parameter `length` of `files.read`, which the installed plugins know). With `head` or `tail` they ask for that. The result counts as cut when the file is longer.
+- The text for `summarize` and `extract` is cut to the most a model ever reads, where it used to stop the step. Any other value over 64 KiB still stops the step: a file is never written with half its content.
+- For the errors of a log, a script that summarizes `cat` of it is sent back with the right form, `grep`. Errors are all over a log, and `cat` has the oldest lines.
+- `TaskResult.failure_class` says what the task manager found out about a failure.
+
+## 9. Tests
+
+`.venv/bin/python -m pytest tests/planning/script/test_script_large_files.py tests/llm/test_text_budget.py tests/planning/script/test_script_tool_checks.py tests/tasks/test_nonretryable_failures.py -q -n 8`
+
+`test_script_large_files.py` runs scripts with the real Files plugin over files of the sizes of section 2, and of 1 GB. The first test is the script that failed.
+
+## 10. Known Limitations
+
+- `files.grep` leaves out files over 50 MB, and stops after 28 KB of matches or 15 seconds. It says so (`truncated`). A regular expression over a log of 17 MB can take longer than the plugin allows on a busy machine, so the model is shown a plain word. Step 2.
+- The number of errors in a summary is counted by the model and is often wrong (42, 36 and 48 for 40 in live runs). Step 2 counts on the device.
+- A JSON plan that hands a text over 64 KiB to `text.summarize` still fails with `reference_too_large`. Step 3.
+- A script that combines several texts before it summarizes them is told that something is missing, not which one.
+- `document.summarize` has its own limits per part (24,000 characters, 8 parts) and does not follow the pace of the model yet.
+
+## 11. Change History
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0 | 2027-01-02 | First version, with step 1, part 1 built |

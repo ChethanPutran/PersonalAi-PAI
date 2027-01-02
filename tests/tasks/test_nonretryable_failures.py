@@ -2,6 +2,7 @@
 
 import pytest
 
+from pai.tasks.failure import FailureClass
 from pai.tasks.models import Task, TaskResult, TaskStatus, TaskType
 
 
@@ -79,3 +80,16 @@ def test_a_failure_inside_the_pai_device_envelope_is_a_failure():
     assert plugin_failure({"ok": True, "data": {"ok": True, "entries": []}}) is None
     assert plugin_failure({"ok": True, "data": {"entries": []}}) is None
     assert plugin_failure({"ok": True}) is None and plugin_failure("x") is None and plugin_failure(None) is None
+
+
+async def test_the_result_says_what_kind_of_failure_it_was(task_manager):
+    """The scheduler judges a round of a loop by its result alone. The text of a plugin does not tell the class."""
+    answer = {"ok": False, "error": "file_too_large", "message": "The file is 17282477 bytes; the limit is 1048576."}
+    t = stale_task()
+    t.status = TaskStatus.RUNNING
+    await task_manager.store.create(t)
+    result = await task_manager._handle_failure(
+        t, answer["message"], retryable=False, result=TaskResult(task_id=t.id, output=answer)
+    )
+    assert result.failure_class == FailureClass.INVALID_INPUT
+    assert (await task_manager.get(t.id)).failure_class == result.failure_class

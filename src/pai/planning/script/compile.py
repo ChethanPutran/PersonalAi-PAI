@@ -39,7 +39,7 @@ from pai.planning.script.record import ScriptRecord
 from pai.planning.script.scheduled import DIGEST_KEY, SCHEDULED_SCRIPT_KEY, SCRIPT_RUN, ScheduledScript
 from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, SEND_FILE, WRITE_FILE
 from pai.planning.script.sites import CONTENT, Around, SiteUse, site_uses
-from pai.planning.script.table import label, makes_path, table_of, takes_file
+from pai.planning.script.table import PARTS_OF_FILE, label, makes_path, table_of, takes_file
 from pai.planning.script.unattended import NOTIFICATION, NotUnattended, check_unattended
 from pai.planning.script.when import TimeMistake, schedule_time
 from pai.planning.script.wording import when_it_runs
@@ -278,6 +278,8 @@ class _Compiler:
             raise ScriptNotSupported(f"{call.name}: {err}", line) from err
         parameters |= dict(tool.fixed)
         later = self._later(step)
+        if PARTS_OF_FILE & later.keys():
+            parameters.pop("length", None)  # how many lines is worked out later, and a read takes only one of them
         made_by = ""
         if tool.device_parameter:
             parameters[tool.device_parameter] = label(device, self._catalogue) if device is not None else SERVER

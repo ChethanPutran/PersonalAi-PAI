@@ -245,6 +245,8 @@ class TaskResult(BaseModel):
     # False for failures that can never succeed on a retry (e.g. the capability does not
     # exist). The task manager then fails the task at once instead of backing off and retrying.
     retryable: bool = True
+    # Why it failed (``pai.tasks.failure.FailureClass``), set when the task manager has judged it.
+    failure_class: str | None = None
 
     executor_id: str | None = None
     device_id: str | None = None

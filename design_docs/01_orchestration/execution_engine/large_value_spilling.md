@@ -11,7 +11,7 @@
 | Implementation status | **Not Started** (current behaviour re-verified 2026-12-11) |
 | Created / Updated | 2026-12-11 / 2026-12-11 |
 | Version | 0.1 |
-| Related | [task_output_transfer.md](../dag_planner/task_output_transfer.md), [ADR-0002](../../99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md) |
+| Related | [large_data.md](../large_data.md) (PAI-ORCH-047: this is its step 3), [task_output_transfer.md](../dag_planner/task_output_transfer.md), [ADR-0002](../../99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md) |
 | Implementation references | `planning/references.py` (`MAX_INLINE_BYTES`, `resolve_parameters`), `transfer/artifacts.py` (`ArtifactStore`, `add`, `create`, `sweep`, per-user quota `MAX_PER_USER`, TTL), `transfer/staging.py` (`FileStager`), builtin `artifact.create` |
 
 ## 2. Problem

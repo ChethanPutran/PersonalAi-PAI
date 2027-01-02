@@ -292,3 +292,29 @@ def test_notify_without_a_device_goes_to_the_one_in_hand(inputs: PlanningInputs)
 def test_what_a_branch_changed_is_not_known(inputs: PlanningInputs) -> None:
     script = "x = server.docker.ps()\nif len(x) > 3:\n    x = server.df()\nprint(x[0].mount)"
     assert not check(script, inputs)
+
+
+_ERRORS = "find the 3 largest log files on my server and summarize the errors in each"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["summarize(content, instruction='List all errors')", "summarize(server.cat(log.path))", "summarize(server.open(log.path).read(), instruction='List all errors')"],
+)
+def test_the_errors_of_a_log_are_searched_and_not_read(text: str, inputs: PlanningInputs) -> None:
+    script = f"for log in server.ls('/data/pai', pattern='*.log', limit=3):\n    content = server.cat(log.path)\n    print({text})"
+    found = texts(check(script, inputs, _ERRORS))
+    assert "its errors are anywhere in it" in found and "server.grep(" in found
+
+
+@pytest.mark.parametrize(
+    ("text", "goal"),
+    [
+        ("server.grep('error', log.path, ignore_case=True)", _ERRORS),
+        ("server.cat(log.path, tail=200)", "summarize the errors in the last 200 lines of each log"),
+        ("server.cat(log.path)", "summarize each log on my server"),
+    ],
+)
+def test_other_texts_are_summarized(text: str, goal: str, inputs: PlanningInputs) -> None:
+    script = f"for log in server.ls('/data/pai', pattern='*.log'):\n    print(summarize({text}))"
+    assert check(script, inputs, goal) == []

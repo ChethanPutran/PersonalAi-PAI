@@ -297,8 +297,10 @@ class Home(World):
     def plan_continue(self, _device: None, reason: str = "") -> dict[str, Any]:
         return {"continue": True, "reason": reason}
 
-    async def _summarize(self, _device: None, text: str = "", instruction: str = "") -> dict[str, Any]:
-        return await summarize_text(self.llm, self.guard, text, instruction)
+    async def _summarize(
+        self, _device: None, text: str = "", instruction: str = "", is_part: bool = False
+    ) -> dict[str, Any]:
+        return await summarize_text(self.llm, self.guard, text, instruction, is_part=is_part)
 
     # ---- containers
 

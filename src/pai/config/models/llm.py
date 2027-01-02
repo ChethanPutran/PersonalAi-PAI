@@ -136,6 +136,12 @@ class LLMContextConfig(BaseModel):
     min_output_tokens: int = Field(
         default=256, ge=1, description="Below this many tokens left for the answer, the prompt is too large."
     )
+    text_seconds: float = Field(
+        default=15.0,
+        ge=5.0,
+        le=120.0,
+        description="How long one model call may take to read a long text (a file, a page) and answer. A slower model is given less of the text, and the result says that not everything was read.",
+    )
     windows: dict[str, int] = Field(
         default_factory=dict,
         description="Context window in tokens per model id, as the model server really runs it (wins over models.yaml context_length), e.g. a vLLM --max-model-len.",
