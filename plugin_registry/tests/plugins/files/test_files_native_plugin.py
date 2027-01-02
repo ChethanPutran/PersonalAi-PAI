@@ -113,6 +113,46 @@ def test_grep_finds_lines_in_a_file_and_across_a_folder(box):
     assert str(capped["matches"]) == "1" and truthy(capped["truncated"])
 
 
+def test_grep_groups_tells_each_kind_of_line_once_with_its_number_and_times(box):
+    lines = [f"2027-01-02 11:00:{n:02d} ERROR disk quota exceeded for user {n}" for n in range(5)]
+    lines += ["2027-01-02 11:01:00 ERROR connection to 10.0.0.7:5432 refused", "2027-01-02 11:01:01 INFO ok"]
+    f = logfile(box, "app.log", lines)
+    out = box("files.grep_groups", path=str(f), pattern="ERROR")
+    assert (out["kinds"], out["matches"], out["complete"], out["truncated"]) == (2, 6, True, False)
+    assert "app.log: 6 matching lines, 2 kinds" in out["text"]
+    assert "5 times, 2027-01-02 11:00:00 to 2027-01-02 11:00:04, first in line 1" in out["text"]
+
+
+def test_a_file_over_50_mb_is_searched_and_every_match_counted(box):
+    f = box.root / "big.log"
+    f.write_bytes((b"INFO " + b"x" * 1000 + b"\n") * 60_000 + b"ERROR at the very end\n")
+    assert f.stat().st_size > 50 * 1024 * 1024
+    out = box("files.grep", path=str(f), pattern="ERROR")
+    assert (out["total_matches"], out["files_skipped"], out["complete"]) == (1, 0, True)
+    assert "big.log:60001: ERROR at the very end" in out["text"]
+    assert box("files.count", path=str(f))["lines"] == 60_001
+
+
+def test_a_pattern_that_repeats_a_repeat_is_refused_instead_of_running_for_ever(box):
+    f = logfile(box, "a.log", ["a" * 1500 + "!"])
+    for pattern in ("(a+)+$", "(a*)*b", "((ab)*c+)+"):
+        out = box("files.grep", path=str(f), pattern=pattern, regex=True)
+        assert (out["ok"], out["error"]) == (False, "pattern_too_slow"), pattern
+        assert out["hint"]
+    # a repeated group without a repeat in it, and a bounded repeat, are fine
+    assert box("files.grep", path=str(f), pattern=r"(aaa)+!", regex=True)["total_matches"] == 1
+    assert box("files.grep", path=str(f), pattern=r"([a-z]+!){1}", regex=True)["total_matches"] == 1
+
+
+def test_grep_groups_and_count_refuse_what_they_cannot_use(box):
+    f = logfile(box, "a.log", ["ERROR"])
+    assert box("files.grep_groups", path=str(f), pattern="")["error"] == "bad_parameter"
+    assert box("files.grep_groups", path=str(f), pattern="(", regex=True)["error"] == "bad_parameter"
+    assert box("files.grep_groups", path=str(box.root / "no.log"), pattern="x")["error"] == "file_not_found"
+    assert box("files.count", path=str(box.root))["error"] == "file_not_found"
+    assert box("files.count", path="/etc/hostname")["ok"] is False
+
+
 def test_mkdir_hash_diff_du_and_stat_extras(box):
     import hashlib
 
@@ -235,7 +275,8 @@ def test_every_capability_that_asks_first_says_why_and_declares_the_filesystem_p
 # Every capability of the newest manifest.
 CAPABILITIES = [
     "files.list", "files.read", "files.write", "files.stat", "files.delete", "files.copy", "files.move",
-    "files.grep", "files.mkdir", "files.hash", "files.diff", "files.du", "files.archive", "files.extract",
+    "files.grep", "files.grep_groups", "files.count", "files.mkdir", "files.hash", "files.diff", "files.du", "files.archive",
+    "files.extract",
 ]  # fmt: skip
 
 

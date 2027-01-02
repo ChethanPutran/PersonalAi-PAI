@@ -46,6 +46,25 @@
         "source"
       ]
     },
+    "files.count": {
+      "parameters": {
+        "path": "string"
+      },
+      "outputs": {
+        "error": "string",
+        "hint": "string",
+        "lines": "integer",
+        "message": "string",
+        "ok": "boolean",
+        "path": "string",
+        "size": "integer"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    },
     "files.delete": {
       "parameters": {
         "path": "string",
@@ -172,6 +191,41 @@
         "searched": "string",
         "text": "string",
         "total_matches": "integer",
+        "truncated": "boolean"
+      },
+      "always": [
+        "error",
+        "message",
+        "ok"
+      ]
+    },
+    "files.grep_groups": {
+      "parameters": {
+        "glob": "string",
+        "ignore_case": "boolean",
+        "max_files": "integer",
+        "order": "string",
+        "path": "string",
+        "pattern": "string",
+        "regex": "boolean",
+        "sort": "string"
+      },
+      "outputs": {
+        "bytes_searched": "integer",
+        "complete": "boolean",
+        "error": "string",
+        "files_scanned": "integer",
+        "files_skipped": "integer",
+        "files_with_matches": "integer",
+        "hint": "string",
+        "kinds": "integer",
+        "matches": "integer",
+        "message": "string",
+        "note": "string",
+        "ok": "boolean",
+        "path": "string",
+        "searched": "string",
+        "text": "string",
         "truncated": "boolean"
       },
       "always": [
