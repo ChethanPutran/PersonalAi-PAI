@@ -11,7 +11,7 @@
 | Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.17 |
+| Version | 1.18 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -660,3 +660,4 @@ are byte for byte those of before.
 | 1.15 | 2027-01-02 | Scheduled functions with one fixed call are compiled; the design is PAI-ORCH-045, 5.5 |
 | 1.16 | 2027-01-02 | A script of its own for a schedule (PAI-ORCH-045, 5.6): `CompiledScript.sources` says which steps a parameter comes from, `ScriptClock.later()` is a clock whose time is not known yet. `/` between texts is refused with the right form |
 | 1.17 | 2027-01-02 | The fallback to JSON can be switched off (section 8) |
+| 1.18 | 2027-01-02 | Two checks in 4.5: the target of a copy is a file (ISS-0531), no device paths for the document tools (ISS-0534); a listed name may be cut apart (ISS-0533) |

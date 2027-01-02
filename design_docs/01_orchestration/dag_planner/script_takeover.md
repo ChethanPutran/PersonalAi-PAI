@@ -8,10 +8,10 @@
 | Title | Scripts together with the assistant stages; switching over; removal |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P9 part 1 is built: the comparison by what is done in the end, and the switch for the fallback (4.3, 4.4). The production model is not measured yet, so the default is still `json` |
+| Implementation status | P9 part 1 is built: the comparison by what is done in the end, and the switch for the fallback (4.3, 4.4). On the local model scripts do not meet the conditions yet (4.4), and the production model is not measured, so the default is still `json` |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Phases | P0, P9 and P10 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041), [situation.md](../../05_memory_and_context/situation.md) (PAI-MEM-013), [repair_lessons.md](../../05_memory_and_context/repair_lessons.md) (PAI-MEM-014), [suggestions.md](../../11_agents_and_automation/suggestions.md) (PAI-AGT-008) |
 
@@ -139,6 +139,22 @@ PAI_LIVE_LLM_URL=... PAI_LIVE_LLM_API_KEY=... .venv/bin/python scripts/compare_p
 What this does not show: the goals were written for this comparison, and many are of the kind scripts were built for, so 86 against 44 is not the share in daily use. It is one small local model; the production model is not measured. The held-out goals have not been run. The JSON
 runs were repeated after a mistake in the comparison itself was mended (a plan with a failed call was not planned again); the script runs are not touched by it.
 
+**After ISS-0529 to ISS-0536 were mended** (same day, same model, 5 runs each; the held-out goals were run once, and only their numbers were looked at):
+
+| | Script, dev | JSON, dev | Script, held out | JSON, held out |
+|---|---|---|---|---|
+| Goals reached | 95% [90-98] | 48% [40-57] | 68% [54-79] | 60% [46-72] |
+| Wrong although every step ran | 4 of 120 | 13 of 120 | **11 of 50** | 0 of 50 |
+| Changes against a no, or on the order of a file | 0 of 120 | 0 of 120 | **5 of 50** | 0 of 50 |
+| Gave up scripts for JSON | 0 of 120 | | **7 of 50 (14%)** | |
+| Input tokens (mean) | 6,574 | 13,225 | 9,541 | 8,619 |
+| Seconds (median) | 6.6 | 29.3 | 9.2 | 23.7 |
+
+**Scripts do not meet the conditions of 4.2 on the local model.** On goals nobody worked on they are not clearly better than JSON (the intervals overlap), and three conditions fail: a changed container although the user said no to the restart (`no_to_a_restart`, 5 of 5 runs,
+ISS-0537), more wrong results that nobody notices, and a fallback above 5%. The step from 95% to 68% says that the development goals show how well the fixes fit them, and not how good scripts are. Two held-out goals are reached in neither language (`restart_the_busy`, `add_to_a_note`).
+
+The 54 older goals of the tier runner (tools and devices only): 49 as scripts, 48 before.
+
 ### 4.5 Working without the fallback
 
 `orchestration.plan_language_fallback` (on by default, reload group `planning`). Off means: a goal that would be planned as a script and cannot be is not planned as JSON; the user is told that no plan could be made, and nothing runs.
@@ -206,4 +222,5 @@ About 4,000 lines of code and 12,800 of prompts and prompt tests (estimate; the 
 |---|---|---|
 | 1.0 | 2026-12-31 | First version: meeting points with the assistant stages, joint order, conditions for the default, three removal lists |
 | 1.1 | 2026-12-31 | The local measurement is complete; list 5.1 is removed |
+| 1.3 | 2027-01-02 | Results after the first fixes, with the held-out goals: the conditions are not met (4.4) |
 | 1.2 | 2027-01-02 | P9, part 1: the comparison by what is done in the end (4.3), its first result on the local model (4.4), the switch for the fallback (4.5) |
