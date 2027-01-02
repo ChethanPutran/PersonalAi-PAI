@@ -40,6 +40,12 @@ def test_contacts_search_limits_match_the_rules_in_the_code() -> None:
     assert limit["minimum"] == 1 and "coerceIn(1, MAX_LIMIT)" in rules
 
 
+def test_contacts_search_looks_for_one_more_than_it_returns_to_say_whether_there_are_more() -> None:
+    """1.0.4: without `truncated` the first 20 people called Anna look like all of them."""
+    assert "truncated" in PLUGIN.capability("contacts.search")["outputSchema"]["properties"]
+    assert "matching(cr, q, limit + 1)" in PLUGIN.source and '"truncated" to (ids.size > limit)' in PLUGIN.source
+
+
 def test_contacts_search_refuses_a_query_shorter_than_two_characters() -> None:
     assert "q.length < 2" in PLUGIN.source and "bad_parameter" in PLUGIN.failure_codes
     assert "2+" in PLUGIN.capability("contacts.search")["parameters"]["properties"]["query"]["description"]

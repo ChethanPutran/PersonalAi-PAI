@@ -118,7 +118,7 @@ def test_results_use_the_shared_contract_names_and_keep_the_old_ones_for_one_ver
     assert "keys" in declared["computer.key"] and "key" not in declared["computer.key"]
     assert "amount" in declared["computer.scroll"] and "steps" not in declared["computer.scroll"]
     assert {"typed", "method"} <= declared["computer.type"] and "typed_length" not in declared["computer.type"]
-    assert "count" in declared["computer.apps.list"]
+    assert {"count", "total", "truncated"} <= declared["computer.apps.list"]  # total, truncated: 1.0.7
     assert all({"error", "message"} <= fields for fields in declared.values())
     assert {"via", "key", "steps", "typed_length"} <= PLUGIN.result_keys
     for cap in ("computer.long_press", "computer.scroll", "computer.type"):

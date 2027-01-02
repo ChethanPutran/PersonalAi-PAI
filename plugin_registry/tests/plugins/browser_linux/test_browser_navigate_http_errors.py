@@ -102,6 +102,24 @@ def test_navigate_returns_the_failure_for_429_and_the_page_for_200():
     assert good["ok"] is True and good["status"] == 200 and good["text"].startswith("Our systems")
 
 
+@pytest.mark.parametrize(("length", "cut"), [(20_000, False), (20_001, True)])
+def test_a_long_page_says_that_its_text_was_cut(monkeypatch, length, cut):
+    """1.0.11: the first 20000 characters are returned, for navigate, fill_form and book alike."""
+
+    async def long_text(self, sel):
+        return "a" * length
+
+    monkeypatch.setattr(_Page, "inner_text", long_text)
+    plugin = _plugin(load(), 200)
+    for capability, params in (
+        ("browser.navigate", {"url": "https://news.example/x"}),
+        ("browser.fill_form", {"url": "https://news.example/x", "fields": {}}),
+        ("browser.book", {"start_url": "https://news.example/x", "steps": []}),
+    ):
+        out = asyncio.run(plugin.invoke(capability, params))
+        assert out["ok"] is True and out["truncated"] is cut and len(out["text"]) == 20_000, capability
+
+
 def _is_pruned(version: str) -> bool:
     """A released version is immutable; once pruned it is gone from plugins/ and recorded in prune.json."""
     pruned = json.loads((REGISTRY.parents[1] / "prune.json").read_text())["pruned"]

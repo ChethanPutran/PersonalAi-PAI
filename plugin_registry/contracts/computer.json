@@ -56,7 +56,9 @@
         "error": "string",
         "hint": "string",
         "message": "string",
-        "ok": "boolean"
+        "ok": "boolean",
+        "total": "integer",
+        "truncated": "boolean"
       },
       "always": [
         "apps",
