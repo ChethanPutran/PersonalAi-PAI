@@ -23,6 +23,7 @@ async def inputs(tmp_path_factory: pytest.TempPathFactory) -> PlanningInputs:
 
 
 GOOD = [
+    ("for one in server.ls('/data'):\n    print(server.cat(f'/data/{one.name}'))", "show every file in /data"),
     ("server.docker.stop('web')\nserver.docker.start('db')", "stop web and start db"),
     ("server.docker.stop('db')\nserver.cp('/a', '/b.bak')\nserver.docker.start('db')", "stop db, copy /a to /b.bak, start db"),
     ("print(server.docker.ps()[0].name)", ""),
@@ -110,6 +111,10 @@ GOOD = [
 ]
 
 BAD = [
+    ("big = server.ls('/data', sort='size')[0]\nserver.cp(big.name, f'/data/b/{big.name}')", "copy the biggest file in /data to /data/b", "use `big.path`"),
+    ("for one in server.ls('/data'):\n    print(server.cat(one.name))", "show every file in /data", "use `one.path`"),
+    ("for one in server.ls('/data', pattern='*.tmp'):\n    server.rm(one.name)", "delete the .tmp files in /data", "use `one.path`"),
+    ("for one in server.ls('/data'):\n    print(server.grep_count('x', one.name))", "count x in every file in /data", "use `one.path`"),
     ("server.docker.stop('web')\nserver.docker.start('web')", "restart web", "server.docker.restart(...) does both"),
     (
         "for one in server.docker.ps():\n    server.docker.stop(one.name)\n    print(one.name)\n    server.docker.start(one.name)",

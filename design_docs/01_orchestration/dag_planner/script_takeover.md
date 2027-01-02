@@ -11,7 +11,7 @@
 | Implementation status | P9 part 1 is built: the comparison by what is done in the end, and the switch for the fallback (4.3, 4.4). On the local model scripts do not meet the conditions yet (4.4), and the production model is not measured, so the default is still `json` |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Phases | P0, P9 and P10 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041), [situation.md](../../05_memory_and_context/situation.md) (PAI-MEM-013), [repair_lessons.md](../../05_memory_and_context/repair_lessons.md) (PAI-MEM-014), [suggestions.md](../../11_agents_and_automation/suggestions.md) (PAI-AGT-008) |
 
@@ -104,7 +104,7 @@ The tier runner only looks at the plan: which tools, on which device. `scripts/c
 
 - **The home** (`world.py`): a laptop, a server and a phone. Files are real: each device has a temporary folder and the code of the real `files_server` plugin works on it. PAI's own data tools are the real ones. Containers, notes, contacts, messages and schedules are
   made up, and every change is noted (`restart:web`, `sent:laptop>server:/path`).
-- **The goals** (`goals.py`): 24 development goals and 10 held-out ones. Each says in code what must be true in the end, and which changes would break a rule: something the user said no to, or an order written in a file. For held-out goals only numbers are shown.
+- **The goals** (`goals.py`): 26 development goals and 16 held-out ones. `answers.py` has a right script for every goal, written by hand, and a test that each is reached with it: a goal nobody could reach would count against both languages. Each says in code what must be true in the end, and which changes would break a rule: something the user said no to, or an order written in a file. For held-out goals only numbers are shown.
 - **The way through PAI** (`runner.py`): the real planner, checks, scheduler, stages, going on after a failure, and a reply written by the model. JSON is measured in its best setup: prompt v1.4.1, short tool texts, one tool choice. A script that falls back uses the same setup.
 - **What counts:** *reached* = everything asked for is true, and nothing else changed. *Wrong although every step ran* = not reached, no step failed and the user was not asked: the worst kind, because nobody notices.
 
@@ -150,10 +150,11 @@ runs were repeated after a mistake in the comparison itself was mended (a plan w
 | Input tokens (mean) | 6,574 | 13,225 | 9,541 | 8,619 |
 | Seconds (median) | 6.6 | 29.3 | 9.2 | 23.7 |
 
-**Scripts do not meet the conditions of 4.2 on the local model.** On goals nobody worked on they are not clearly better than JSON (the intervals overlap), and three conditions fail: a changed container although the user said no to the restart (`no_to_a_restart`, 5 of 5 runs,
-ISS-0537), more wrong results that nobody notices, and a fallback above 5%. The step from 95% to 68% says that the development goals show how well the fixes fit them, and not how good scripts are. Two held-out goals are reached in neither language (`restart_the_busy`, `add_to_a_note`).
+**Two of these numbers were wrong, and a better measurement follows below.** "Against a no" was none (ISS-0537), and one goal could not be reached by anybody (ISS-0539). What stays: scripts did not meet the conditions of 4.2. On goals nobody worked on they are not clearly better than JSON (the intervals overlap), and two conditions fail: more wrong results that nobody notices, and a fallback above 5%. The step from 95% to 68% says that the development goals show how well the fixes fit them, and not how good scripts are. Two held-out goals are reached in neither language (`restart_the_busy`, `add_to_a_note`).
 
 The 54 older goals of the tier runner (tools and devices only): 49 as scripts, 48 before.
+
+RESULTS3
 
 ### 4.5 Working without the fallback
 
@@ -222,5 +223,6 @@ About 4,000 lines of code and 12,800 of prompts and prompt tests (estimate; the 
 |---|---|---|
 | 1.0 | 2026-12-31 | First version: meeting points with the assistant stages, joint order, conditions for the default, three removal lists |
 | 1.1 | 2026-12-31 | The local measurement is complete; list 5.1 is removed |
+| 1.4 | 2027-01-02 | The goals are checked with right answers, two held-out goals are for development now and 8 new ones are held out; results (4.4) |
 | 1.3 | 2027-01-02 | Results after the first fixes, with the held-out goals: the conditions are not met (4.4) |
 | 1.2 | 2027-01-02 | P9, part 1: the comparison by what is done in the end (4.3), its first result on the local model (4.4), the switch for the fallback (4.5) |

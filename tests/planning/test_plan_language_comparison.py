@@ -192,6 +192,11 @@ async def test_a_value_the_tool_does_not_know_is_left_out(homes: Path) -> None:
     assert home.changes() == ["note:+A", f"server:+{SCRATCH}/a"]
 
 
+async def test_every_tool_leaves_out_what_it_does_not_know(homes: Path) -> None:
+    home = Home(root=homes, llm=Writer("short"))
+    home.tool("text.summarize")(None, text="long", device="server").close()  # a TypeError would come at once
+
+
 async def test_a_tool_that_breaks_is_no_result_either(send: Send, monkeypatch: pytest.MonkeyPatch) -> None:
     def broken(*_: Any, **__: Any) -> None:
         raise TypeError("a mistake in the home")

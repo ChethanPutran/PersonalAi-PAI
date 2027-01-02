@@ -245,7 +245,7 @@ class Home(World):
         if capability.startswith("document."):
             raise ToolFailed("Document not found: nothing was uploaded to PAI.")
         if capability == "text.summarize" and self.llm is not None:
-            return self._summarize
+            return _ignoring_unknown(self._summarize)
         played: Callable[..., Any] | None = getattr(self, capability.replace(".", "_"), None)
         if played is None:
             self.not_simulated.append(capability)
