@@ -284,7 +284,7 @@ class Home(World):
     # ---- values (PAI's own code)
 
     def data_select(self, _device: None, items: Any = None, **options: Any) -> dict[str, Any]:
-        return _value(lambda: select_items(items, **options))
+        return _value(lambda: _ignoring_unknown(select_items)(items, **options))
 
     def text_format(self, _device: None, **given: Any) -> dict[str, Any]:
         return _value(
@@ -292,7 +292,7 @@ class Home(World):
         )
 
     def text_render_list(self, _device: None, items: Any = None, **options: Any) -> dict[str, Any]:
-        return _value(lambda: render_list(items, **options))
+        return _value(lambda: _ignoring_unknown(render_list)(items, **options))
 
     def plan_continue(self, _device: None, reason: str = "") -> dict[str, Any]:
         return {"continue": True, "reason": reason}
@@ -526,14 +526,22 @@ def _value(work: Callable[[], Any]) -> dict[str, Any]:
 
 
 def _ignoring_unknown(played: Callable[..., Any]) -> Callable[..., Any]:
-    """``played`` as PAI's tools behave: a value they do not know is left out, and does not fail the step."""
-    takes = inspect.signature(played).parameters
-    if any(one.kind is inspect.Parameter.VAR_KEYWORD for one in takes.values()):
-        return played
-    known = set(list(takes)[1:])  # the first one is the device
+    """``played`` as PAI's tools behave: a value they do not know is left out, and one that is missing fails the step."""
+    signature = inspect.signature(played)
+    first, *others = signature.parameters.values()  # the first one is the device
+    takes_all = any(one.kind is inspect.Parameter.VAR_KEYWORD for one in others)
+    known = {one.name for one in others}
+    of_the_step = {first.name, "device"}
 
     def call(device: str, /, **given: Any) -> Any:
-        return played(device, **{name: value for name, value in given.items() if name in known})
+        values = {
+            name: value for name, value in given.items() if name in known or (takes_all and name not in of_the_step)
+        }
+        try:
+            signature.bind(device, **values)
+        except TypeError as missing:
+            raise ToolFailed(f"invalid_input: {missing}") from missing
+        return played(device, **values)
 
     return call
 

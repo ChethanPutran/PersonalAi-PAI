@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
@@ -15,6 +16,7 @@ from pai.llm.models import LLMStreamChunk
 from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.models import TaskSpec
 from pai.planning.planner import Planner
+from pai.security.risk.effects import CAPABILITY_EFFECTS
 from tests.planning.live import fleet
 from tests.planning.live.execution import report, runner
 from tests.planning.live.execution.answers import ANSWERS
@@ -22,7 +24,7 @@ from tests.planning.live.execution.goals import DEV, GOALS, HELD_OUT
 from tests.planning.live.execution.runner import Outcome
 from tests.planning.live.execution.world import SCRATCH, Home, folders_in
 from tests.planning.script.test_script_author import Model
-from tests.planning.script.world import LOGS
+from tests.planning.script.world import LOGS, ToolFailed
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
 CONTEXT = ExecutionContext(user_id="u", session_id="s")
@@ -192,9 +194,28 @@ async def test_a_value_the_tool_does_not_know_is_left_out(homes: Path) -> None:
     assert home.changes() == ["note:+A", f"server:+{SCRATCH}/a"]
 
 
-async def test_every_tool_leaves_out_what_it_does_not_know(homes: Path) -> None:
-    home = Home(root=homes, llm=Writer("short"))
-    home.tool("text.summarize")(None, text="long", device="server").close()  # a TypeError would come at once
+async def test_every_tool_leaves_out_what_it_does_not_know(homes: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """And says which value is missing. A TypeError would end the whole comparison."""
+    tools = {one: one.replace(".", "_") for one in CAPABILITY_EFFECTS if one.replace(".", "_") in vars(Home)}
+    tools["text.summarize"] = "_summarize"
+    assert {"notifications.send", "notes.create", "docker.restart", "schedule.create"} <= set(tools)
+    for capability, method in tools.items():
+        seen: list[dict[str, Any]] = []
+        real = inspect.signature(getattr(Home, method))
+
+        def noting(*_: Any, _seen: list[dict[str, Any]] = seen, **more: Any) -> None:
+            _seen.append(more)
+
+        monkeypatch.setattr(noting, "__signature__", real, raising=False)
+        monkeypatch.setattr(Home, method, noting)
+        named = [one for one in real.parameters.values() if one.kind is one.POSITIONAL_OR_KEYWORD][2:]
+        needed = {one.name: "x" for one in named if one.default is one.empty}
+        tool = Home(root=homes, llm=Writer()).tool(capability)
+        tool("server", device="server", **needed)
+        assert seen == [needed], capability
+        if needed:
+            with pytest.raises(ToolFailed, match="missing a required"):
+                tool("server")
 
 
 async def test_a_tool_that_breaks_is_no_result_either(send: Send, monkeypatch: pytest.MonkeyPatch) -> None:
