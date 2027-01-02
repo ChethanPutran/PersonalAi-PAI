@@ -119,7 +119,7 @@ has. A finished call gives its result and is not sent again; what is not known s
 |---|---|---|
 | `orchestration.plan_language` (`json`, `script`) | `script` since 2027-01-02, `json` before | P3 |
 | `orchestration.script_changing_loops` | on since 2027-01-02, off before | P5 |
-| `orchestration.script_group_approvals` | off | P4 |
+| `orchestration.script_group_approvals` | on since 2027-01-02, off before | P4 |
 | `orchestration.script_schedules` | on since 2027-01-02, off before | P7 |
 | `security.authorization.script_max_loops`, `script_max_calls`, `security.script.*` | 10, 100, PAI-ORCH-043 section 8 | P1, P4 |
 | `orchestration.plan_language_fallback` | on | P9 |
