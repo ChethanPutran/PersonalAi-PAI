@@ -40,7 +40,7 @@ SSE and WebSocket API. It does not decide routing or authorization (modules 01 a
 | [voice_call_bubble.md](voice_call_bubble.md) | PAI-FE-012 | Voice call kept running behind a floating bubble (app, Android background, over other apps) | Approved | Implemented (Android part compiled, not run on a device; web: limitation) |
 | [activity_feed.md](activity_feed.md) | PAI-FE-014 | Coding-agent-style activity feed in the chat: each step as an action, device, time and a code-built result line (app, both looks, and web) | Approved | Implemented (not run against a live stack) |
 | [document_open.md](document_open.md) | PAI-FE-015 | Open a document: text, Markdown, CSV and pictures in an in-app viewer, every other type in the device's own app (Android FileProvider, xdg-open); active content never handed out | Approved | Implemented (not tried on a real device) |
-| [pai_dev_desktop.md](pai_dev_desktop.md) | PAI-FE-016 | PAI Dev: a second Linux desktop app rebuilt from the checkout, beside the released one (runtime app id, own data), and the README tour GIF | Approved | Implemented (web-app frames still missing) |
+| [pai_dev_desktop.md](pai_dev_desktop.md) | PAI-FE-016 | PAI Dev: a second Linux desktop app rebuilt from the checkout, beside the released one (runtime app id, own data), and the README tour GIF | Approved | Implemented (admin frames from 2026-12-07) |
 | [request_timing.md](request_timing.md) | PAI-FE-013 | Time of each stage and step and the request's total in the chat progress (app, both looks, and web) | Approved | Implemented (not run against a live stack) |
 
 None is marked Verified: the full Dart suite was run (1108 passed, 28 golden failures) and `path_jail` was exercised, but nothing ran on a device.

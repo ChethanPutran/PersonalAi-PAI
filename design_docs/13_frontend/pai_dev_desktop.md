@@ -90,7 +90,8 @@ one palette GIF (`assets/quiet_look.gif`). Goldens keep the app frames current w
 ## 8. Implementation Status
 
 Implemented. Built and started on Linux (separate data folder `com.example.pai_mobile.dev` confirmed; the stamp is
-unchanged after a build). The web-app frames are not in the GIF yet: no screenshots in `assets/screens/` (see 10).
+unchanged after a build). The GIF has all four parts; the web frames were captured from a demo account (`demo@pai.dev`)
+with headless Chrome; the admin frames are still the 2026-12-07 screenshots (see 10).
 
 ## 9. Testing and Validation
 
@@ -101,8 +102,8 @@ unchanged after a build). The web-app frames are not in the GIF yet: no screensh
 
 ## 10. Known Limitations and Future Work
 
-- Web-app screenshots are missing and the admin screenshots date from 2026-12-07; add `web_*.png` / `admin_*.png`
-  (1280x800, a demo account) to `assets/screens/` and rebuild the GIF.
+- The admin screenshots date from 2026-12-07: the demo account cannot open the admin panel while the server requires
+  two-step verification for admins. Replace `admin_*.png` (1280x800, a demo account) and rebuild the GIF.
 - A release build takes about a minute when sources changed; Linux only.
 
 ## 11. Change History
