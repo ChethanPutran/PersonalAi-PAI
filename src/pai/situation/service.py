@@ -14,6 +14,7 @@ from pai.situation.sources import Asked, SituationSources, Source
 from pai_trace.tracer import get_tracer
 
 DEFAULT_MAX_LINES = 12
+DEFAULT_MAX_CHARS = 1200
 DEFAULT_TIMEOUT_SECONDS = 0.5
 DEFAULT_RECENT = timedelta(minutes=60)
 _NO_AGE = 10**12  # a line without an age sorts after the dated ones
@@ -27,6 +28,8 @@ class SituationService:
     """Reads the parts asked for side by side, under one timeout."""
 
     enabled: bool = False
+    in_planner: bool = False
+    max_chars: int = DEFAULT_MAX_CHARS
 
     @classmethod
     def from_config(cls, sources: SituationSources, config: SituationConfig) -> SituationService:
@@ -36,6 +39,8 @@ class SituationService:
 
     def apply_config(self, config: SituationConfig) -> None:
         self.enabled = config.enabled
+        self.in_planner = config.in_planner
+        self.max_chars = config.max_chars
         self.max_lines = config.max_lines
         self.timeout_seconds = config.timeout_ms / 1000
         self.recent = timedelta(minutes=config.recent_minutes)

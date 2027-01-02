@@ -282,6 +282,7 @@ class ScriptAuthor:
             temporary_files=catalogue.is_tool(f"{TEMP}.{OPEN}"),
             devices_block=catalogue.device_lines() or "- none is online",
             guides_block=inputs.guides,
+            situation_block=inputs.situation,
             memory_block=guarded.memory_block,
             history_block=guarded.history_block,
             attachments_block=attachments,
