@@ -8,7 +8,7 @@
 | Title | Remember what repaired a step, and what the user means by a name |
 | Module | [05 Memory and context](README.md) |
 | Status | Draft |
-| Implementation status | Not started |
+| Implementation status | R1 measured 2027-01-02 ([plan_lessons.md](plan_lessons.md)); R2 to R4 not started |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
 | Version | 1.1 |
