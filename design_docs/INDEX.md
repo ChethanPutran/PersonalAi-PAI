@@ -56,7 +56,7 @@
 | PAI-ORCH-005 | [Task Output Transfer (task references)](01_orchestration/dag_planner/task_output_transfer.md) | Approved | Implemented, `orchestration.task_references` on by default since 2027-01-02 |
 | PAI-ORCH-006 | [Fan-out and Aggregation (`foreach`)](01_orchestration/dag_planner/foreach_fan_out.md) | Phase A approved; B to D proposed | Phase A built behind `orchestration.task_foreach` (read-only steps that never ask, `collect`, caps, gaps reported, taint passed on); B to D not started |
 | PAI-ORCH-007 | [Task Lifecycle (TaskManager)](01_orchestration/execution_engine/task_lifecycle.md) | Approved | Implemented |
-| PAI-ORCH-008 | [Execution Records and Provenance](01_orchestration/execution_engine/execution_records_and_provenance.md) | Proposed | **Not Started** |
+| PAI-ORCH-008 | [Execution Records and Provenance](01_orchestration/execution_engine/execution_records_and_provenance.md) | Proposed | **Partly implemented** (attempt records and the attempt number on spans; provenance rows not built) |
 | PAI-ORCH-009 | [Large Value Spilling](01_orchestration/execution_engine/large_value_spilling.md) | Proposed | **Not Started** |
 | PAI-ORCH-010 | [Scheduled Actions](01_orchestration/task_scheduler/scheduled_actions.md) | Approved | Implemented |
 | PAI-ORCH-011 | [Task-to-task references (long-form design)](01_orchestration/dag_planner/task_references_design.md) | Approved for phases 0 to 3 and the `*` projection; `foreach` step A approved | Implemented behind `orchestrator.task_references`; `foreach` step A built (section 33); sections 1 to 31 restored (ISS-0342) |
