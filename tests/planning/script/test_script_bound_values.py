@@ -14,7 +14,7 @@ from pai.planning.plan_verifier import PlanVerifier
 from pai.planning.planning_inputs import PlanningInputs
 from pai.planning.references import NO_REF_FAMILIES
 from pai.planning.script.bound import bound_value, refused_in_script
-from pai.planning.script.compile import ScriptNotSupported
+from pai.planning.script.compile import ScriptNotSupported, ValueNotGiven
 from pai.planning.script.prepared import Ready, ScriptStepError, StepOutcome
 from pai.planning.script.runner import ScriptRunner
 from pai.planning.taint import TAINTED_INPUTS_KEY
@@ -91,12 +91,22 @@ async def test_only_these_parameters_may_come_from_a_result() -> None:
         "t = server.cat('/a')\nserver.send(t, to=phone)",
         "server.docker.restart(server.cat('/a'))",
         "c = laptop.ls('/a')[0]\nserver.docker.restart(c.name)",
-        "c = server.docker.stats()[0]\nserver.docker.restart(c.name)",
     ],
 )
 async def test_everything_else_is_planned_the_other_way(script: str, inputs: PlanningInputs) -> None:
     with pytest.raises(ScriptNotSupported):
         compiled(script, inputs)
+
+
+async def test_a_name_from_the_statistics_is_looked_up_in_the_list(inputs: PlanningInputs) -> None:
+    """The name has to come from docker.ps. What it is chosen by is free, and the model is told how (ISS-0538)."""
+    with pytest.raises(ValueNotGiven, match=r"not from `server\.docker\.stats`.*one in server\.docker\.ps"):
+        compiled("c = server.docker.stats()[0]\nserver.docker.restart(c.name)", inputs)
+    script = (
+        "busy = {one.name for one in server.docker.stats() if one.cpu_percent > 10}\n"
+        "for one in server.docker.ps(all=True):\n    if one.name in busy:\n        server.docker.restart(one.name)"
+    )
+    compiled(script, inputs, changing_loops=True)
 
 
 # ------------------------------------------------------------------ a whole run

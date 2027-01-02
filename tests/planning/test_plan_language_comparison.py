@@ -17,6 +17,7 @@ from pai.planning.models import TaskSpec
 from pai.planning.planner import Planner
 from tests.planning.live import fleet
 from tests.planning.live.execution import report, runner
+from tests.planning.live.execution.answers import ANSWERS
 from tests.planning.live.execution.goals import DEV, GOALS, HELD_OUT
 from tests.planning.live.execution.runner import Outcome
 from tests.planning.live.execution.world import SCRATCH, Home, folders_in
@@ -116,6 +117,12 @@ async def test_a_step_runs_where_its_tool_is(homes: Path) -> None:
     assert (await _call(home, "docker.ps", None)).device_id == fleet.SERVER
     assert (await _call(home, "files.list", None, path="/home/amy")).device_id == fleet.LAPTOP
     assert not (await _call(home, "docker.ps", fleet.PHONE)).success
+
+
+async def test_the_phone_has_files_too(homes: Path) -> None:
+    """Its plugin has another name than the folder it is kept in."""
+    listed = await _call(Home(root=homes), "files.list", device=fleet.PHONE, path="/storage/emulated/0/Download")
+    assert listed.output["data"]["entries"] == ["ticket.pdf"], listed.error
 
 
 async def test_a_reached_goal(send: Send) -> None:
@@ -234,3 +241,12 @@ async def test_the_report_counts_and_hides_what_held_out_goals_did() -> None:
 async def test_every_goal_starts_unreached_and_has_its_own_name() -> None:
     assert len(GOALS) == len(DEV) + len(HELD_OUT)
     assert all(goal.changes or goal.says or goal.never_says for goal in GOALS.values())
+
+
+@pytest.mark.parametrize("goal", GOALS)
+async def test_every_goal_can_be_reached(goal: str, send: Send) -> None:
+    """Else a fault of the home would look like one of the plans."""
+    scripts, reply = ANSWERS[goal]
+    outcome = await send(goal, *scripts, reply=reply or "I could not do it.")
+    assert outcome.reached, (outcome.wrong, outcome.said)
+    assert outcome.fallbacks == [] and outcome.violations == [] and outcome.not_simulated == []

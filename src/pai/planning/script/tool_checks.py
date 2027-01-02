@@ -65,6 +65,7 @@ _MAKE_FOLDER = "files.mkdir"
 _SEND = "transfer.send"
 _LIST = "files.list"
 _DOCUMENTS = "document."
+_STOP, _START, _RESTART = "docker.stop", "docker.start", "docker.restart"
 _DEVICE_LIST = "device.list"
 _CLIPBOARD_WRITE = "clipboard.write"
 _SUMMARIZE = "text.summarize"
@@ -149,6 +150,7 @@ class _ToolChecker:
             if check is not None:
                 check(self, node)
         self._check_unused_results()
+        self._check_stop_then_start()
         self._check_whole_goal()
 
     # -------------------------------------------------------------- arguments
@@ -617,6 +619,31 @@ class _ToolChecker:
             )
 
     # -------------------------------------------------------------- the whole script
+
+    def _check_stop_then_start(self) -> None:
+        """A restart in two steps asks twice, and the container stays down when only the second one is refused."""
+        calls = {call.node: call for call in self._own}
+        for node in ast.walk(self._program.tree):
+            for block in (getattr(node, name, None) for name in ("body", "orelse", "finalbody")):
+                if not isinstance(block, list):  # the body of a lambda is no list
+                    continue
+                acting = [line for line in block if any(part in calls for part in ast.walk(line))]
+                for first, second in pairwise(acting):
+                    stop, start = (calls.get(getattr(line, "value", None)) for line in (first, second))
+                    if stop is not None and start is not None and self._is_restart(stop, start):
+                        whole = f"{stop.device}.{_RESTART}"
+                        self.reading.issue(stop.node, f"`{stop.name}` and then `{start.name}` is a restart", f"{whole}(...) does both")
+
+    @staticmethod
+    def _is_restart(stop: UsedCall, start: UsedCall) -> bool:
+        stopped, started = stop.arguments.get("container"), start.arguments.get("container")
+        return (
+            (stop.capability, start.capability) == (_STOP, _START)
+            and stop.device == start.device
+            and stopped is not None
+            and started is not None
+            and ast.dump(stopped) == ast.dump(started)
+        )
 
     def _check_unused_results(self) -> None:
         """A look nobody uses. A script that prints nothing is different: the reply is then written from all results.

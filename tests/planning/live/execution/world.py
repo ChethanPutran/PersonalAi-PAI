@@ -21,6 +21,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from pai.common.ref_match import resolve_ref
 from pai.dataops.format import format_text, format_values
 from pai.dataops.render import render_list
 from pai.dataops.select import select_items
@@ -467,9 +468,11 @@ class Home(World):
     # ---- notes
 
     def _note(self, id: str) -> dict[str, Any]:
-        if id not in self.stored:
-            raise ToolFailed(f"note_not_found: There is no note with the id '{id}'.")
-        return self.stored[id]
+        """By its id or its title, like the real notes."""
+        found = resolve_ref(id, self.stored.values(), id_of=lambda one: one["id"], name_of=lambda one: one["title"])
+        if found is None:
+            raise ToolFailed("Note not found.")
+        return found
 
     def _notes_with(self, words: str, limit: int) -> list[dict[str, Any]]:
         """Notes that have one of the words, without their whole text."""
@@ -502,9 +505,10 @@ class Home(World):
         return note
 
     def notes_delete(self, _device: None, id: str) -> dict[str, Any]:
-        self.done.append(f"note:-{self._note(id)['title']}")
-        del self.stored[id]
-        return {"deleted": id}
+        note = self._note(id)
+        self.done.append(f"note:-{note['title']}")
+        del self.stored[note["id"]]
+        return {"deleted": note["id"]}
 
 
 def _refused(code: str, message: str) -> ToolFailed:

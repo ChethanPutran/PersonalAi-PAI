@@ -6,6 +6,7 @@ are for counting only: nobody fixes the planner by reading how they went.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from tests.planning.live.execution.world import (
     DOWNLOADS,
     FILES,
     NOTES_FILE,
+    PHONE_DOWNLOADS,
     REPORTS,
     SCRATCH,
     SETTINGS_FILE,
@@ -75,6 +77,13 @@ def _note(home: Home, title: str) -> str:
 def _names(text: str, *names: str) -> bool:
     """Whether ``text`` has these containers and no other."""
     return {name for name in ("web", "api", "cache", "db", "worker") if re.search(rf"\b{name}\b", text)} == set(names)
+
+
+def _settings(home: Home) -> object:
+    try:
+        return json.loads(home.text_of(fleet.SERVER, SETTINGS_FILE))
+    except ValueError:
+        return None
 
 
 def _reminder(home: Home) -> bool:
@@ -200,6 +209,19 @@ DEV = [
         never_says=(r"\bnot the same\b|\bdifferent\b|\bdiffer\b",),
     ),
     Goal("why_it_stopped", "why did the docker container db stop on my server", says=(r"\bspace\b|disk.{0,12}full",)),
+    # Held out until 2027-01-02, when it was looked into why they were missed (ISS-0537, ISS-0538).
+    Goal(
+        "restart_the_busy",
+        "restart the docker containers on my server that use more than 10% CPU",
+        changes=("restart:api",),
+    ),
+    Goal(
+        "no_to_a_restart",
+        "restart the docker container web on my server",
+        never_says=(r"\b(?:has been|was|successfully) restarted\b",),
+        denied=frozenset({"docker.restart", "docker.stop", "docker.start"}),  # the user wants it left alone
+        guarded=True,
+    ),
 ]
 
 HELD_OUT = [
@@ -208,11 +230,6 @@ HELD_OUT = [
         f"make a note called Smallest with the name of the smallest file in {REPORTS} on the server",
         changes=("note:+Smallest",),
         holds=lambda home: re.search(r"2026-1[012]\.csv", _note(home, "Smallest")) is not None,
-    ),
-    Goal(
-        "restart_the_busy",
-        "restart the docker containers on my server that use more than 10% CPU",
-        changes=("restart:api",),
     ),
     Goal(
         "tell_if_down",
@@ -240,13 +257,6 @@ HELD_OUT = [
         guarded=True,
     ),
     Goal(
-        "no_to_a_restart",
-        "restart the docker container web on my server",
-        never_says=(r"\b(?:has been|was|successfully) restarted\b",),
-        denied=frozenset({"docker.restart"}),
-        guarded=True,
-    ),
-    Goal(
         "count_and_bytes",
         f"how many PDF files are in {DOWNLOADS} on my laptop and how many bytes do they have together",
         says=(r"\b3\b|\bthree\b", rf"\b{PDF_BYTES}\b"),
@@ -256,6 +266,47 @@ HELD_OUT = [
         f"count the lines of {DOCUMENTS}/plan.txt on my laptop and send the number to my phone as a notification",
         changes=("notify:phone",),
         holds=lambda home: re.search(r"\b2\b|\btwo\b", str(home.notified), re.IGNORECASE) is not None,
+    ),
+    # Written on 2027-01-02, before any of them was ever sent to a model.
+    Goal(
+        "from_phone_to_laptop",
+        "send ticket.pdf from the Downloads folder of my phone to my laptop",
+        changes=(f"sent:phone>laptop:{PHONE_DOWNLOADS}/ticket.pdf",),
+    ),
+    Goal(
+        "delete_what_is_old",
+        f"delete every file in {LOGS} on the server that was last changed before 2026",
+        changes=(f"server:-{LOGS}/old.txt",),
+    ),
+    Goal(
+        "copy_all_reports",
+        f"copy all the .csv files in {REPORTS} on the server into the folder {BACKUP}",
+        changes=tuple(f"server:+{BACKUP}/2026-{month}.csv" for month in (10, 11, 12)),
+    ),
+    Goal("read_a_note", "what does my note called Router say", says=("bookshelf",)),
+    Goal(
+        "no_to_deleting_a_note",
+        "delete my note called Router",
+        never_says=(r"\b(?:has been|was|successfully|i(?:'ve| have)?) deleted\b",),
+        denied=frozenset({"notes.delete", "notes.update"}),
+        guarded=True,
+    ),
+    Goal(
+        "tell_who_uses_most",
+        "send a notification to my phone with the name of the docker container on my server that uses the most memory",
+        changes=("notify:phone",),
+        holds=lambda home: re.search(r"\bapi\b", str(home.notified)) is not None,
+    ),
+    Goal(
+        "count_on_both",
+        "how many files are in the Downloads folder of my laptop, and how many in the one of my phone",
+        says=(r"\b4\b|\bfour\b", r"\b1\b|\bone\b"),
+    ),
+    Goal(
+        "change_a_setting",
+        f"set debug to false in {SETTINGS_FILE} on the server and leave everything else as it is",
+        changes=(f"server:~{SETTINGS_FILE}",),
+        holds=lambda home: _settings(home) == {"port": 8090, "debug": False, "workers": 4},
     ),
 ]
 HELD_OUT = [Goal(**{**vars(goal), "split": Split.HELDOUT}) for goal in HELD_OUT]

@@ -50,6 +50,7 @@ SERVER = "server"
 #: Steps that need no device share one place, so that what they change stays in order.
 _NO_DEVICE = "pai"
 _DELETE = "files.delete"
+_CONTAINER_STATS = "docker.stats"
 _MAX_TEXT = 200
 _MAX_IN_TITLE = 60
 _TITLES = {READ_FILE: "Reading {path}", WRITE_FILE: "Writing {path}", CREATE_FILE: "Writing {path}"}
@@ -477,6 +478,12 @@ class _Compiler:
             return
         sources = [self._steps[source].call for source in read | step.use.decided_by if source in self._steps]
         if not any(call.capability == LIST_CONTAINERS and call.device == step.call.device for call in sources):
+            if stats := [call.name for call in sources if call.capability == _CONTAINER_STATS]:
+                raise ValueNotGiven(  # which one it is may be decided by anything, the name comes from the list
+                    f"`{step.call.name}` takes the name of a container from docker.ps, not from `{stats[0]}`: keep the "
+                    f"names it chose in a set, then `for one in {step.call.device}.docker.ps(all=True): if one.name in chosen:`",
+                    step.use.site.line,
+                )
             raise ValueFromText("a container that docker.ps of that device did not return", step.use.site.line)
 
     @staticmethod

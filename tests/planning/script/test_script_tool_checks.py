@@ -23,6 +23,8 @@ async def inputs(tmp_path_factory: pytest.TempPathFactory) -> PlanningInputs:
 
 
 GOOD = [
+    ("server.docker.stop('web')\nserver.docker.start('db')", "stop web and start db"),
+    ("server.docker.stop('db')\nserver.cp('/a', '/b.bak')\nserver.docker.start('db')", "stop db, copy /a to /b.bak, start db"),
     ("print(server.docker.ps()[0].name)", ""),
     ("fs = server.ls('/a')\nprint(sum(f.size for f in fs) / len(fs), fs[0].size / 2)", ""),
     ("location = phone.location.get()\nprint(location.latitude)", ""),
@@ -108,6 +110,12 @@ GOOD = [
 ]
 
 BAD = [
+    ("server.docker.stop('web')\nserver.docker.start('web')", "restart web", "server.docker.restart(...) does both"),
+    (
+        "for one in server.docker.ps():\n    server.docker.stop(one.name)\n    print(one.name)\n    server.docker.start(one.name)",
+        "restart everything",
+        "server.docker.restart(...) does both",
+    ),
     ("server = Device('catanzaro')\nprint(server.cat('/a.txt'))", "show /a.txt", "can be used right away, so leave this line out"),
     ("phone = 'x'\nlaptop.notify('A', phone)", "", "for anything else use `my_phone`"),
     ("print(server.docker.ps()[0].nme)", "", "no field `nme`"),
