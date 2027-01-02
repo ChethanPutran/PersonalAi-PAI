@@ -19,8 +19,10 @@ from pai.orchestration.outcome_check import (
     CONTENT_TEXT_FIELDS,
     EFFECT_COUNT_FIELDS,
     EFFECT_FLAG_FIELDS,
+    LABEL_LIST_FIELDS,
     NOTE_COUNT_FIELDS,
     NOTE_FLAG_FIELDS,
+    NOTE_LIST_FIELDS,
 )
 
 NOTHING_FOUND = "nothing found"
@@ -32,7 +34,7 @@ MAX_SUMMARY_CHARS = 60
 _PLAIN_FIELD = re.compile(r"[a-z][a-z_]{0,23}")
 _GENERIC_LIST_LABEL = "items"
 # Bookkeeping lists that are not the step's result.
-_NOT_RESULT_LISTS = frozenset({*NOTE_COUNT_FIELDS, "errors", "warnings", "providers_tried", "sources"})
+_NOT_RESULT_LISTS = frozenset({*NOTE_COUNT_FIELDS, *NOTE_LIST_FIELDS, "errors", "warnings", "providers_tried", "sources"})
 _BYTE_UNITS = ("B", "KB", "MB", "GB")
 _BYTE_STEP = 1024
 
@@ -100,8 +102,10 @@ def _mapping(output: Mapping[str, Any]) -> str | None:
     effect = _effect(output)
     if effect is not None:
         return effect
+    has_text = any(isinstance(output.get(field), str) for field in CONTENT_TEXT_FIELDS)
+    passed_over = _NOT_RESULT_LISTS.union(LABEL_LIST_FIELDS if has_text else ())  # a note without tags is not empty
     for field, value in output.items():
-        if isinstance(value, list) and str(field) not in _NOT_RESULT_LISTS and not str(field).startswith("_"):
+        if isinstance(value, list) and str(field) not in passed_over and not str(field).startswith("_"):
             if not value:
                 return NOTHING_FOUND
             matched = output.get("matched")

@@ -11,7 +11,7 @@
 | Implementation status | Implemented (P1). Nothing in PAI uses the package yet, so there is no switch |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Phase | P1 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [ADR-0006](../../99_architecture_decisions/ADR-0006-plan-scripts-run-in-own-interpreter.md) |
 | Implementation references | `src/pai/planning/script/`: `models`, `errors` (shapes and codes), `language`, `check`, `program` (syntax, names, call sites), `values`, `operators`, `dates`, `patterns`, `library` (plain data and what can be done with it), `regions`, `scopes`, `interpreter` (the replay). Settings: `config/models/security.py` (`ScriptConfig`). Tests: `tests/planning/script/` |
@@ -63,6 +63,8 @@ names are tools and gives it their results.
 | A parameter a tool does not have; a variable or function that is given no value anywhere | The parameters the tool has; "give it a value first" |
 | A call in a type annotation (annotations are not worked out) | Leave it out |
 | An empty script, or one with comments only | "Write the whole script, or say with print why it cannot be done" |
+
+A method is no value here, with one exception that models write often: `key=counts.get` (also `.count`, `.index`) is read as `key=lambda entry: counts.get(entry)` (ISS-0530).
 
 A script whose text is not Python at all but a plain sentence is taken as an answer (`print`), as in the trial. Text with `=`, a call, or a line that starts like code is never taken for one: broken
 code must not be shown to the user as the answer.
@@ -250,3 +252,4 @@ took raw bytes unchecked; compiling nested counted repeats had no time limit. No
 | 1.0 | 2026-12-31 | First detailed design, split from PAI-ORCH-042 |
 | 1.1 | 2027-01-01 | Built (P1). Changed against 1.0: `return`, `break`, `continue` and `ask` under an open condition only stop what they could skip; a change through a missing value; `parse_script` gets the tool names; call sites are numbered here; imports give names; time zones; bounds on copies in a pattern; unknown parameters and names without a value are refused; a stricter rule for what is a plain sentence |
 | 1.2 | 2027-01-02 | `more("...")` (P6 of PAI-ORCH-042) |
+| 1.3 | 2027-01-02 | `key=counts.get` works (ISS-0530) |

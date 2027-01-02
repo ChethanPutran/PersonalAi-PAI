@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved (owner, 2026-12-15, with the section 9 defaults) |
 | Implementation status | Phases A and B built (2026-12-15, section 10): the outcome check (code evidence, on by default: `orchestration.outcome_check`) and "try again" that reruns the same plan (`orchestration.retry_without_replan`, off by default). Phases C (requirement checklist) and D (model judge) not started |
-| Created / Updated | 2026-12-15 / 2026-12-15 |
-| Version | 0.2 |
+| Created / Updated | 2026-12-15 / 2027-01-02 |
+| Version | 0.5 |
 | Related | [plan_checks.md](plan_checks.md) (PAI-ORCH-017, the verifier), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [staged_planning.md](staged_planning.md) (PAI-ORCH-018), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020, resume), [planning_strategies.md](planning_strategies.md) (targets and budget, 11.5), [task_references_design.md](task_references_design.md) (taint) |
 | Implementation references (where it lands) | new `pai/planning/requirements.py`, `planning/coverage.py`, `planning/planner.py` (`create_plan`), new `pai/orchestration/outcome_check.py`, `orchestration/orchestrator.py` (`_execute_plan`, reply composition), `pai/tasks/failure.py` (`FailureClass`), new `pai/orchestration/retry_request.py`, `orchestration/fast_route.py`, `TaskOrchestrator.prepare_resume` / `run_resume`, `prompts/chat/reply`, new prompt `prompts/planning/requirements` |
 
@@ -191,9 +191,9 @@ A comes first because it is pure code, cheap, and removes the worst user-facing 
 | failed (`success: false` or status `failed`): class `permission` | `not_done: denied` (with the class) |
 | failed, any other class | `not_done: failed` (with the class) |
 | completed, but the output (or its envelope) says `ok: false` | `not_done: reported_failure` |
-| CHANGE step (`sideEffects` reversible / irreversible, or an effect field declared): integer `bytes_written` / `written` / `notes_changed` > 0, boolean `created` / `saved` / `sent` / `deleted` / `written` / `updated` true, else a non-empty string `id` / `path` / `doc_id` / `note_id` / `artifact_id` / `name` | `done` |
+| CHANGE step (`sideEffects` reversible / irreversible, an effect field declared, or PAI's own table of effects `security/risk/effects.py` says that it changes something): integer `bytes_written` / `written` / `notes_changed` > 0, boolean `created` / `saved` / `sent` / `deleted` / `written` / `updated` true, else a non-empty string `id` / `path` / `doc_id` / `note_id` / `artifact_id` / `name` | `done` |
 | CHANGE step with that count 0 or that flag false | `not_done: empty_effect` (note `bytes_written = 0`) |
-| READ / FIND step: every declared array present is empty (else every declared `content` / `text` / `body` / `summary` / `answer` is blank; or a declared string / array result is empty) | `done_empty` |
+| READ / FIND step: every declared array present is empty; `tags` and `links` do not count when the result has a text of its own (else every declared `content` / `text` / `body` / `summary` / `answer` is blank; or a declared string / array result is empty) | `done_empty` |
 | `data.select` (FIND) with a non-empty selection | `done`, with `skipped = N` / `truncated = true` / `dropped = N` kept as the note |
 | anything else completed | `unchecked` |
 
@@ -298,3 +298,4 @@ every failure a skip. Neither can run, approve, re-run or block anything. Tests:
 | 0.2 | 2026-12-15 | Approved with the section 9 defaults; phases A (outcome check, `chat.reply` v1.8.0, `goal_met`) and B ("try again" reruns the same plan, behind `orchestration.retry_without_replan`) built; section 10 records them as built (ISS-0354) |
 | 0.3 | 2026-12-20 | Bugfix ISS-0391: `_judge_read` no longer counts a diagnostic list (`missing_fields`) as the content list, so `text.render_list` with text is not `done_empty` and the reply no longer says "nothing found". Test: `test_an_empty_diagnostic_list_does_not_make_a_filled_text_result_empty` |
 | 0.4 | 2026-12-20 | Phases C and D wired (`requirement_checklist`, `outcome_check_judge`), plan check by a model added (`plan_check_llm`), section 12; fixes the checklist's outcome verdicts (ISS-0392) |
+| 0.5 | 2027-01-02 | Bugfix ISS-0535: a note that was written without tags was reported as "nothing found", in the reply and in the activity feed. What a tool does comes from the table of effects too, and empty labels of a text do not make it empty |

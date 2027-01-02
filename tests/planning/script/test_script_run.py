@@ -206,6 +206,13 @@ async def test_a_path_out_of_a_text_is_refused(line: str, inputs: PlanningInputs
     assert "path_not_from_listing" in str(ran.result.results[-1].error)
 
 
+async def test_a_new_name_beside_the_old_one_may_be_cut_out_of_its_path(inputs: PlanningInputs) -> None:
+    script = f"f = server.ls('{LOGS}', pattern='*.log')[0]\nserver.cp(f.path, f.path[:-4] + '-old' + f.path[-4:])"
+    ran = await run(compiled(script, inputs))
+    assert ran.result.failed == []
+    assert f"{LOGS}/app-old.log" in ran.world.files[fleet.SERVER]
+
+
 async def test_a_photo_is_fetched_from_the_device_that_took_it(inputs: PlanningInputs) -> None:
     script = "photo = laptop.camera.capture(lens='front')\nprint(image.describe(photo))"
     ran = await run(compiled(script, inputs))

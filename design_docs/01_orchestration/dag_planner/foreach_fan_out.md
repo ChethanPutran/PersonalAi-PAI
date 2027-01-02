@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Phase A approved and built as part of [PAI-ORCH-034](data_dependent_plans.md) (2026-12-15); phases B to D still proposed |
 | Implementation status | Phase A **built** 2026-12-15 behind `orchestration.task_foreach` (default off): `planning/foreach.py`, scheduler, planner, verifier, task-manager gate, prompt v1.3.17 (PAI-ORCH-034 section 7.5); phases B to D Not Started |
-| Created / Updated | 2026-12-11 / 2027-01-01 |
-| Version | 1.3 |
+| Created / Updated | 2026-12-11 / 2027-01-02 |
+| Version | 1.4 |
 | Long-form design | [`task_references_design.md` section 27](task_references_design.md) (full text, 27.1 to 27.15) |
 | Related | [task_output_transfer.md](task_output_transfer.md), [dependency_resolution.md](dependency_resolution.md), [ADR-0003](../../99_architecture_decisions/ADR-0003-fan-out-registered-aggregators-only.md), [ADR-0004](../../99_architecture_decisions/ADR-0004-fan-out-security-settings.md) |
 | Implementation references (where it would land) | `planning/dag_scheduler.py` (`_DagRun`, launch loop, `_propagate_skips`), `planning/references.py`, `GoalDecomposer._normalize_tasks`, `PlanVerifier`, `tasks/manager.py` (`_confirm_gate`) |
@@ -61,3 +61,4 @@ Plan-level progress in the app; `dag.expanded` event and its admin events line (
 | 2026-12-15 | 1.1 | Phase A adopted by PAI-ORCH-034 | Live tier failures need fan-out over run-time lists |
 | 2026-12-15 | 1.2 | Phase A built (section 4) | PAI-ORCH-034 phase 2 |
 | 2027-01-01 | 1.3 | A stored plan keeps `foreach`; a fan-out that had not finished runs again as a whole on a resume | ISS-0519 |
+| 2027-01-02 | 1.4 | A fan-out whose items all failed for one cause has that cause as its own failure class, so that a new plan may mend it; different causes stay unknown | ISS-0532 |

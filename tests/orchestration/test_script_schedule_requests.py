@@ -137,7 +137,7 @@ async def test_a_schedule_that_looks_first_is_a_script(ask: Ask, planner: Planne
 async def test_what_a_scheduled_script_may_not_do_goes_back_to_the_model(ask: Ask, planner: Planner) -> None:
     script = (
         "@every('weekday 07:00')\ndef keep():\n"
-        "    server.cp({}, '/data/pai/old')\n    phone.notify('Log', 'It is copied.')"
+        "    server.cp({}, '/data/pai/old/app.log')\n    phone.notify('Log', 'It is copied.')"
     )
     goal = "every weekday at 7 copy /data/pai/logs/app.log on the server to /data/pai/old and tell my phone"
     wrong, right = script.format("server.ls('/data/pai/logs')[0].path"), script.format("'/data/pai/logs/app.log'")

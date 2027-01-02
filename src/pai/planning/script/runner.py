@@ -462,9 +462,9 @@ def _pieces_of(program: Program) -> frozenset[str]:
 
 
 def _names(files: Iterable[_Listed]) -> set[str]:
-    """The names of listed files, also without their ending: ``f"{name}.gz"``."""
+    """The names of listed files, also in two: ``f"{name}.gz"``, ``f"{path[:-4]}-old{path[-4:]}"``."""
     found = {name for file in files for name in (file.name.strip("/"), posixpath.basename(file.path))}
-    return {name for base in found for name in (base, posixpath.splitext(base)[0]) if name}
+    return {name for base in found for name in (base, *posixpath.splitext(base)) if name}
 
 
 def _folders(path: str) -> Iterable[str]:

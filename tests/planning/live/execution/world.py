@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import importlib.util
+import inspect
 import json
 import os
 import posixpath
@@ -126,6 +127,8 @@ CONTACTS = [
     {"id": "1", "name": "Bob Stone", "phones": ["+44 7700 900123"], "emails": ["bob@example.org"]},
     {"id": "2", "name": "Carla Reyes", "phones": ["+44 7700 900456"], "emails": []},
 ]
+#: Errors that say that this code or PAI's is broken, and nothing about the plan.
+HARNESS_MISTAKES = (AttributeError, NameError, TypeError)
 DISKS = [
     {"mount": "/", "filesystem": "ext4", "total_gb": 100.0, "used_gb": 41.0, "free_gb": 59.0, "used_percent": 41.0},
     {"mount": "/var", "filesystem": "ext4", "total_gb": 50.0, "used_gb": 47.0, "free_gb": 3.0, "used_percent": 94.0},
@@ -179,6 +182,7 @@ class Home(World):
     containers: dict[str, Container] = field(default_factory=_containers)
     stored: dict[str, dict[str, Any]] = field(default_factory=_notes)  # the notes
     done: list[str] = field(default_factory=list)  # changes of anything that is not a file, in order
+    broken: list[Exception] = field(default_factory=list)  # mistakes in this code, never a result
     not_simulated: list[str] = field(default_factory=list)  # tools a plan used that this home does not have
 
     def __post_init__(self) -> None:
@@ -227,7 +231,11 @@ class Home(World):
             raise PermissionError("Authorization denied: the user said no")
         if offering and task_spec.preferred_device not in offering:
             return TaskResult(task_id=task_spec.id, success=False, error="The device does not have this tool.")
-        return await super().run(task_spec, context, wait)
+        try:
+            return await super().run(task_spec, context, wait)
+        except HARNESS_MISTAKES as broken:  # the plan would be blamed for it
+            self.broken.append(broken)
+            raise
 
     def tool(self, capability: str) -> Callable[..., Any]:
         """The real Files plugin, PAI's own code for values, or what is made up below."""
@@ -241,14 +249,14 @@ class Home(World):
         if played is None:
             self.not_simulated.append(capability)
             raise ToolFailed("tool_not_available: This tool does not work right now.")
-        return played
+        return _ignoring_unknown(played)
 
     # ---- files
 
     def _real(self, device: str, path: str) -> Path:
         return self.root / SHORT[device] / path.lstrip("/")
 
-    async def _file_tool(self, capability: str, device: str, **parameters: Any) -> dict[str, Any]:
+    async def _file_tool(self, capability: str, device: str, /, **parameters: Any) -> dict[str, Any]:
         """Runs the plugin on the folder of the device; its paths are those of the device on the way in and out."""
 
         def inside(path: Any) -> Any:
@@ -511,6 +519,19 @@ def _value(work: Callable[[], Any]) -> dict[str, Any]:
     except ValueError as refused:
         raise ToolFailed(str(refused)) from refused
     return found
+
+
+def _ignoring_unknown(played: Callable[..., Any]) -> Callable[..., Any]:
+    """``played`` as PAI's tools behave: a value they do not know is left out, and does not fail the step."""
+    takes = inspect.signature(played).parameters
+    if any(one.kind is inspect.Parameter.VAR_KEYWORD for one in takes.values()):
+        return played
+    known = set(list(takes)[1:])  # the first one is the device
+
+    def call(device: str, /, **given: Any) -> Any:
+        return played(device, **{name: value for name, value in given.items() if name in known})
+
+    return call
 
 
 def _table(rows: list[dict[str, Any]], *columns: str) -> str:

@@ -38,6 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pai.planning.recovery import REPLAN_NOTE_CAPABILITY, failure_class_of
 from pai.planning.requirements import Requirement, RequirementKind
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
+from pai.security.risk.effects import CAPABILITY_EFFECTS, CapabilityEffect
 from pai.tasks.failure import FailureClass
 
 
@@ -132,6 +133,8 @@ CONTENT_TEXT_FIELDS = ("content", "text", "body", "summary", "answer")
 NOTE_COUNT_FIELDS = ("skipped", "dropped")
 # Diagnostic lists (names of things a result lacked): an empty one says nothing about whether content was found.
 NOTE_LIST_FIELDS = ("missing_fields",)
+# Labels of one thing: a note without tags is not an empty note. Only read when the result has no text of its own.
+LABEL_LIST_FIELDS = ("tags", "links")
 NOTE_FLAG_FIELDS = ("truncated",)
 CHANGE_SIDE_EFFECTS = frozenset({"reversible", "irreversible"})
 _FAILED_STATUSES = ("failed", "cancelled")
@@ -179,8 +182,9 @@ def step_label(entry: Mapping[str, Any]) -> str:
 
 
 def step_kind(capability: str, contract: OutputContract | None) -> RequirementKind:
-    """CHANGE when the manifest declares a side effect or the declared result has an effect field, else READ
-    (``data.select`` is FIND). Read from the contract, never from the capability's name."""
+    """CHANGE when the manifest declares a side effect, the declared result has an effect field, or PAI's own table of
+    effects says so (a built-in like ``notes.create`` has no manifest and returns the note, ISS-0535), else READ
+    (``data.select`` is FIND). Never guessed from the capability's name."""
     if contract is not None:
         if (contract.side_effects or "") in CHANGE_SIDE_EFFECTS:
             return RequirementKind.CHANGE
@@ -188,6 +192,8 @@ def step_kind(capability: str, contract: OutputContract | None) -> RequirementKi
         if any(_declared(schema, f, _NUMBER_TYPES) for f in EFFECT_COUNT_FIELDS) or any(
             _declared(schema, f, ("boolean",)) for f in EFFECT_FLAG_FIELDS
         ):
+            return RequirementKind.CHANGE
+        if CAPABILITY_EFFECTS.get(capability, CapabilityEffect.READS) is not CapabilityEffect.READS:
             return RequirementKind.CHANGE
     return RequirementKind.FIND if capability == "data.select" else RequirementKind.READ
 
@@ -235,16 +241,17 @@ def _judge_read(schema: Mapping[str, Any] | None, output: Any) -> tuple[Verdict,
     if not isinstance(output, Mapping):
         return Verdict.UNCHECKED, None
     note = _partial_note(schema, output)
-    lists = [
-        output[f]
-        for f, s in _properties(schema).items()
-        if f not in NOTE_COUNT_FIELDS and f not in NOTE_LIST_FIELDS and s.get("type") == "array" and isinstance(output.get(f), list)
-    ]
-    if lists:
-        return (Verdict.DONE_EMPTY if all(not v for v in lists) else Verdict.UNCHECKED), note
     texts = [
         output[f] for f in CONTENT_TEXT_FIELDS if _declared(schema, f, ("string",)) and isinstance(output.get(f), str)
     ]
+    passed_over = (*NOTE_COUNT_FIELDS, *NOTE_LIST_FIELDS, *(LABEL_LIST_FIELDS if texts else ()))
+    lists = [
+        output[f]
+        for f, s in _properties(schema).items()
+        if f not in passed_over and s.get("type") == "array" and isinstance(output.get(f), list)
+    ]
+    if lists:
+        return (Verdict.DONE_EMPTY if all(not v for v in lists) else Verdict.UNCHECKED), note
     if texts:
         return (Verdict.DONE_EMPTY if all(not t.strip() for t in texts) else Verdict.UNCHECKED), note
     return Verdict.UNCHECKED, note

@@ -173,6 +173,27 @@ async def test_a_json_plan_whose_call_failed_is_planned_again(
     assert len(outcome.plans) == 2, outcome.plans
 
 
+async def test_a_value_the_tool_does_not_know_is_left_out(homes: Path) -> None:
+    home = Home(root=homes)
+    for capability, more in (
+        ("notes.create", {"title": "A", "body": "b"}),
+        ("files.write", {"path": f"{SCRATCH}/a", "content": ""}),
+    ):
+        given = {"device": "server", "mood": "good", **more}
+        spec = TaskSpec(id="t", capability=capability, parameters=given, preferred_device=fleet.SERVER)
+        assert (await home.run(spec, CONTEXT)).success
+    assert home.changes() == ["note:+A", f"server:+{SCRATCH}/a"]
+
+
+async def test_a_tool_that_breaks_is_no_result_either(send: Send, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: Any, **__: Any) -> None:
+        raise TypeError("a mistake in the home")
+
+    monkeypatch.setattr(Home, "device_info", broken)
+    with pytest.raises(TypeError, match="a mistake in the home"):
+        await send("battery", "print(phone.device.info().battery.percent)")
+
+
 async def test_a_mistake_of_the_comparison_is_no_result(send: Send, monkeypatch: pytest.MonkeyPatch) -> None:
     async def broken(*_: Any) -> dict[str, Any]:
         raise AttributeError("no such setting")

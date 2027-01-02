@@ -36,6 +36,7 @@ class CoverageRule:
     needs_offered: bool = False  # only a gap when one of `capabilities` is actually offered to this user
 
 
+_SAVE_RULE = "save_to_file"
 _SAVE_VERB = r"(?:save|saved|saving|write|store|put|export|dump|persist)"
 _SAVE_TARGET = r"(?:file|folder|director(?:y|ies)|disk|path|/[\w.~-]+)"
 
@@ -44,9 +45,26 @@ SAVE_TO_FILE_ISSUE = (
     "(expected one of: files.write, artifact.create, transfer.send). Plan the write as its own step."
 )
 
+# "put the last lines of /var/log/app.log into a new note": the path is what is read, and the note is where it goes.
+_INTO = r"\b(?:in|into|to|as)\s+(?:(?:a|an|my|the|another)\s+)?(?:\w+\s+){0,2}?"
+_INTO_A_NOTE = re.compile(rf"{_INTO}notes?\b", re.I)
+_INTO_A_FILE = re.compile(rf"{_INTO}(?:files?|folder|director(?:y|ies))\b|\b(?:into|to|as|under)\s+[~/]", re.I)
+_WRITES_A_NOTE = frozenset({"notes.create", "notes.update"})
+
+
+def _kept_as_a_note(rule: CoverageRule, goal: str, planned: Collection[str | None]) -> bool:
+    """What the goal asks to keep goes into a note, and the plan writes one (ISS-0529)."""
+    return (
+        rule.name == _SAVE_RULE
+        and not _WRITES_A_NOTE.isdisjoint(planned)
+        and _INTO_A_NOTE.search(goal) is not None
+        and _INTO_A_FILE.search(goal) is None
+    )
+
+
 RULES: tuple[CoverageRule, ...] = (
     CoverageRule(
-        name="save_to_file",
+        name=_SAVE_RULE,
         # "save ... in a file", "write it to /tmp/x", "store the summary under /home/pai/..." (same sentence-ish span)
         wanted=re.compile(rf"\b{_SAVE_VERB}\b[^.\n]{{0,120}}?(?:{_SAVE_TARGET})", re.I),
         capabilities=("files.write", "artifact.create", "files.copy", "files.move", "transfer.send", "shell.exec"),
@@ -119,6 +137,7 @@ def coverage_issues(goal: str, tasks: Iterable[TaskSpec], offered: Collection[st
         for r in RULES
         if r.wanted.search(text)
         and not have.intersection(r.capabilities)
+        and not _kept_as_a_note(r, text, have)
         and (not r.needs_offered or (offered is not None and set(offered).intersection(r.capabilities)))
     ]
 

@@ -786,6 +786,9 @@ class DAGScheduler(Lifecycle):
                 done = TaskResult(
                     task_id=parent.id, success=error is None, error=error, output=result.model_dump(mode="json")
                 )
+                why = {entry.failure_class for entry in entries}
+                if error is not None and len(why) == 1 and (shared := why.pop()) is not None:
+                    done = done.model_copy(update={"failure_class": shared})  # one cause: a new plan may mend it
                 if parent.script is not None:  # its rounds all run on the device the script names
                     done.device_id = next((c.device_id for c in children if c.device_id), None)
                 return done

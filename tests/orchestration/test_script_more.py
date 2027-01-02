@@ -351,20 +351,20 @@ async def test_not_possible_is_believed_after_looking(planner: Planner, monkeypa
 
 COPY_BAD = f"copy the log in {LOGS} on the server that reports a crash to /data/pai/backup"
 NO_MATCH = f"""
-bad = [f.path for f in server.ls("{LOGS}") if "crash" in f.name]
+bad = [f for f in server.ls("{LOGS}") if "crash" in f.name]
 if bad:
-    server.cp(bad[0], "/data/pai/backup")
+    server.cp(bad[0].path, "/data/pai/backup/" + bad[0].name)
 """
 BY_TEXT = f"""
 texts = {{f.path: server.cat(f.path) for f in server.ls("{LOGS}")}}
 bad = [path for path, text in texts.items() if "ERROR two" in text]
-server.cp(bad[0], "/data/pai/backup")
+server.cp(bad[0], "/data/pai/backup/" + bad[0].split("/")[-1])
 """
 
 
 async def test_a_script_that_chose_nothing_sees_what_there_is(planner: Planner) -> None:
     """It filtered by a word that no name has. "Nothing found" would be wrong."""
-    went = await go(planner, NO_MATCH, BY_TEXT, goal=COPY_BAD, world=Folders(folders={"/data/pai"}))
+    went = await go(planner, NO_MATCH, BY_TEXT, goal=COPY_BAD, world=Folders(folders={"/data/pai/backup"}))
     shown = went.model.asked[1][-1].content
     assert "ITS CONDITIONS FITTED NOTHING" in shown
     assert "app.log" in shown.partition("WHAT THE CALLS RETURNED")[2]
@@ -404,7 +404,7 @@ async def test_a_change_that_was_made_is_no_wrong_guess(planner: Planner) -> Non
 async def test_a_loop_without_rounds_chose_nothing(planner: Planner) -> None:
     planner.script_changing_loops = True
     try:
-        loop = f'for f in server.ls("{LOGS}", pattern="crash*"):\n    server.cp(f.path, "/data/pai/backup")'
+        loop = f'for f in server.ls("{LOGS}", pattern="crash*"):\n    server.cp(f.path, "/data/pai/backup/" + f.name)'
         went = await go(planner, loop, 'print("There is no such log.")', goal=COPY_BAD)
     finally:
         planner.script_changing_loops = False
@@ -414,10 +414,10 @@ async def test_a_loop_without_rounds_chose_nothing(planner: Planner) -> None:
 
 async def test_a_loop_that_cannot_run_becomes_a_look(planner: Planner) -> None:
     """A change in a loop is not possible here. The script is not thrown away: it looks, and chooses afterwards."""
-    loop = f'for f in server.ls("{LOGS}"):\n    if "crash" in f.name:\n        server.cp(f.path, "/data/pai/backup")'
+    loop = f'for f in server.ls("{LOGS}"):\n    if "crash" in f.name:\n        server.cp(f.path, "/data/pai/backup/" + f.name)'
     look = f'for f in server.ls("{LOGS}"):\n    print(f.name, server.cat(f.path))\nmore("which log reports a crash")'
-    copy = f'server.cp("{LOGS}/app.log", "/data/pai/backup")'
-    went = await go(planner, loop, look, copy, goal=COPY_BAD, world=Folders(folders={"/data/pai"}))
+    copy = f'server.cp("{LOGS}/app.log", "/data/pai/backup/app.log")'
+    went = await go(planner, loop, look, copy, goal=COPY_BAD, world=Folders(folders={"/data/pai/backup"}))
     assert "this loop cannot run (line 3: something is changed in a loop)" in went.model.asked[1][-1].content
     assert went.world.calls[-1] == "files.copy c3"
     assert went.result["failed"] == []

@@ -21,9 +21,10 @@ from pai.planning.foreach import FOREACH_CHILD_KEY, ForeachLimits, capability_pr
 from pai.planning.goal_decomposer import GoalDecomposer
 from pai.planning.models import ForeachSpec, Plan, TaskSpec
 from pai.planning.plan_verifier import PlanVerifier
-from pai.planning.recovery import rename_tasks
+from pai.planning.recovery import failure_class_of, rename_tasks
 from pai.planning.references import RefError, collect_values, contains_reference, find_items, parse_ref
 from pai.planning.taint import TAINTED_INPUTS_KEY
+from pai.tasks.failure import FailureClass
 from pai.tasks.models import Task, TaskResult, TaskType
 
 _S, _I = {"type": "string"}, {"type": "integer"}
@@ -551,6 +552,21 @@ def test_a_fan_out_where_every_item_failed_fails():
     res = go(_plan_specs(), tm)
     assert "heads" in res.failed
     assert _result(res, "heads").error.startswith("foreach_all_failed")
+    assert failure_class_of(_result(res, "heads").to_dict()) is FailureClass.MISSING_DEPENDENCY  # what every item had
+
+
+def test_a_fan_out_that_failed_for_different_causes_has_no_cause_of_its_own():
+    """A refusal among the failures must not look like a mistake that a new plan may mend."""
+
+    class Refusing(TM):
+        async def run(self, spec, context, wait=True):
+            result = await super().run(spec, context, wait)
+            if spec.parameters.get("path") == "/data/pai/logs/b.log":
+                return result.model_copy(update={"failure_class": FailureClass.PERMISSION.value})
+            return result
+
+    res = go(_plan_specs(), Refusing(fail={f"/data/pai/logs/{n}.log" for n in "abc"}))
+    assert _result(res, "heads").to_dict().get("failure_class") is None
 
 
 def test_concurrency_never_exceeds_the_cap():

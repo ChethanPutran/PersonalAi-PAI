@@ -92,7 +92,11 @@ GOOD = [
     ("server.rm('/data/reports/a.txt')", "delete /data/reports/a.txt, the oldest in /data/reports"),
     ("server.rm('/data/reports')", "delete the folder reports in /data/reports/old or in /data"),
     ("laptop.send('/home/amy/Documents/a.pdf', to=phone, dest=phone.documents)", "send a.pdf to my phone"),
-    ("laptop.cp(laptop.documents + '/a.pdf', laptop.downloads)", "copy a.pdf from my Documents to my Downloads"),
+    ("laptop.cp(laptop.documents + '/a.pdf', laptop.downloads + '/a.pdf')", "copy a.pdf from my Documents to my Downloads"),
+    ("server.cp('/data/a.yaml', '/data/latest')", "copy /data/a.yaml to a file called /data/latest"),
+    ("server.cp('/data/logs', '/data/backup')", "copy the folder /data/logs to /data/backup"),
+    ("for f in server.ls('/data', type='file'):\n    server.cp(f.path, f'/data/old/{f.name}')", "copy the files in /data to /data/old"),
+    ("print(document.read(name='report.docx'))", "what does report.docx say"),
     ("for f in phone.ls(phone.downloads, pattern='a.txt'):\n    phone.send(f.path, to=laptop)", "send a.txt to my laptop"),
     ("for f in phone.ls(phone.downloads, pattern='*.pdf'):\n    phone.send(f.path, to=laptop)", "send the PDFs"),
     ("print(server.ls('/data/web', pattern='README.md'))", "what is in /data/web"),
@@ -104,6 +108,8 @@ GOOD = [
 ]
 
 BAD = [
+    ("server = Device('catanzaro')\nprint(server.cat('/a.txt'))", "show /a.txt", "can be used right away, so leave this line out"),
+    ("phone = 'x'\nlaptop.notify('A', phone)", "", "for anything else use `my_phone`"),
     ("print(server.docker.ps()[0].nme)", "", "no field `nme`"),
     ("notes.create(body='x')", "", "missing title"),
     ("print([f.sise for f in server.ls('/a')])", "", "no field `sise`"),
@@ -225,6 +231,19 @@ BAD = [
         "describe my screen",
         "takes the file a call returned, not a path",
     ),
+    ("laptop.cp(laptop.documents + '/a.pdf', laptop.downloads)", "copy a.pdf to my Downloads", "names a folder"),
+    (
+        "laptop.cp(laptop.documents + '/a.pdf', laptop.downloads)",
+        "copy a.pdf from my Documents, save it as /home/amy/Downloads",
+        "names a folder",
+    ),
+    ("server.cp('/data/a.yaml', '/data/backup/')", "copy /data/a.yaml into the folder /data/backup", "would be called backup"),
+    (
+        "f = server.ls('/data', sort='size', limit=1)[0]\nserver.cp(f.path, '/data/backup')",
+        "copy the biggest file in /data into the folder /data/backup",
+        'f"/data/backup/{file.name}"',
+    ),
+    ("print(document.read(name='/data/sales.csv'))", "add up /data/sales.csv on my server", "a file on a device"),
     ("fs = server.ls('/data', pattern='old.log')\nserver.rm(fs[0].path)", "delete the log in /data", "doesn't name old.log"),
 ]
 
