@@ -287,6 +287,21 @@ def test_apps_list_filters_and_hides_helpers(make, apps_dir):
 
 
 @needs_so
+def test_apps_list_says_how_many_apps_there_are(make, apps_dir, tmp_path):
+    """1.0.7: at most 200 are returned, and `total` is the real number."""
+    env, _ = apps_dir
+    for number in range(200):
+        (tmp_path / "share" / "applications" / f"org.more.A{number}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName=More {number}\nExec=/bin/true\n"
+        )
+    s = make(**env)
+    full = s.call("computer.apps.list")["result"]
+    assert (full["total"], full["count"], full["truncated"]) == (203, 200, True) and "query" in full["hint"]
+    few = s.call("computer.apps.list", {"query": "beta"})["result"]
+    assert (few["total"], few["count"], few["truncated"]) == (1, 1, False)
+
+
+@needs_so
 def test_apps_launch_starts_the_app_without_a_shell_and_explains_failures(make, apps_dir):
     env, marker = apps_dir
     s = make(**env)

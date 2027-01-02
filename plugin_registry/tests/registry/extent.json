@@ -8,16 +8,5 @@
     "input/linux input.status": "every screen of the computer is returned",
     "system_server/linux system.disk": "every mounted disk is returned"
   },
-  "known_gaps": [
-    "browser_linux/linux browser.book",
-    "browser_linux/linux browser.fill_form",
-    "browser_linux/linux browser.navigate",
-    "computer_control_android/android computer.apps.list",
-    "computer_control_linux/linux computer.apps.list",
-    "contacts/android contacts.search",
-    "desktop/linux app.list",
-    "desktop/linux clipboard.read",
-    "files_server/linux files.read_many",
-    "phone/android app.list"
-  ]
+  "known_gaps": []
 }

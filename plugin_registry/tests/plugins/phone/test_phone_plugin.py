@@ -131,7 +131,7 @@ def test_contract_parameters_the_phone_does_not_take_are_declared_unsupported_an
         "unsupported_parameter" in PLUGIN.failure_codes
         and "PhoneRules.unsupportedIn(capability, params)" in PLUGIN.source
     )
-    assert "count" in PLUGIN.capability("app.list")["outputSchema"]["properties"]
+    assert {"count", "total", "truncated"} <= PLUGIN.capability("app.list")["outputSchema"]["properties"].keys()
     assert "length" in PLUGIN.capability("clipboard.read")["outputSchema"]["properties"]
     for cap in PLUGIN.manifest["capabilities"]:
         assert len(cap["description"]) >= 60, cap["id"]

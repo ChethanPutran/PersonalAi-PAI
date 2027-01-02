@@ -406,6 +406,16 @@ def test_read_many_checks_every_path_and_reports_failures(box):
     assert box("files.read_many", paths=[str(a)] * 21)["error"] == "bad_parameter"
 
 
+def test_read_many_says_when_it_did_not_give_everything(box):
+    """1.2.1: 1 MB of one file and 2 MB in all are read; what was left out must not look like nothing there."""
+    small, half = _log(box, "small.txt", ["alpha"]), _log(box, "half.txt", ["x" * 99] * 9_000)
+    big = _log(box, "big.txt", ["x" * 99] * 12_000)
+    assert box("files.read_many", paths=[str(small), str(box.root / "missing.txt")])["truncated"] is False
+    left_out = box("files.read_many", paths=[str(small), str(big)])
+    assert left_out["truncated"] is True and left_out["failed"][0]["error"] == "file_too_large"
+    assert box("files.read_many", paths=[str(half), str(half), str(half)])["truncated"] is True  # 2.7 MB in all
+
+
 def test_archive_and_extract_round_trip_and_refuse_unsafe_members(box):
     import io
     import tarfile

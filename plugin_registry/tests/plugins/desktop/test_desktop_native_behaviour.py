@@ -194,6 +194,7 @@ def test_clipboard_roundtrip_unicode_and_private_tempfile(make) -> None:
     assert not list(Path(p.env["XDG_RUNTIME_DIR"]).glob("pai_clip_*"))  # cleaned up
     r = p.call("clipboard.read")
     assert r["result"]["ok"] is True and r["result"]["text"] == text and r["result"]["has_text"] is True
+    assert r["result"]["truncated"] is False
 
 
 def test_clipboard_write_requires_text(make) -> None:
@@ -562,7 +563,8 @@ def _listed(p: Plugin) -> list[dict[str, Any]]:
     r = p.call("app.list")
     assert r["error"] is None and r["result"]["ok"] is True
     apps = r["result"]["apps"]
-    assert isinstance(apps, list) and len(apps) == r["result"]["count"]
+    assert isinstance(apps, list) and len(apps) == r["result"]["count"] == r["result"]["total"]
+    assert r["result"]["truncated"] is False
     return apps
 
 

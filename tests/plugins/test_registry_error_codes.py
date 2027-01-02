@@ -37,16 +37,17 @@ USERS_CHOICE = frozenset(
 #: The device cannot do it, or not now: no other value helps.
 DEVICE_CANNOT = frozenset(
     (
-        "camera_error camera_in_use camera_unavailable no_audio_control_tool no_flashlight no_location "
-        "no_notification_daemon_detected no_player not_supported nothing_open notify_send_not_installed "
+        "camera_error camera_in_use camera_unavailable no_audio_control_tool no_context_attached no_flashlight no_location "
+        "no_window no_notification_daemon_detected no_player not_supported nothing_open notify_send_not_installed "
         "playerctl_not_installed systemctl_not_available"
     ).split()
 )
 #: Says only that it failed: the message decides ("copy_failed: Permission denied" is a refusal), so no code entry.
 TEXT_DECIDES = frozenset(
     (
-        "archive_failed budget_exhausted clipboard_read_failed clipboard_write_failed command_failed copy_failed delete_failed "
-        "did_not_close docker_failed exec_failed extract_failed failed gallery_failed git_failed list_failed mkdir_failed "
+        "action_failed archive_failed budget_exhausted clipboard_read_failed clipboard_write_failed command_failed "
+        "copy_failed delete_failed device_error did_not_close docker_failed exec_failed extract_failed failed "
+        "gallery_failed gesture_failed git_failed list_failed mkdir_failed "
         "move_failed move_partial notifications_read_failed notify_failed signal_failed spawn_failed stat_failed "
         "store_write_failed system_error tempfile_create_failed tempfile_write_failed tts_failed volume_control_failed "
         "write_failed"
