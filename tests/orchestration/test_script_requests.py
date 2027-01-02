@@ -30,6 +30,7 @@ from pai.planning.errors import CannotPlanError
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.planner import Planner
 from pai.planning.script.record import SCRIPT_KEY
+from pai.planning.script.scheduled import SCRIPT_RUN
 from pai.planning.strategies import build_registry
 from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.plans.record import plan_row, spec_from_record
@@ -379,6 +380,29 @@ async def test_scripts_run_with_the_settings_as_they_ship(script: str, as_shippe
     assert plan.metadata["planner"] == "script"
     assert result["status"] == "completed"
     assert len(as_shipped.goal_decomposer.llm.asked) == 1
+
+
+async def test_a_script_for_later_is_stored_with_the_settings_as_they_ship(as_shipped: Planner, ask: Ask) -> None:
+    """More than one fixed call under ``@every``: the script itself goes on the schedule (PAI-ORCH-045, 5.6)."""
+    script = (
+        '@every("day 07:00")\ndef count():\n'
+        f'    files = server.ls("{LOGS}", pattern="*.log")\n'
+        '    if len(files) > 1:\n        phone.notify("Logs", f"{len(files)} logs")'
+    )
+    goal = f"every day at 7 notify my phone when there is more than one log in {LOGS} on the server"
+    world = World()
+    _, plan, result = await ask(goal, script, world=world)
+    assert plan.metadata["planner"] == "script"
+    assert result["status"] == "completed"
+    assert [schedule["capability"] for schedule in world.schedules] == [SCRIPT_RUN]
+    assert world.notified == []  # nothing runs before its time
+    assert len(as_shipped.goal_decomposer.llm.asked) == 1
+
+
+def test_a_failed_step_is_replaced_by_default() -> None:
+    """The owner's decision (PAI-ORCH-046, 4.8): one more try, for a failure of the call itself."""
+    shipped = OrchestratorConfig()
+    assert (shipped.replan_on_failure, shipped.replan_max_attempts) == (True, 1)
 
 
 @pytest.fixture

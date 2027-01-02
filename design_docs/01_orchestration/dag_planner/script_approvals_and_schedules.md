@@ -8,10 +8,10 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | Complete: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built; the first is off by default, the second on since 2027-01-02. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, off by default). Part 3: the screens of the app (5.7), so P7 is complete. `this_device` (6) is built, so every part of this document is |
+| Implementation status | Complete: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built; the first is off by default, the second on since 2027-01-02. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, on by default since 2027-01-02). Part 3: the screens of the app (5.7), so P7 is complete. `this_device` (6) is built, so every part of this document is |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.10 |
+| Version | 1.11 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
 | Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. `planning/script/when.py`, `alone.py`, `scheduled.py`, `unattended.py`, `this_device.py`, `scheduler/scripts.py`. App: `ui/schedules/scheduled_script_view.dart`, `models/scheduled_script.dart`, `schedules/script_versions.dart`, `schedules/schedule_runs.dart` |
@@ -291,7 +291,7 @@ What goes back to the model as a mistake:
 
 ### 5.6 Built: scripts on a schedule (P7, part 2)
 
-Built on 2027-01-02, behind `orchestration.script_schedules` (off by default, reloadable; prompt `planning/script` v1.6.0). A function that does more than one fixed call is stored as a script, approved once and run without a model.
+Built on 2027-01-02, behind `orchestration.script_schedules` (on by default since the same day, PAI-ORCH-046, 4.8; reloadable; prompt `planning/script` v1.6.0). A function that does more than one fixed call is stored as a script, approved once and run without a model.
 
 | Part | Where |
 |---|---|
@@ -551,6 +551,7 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.11 | 2027-01-02 | Scripts on a schedule are on by default (PAI-ORCH-046, 4.8) |
 | 1.10 | 2027-01-02 | Loops that change something are on by default (PAI-ORCH-046, 4.7) |
 | 1.9 | 2027-01-02 | P8: `this_device` (6). New against the design: the words of the goal count as well, whichever device the model wrote (6.1), and a device that is not connected |
 | 1.8 | 2027-01-02 | P7, part 3: the screens (5.7). P7 is complete |

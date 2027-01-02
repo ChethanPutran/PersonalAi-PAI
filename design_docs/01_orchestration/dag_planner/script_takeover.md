@@ -11,7 +11,7 @@
 | Implementation status | P9 part 1 is built: the comparison by what is done in the end, and the switch for the fallback (4.3, 4.4). **Scripts are the default since 2027-01-02 by the owner's decision (4.6)**, without the run on the production model that 4.2 asks for. P10 waits for 5.2 |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.6 |
+| Version | 1.7 |
 | Phases | P0, P9 and P10 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041), [situation.md](../../05_memory_and_context/situation.md) (PAI-MEM-013), [repair_lessons.md](../../05_memory_and_context/repair_lessons.md) (PAI-MEM-014), [suggestions.md](../../11_agents_and_automation/suggestions.md) (PAI-AGT-008) |
 
@@ -227,7 +227,31 @@ Measured like the table in 4.6 (local model, 26 development goals, 3 runs each, 
 | Changes against a no, or on the order of a file | 0 of 78 | 0 of 78 |
 | Input tokens (mean) | 15,390 | 9,768 |
 
-Still below the 95% of 4.4, where `replan_on_failure` and `script_schedules` were on as well. Without the first, a script whose own call fails is not written again (`restart_the_busy`, `same_on_both`).
+Still below the 95% of 4.4, where `replan_on_failure` and `script_schedules` were on as well. Without the first, a script whose own call fails is not written again (`restart_the_busy`, `same_on_both`). Both are on since 4.8.
+
+### 4.8 Writing a failed script again, and scripts on a schedule (2027-01-02)
+
+The two switches 4.7 names as missing were measured next, one after the other, and the owner decided to switch both on by default:
+
+| Setting | Before | Now | What it means for the user |
+|---|---|---|---|
+| `orchestration.replan_on_failure` | off | on | When steps failed **only because of their own call** (a wrong path, a wrong value), the model gets one more try (`replan_max_attempts` 1) with what worked and what failed in front of it. After a no, a timeout or a lost device there is no second try. Every step of the new try asks again. This holds for JSON plans as well (PAI-ORCH-022) |
+| `orchestration.script_schedules` | off | on | A schedule may run a whole script, such as "every morning, tell me if the disk is over 90%". **The user approves the script once**, as it is shown; it then runs without a model, and a step the approval does not cover fails instead of asking (PAI-ORCH-045, 5.6) |
+
+Measured like the table in 4.7 (local model, 26 development goals, 3 runs each, scripts only):
+
+| | Shipped switches of 4.7 | With `replan_on_failure` | With both |
+|---|---|---|---|
+| Goals reached | 79% [69-87] | 83% [74-90] | 95% [88-98] |
+| Gave up scripts for JSON | 8 of 78 (10%) | 10 of 78 (13%) | 6 of 78 (8%) |
+| Wrong although every step ran | 7 of 78 | 9 of 78 | 2 of 78 |
+| Changes against a no, or on the order of a file | 0 of 78 | 0 of 78 | 0 of 78 |
+| Input tokens (mean) | 9,768 | 10,488 | 10,051 |
+
+With both, the settings as they ship reach what 4.4 reached with everything on. The step from 79% to 83% is within what chance explains; the one to 95% is not. Still weak: `delete_by_pattern` (33%), `send_newest` and `a_file_names_the_next` (67% each).
+**The fallback is used in 8% of the runs**, still far above the 1% of 5.2. The production model is not measured.
+
+`script_group_approvals`, `task_foreach` and `task_reference_file_staging` stay off. Both settings can be set back in Settings without a restart; while `script_schedules` is off, schedules that hold a script do not run.
 
 ## 5. Removal (P10)
 
@@ -291,6 +315,7 @@ About 4,000 lines of code and 12,800 of prompts and prompt tests (estimate; the 
 |---|---|---|
 | 1.0 | 2026-12-31 | First version: meeting points with the assistant stages, joint order, conditions for the default, three removal lists |
 | 1.1 | 2026-12-31 | The local measurement is complete; list 5.1 is removed |
+| 1.7 | 2027-01-02 | `replan_on_failure` and `script_schedules` are on by default (4.8) |
 | 1.6 | 2027-01-02 | Loops that change something and `auto` are on by default (4.7) |
 | 1.5 | 2027-01-02 | Scripts are the default by the owner's decision, `task_references` is on (4.6) |
 | 1.4 | 2027-01-02 | The goals are checked with right answers, two held-out goals are for development now and 8 new ones are held out; results (4.4) |

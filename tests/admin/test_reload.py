@@ -227,7 +227,8 @@ async def test_the_credit_currency_follows_the_config_live(tmp_path):
 async def test_replacing_failed_steps_applies_live(tmp_path):
     """Saved as on, it stayed off until a restart, so a request whose step failed was never replanned (ISS-0511)."""
     ctx, new = make(tmp_path)
-    assert ctx.orchestrator.replan_on_failure is False
+    assert ctx.orchestrator.replan_on_failure is True  # the default (PAI-ORCH-046, 4.8)
+    ctx.orchestrator.replan_on_failure = False
     new.orchestration.replan_on_failure, new.orchestration.replan_max_attempts = True, 2
     r = await run(ctx, new)
     assert r["ok"] and r["restart_required"] == [] and [a["group"] for a in r["applied"]] == ["planning"]
@@ -293,13 +294,13 @@ async def test_the_language_of_plans_applies_live(tmp_path):
     new.orchestration.plan_language_fallback = False
     new.orchestration.script_group_approvals = True
     new.orchestration.script_changing_loops = True
-    new.orchestration.script_schedules = True
+    new.orchestration.script_schedules = False
     r = await run(ctx, new)
     assert r["ok"] and r["restart_required"] == [] and [a["group"] for a in r["applied"]] == ["planning"]
     assert ctx.orchestrator.planner.plan_language is PlanLanguage.JSON
     assert ctx.orchestrator.planner.plan_language_fallback is False
     assert ctx.orchestrator.script_group_approvals is True
     assert ctx.orchestrator.planner.script_changing_loops is True
-    assert ctx.orchestrator.planner.script_schedules is True
+    assert ctx.orchestrator.planner.script_schedules is False
     jobs = ctx.orchestrator.scheduler_service.script_runner  # the scheduler asks for the switch before each run
-    assert jobs is ctx.orchestrator.scheduler_service.validator.scripts and jobs._enabled() is True
+    assert jobs is ctx.orchestrator.scheduler_service.validator.scripts and jobs._enabled() is False

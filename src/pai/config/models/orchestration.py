@@ -99,7 +99,7 @@ class OrchestratorConfig(BaseModel):
         "asks as it does alone; more than foreach_max_items in one loop fail and none of them runs.",
     )
     script_schedules: bool = Field(
-        default=False,
+        default=True,
         description="A schedule may run a whole script, such as counting the errors of the night and telling you only "
         "when there are any. You approve it once; it then runs without a model, and what the approval does not cover "
         "fails. Turned off, scripts that are on a schedule already do not run either.",
@@ -230,9 +230,9 @@ class OrchestratorConfig(BaseModel):
     outcome_check_judge: bool = Field(default=False)
     # When steps of a plan failed because of their OWN call (wrong input, something missing, a result that broke the
     # capability's postconditions) and nothing else, ask the planner to replace the failed part, keeping what worked
-    # (planning/recovery.py). Never for a permission denial, a timeout or a transient error. Off by default. Reloadable
-    # (group `planning`).
-    replan_on_failure: bool = Field(default=False)
+    # (planning/recovery.py). Never for a permission denial, a timeout or a transient error. On by default
+    # (the owner's decision, PAI-ORCH-046, 4.8). Reloadable (group `planning`).
+    replan_on_failure: bool = Field(default=True)
     replan_max_attempts: int = Field(default=1, ge=1, le=3)
     # Explore, then act (planning/explore.py, PAI-ORCH-038): when only READING steps failed because of their own call (a
     # wrong path, a folder read as a file), a command ended with an error or a file to open is not there, look around step by step with read-only tools, then answer or plan the rest
