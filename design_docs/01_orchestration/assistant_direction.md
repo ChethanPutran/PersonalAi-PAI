@@ -193,8 +193,8 @@ Every phase of every stage, in the order to build them. A phase is one pull requ
 | 5 | S1 | Situation service and `situation.get` | PAI-MEM-013 | | Done (PRs #721, #722), off by default |
 | 6 | S2 | Situation in the planner | PAI-MEM-013 | S1 | Done (PRs #723, #726, #731), off by default |
 | 7 | T2 | The planner can ask for a tool | PAI-ORCH-041 | T1 | Not built (T1 numbers; scripts have `get()`) |
-| 8 | E3 | Look first | PAI-ORCH-039 10.3 | E2 | Pending |
-| 9 | R1 | Measure `plan_lessons` | PAI-MEM-014 | | Pending |
+| 8 | E3 | Look first | PAI-ORCH-039 10.3 | E2 | Covered for scripts (`more(...)`, PR #710); not built for the JSON fallback |
+| 9 | R1 | Measure `plan_lessons` | PAI-MEM-014 | | Done: stays off, no script pitfalls |
 | 10 | R2 | Repair lessons | PAI-MEM-014 | E1 | Pending |
 | 11 | R3 | Page "What PAI has learned" | PAI-MEM-014 | R2 | Pending |
 | 12 | R4 | Known names, after a yes | PAI-MEM-014 | R3 | Pending |

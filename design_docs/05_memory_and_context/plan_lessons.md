@@ -60,3 +60,13 @@ Implemented behind `orchestrator.plan_lessons` (default off). The first version 
 ## 12. References
 
 - [memory_safety_guard.md](memory_safety_guard.md), [plan_checks.md](../01_orchestration/dag_planner/plan_checks.md)
+
+## Measured for PAI-MEM-014 phase R1 (2027-01-02)
+
+Scripts are the default plan language and `plan_lessons` only learns from the JSON checker, so the measurement counted script corrections first: dev tier scenarios, 2 runs each, Qwen3-32B on the local server.
+
+- 56 corrections in about 108 runs, by code `wrong_use` 42 and `not_allowed` 36 issues.
+- The most repeated single mistakes (`grep` given `tail`; a file used on the wrong device) appeared in about three goals each; most in one.
+- Each was fixed inside the same request.
+
+**Decision:** no script pitfalls, `plan_lessons` stays off. A mistake that keeps coming back is better removed from the prompt or accepted by the checker.
