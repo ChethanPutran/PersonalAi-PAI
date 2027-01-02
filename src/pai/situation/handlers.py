@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from pai.common.extent import COUNTED, counted
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.situation.models import SituationPart
 
@@ -21,6 +22,7 @@ _PARTS = [p.value for p in SituationPart]
 OUTPUT = {
     "type": "object",
     "properties": {
+        **COUNTED,
         "taken_at": {"type": "string", "description": "when this was true"},
         "lines": {
             "type": "array",
@@ -60,7 +62,8 @@ def build_situation_capabilities(service: SituationService) -> list[BuiltinCapab
         wanted = params.get("parts")
         parts = frozenset(SituationPart(p) for p in wanted) if wanted else None
         picture = await service.snapshot(user_id, parts, request_id=asking_request(task))
-        return picture.model_dump(mode="json")
+        shown = len(picture.lines)
+        return {**counted(shown, shown + picture.dropped), **picture.model_dump(mode="json")}
 
     return [
         BuiltinCapability(

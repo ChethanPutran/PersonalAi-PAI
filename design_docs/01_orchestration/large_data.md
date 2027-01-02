@@ -8,12 +8,12 @@
 | Title | Large files and results: on the device, between steps, to the model; where results go |
 | Module | [01 Orchestration](README.md) |
 | Status | Approved |
-| Implementation status | Steps 1 to 3 are built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, a loop that failed is written again, a file without a place goes to PAI's Documents, servers search files of any size and group lines that are alike, texts up to 256 KiB go from one step into a file, and a long text is summarized in parts. Step 4 is open |
+| Implementation status | Steps 1 to 3 are built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, a loop that failed is written again, a file without a place goes to PAI's Documents, servers search files of any size and group lines that are alike, texts up to 256 KiB go from one step into a file, and a long text is summarized in parts. Step 4 is built for PAI's own tools and connected services: a list says whether it is everything, and so does the answer. Its part for the device plugins is open |
 | Owner | Chethan |
 | Created / Updated | 2027-01-02 / 2027-01-02 |
-| Version | 1.4 |
+| Version | 1.5 |
 | Related | [script_compiler.md](dag_planner/script_compiler.md) (PAI-ORCH-044), [large_value_spilling.md](execution_engine/large_value_spilling.md) (PAI-ORCH-009, built as step 3), [replan_on_failure.md](dag_planner/replan_on_failure.md) (PAI-ORCH-022), [token_budget_and_context_guard.md](../10_llm_and_voice/token_budget_and_context_guard.md) (PAI-LLM-009), [files_plugins.md](../02_plugin_system/files_plugins.md) (PAI-PLG-009) |
-| Implementation references | `llm/text_budget.py`, `llm/router.py` (`text_limit`), `text/handlers.py`, `planning/script/model_text.py`, `shell_names.py` (`READ_AT_MOST`, `ResultView`), `host.py` (`is_cut`), `table.py`, `file_places.py`, `tool_checks.py` (`_check_errors_of_a_log`, `_check_folders_written_to`), `documents/uploads.py` (`DocumentOrigin`), `orchestration/script_reply.py`, `tasks/manager.py` (`_handle_failure`), `plugin_registry/plugins/files_server/1.2.0`, `planning/large_values.py`, `tasks/kept_values.py`, `documents/structure.py` |
+| Implementation references | `llm/text_budget.py`, `llm/router.py` (`text_limit`), `text/handlers.py`, `planning/script/model_text.py`, `shell_names.py` (`READ_AT_MOST`, `ResultView`), `host.py` (`is_cut`), `table.py`, `file_places.py`, `tool_checks.py` (`_check_errors_of_a_log`, `_check_folders_written_to`), `documents/uploads.py` (`DocumentOrigin`), `orchestration/script_reply.py`, `tasks/manager.py` (`_handle_failure`), `plugin_registry/plugins/files_server/1.2.0`, `planning/large_values.py`, `tasks/kept_values.py`, `documents/structure.py`, `common/extent.py`, `integrations/pages.py`, `planning/script/parts.py`, `orchestration/outcome_check.py` (`part`) |
 
 ## 2. What Went Wrong
 
@@ -133,26 +133,31 @@ How it works (built 2027-01-02):
 
 ### 8.1 Step 4: every tool says whether that is everything
 
-Agreed with the owner on 2027-01-02. Files were only the first place where this was seen. Steps 1 and 3 help every tool (a text for a model, a large value between steps). A list that ends early and does not say so is not covered by them, and it is the worst case: the answer is wrong and looks right ("How many notes do I have?").
+Agreed with the owner on 2027-01-02. Files were only the first place where this was seen. Steps 1 and 3 help every tool (a text for a model, a large value between steps). A list that ends early and does not say so is not covered by them, and it is the worst case: the answer is wrong and looks right ("How many notes do I have?" "20").
 
-What the code says today:
+Part 1, for everything PAI itself offers and for connected services, was built on 2027-01-02. Part 2 is the device plugins that are left.
 
-| Tools | Limit | Is it said? |
-|---|---|---|
-| `docker.logs`, `git.*` | Output is cut at a size | Yes, `truncated`. Not every script row reads it yet (to be checked per row) |
-| `document.list`, `document.ocr`, `notes.export`, `text.*` | Number of items or characters | Yes, in the declared output |
-| `notes.list`, `notes.search`, `todo.list`, `task.list`, `schedule.list`, `watch.list`, `memory.search`, `web.search*`, `research.*`, `maps.search_*` | `limit` of the call or of the service | Not in the declared output |
-| `document.read`, `document.summarize`, `document.ask`, `document.search` | 20,000 characters for a read; own limits for a summary | Not in the declared output |
-| Connected services (MCP) | The service returns pages | Not looked at yet |
-| Agents | 4,000 characters of each result by default (`observation_max_chars`) | Yes, the agent sees "[output truncated]" |
+**One way to say it** (`common/extent.py`). A result that is a list or a text has `truncated`, and `total` when the tool knows it. Both are in the declared output and come first in the result, so they survive when a reader shortens it.
 
-What is built:
+| Tools | What they say |
+|---|---|
+| `notes.list`, `notes.search`, `todo.list`, `task.list`, `document.list`, `transfer.status`, `watch.status`, `situation.get` | `total` and `truncated`. Notes give up to 200 instead of 50 in one call, tasks at most 200 |
+| `document.index` with `all` | `total` and `truncated`. It took the first 20 documents and said "Indexed" (ISS-0548). It still takes 20, and now says how many wait |
+| `document.read`, `parse`, `extract_tables`, `query_table`, `summarize` | `truncated`, also when only a sheet, a section or the rows of a table were cut |
+| `document.search`, `document.ask`, `memory.search`, `account.activity`, `web.search*`, `research.*`, `maps.geocode`, `maps.search_*` | `truncated`. They cannot count, so a full page means "there may be more" |
+| Connected services (`integrations/pages.py`) | Each service says "there is more" in its own words: `nextPageToken`, `@odata.nextLink`, `has_more`, `pageInfo.hasNextPage`, `total_count`. PAI turns these into its own two fields. PAI's own servers for Microsoft and YouTube threw that away and pass it on now |
+| `schedule.list`, `watch.list`, `agent.list`, `device.list`, `plugin.list`, `capability.list` | Nothing: they return all there is. The reason is written down in `builtin_extent.json` |
 
-1. **One way to say it.** A result that is a list or a text has `truncated`, and `total` when the tool knows it. Both are in the declared output (`outputSchema`, `output=`). For a service that cannot tell, a full page counts as "there may be more".
-2. **PAI passes it on.** `ResultView.cut_at` is filled from the declared output where a row of `shell_names.py` does not name it, so a script, a JSON plan and the reply all see it. The answer says "the first 20 of 134 notes". A count or a total over a list that was cut is never given as the whole number.
-3. **A test keeps it so.** A capability of a plugin or built-in that returns a list or text and does not declare `truncated` fails the contract tests. Known gaps are in a list that can only get shorter, as in `builtin_contract_known_gaps.json`.
+**PAI passes it on.**
 
-Order: notes, to-dos, tasks, schedules; documents; connected services; web and maps; then the device plugins that are left, each with its next version.
+- The outcome check (PAI-ORCH-035) has one more line for the reply: `ONLY A PART: 20 of 134`. It is built from numbers only. `chat.reply` 1.9.0 has the rule for it: the answer to "how many" is the number that exist, and a list or report says how much of it is there. Without such a line the prompt is the same as before. An answer written before the step ran is not used.
+- A script sees it for every tool (`host.is_cut`), not only for those with a row in `shell_names.py`. What it printed is not the reply when it got a part without having asked for one (`script/parts.py`). `limit=5` is asking for a part. The largest `limit` a tool takes is not: who writes that wants everything.
+
+**A test keeps it so.** A tool that returns a list or text and does not declare `truncated` fails `test_builtin_extent.py` or, for device plugins, `test_registry_extent.py`. Each has a file with two lists: what always returns everything, with the reason (not allowed for a tool with a `limit`), and known gaps, which may only get shorter.
+
+**Measured** with the local model and 134 notes: "How many notes do I have?" gives "You have 134 notes" (before: 20), "Show me my 5 newest notes" gives five, and "Find my notes about bread" says "20 of your 134 notes".
+
+**Open, part 2:** `files.read_many` of `files_server`, the three reading tools of `browser_linux`, `app.list` (desktop, phone), `clipboard.read` (desktop), `computer.apps.list`, `contacts.search`. Each needs a new version of its plugin.
 
 ### 8.2 Step 2: search on the device
 
@@ -223,6 +228,8 @@ Measured on the local model with 238,000 characters and eight facts spread over 
 - A summary in parts takes up to 80 s on the local model and shows no progress of its own.
 - A question the user answers after more than an hour is too late for a large text. The step then says so.
 - A script that combines several texts before it summarizes them is told that something is missing, not which one.
+- A script that decides something from the length of a cut list (`if len(...) > 30`) decides from the part. Only the answer says so.
+- A service that says nothing about further pages is taken at its word.
 - Plans written as JSON still choose the place of a file themselves.
 - The words that ask for a file and for a place are English. In another language a place counts as given.
 - `transfer.send` cannot send a document of PAI to a device. For a text, a new request reads the document and writes it there.
@@ -231,6 +238,7 @@ Measured on the local model with 238,000 characters and eight facts spread over 
 
 | Version | Date | Change |
 |---|---|---|
+| 1.5 | 2027-01-02 | Step 4, part 1 built: PAI's own tools and connected services say whether a list is everything, and the answer passes it on |
 | 1.4 | 2027-01-02 | Step 3 built: texts up to 256 KiB between steps, no half files, summaries in up to 8 parts |
 | 1.3 | 2027-01-02 | Step 2 built for servers: files of any size are searched, lines that are alike are grouped and counted on the device, `wc`; a report is not started again in every round |
 | 1.2 | 2027-01-02 | Step 4 added: every tool says whether a result is everything |

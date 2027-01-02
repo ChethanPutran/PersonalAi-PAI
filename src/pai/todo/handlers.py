@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pai.common.extent import COUNTED, counted
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.todo.models import (
     DEFAULT_LIST,
@@ -83,7 +84,7 @@ def build_todo_capabilities(store: TodoStore) -> list[BuiltinCapability]:
             done=bool(params.get("done")),
             limit=max(1, min(int(params.get("limit") or _DEFAULT_SHOWN), MAX_SHOWN)),
         )
-        return page.model_dump(mode="json")
+        return {**counted(len(page.items), page.count), **page.model_dump(mode="json")}
 
     async def _update(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         fields = {k: params[k] for k in ("title", "note", "list", "due", "remind") if k in params}
@@ -149,7 +150,7 @@ def build_todo_capabilities(store: TodoStore) -> list[BuiltinCapability]:
                 }
             ),
             _list,
-            output={"type": "object", "properties": {**_ITEMS, "lists": {"type": "array", "items": _TEXT}}},
+            output={"type": "object", "properties": {**COUNTED, **_ITEMS, "lists": {"type": "array", "items": _TEXT}}},
         ),
         BuiltinCapability(
             "todo.update",

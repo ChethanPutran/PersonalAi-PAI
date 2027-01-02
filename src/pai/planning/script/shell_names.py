@@ -33,9 +33,12 @@ class ResultView(BaseModel):
     fields: tuple[str, ...] = Field(default=(), description="The fields of a record a script sees; empty: all")
     times: tuple[str, ...] = Field(default=(), description="Fields that become datetimes")
     full_path: bool = Field(default=False, description='Adds `path`: the folder of the call + "/" + `name`')
-    cut_at: str = Field(default="", description="The field that says the result was cut")
+    cut_at: str = Field(default="", description="The field that says the result was cut, when it is not `truncated`")
     at_most: int = Field(
         default=0, description="Bytes one call asks for; `returned_bytes` and `size` of the result say if there was more"
+    )
+    largest_limit: int = Field(
+        default=0, description="The largest `limit` the capability takes; who gives that wants everything"
     )
     total_at: str = Field(
         default="",

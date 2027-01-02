@@ -131,7 +131,7 @@ async def test_activity_is_scoped_and_limit_is_clamped():
     out = await caps(None, pm=pm)["account.activity"].handler({"limit": 9999}, user_id="u1")
     assert out["operations"][0]["id"] == "op1" and out["operations"][0]["device"] == "Pixel"
     await caps(None, pm=pm)["account.activity"].handler({"limit": "junk"}, user_id="u1")
-    assert pm.operations.calls == [{"user_id": "u1", "limit": 50}, {"user_id": "u1", "limit": 10}]
+    assert pm.operations.calls == [{"user_id": "u1", "limit": 51}, {"user_id": "u1", "limit": 11}]  # one more than shown
 
 
 class Tracker:

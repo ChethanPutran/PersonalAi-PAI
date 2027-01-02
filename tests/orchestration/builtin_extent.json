@@ -1,0 +1,20 @@
+{
+  "_comment": "Built-in capabilities that return a list or a text and do not declare `truncated`. always_whole: why nothing is ever left out. known_gaps: may only get shorter. See test_builtin_extent.py.",
+  "always_whole": {
+    "agent.list": "every agent of the user that is kept is returned",
+    "agent.status": "the state of one agent; its newest events are only a look at what it does",
+    "capability.list": "every capability the user has is returned",
+    "data.select": "it returns what the plan asked for; `matched` says how many fitted",
+    "device.list": "every device of the user is returned",
+    "image.describe": "the description a model wrote, as long as it is",
+    "maps.get_route_options": "the routes the map service offers, two or three of them",
+    "notes.organize": "every tag of the user's notes is returned with its count",
+    "plugin.list": "every plugin is returned",
+    "request.diagnose": "the finding about one request, with what it rests on",
+    "schedule.list": "every schedule of the user is returned",
+    "todo.add": "the things that were added just now",
+    "watch.list": "every watch of the user is returned",
+    "web.resolve_url": "every redirect of one address is returned"
+  },
+  "known_gaps": []
+}

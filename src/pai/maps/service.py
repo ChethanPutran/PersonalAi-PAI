@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pai.common.extent import full_page
 from pai.config.models.maps import MapsConfig, MapsProviderName
 from pai_providers import ProbeResult, ProviderChain, ProviderFailure, ProviderProbes, Readiness
 
@@ -188,7 +189,13 @@ class MapsService:
 
         async def op(prov: MapsProvider) -> dict[str, Any]:
             res = await prov.call("geocode", q[:300], n)
-            return {"provider": prov.name, "query": q, "results": [self._place(prov, p) for p in res], "note": NOTE}
+            return {
+                **full_page(len(res), n),
+                "provider": prov.name,
+                "query": q,
+                "results": [self._place(prov, p) for p in res],
+                "note": NOTE,
+            }
 
         return await self._run("geocode", {"geocode"}, op)
 
@@ -217,7 +224,13 @@ class MapsService:
         async def op(prov: MapsProvider) -> dict[str, Any]:
             centre = (await self.resolve(near, "near", prov))[0] if near not in (None, "") else None
             res = await prov.call("search", q[:300], n, centre, radius)
-            return {"provider": prov.name, "query": q, "results": [self._place(prov, p) for p in res], "note": NOTE}
+            return {
+                **full_page(len(res), n),
+                "provider": prov.name,
+                "query": q,
+                "results": [self._place(prov, p) for p in res],
+                "note": NOTE,
+            }
 
         return await self._run("search", {"search"} | ({"geocode"} if _is_text(near) else set()), op)
 
@@ -232,6 +245,7 @@ class MapsService:
             c, label = await self.resolve(centre, "location", prov)
             res = await prov.call("nearby", c, radius, category.strip(), n)
             return {
+                **full_page(len(res), n),
                 "provider": prov.name,
                 "around": c.as_dict(),
                 **({"around_address": label} if label else {}),

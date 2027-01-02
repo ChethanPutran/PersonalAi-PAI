@@ -313,3 +313,12 @@ def test_outcome_lines_are_a_boundary_wrapped_goal_check_the_reply_must_honour()
     assert f"<<<BEGIN_GOAL_CHECK>>>\n{lines}\n<<<END_GOAL_CHECK>>>" in out
     assert "never say or imply it was\ndone" in out and "never invent, guess or fill in" in out
     assert "GOAL CHECK" not in _render_with_profile(outcome_block=lines)  # no tool results: nothing to check
+
+
+def test_the_rule_for_a_part_is_there_only_with_such_a_line():
+    results = '{"capability": "notes.list", "status": "completed"}'
+    kw = {"prior_results_block": results, "steps_block": "- notes.list: completed"}
+    part = _render_with_profile(**kw, outcome_block="- t1 notes.list: ONLY A PART: 20 of 134")
+    assert "the answer is the number that exist" in part and "Never call a part everything" in part
+    other = _render_with_profile(**kw, outcome_block="- t1 notes.list: NOTHING FOUND: it ran and found nothing")
+    assert "GOAL CHECK" in other and "ONLY A PART" not in other

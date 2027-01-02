@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pai.common.extent import COUNTED, counted
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.orchestration.builtin_plugins import BuiltinPlugin
 from pai.tasks.models import TaskStatus
@@ -12,6 +13,8 @@ if TYPE_CHECKING:
     from pai.tasks.manager import TaskManager
 
 _S = {"type": "string"}
+_DEFAULT_SHOWN = 50
+_MAX_SHOWN = 200
 _ALL = {"", "all", "any", "*", "none"}
 _TASK_ROW = {"type": "object", "properties": {"id": _S, "title": _S, "status": _S, "capability": _S, "created_at": _S}}
 
@@ -30,9 +33,10 @@ def build_task_capabilities(task_manager: TaskManager) -> list[BuiltinCapability
         tasks = await task_manager.list(
             user_id=user_id,
             status=status,
-            limit=params.get("limit", 50),
         )
+        limit = max(1, min(int(params.get("limit") or _DEFAULT_SHOWN), _MAX_SHOWN))
         return {
+            **counted(min(limit, len(tasks)), len(tasks)),
             "tasks": [
                 {
                     "id": t.id,
@@ -41,7 +45,7 @@ def build_task_capabilities(task_manager: TaskManager) -> list[BuiltinCapability
                     "capability": t.capability,
                     "created_at": t.created_at.isoformat(),
                 }
-                for t in tasks
+                for t in tasks[:limit]
             ]
         }
 
@@ -68,12 +72,14 @@ def build_task_capabilities(task_manager: TaskManager) -> list[BuiltinCapability
                     },
                     "limit": {
                         "type": "integer",
-                        "default": 50,
-                        "description": "Most tasks to return, newest first (default 50).",
+                        "default": _DEFAULT_SHOWN,
+                        "minimum": 1,
+                        "maximum": _MAX_SHOWN,
+                        "description": f"Most tasks to return, newest first (1 to {_MAX_SHOWN}, default {_DEFAULT_SHOWN}).",
                     },
                 },
             },
-            output={"type": "object", "properties": {"tasks": {"type": "array", "items": _TASK_ROW}}},
+            output={"type": "object", "properties": {**COUNTED, "tasks": {"type": "array", "items": _TASK_ROW}}},
             handler=_list,
         ),
         BuiltinCapability(
