@@ -106,6 +106,7 @@ See section 4.
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-22 | 1.1 | `PluginGuard.check` and its helpers deleted (ISS-0009); only the trusted-device store used by `/devices/{id}/trust` remains. Test `tests/security/test_plugin_guard_trust.py` | Dead and broken (`lookup_capability` exists nowhere); every rule it held is enforced on the live path (`SecurityManager.authorize`, the device) |
+| 2027-01-02 | 1.2 | `SECRET_PATTERNS` catches keys with a named prefix (`sk-proj-` and the like), in memory, replies, streams and the skill check (ISS-0563). Test `tests/security/test_secret_patterns.py` | Such a key passed every reader of the list |
 
 ## 12. References
 
