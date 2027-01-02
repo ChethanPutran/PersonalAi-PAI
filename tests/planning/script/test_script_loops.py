@@ -9,6 +9,7 @@ import pytest
 
 from pai.planning.models import ScriptCallForm
 from pai.planning.planning_inputs import PlanningInputs
+from pai.planning.script.calls import CallLog
 from pai.planning.script.compile import ScriptNotSupported
 from pai.planning.script.models import Printed
 from pai.planning.script.prepared import SCRIPT_ROUND_KEY, ScriptRunLimits
@@ -245,6 +246,33 @@ async def test_what_is_planned_the_other_way(script: str, why: str, inputs: Plan
         compiled(script, inputs)
 
 
+async def test_a_break_that_no_call_of_the_loop_decides(inputs: PlanningInputs) -> None:
+    """ISS-0557: how many files there are is known before the loop starts."""
+    script = f"""
+logs = server.ls("{LOGS}", pattern="*.log")
+for log in logs:
+    if len(logs) > 9:
+        break
+    print(log.name, summarize(server.cat(log.path)))
+"""
+    both = said(await run(compiled(script, inputs)))
+    assert "app.log <" in both and "web.log <" in both
+    first = said(await run(compiled(script.replace("len(logs) > 9", "log.name == 'web.log'"), inputs)))
+    assert "app.log <" in first and "web.log <" not in first
+
+
+async def test_a_continue_in_front_of_the_break_decides_too(inputs: PlanningInputs) -> None:
+    script = f"""
+for log in server.ls("{LOGS}"):
+    if not server.cat(log.path):
+        continue
+    if log.size > 5:
+        break
+"""
+    with pytest.raises(ScriptNotSupported, match="round before"):
+        compiled(script, inputs)
+
+
 async def test_continue_and_a_loop_inside_do_not_decide_about_the_next_round(inputs: PlanningInputs) -> None:
     script = f"""
 for f in server.ls("{LOGS}"):
@@ -257,3 +285,19 @@ for f in server.ls("{LOGS}"):
     print(f.name, summarize(line))
 """
     assert said(await run(compiled(script, inputs))) == "app.log <ERROR one>\nweb.log <ERROR x>\n"
+
+
+async def test_what_a_script_before_did_is_not_started_again(inputs: PlanningInputs) -> None:
+    """ISS-0559: every new script of a request listed the files it had read already as running."""
+    script = f'for log in server.ls("{LOGS}", pattern="*.log"):\n    print(server.cat(log.path))'
+    calls, world = CallLog(), World()
+    await run(compiled(script, inputs), world, calls=calls)
+    assert {"c1", "c2#0", "c2#1"} == {data["task_id"] for name, data in world.events if name == "dag.task_started"}
+    calls.go_on(2)
+    world.events.clear()
+    more = script + '\nprint(server.cat("/data/pai/notes.txt"))'
+    await run(compiled(more, inputs, first_call=3), world, calls=calls)
+    assert [data["task_id"] for name, data in world.events if name == "dag.task_started"] == ["c5"]
+    assert next(data for name, data in world.events if name == "dag.started")["goes_on"]
+    ended = {data["task_id"]: data["reused"] for name, data in world.events if name == "dag.task_finished"}
+    assert ended == {"c3": True, "c4#0": True, "c4#1": True, "c4": True, "c5": False}

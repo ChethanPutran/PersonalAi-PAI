@@ -6,7 +6,7 @@ all. The two fields come first in a result, so they are still there when a reade
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,6 +16,8 @@ TOTAL = "total"
 #: The other names a plugin has for the same: how many matches a search found, and whether it came to the end.
 _TOTALS = (TOTAL, "total_matches")
 _COMPLETE = "complete"
+_REST_CUT_OFF = "the rest was cut off"
+_KB = 1000
 
 #: For the declared output of a tool that cannot tell how many there are.
 MAY_BE_PART: dict[str, Any] = {  # Any: a JSON schema
@@ -44,7 +46,7 @@ class Extent(BaseModel):
             return f"{self.returned}, and there may be more"
         if self.total is not None:
             return f"a part of {self.total}"
-        return "the rest was cut off"
+        return _REST_CUT_OFF
 
 
 def counted(returned: int, total: int) -> dict[str, int | bool]:
@@ -66,3 +68,19 @@ def part_of(output: Any) -> Extent | None:  # Any: what a capability returned
     longest = max((len(value) for value in output.values() if isinstance(value, list)), default=0)
     total = next((n for name in _TOTALS if type(n := output.get(name)) is int), None)
     return Extent(returned=longest or None, total=total)
+
+
+def words_of(outputs: Sequence[Any], cut: Sequence[Any]) -> str:  # Any: what a capability returned
+    """How much the results of one step hold, for the reply. ``cut``: those of ``outputs`` that are not everything."""
+    if len(outputs) > 1:
+        return f"cut off in {len(cut)} of {len(outputs)} results"
+    extent = part_of(cut[0]) if cut else None
+    return extent.words() if extent is not None else _REST_CUT_OFF
+
+
+def size_words(size: int) -> str:
+    """``250 KB``, ``12.4 MB``."""
+    if size < _KB:
+        return f"{size} bytes"
+    number, unit = (size / _KB, "KB") if size < _KB**2 else (size / _KB**2, "MB") if size < _KB**3 else (size / _KB**3, "GB")
+    return f"{number:.1f}".removesuffix(".0") + f" {unit}"

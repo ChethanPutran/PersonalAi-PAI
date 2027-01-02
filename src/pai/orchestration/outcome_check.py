@@ -35,7 +35,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from pai.common.extent import part_of
+from pai.common.extent import part_of, words_of
+from pai.planning.foreach import is_fan_out_result
 from pai.planning.recovery import REPLAN_NOTE_CAPABILITY, failure_class_of
 from pai.planning.requirements import Requirement, RequirementKind
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
@@ -259,8 +260,20 @@ def _judge_read(schema: Mapping[str, Any] | None, output: Any) -> tuple[Verdict,
     return Verdict.UNCHECKED, note
 
 
-def judge_step(entry: Mapping[str, Any], contract: OutputContract | None) -> RequirementVerdict:
-    """The evidence of one step, as the verdict of the implicit requirement it is."""
+def _part(output: Any) -> str | None:  # Any: what a step returned
+    """How much a result that is not everything holds. A step that ran once per item has a result for each."""
+    outputs = [_inner(output)]
+    if is_fan_out_result(output):
+        outputs = [_inner(one.get("output")) for one in output["results"] if isinstance(one, Mapping) and one.get("ok")]
+    cut = [one for one in outputs if part_of(one) is not None]
+    return words_of(outputs, cut) if cut else None
+
+
+def judge_step(
+    entry: Mapping[str, Any], contract: OutputContract | None, part: str | None = None
+) -> RequirementVerdict:
+    """The evidence of one step, as the verdict of the implicit requirement it is. ``part``: how much of everything its
+    result holds, when whoever ran it knows that and the result does not say it."""
     label = step_label(entry)
     capability = str(entry.get("capability") or "")
     kind = step_kind(capability, contract)
@@ -298,8 +311,7 @@ def judge_step(entry: Mapping[str, Any], contract: OutputContract | None) -> Req
         return verdict(Verdict.NOT_DONE, NotDoneReason.REPORTED_FAILURE)
     schema = contract.output if contract is not None else None
     inner = _inner(output)
-    extent = part_of(inner)
-    part = extent.words() if extent is not None else None
+    part = _part(output) or part
     if kind is RequirementKind.CHANGE:
         value, why, note = _judge_change(schema, inner)
         return verdict(value, why, note=note, part=part)
@@ -371,10 +383,17 @@ def check_outcome(
     results: Iterable[Any],
     contracts: Mapping[str, OutputContract],
     requirements: list[Requirement] | None = None,
+    parts: Mapping[str, str] | None = None,
 ) -> OutcomeReport:
-    """Judge every requirement from the step results. ``requirements`` None = the plan's own steps (implicit)."""
+    """Judge every requirement from the step results. ``requirements`` None = the plan's own steps (implicit).
+
+    ``parts``: how much the results that are not everything hold, by the id of the step in its plan."""
+    known = parts or {}
     entries = [e for e in results if is_tool_entry(e)]
-    by_step = {step_label(e): judge_step(e, contracts.get(str(e.get("capability")))) for e in entries}
+    by_step = {
+        step_label(e): judge_step(e, contracts.get(str(e.get("capability"))), known.get(str(e.get("spec_id"))))
+        for e in entries
+    }
     if requirements is None:
         verdicts = list(by_step.values())
         return OutcomeReport(verdicts=verdicts, goal_met=goal_met_of(verdicts), implicit=True)

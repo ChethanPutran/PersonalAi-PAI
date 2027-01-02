@@ -165,3 +165,54 @@ def test_the_tool_list_does_not_speak_of_cut_results(inputs: PlanningInputs) -> 
     assert not [line for line in lines if "truncated" in line.partition("returns")[2]]
     assert "total: int" in catalogue.line(catalogue.tools["notes.list"])
     assert not check("print(notes.list().truncated)", inputs)  # it is there all the same
+
+
+_LIST = 'path = "/home/amy/Documents/list.txt"\nlaptop.open(path, "w").write("one")\n'
+
+
+@pytest.mark.parametrize(
+    ("script", "meant"),
+    [
+        (
+            'for f in server.ls("/data", name="*.log"):\n    print(f.name)',
+            'for f in server.ls("/data", pattern="*.log"):\n    print(f.name)',
+        ),
+        ('print(server.ls("/a", name="b", pattern="c"))', 'print(server.ls("/a", name="b", pattern="c"))'),
+        (
+            'laptop.files.write("/a.txt", laptop.shell("date").stdout)',
+            'laptop.open("/a.txt", "w").write(laptop.shell.exec("date").stdout)',
+        ),
+        ('print(laptop.shell("date").stdout)', 'print(laptop.shell.exec("date").stdout)'),
+        ('print(laptop.shell.run("date"))', 'print(laptop.shell.run("date"))'),
+        ('print(server.docker("ps"))', 'print(server.docker("ps"))'),
+        ('laptop.files.write("/home/amy/a.txt", "one")', 'laptop.open("/home/amy/a.txt", "w").write("one")'),
+        ('laptop.files.write(path="/a.txt", content="é")', 'laptop.open("/a.txt", "w").write("é")'),
+        ('laptop.files.write("/a.txt", "one", "append")', 'laptop.files.write("/a.txt", "one", "append")'),
+        ('laptop.files.write("/a.txt", name="b")', 'laptop.files.write("/a.txt", name="b")'),
+        (_LIST + "laptop.app.open(path)", _LIST + "laptop.app.open(url=path)"),
+        ('laptop.app.open("https://flutter.dev")', 'laptop.app.open(url="https://flutter.dev")'),
+        ('laptop.app.open("calculator")', 'laptop.app.open("calculator")'),
+        ('laptop.app.open(app="gedit", url="/a.txt")', 'laptop.app.open(app="gedit", url="/a.txt")'),
+    ],
+)
+def test_what_an_app_opens(script: str, meant: str, inputs: PlanningInputs) -> None:
+    assert _meant(script, inputs) == meant
+
+
+def test_opening_in_an_app_is_not_opening_to_read(inputs: PlanningInputs) -> None:
+    """ISS-0558: the script was refused three times with "use laptop.app.open(path).read()"."""
+    made = compiled(_LIST + "laptop.app.open(url=path)", inputs)
+    assert [task.capability for task in made.tasks] == ["files.write", "app.open"]
+    assert made.tasks[1].parameters == {"url": "/home/amy/Documents/list.txt"}
+
+
+@pytest.mark.parametrize(
+    ("script", "hint"),
+    [
+        ('laptop.files.write("/a.txt", "one", "append")', 'laptop.open(path, "w").write(text) writes a file'),
+        ('print(laptop.files.read("/a.txt"))', "it is laptop.cat(path, head, tail)"),
+        ('print(server.files.list("/a"))', "it is server.ls(path, "),
+    ],
+)
+def test_the_name_pai_uses_itself_leads_to_the_name_of_scripts(script: str, hint: str, inputs: PlanningInputs) -> None:
+    assert hint in texts(check(script, inputs))

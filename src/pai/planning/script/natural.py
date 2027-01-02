@@ -1,10 +1,14 @@
 """Reads what a model writes naturally as it is meant, instead of refusing it (ISS-0549).
 
-Three habits of Python cannot be taken word for word here, and each can mean only one thing:
+Seven habits of Python cannot be taken word for word here, and each can mean only one thing:
 
 * ``notes = notes.list()``: a variable with the name of the tools. It gets a name of its own.
 * ``for note in notes.list():``: the result is an object with the list in its field ``notes``. The field is written out.
 * ``laptop.notes.list()``: notes belong to the user and not to a device. The device is left out.
+* ``laptop.app.open(path)``: what is opened is a file or a link. It becomes ``url=``.
+* ``laptop.shell(command)``: the only tool of its family, ``laptop.shell.exec(command)``.
+* ``laptop.ls(path, name="*.log")``: the parameter of ``find``. Here it is ``pattern``.
+* ``laptop.files.write(path, text)``: what PAI itself calls it. A script says ``laptop.open(path, "w").write(text)``.
 
 The text of the script is changed before the checks, so every later part (and who reads the trace) sees a plain script. What
 could mean something else stays as it is, and the checks tell the model.
@@ -15,6 +19,7 @@ No model and no I/O.
 from __future__ import annotations
 
 import ast
+import re
 from collections.abc import Callable, Iterator
 from itertools import count
 
@@ -22,9 +27,10 @@ from pai.planning.script.catalogue import ScriptCatalogue
 from pai.planning.script.check import dotted_name
 from pai.planning.script.edits import added_behind, replaced
 from pai.planning.script.kinds import Kind, KindType
-from pai.planning.script.language import RESERVED_NAMES
+from pai.planning.script.language import OPEN, RESERVED_NAMES, WRITE_METHOD
 from pai.planning.script.program import NameKind, Program
 from pai.planning.script.reader import Reading, read_script
+from pai.planning.script.shell_names import OPENS_IN_AN_APP, WRITE_FILE
 
 #: Fields that only say something about the list next to them. A result with any other field is more than its list.
 _ABOUT_THE_LIST = frozenset(
@@ -33,32 +39,27 @@ _ABOUT_THE_LIST = frozenset(
 #: Functions that go through what they get.
 _GO_THROUGH = frozenset("all any enumerate filter len list map max min next reversed set sorted sum tuple zip".split())
 _METHODS_OF_A_LIST = frozenset({"append", "extend", "index", "reverse", "sort"})
+_OPENED = "url"
+#: Other names of a parameter, by the capability and the name it has here.
+_ALSO_CALLED = {("files.list", "pattern"): frozenset({"name", "glob", "filter"})}
+#: The names the two values of ``files.write`` are given with.
+_WRITTEN = (frozenset({"path"}), frozenset({"content", "text"}))
 #: Something can stand right behind these without brackets.
 _CLOSED = (ast.Name, ast.Call, ast.Attribute, ast.Subscript)
 #: A list taken out can show that the next value is one too: ``first = sorted(notes.list())`` and then ``first[0]``.
 _MAX_ROUNDS = 3
+#: A place in the script and the words that go there.
+_Change = tuple[ast.expr | ast.keyword, str]
 
 
 def with_own_names(text: str, catalogue: ScriptCatalogue) -> str:
-    """The script without devices in front of tools that belong to none, and with its own names for its variables."""
-    tree = _tree(text)
-    if tree is None:
-        return text  # the language check says what is wrong
-    alone = [
-        (node, rest)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Attribute) and (rest := _without_device(node, catalogue))
-    ]
-    if alone:
-        text = replaced(text, alone)
-        tree = _tree(text) or tree
-    renamed = [
-        (node, own_name)
-        for name in sorted(_taken_names(tree, catalogue))
-        for own_name in [_own_name(name, tree, catalogue)]
-        for node in _uses_as_variable(name, tree, catalogue)
-    ]
-    return replaced(text, renamed)
+    """The script with the names PAI has for its tools and their parameters, and with its own names for its variables."""
+    for habit in (_devices_left_out, _families_as_tools, _files_opened, _names_of_parameters, _opened_in_apps, _variables):
+        tree = _tree(text)  # again each time: what was changed before moved the places
+        if tree is None:
+            return text  # the language check says what is wrong
+        text = replaced(text, habit(tree, text, catalogue))
+    return text
 
 
 def with_lists_taken_out(
@@ -108,6 +109,69 @@ def _tree(text: str) -> ast.Module | None:
         return None
 
 
+def _calls(tree: ast.Module) -> list[ast.Call]:
+    return [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+
+
+def _devices_left_out(tree: ast.Module, _text: str, catalogue: ScriptCatalogue) -> list[_Change]:
+    """``notes.list`` for ``laptop.notes.list``."""
+    return [
+        (node, rest)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and (rest := _without_device(node, catalogue))
+    ]
+
+
+def _families_as_tools(tree: ast.Module, _text: str, catalogue: ScriptCatalogue) -> list[_Change]:
+    """``laptop.shell.exec(command)`` for ``laptop.shell(command)``."""
+    return [
+        (call.func, name)
+        for call in _calls(tree)
+        if (name := _only_tool_of_family(dotted_name(call.func) or "", catalogue))
+    ]
+
+
+def _files_opened(tree: ast.Module, text: str, catalogue: ScriptCatalogue) -> list[_Change]:
+    """``laptop.open(path, "w").write(text)`` for ``laptop.files.write(path, text)``."""
+    return [(call, words) for call in _calls(tree) if (words := _as_open(call, text, catalogue))]
+
+
+def _names_of_parameters(tree: ast.Module, text: str, catalogue: ScriptCatalogue) -> list[_Change]:
+    """``laptop.ls(path, pattern="*.log")`` for ``laptop.ls(path, name="*.log")``."""
+    found: list[_Change] = []
+    for call in _calls(tree):
+        tool = catalogue.find(dotted_name(call.func) or "")
+        given = {keyword.arg for keyword in call.keywords}
+        for parameter in tool.tool.parameters if tool is not None else ():
+            others = _ALSO_CALLED.get((tool.tool.capability, parameter.name), frozenset()) if tool is not None else ()
+            if parameter.name not in given:
+                found += [
+                    (keyword, f"{parameter.name}={ast.get_source_segment(text, keyword.value)}")
+                    for keyword in call.keywords
+                    if keyword.arg in others
+                ][:1]
+    return found
+
+
+def _opened_in_apps(tree: ast.Module, text: str, catalogue: ScriptCatalogue) -> list[_Change]:
+    """``laptop.app.open(url=path)`` for ``laptop.app.open(path)``."""
+    return [
+        (call.args[0], f"{_OPENED}={ast.get_source_segment(text, call.args[0])}")
+        for call in _calls(tree)
+        if _opens_file_or_link(call, catalogue)
+    ]
+
+
+def _variables(tree: ast.Module, _text: str, catalogue: ScriptCatalogue) -> list[_Change]:
+    """``my_notes`` for a variable ``notes``."""
+    return [
+        (node, own_name)
+        for name in sorted(_taken_names(tree, catalogue))
+        for own_name in [_own_name(name, tree, catalogue)]
+        for node in _uses_as_variable(name, tree, catalogue)
+    ]
+
+
 def _without_device(node: ast.Attribute, catalogue: ScriptCatalogue) -> str:
     """``notes.list`` for ``laptop.notes.list``; empty when the device belongs there, or its name says where to work."""
     name = dotted_name(node) or ""
@@ -120,6 +184,43 @@ def _without_device(node: ast.Attribute, catalogue: ScriptCatalogue) -> str:
     takes_device = found.tool.device_parameter or any(part.is_device for part in found.tool.parameters)
     names_device = any("device" in part.target for part in found.tool.parameters)
     return "" if takes_device or names_device else rest
+
+
+def _only_tool_of_family(name: str, catalogue: ScriptCatalogue) -> str:
+    """``laptop.shell.exec`` for ``laptop.shell``, empty when the family has more tools or none there."""
+    device, _, family = name.partition(".")
+    if not family or catalogue.device(device) is None or catalogue.is_tool(name):
+        return ""
+    tools = [f"{device}.{tool}" for tool in catalogue.tools if tool.startswith(f"{family}.")]
+    there = [tool for tool in tools if catalogue.is_tool(tool)]
+    return there[0] if len(there) == 1 else ""
+
+
+def _as_open(node: ast.Call, text: str, catalogue: ScriptCatalogue) -> str:
+    """The words for ``laptop.files.write(path, text)``, empty for anything else."""
+    name = dotted_name(node.func) or ""
+    device, _, rest = name.partition(".")
+    if rest != WRITE_FILE or catalogue.is_tool(name) or not catalogue.opens_files(f"{device}.{OPEN}"):
+        return ""
+    values: list[ast.expr] = [*node.args]
+    for keyword in node.keywords:
+        if len(values) >= len(_WRITTEN) or keyword.arg not in _WRITTEN[len(values)]:
+            return ""
+        values.append(keyword.value)
+    parts = [ast.get_source_segment(text, value) for value in values if not isinstance(value, ast.Starred)]
+    if len(parts) != len(values) or len(parts) != len(_WRITTEN):
+        return ""
+    return f'{device}.{OPEN}({parts[0]}, "w").{WRITE_METHOD}({parts[1]})'
+
+
+def _opens_file_or_link(call: ast.Call, catalogue: ScriptCatalogue) -> bool:
+    """Whether ``app.open`` gets one thing without saying what it is, and not just the name of an app: ``"calculator"``."""
+    found = catalogue.find(dotted_name(call.func) or "")
+    if call.keywords or len(call.args) != 1 or found is None or found.tool.capability not in OPENS_IN_AN_APP:
+        return False
+    value = call.args[0]
+    is_app = isinstance(value, ast.Constant) and not re.search(r"[/.]", str(value.value))
+    return not is_app and _OPENED in {part.name for part in found.tool.parameters}
 
 
 def _taken_names(tree: ast.Module, catalogue: ScriptCatalogue) -> set[str]:

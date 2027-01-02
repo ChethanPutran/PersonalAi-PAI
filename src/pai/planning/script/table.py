@@ -15,6 +15,7 @@ from pai.planning.artifacts import is_file_param, is_path_like_param
 from pai.planning.plan_links import OUTPUT_PATH_PARAMETERS, WRITTEN_PATH_PARAMETERS
 from pai.planning.script.catalogue import NamedTool, ScriptCatalogue
 from pai.planning.script.devices import ScriptDevice
+from pai.planning.script.language import OPEN_PARAMETERS
 from pai.planning.script.program import NameKind, Program
 from pai.planning.script.shell_names import (
     CREATE_FILE,
@@ -78,6 +79,10 @@ class ScriptTable(BaseModel):
         """Whether ``name`` can be called."""
         return name in self.tools
 
+    def opens_files(self, name: str) -> bool:
+        """Whether ``name`` works like Python's ``open``."""
+        return name in self.tools and self.parameters(name) == OPEN_PARAMETERS
+
     def is_namespace(self, name: str) -> bool:
         """Whether ``name`` is a device or a tool family."""
         return name in self.devices or any(tool.startswith(f"{name}.") for tool in self.tools)
@@ -102,7 +107,7 @@ class ScriptTable(BaseModel):
         """What the capability is called with when the script gives ``given``. What is not in it is left out.
 
         Raises ``ValueError`` when a value is no device where one is needed."""
-        if capability in _FILES and tool.endswith(".open"):
+        if capability in _FILES and self.opens_files(tool):
             return _file_parameters(capability, given)
         parameters: dict[str, JsonValue] = {}
         for parameter in self.tools[tool].parameters:

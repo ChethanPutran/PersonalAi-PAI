@@ -438,7 +438,7 @@ class _Checker:
             return Reference(NameKind.ASK, name)
         if name in SCHEDULES:
             return Reference(NameKind.SCHEDULE, name)
-        if name.endswith(f".{OPEN}") and self._names.is_tool(name):
+        if name.endswith(f".{OPEN}") and self._names.opens_files(name):
             return Reference(NameKind.OPEN, name)
         if self._names.is_tool(name):
             return Reference(NameKind.TOOL, name)

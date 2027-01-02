@@ -198,6 +198,9 @@ class ScriptFailure(BaseModel):
 class ToolNames(Protocol):
     """Which dotted names are tools. ``server.docker.ps`` is a tool, ``server`` and ``server.docker`` lead to tools."""
 
+    def opens_files(self, name: str) -> bool:
+        """Whether ``name`` works like Python's ``open``, and not as ``laptop.app.open``."""
+
     def is_tool(self, name: str) -> bool:
         """Whether ``name`` can be called."""
 

@@ -420,6 +420,7 @@ class DAGScheduler(Lifecycle):
                         for tid, t in task_map.items()
                     ],
                     stage=getattr(context, "stage", None),
+                    goes_on=calls is not None and calls.goes_on,
                     **routing,
                 ),
             )
@@ -513,16 +514,24 @@ class DAGScheduler(Lifecycle):
                             if child_of := (task_spec.metadata or {}).get(child_key):
                                 task_span.set_attribute("foreach", child_of)
                         run.perf_started[task_id] = t0
-                        self._emit_model(
-                            EventType.DAG_TASK_STARTED,
-                            DagTaskStartedEvent(
-                                task_id=task_id,
-                                capability=task_spec.capability,
-                                title=task_spec.title,
-                                device_id=task_spec.preferred_device,
-                                **routing,
-                            ),
-                        )
+                        said = False
+
+                        def say_started(spec: TaskSpec) -> None:
+                            nonlocal said
+                            if said:
+                                return
+                            said = True
+                            self._emit_model(
+                                EventType.DAG_TASK_STARTED,
+                                DagTaskStartedEvent(
+                                    task_id=spec.id,
+                                    capability=spec.capability,
+                                    title=spec.title,
+                                    device_id=spec.preferred_device,
+                                    **routing,
+                                ),
+                            )
+
                         try:
                             ref_params: list[str] = []
                             try:
@@ -556,6 +565,7 @@ class DAGScheduler(Lifecycle):
                             if calls is not None and (known := calls.take(task_spec)) is not None:
                                 task_span.set_attribute("reused", True)
                                 return known
+                            say_started(task_spec)
                             with hide_referenced(ref_params):
                                 result = await (runs or self.task_manager).run(
                                     task_spec,
@@ -592,6 +602,7 @@ class DAGScheduler(Lifecycle):
                             task_span.set_error("cancelled")
                             raise
                         except Exception as exc:
+                            say_started(task_spec)  # it ends as a failed step, so it has to have begun
                             if calls is not None:
                                 calls.keep_error(task_spec, exc)
                             task_span.set_error(f"{type(exc).__name__}: {exc}")
@@ -729,10 +740,13 @@ class DAGScheduler(Lifecycle):
                         known = getattr(res, "failure_class", None)
                         entry = _gap(child, error, str(known) if known else classify_failure(error).failure_class.value)
                     child.device_id = getattr(res, "device_id", None)
-                    finish_child(spec, entry, getattr(res, "task_id", None))
+                    child.reused = bool(getattr(res, "reused", False))
+                    finish_child(spec, entry, getattr(res, "task_id", None), reused=child.reused)
                     return entry
 
-                def finish_child(spec: TaskSpec, entry: ForeachItemResult, runtime_id: str | None) -> None:
+                def finish_child(
+                    spec: TaskSpec, entry: ForeachItemResult, runtime_id: str | None, *, reused: bool = False
+                ) -> None:
                     cancelled = entry.failure_class == _CANCELLED
                     run.mark_done(
                         spec.id,
@@ -749,6 +763,7 @@ class DAGScheduler(Lifecycle):
                             error=entry.error,
                             title=spec.title,
                             duration_ms=run.ran_ms(spec.id),
+                            reused=reused,
                             **routing,
                         ),
                     )
@@ -816,6 +831,8 @@ class DAGScheduler(Lifecycle):
                     done = done.model_copy(update={"failure_class": shared})  # one cause: a new plan may mend it
                 if parent.script is not None:  # its rounds all run on the device the script names
                     done.device_id = next((c.device_id for c in children if c.device_id), None)
+                if children and all(c.reused for c in children):
+                    done = done.model_copy(update={"reused": True})
                 return done
 
             def _unknown_deps(t: TaskSpec) -> list[str]:
@@ -1133,6 +1150,7 @@ class DAGScheduler(Lifecycle):
                                 title=task_map[tid].title,
                                 device_id=getattr(res, "device_id", None),
                                 duration_ms=run.ran_ms(tid),
+                                reused=bool(getattr(res, "reused", False)),
                                 summary=summary,
                                 completed=len(completed),
                                 failed=len(failed),
@@ -1905,6 +1923,7 @@ class _Child:
     entry: ForeachItemResult  # without its output; not ``ok`` when it cannot start at all
     prepared: Ready | None = None
     device_id: str | None = None
+    reused: bool = False  # the script before had its result already
 
 
 def _gap(child: _Child, error: str, failure_class: str | None) -> ForeachItemResult:

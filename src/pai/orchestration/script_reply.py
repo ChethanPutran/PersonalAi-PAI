@@ -15,7 +15,7 @@ from typing import Protocol
 from pai.planning.models import TaskSpec
 from pai.planning.schedule_checks import SCHEDULE_CAPABILITY_ID
 from pai.planning.script.models import Printed, ScriptFailure
-from pai.planning.script.parts import got_a_part
+from pai.planning.script.parts import got_a_part, part_words
 from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.runner import ScriptRunner
 from pai.planning.script.shell_names import KEEP_FILE
@@ -88,7 +88,7 @@ def _judged(script: ScriptRunner, run: RunOfScript, said: Printed | ScriptFailur
     unsaid = (
         bool(run.handled)
         or _waits_for_approval(run.outcomes)
-        or _is_partial(script, run.tool_tasks, run.outcomes)
+        or bool(parts_of(script, run.tool_tasks, run.outcomes))
     )
     if place and not _DOCUMENTS.search(text):
         unsaid = unsaid or _SAYS_A_PLACE.search(text) is not None  # where the script thought it puts the file
@@ -128,10 +128,16 @@ def _waits_for_approval(outcomes: Mapping[str, StepOutcome]) -> bool:
     )
 
 
-def _is_partial(script: ScriptRunner, tasks: Iterable[TaskSpec], outcomes: Mapping[str, StepOutcome]) -> bool:
-    """Whether a tool stopped before the end without having been told to: a count of its result would be wrong."""
-    return any(
-        got_a_part(task.parameters, script.view_of(task.id), outcomes[task.id].outputs())
+def parts_of(
+    script: ScriptRunner, tasks: Iterable[TaskSpec], outcomes: Mapping[str, StepOutcome]
+) -> dict[str, str]:
+    """The steps whose tool stopped before the end without having been told to, with how much they got.
+
+    A count of such a result would be wrong, and what is not in it may still be there."""
+    return {
+        task.id: part_words(view, results)
         for task in tasks
         if task.id in outcomes
-    )
+        for view, results in [(script.view_of(task.id), list(outcomes[task.id].outputs()))]
+        if got_a_part(task.parameters, view, results)
+    }

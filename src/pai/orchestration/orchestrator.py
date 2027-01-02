@@ -76,7 +76,7 @@ from pai.orchestration.retry_request import (
     RetryTurn,
 )
 from pai.orchestration.script_continuation import ScriptContinuation
-from pai.orchestration.script_reply import SaidAs, answer_of
+from pai.orchestration.script_reply import SaidAs, answer_of, parts_of
 from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
 from pai.orchestration.state_snapshot import capture_state_snapshot
 from pai.orchestration.step_repair import step_repairer_for
@@ -1740,7 +1740,8 @@ class TaskOrchestrator(Manager):
             and not self._request_strategy().wants_next_stage(task_specs, provisional, stage=run.stage)
         ):
             meant = [r for r in run.results if (r.get("spec_id") or r.get("task_id")) not in run.handled]  # the script had an answer to those
-            run.outcome = await OutcomeFlow(self).check(plan, meant, context)
+            parts = parts_of(run.script, run.tool_tasks, run.outcomes) if run.script is not None else None
+            run.outcome = await OutcomeFlow(self).check(plan, meant, context, parts)
 
     async def _reply(self, run: StageRun, chat_task: TaskSpec, reply_sink: ReplySink | None) -> None:
         """Answer the user: ask the planner's question, say its own answer, or have the reply composed from the results."""

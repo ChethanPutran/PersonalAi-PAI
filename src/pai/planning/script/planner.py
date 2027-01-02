@@ -64,7 +64,7 @@ _READ_IT = (
 )
 _WITHOUT_LOOP = (
     "this loop cannot run ({}). Write a script that only looks: list everything that could be meant, without a filter or "
-    "condition of your own, read the texts, and end it with more(\"...\"). You then see what there is, choose, and write the "
+    "condition of your own, read the texts (grep and not cat to find or count something in a file that can be big), and end it with more(\"...\"). You then see what there is, choose, and write the "
     "call for it without a loop"
 )
 _DO_SOMETHING = (

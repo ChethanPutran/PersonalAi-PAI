@@ -1,5 +1,5 @@
 id: chat.reply
-current: v1.9.0
+current: v1.10.0
 description: >
   Conversational reply. Now uses spotlighted boundaries around all
   user-controlled blocks so injection attempts in memory, history, or
@@ -119,3 +119,11 @@ versions:
       GOAL CHECK lines can say ONLY A PART: 20 of 134 (PAI-ORCH-047 step 4): a tool returned a list or text that is not
       everything there is. The reply gives the number that exist when asked how many, and says how much of it a list or
       report holds. The rule is rendered only with such a line: the prompt is byte-identical to v1.8.0 otherwise.
+
+  v1.10.0:
+    created_at: "2027-01-02"
+    notes: >
+      An ONLY A PART line can say how much of a file was read: "the first 250 KB of 12.4 MB", "the start of 3 of 3 files"
+      (ISS-0554). A log read in part was answered with "there are no errors", which were all further on: what was not
+      looked at is not said to be missing, and a count of a part is not given as the count. Rendered only with such a
+      line, byte-identical to v1.9.0 otherwise.

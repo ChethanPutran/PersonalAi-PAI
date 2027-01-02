@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from pai.planning.script.host import is_cut
+from pai.common.extent import size_words, words_of
+from pai.planning.script.host import is_cut, read_of_file
 from pai.planning.script.shell_names import ResultView
 
 _LIMIT = "limit"
@@ -25,3 +26,13 @@ def wanted_a_part(parameters: Mapping[str, Any], view: ResultView) -> bool:  # A
 def got_a_part(parameters: Mapping[str, Any], view: ResultView, outputs: Iterable[Any]) -> bool:  # Any: results
     """Whether the tool stopped before the end without having been told to: a count of its result would be wrong."""
     return not wanted_a_part(parameters, view) and any(is_cut(view, output) for output in outputs)
+
+
+def part_words(view: ResultView, outputs: Sequence[Any]) -> str:  # Any: results
+    """What the results of a step that got a part hold, in numbers and fixed words only. Empty when all is there."""
+    cut = [output for output in outputs if is_cut(view, output)]
+    reads = [read for output in cut if (read := read_of_file(view, output)) is not None]
+    if not reads or len(reads) < len(cut):
+        return words_of(outputs, cut) if cut else ""
+    how_much = f"{size_words(sum(read.returned for read in reads))} of {size_words(sum(read.whole for read in reads))}"
+    return f"the first {how_much}" if len(outputs) == 1 else f"the start of {len(cut)} of {len(outputs)} files, {how_much}"

@@ -16,8 +16,11 @@ from typing import Any
 from pai.planning.foreach import ForeachResult
 from pai.planning.recovery import failure_class_of
 from pai.planning.script.calls import CallLog, Ended
+from pai.planning.script.host import is_cut
+from pai.planning.script.parts import part_words
 from pai.planning.script.prepared import StepOutcome
 from pai.planning.script.program import Program
+from pai.planning.script.shell_names import FILE_TEXT, READ_FILE
 from pai.planning.staging import stage_digest
 from pai.planning.step_summary import summarize_output
 from pai.tasks.failure import FailureClass
@@ -103,8 +106,17 @@ def _returned(step: str, entry: Mapping[str, Any], one: Ended | None) -> tuple[s
     if entry.get("success") is False or entry.get("status") in _DID_NOT_WORK:
         return stage_digest([{**entry, "spec_id": step}], [one.spec] if one is not None else None), ""
     values = json.dumps(one.spec.parameters, default=str, ensure_ascii=False) if one is not None else ""
-    front = f"- {step} ({entry.get('capability') or '?'} {fit(values, MAX_VALUES_CHARS)}) returned: "
+    part = _part_of_file(entry)
+    front = f"- {step} ({entry.get('capability') or '?'} {fit(values, MAX_VALUES_CHARS)}) returned{part}: "
     return front, readable(entry.get("output"))
+
+
+def _part_of_file(entry: Mapping[str, Any]) -> str:
+    """Said in front of the text of a big file: nothing in the text shows that it goes on."""
+    output = entry.get("output")
+    if entry.get("capability") != READ_FILE or not is_cut(FILE_TEXT, output):
+        return ""
+    return f" ({part_words(FILE_TEXT, [output])}; what is not in it may be further on, and grep searches all of a file)"
 
 
 def readable(output: Any) -> str:  # Any: what a capability returned

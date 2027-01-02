@@ -5,7 +5,7 @@ from __future__ import annotations
 import posixpath
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 from pai.common.extent import part_of
 from pai.planning.references import RefError, resolve_in_output
@@ -28,6 +28,7 @@ class RunHost:
         self._table = table
         self._outcomes = outcomes or {}
         self.is_tool = table.is_tool
+        self.opens_files = table.opens_files
         self.is_namespace = table.is_namespace
         self.parameters = table.parameters
         self.constant = table.constant
@@ -79,10 +80,23 @@ def is_cut(view: ResultView, output: Any) -> bool:  # Any: what the capability r
         return _field(output, "complete") is False
     if part_of(output) is not None or _field(output, view.cut_at):
         return True
+    read = read_of_file(view, output)
+    return read is not None and view.at_most <= read.returned < read.whole
+
+
+class ReadOfFile(NamedTuple):
+    """How much of a file was read, in bytes."""
+
+    returned: int
+    whole: int
+
+
+def read_of_file(view: ResultView, output: Any) -> ReadOfFile | None:  # Any: what the capability returned
+    """How much of a file was read, ``None`` for any other result and when the plugin does not say."""
     if not view.at_most:
-        return False
+        return None
     returned, whole = _field(output, "returned_bytes"), _field(output, "size")
-    return isinstance(returned, int) and isinstance(whole, int) and view.at_most <= returned < whole
+    return ReadOfFile(returned, whole) if isinstance(returned, int) and isinstance(whole, int) else None
 
 
 def _field(output: Any, name: str) -> Any:  # Any: JSON of a capability

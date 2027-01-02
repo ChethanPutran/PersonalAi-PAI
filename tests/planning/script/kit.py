@@ -75,6 +75,9 @@ class Host:
     def is_tool(self, name: str) -> bool:
         return name in self.tools
 
+    def opens_files(self, name: str) -> bool:
+        return name.endswith(".open") and name in self.tools
+
     def is_namespace(self, name: str) -> bool:
         return any(tool.startswith(f"{name}.") for tool in self.tools) or name in ("server", "phone", "laptop")
 
