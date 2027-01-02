@@ -11,7 +11,7 @@
 | Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (the default since 2027-01-02). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.23 |
+| Version | 1.24 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -330,7 +330,7 @@ A child's output is stored with its round, so a later replay finds it by `CallKe
 
 In this order, before `TaskManager.run`:
 
-1. The value fits the parameter's schema and is at most 64 KiB (`MAX_INLINE_BYTES`).
+1. The value fits the parameter's schema and is at most 64 KiB, a text for a file or a model 256 KiB (`large_values.largest_value`). A text with the whole of a file that `cat` cut is refused (`value_is_a_part`).
 2. `ref_denied` for the parameter.
 3. A file parameter: exactly a path that a listing **on that device** returned, or a folder written in the script plus a name such a listing returned. Else `path_not_from_listing`.
 4. The folder rules of the device apply as always, on the device.
@@ -668,5 +668,6 @@ are byte for byte those of before.
 | 1.19 | 2027-01-02 | A stop followed by a start is corrected to a restart (ISS-0537); a container chosen by its statistics is looked up in `docker.ps` (ISS-0538); a listed file is used by its path (ISS-0540) |
 | 1.20 | 2027-01-02 | Scripts are the default. The reference to a file PAI made works without `task_references` (ISS-0541) |
 | 1.21 | 2027-01-02 | Files of any size (PAI-ORCH-047): `cat` and `open` ask for the first 250,000 bytes, a text for a model is cut and says so (ISS-0542 to ISS-0544) |
+| 1.24 | 2027-01-02 | Texts up to 256 KiB for files and summaries; no half files (PAI-ORCH-047, step 3) |
 | 1.23 | 2027-01-02 | `grep_groups` and `wc`, `grep_count` over everything (PAI-ORCH-047, step 2); a file started again in every round is refused (ISS-0546) |
 | 1.22 | 2027-01-02 | `document.open`: a file without a place goes to PAI's Documents (PAI-ORCH-047, section 6) |

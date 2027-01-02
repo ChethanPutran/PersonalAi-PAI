@@ -21,10 +21,13 @@ from pai.documents import tables as T
 from pai.documents.tables import TableError
 from pai.documents.uploads import UploadError, clean_filename, extension_of, origin_of
 from pai.orchestration.builtin_capabilities import BuiltinCapability
+from pai.text.handlers import SUMMARY_SECONDS, summarize_long_text
 
 PLAIN = (TableError, UploadError)
 #: ``if_exists``: give the new document the first free name.
 NUMBER_IT = "number"
+#: Of a document, for a summary.
+_SUMMARIZE_CHARS = 240_000
 #: Said with every document PAI makes, so that the user hears where it is.
 KEPT_IN_DOCUMENTS = (
     "Kept in the user's Documents in PAI (the Documents screen), where they can open or download it; "
@@ -226,8 +229,6 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
 
     # ---------------------------------------------------------------------------------------------- summarize
     async def _summarize(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
-        from pai.text.handlers import summarize_text
-
         rec, path = _locate(params, user_id)
         fmt = F.format_for(rec["ext"])
         instruction = str(params.get("instruction") or "").strip()
@@ -247,19 +248,18 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
                 "Summarize this spreadsheet: what it holds, the main figures and anything notable. "
                 "The figures were computed exactly; quote them as given and do not recalculate."
             )
-            return {"file": rec["filename"], **await summarize_text(llm, guard, facts, instruction)}
+            return {"file": rec["filename"], **await summarize_long_text(llm, guard, facts, instruction)}
         try:
-            text = await asyncio.to_thread(fmt.text, path, rec["ext"], 240_000)
+            text = await asyncio.to_thread(fmt.text, path, rec["ext"], _SUMMARIZE_CHARS)
         except TableError as exc:
             raise ValueError(str(exc)) from None
         if not text.strip():
             raise ValueError(f"{rec['filename']} has no text to summarize.")
 
-        async def one(chunk: str, instr: str) -> Any:
-            return await summarize_text(llm, guard, chunk, instr)
-
         # sections with their headings go to the model; a long document is summarized part by part, then combined
-        return {"file": rec["filename"], **await S.summarize_sections(text, instruction, one, budget=24_000)}
+        cut = len(text) >= _SUMMARIZE_CHARS
+        summary = await summarize_long_text(llm, guard, text, instruction, is_part=cut)
+        return {"file": rec["filename"], "parts": 1, **summary}
 
     # ---------------------------------------------------------------------------------------------- schemas
     def ref(extra: dict[str, Any] | None = None, required: Sequence[str] = ()) -> dict[str, Any]:
@@ -499,7 +499,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
                     }
                 ),
                 _summarize,
-                timeout_seconds=90,
+                timeout_seconds=SUMMARY_SECONDS,
             )
         )
     return caps

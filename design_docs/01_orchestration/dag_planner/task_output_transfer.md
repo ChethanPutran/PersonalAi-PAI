@@ -18,7 +18,7 @@
 ## 2. Summary of the design (see the long-form doc for rationale)
 
 - Syntax: a whole top-level parameter value `{"$ref": {"task": "<id>", "path": "/json/pointer"}}` (design sec. 4, 18). Nested references are rejected. One `*` in a path projects a field of every list element (sec. 28, implemented).
-- Inline kinds only: text, json, number, boolean, list, at most 64 KiB (`MAX_INLINE_BYTES`). Nothing is converted; failures give stable codes `reference_kind_unsupported`, `reference_unresolved`, `reference_too_large`, `reference_type_mismatch`, `references_disabled`.
+- Inline kinds only: text, json, number, boolean, list, at most 64 KiB (`MAX_INLINE_BYTES`), a text for a file or a summary 256 KiB (`large_values.py`). Nothing is converted; failures give stable codes `reference_kind_unsupported`, `reference_unresolved`, `reference_too_large`, `reference_type_mismatch`, `references_disabled`.
 - Resolution happens just before `TaskManager.run`, so authorization, confirmation and audit see real values (sec. 18).
 - `ref_denied`: never into `shell.`, `input.`, `keyboard.`, `computer.`, `transfer.`, `agent.`, `chat.`, `schedule.`, `watch.`, bound-parameter capabilities or device-choosing parameters (with a narrow exception for server-produced files to `transfer.send`, sec. 26).
 - **Taint** (`taint.py`, `orchestration.task_reference_taint`, default on): a value from an untrusted producer marks the consumer; it must ask again, once only (sec. 23).

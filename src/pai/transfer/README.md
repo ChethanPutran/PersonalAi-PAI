@@ -83,7 +83,7 @@ triggers a real `transfer.send` (approval and all) before it runs; see `staging.
 
 ## Files held for server-side tasks
 `transfer.stage` (asks first) copies a device's file to the server's `ArtifactStore` (`artifacts.py`, `data/artifacts/`, 1 h, owner only);
-the transfer is the upload leg only. Used by task references when a server-side capability (`artifact.inspect`) takes a file. Held files survive a server restart until their hour is up (a `art_<id>.json` sidecar next to each file; a bad or expired one is removed at start).
+the transfer is the upload leg only. Used by task references when a server-side capability (`artifact.inspect`) takes a file. Held files survive a server restart until their hour is up (a `art_<id>.json` sidecar next to each file; a bad or expired one is removed at start). Large texts between two steps (`tasks/kept_values.py`) are in the same store, with a quota of their own.
 
 ## Pause and resume
 `POST /transfers/{id}/pause` / `/resume` (owner only). Paused = nothing moves (chunk 409, the download stream ends); the

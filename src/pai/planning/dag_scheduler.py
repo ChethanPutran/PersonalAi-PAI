@@ -1341,7 +1341,11 @@ class DAGScheduler(Lifecycle):
             if k not in files and k not in file_lists and not (server_send and k == "path")
         }
         resolved, records = resolve_parameters(
-            rest, outputs, expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY), fanouts=fanouts
+            rest,
+            outputs,
+            expected_types=(spec.metadata or {}).get(EXPECTED_TYPES_KEY),
+            fanouts=fanouts,
+            capability=spec.capability,
         )
         metadata = dict(spec.metadata or {})
         if server_send is not None:

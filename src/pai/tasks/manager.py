@@ -43,6 +43,7 @@ from pai.tasks.approval_groups import TOO_MANY_QUESTIONS, ApprovalGroups, may_sh
 from pai.tasks.approval_use import APPROVAL_USED_UP_NOTE, approval_is_used_up
 from pai.tasks.attempts import attempt_number, attempt_values
 from pai.tasks.failure import RecoveryAction, classify_failure, plugin_error_code, plugin_says_retryable
+from pai.tasks.kept_values import KeptValues
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError, TaskLifecycle
 from pai.tasks.models import (
     CONFIRMATION_DENIED,
@@ -132,6 +133,8 @@ class TaskManager(Manager):
         self.plugin_policies: PluginPolicyService | None = None
         # Copies a file taken from an earlier task onto the chosen device (transfer.staging.FileStager); None = off.
         self.file_stager: Any = None
+        # Keeps large texts apart from their tasks (PAI-ORCH-047, step 3); None = they stay with the task (tests, tools).
+        self.kept_values: KeptValues | None = None
         self._pause_events: dict[str, asyncio.Event] = {}
         # What the user allowed the scripts that run now to read (PAI-ORCH-045, 4.1). Empty while the setting is off.
         self.reading = ReadingApprovals(self._asks_to_read)
@@ -953,6 +956,8 @@ class TaskManager(Manager):
     ) -> TaskResult | None:
         """The body of ``run`` once this caller owns the key. ``release`` is called as soon as the runtime task is
         stored (waiting callers then find it); ``run`` calls it again on any exit, which is harmless."""
+        if self.kept_values is not None:
+            task_spec = self.kept_values.put_away(task_spec, context)
         task_id = task_spec.id
         capability = task_spec.capability
 
@@ -1773,11 +1778,12 @@ class TaskManager(Manager):
                     try:
                         if task.executor_id is None:
                             raise ValueError("Task has no executor")
+                        whole = self.kept_values.put_back(task) if self.kept_values is not None else task
 
                         task_result = await self._run_pausable(
                             task_id,
                             self.scheduler.schedule_task(
-                                task=task,
+                                task=whole,
                                 executor_id=task.executor_id,
                             ),
                             self._deadline(task),
@@ -1825,6 +1831,8 @@ class TaskManager(Manager):
                                 logger.info("Task {} finished after it was cancelled: keeping CANCELLED", task.id)
                                 sched_span.set_attribute("late_result_discarded", True)
                                 return task_result
+                            if self.kept_values is not None:
+                                self.kept_values.forget(task)
                             await self._record_attempt(task, task_result, "completed")
                             await self._publish("task.completed", task.to_dict())
                         else:

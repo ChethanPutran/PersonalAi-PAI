@@ -13,7 +13,8 @@ import pai.orchestration.builtin_plugin_list  # noqa: F401
 import pai.planning.goal_decomposer as gd
 from pai.common.enums.task import TaskType
 from pai.config.models.prompts import PromptRegistryConfig
-from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, CONTENT_PARAMETERS, GoalDecomposer
+from pai.planning.goal_decomposer import CHAT_ASK_CAPABILITY_ID, GoalDecomposer
+from pai.planning.large_values import CONTENT_PARAMETERS
 from pai.planning.models import TaskSpec
 from pai.planning.references import quoted_reference_parameters
 from pai.prompts.registry import PromptRegistry

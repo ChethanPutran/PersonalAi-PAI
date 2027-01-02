@@ -55,6 +55,27 @@ def test_short_prompts_say_nothing_about_reading() -> None:
     assert pace.of("local", "m") is None
 
 
+def test_calls_side_by_side_say_nothing_about_the_pace() -> None:
+    """The parts of a long text share the model. Counting them would make the parts of the next text smaller."""
+    pace = ReadingPace()
+    with pace.measured("local", "m", 30_000), pace.measured("local", "m", 30_000):
+        pass
+    assert pace.of("local", "m") is None
+    with pace.measured("local", "m", 30_000), pace.measured("other", "m", 30_000):
+        pass
+    assert pace.of("local", "m") is not None and pace.of("other", "m") is not None
+
+
+def test_a_call_that_failed_is_not_measured() -> None:
+    pace = ReadingPace()
+    with pytest.raises(ValueError, match="refused"), pace.measured("local", "m", 30_000):
+        raise ValueError("refused")
+    assert pace.of("local", "m") is None
+    with pace.measured("local", "m", 30_000):  # and it is not in the way of the next one
+        pass
+    assert pace.of("local", "m") is not None
+
+
 def _router(seconds: float) -> LLMRouter:
     """A router with one provider that is called ``local`` and answers at once."""
 
@@ -74,7 +95,7 @@ async def test_the_router_learns_from_its_calls() -> None:
     assert text_limit_of(router, ROUTE) == DEFAULT_TEXT_CHARS
     request = LLMRequest(messages=[LLMMessage(role="user", content="x" * 20_000)])
     await router.generate_request(request, route=ROUTE)
-    assert text_limit_of(router, ROUTE) == MAX_TEXT_CHARS  # this one answers in no time
+    assert text_limit_of(router, ROUTE) == 61_536  # it answers in no time, so only its window counts
 
 
 def test_the_time_is_a_setting() -> None:

@@ -11,11 +11,17 @@ from __future__ import annotations
 from typing import Any
 
 from pai.common.enums.llm import LLMRouteName
+from pai.documents.structure import MAX_PARTS, summarize_sections
 from pai.llm.guarded_call import ask_about_untrusted
 from pai.llm.text_budget import text_limit_of
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 
 MAX_INSTRUCTION = 500
+#: With what PAI adds for one part of a long text.
+_MAX_PART_INSTRUCTION = 2 * MAX_INSTRUCTION
+#: A long text takes up to nine calls, two at a time.
+SUMMARY_SECONDS = 300
+_PARALLEL = 2
 DEFAULT_INSTRUCTION = "Summarize the text concisely."
 SYSTEM = (
     "You process a piece of text for the user, following the user's instruction. The text between "
@@ -30,6 +36,7 @@ OUTPUT = {
         "truncated": {"type": "boolean", "description": "true when the model read only a part of the text"},
         "input_chars": {"type": "integer"},
         "read_chars": {"type": "integer", "description": "how many characters the model read"},
+        "parts": {"type": "integer", "description": "only for a long text: in how many parts it was read"},
         "note": {"type": "string", "description": "only when not everything was read: how much was"},
     },
 }
@@ -38,12 +45,12 @@ OUTPUT = {
 async def summarize_text(
     llm: Any, guard: Any, raw: object, instruction: str = "", *, is_part: bool = False
 ) -> dict[str, Any]:
-    """The summarizing step shared by ``text.summarize`` and ``document.summarize`` (same boundary, same guard).
+    """One call to the model about one text (same boundary and guard for every summary).
 
     How much is read follows the model (``pai.llm.text_budget``). ``is_part``: ``raw`` was cut before it came here."""
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("There is no text to summarize: the earlier step returned nothing.")
-    instruction = (str(instruction or "").strip() or DEFAULT_INSTRUCTION)[:MAX_INSTRUCTION]
+    instruction = (str(instruction or "").strip() or DEFAULT_INSTRUCTION)[:_MAX_PART_INSTRUCTION]
     limit = text_limit_of(llm, LLMRouteName.TOOL_TEXT)
     answer = await ask_about_untrusted(
         llm,
@@ -60,9 +67,31 @@ async def summarize_text(
         raise ValueError("The model returned no summary.")
     read = min(len(raw), limit)
     result = {"text": answer.text, "truncated": answer.truncated or is_part, "input_chars": len(raw), "read_chars": read}
-    if result["truncated"]:
-        result["note"] = f"(Not everything was read: this is based on the first {read:,} characters.)"
-    return result
+    return {**result, **_note(read)} if result["truncated"] else result
+
+
+async def summarize_long_text(
+    llm: Any, guard: Any, text: object, instruction: str = "", *, is_part: bool = False
+) -> dict[str, Any]:
+    """The summarizing step of ``text.summarize`` and ``document.summarize``, for a text of any length.
+
+    What one call reads follows the model (``pai.llm.text_budget``). A longer text is read in up to ``MAX_PARTS`` parts,
+    and one more call makes one answer of them. ``is_part``: ``text`` was cut before it came here."""
+    instruction = str(instruction or "").strip()[:MAX_INSTRUCTION]
+    limit = text_limit_of(llm, LLMRouteName.TOOL_TEXT)
+    if not isinstance(text, str) or len(text) <= limit:
+        return await summarize_text(llm, guard, text, instruction, is_part=is_part)
+
+    async def one(piece: str, request: str) -> dict[str, Any]:
+        return await summarize_text(llm, guard, piece, request)
+
+    answer = await summarize_sections(text, instruction, one, budget=limit, max_parts=MAX_PARTS, parallel=_PARALLEL)
+    truncated = is_part or bool(answer.get("truncated"))
+    return {**answer, "truncated": truncated, **(_note(answer["read_chars"]) if truncated else {})}
+
+
+def _note(read: int) -> dict[str, str]:
+    return {"note": f"(Not everything was read: this is based on the first {read:,} characters.)"}
 
 
 def build_text_capabilities(llm: Any, *, guard: Any = None) -> list[BuiltinCapability]:
@@ -71,7 +100,7 @@ def build_text_capabilities(llm: Any, *, guard: Any = None) -> list[BuiltinCapab
         return []
 
     async def _summarize(params: dict[str, Any], **_: Any) -> dict[str, Any]:
-        return await summarize_text(
+        return await summarize_long_text(
             llm,
             guard,
             params.get("text"),
@@ -108,6 +137,6 @@ def build_text_capabilities(llm: Any, *, guard: Any = None) -> list[BuiltinCapab
             },
             output=OUTPUT,
             handler=_summarize,
-            timeout_seconds=90,
+            timeout_seconds=SUMMARY_SECONDS,
         )
     ]

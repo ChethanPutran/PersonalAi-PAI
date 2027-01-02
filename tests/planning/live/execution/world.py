@@ -29,7 +29,7 @@ from pai.orchestration.execution_context import ExecutionContext
 from pai.planning.models import TaskSpec
 from pai.plugins.bump import parse_semver
 from pai.tasks.models import TaskResult
-from pai.text.handlers import summarize_text
+from pai.text.handlers import summarize_long_text
 from tests.planning.live import fleet, harness
 from tests.planning.script.world import LOGS, ToolFailed, World
 
@@ -301,7 +301,7 @@ class Home(World):
     async def _summarize(
         self, _device: None, text: str = "", instruction: str = "", is_part: bool = False
     ) -> dict[str, Any]:
-        return await summarize_text(self.llm, self.guard, text, instruction, is_part=is_part)
+        return await summarize_long_text(self.llm, self.guard, text, instruction, is_part=is_part)
 
     # ---- containers
 

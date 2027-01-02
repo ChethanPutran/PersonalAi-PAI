@@ -52,7 +52,7 @@ Authorization lives in security; this module calls it.
 | [dag_planner/script_compiler.md](dag_planner/script_compiler.md) | Tool catalogue, prompt, compiling to tasks, running, going on after a failure (PAI-ORCH-044) | Draft | Implemented (P2 to P6) |
 | [dag_planner/script_approvals_and_schedules.md](dag_planner/script_approvals_and_schedules.md) | One question for many steps, scripts on a schedule, `this_device` (PAI-ORCH-045) | Draft | Complete (P4, P5, P7, P8 built; only `script_group_approvals` is off by default) |
 | [dag_planner/script_takeover.md](dag_planner/script_takeover.md) | How scripts and the assistant stages fit together, when scripts become the default, what is removed (PAI-ORCH-046) | Draft | In progress (scripts are the default; P10 open) |
-| [large_data.md](large_data.md) | Files and results of any size: on the device, between steps, to the model; where results go (PAI-ORCH-047) | Approved | In progress (steps 1 and 2 built) |
+| [large_data.md](large_data.md) | Files and results of any size: on the device, between steps, to the model; where results go (PAI-ORCH-047) | Approved | In progress (steps 1 to 3 built) |
 | [dag_planner/plan_tiers_live.md](dag_planner/plan_tiers_live.md) | 64 graded live goals (tiers 0, B, C), fake executors, runner and the measured planner baseline | Approved | Implemented (live model) |
 | [dag_planner/replan_on_failure.md](dag_planner/replan_on_failure.md) | Replace the failed part of a plan, keep what worked (`replan_on_failure`) | Approved | Implemented, on by default since 2027-01-02 |
 | [dag_planner/cancel_request.md](dag_planner/cancel_request.md) | Cancel a whole running request: pending never start, running stop, nothing further is planned | Approved | Implemented |

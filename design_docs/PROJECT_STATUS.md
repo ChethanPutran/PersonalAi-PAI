@@ -157,6 +157,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2027-01-02 | Long texts are summarized in up to 8 parts instead of only their beginning, and a text up to 256 KiB can go from one step into a file (PAI-ORCH-047, step 3; PAI-ORCH-009, ISS-0001). A file is never written with half of another one |
 | 2027-01-02 | Servers search files of any size (PAI-ORCH-047, step 2, `files_server` 1.2.0): 1 GB takes seconds, errors that are alike are grouped and counted on the device, and a search that ran out of time says how far it came. A script that starts its report again for every file is sent back (ISS-0545, ISS-0546) |
 | 2027-01-02 | A file that a request asks for without naming a folder or a device goes to PAI's Documents, and the answer says so (PAI-ORCH-047, step 1, part 2). Documents shows which files PAI made |
 | 2027-01-02 | Files that are too big to read no longer stop a request (PAI-ORCH-047, step 1, part 1): `cat` reads the beginning, the errors of a log are searched, how much a model reads follows its speed (`llm_context.text_seconds`, 15 s), and a summary says when it did not read everything. Mended: ISS-0542 to ISS-0544 |
