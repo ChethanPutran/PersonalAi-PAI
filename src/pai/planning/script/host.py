@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from pai.common.extent import part_of
 from pai.planning.references import RefError, resolve_in_output
 from pai.planning.script.language import READ_MODE
 from pai.planning.script.models import CallKey, Missing, MissingReason, ToolCall
@@ -76,7 +77,7 @@ def is_cut(view: ResultView, output: Any) -> bool:  # Any: what the capability r
     """Whether the capability returned only a part, without having been told how much to return."""
     if _field(output, view.total_at) is not None:
         return _field(output, "complete") is False
-    if _field(output, view.cut_at):
+    if part_of(output) is not None or _field(output, view.cut_at):
         return True
     if not view.at_most:
         return False

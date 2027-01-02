@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from pai.common.extent import MAY_BE_PART
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 
 _POINT = {
@@ -35,7 +36,7 @@ _PLACE = {
 }
 _PLACES_OUT = {
     "type": "object",
-    "properties": {"provider": {"type": "string"}, "results": {"type": "array", "items": _PLACE}},
+    "properties": {**MAY_BE_PART, "provider": {"type": "string"}, "results": {"type": "array", "items": _PLACE}},
 }
 _ROUTE_OUT = {
     "type": "object",

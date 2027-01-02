@@ -407,3 +407,30 @@ def test_without_attached_files_the_planners_answer_is_still_said_directly():
     plan = _chat_only_plan()
     asyncio.run(o._execute_plan(plan=plan, task_specs=plan.tasks, context=CTX))
     assert len(o.said) == 1 and o.composed == []
+
+
+NOTES = OutputContract(output=NOTE_OUTPUTS["notes.list"])
+
+
+def test_a_list_that_is_not_everything_is_told_with_its_numbers():
+    page = {"total": 134, "truncated": True, "notes": [{"id": str(n)} for n in range(20)]}
+    told = check_outcome([entry("notes.list", page)], {"notes.list": NOTES})
+    assert told.needs_report and told.not_done() == []
+    assert render_outcome_block(told) == "- t1 notes.list: ONLY A PART: 20 of 134"
+    whole = check_outcome([entry("notes.list", {**page, "total": 20, "truncated": False})], {"notes.list": NOTES})
+    assert not whole.needs_report and render_outcome_block(whole) == ""
+
+
+def test_a_part_is_told_for_a_device_and_for_a_checklist_too():
+    cut = entry("files.read", {"ok": True, "data": {"content": "x", "truncated": True}}, task_id="task_1")
+    checklist = [Requirement(id="r1", kind=RequirementKind.READ, text="read the log", steps=["task_1"])]
+    told = check_outcome([cut], {"files.read": READ}, checklist)
+    assert render_outcome_block(told) == "- r1 read the log: ONLY A PART: the rest was cut off"
+    nothing = check_outcome([entry("files.list", {"entries": [], "truncated": True})], {"files.list": LIST})
+    assert "NOTHING FOUND" in render_outcome_block(nothing) and "PART" not in render_outcome_block(nothing)
+
+
+def test_the_answer_written_before_the_step_is_not_used_for_a_part():
+    o = orchestrator({"task_1": {"ok": True, "data": {"bytes_written": 9, "truncated": True}}})
+    run(o, plan_with_answer())
+    assert o.said == [] and "ONLY A PART" in o.composed[0]["outcome_block"]

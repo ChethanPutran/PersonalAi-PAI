@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from pai.common.extent import full_page
 from pai.config.models.web_search import SearchProviderName, WebSearchConfig
 from pai_providers import (
     AutoStrategy,
@@ -143,6 +144,7 @@ class WebSearchService:
         async def op(prov: SearchProvider) -> dict[str, Any]:
             results = await prov.search(q[:400], limit, kind)
             return {
+                **full_page(len(results), limit),
                 "provider": prov.name,
                 "kind": kind,
                 "query": q,
@@ -167,6 +169,7 @@ class WebSearchService:
             raise ValueError("A search needs a query")
         res = await research.search_papers(q[:400], self._limit(limit), timeout=self.cfg.timeout_seconds)
         return {
+            **full_page(len(res), self._limit(limit)),
             "source": "arxiv",
             "query": q,
             "results": res,
@@ -180,6 +183,7 @@ class WebSearchService:
         key = getattr(self.secrets, "web_search_semanticscholar_api_key", None) if self.secrets is not None else None
         res = await research.search_scholar(q[:400], self._limit(limit), api_key=key, timeout=self.cfg.timeout_seconds)
         return {
+            **full_page(len(res), self._limit(limit)),
             "source": "semantic_scholar",
             "query": q,
             "results": res,

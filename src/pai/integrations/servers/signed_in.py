@@ -5,12 +5,23 @@ A server here never checks a token: the company behind it does, and nothing outs
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Any
+
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    """One page of a list, as the company sent it."""
+
+    items: list[dict[str, Any]]
+    has_more: bool
 
 
 class _PassOn:

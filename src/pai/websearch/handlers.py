@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from pai.common.extent import MAY_BE_PART
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 
 OUTPUT = {
     "type": "object",
     "properties": {
+        **MAY_BE_PART,
         "provider": {"type": "string"},
         "query": {"type": "string"},
         "results": {
@@ -31,7 +33,7 @@ _PAPER = {
 }
 _RESEARCH_OUT = {
     "type": "object",
-    "properties": {"source": _S, "query": _S, "note": _S, "results": {"type": "array", "items": _PAPER}},
+    "properties": {**MAY_BE_PART, "source": _S, "query": _S, "note": _S, "results": {"type": "array", "items": _PAPER}},
 }
 _PAGE_OUT = {
     "type": "object",

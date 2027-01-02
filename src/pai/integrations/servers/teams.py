@@ -79,16 +79,17 @@ def _message(text: str) -> dict[str, Any]:
 def _add_chat_tools(server: MCPServer, api: GraphApi) -> None:
     @server.tool()
     async def list_chats(words: str = "", limit: int = 20) -> dict[str, Any]:
-        items = await api.items(
+        page = await api.page(
             "/me/chats",
             expand="members,lastMessagePreview",
             orderby="lastMessagePreview/createdDateTime desc",
             top=MAX_ENTRIES if words else count(limit, MAX_ENTRIES),
         )
-        chats = [_chat(item) for item in items]
+        chats = [_chat(item) for item in page.items]
         wanted = words.lower().split()
         found = [chat for chat in chats if all(word in f"{chat['topic']} {chat['people']}".lower() for word in wanted)]
-        return {"chats": found[: count(limit, MAX_ENTRIES)]}
+        most = count(limit, MAX_ENTRIES)
+        return {"truncated": page.has_more or len(found) > most, "chats": found[:most]}
 
     @server.tool()
     async def get_chat(chat_id: str) -> dict[str, Any]:
@@ -98,13 +99,13 @@ def _add_chat_tools(server: MCPServer, api: GraphApi) -> None:
     @server.tool()
     async def read_chat(chat_id: str, limit: int = 20) -> dict[str, Any]:
         path = f"/me/chats/{path_id(chat_id)}/messages"
-        items = await api.items(path, top=count(limit, MAX_ENTRIES), orderby="createdDateTime desc")
+        page = await api.page(path, top=count(limit, MAX_ENTRIES), orderby="createdDateTime desc")
         messages = [
             {"sender": _sender(item), "sent": item.get("createdDateTime"), "text": _text(part(item, "body"))}
-            for item in items
+            for item in page.items
             if item.get("messageType") == "message" and not item.get("deletedDateTime")
         ]
-        return {"messages": messages}
+        return {"truncated": page.has_more, "messages": messages}
 
     @server.tool()
     async def send_to_chat(chat_id: str, text: str) -> dict[str, Any]:
@@ -115,11 +116,12 @@ def _add_chat_tools(server: MCPServer, api: GraphApi) -> None:
 def _add_channel_tools(server: MCPServer, api: GraphApi) -> None:
     @server.tool()
     async def list_teams() -> dict[str, Any]:
-        teams = await api.items("/me/joinedTeams")
+        teams = await api.page("/me/joinedTeams")
         return {
+            "truncated": teams.has_more,
             "teams": [
                 {"team_id": team.get("id"), "name": team.get("displayName"), "description": team.get("description")}
-                for team in teams
+                for team in teams.items
                 if not team.get("isArchived")
             ]
         }
@@ -128,8 +130,9 @@ def _add_channel_tools(server: MCPServer, api: GraphApi) -> None:
     async def list_channels(team_id: str) -> dict[str, Any]:
         # Without select Microsoft also looks up each channel's mail address, which is slow.
         fields = "id,displayName,description,membershipType"
-        channels = await api.items(f"/teams/{path_id(team_id)}/channels", select=fields)
+        channels = await api.page(f"/teams/{path_id(team_id)}/channels", select=fields)
         return {
+            "truncated": channels.has_more,
             "channels": [
                 {
                     "channel_id": channel.get("id"),
@@ -137,7 +140,7 @@ def _add_channel_tools(server: MCPServer, api: GraphApi) -> None:
                     "description": channel.get("description"),
                     "kind": channel.get("membershipType"),
                 }
-                for channel in channels
+                for channel in channels.items
             ]
         }
 

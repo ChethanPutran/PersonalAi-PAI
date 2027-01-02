@@ -120,19 +120,19 @@ def _add_mail_tools(server: MCPServer, api: GraphApi) -> None:
         if not query.strip():
             # What is ordered by has to be filtered by as well, or Microsoft refuses the request.
             unread = " and isRead eq false" if unread_only else ""
-            items = await api.items(
+            inbox = await api.page(
                 "/me/mailFolders/inbox/messages",
                 select=_MAIL_FIELDS,
                 top=wanted,
                 filter=f"receivedDateTime ge 1970-01-01T00:00:00Z{unread}",
                 orderby="receivedDateTime desc",
             )
-            return {"mails": [_mail(item) for item in items]}
+            return {"truncated": inbox.has_more, "mails": [_mail(item) for item in inbox.items]}
         words = query.replace("\\", " ").replace('"', " ").strip()
         most = MAX_MAILS if unread_only else wanted
-        items = await api.items("/me/messages", select=_MAIL_FIELDS, top=most, search=f'"{words}"')
-        mails = [_mail(item) for item in items]
-        return {"mails": [mail for mail in mails if mail["unread"] or not unread_only][:wanted]}
+        found = await api.page("/me/messages", select=_MAIL_FIELDS, top=most, search=f'"{words}"')
+        mails = [mail for item in found.items if (mail := _mail(item))["unread"] or not unread_only]
+        return {"truncated": found.has_more or len(mails) > wanted, "mails": mails[:wanted]}
 
     @server.tool()
     async def get_mail(message_id: str) -> dict[str, Any]:
@@ -193,7 +193,7 @@ def _add_calendar_tools(server: MCPServer, api: GraphApi) -> None:
         zone = _zone(time_zone)
         first = _moment(start, zone) if start else datetime.now(zone)
         last = _moment(end, zone) if end else first + timedelta(days=7)
-        items = await api.items(
+        found = await api.page(
             "/me/calendarView",
             prefer=f'outlook.timezone="{time_zone}"',
             startDateTime=first.isoformat(timespec="seconds"),
@@ -202,8 +202,9 @@ def _add_calendar_tools(server: MCPServer, api: GraphApi) -> None:
             orderby="start/dateTime",
             top=MAX_EVENTS if words else count(limit, MAX_EVENTS),
         )
-        events = [_event(item) for item in items if words.lower() in str(item.get("subject") or "").lower()]
-        return {"events": events[: count(limit, MAX_EVENTS)]}
+        events = [_event(item) for item in found.items if words.lower() in str(item.get("subject") or "").lower()]
+        wanted = count(limit, MAX_EVENTS)
+        return {"truncated": found.has_more or len(events) > wanted, "events": events[:wanted]}
 
     @server.tool()
     async def get_event(event_id: str, time_zone: str = "UTC") -> dict[str, Any]:

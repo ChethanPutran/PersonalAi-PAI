@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from pai.common.extent import TRUNCATED, counted
 from pai.documents import formats as F
 from pai.documents import structure as S
 from pai.documents import tables as T
@@ -28,11 +29,26 @@ PLAIN = (TableError, UploadError)
 NUMBER_IT = "number"
 #: Of a document, for a summary.
 _SUMMARIZE_CHARS = 240_000
+#: Of a document, for its sections.
+_STRUCTURED_CHARS = 400_000
 #: Said with every document PAI makes, so that the user hears where it is.
 KEPT_IN_DOCUMENTS = (
     "Kept in the user's Documents in PAI (the Documents screen), where they can open or download it; "
     "PAI can also put it on one of their devices."
 )
+
+
+def _any_cut(sheets: Any) -> bool:  # Any: the sheets or tables of a reader, if the file has any
+    """Whether a sheet or table has more rows than were returned."""
+    return any(bool(sheet.get(TRUNCATED)) for sheet in sheets or ())
+
+
+def _leaves_rows_out(sheet: T.Sheet, answer: dict[str, Any]) -> bool:
+    """Whether a question about a table was answered with a part of its rows or groups."""
+    shown, found = len(answer.get("rows") or ()), answer["matched_rows"]
+    if "groups" in answer:
+        shown, found = len(answer["groups"]), answer["group_count"]
+    return sheet.truncated or shown < found
 
 
 def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: str = "UTC") -> list[BuiltinCapability]:
@@ -65,7 +81,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
         docs = _uploads().list(user_id)
         limit = max(1, min(int(params.get("limit") or 100), 200))
         return {
-            "total": len(docs),
+            **counted(min(limit, len(docs)), len(docs)),
             "documents": [
                 {
                     "id": d["id"],
@@ -78,7 +94,6 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
                 }
                 for d in docs[:limit]
             ],
-            "truncated": len(docs) > limit,
         }
 
     async def _create(params: dict[str, Any], *, user_id: str, task: Any = None, **_: Any) -> dict[str, Any]:
@@ -138,12 +153,13 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
                     ),
                 }
             raise ValueError(str(exc)) from None
-        return {"file": rec["filename"], "id": rec["id"], **out}
+        cut = bool(out.get(TRUNCATED)) or _any_cut(out.get("sheets"))
+        return {TRUNCATED: cut, "file": rec["filename"], "id": rec["id"], **{k: v for k, v in out.items() if k != TRUNCATED}}
 
     async def _structured(rec: dict[str, Any], path: Path, fmt: Any, budget: int) -> dict[str, Any]:
         """The document as sections (heading, level, page, text): what a model needs to reason about it, not one blob."""
         try:
-            text = await asyncio.to_thread(fmt.text, path, rec["ext"], 400_000)
+            text = await asyncio.to_thread(fmt.text, path, rec["ext"], _STRUCTURED_CHARS)
         except TableError as exc:
             raise ValueError(str(exc)) from None
         sections = S.split_sections(text)
@@ -157,6 +173,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
             shown.append(d)
             used += len(d["text"])
         return {
+            TRUNCATED: len(shown) < len(sections) or any(d.get(TRUNCATED) for d in shown) or len(text) >= _STRUCTURED_CHARS,
             "file": rec["filename"],
             "id": rec["id"],
             "kind": "structured",
@@ -177,7 +194,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
         got = await _run(
             F.format_for(rec["ext"]).tables, path, rec["ext"], params.get("sheet"), params.get("max_rows") or 100
         )
-        return {"file": rec["filename"], "tables": got}
+        return {TRUNCATED: _any_cut(got), "file": rec["filename"], "tables": got}
 
     async def _sheet_of(params: dict[str, Any], user_id: str) -> tuple[dict[str, Any], Any, Any]:
         rec, path = _locate(params, user_id)
@@ -204,7 +221,7 @@ def build_tools(service: Any, *, llm: Any = None, guard: Any = None, timezone: s
             )
         except TableError as exc:
             raise ValueError(str(exc)) from None
-        return {"file": rec["filename"], **out}
+        return {TRUNCATED: _leaves_rows_out(sheet, out), "file": rec["filename"], **out}
 
     # ---------------------------------------------------------------------------------------------- write
     async def _write(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:

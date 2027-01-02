@@ -31,8 +31,10 @@ from mcp.types import (
     TextContent,
 )
 
+from pai.common.extent import TRUNCATED
 from pai.integrations.catalog import ConnectorSpec
 from pai.integrations.custom import CustomSpec
+from pai.integrations.pages import with_extent
 from pai.tasks.failure import FailureClass
 from pai_trace.tracer import get_tracer
 
@@ -223,7 +225,7 @@ class ServiceClient:
             raise ServiceCallError(
                 CallProblem.TOOL_ERROR, spec.name, f"{spec.name}: {text.strip()[:MAX_ERROR_CHARS] or 'the call failed'}"
             )
-        return self._output(result, text)
+        return with_extent(self._output(result, text))
 
     def _output(self, result: CallToolResult, text: str) -> dict[str, Any]:
         structured = result.structured_content
@@ -232,7 +234,7 @@ class ServiceClient:
         raw = text.encode()
         if len(raw) <= self._max_result_bytes:
             return _json_object(text) or {"text": text}
-        return {"text": raw[: self._max_result_bytes].decode(errors="ignore"), "truncated": True}
+        return {TRUNCATED: True, "text": raw[: self._max_result_bytes].decode(errors="ignore")}
 
     @asynccontextmanager
     async def _connect(

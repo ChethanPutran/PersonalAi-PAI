@@ -9,6 +9,7 @@ connected in the app (Capabilities, Integrations) or on the web Settings page. O
 | `connectors/<id>.yaml` (repository root) | One reviewed file per service: address, sign-in, allowed tools, what each does, and every text the model sees |
 | `catalog.py` | Reads and checks those files. A broken one stops the start |
 | `client.py` `ServiceClient` | One call to one server: time limit, result cut at `max_result_bytes`, every failure mapped to a `CallProblem` and a `FailureClass`; hands a service's own yes-or-no question to `ask` |
+| `pages.py` `with_extent` | Whether an answer is only the first page: a token or address of the next page, a flag, or a larger total becomes `truncated` (and `total`) |
 | `tools.py` | Lays the file's rules over the server's schema: types from the server, texts from the file |
 | `service.py` `IntegrationService` | Connect (tries the token first), new token, disconnect, switch a tool, call; leaves a failing service alone for two minutes |
 | `oauth.py` `BrowserSignIn` | Signing in at a service in the browser: the link, the page that names the PAI account, the way back. The protocol is the MCP library's |

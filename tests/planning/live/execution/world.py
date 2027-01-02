@@ -21,6 +21,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from pai.common.extent import counted
 from pai.common.ref_match import resolve_ref
 from pai.dataops.format import format_text, format_values
 from pai.dataops.render import render_list
@@ -477,14 +478,14 @@ class Home(World):
             raise ToolFailed("Note not found.")
         return found
 
-    def _notes_with(self, words: str, limit: int) -> list[dict[str, Any]]:
+    def _notes_with(self, words: str) -> list[dict[str, Any]]:
         """Notes that have one of the words, without their whole text."""
         sought = words.lower().split()
         return [
             {"id": one["id"], "title": one["title"], "tags": one["tags"], "preview": str(one["body"])[:120]}
             for one in self.stored.values()
             if not sought or any(word in f"{one['title']} {one['body']}".lower() for word in sought)
-        ][:limit]
+        ]
 
     def document_create(
         self, _device: None, name: str, content: str = "", rows: list[Any] | None = None, if_exists: str = "refuse"
@@ -500,10 +501,12 @@ class Home(World):
         return {"id": f"d{len(self.documents)}", "name": name, "size": len(self.documents[name])}
 
     def notes_list(self, _device: None, query: str = "", tag: str = "", limit: int = 20) -> dict[str, Any]:
-        return {"notes": [one for one in self._notes_with(query, limit) if not tag or tag in one["tags"]]}
+        found = [one for one in self._notes_with(query) if not tag or tag in one["tags"]]
+        return {**counted(min(limit, len(found)), len(found)), "notes": found[:limit]}
 
     def notes_search(self, _device: None, query: str, limit: int = 20) -> dict[str, Any]:
-        return {"results": self._notes_with(query, limit)}
+        found = self._notes_with(query)
+        return {**counted(min(limit, len(found)), len(found)), "results": found[:limit]}
 
     def notes_get(self, _device: None, id: str) -> dict[str, Any]:
         return self._note(id)

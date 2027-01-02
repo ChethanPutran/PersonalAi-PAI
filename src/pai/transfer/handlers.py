@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pai.common.extent import COUNTED, counted
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 from pai.transfer.artifacts import ArtifactError, ArtifactStore
 from pai.transfer.service import SERVER, TransferError, TransferService, clean_filename
@@ -28,6 +29,8 @@ async def resolve_transfer_devices(
 
 
 _S = {"type": "string"}
+#: Transfers ``transfer.status`` tells about without an id.
+_LATEST = 5
 # The view the service returns for one transfer (see TransferService.view).
 _TRANSFER = {
     "type": "object",
@@ -50,7 +53,7 @@ _TRANSFER = {
 }
 _TRANSFERS = {
     "type": "object",
-    "properties": {"transfers": {"type": "array", "items": _TRANSFER}, "summary": _S},
+    "properties": {**COUNTED, "transfers": {"type": "array", "items": _TRANSFER}, "summary": _S},
     "additionalProperties": True,
 }
 
@@ -138,8 +141,9 @@ def build_transfer_capabilities(
                 return service.get(user_id, str(tid))
         except TransferError as exc:
             raise ValueError(str(exc)) from exc
-        rows = service.list(user_id)[:5]
-        return {"transfers": rows, "summary": " | ".join(r["summary"] for r in rows) or "No transfers yet."}
+        every = service.list(user_id)
+        rows = every[:_LATEST]
+        return {**counted(len(rows), len(every)), "transfers": rows, "summary": " | ".join(r["summary"] for r in rows) or "No transfers yet."}
 
     async def _cancel(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         try:
