@@ -20,7 +20,7 @@ from pai.planning.artifacts import is_path_like_param
 from pai.planning.goal_decomposer import CONTENT_PARAMETERS, literal_parameter_problem, unnamed_targets
 from pai.planning.models import TaskSpec
 from pai.planning.places import is_only_a_place
-from pai.planning.script.catalogue import KEEP_FILE, ScriptCatalogue, ScriptParameter
+from pai.planning.script.catalogue import ScriptCatalogue, ScriptParameter
 from pai.planning.script.file_places import is_allowed
 from pai.planning.script.kinds import Kind, KindType
 from pai.planning.script.language import ASK, OPEN, SCHEDULES
@@ -28,7 +28,7 @@ from pai.planning.script.loops import Loops
 from pai.planning.script.models import ScriptIssue
 from pai.planning.script.program import NameKind, Program, open_mode
 from pai.planning.script.reader import Reading, UsedCall, read_script
-from pai.planning.script.shell_names import CREATE_FILE, READ_AT_MOST, READ_FILE, WRITE_FILE
+from pai.planning.script.shell_names import CREATE_FILE, KEEP_FILE, READ_AT_MOST, READ_FILE, WRITE_FILE
 from pai.planning.script.table import takes_file
 from pai.planning.script.when import AT, TIME_EXAMPLES, is_time, other_form
 from pai.planning.stage_first import only_reads
