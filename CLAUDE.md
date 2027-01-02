@@ -473,6 +473,8 @@ Things that bit before, so they do not come back:
 - Tests: `.venv/bin/python -m pytest tests/memory -q`.
 - **Plan pitfalls** (`orchestrator.plan_lessons`, default off; `pai/planning/lessons.py`): when a plan needed a correction and the corrected plan then ran successfully, `Planner` leaves `plan.metadata["corrections"]` (codes from the closed `Pitfall` set, mapped from the checker's own messages) and `store_interaction(pitfalls=...)` keeps them on the goal's `Workflow` in procedural memory (validated against the enum: free text is dropped/raises, so nothing a user, tool or model wrote is stored). Recall adds `KNOWN PITFALL: <fixed hint>` lines next to `KNOWN PROCEDURE`. A successful replan (`orchestrator.replan_on_failure`) adds `step_bad_input` / `step_needed_missing` / `step_result_check` for the failure classes it repaired (`lessons.from_failure_classes`; permission, timeout and device failures teach nothing). Tests: `.venv/bin/python -m pytest tests/memory/test_memory_pipeline.py tests/planning/test_plan_coverage.py -q`.
 
+- **Repair lessons** (PAI-MEM-014 R2, `memory/repair_lessons.py`, `memory.learning.repair_lessons`, default off): after step repair or a replan worked, the tool, parameter, failure class and the looks used are kept per user, **never a value**; after two repairs the planner is told (`WHAT FAILED BEFORE`), and the repairer offers those looks first. Three hinted failures in a row, 90 unused days or the last chat's deletion drop a lesson. Tests: `.venv/bin/python -m pytest tests/memory/test_repair_lessons.py -q`.
+
 ## Voice & streaming
 
 - Realtime voice lives in `src/pai/voice/` (see its README for the wire protocol and security model); `WS /voice/stream`.

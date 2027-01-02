@@ -1203,6 +1203,22 @@ class SuggestionLevelModel(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
+class RepairLessonModel(Base):
+    """What repaired a step of this user (PAI-MEM-014): ids and codes only, never a value."""
+
+    __tablename__ = "repair_lessons"
+
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    capability: Mapped[str] = mapped_column(String(128), primary_key=True)
+    parameter: Mapped[str] = mapped_column(String(40), primary_key=True)
+    failure_class: Mapped[str] = mapped_column(String(32), primary_key=True)
+    looked_with: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    helped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    missed_in_a_row: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sources: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)  # chats that taught it
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 class AlertModel(Base):
     """One admin alert (pai.alerts, design PAI-OBS-010): a rule that fired for one subject (a device, a provider,
     a user, the database, a cloud server or the whole server). At most one OPEN alert (firing or acknowledged) per

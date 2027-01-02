@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from loguru import logger
 
 from pai.common.enums.llm import LLMRouteName
+from pai.common.enums.permission import Origin
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.looks import LookRunner, LookState
@@ -106,6 +107,8 @@ class StepRepairer:
         self.goal = goal
         self.planning_context = planning_context
         self.corrected: list[dict[str, Any]] = []
+        #: The failures that were corrected: their steps now report success, but their lesson did not prevent them.
+        self.failures: list[tuple[str, FailureClass]] = []
 
     @property
     def _decomposer(self) -> GoalDecomposer:
@@ -151,6 +154,7 @@ class StepRepairer:
         ) as span:
             self.host._emit_status(context, "repairing", "Trying to fix a step...", step=spec.id)
             attempt = await self._start(spec, result, context, depends, unfinished)
+            attempt.state.shown = await self._helped_before(attempt)
             history = [LLMMessage(role="user", content=await self._prompt(attempt, depends))]
             try:
                 await self._loop(attempt, history, budget)
@@ -164,6 +168,8 @@ class StepRepairer:
                 span.set_attribute("prompt_tokens_estimated", attempt.state.prompt_tokens)
                 span.set_attribute("worked_seconds", round(attempt.state.worked_seconds, 1))
             if attempt.end is RepairEnd.REPAIRED:
+                self.failures.append((spec.capability or "", failure))
+                await self._remember(attempt, failure)
                 self.corrected.append(
                     {
                         "step": spec.id,
@@ -175,6 +181,36 @@ class StepRepairer:
                     }
                 )
             return attempt.result
+
+    async def _helped_before(self, attempt: _Attempt) -> list[str]:
+        """The tools to show, those that repaired this capability before first (PAI-MEM-014)."""
+        shown = attempt.state.shown
+        lessons = getattr(getattr(self.host, "memory_manager", None), "repair_lessons", None)
+        if lessons is None:
+            return shown
+        try:
+            helped = await lessons.looks_for(attempt.context.user_id, attempt.spec.capability or "")
+        except Exception as exc:  # noqa: BLE001 - only an order of tools
+            logger.warning("Step repair: lessons could not be read: {}", exc)
+            return shown
+        first = [c for c in helped if c in attempt.state.allowed]
+        return [*first, *(c for c in shown if c not in first)][:_MAX_TOOLS]
+
+    async def _remember(self, attempt: _Attempt, failure: FailureClass) -> None:
+        """Learn which look made the corrected call work. Only for a request the user made themselves."""
+        memory = getattr(self.host, "memory_manager", None)
+        context = attempt.context
+        if memory is None or context.origin is not Origin.USER_DIRECT:
+            return
+        await memory.remember_repair(
+            context.user_id,
+            capability=attempt.spec.capability or "",
+            before=attempt.spec.parameters,
+            after=attempt.values,
+            failure_class=failure,
+            looked_with=[str(r.get("capability")) for r in attempt.state.results],
+            session_id=context.session_id,
+        )
 
     async def _failure_of(self, result: TaskResult) -> FailureClass:
         """The class the task manager recorded, else the same classification of the error text."""

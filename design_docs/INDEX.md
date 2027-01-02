@@ -165,7 +165,7 @@
 | PAI-MEM-011 | [Memory Curation (model decides what to remember, code checks)](05_memory_and_context/memory_curation.md) | Approved | Implemented, on by default (fakes + live local model) |
 | PAI-MEM-012 | [Memory Provenance (which chats a fact came from)](05_memory_and_context/memory_provenance.md) | Approved | Implemented |
 | PAI-MEM-013 | [Situation (what is going on right now)](05_memory_and_context/situation.md) | Draft | **Implemented** (off by default) |
-| PAI-MEM-014 | [Repair Lessons and Known Names](05_memory_and_context/repair_lessons.md) | Draft | **Not Started** |
+| PAI-MEM-014 | [Repair Lessons and Known Names](05_memory_and_context/repair_lessons.md) | Approved | **Partial** |
 
 ### 06 Executors
 | ID | Document | Design status | Implementation status |

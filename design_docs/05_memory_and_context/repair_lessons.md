@@ -7,11 +7,11 @@
 | Document ID | PAI-MEM-014 |
 | Title | Remember what repaired a step, and what the user means by a name |
 | Module | [05 Memory and context](README.md) |
-| Status | Draft |
-| Implementation status | R1 measured 2027-01-02 ([plan_lessons.md](plan_lessons.md)); R2 to R4 not started |
+| Status | Approved |
+| Implementation status | R1 measured 2027-01-02 ([plan_lessons.md](plan_lessons.md)); R2 built 2027-01-02 (off by default); R3, R4 not started |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related | [assistant_direction.md](../01_orchestration/assistant_direction.md) (PAI-ORCH-040: this is its stage 3), [plan_lessons.md](plan_lessons.md) (PAI-MEM-009), [memory_provenance.md](memory_provenance.md) (PAI-MEM-012), [memory_safety_guard.md](memory_safety_guard.md) (PAI-MEM-003), [intelligent_executor.md](../01_orchestration/execution_engine/intelligent_executor.md) (PAI-ORCH-039) |
 | Implementation references | Existing: `planning/lessons.py`, `memory/procedural.py`, `memory/manager.py`, `memory/session_forget.py`. New (proposed): `memory/repair_lessons.py`, `memory/known_names.py`, `api/routes/learned.py` |
 
@@ -212,9 +212,17 @@ Where this section and an earlier one differ, this section is the newer one. It 
 
 **Done when** additionally: deleting a chat and deleting a user leave no row (tests).
 
+### R2 as built (2027-01-02)
+
+- `memory/repair_lessons.py` (`RepairLessons`, table `repair_lessons`), settings `memory.learning` (reload group `memory_learning`). Writes go through `MemoryManager.remember_repair` / `observe_repairs`; `orchestration/repair_learning.py` takes them from a replan and from each run, `StepRepairer` writes its own.
+- A miss is counted in one place (after a stage ran) and only for a lesson the planner is told (`helped >= hint_after_repairs`); a first-try success of that tool starts the count again.
+- The planner block is `WHAT FAILED BEFORE` (`goal_decomposition` v1.3.28, `planning.script` v1.9.0), at most three lines, script names in a script.
+- Proven by `tests/memory/test_repair_lessons.py`. **Not measured:** whether the second run of the execution scenarios needs fewer repairs (section 7).
+
 ## 13. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First design |
 | 1.1 | 2027-01-02 | Build design added after checking the draft against the code |
+| 1.2 | 2027-01-02 | R2 built |

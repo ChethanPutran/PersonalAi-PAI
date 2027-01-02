@@ -16,6 +16,7 @@ from typing import Any
 
 from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
+from pai.memory.repair_lessons import render_hints
 from pai.memory.summary import compose_history
 from pai.planning.attachment_names import ATTACHMENTS_CONTEXT_KEY, attachment_names_block
 from pai.planning.goal_decomposer import CONTEXT_HEADING, GoalDecomposer
@@ -115,6 +116,12 @@ class _Seen:
 
 #: Looks at a script that passed the checks here; what it finds goes back to the model as well.
 Look = Callable[[WrittenScript], Awaitable[list[ScriptIssue]]]
+
+
+def _names_of(catalogue: ScriptCatalogue) -> Callable[[str], str]:
+    """The name a script has for a capability id."""
+    names = {tool.capability: tool.name for tool in catalogue.tools.values()}
+    return lambda capability: names.get(capability, capability)
 
 
 class ScriptAuthor:
@@ -287,6 +294,7 @@ class ScriptAuthor:
             devices_block=catalogue.device_lines() or "- none is online",
             guides_block=inputs.guides,
             situation_block=inputs.situation,
+            lessons_block=render_hints(inputs.repair_hints, _names_of(catalogue)),
             memory_block=guarded.memory_block,
             history_block=guarded.history_block,
             attachments_block=attachments,

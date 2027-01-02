@@ -44,6 +44,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "tracing": ("tracing.tool_results", "tracing.warn_repeated_min_bytes"),
     "summary": ("context.summary",),
     "memory_curation": ("memory.curation",),
+    "memory_learning": ("memory.learning",),
     "appearance": ("appearance",),
     "alerts": ("alerts",),
     "situation": ("situation",),
@@ -182,6 +183,15 @@ def _reload_summary(context: Any, config: Any) -> str:
         return "session summary is not set up"
     summarizer.configure(config.context.summary)
     return "session summary on" if config.context.summary.enabled else "session summary off"
+
+
+def _reload_memory_learning(context: Any, config: Any) -> str:
+    memory = getattr(getattr(context, "orchestrator", None), "memory_manager", None)
+    lessons = getattr(memory, "repair_lessons", None)
+    if lessons is None:
+        return "repair lessons are not set up"
+    lessons.apply_config(config.memory.learning)
+    return "repair lessons on" if config.memory.learning.repair_lessons else "repair lessons off"
 
 
 def _reload_memory_curation(context: Any, config: Any) -> str:
@@ -338,6 +348,7 @@ _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "tracing": _reload_tracing,
     "summary": _reload_summary,
     "memory_curation": _reload_memory_curation,
+    "memory_learning": _reload_memory_learning,
     "planning": _reload_planning,
     "tool_selection": _reload_tool_selection,
     "appearance": _reload_appearance,
