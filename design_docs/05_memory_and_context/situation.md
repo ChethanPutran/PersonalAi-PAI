@@ -213,11 +213,23 @@ A separate server (SQLite, every route on the local model) with one real `pai-de
 | "how is it going?" | 1 watch | Prints the raw lines; 7 to 59 s |
 | "is anything wrong?" | nothing running | 73 s and an unusable reply |
 
-Causes still open:
+Causes found (7.3 says what changed):
 
 - The script checker refuses `server.watch.stop(...)` (a device named in front of a tool that takes none; `server.watch` is `watch.create`), three times, then PAI falls back to the JSON planner, which picked a job by itself. The live group never reached this path.
 - `watch.stop` asks for no approval, so a wrong pick acts at once. Which job "it" means, when there is not exactly one, should be decided in code, not by the model.
 - A script that prints `situation.get` lines gives the user raw text; the result needs a readable `text`, and the live group has to judge replies and effects, not only plans.
+
+### 7.3 Answered by code (2027-01-02)
+
+`situation/direct.py`, only with `enabled` and `in_planner`, and only for a message that is nothing but the phrase:
+
+- **"stop it"**: one running watch, agent or transfer = that one is stopped; several = the user is asked, with the list; none = said. With a waiting approval, a running task, a schedule or an unreadable part it goes to the planner as before.
+- **"is anything wrong?", "what is going on?"**: sentences built from the snapshot. No model call.
+- **"how is it going?"**: the running and failed jobs, as sentences.
+
+The plan is `metadata.planner = situation`; a stop is an ordinary step, authorized like any other. Also: **`watch.stop` asks first** (a model may still pick a watch in a longer request), and the script checker accepts a device written in front of a tool that ends a job by id (`server.watch.stop`).
+
+"A watch that matches no process reports finished" was a mistake of the test, not of PAI: the test helper's own command line held the words, so the watch matched it and it then ended. A process never found ends as an error (`device/tests/test_watch.py`).
 
 ## 8. Implementation Plan
 
