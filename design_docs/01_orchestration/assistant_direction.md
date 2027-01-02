@@ -8,7 +8,7 @@
 | Title | From planner to assistant |
 | Module | Orchestration (direction for memory, watchers and notifications too) |
 | Status | Draft |
-| Implementation status | Not started, except phase 0 of stage 1 (PAI-ORCH-039) |
+| Implementation status | Partly built: step repair and situation awareness, both off by default (phase table, section 8) |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
 | Version | 1.3 |
@@ -188,10 +188,10 @@ Every phase of every stage, in the order to build them. A phase is one pull requ
 |---|---|---|---|---|---|
 | 1 | E0 | Plugin error codes have a class | PAI-ORCH-039 4.3 | | Done (PR #676) |
 | 2 | T1 | Search the hidden tools before saying "I can't" | PAI-ORCH-041 | | Pending |
-| 3 | E1 | Step repair, switched off | PAI-ORCH-039 10.1 | E0 | Pending |
-| 4 | E2 | Execution scenarios, decide the default | PAI-ORCH-039 10.2 | E1 | Pending |
-| 5 | S1 | Situation service and `situation.get` | PAI-MEM-013 | | Pending |
-| 6 | S2 | Situation in the planner | PAI-MEM-013 | S1 | Pending |
+| 3 | E1 | Step repair, switched off | PAI-ORCH-039 10.1 | E0 | Done (PR #718), off by default |
+| 4 | E2 | Execution scenarios, decide the default | PAI-ORCH-039 10.2 | E1 | Done (PR #719): step repair stays off |
+| 5 | S1 | Situation service and `situation.get` | PAI-MEM-013 | | Done (PRs #721, #722), off by default |
+| 6 | S2 | Situation in the planner | PAI-MEM-013 | S1 | Done (PRs #723, #726, #731), off by default |
 | 7 | T2 | The planner can ask for a tool | PAI-ORCH-041 | T1 | Pending |
 | 8 | E3 | Look first | PAI-ORCH-039 10.3 | E2 | Pending |
 | 9 | R1 | Measure `plan_lessons` | PAI-MEM-014 | | Pending |
@@ -202,7 +202,7 @@ Every phase of every stage, in the order to build them. A phase is one pull requ
 | 14 | A2 | Offers with one tap | PAI-AGT-008 | A1, E1 | Pending |
 | 15 | A3 | More kinds, keep what is used | PAI-AGT-008 | A2 and two weeks of use | Pending |
 | 16 | A4 | Event rules | PAI-AGT-008 | A3, security review | Pending |
-| Any time | S3 | Situation for the agent | PAI-MEM-013 | S1 | Pending |
+| Any time | S3 | Situation for the agent | PAI-MEM-013 | S1 | Done (PR #733), off by default |
 | Any time | E4 | One looking tool | PAI-ORCH-039 10.4 | E2, security review | Pending |
 
 T1, S1, R1 and A1 need nothing before them and may be built earlier if that is useful.
@@ -293,3 +293,4 @@ Section 8 stands. Two refinements found while checking: T1 is three pull request
 | 1.1 | 2026-12-31 | Tool search (PAI-ORCH-041) added to stage 1: T1 before E1, T2 after S2 |
 | 1.2 | 2026-12-31 | Pointer to the joint order with script plans (PAI-ORCH-046). No phase or decision changed |
 | 1.3 | 2027-01-02 | Build designs of all stages checked against the code; shared pieces named |
+| 1.4 | 2027-01-02 | Phase table brought up to date: E1, E2, S1 to S3 done |

@@ -71,24 +71,6 @@ services:
       timeout: 10s
       retries: 3
 
-  # ChromaDB vector store
-  chroma:
-    image: chromadb/chroma:latest
-    environment:
-      - IS_PERSISTENT=TRUE
-      - PERSIST_DIRECTORY=/chroma/chroma
-    volumes:
-      - chroma_data:/chroma/chroma
-    ports:
-      - "${CHROMA_PORT:-8001}:8000"
-    networks:
-      - pai_network
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
   # PAI API Server
   # ../config is bind-mounted into pai-api (uid 1000), and the admin Settings page saves config/overrides.yaml there: the
   # folder must be writable by that uid. One-shot, as root, before pai-api starts. Only the folder is opened.
@@ -135,8 +117,6 @@ services:
       redis:
         condition: service_healthy
       nats:
-        condition: service_healthy
-      chroma:
         condition: service_healthy
     networks:
       - pai_network
@@ -258,7 +238,7 @@ services:
 networks:
   pai_network:
     driver: bridge
-  # Where managed cloud-server containers live: they can reach pai-api, not pai-database / redis / nats / chroma.
+  # Where managed cloud-server containers live: they can reach pai-api, not pai-database / redis / nats.
   pai_servers:
     name: pai-servers
     driver: bridge
@@ -267,7 +247,6 @@ volumes:
   pai_db_data:
   redis_data:
   nats_data:
-  chroma_data:
   pai_data:
   prometheus_data:
   grafana_data:

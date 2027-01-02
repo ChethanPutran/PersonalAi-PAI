@@ -75,8 +75,8 @@
 | PAI-ORCH-036 | [Speculative Planning](01_orchestration/speculative_planning.md) | Approved | Implemented 2026-12-20 (`orchestration.speculative_planning`, on by default) |
 | PAI-ORCH-037 | [Splitting TaskOrchestrator](01_orchestration/orchestrator_split.md) | Approved | Done 2026-12-23, 7 steps (resume, auto-resume, "try again", the reply, the outcome check, replanning, plan records and memory in their own modules) |
 | PAI-ORCH-038 | [Explore, Then Act](01_orchestration/dag_planner/explore_then_act.md) | Approved | **Partial** |
-| PAI-ORCH-039 | [Intelligent Executor](01_orchestration/execution_engine/intelligent_executor.md) | Draft | **In Progress** (phase 0 done) |
-| PAI-ORCH-040 | [From Planner to Assistant](01_orchestration/assistant_direction.md) | Draft | **Not Started** (stage 1 is PAI-ORCH-039) |
+| PAI-ORCH-039 | [Intelligent Executor](01_orchestration/execution_engine/intelligent_executor.md) | Draft | **In Progress** (phases 0 to 2 done, step repair off) |
+| PAI-ORCH-040 | [From Planner to Assistant](01_orchestration/assistant_direction.md) | Draft | **In Progress** (step repair and situation awareness built, both off) |
 | PAI-ORCH-041 | [Tool Search](01_orchestration/dag_planner/tool_search.md) | Draft | **Not Started** |
 | PAI-ORCH-042 | [Script Plans](01_orchestration/dag_planner/script_plans.md) | Draft | **In Progress** (P1 to P9 built; the default since 2027-01-02, P10 open) |
 | PAI-ORCH-043 | [Script Language and Interpreter](01_orchestration/dag_planner/script_language.md) | Draft | **Implemented** (P1; nothing uses it yet) |
