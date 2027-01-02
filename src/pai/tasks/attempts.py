@@ -52,6 +52,12 @@ def request_id_of(task: Task) -> str | None:
     return key.split(":", 1)[0] if _planned(task) else None
 
 
+def attempt_number(task: Task) -> int:
+    """Which execution of the task this is, from 0: retries and re-sends after a restart both count. With the task id it
+    names one attempt, in the ``task_attempts`` rows and on the trace spans alike."""
+    return task.retry_count + task.recovery_count
+
+
 def attempt_values(
     task: Task, result: TaskResult | None, status: str, analysis: FailureAnalysis | None = None
 ) -> dict[str, Any] | None:
@@ -72,7 +78,7 @@ def attempt_values(
         "stage": stage,
         "user_id": task.user_id,
         "capability": task.capability,
-        "attempt": task.retry_count + task.recovery_count,
+        "attempt": attempt_number(task),
         "status": status,
         "failure_class": analysis.failure_class.value if analysis else None,
         "may_have_run": bool(analysis and analysis.may_have_run),

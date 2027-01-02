@@ -41,7 +41,7 @@ from pai.security.risk.effects import safe_to_repeat
 from pai.security.risk.pre_approval import admin_pre_approval_covers
 from pai.tasks.approval_groups import TOO_MANY_QUESTIONS, ApprovalGroups, may_share_a_question
 from pai.tasks.approval_use import APPROVAL_USED_UP_NOTE, approval_is_used_up
-from pai.tasks.attempts import attempt_values
+from pai.tasks.attempts import attempt_number, attempt_values
 from pai.tasks.failure import RecoveryAction, classify_failure, plugin_error_code, plugin_says_retryable
 from pai.tasks.lifecycle import InvalidTaskTransition, TaskControlError, TaskLifecycle
 from pai.tasks.models import (
@@ -1693,6 +1693,7 @@ class TaskManager(Manager):
             span.set_attribute("executor_id", task.executor_id)
             span.set_attribute("device_id", task.device_id)
             span.set_attribute("capability", task.capability)
+            span.set_attribute("attempt", attempt_number(task))
             span.set_attribute("task", task_view(task))
 
             try:
@@ -1767,7 +1768,7 @@ class TaskManager(Manager):
                     capability=task.capability,
                     device_id=task.device_id,
                     parameters=mask_parameters(task.capability, task.parameters),
-                    attempt=task.retry_count,
+                    attempt=attempt_number(task),
                 ) as sched_span:
                     try:
                         if task.executor_id is None:
@@ -1782,6 +1783,7 @@ class TaskManager(Manager):
                             self._deadline(task),
                             on_timeout=lambda: self._cancel_on_executor(task, None),
                         )
+                        task_result.metadata["attempt"] = attempt_number(task)
                         if task_result.success and task.postconditions:
                             verdict = verify_output(task.postconditions, task_result.output)
                             if not verdict.ok:
@@ -2076,6 +2078,7 @@ class TaskManager(Manager):
                 started_at=task.started_at,
                 completed_at=task.completed_at,
             )
+            result.metadata["attempt"] = attempt_number(task)
 
             if task.id in self._being_cancelled:
                 # cancel() is storing the end right now: a failure written here would beat it, or start a retry
