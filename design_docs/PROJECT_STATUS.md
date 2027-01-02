@@ -156,6 +156,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2027-01-02 | **Plans are written as scripts by default** (`orchestration.plan_language: script`) and `orchestration.task_references` is on, both decided by the owner. The production model was not measured; JSON stays as the fallback, and `plan_language: json` goes back without a restart (PAI-ORCH-046, 4.6). Mended on the way: ISS-0541 |
 | 2027-01-02 | The comparison of the plan languages uses only goals that can be reached, and has new held-out ones: 88% reached as scripts, 46% as JSON on the local model; the fallback is still above its limit (PAI-ORCH-046, 4.4). Mended on the way: ISS-0537 to ISS-0540 |
 | 2027-01-02 | Eight faults found by comparing the plan languages are mended (ISS-0529 to ISS-0536), among them one everybody could meet: a saved note without tags was told as "nothing found". On goals nobody worked on, scripts do not meet the conditions for the default yet (PAI-ORCH-046, 4.4; ISS-0537) |
 | 2027-01-02 | Script plans phase P9, part 1 (PAI-ORCH-046, 4.3 to 4.5): `scripts/compare_plan_languages.py` sends the same goals as scripts and as JSON plans and compares what is true afterwards; `orchestration.plan_language_fallback` switches the fallback to JSON off. The default stays `json` until the production model is measured |

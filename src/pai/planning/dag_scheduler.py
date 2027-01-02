@@ -1232,7 +1232,7 @@ class DAGScheduler(Lifecycle):
         refs = find_refs(spec.parameters)
         if not refs:
             return spec, []
-        if not self.task_references:
+        if not self.task_references and spec.script is None:  # a script's own are written by the compiler (ISS-0541)
             raise RefError("references_disabled", "task references are turned off (orchestrator.task_references)")
         for param, ref in refs.items():
             h = handles.get(ref.task)

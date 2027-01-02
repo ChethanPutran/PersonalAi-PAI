@@ -8,10 +8,10 @@
 | Title | Untrusted data: taint and approvals (security view) |
 | Module | [08 Security](README.md) |
 | Status | Approved |
-| Implementation status | Implemented (behind `orchestrator.task_references`, default off) |
+| Implementation status | Implemented (with `orchestration.task_references`, on by default since 2027-01-02; scripts have taint of their own, PAI-ORCH-044, 6.3) |
 | Owner | Security module (no named owner) |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-11 / 2027-01-02 |
+| Version | 1.1 |
 | Related Documents | [../01_orchestration/dag_planner/task_output_transfer.md](../01_orchestration/dag_planner/task_output_transfer.md) (the design lives there; not repeated here), [consent_and_approval_binding.md](consent_and_approval_binding.md), [prompt_and_plugin_guards.md](prompt_and_plugin_guards.md) |
 | Related ADRs | [ADR-0004](../99_architecture_decisions/ADR-0004-fan-out-security-settings.md) (fan-out limits, Proposed) |
 | Implementation References | `src/pai/planning/taint.py`, `tasks/manager.py:445-502, 977-1013`, `security/manager.py:531-547`, `consent/models.py:116-118` |
@@ -44,7 +44,7 @@ The approval must not be silently skipped for such an action.
 - `TaskAuthorization.pre_approved` is set on the task object from the context (`tasks/manager.py:460`) even when tainted. It is `exclude=True`, so a database-backed task store (the production one,
   `TaskRepository`, `app_context.py:219`) drops it on reload; with the in-memory `TaskStore` the same object would keep it and `_confirm_gate` step 1 (996) would honour it. Only the in-memory
   store (tests) is affected; needs verification before anyone relies on the in-memory store.
-- Whole feature is off by default (`orchestrator.task_references: false`), so by default no value flows between tasks and nothing is tainted.
+- Since 2027-01-02 values flow between tasks by default, in scripts and in JSON plans (`orchestration.task_references`), so `task_reference_taint` (also on by default) matters in every installation. Switching it off removes the fresh question for untrusted values.
 
 ## 5. Proposed Design
 
@@ -79,6 +79,7 @@ See section 4.
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
+| 2027-01-02 | 1.1 | Values flow between tasks by default | Decision of the owner (PAI-ORCH-046, 4.6) |
 
 ## 12. References
 

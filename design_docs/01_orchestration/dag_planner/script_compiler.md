@@ -8,10 +8,10 @@
 | Title | Script compiler and runner |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
+| Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (the default since 2027-01-02). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.19 |
+| Version | 1.20 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -664,3 +664,4 @@ are byte for byte those of before.
 | 1.17 | 2027-01-02 | The fallback to JSON can be switched off (section 8) |
 | 1.18 | 2027-01-02 | Two checks in 4.5: the target of a copy is a file (ISS-0531), no device paths for the document tools (ISS-0534); a listed name may be cut apart (ISS-0533) |
 | 1.19 | 2027-01-02 | A stop followed by a start is corrected to a restart (ISS-0537); a container chosen by its statistics is looked up in `docker.ps` (ISS-0538); a listed file is used by its path (ISS-0540) |
+| 1.20 | 2027-01-02 | Scripts are the default. The reference to a file PAI made works without `task_references` (ISS-0541) |

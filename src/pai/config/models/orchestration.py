@@ -75,9 +75,10 @@ class OrchestratorConfig(BaseModel):
         "results. hierarchical: an outline first, then one step at a time. auto: staged when a later step depends on "
         "what an earlier one finds, else single_shot.",
     )
-    # What the model writes (PAI-ORCH-042, planning/script/). Reloadable (group `planning`).
+    # What the model writes (PAI-ORCH-042, planning/script/). Reloadable (group `planning`). Scripts are the default by
+    # the owner's decision of 2027-01-02 (PAI-ORCH-046 4.6); `json` goes back to the list of steps.
     plan_language: PlanLanguage = Field(
-        default=PlanLanguage.JSON,
+        default=PlanLanguage.SCRIPT,
         description="json: a list of steps. script: a short script that can also compute and choose from results; "
         "a goal scripts cannot do yet is still planned as json.",
     )
@@ -166,8 +167,9 @@ class OrchestratorConfig(BaseModel):
     # --- Passing results between steps ---
     # Let a plan pass one task's output to a later task as a parameter ({"$ref": {"task": ..., "path": ...}}; see
     # planning/references.py and design_docs/01_orchestration/dag_planner/task_references_design.md). Inline values only (text, json, numbers, lists);
-    # never into shell/input/transfer/agent/schedule/watch capabilities or device-choosing parameters. Off by default.
-    task_references: bool = Field(default=False)
+    # never into shell/input/transfer/agent/schedule/watch capabilities or device-choosing parameters. On by default
+    # (owner's decision, 2027-01-02). Scripts pass values on without it; this is for plans written as json.
+    task_references: bool = Field(default=True)
     # With task_references on: a value that came from content someone else wrote (web page, file, e-mail...) forces a
     # fresh once-only approval when it reaches an action that asks for approval (planning/taint.py). Leave it on.
     task_reference_taint: bool = Field(default=True)

@@ -31,6 +31,7 @@ from pai.planning.models import Plan, TaskSpec
 from pai.planning.planner import Planner
 from pai.planning.script.record import SCRIPT_KEY
 from pai.planning.strategies import build_registry
+from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.plans.record import plan_row, spec_from_record
 from pai.plans.resume import PlanResumeError
 from pai.tasks.approval_groups import GROUPS_KEY, ApprovalGroups
@@ -56,7 +57,7 @@ class Chat:
     def __init__(self, planner: Planner, world: World, **settings: Any) -> None:
         self.orchestrator = o = TaskOrchestrator.__new__(TaskOrchestrator)
         scheduler = DAGScheduler(event_bus=world, task_manager=world)
-        scheduler.task_references = True
+        scheduler.task_references = planner.verifier.task_references
         o.planner, o.dag_scheduler, o.plan_repo, o.task_manager = planner, scheduler, None, None
         o.strategies = build_registry(OrchestratorConfig())
         o.replan_on_failure, o.replan_max_attempts, o.explore_limits = True, 1, None
@@ -347,6 +348,61 @@ async def test_json_plans_do_not_ask_for_a_script(planner: Planner) -> None:
         planner.plan_language = PlanLanguage.SCRIPT
     assert plan.metadata == {"planner": "default"}
     assert len(model.asked) == 1
+
+
+# ------------------------------------------------------------------ the settings as they ship
+
+
+@pytest.fixture
+def as_shipped(planner: Planner, monkeypatch: pytest.MonkeyPatch) -> Planner:
+    """The planner with PAI's default settings; the other tests here switch more on."""
+    shipped = OrchestratorConfig()
+    for part in (planner.verifier, planner.goal_decomposer):
+        monkeypatch.setattr(part, "task_references", shipped.task_references)
+        monkeypatch.setattr(part, "task_foreach", shipped.task_foreach)
+    for name in ("plan_language", "plan_language_fallback", "script_changing_loops", "script_schedules"):
+        monkeypatch.setattr(planner, name, getattr(shipped, name))
+    return planner
+
+
+@pytest.mark.parametrize("script", [COUNT, EACH])
+async def test_scripts_run_with_the_settings_as_they_ship(script: str, as_shipped: Planner, ask: Ask) -> None:
+    """What one step returns reaches the next one, in one model call."""
+    _, plan, result = await ask(f"how many logs are in {LOGS} on the server", script)
+    assert plan.metadata["planner"] == "script"
+    assert result["status"] == "completed"
+    assert len(as_shipped.goal_decomposer.llm.asked) == 1
+
+
+@pytest.fixture
+def no_references(as_shipped: Planner, monkeypatch: pytest.MonkeyPatch) -> Planner:
+    """`orchestration.task_references` switched off by an admin."""
+    for part in (as_shipped.verifier, as_shipped.goal_decomposer):
+        monkeypatch.setattr(part, "task_references", False)
+    return as_shipped
+
+
+async def test_a_file_pai_made_is_sent_without_task_references(no_references: Planner, ask: Ask) -> None:
+    """ISS-0541: the compiler refers to the file, not the model, so the switch for JSON plans does not stop it."""
+    script = "with temp.open('hello.txt', 'w') as f:\n    f.write('hello')\ntemp.send('hello.txt', laptop)"
+    world = World()
+    _, plan, result = await ask("make a text file hello.txt that says hello and put it on my laptop", script, world=world)
+    assert plan.metadata["planner"] == "script"
+    assert result["status"] == "completed"
+    assert len(no_references.goal_decomposer.llm.asked) == 1
+    sent = world.specs["c2"]
+    assert (sent.parameters["path"], sent.parameters["from_device"]) == ("art_0123456789abcdef", "server")
+    assert sent.metadata[TAINTED_INPUTS_KEY] == ["path"]  # it asks every time, as before
+
+
+async def test_references_of_a_json_plan_still_need_their_switch(no_references: Planner) -> None:
+    refers = TaskSpec(
+        id="task_2", name="Note", capability="notes.create", parameters={"body": {"$ref": {"task": "task_1"}}}
+    )
+    listed = TaskSpec(id="task_1", name="List", capability="files.list", parameters={"path": LOGS})
+    plan = Plan(goal="list the logs into a note", tasks=[listed, refers], context={"user_id": harness.USER_ID})
+    issues = (await no_references.verifier.verify(plan))["issues"]
+    assert "Task task_2: task references are not enabled" in issues
 
 
 # ------------------------------------------------------------------ stored plans

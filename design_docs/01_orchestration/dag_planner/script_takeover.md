@@ -8,10 +8,10 @@
 | Title | Scripts together with the assistant stages; switching over; removal |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | P9 part 1 is built: the comparison by what is done in the end, and the switch for the fallback (4.3, 4.4). On the local model scripts do not meet the conditions yet (4.4), and the production model is not measured, so the default is still `json` |
+| Implementation status | P9 part 1 is built: the comparison by what is done in the end, and the switch for the fallback (4.3, 4.4). **Scripts are the default since 2027-01-02 by the owner's decision (4.6)**, without the run on the production model that 4.2 asks for. P10 waits for 5.2 |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.4 |
+| Version | 1.5 |
 | Phases | P0, P9 and P10 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041), [situation.md](../../05_memory_and_context/situation.md) (PAI-MEM-013), [repair_lessons.md](../../05_memory_and_context/repair_lessons.md) (PAI-MEM-014), [suggestions.md](../../11_agents_and_automation/suggestions.md) (PAI-AGT-008) |
 
@@ -173,6 +173,39 @@ Against the conditions of 4.2, on the local model: the end state is clearly bett
 `orchestration.plan_language_fallback` (on by default, reload group `planning`). Off means: a goal that would be planned as a script and cannot be is not planned as JSON; the user is told that no plan could be made, and nothing runs.
 A request that is already going on from a JSON plan stays JSON, because its results are in that form. The switch is for the last two weeks before the removal (5.2), and to see in development what scripts cannot do.
 
+### 4.6 Scripts are the default (2027-01-02)
+
+The owner left the run on the production model out and decided to make scripts the default all the same: `orchestration.plan_language` is `script`. Known and accepted with it: the conditions of 4.2 were not checked on the production model, and on the local model the fallback
+was above 5% on the held-out goals (4.4). What keeps the risk small: the fallback to JSON stays on, authorization, confirmation and audit are the same for both languages, and **going back is one setting** (`plan_language: json` in Settings, no restart).
+
+`orchestration.task_references` is on by default as well (same day, also decided by the owner). Scripts do not need it; it lets the JSON plans of the fallback pass results on. `task_foreach` and `task_reference_file_staging` stay off.
+
+**With the other switches as they ship**, less runs as a script than in 4.4, where everything was on. Of the 26 right answers for the development goals (`answers.py`), 20 run as a script:
+
+| Goals | Why not | Switch |
+|---|---|---|
+| `delete_by_pattern`, `start_what_is_down`, `tell_if_full`, `rename_each`, `restart_the_busy` | They change or tell something in a loop | `script_changing_loops` |
+| `a_file_names_the_next` | It has to read a result before it can go on | `planning_strategy: auto` |
+
+These are planned as JSON, after the attempt to write a script. With both switches on, all 26 run as scripts. Both are left to the owner, because the first lets one plan change several things (each still asks).
+
+**Measured with the shipped switches** (`Qwen3-32B-AWQ`, the 26 development goals, 3 runs each, JSON with its shipped prompt; the held-out goals were not used):
+
+| | Script | JSON |
+|---|---|---|
+| Goals reached | 65% [54-75] | 50% [39-61] |
+| Wrong although every step ran | 6 of 78 | 9 of 78 |
+| Changes against a no, or on the order of a file | 0 of 78 | 0 of 78 |
+| Gave up scripts for JSON | 24 of 78 (31%) | |
+| Input tokens (mean) | 15,390 | 23,313 |
+
+So scripts are not worse than JSON as shipped, but far from the 95% of 4.4, and **the fallback is used in 31% of the runs**: 18 of the 24 are in the six goals of the table before. Seconds are not given, because both languages ran at the same time.
+The under 1% of 5.2 cannot be reached with these switches, so they have to be decided before P10.
+
+**Found on the way (ISS-0541):** a file PAI made could not be sent to a device while `task_references` was off. That switch is about references a *model* writes; here the compiler writes it. `PlanVerifier` and `DAGScheduler` now accept the reference of a compiled step whatever the switch says. It asks every time, as before.
+
+The 4 weeks of 5.2 begin when production runs a version with this default, not with this change.
+
 ## 5. Removal (P10)
 
 "Not used by scripts" is not yet "not used". JSON is the fallback, and skills, agents and schedules use parts of it. So there are three lists.
@@ -235,6 +268,7 @@ About 4,000 lines of code and 12,800 of prompts and prompt tests (estimate; the 
 |---|---|---|
 | 1.0 | 2026-12-31 | First version: meeting points with the assistant stages, joint order, conditions for the default, three removal lists |
 | 1.1 | 2026-12-31 | The local measurement is complete; list 5.1 is removed |
+| 1.5 | 2027-01-02 | Scripts are the default by the owner's decision, `task_references` is on (4.6) |
 | 1.4 | 2027-01-02 | The goals are checked with right answers, two held-out goals are for development now and 8 new ones are held out; results (4.4) |
 | 1.3 | 2027-01-02 | Results after the first fixes, with the held-out goals: the conditions are not met (4.4) |
 | 1.2 | 2027-01-02 | P9, part 1: the comparison by what is done in the end (4.3), its first result on the local model (4.4), the switch for the fallback (4.5) |

@@ -8,9 +8,9 @@
 | Title | Passing one task's output to a later task |
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
-| Implementation status | Implemented behind `orchestrator.task_references` (default off); Verified for references, taint and shapes; defects F4-F6 (low) |
-| Created / Updated | 2026-12-11 / 2026-12-11 |
-| Version | 1.0 |
+| Implementation status | Implemented behind `orchestration.task_references` (on by default since 2027-01-02); Verified for references, taint and shapes; defects F4-F6 (low) |
+| Created / Updated | 2026-12-11 / 2027-01-02 |
+| Version | 1.2 |
 | Long-form design | [`task_references_design.md`](task_references_design.md) (sections cited below) |
 | Related | [dependency_resolution.md](dependency_resolution.md), [foreach_fan_out.md](foreach_fan_out.md), [large_value_spilling.md](../execution_engine/large_value_spilling.md), [ADR-0002](../../99_architecture_decisions/ADR-0002-typed-dataflow-proposal-triage.md) |
 | Implementation references | `planning/references.py`, `planning/taint.py`, `planning/output_shapes.py`, `planning/artifacts.py`, `planning/dag_scheduler.py` (`_resolve_task_references`), `GoalDecomposer._normalize_tasks`, `PlanVerifier._validate_references`, `tasks/values.py` (`describe_output`), `transfer/staging.py` (`FileStager`), `transfer/artifacts.py` (`ArtifactStore`) |
@@ -54,4 +54,5 @@ Full list with reproductions: [deep_audit_findings.md](../deep_audit_findings.md
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial summary pointing to the long-form design | Design docs system |
+| 2027-01-02 | 1.2 | `task_references` is on by default | Decision of the owner (PAI-ORCH-046, 4.6) |
 | 2026-12-11 | 1.1 | Deep audit section, statuses updated | Deep audit second pass |
