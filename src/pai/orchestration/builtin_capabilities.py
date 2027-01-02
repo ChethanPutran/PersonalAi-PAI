@@ -41,6 +41,7 @@ class BuiltinCapabilityRegistry:
 
     def __init__(self) -> None:
         self._caps: dict[str, BuiltinCapability] = {}
+        self._hidden: set[str] = set()  # switched off: still registered, but nothing lists them
 
     def register(self, cap: BuiltinCapability) -> None:
         self._caps[cap.id] = cap
@@ -53,6 +54,13 @@ class BuiltinCapabilityRegistry:
 
     def list_all(self) -> list[BuiltinCapability]:
         return list(self._caps.values())
+
+    def set_offered(self, cap_id: str, offered: bool) -> None:
+        """List a capability or not, for a setting that changes at run time. Its handler checks the setting too."""
+        if offered:
+            self._hidden.discard(cap_id)
+        else:
+            self._hidden.add(cap_id)
 
     def describe_with_schema(self) -> dict[str, dict[str, Any]]:
         """Same shape as CapabilityRouter.describe_capabilities_with_schema()."""
@@ -75,4 +83,5 @@ class BuiltinCapabilityRegistry:
                 ],
             }
             for c in self._caps.values()
+            if c.id not in self._hidden
         }

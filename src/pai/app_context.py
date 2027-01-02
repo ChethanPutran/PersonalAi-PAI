@@ -58,6 +58,9 @@ from pai.security.guards.plugin_guard import PluginGuard
 from pai.security.manager import SecurityManager
 from pai.security.password_reset import PasswordResets
 from pai.session.manager import SessionManager
+from pai.situation.handlers import SITUATION_ID
+from pai.situation.service import SituationService
+from pai.situation.sources import SituationSources, schedule_reader
 from pai.skills.service import SkillService
 from pai.storage.database import Database, create_database
 from pai.storage.repositories.chat import ChatRepository
@@ -99,6 +102,7 @@ class PAIAppContext:
     login_guard: Any | None = None  # pai.security.tokens.login_revocation.LoginTokenGuard (created on first use)
     password_resets: PasswordResets | None = None  # admin-issued reset codes: lifetime + failure counter
     two_factor: Any | None = None  # pai.security.two_factor.TwoFactorState: wrong-code counter (created on first use)
+    situation: Any | None = None  # pai.situation.service.SituationService
     device_resources: Any | None = (
         None  # DeviceResourceService: CPU/memory/battery/network figures devices report (pai.devices.resources)
     )
@@ -717,6 +721,22 @@ def create_app_context(config: Config) -> PAIAppContext:
 
     # built here (not inside the documents plugin) so the admin providers view can show the engines' readiness
     ocr_engines = OcrEngines(config.ocr, llm=llm_router, guard=prompt_guard)
+    plan_repo = PlanRepository(session_factory=database.sessionmaker)
+    situation = SituationService.from_config(
+        SituationSources(
+            devices=device_manager,
+            resources=device_resources,
+            tasks=task_manager,
+            watches=watch_service,
+            transfers=transfer_service,
+            agents=agent_runtime,
+            schedules=schedule_reader(database.sessionmaker),
+            todos=todo_store,
+            plugins=plugin_manager,
+            plans=plan_repo,
+        ),
+        config.situation,
+    )
     # Every family of backend capabilities, registered in one place (pai.orchestration.builtin_plugins). A family whose
     # service is missing is skipped and logged.
     builtin_plugins.install(
@@ -744,6 +764,7 @@ def create_app_context(config: Config) -> PAIAppContext:
             "todo_store": todo_store,
             "timezone": timezone,
             "plugin_manager": plugin_manager,
+            "situation": situation,
             "capability_router": capability_router,
             "memory_manager": memory_manager,
             "get_cost_tracker": lambda: getattr(orchestrator.planner.llm, "cost_tracker", None),
@@ -753,6 +774,8 @@ def create_app_context(config: Config) -> PAIAppContext:
         },
         builtin_registry,
     )
+    builtin_registry.set_offered(SITUATION_ID, situation.enabled)
+    orchestrator.fast_router.looks_now = lambda: situation.enabled
     task_manager.confirming_builtins.update(
         {c.id: c.confirmation_reason for c in builtin_registry.list_all() if c.requires_confirmation}
     )
@@ -828,6 +851,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         device_resources=device_resources,
         notes=note_store,
         todos=todo_store,
+        situation=situation,
         crash_reports=CrashReportStore(_Path("data/crash_reports")),
         transfers=transfer_service,
         channels=channel_service,

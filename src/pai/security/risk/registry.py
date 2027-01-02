@@ -100,6 +100,7 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "notes.delete": RiskLevel.MEDIUM,
     "todo.add": RiskLevel.LOW,  # the user's own list, and every change but delete can be undone
     "todo.list": RiskLevel.LOW,
+    "situation.get": RiskLevel.LOW,  # the user's own running work and devices; no parameters, no output text
     "todo.update": RiskLevel.LOW,
     "todo.complete": RiskLevel.LOW,
     "todo.reopen": RiskLevel.LOW,

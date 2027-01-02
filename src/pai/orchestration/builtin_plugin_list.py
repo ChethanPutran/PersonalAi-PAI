@@ -18,6 +18,7 @@ from pai.orchestration.builtins.assist import PLUGIN as ASSIST
 from pai.orchestration.builtins.devices import PLUGIN as DEVICE
 from pai.orchestration.builtins.schedule import PLUGIN as SCHEDULE
 from pai.orchestration.builtins.tasks import PLUGIN as TASK
+from pai.situation.plugin import PLUGIN as SITUATION
 from pai.text.plugin import PLUGIN as TEXT
 from pai.todo.plugin import PLUGIN as TODO
 from pai.transfer.plugin import ARTIFACT_PLUGIN, TRANSFER_PLUGIN
@@ -43,5 +44,6 @@ ALL_BUILTIN_PLUGINS: list[BuiltinPlugin] = [
     MAPS,
     NOTES,
     TODO,
+    SITUATION,
     ADMIN_TEST,
 ]

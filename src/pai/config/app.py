@@ -55,6 +55,7 @@ from pai.config.models.redis import RedisConfig
 from pai.config.models.resources import ResourceMonitorConfig
 from pai.config.models.scheduler import SchedulerConfig
 from pai.config.models.security import SecurityConfig
+from pai.config.models.situation import SituationConfig
 from pai.config.models.skills import SkillsConfig
 from pai.config.models.storage import StorageConfig
 from pai.config.models.task_events import TaskEventsConfig
@@ -301,6 +302,7 @@ class Config(BaseSettings):
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)  # admin alerts (PAI-OBS-010)
     backups: BackupsConfig = Field(default_factory=BackupsConfig)  # admin Backups page (PAI-API-008)
     integrations: IntegrationsConfig = Field(default_factory=IntegrationsConfig)  # connected services (PAI-PLG-019)
+    situation: SituationConfig = Field(default_factory=SituationConfig)  # what is going on right now (PAI-MEM-013)
     skills: SkillsConfig = Field(default_factory=SkillsConfig)  # step-by-step processes users save (PAI-ORCH-023)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
     resource_monitor: ResourceMonitorConfig = Field(default_factory=ResourceMonitorConfig)

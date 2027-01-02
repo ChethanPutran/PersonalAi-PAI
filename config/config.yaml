@@ -731,6 +731,15 @@ web_search:
 # ============================================================
 # NOTES (built-in plugin; each user must enable it in Settings > Plugins)
 # ============================================================
+# Situation: what is going on right now (PAI-MEM-013)
+# ============================================================
+situation:
+  enabled: false           # offers `situation.get` ("is anything wrong?"); reloadable
+  max_lines: 12            # what needs attention first, then the newest
+  timeout_ms: 500          # for all sources together; a late one is named as missing
+  recent_minutes: 60       # how long an ended job or a failure counts
+
+# ============================================================
 notes:
   storage: database        # database | files (changing it needs a restart; existing notes are not copied)
   files_dir: data/notes
