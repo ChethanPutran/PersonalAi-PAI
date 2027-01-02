@@ -5,13 +5,16 @@ import { icon } from '../icons.js';
 import { get } from '../api.js';
 import { statusChip, btn, emptyState, errorState, pageHead } from '../ui.js';
 import { fmtDuration, shortId, truncate } from '../format.js';
-import { layoutDag, NODE_W, NODE_H } from '../layout.js';
+import { layoutDag, NODE_H } from '../layout.js';
+import { nodeCard, arrowDefs } from '../graph_node.js';
 import { diagnosisRows } from '../diagnosis.js';
 import { isQuiet } from '../look.js';
 import { fmtDayTime } from '../quiet_views_model.js';
 import { isFullscreen, toggleFullscreen, exitFullscreen } from '../fullscreen.js';
 import { computeDisabled, toggleBranch, branchEffect, sharedKept, highlightSets } from '../graph_focus.js';
 import { KINDS, DEFAULT_KINDS, isSideEffect, visibleGraph, layoutInput, nodeClass, nodeLabel, edgeClass, hotPath, summarize, timeConstraints, levelLabels } from '../causal_graph.js';
+
+const LEVEL_GUTTER = 64;   // room on the left for the level labels (L2, +1.2 s)
 
 // Element.append(null) would print "null": always go through this.
 const put = (el, ...nodes) => { for (const n of nodes.flat()) if (n != null && n !== false) el.append(n); return el; };
@@ -164,9 +167,10 @@ export async function mount(container, ctx) {
 
   function build() {
     canvas.querySelector('svg.dag-svg')?.remove(); nodeEls.clear(); edgeEls.clear();
-    const input = layoutInput(vg); lay = layoutDag(input.nodes, input.edges, { constraints: timeConstraints(vg) });
+    const input = layoutInput(vg); lay = layoutDag(input.nodes, input.edges, { constraints: timeConstraints(vg), gutter: LEVEL_GUTTER });
     const path = hot();
     const svg = s('svg', { class: 'dag-svg', role: 'group', 'aria-label': `Causal graph with ${vg.nodes.length} nodes` });
+    svg.append(arrowDefs());
     const vp = s('g', { class: 'viewport' }); const edgeLayer = s('g'); const nodeLayer = s('g');
     for (const e of lay.edges) {
       const src = vg.edges.find((x) => x.source === e.source && x.target === e.target);
@@ -178,19 +182,19 @@ export async function mount(container, ctx) {
       const p = lay.positions[n.id]; if (!p) continue;
       const [t1, t2] = nodeLabel(n);
       const g = s('g', { class: `node-g ${nodeClass(n)}${isSideEffect(n) ? ' side' : ''}${path.ids.has(n.id) ? ' hot' : ''}`, transform: `translate(${p.x},${p.y})`, tabindex: '0', role: 'button', 'aria-label': `${n.kind} ${n.name}, ${n.status}` });
-      g.append(s('rect', { class: 'node-card', width: NODE_W, height: NODE_H, rx: 12 }), s('rect', { class: 'node-bar', x: 0, y: 14, width: 4, height: NODE_H - 28, rx: 2 }),
-        s('text', { class: 'node-title', x: 18, y: 26 }, truncate(t1, 22)), s('text', { class: 'node-sub', x: 18, y: 44 }, truncate(t2, 25)),
-        s('text', { class: 'node-status', x: 18, y: 63 }, n.kind === 'task' || n.kind === 'goal' ? n.status : `${n.kind} · ${n.status}`),
-        s('text', { class: 'node-dur', x: NODE_W - 14, y: 63, 'text-anchor': 'end' }, n.duration_ms != null ? fmtDuration(n.duration_ms) : ''));
+      g.append(...nodeCard({ title: t1, sub: t2, status: n.kind === 'task' || n.kind === 'goal' || String(t2).includes(n.kind) ? n.status : `${n.kind} · ${n.status}`,
+        duration: n.duration_ms != null ? fmtDuration(n.duration_ms) : '' }).parts);
       g.addEventListener('click', (ev) => { ev.stopPropagation(); select(n.id); });
       g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); select(n.id); } });
       nodeEls.set(n.id, g); nodeLayer.append(g);
     }
     // level headers: level number and when the first node of that level started (relative to the first node)
     const levelLayer = s('g', { class: 'levels' });
+    // a row per level: a dashed line above it (not above the first) and its label in the gutter on the left
     for (const l of levelLabels(vg, lay.positions)) {
-      levelLayer.append(s('line', { class: 'lvl-line', x1: l.x - 12, x2: l.x - 12, y1: 6, y2: Math.max(lay.height - 6, 40) }),
-        s('text', { class: 'lvl-label', x: l.x, y: 22 }, `L${l.layer}${l.offset_ms != null ? ` · +${fmtDuration(l.offset_ms)}` : ''}`));
+      if (l.layer > 0) levelLayer.append(s('line', { class: 'lvl-line', x1: 8, x2: Math.max(lay.width - 8, 40), y1: l.y - 30, y2: l.y - 30 }));
+      levelLayer.append(s('text', { class: 'lvl-label', x: 14, y: l.y + NODE_H / 2 - 4 }, `L${l.layer}`));
+      if (l.offset_ms != null) levelLayer.append(s('text', { class: 'lvl-label', x: 14, y: l.y + NODE_H / 2 + 12 }, `+${fmtDuration(l.offset_ms)}`));
     }
     vp.append(levelLayer, edgeLayer, nodeLayer); svg.append(vp); canvas.prepend(svg);
     if (!fitted) { fitted = true; requestAnimationFrame(fit); } else applyView();

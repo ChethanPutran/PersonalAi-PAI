@@ -430,6 +430,8 @@ html[data-look="quiet"] .node-g.failed .node-card { stroke: var(--danger); fill:
 html[data-look="quiet"] .node-g:is(.skipped, .pending) .node-card { fill: var(--q-card); }
 html[data-look="quiet"] .node-g.selected .node-card, html[data-look="quiet"] .node-g.hl-anchor .node-card { stroke: var(--accent); stroke-width: 2; filter: drop-shadow(0 0 0 transparent) drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 35%, transparent)); }
 html[data-look="quiet"] .node-g.hot .node-card { stroke: var(--danger); stroke-width: 2; filter: none; }
+html[data-look="quiet"] .edge.hot { stroke: var(--danger); stroke-width: 2; } html[data-look="quiet"] .dag-arrow-hot { fill: var(--danger); }
+html[data-look="quiet"] .node-g.hot .node-bar { fill: var(--danger); }
 html[data-look="quiet"] .node-g.hl-down .node-card { filter: none; } html[data-look="quiet"] .node-g.hl-up .node-card { filter: none; }
 html[data-look="quiet"] .node-title { fill: var(--text); font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: 600; }
 html[data-look="quiet"] .node-sub { fill: var(--text-dim); font-size: var(--fs-2xs); }

@@ -224,6 +224,7 @@
 | PAI-API-007 | [Saved Prompts](09_api_and_server/saved_prompts.md) | Approved | Backend implemented |
 | PAI-API-008 | [Backups](09_api_and_server/backups.md) | Approved | Implemented |
 | PAI-API-009 | [Chat Deletion](09_api_and_server/chat_deletion.md) | Approved | Implemented |
+| PAI-API-010 | [Admin Graphs Drawn Top-Down](09_api_and_server/admin_graph_layout.md) | Approved | Implemented |
 
 ### 10 Llm And Voice
 | ID | Document | Design status | Implementation status |
