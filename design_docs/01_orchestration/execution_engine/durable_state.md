@@ -8,7 +8,7 @@
 | Title | What survives a server restart, and what should (event log, artifacts, checkpoints, automatic resume) |
 | Module | [01 Orchestration](../README.md) |
 | Status | Proposed |
-| Implementation status | **Partly implemented**: 5.2 (persisted artifacts) built 2026-12-13; 5.1 (event log reachability) and 5.3 (auto-resume) built 2026-12-13 behind `orchestrator.auto_resume_interrupted` (off); 5.1 (event log reachability) not started |
+| Implementation status | **Partly implemented**: 5.2 (persisted artifacts) built 2026-12-13; 5.3 (auto-resume) built 2026-12-13 behind `orchestrator.auto_resume_interrupted` (off); 5.1 (event log reachability) built 2027-01-02 as the compose profile `durable-events` (off) |
 | Created / Updated | 2026-12-13 / 2026-12-13 |
 | Version | 0.2 |
 | Related | [plan_persistence.md](plan_persistence.md) (PAI-ORCH-020), [large_value_spilling.md](large_value_spilling.md) (PAI-ORCH-009), [task_lifecycle.md](task_lifecycle.md), [../dag_planner/staged_planning.md](../dag_planner/staged_planning.md), [../../03_device_management/remote_execution.md](../../03_device_management/remote_execution.md) |
@@ -127,7 +127,7 @@ Not done by design: resuming plans interrupted by anything but a server stop; re
 
 | Step | Task | Status |
 |---|---|---|
-| 1 | 5.1: compose profile, config documentation, health reports the active log backend, test | Not Started |
+| 1 | 5.1: compose profile, config documentation, health reports the active log backend, test | Done 2027-01-02 |
 | 2 | 5.2: sidecar metadata, `start()` reconciliation, write order, checksum re-check, tests | Done 2026-12-13 |
 | 3 | 5.3: config fields, eligibility function (pure, unit tested), startup pass, notification, audit origin | Done 2026-12-13 (audit event added in ISS-0271) |
 | 4 | Integration test: interrupt a plan, plan resumes once, an irreversible step keeps it manual | Done 2026-12-13 (`tests/integration/test_auto_resume_pass.py`, including `initialize()` with the flag off and on) |
@@ -136,7 +136,7 @@ Not done by design: resuming plans interrupted by anything but a server stop; re
 ## 8. Implementation Status
 
 - 5.2 Persisted artifacts: **built** 2026-12-13 (`transfer/artifacts.py`, sidecar files, ISS-0268).
-- 5.1 Event log reachability: not started (only matters where NATS is run).
+- 5.1 Event log reachability: **built** 2027-01-02. `pai-nats` in `compose.yaml` / `compose.dev.yaml` behind the profile `durable-events`; the backend waits for it only when the profile is on (`depends_on` with `required: false`). The admin health page (`GET /admin/system`, Resources) has a "Task event log" card, degraded after a fallback to memory (not the public `/system/health`, which tells nothing about the server). Guide: `docs/installation/durable-events.md`. Tests: `tests/task_events/test_task_events_health.py`. The card shows what was chosen at start: a broker lost later is not reflected.
 - 5.3 Auto-resume: **built** 2026-12-13, flag off (`pai/plans/auto_resume.py`, `pai/orchestration/auto_resume.py`, ISS-0270). Differences from the text above: see 5.3 "As built".
 
 ## 9. Testing and Validation

@@ -87,7 +87,7 @@
 | PAI-ORCH-030 | [Plan-Level Scenario Tests](01_orchestration/dag_planner/plan_scenarios_live.md) | Approved | Implemented (live model) |
 | PAI-ORCH-022 | [Replanning After a Failure](01_orchestration/dag_planner/replan_on_failure.md) | Approved | Implemented, off by default (verified against fakes) |
 | PAI-ORCH-024 | [Cancelling a Whole Request](01_orchestration/dag_planner/cancel_request.md) | Approved | Implemented |
-| PAI-ORCH-025 | [Durable State](01_orchestration/execution_engine/durable_state.md) | Proposed | **Not Started** |
+| PAI-ORCH-025 | [Durable State](01_orchestration/execution_engine/durable_state.md) | Proposed | **Partly implemented** (5.1 event log profile, 5.2 artifacts, 5.3 auto-resume built; restart reconciler not started) |
 | PAI-ORCH-026 | [Resource Locking Between Parallel Steps](01_orchestration/dag_planner/resource_locking.md) | Approved | Implemented (flag off; plugin manifests and prompt note pending) |
 | PAI-ORCH-023 | [Skills](01_orchestration/skills.md) | Accepted | Phase 1 built 2026-12-22 (procedures, `/skills`, `/run`, app list, run form and live checklist; off by default); phase 2 built 2026-12-23: PAI writes a skill on request, the app editor, "Save as skill", start phrases, checkpoints; phase 3 built 2026-12-23: guides, "which skill fits?", own copies; phase 4 built 2026-12-23: schedules, failure counts, admin page, web list |
 | PAI-ORCH-021 | [Task Verification](01_orchestration/execution_engine/task_verification.md) | Approved | Implemented (manifest postconditions, `sideEffects`, irreversible-retry gate) |

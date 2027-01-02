@@ -11,6 +11,9 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from pai.config.models.task_events import TaskEventsBackend
+from pai.event_bus.task_log import TaskEventLog
+
 OK, DEGRADED, DOWN, UNKNOWN = "ok", "degraded", "down", "unknown"
 INTERNAL, EXTERNAL = "internal", "external"
 EVENT_QUEUE_DEGRADED_DEPTH = 500  # queued events from which the bus counts as backed up
@@ -70,6 +73,17 @@ def _event_bus(orch: Any) -> dict[str, Any]:
         f"{depth} queued, {subs} subscribers",
         {"Queue depth": depth, "Subscribers": subs},
     )
+
+
+def _task_events(log: TaskEventLog) -> dict[str, Any]:
+    """Which task event log is really in use: after a fallback the configured one and the active one differ."""
+    if log.fell_back:
+        status, summary = DEGRADED, "JetStream unreachable at start: events are kept in memory only"
+    elif log.backend is TaskEventsBackend.JETSTREAM:
+        status, summary = OK, "durable (JetStream)"
+    else:
+        status, summary = OK, "in memory: lost on a restart"
+    return comp("task_events", "Task event log", INTERNAL, status, summary, {"Backend": log.backend.value})
 
 
 def _tasks(orch: Any) -> dict[str, Any]:
@@ -219,7 +233,9 @@ def _llm_server(sys_view: dict[str, Any]) -> dict[str, Any] | None:
     )
 
 
-async def collect_health(orch: Any, voice: Any, sys_view: dict[str, Any]) -> list[dict[str, Any]]:
+async def collect_health(
+    orch: Any, voice: Any, sys_view: dict[str, Any], task_events: TaskEventLog | None = None
+) -> list[dict[str, Any]]:
     """Every component, worst first. `sys_view` is the SystemSampler output (it carries the LLM server probe)."""
     out: list[dict[str, Any]] = []
     for cid, name, fn in (
@@ -231,6 +247,8 @@ async def collect_health(orch: Any, voice: Any, sys_view: dict[str, Any]) -> lis
         ("memory", "Memory manager", lambda: _memory(orch)),
     ):
         out.append(_guard(cid, name, INTERNAL, fn))
+    if task_events is not None:
+        out.append(_guard("task_events", "Task event log", INTERNAL, lambda: _task_events(task_events)))
     try:
         out.extend(_executors(orch))
     except Exception as exc:  # noqa: BLE001 - a probe must never break the page
