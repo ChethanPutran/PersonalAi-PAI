@@ -74,7 +74,8 @@ one palette GIF (`assets/quiet_look.gif`). Goldens keep the app frames current w
 - The id comes only from the local environment of the user who starts the app; an invalid id falls back to the default.
 - The dev copy is a separate device to the backend (its own enrolment/login), never a second holder of the released app's
   device id.
-- Screenshots in `assets/screens/` are published with the repository: they must not show a real account's data.
+- Screenshots in `assets/screens/` are published with the repository: they must not show a real account's data
+  (an admin panel shows every account, so take them from a demo backend).
 
 ## 6. Design Alternatives
 
@@ -90,9 +91,9 @@ one palette GIF (`assets/quiet_look.gif`). Goldens keep the app frames current w
 ## 8. Implementation Status
 
 Implemented. Built and started on Linux (separate data folder `com.example.pai_mobile.dev` confirmed; the stamp is
-unchanged after a build). The GIF has all four parts; the web frames were captured from a demo account (`demo@pai.dev`)
-with headless Chrome; the admin frames (overview, traces, usage and cost, events, devices) the same way on 2027-01-02.
-An admin sees the whole installation, so the admin frames show the owner's own traces and devices (owner decision).
+unchanged after a build). The GIF has all four parts. The web and admin frames come from a throwaway backend
+(this checkout, an empty SQLite database, a demo admin, three made-up devices, requests through the live-test
+AIRouter key) captured with headless Chrome on 2027-01-02, so they hold no real account's data.
 
 ## 9. Testing and Validation
 
@@ -103,8 +104,8 @@ An admin sees the whole installation, so the admin frames show the owner's own t
 
 ## 10. Known Limitations and Future Work
 
-- Screenshots are taken by hand (headless Chrome, a demo account with two-step verification for the admin panel); they
-  do not follow the code like the goldens do. Replace `web_*.png` / `admin_*.png` (1280x800) and rebuild the GIF.
+- Screenshots are taken by hand (headless Chrome against a throwaway demo backend); they do not follow the code like
+  the goldens do. The Graph frame already shows the top-down layout of PAI-API-010 (PR #732). Replace `web_*.png` / `admin_*.png` (1280x800) and rebuild the GIF.
 - A release build takes about a minute when sources changed; Linux only.
 
 ## 11. Change History
