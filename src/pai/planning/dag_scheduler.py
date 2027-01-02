@@ -556,6 +556,11 @@ class DAGScheduler(Lifecycle):
                             if calls is not None and isinstance(result, TaskResult):
                                 calls.keep(task_spec, result)
                             task_span.set_attribute("duration_ms", round((time.perf_counter() - t0) * 1000, 1))
+                            if isinstance(result, TaskResult):
+                                # Which attempt of which runtime task produced this step's result (PAI-ORCH-008).
+                                task_span.set_attribute("runtime_task_id", result.task_id)
+                                if (attempt := result.metadata.get("attempt")) is not None:
+                                    task_span.set_attribute("attempt", attempt)
                             task_span.set_attribute(
                                 "result",
                                 task_result_view(result, task_spec.capability)
