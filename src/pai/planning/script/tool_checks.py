@@ -65,6 +65,8 @@ _MAKE_FOLDER = "files.mkdir"
 _SEND = "transfer.send"
 _LIST = "files.list"
 _DOCUMENTS = "document."
+_NAME = "name"  # of a listed file, without its folder
+_STOP, _START, _RESTART = "docker.stop", "docker.start", "docker.restart"
 _DEVICE_LIST = "device.list"
 _CLIPBOARD_WRITE = "clipboard.write"
 _SUMMARIZE = "text.summarize"
@@ -79,6 +81,8 @@ _READS_PATH = {
     _COPY: ("source",),
     _MOVE: ("source",),
 }
+#: Where the bare name of a listed file is no use.
+_NEEDS_PATH = {**_READS_PATH, **dict.fromkeys((_SEND, _DELETE, "files.grep", "files.stat"), ("path",))}
 #: What is done to these must be a file somebody means, and no name the model thought of.
 _MEANT_FILE = {_SEND: "path", _DELETE: "path", _COPY: "source", _MOVE: "source"}
 #: A path here is made by the script.
@@ -149,6 +153,7 @@ class _ToolChecker:
             if check is not None:
                 check(self, node)
         self._check_unused_results()
+        self._check_stop_then_start()
         self._check_whole_goal()
 
     # -------------------------------------------------------------- arguments
@@ -211,6 +216,8 @@ class _ToolChecker:
     def _check_paths(self, call: UsedCall) -> None:
         for name in _READS_PATH.get(call.capability, ()):
             self._check_read_path(call, call.text(name))
+        for name in _NEEDS_PATH.get(call.capability, ()):
+            self._check_only_the_name(call, name)
         made = call.text(_MAKES_PATH.get(call.capability, ""))
         if made is not None:
             self._check_path_of_goal(call, made)
@@ -306,10 +313,23 @@ class _ToolChecker:
         """Whether what is copied has a name of its own: a file with an ending, or an entry of a listing."""
         if source is not None:
             return bool(posixpath.splitext(source)[1])
-        known = call.values.get("source")
+        return self._from_a_listing(call, "source")
+
+    def _from_a_listing(self, call: UsedCall, parameter: str) -> bool:
+        known = call.values.get(parameter)
         return known is not None and any(
             other.capability == _LIST and other.node in known.calls for other in self.reading.calls
         )
+
+    def _check_only_the_name(self, call: UsedCall, parameter: str) -> None:
+        """``server.cat(file.name)``: no tool finds a listed file by its bare name (ISS-0540)."""
+        given = call.arguments.get(parameter)
+        if isinstance(given, ast.Attribute) and given.attr == _NAME and self._from_a_listing(call, parameter):
+            self.reading.issue(
+                call.node,
+                f"`{ast.unparse(given)}` is only the name of the file, and `{call.name}` needs its path",
+                f"use `{ast.unparse(given.value)}.path`",
+            )
 
     def _check_document(self, call: UsedCall) -> None:
         """``document.read("/data/report.csv")``: those tools only know what was uploaded to PAI."""
@@ -617,6 +637,36 @@ class _ToolChecker:
             )
 
     # -------------------------------------------------------------- the whole script
+
+    def _check_stop_then_start(self) -> None:
+        """A restart in two steps asks twice, and the container stays down when only the second one is refused."""
+        calls = {call.node: call for call in self._own}
+        for node in ast.walk(self._program.tree):
+            for block in (getattr(node, name, None) for name in ("body", "orelse", "finalbody")):
+                if not isinstance(block, list):  # the body of a lambda is no list
+                    continue
+                acting = [line for line in block if any(part in calls for part in ast.walk(line))]
+                for first, second in pairwise(acting):
+                    stop, start = (
+                        calls.get(line.value)
+                        if isinstance(line, ast.Expr | ast.Assign) and isinstance(line.value, ast.Call)
+                        else None
+                        for line in (first, second)
+                    )
+                    if stop is not None and start is not None and self._is_restart(stop, start):
+                        whole = f"{stop.device}.{_RESTART}"
+                        self.reading.issue(stop.node, f"`{stop.name}` and then `{start.name}` is a restart", f"{whole}(...) does both")
+
+    @staticmethod
+    def _is_restart(stop: UsedCall, start: UsedCall) -> bool:
+        stopped, started = stop.arguments.get("container"), start.arguments.get("container")
+        return (
+            (stop.capability, start.capability) == (_STOP, _START)
+            and stop.device == start.device
+            and stopped is not None
+            and started is not None
+            and ast.dump(stopped) == ast.dump(started)
+        )
 
     def _check_unused_results(self) -> None:
         """A look nobody uses. A script that prints nothing is different: the reply is then written from all results.

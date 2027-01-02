@@ -21,6 +21,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from pai.common.ref_match import resolve_ref
 from pai.dataops.format import format_text, format_values
 from pai.dataops.render import render_list
 from pai.dataops.select import select_items
@@ -244,7 +245,7 @@ class Home(World):
         if capability.startswith("document."):
             raise ToolFailed("Document not found: nothing was uploaded to PAI.")
         if capability == "text.summarize" and self.llm is not None:
-            return self._summarize
+            return _ignoring_unknown(self._summarize)
         played: Callable[..., Any] | None = getattr(self, capability.replace(".", "_"), None)
         if played is None:
             self.not_simulated.append(capability)
@@ -283,7 +284,7 @@ class Home(World):
     # ---- values (PAI's own code)
 
     def data_select(self, _device: None, items: Any = None, **options: Any) -> dict[str, Any]:
-        return _value(lambda: select_items(items, **options))
+        return _value(lambda: _ignoring_unknown(select_items)(items, **options))
 
     def text_format(self, _device: None, **given: Any) -> dict[str, Any]:
         return _value(
@@ -291,7 +292,7 @@ class Home(World):
         )
 
     def text_render_list(self, _device: None, items: Any = None, **options: Any) -> dict[str, Any]:
-        return _value(lambda: render_list(items, **options))
+        return _value(lambda: _ignoring_unknown(render_list)(items, **options))
 
     def plan_continue(self, _device: None, reason: str = "") -> dict[str, Any]:
         return {"continue": True, "reason": reason}
@@ -467,9 +468,11 @@ class Home(World):
     # ---- notes
 
     def _note(self, id: str) -> dict[str, Any]:
-        if id not in self.stored:
-            raise ToolFailed(f"note_not_found: There is no note with the id '{id}'.")
-        return self.stored[id]
+        """By its id or its title, like the real notes."""
+        found = resolve_ref(id, self.stored.values(), id_of=lambda one: one["id"], name_of=lambda one: one["title"])
+        if found is None:
+            raise ToolFailed("Note not found.")
+        return found
 
     def _notes_with(self, words: str, limit: int) -> list[dict[str, Any]]:
         """Notes that have one of the words, without their whole text."""
@@ -502,9 +505,10 @@ class Home(World):
         return note
 
     def notes_delete(self, _device: None, id: str) -> dict[str, Any]:
-        self.done.append(f"note:-{self._note(id)['title']}")
-        del self.stored[id]
-        return {"deleted": id}
+        note = self._note(id)
+        self.done.append(f"note:-{note['title']}")
+        del self.stored[note["id"]]
+        return {"deleted": note["id"]}
 
 
 def _refused(code: str, message: str) -> ToolFailed:
@@ -522,14 +526,22 @@ def _value(work: Callable[[], Any]) -> dict[str, Any]:
 
 
 def _ignoring_unknown(played: Callable[..., Any]) -> Callable[..., Any]:
-    """``played`` as PAI's tools behave: a value they do not know is left out, and does not fail the step."""
-    takes = inspect.signature(played).parameters
-    if any(one.kind is inspect.Parameter.VAR_KEYWORD for one in takes.values()):
-        return played
-    known = set(list(takes)[1:])  # the first one is the device
+    """``played`` as PAI's tools behave: a value they do not know is left out, and one that is missing fails the step."""
+    signature = inspect.signature(played)
+    first, *others = signature.parameters.values()  # the first one is the device
+    takes_all = any(one.kind is inspect.Parameter.VAR_KEYWORD for one in others)
+    known = {one.name for one in others}
+    of_the_step = {first.name, "device"}
 
     def call(device: str, /, **given: Any) -> Any:
-        return played(device, **{name: value for name, value in given.items() if name in known})
+        values = {
+            name: value for name, value in given.items() if name in known or (takes_all and name not in of_the_step)
+        }
+        try:
+            signature.bind(device, **values)
+        except TypeError as missing:
+            raise ToolFailed(f"invalid_input: {missing}") from missing
+        return played(device, **values)
 
     return call
 

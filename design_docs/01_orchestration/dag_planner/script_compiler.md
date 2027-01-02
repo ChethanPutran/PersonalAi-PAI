@@ -11,7 +11,7 @@
 | Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.18 |
+| Version | 1.19 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -145,6 +145,8 @@ After the language check, for every call: the tool exists, is shown, runs on tha
 | A folder of one device is used on that device; a copy to another one is `send` (ISS-0523) | `laptop.cp(path, phone.documents)` |
 | A file that is sent, copied, moved or deleted is not found by an exact name nobody said (ISS-0522) | `ls(phone.downloads, pattern="file.txt")` for "copy the file" |
 | The target of a copy or move is the whole path of the new file, not its folder (ISS-0531) | `server.cp(f.path, "/data/backup")` → `f"/data/backup/{f.name}"` |
+| A listed file is used by its path, not by its bare name (ISS-0540) | `server.cat(file.name)` → `file.path` |
+| Stopping and then starting the same container is a restart (ISS-0537) | `docker.stop("web")`, `docker.start("web")` → `docker.restart("web")` |
 | A file on a device is not given to the tools for uploaded documents (ISS-0534) | `document.read("/data/report.csv")` → `cat` |
 
 The rules for files, folders, destructive targets and schedules exist for JSON plans. They are **called**, not written again: constant arguments go through `literal_parameter_problem` and `unnamed_targets` (`goal_decomposer.py`).
@@ -661,3 +663,4 @@ are byte for byte those of before.
 | 1.16 | 2027-01-02 | A script of its own for a schedule (PAI-ORCH-045, 5.6): `CompiledScript.sources` says which steps a parameter comes from, `ScriptClock.later()` is a clock whose time is not known yet. `/` between texts is refused with the right form |
 | 1.17 | 2027-01-02 | The fallback to JSON can be switched off (section 8) |
 | 1.18 | 2027-01-02 | Two checks in 4.5: the target of a copy is a file (ISS-0531), no device paths for the document tools (ISS-0534); a listed name may be cut apart (ISS-0533) |
+| 1.19 | 2027-01-02 | A stop followed by a start is corrected to a restart (ISS-0537); a container chosen by its statistics is looked up in `docker.ps` (ISS-0538); a listed file is used by its path (ISS-0540) |

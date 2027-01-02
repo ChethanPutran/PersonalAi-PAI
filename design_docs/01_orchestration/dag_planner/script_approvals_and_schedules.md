@@ -195,7 +195,7 @@ The user approves the real value in the end, as when a second stage writes it. I
 | Where it is checked | When the script is compiled, in the verifier, and with the real value just before the step starts (`ScriptRunner._check_bound`). One list says which parameters may do it (`refused_in_script`) |
 | A file to send | Exactly a path that a listing of the **sending** device returned, that an earlier step wrote or copied to on that device, or a photo or screenshot made there. `folder + "/" + file.name` is fine when it gives that same path. `file.path + ".gz"` is not |
 | A file made by a step that failed | Does not count; in a loop only the rounds that worked |
-| A container | Exactly a name of `docker.ps` on the same device. `docker.stats` also gives names, but the decision says `docker.ps`, so such a script is planned as JSON |
+| A container | Exactly a name of `docker.ps` on the same device. `docker.stats` also gives names, but the decision says `docker.ps`. The model is told to choose by the statistics and take the name from the list (ISS-0538) |
 | A value the script wrote itself, in a loop over written names | Allowed, as if it stood in the call |
 | `dest` of `send` | Still has to be written down |
 | Asks every time | The value is marked like text PAI read, so no approval from before covers it, also with `task_reference_taint` off |

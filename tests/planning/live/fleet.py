@@ -87,8 +87,9 @@ def devices_offering(capability: str) -> set[str]:
 
     plugins = set()
     for manifest in (harness.ROOT / "plugin_registry" / "plugins").glob("*/*/*/manifest.json"):
-        if capability in {c["id"] for c in json.loads(manifest.read_text()).get("capabilities", [])}:
-            plugins.add(manifest.parents[2].name)
+        declared = json.loads(manifest.read_text())
+        if capability in {c["id"] for c in declared.get("capabilities", [])}:
+            plugins.add(declared["id"])  # not the folder: `files/<version>/android` holds `files_android`
     return {device[0] for device in FLEET if plugins & set(device[3])}
 
 
