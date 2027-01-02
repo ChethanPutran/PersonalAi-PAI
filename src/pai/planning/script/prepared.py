@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 #: Metadata of one round of a step in a loop (set by the scheduler): ``{"parent", "index", "of"}``. Unlike an item of
 #: ``foreach``, a round may ask the user.
 SCRIPT_ROUND_KEY = "script_round"
+#: Metadata of a call the script makes inside ``try``: what to do when it fails is written there, so PAI does not.
+IN_TRY_KEY = "in_try"
 
 
 class StepOutcome(BaseModel):
