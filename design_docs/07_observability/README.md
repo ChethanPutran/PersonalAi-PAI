@@ -40,6 +40,7 @@ carries cost on LLM events.
 | [admin_alerts.md](admin_alerts.md) (PAI-OBS-010) | admin Alerts: fixed rules (device offline, provider failing, request failures, usage near limit, database, device resources, cloud server hours), history, feed entries (`/admin/alerts`) | Approved (as built) | Implemented (Verified) |
 | [pai_trace_package.md](pai_trace_package.md) (PAI-OBS-011) | the tracer, store, redaction and logging setup as the standalone `pai-trace` package | Approved (as built) | Implemented (Verified) |
 | [pai_code_review_package.md](pai_code_review_package.md) (PAI-OBS-013) | the code review engine and CLI as the standalone `pai-code-review` package | Approved (as built) | Implemented (Verified) |
+| [script_trace_view.md](script_trace_view.md) (PAI-OBS-014) | admin Traces Script tab: the lines of a script that run now, the values each call got, replay | Approved (as built) | Implemented (Verified) |
 | [pai_causal_package.md](pai_causal_package.md) (PAI-OBS-012) | the causal graph engine (builder, analyzer, compare, patterns, ledger) as the standalone `pai-causal` package; PAI's schema and rules stay in `pai.causal` | Approved (as built) | Implemented (Verified) |
 | [logging_and_health.md](logging_and_health.md) (PAI-OBS-006) | Loguru, resource monitor, system stats, health | Approved (as built) | Partially Implemented (not covered by tests run here) |
 
@@ -88,3 +89,4 @@ per-component span coverage listed in TRACING.md section 6 (not checked span by 
 | 2026-12-22 | 1.4 | Added pai_trace_package.md (PAI-OBS-011) |
 | 2026-12-22 | 1.5 | Added pai_code_review_package.md (PAI-OBS-013) |
 | 2026-12-22 | 1.5 | Added pai_causal_package.md (PAI-OBS-012) |
+| 2027-01-02 | 1.6 | Added script_trace_view.md (PAI-OBS-014) |

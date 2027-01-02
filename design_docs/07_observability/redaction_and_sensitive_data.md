@@ -48,3 +48,4 @@ Policy stated in TRACING.md: content (what a person typed, note/document/OCR tex
 |---|---|---|---|
 | 2026-12-11 | 1.0 | Initial document | Design docs system |
 | 2026-12-11 | 1.2 | Tool-result capture mode `tracing.tool_results` (hidden / declared / full, full refused in production) | Trace 194f5523 could not be diagnosed without the plugin output |
+| 2027-01-02 | 1.3 | With `full`, the values a script works out for a step are kept on `script.prepare:*` (`views.passed_values_view`); in the other modes only their source, kind and size, as before | The Script tab (PAI-OBS-014) |

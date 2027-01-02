@@ -175,6 +175,9 @@ class PreparesSteps(Protocol):
     def given(self) -> Mapping[str, str]:
         """Steps that are none of this plan: results of earlier plans the script uses, by their label there."""
 
+    def for_trace(self) -> dict[str, Any]:  # Any: JSON
+        """The script as the admin panel shows it: its lines, and where the call of each step stands."""
+
     async def prepare(self, task: TaskSpec, outcomes: Mapping[str, StepOutcome]) -> Prepared:
         """Whether ``task`` is needed, and the values of its open parameters. Raises ``ScriptStepError``."""
 
