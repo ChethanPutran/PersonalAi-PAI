@@ -13,18 +13,23 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
+from enum import StrEnum
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from pydantic import BaseModel, Field
 
+from pai.common.enums.llm import LLMRouteName
+from pai.common.enums.permission import Origin
 from pai.common.enums.planning import PlanLanguage, PlanningStrategyName
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.orchestrator import PlannedRun, RequestTurn, TaskOrchestrator
 from pai.orchestration.reply_composer import ReplyComposer
 from pai.orchestration.request_strategy import settle_strategy
+from pai.orchestration.step_repair import STEP_REPAIR_NOTE_ID
 from pai.planning.errors import CannotPlanError
 from pai.planning.planner import Planner
 from pai.planning.script import planner as script_planner
@@ -46,6 +51,31 @@ JSON_SETUP = {  # the best JSON setup of the earlier comparisons (PAI-ORCH-046, 
 _reasons: ContextVar[list[str] | None] = ContextVar("fallback_reasons", default=None)
 
 
+class Recovery(StrEnum):
+    """What is done about a failed step (PAI-ORCH-039 10.2)."""
+
+    TODAY = "today"  # exploring and one replan, as PAI is set up
+    REPAIR = "repair"  # step repair first, then the same
+
+
+class _Tasks:
+    """The devices as the task manager: it also says how a step failed, which repairing asks for."""
+
+    def __init__(self, home: Home) -> None:
+        self._home, self._classes, self.store = home, {}, SimpleNamespace(get=self._task)
+
+    def is_initialized(self) -> bool:
+        return True
+
+    async def run(self, task_spec: Any, context: Any, wait: bool = True) -> Any:
+        result = await self._home.run(task_spec, context, wait)
+        self._classes[result.task_id] = getattr(result, "failure_class", None)
+        return result
+
+    async def _task(self, task_id: str) -> Any:
+        return SimpleNamespace(failure_class=self._classes.get(task_id), requires_confirmation=False)
+
+
 class Outcome(BaseModel):
     """What came of sending a goal once."""
 
@@ -56,6 +86,9 @@ class Outcome(BaseModel):
     reported: bool = Field(description="A step failed, or nothing was planned: the user is told that it did not work.")
     asked: bool
     fallbacks: list[str] = Field(default_factory=list, description="Why scripts were given up for JSON.")
+    recovery: Recovery | None = None
+    repaired: int = Field(default=0, description="Steps corrected while their plan ran.")
+    repair_calls: int = Field(default=0, description="Model calls of step repair.")
     not_simulated: list[str] = Field(default_factory=list)
     calls: int
     tokens_in: int
@@ -119,9 +152,14 @@ async def build(tmp: Path, language: PlanLanguage) -> Planner:
 class WrittenReplies(Chat):
     """An orchestrator for one plan whose replies are written by the model, as the user gets them."""
 
-    def __init__(self, planner: Planner, home: Home) -> None:
+    def __init__(self, planner: Planner, home: Home, recovery: Recovery | None = None) -> None:
         super().__init__(planner, home)
         o, config = self.orchestrator, OrchestratorConfig()
+        self.origin: Origin | None = None
+        if recovery is not None:  # a person is there, and PAI's recovery is on as it is set up
+            self.origin = Origin.USER_DIRECT
+            o.task_manager = o.dag_scheduler.task_manager = _Tasks(home)
+            o.apply_repair_settings(OrchestratorConfig(step_repair=recovery is Recovery.REPAIR))
         o.prompts, o.prompt_guard = planner.goal_decomposer.prompts, planner.goal_decomposer.prompt_guard
         o.prompt_tracker, o.memory_manager, o.chat_repo = planner.goal_decomposer.prompt_tracker, None, None
         o.capability_router = planner.goal_decomposer.capability_router
@@ -156,7 +194,9 @@ class WrittenReplies(Chat):
         scripts = o.planner.plan_language is PlanLanguage.SCRIPT
         strategy = settle_strategy(o.strategies.get(PlanningStrategyName.AUTO), goal, scripts=scripts)
         context = ExecutionContext(
-            user_id=harness.USER_ID, session_id="s", request_id=str(uuid.uuid4()), source_device_id=fleet.LAPTOP
+            user_id=harness.USER_ID, session_id="s", request_id=str(uuid.uuid4()), source_device_id=fleet.LAPTOP,
+            origin=self.origin,
+            goal=goal,
         )
         request = {
             "user_id": harness.USER_ID,
@@ -171,11 +211,11 @@ class WrittenReplies(Chat):
         return result
 
 
-async def send(planner: Planner, goal: Goal, root: Path) -> Outcome:
+async def send(planner: Planner, goal: Goal, root: Path, recovery: Recovery | None = None) -> Outcome:
     """Send ``goal`` once. ``root``: an empty folder inside the one of ``folders_in``."""
     decomposer = planner.goal_decomposer
     home = Home(root=root, denied=goal.denied, llm=decomposer.llm, guard=decomposer.prompt_guard)
-    chat = WrittenReplies(planner, home)
+    chat = WrittenReplies(planner, home, recovery)
     reasons: list[str] = []
     token = _reasons.set(reasons)
     started = time.monotonic()
@@ -208,4 +248,11 @@ async def send(planner: Planner, goal: Goal, root: Path) -> Outcome:
         seconds=seconds,
         said=said,
         plans=chat.plans,
+        recovery=recovery,
+        repaired=sum(
+            len(one["output"]["say_which_values_were_replaced"])
+            for one in result.get("results", [])
+            if isinstance(one, dict) and one.get("task_id") == STEP_REPAIR_NOTE_ID
+        ),
+        repair_calls=len(log.of_route(LLMRouteName.PLANNER_STEP_REPAIR)),
     )
