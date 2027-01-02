@@ -140,7 +140,9 @@ _INJECTION_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 # Secret patterns — matched against LLM output
 # ============================================================================
 _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\bsk-[a-zA-Z0-9]{20,}\b"), "openai_key"),
+    # the kinds with a named prefix have "-" and "_" inside; without one only letters and digits, so that a long
+    # hyphenated word is not taken for a key
+    (re.compile(r"\bsk-(?:(?:proj|svcacct|admin|or-v1)-[A-Za-z0-9_\-]{20,}|[A-Za-z0-9]{20,}\b)"), "openai_key"),
     (re.compile(r"\bsk-ant-[a-zA-Z0-9\-_]{20,}\b"), "anthropic_key"),
     (re.compile(r"\bghp_[a-zA-Z0-9]{36,}\b"), "github_pat"),
     (re.compile(r"\bgithub_pat_[a-zA-Z0-9_]{60,}\b"), "github_pat_v2"),

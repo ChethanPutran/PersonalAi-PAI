@@ -232,7 +232,7 @@ Where this section and an earlier one differ, this section is the newer one. It 
 - Never proposed for bound, destructive, HIGH-risk or hard-to-undo tools, for a value the memory guard refuses **or changes** (it redacts a secret and still says allowed), or with quotes, backticks, angle brackets or a second line. The phrase must be in the user's own message.
 - Planner line `KNOWN NAME` (`goal_decomposition` v1.3.29, `planning.script` v1.10.0). A failed step that used the value makes the name stale.
 - Limits: a replan's replacement takes its value by reference, so proposals come from step repair; typing a name by hand on the page is not built; not measured on the execution scenarios.
-- Found while testing: `MemoryScanner` does not recognise an `sk-proj-...` key (hyphens); such a value would pass the guard.
+- Found while testing: `MemoryScanner` did not recognise an `sk-proj-...` key; fixed 2027-01-02 (ISS-0563).
 - Proven by `tests/memory/test_known_names.py`, `tests/server/test_learned_api.py`, `frontend/test/learned/learned_test.dart`.
 
 ## 13. Change History
