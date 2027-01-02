@@ -35,6 +35,9 @@ META_SUFFIX = ".json"
 MAX_META_BYTES = 16 * 1024
 DEFAULT_TTL_SECONDS = 3600.0
 MAX_PER_USER = 20
+#: Texts on their way from one step to the next (``pai.tasks.kept_values``), counted apart from the user's files.
+MAX_WORKING_PER_USER = 64
+_WORKING = "working"  # in ``origin``
 MAX_NAME_CHARS = 512
 MAX_MEDIA_TYPE_CHARS = 255
 MAX_CREATED_BYTES = 256 * 1024
@@ -169,13 +172,18 @@ class ArtifactStore:
         if kept or dropped:
             logger.info("ArtifactStore: restored {} file(s) after a restart, removed {}", kept, dropped)
 
+    def _check_room(self, user_id: str, *, working: bool) -> None:
+        limit = MAX_WORKING_PER_USER if working else MAX_PER_USER
+        held = sum(a.user_id == user_id and bool((a.origin or {}).get(_WORKING)) is working for a in self._items.values())
+        if held >= limit:
+            raise ArtifactError(f"you already have {limit} files held for tasks; wait for them to expire")
+
     def add(
         self, user_id: str, blob: Path, *, name: str, sha256: str, size: int, origin: dict[str, Any] | None = None
     ) -> Artifact:
         """Take ownership of `blob` (moved, not copied)."""
         self.sweep()
-        if sum(1 for a in self._items.values() if a.user_id == user_id) >= MAX_PER_USER:
-            raise ArtifactError(f"you already have {MAX_PER_USER} files held for tasks; wait for them to expire")
+        self._check_room(user_id, working=bool((origin or {}).get(_WORKING)))
         art_id = f"art_{uuid.uuid4().hex[:16]}"
         dest = self._dir / art_id
         os.replace(blob, dest)
@@ -199,8 +207,14 @@ class ArtifactStore:
         self._items[art_id] = art
         return art
 
-    def create(self, user_id: str, data: bytes, *, name: str, origin: dict[str, Any] | None = None) -> Artifact:
-        """A file the SERVER made (artifact.create): written here, then held exactly like one a device staged."""
+    def create(
+        self, user_id: str, data: bytes, *, name: str, origin: dict[str, Any] | None = None, working: bool = False
+    ) -> Artifact:
+        """A file the SERVER made (artifact.create): written here, then held exactly like one a device staged.
+
+        ``working``: a text between two steps and no file of the user."""
+        if working:
+            origin = {**(origin or {}), _WORKING: True}
         if len(data) > MAX_CREATED_BYTES:
             raise ArtifactError(f"a file made by a task can be at most {MAX_CREATED_BYTES // 1024} KiB")
         tmp = self._dir / f"art_tmp_{uuid.uuid4().hex[:16]}"

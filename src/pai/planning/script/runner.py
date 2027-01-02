@@ -24,8 +24,8 @@ from pai.planning.artifacts import (
     is_file_param,
 )
 from pai.planning.goal_decomposer import fitted_parameters
+from pai.planning.large_values import CONTENT_PARAMETERS, READ_BY_MODEL, largest_value
 from pai.planning.models import ScriptCall, ScriptCallForm, TaskSpec
-from pai.planning.references import MAX_INLINE_BYTES
 from pai.planning.script.bound import LIST_CONTAINERS, BoundValue, bound_value, refused_in_script
 from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
@@ -33,7 +33,7 @@ from pai.planning.script.history import with_notes
 from pai.planning.script.host import RunHost, is_cut, seen
 from pai.planning.script.interpreter import arguments_of, printed
 from pai.planning.script.language import LANGUAGE_VERSION
-from pai.planning.script.model_text import READ_BY_MODEL, readable
+from pai.planning.script.model_text import readable
 from pai.planning.script.models import MissingReason, PreparedCall, Printed, ScriptFailure, ScriptLimits
 from pai.planning.script.prepared import (
     Blocked,
@@ -271,6 +271,8 @@ class ScriptRunner:
         values = self._fitted(task, call, values)
         if capability in READ_BY_MODEL:
             values = readable(capability, values, from_part=self._reads_a_part(call, run, outcomes))
+        if (content := values.get(CONTENT_PARAMETERS.get(capability, ""))) is not None:
+            self._check_not_half_a_file(call, run, content, outcomes)
         metadata: dict[str, Any] = {}
         records = [self._record_of(capability, name, value, call) for name, value in values.items()]
         bound = [name for name in values if bound_value(capability, name) is not None]
@@ -306,12 +308,30 @@ class ScriptRunner:
                 return True
         return False
 
+    def _check_not_half_a_file(
+        self, call: ScriptCall, run: PreparedCall, content: JsonValue, outcomes: Mapping[str, StepOutcome]
+    ) -> None:
+        """A file is not written with the beginning of a longer one as if that were all of it."""
+        for step in call.reads:
+            outcome, view = outcomes.get(step), self.view_of(step)
+            if outcome is None or not view.at_most:
+                continue
+            same = outcome.round(run.key.round)
+            for output in [same.output] if same is not None else outcome.outputs():
+                if is_cut(view, output) and isinstance(content, str) and str(seen(view, output)) in content:
+                    raise ScriptStepError(
+                        "value_is_a_part",
+                        call.line,
+                        f"only the first {view.at_most // 1000} KB of that file were read, so the new file would have a "
+                        "part of it. Copy a whole file with cp, or pick the lines with grep",
+                    )
+
     @staticmethod
     def _record_of(capability: str, name: str, value: JsonValue, call: ScriptCall) -> dict[str, Any]:
         """For the trace: where a value came from and what it is, never the value."""
         kind = describe_output(value)
-        if kind.size_bytes > MAX_INLINE_BYTES and name != READ_BY_MODEL.get(capability):  # that one is cut by now
-            raise ScriptStepError("value_too_large", call.line, f"`{name}` is longer than {MAX_INLINE_BYTES} bytes")
+        if kind.size_bytes > (limit := largest_value(capability, name)):
+            raise ScriptStepError("value_too_large", call.line, f"`{name}` is longer than {limit} bytes")
         return {"param": name, "from_steps": list(call.reads), "kind": kind.kind.value, "size_bytes": kind.size_bytes}
 
     def _check_bound(

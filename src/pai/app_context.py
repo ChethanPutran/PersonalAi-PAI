@@ -564,10 +564,12 @@ def create_app_context(config: Config) -> PAIAppContext:
         }
         return any(pid in installed for pid in FILES_PLUGIN_IDS)
 
+    from pai.tasks.kept_values import KeptValues
     from pai.transfer.artifacts import ArtifactStore
 
     artifact_store = ArtifactStore(_Path("data/artifacts"))
     artifact_store.start()
+    task_manager.kept_values = KeptValues(artifact_store)
     transfer_service = TransferService(
         directory=_Path("data/transfers"),
         devices=device_manager,

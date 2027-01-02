@@ -5,6 +5,7 @@ The request that failed on 2027-01-02 is among them (PAI-ORCH-047, ISS-0542).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,11 +13,12 @@ from typing import Any
 
 import pytest
 
+from pai.documents.structure import MAX_PARTS
 from pai.llm.models import LLMRequest
-from pai.llm.text_budget import DEFAULT_TEXT_CHARS, MAX_TEXT_CHARS
+from pai.llm.text_budget import DEFAULT_TEXT_CHARS
 from pai.orchestration.script_reply import SaidAs, answer_of
+from pai.planning.large_values import MAX_INLINE_BYTES, MAX_KEPT_BYTES
 from pai.planning.planning_inputs import PlanningInputs
-from pai.planning.references import MAX_INLINE_BYTES
 from pai.planning.script.host import is_cut, seen
 from pai.planning.script.models import Printed, ScriptLimits
 from pai.planning.script.runner import ScriptRunner
@@ -99,8 +101,10 @@ server.open("{REPORT}", "w").write(summary)
     await done(script, inputs, home)
     report = home.text_of(fleet.SERVER, REPORT)
     assert report.count("File: ") == report.count(NOT_EVERYTHING) == len(SIZES)
-    assert f"the first {DEFAULT_TEXT_CHARS:,} characters" in report
-    assert home.llm.given == [DEFAULT_TEXT_CHARS] * len(SIZES)
+    read = {int(number.replace(",", "")) for number in re.findall(r"the first ([\d,]+) characters", report)}
+    assert all(MAX_PARTS * DEFAULT_TEXT_CHARS - 1_000 < number <= READ_AT_MOST for number in read)
+    parts = [size for size in home.llm.given if size > DEFAULT_TEXT_CHARS - 100]
+    assert len(parts) == MAX_PARTS * len(SIZES) and max(parts) <= DEFAULT_TEXT_CHARS
 
 
 async def test_searching_finds_the_errors_wherever_they_are(inputs: PlanningInputs, logs: Logs) -> None:
@@ -177,7 +181,7 @@ async def test_a_file_of_any_size_is_read_as_far_as_was_promised(
 
 
 def test_what_a_script_reads_fits_what_it_may_hold() -> None:
-    assert MAX_INLINE_BYTES < READ_AT_MOST < ScriptLimits().max_value_chars
+    assert MAX_INLINE_BYTES < READ_AT_MOST < MAX_KEPT_BYTES <= ScriptLimits().max_value_chars
     hint = next(tool.hint for tool in SHELL_TOOLS if tool.name == "cat")
     assert f"first {READ_AT_MOST // 1000} KB" in hint
 
@@ -190,12 +194,49 @@ async def test_the_last_lines_of_a_huge_log(inputs: PlanningInputs, logs: Logs) 
     assert ran.printed.text.startswith("1 errors") and NOT_EVERYTHING not in ran.printed.text  # it asked for 2 lines
 
 
-async def test_letters_of_more_than_one_byte_are_counted_as_letters(inputs: PlanningInputs, logs: Logs) -> None:
+@pytest.mark.parametrize(("words", "whole"), [(12_000, True), (20_000, False)])
+async def test_letters_of_more_than_one_byte(words: int, whole: bool, inputs: PlanningInputs, logs: Logs) -> None:
+    """A file is read in bytes and a text in letters."""
     home = logs({})
-    (home.root / "server" / LOGS.lstrip("/") / "hindi.log").write_text("त्रुटि " * 12_000, encoding="utf-8")
+    (home.root / "server" / LOGS.lstrip("/") / "hindi.log").write_text("त्रुटि " * words, encoding="utf-8")
+    assert (words * len("त्रुटि ".encode()) < READ_AT_MOST) is whole
     ran = await done(f'print(summarize(server.cat("{LOGS}/hindi.log")))', inputs, home)
-    assert isinstance(ran.printed, Printed) and NOT_EVERYTHING in ran.printed.text
-    assert MAX_TEXT_CHARS < 12_000 * len("त्रुटि ")
+    assert isinstance(ran.printed, Printed) and (NOT_EVERYTHING not in ran.printed.text) is whole
+
+
+def _text_log(home: Home, name: str) -> None:
+    """A log of 200,000 bytes without a gap."""
+    path = home.root / "server" / LOGS.lstrip("/") / name
+    path.write_text((LINE * 4_000)[:200_000], encoding="utf-8")
+
+
+async def test_a_text_over_64_kb_gets_into_a_file(inputs: PlanningInputs, logs: Logs) -> None:
+    home = logs({})
+    _text_log(home, "app.log")
+    script = f'server.open("/data/pai/copy.txt", "w").write(server.cat("{LOGS}/app.log") + "end")'
+    await done(script, inputs, home)
+    assert len(home.text_of(fleet.SERVER, "/data/pai/copy.txt")) == 200_003
+
+
+async def test_the_first_lines_of_a_huge_log_may_be_saved(inputs: PlanningInputs, logs: Logs) -> None:
+    home = logs({"app.log": SIZES["app.log"]})
+    script = f'server.open("/data/pai/first.txt", "w").write(server.cat("{LOGS}/app.log")[:500])'
+    await done(script, inputs, home)
+    assert len(home.text_of(fleet.SERVER, "/data/pai/first.txt")) == 500
+
+
+async def test_a_text_no_step_may_hand_on(inputs: PlanningInputs, logs: Logs) -> None:
+    home = logs({})
+    _text_log(home, "app.log")
+    _text_log(home, "web.log")
+    script = f"""
+both = [server.cat(log.path) for log in server.ls("{LOGS}")]
+server.open("/data/pai/all.txt", "w").write(both[0])
+server.open("/data/pai/twice.txt", "w").write(both[0] + both[1][:60_000] + both[1][:60_000])
+"""
+    ran = await run(compiled(script, inputs), home)
+    assert "a text gets too long" in str(ran.result)
+    assert len(home.text_of(fleet.SERVER, "/data/pai/all.txt")) == 200_000
 
 
 async def test_a_text_that_is_kept_is_never_cut_in_silence(inputs: PlanningInputs, logs: Logs) -> None:
@@ -204,7 +245,7 @@ async def test_a_text_that_is_kept_is_never_cut_in_silence(inputs: PlanningInput
     ran = await run(compiled(script, inputs), home)
     assert ran.result.status != "completed"
     assert home.text_of(fleet.SERVER, "/data/pai/copy.txt") == ""
-    assert "longer than" in str(ran.result)
+    assert "value_is_a_part" in str(ran.result) and "with cp" in str(ran.result)
 
 
 async def test_only_the_summary_gets_the_remark(inputs: PlanningInputs, logs: Logs) -> None:

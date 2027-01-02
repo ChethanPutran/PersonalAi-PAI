@@ -16,6 +16,7 @@ from typing import Any
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _PAGE = re.compile(r"^\[page (\d+)\]\s*$")
 MAX_PARTS = 8  # model calls for one document at most (plus one to combine)
+_HEADINGS = 200  # characters for the lines "## Part 3" between the answers
 
 
 @dataclass
@@ -113,8 +114,10 @@ def pack(sections: list[Section], budget: int) -> list[str]:
                 if part:
                     pieces.append((head + part).strip())
                     part = ""
-                pieces.append((head + para[:room]).strip())
-                para = para[room:]
+                line_end = para.rfind("\n", room // 2, room)  # a line of a log stays in one piece
+                end = line_end + 1 if line_end > 0 else room
+                pieces.append((head + para[:end]).strip())
+                para = para[end:]
             if part and len(part) + len(para) + 2 > budget - len(head):
                 pieces.append((head + part).strip())
                 part = ""
@@ -150,22 +153,25 @@ async def summarize_sections(
         async with sem:
             r = await summarize(
                 piece,
-                f"This is part {i} of {len(used)} of a longer document. Summarize it for a reader who will "
+                f"This is part {i} of {len(used)} of a longer text. Answer for this part only, for a reader who will "
                 "combine the parts: keep names, figures, dates, decisions and the headings' topics. "
-                + (f"Overall request: {instruction}" if instruction else ""),
+                + (f"Overall request: {instruction}" if instruction else "Summarize it."),
             )
-            text: str = r["text"]
-            return text
+            found: str = r["text"]
+            return found[: (budget - _HEADINGS) // len(used)]  # together they are read in one call
 
     parts = await asyncio.gather(*(one(i + 1, p) for i, p in enumerate(used)))
     joined = "\n\n".join(f"## Part {i + 1}\n{t}" for i, t in enumerate(parts))
     final = await summarize(
         joined,
         (instruction or "Summarize the whole document: what it is about, the main points and anything notable.")
-        + " The text is a set of summaries of consecutive parts; write one summary of the whole document.",
+        + " The text holds the answers for the consecutive parts of one longer text. Give one answer for the whole of it, "
+        "and add up numbers that count the same thing in different parts.",
     )
     return {
-        **final,
+        "text": final["text"],
+        "input_chars": len(text),
+        "read_chars": min(len(text), sum(map(len, used))) if dropped else len(text),
         "parts": len(used),
         "sections": len(sections),
         "truncated": dropped > 0,

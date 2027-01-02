@@ -25,7 +25,7 @@ A restart today loses part of a running request and keeps another part, and the 
 | Tasks | Yes; unfinished ones are re-queued, a non-retryable one that reached a device is failed, never re-sent | `tasks` table, `TaskManager.recover_unfinished` |
 | Per-user task event stream (SSE replay) | **No** by default: in-memory ring buffer (`task_events.backend: memory`). `jetstream` exists and is tested but is off (`event_bus.nats_enabled: false`) | `task_log.py` |
 | Artifacts (server-produced and staged files) | **Yes since 2026-12-13** (sidecar metadata, TTL unchanged; ISS-0268); before it `start()` deleted every `art_*` file (ISS-0002) | `transfer/artifacts.py` |
-| Values passed between steps over 64 KiB | Never exist: `reference_too_large` (ISS-0001) | `planning/references.py` |
+| Values passed between steps over 64 KiB | Texts are kept in the `ArtifactStore` for an hour and survive a restart; other values never exist (`reference_too_large`) | `tasks/kept_values.py`, `planning/references.py` |
 | What the staged planner saw between stages, approvals, taint | No (approvals deliberately so) | in memory |
 | A resumed request | Only when the user calls `POST /plans/{id}/resume`; nothing resumes one by itself | `plans/resume.py` |
 

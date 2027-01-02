@@ -241,11 +241,12 @@ class LLMRouter:
         self.context.configure(cfg, registry_windows)
         self._text_seconds = float(getattr(cfg, "text_seconds", self._text_seconds))
 
-    def _record_pace(self, provider: str, request: LLMRequest, seconds: float) -> None:
-        """Note how fast the model got through a prompt. A router built without a pace (a test double) notes nothing."""
+    def _measured(self, provider: str, request: LLMRequest) -> contextlib.AbstractContextManager[None]:
+        """Notes how fast the model gets through a prompt. A router built without a pace (a test double) notes nothing."""
         pace: ReadingPace | None = getattr(self, "_pace", None)
-        if pace is not None:
-            pace.record(provider, self._model_name(request), sum(len(m.content or "") for m in request.messages), seconds)
+        if pace is None:
+            return contextlib.nullcontext()
+        return pace.measured(provider, self._model_name(request), sum(len(m.content or "") for m in request.messages))
 
     def text_limit(self, route: LLMRouteName) -> int:
         """How many characters of a text one call on ``route`` may read: what fits the model and the time for it."""
@@ -691,7 +692,7 @@ class LLMRouter:
             t0 = time.perf_counter()
             try:
                 span.set_attribute("schema_constrained", constrained)
-                with _route_scope(route, request):
+                with _route_scope(route, request), self._measured(selected_route.provider, request):
                     try:
                         response = await provider.generate(request)
                     except Exception as exc:
@@ -714,7 +715,6 @@ class LLMRouter:
                 span.set_attribute("response_length", len(response.content))
                 _usage_attrs(span, response)
                 self._record_outcome(route, selected_route.provider, str(request.model), None)
-                self._record_pace(selected_route.provider, request, time.perf_counter() - t0)
                 return response
             except Exception as exc:
                 span.set_error(f"{type(exc).__name__}: {exc}")
