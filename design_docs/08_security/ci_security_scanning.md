@@ -94,3 +94,14 @@ The baseline (`scripts/lint_baseline/pip_audit.json`) has chromadb (3), orjson (
 
 - The type ratchet installs `types-regex` with `mypy`; without it every pull request failed on `import regex` (ISS-0551).
 - The unused ChromaDB server left `docker/docker-compose.yml` (ISS-0550). The `chromadb` library advisories of section 12 stay in the baseline: PAI uses the embedded store.
+
+## 14. Dependabot alerts read 2027-01-02
+
+Eleven open alerts on `main`, three packages.
+
+- **Pillow** (CVE-2026-137940, `ImageMath`; PAI does not call it): 13.1.0 came out that day and is outside the affected range. Locked, and removed from the baseline.
+- **orjson** (4, one critical): still unfixed in 3.13.0, the newest. In the installed packages only chromadb's HTTP client and server call it (`chromadb/api`, `chromadb/server`); PAI runs the embedded `PersistentClient`, so no request data reaches it. PAI's own code does not import it.
+- **chromadb** (6 entries for 3 advisories, two critical or high per manifest): all are about its authenticated HTTP server (authorization, `trust_remote_code` through the API). PAI runs no such server (ISS-0550). No fixed release.
+
+Re-read when either package releases, or before anything starts a chromadb server or imports orjson.
+
