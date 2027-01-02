@@ -9,8 +9,8 @@ from pai.planning.planning_inputs import PlanningInputs
 from tests.planning.live import fleet
 from tests.planning.script.fleet_kit import check, fleet_inputs, texts
 
-LS = "from datetime import datetime, timedelta\nfs = server.ls('/a')\n"
-COUNTS = "n = {}\nfor f in server.ls('/a'):\n    n[f.path] = server.grep_count('E', f.path)\n"
+LS = "from datetime import datetime, timedelta\nfs = server.ls('/data/pai')\n"
+COUNTS = "n = {}\nfor f in server.ls('/data/pai'):\n    n[f.path] = server.grep_count('E', f.path)\n"
 MORE_WORK = "\nprint(server.df())\nprint(server.free())"
 LOG = "ERROR lines in /a/x.log"
 REPORT = "a daily report on my server in /a/report"
@@ -27,18 +27,18 @@ GOOD = [
     ("server.docker.stop('web')\nserver.docker.start('db')", "stop web and start db"),
     ("server.docker.stop('db')\nserver.cp('/a', '/b.bak')\nserver.docker.start('db')", "stop db, copy /a to /b.bak, start db"),
     ("print(server.docker.ps()[0].name)", ""),
-    ("fs = server.ls('/a')\nprint(sum(f.size for f in fs) / len(fs), fs[0].size / 2)", ""),
+    ("fs = server.ls('/data/pai')\nprint(sum(f.size for f in fs) / len(fs), fs[0].size / 2)", ""),
     ("location = phone.location.get()\nprint(location.latitude)", ""),
     ("print(server.open('/a.txt').read())", "read /a.txt"),
     ("with laptop.open('/a.txt', 'w') as f:\n    f.write('x')", "write x to /a.txt on my laptop"),
-    ("fs = server.ls('/a')\nbig = max(fs, key=lambda f: f.size)\nprint(server.cat(big.path, tail=20))", ""),
+    ("fs = server.ls('/data/pai')\nbig = max(fs, key=lambda f: f.size)\nprint(server.cat(big.path, tail=20))", ""),
     ("server.send('/a.txt', to=laptop)", "send /a.txt to my laptop"),
     ("import maps\nnotes.create(title='a', body='b')", ""),
     ("print(phone.contacts.search(query='x').contacts[0].name)", ""),
     ("print(contacts.search(query='x').contacts[0].name)", ""),
     ("m = maps.search_nearby('a', 'b')\nprint(m.results[0].name)", ""),
     ("ask('which?')", ""),
-    ("import maps\nfrom server import ls\nserver.ls('/data')", ""),
+    ("import maps\nfrom server import ls\nserver.ls('/data/pai')", ""),
     ("@every('weekday 08:00')\ndef pills():\n    phone.notify('Pills', 'Take them')", ""),
     ("@at('15:00', tz='Asia/Tokyo')\ndef call():\n    phone.notify('Call', 'office')", ""),
     ("laptop.send(laptop.documents + '/a.pdf', to=phone)", "send a.pdf from my laptop to my phone"),
@@ -80,7 +80,7 @@ GOOD = [
     (LS + "print([f.name for f in fs if f.modified >= datetime.now() - timedelta(days=2)])", ""),
     (COUNTS + "w = max(n, key=n.get, default=None)" + MORE_WORK, ""),
     (COUNTS + "if n:\n    print(max(n, key=n.get))" + MORE_WORK, ""),
-    ("print(max(server.ls('/a'), key=lambda f: f.size).name)", ""),
+    ("print(max(server.ls('/data/pai'), key=lambda f: f.size).name)", ""),
     ("print(max([1, 2]))" + MORE_WORK, ""),
     ("desktop.cat('/a.txt')", "show /a.txt"),
     ("print(device.list())", "is my laptop online?"),
@@ -125,7 +125,7 @@ BAD = [
     ("phone = 'x'\nlaptop.notify('A', phone)", "", "for anything else use `my_phone`"),
     ("print(server.docker.ps()[0].nme)", "", "no field `nme`"),
     ("notes.create(body='x')", "", "missing title"),
-    ("print([f.sise for f in server.ls('/a')])", "", "no field `sise`"),
+    ("print([f.sise for f in server.ls('/data/pai')])", "", "no field `sise`"),
     ("print(server.docker.logs('web').text)", "", "no field `text`"),
     ("server.send('/a.txt', to='bob')", "send /a.txt", "is a device: server, laptop, phone"),
     ("server.send('/a.txt', to=server)", "send /a.txt", "another device"),
@@ -358,3 +358,95 @@ def test_other_ways_to_write_in_a_loop(script: str, inputs: PlanningInputs) -> N
 def test_other_texts_are_summarized(text: str, goal: str, inputs: PlanningInputs) -> None:
     script = f"for log in server.ls('/data/pai', pattern='*.log'):\n    print(summarize({text}))"
     assert check(script, inputs, goal) == []
+
+
+_KINDS = "count the errors by kind in the PAI logs on my server"
+_EACH = "for log in server.ls('/data/pai/logs', pattern='*.log'):\n    "
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        _EACH + "print(log.name, server.grep_count('ERROR', log.path))",
+        "texts = []\n" + _EACH + "texts.append(server.cat(log.path))\nprint(texts)",
+        "print(server.grep('ERROR', '/data/pai/logs/app.log'))",
+    ],
+)
+def test_kinds_of_errors_are_told_apart_by_the_tool_that_counts_them(script: str, inputs: PlanningInputs) -> None:
+    found = texts(check(script, inputs, _KINDS))
+    assert "does not tell them apart" in found and "server.grep_groups(" in found
+    assert "does not tell them apart" not in texts(check(script, inputs, "how many errors are in the logs on my server"))
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "for line in found.splitlines():\n        print(line)",
+        "print(found.split('ERROR')[1])",
+        "print(re.findall('ERROR (.*)', found))",
+        "for one in found:\n        print(one)",
+    ],
+)
+def test_the_counted_kinds_are_not_taken_apart(use: str, inputs: PlanningInputs) -> None:
+    script = "import re\n" + _EACH + f"found = server.grep_groups('ERROR', log.path)\n    {use}"
+    assert "loses the numbers" in texts(check(script, inputs, _KINDS))
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        _EACH + "print(log.name, server.grep_groups('ERROR', log.path))",
+        "print(server.grep_groups('error', '/data/pai/logs', ignore_case=True))",
+        _EACH + "found = server.grep_groups('ERROR', log.path)\n    if found:\n        print(summarize(found))",
+    ],
+)
+def test_the_counted_kinds_are_printed_as_they_are(script: str, inputs: PlanningInputs) -> None:
+    assert check(script, inputs, _KINDS) == []
+
+
+def test_a_word_of_the_goal_is_no_name_of_a_log(inputs: PlanningInputs) -> None:
+    script = "for log in server.ls('/data/pai/logs', pattern='PAI*.log'):\n    print(server.grep_groups('ERROR', log.path))"
+    assert "nobody said that a file is called PAI*.log" in texts(check(script, inputs, _KINDS))
+    assert check(script, inputs, "count the errors by kind in the logs pai-*.log on my server") == []
+
+
+def test_every_match_in_a_log_is_not_looked_for_in_its_first_part(inputs: PlanningInputs) -> None:
+    """ISS-0557: the text went through a list, and the numbers of the first 250 KB were given as those of the log."""
+    script = (
+        "import re\ntexts = []\n" + _EACH + "texts.append(server.cat(log.path))\n"
+        "for text in texts:\n    print(len(re.findall('ERROR', text)))"
+    )
+    found = texts(check(script, inputs, "how many errors are in the logs on my server"))
+    assert "only the first 250 KB" in found and "server.grep_count" in found
+    last = script.replace("log.path)", "log.path, tail=100)")
+    assert check(last, inputs, "how many errors are in the last 100 lines of the logs on my server") == []
+
+
+def test_a_loop_over_a_text_goes_through_its_letters(inputs: PlanningInputs) -> None:
+    script = "for line in server.cat('/data/pai/a.txt'):\n    print(line)"
+    assert ".splitlines()" in texts(check(script, inputs, "show /data/pai/a.txt line by line"))
+
+
+def test_a_folder_pai_may_not_use_is_not_looked_at(inputs: PlanningInputs) -> None:
+    found = texts(check("print(server.cat(server.home + '/pai.log'))", inputs, "what does pai.log on my server say"))
+    assert "its folders there are" in found
+
+
+def test_a_document_is_not_on_the_device_that_should_open_it(inputs: PlanningInputs) -> None:
+    goal = "make a checklist file and open it on my laptop"
+    script = "made = document.create(name='list.txt', content='one')\nlaptop.app.open(url=made.name)"
+    assert 'laptop.open(path, "w").write(text), then open that path' in texts(check(script, inputs, goal))
+    script = "path = laptop.documents + '/list.txt'\nlaptop.open(path, 'w').write('one')\nlaptop.app.open(url=path)"
+    assert check(script, inputs, goal) == []
+
+
+def test_a_script_that_only_looks_is_told_the_one_line_that_counts(inputs: PlanningInputs) -> None:
+    """A list of mistakes hid the line, and three drafts were refused for one thing after another."""
+    script = "found = server.grep_groups('PAI', server.home + '/pai.log')\nfor line in found.splitlines():\n    print(line)"
+    [issue] = check(script, inputs, _KINDS)
+    assert "server.grep_groups(\"error\"" in issue.hint and "may not use files" in issue.text
+
+
+def test_looking_for_a_log_by_a_guessed_name_is_refused_too(inputs: PlanningInputs) -> None:
+    script = "server.ls('/data/pai', pattern='pai.log', type='file')\nmore('count the errors by kind')"
+    assert "nobody said that a file is called pai.log" in texts(check(script, inputs, _KINDS))

@@ -24,6 +24,7 @@ from pai.orchestration.outcome_check import (
     NOTE_FLAG_FIELDS,
     NOTE_LIST_FIELDS,
 )
+from pai.planning.foreach import is_fan_out_result
 
 NOTHING_FOUND = "nothing found"
 REPORTED_FAILURE = "reported it did not work"
@@ -118,6 +119,15 @@ def _mapping(output: Mapping[str, Any]) -> str | None:
     return None
 
 
+def _times(rounds: Mapping[str, Any]) -> str | None:
+    """Of a step that ran once per item: ``3 times``, ``2 of 3 times, 1 failed``."""
+    count, ok, failed = rounds["count"], rounds["ok"], rounds["failed"]
+    if not (_is_int(count) and _is_int(ok) and _is_int(failed)):
+        return None
+    times = "once" if count == 1 else f"{count} times"
+    return f"{ok} of {times}, {failed} failed" if failed and count > 1 else times
+
+
 def summarize_output(output: Any) -> str | None:
     """The activity-feed line for a step that finished successfully, or None when the output says nothing countable.
 
@@ -128,6 +138,8 @@ def summarize_output(output: Any) -> str | None:
     """
     if isinstance(output, Mapping) and output.get("ok") is False:
         return REPORTED_FAILURE
+    if is_fan_out_result(output):
+        return _times(output)
     inner = _unwrap(output)
     if isinstance(inner, Mapping) and inner.get("ok") is False:
         return REPORTED_FAILURE

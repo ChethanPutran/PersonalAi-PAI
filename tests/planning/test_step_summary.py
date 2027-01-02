@@ -33,6 +33,9 @@ from pai.planning.step_summary import MAX_SUMMARY_CHARS, NOTHING_FOUND, REPORTED
         ({"id": "n1", "title": "Milk", "body": "", "tags": ["shopping"], "links": []}, NOTHING_FOUND),
         ({"tags": [{"tag": "shopping", "notes": 2}]}, "1 tag"),
         ({"text": "- a\n- b", "count": 2, "missing_fields": []}, "2 lines"),
+        ({"count": 3, "ok": 3, "failed": 0, "results": [{}, {}, {}]}, "3 times"),
+        ({"count": 3, "ok": 2, "failed": 1, "results": [{}, {}, {}]}, "2 of 3 times, 1 failed"),
+        ({"count": 1, "ok": 1, "failed": 0, "results": [{}]}, "once"),
     ],
 )
 def test_the_line_says_what_the_step_produced(output, line):

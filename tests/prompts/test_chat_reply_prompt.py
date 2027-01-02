@@ -322,3 +322,10 @@ def test_the_rule_for_a_part_is_there_only_with_such_a_line():
     assert "the answer is the number that exist" in part and "Never call a part everything" in part
     other = _render_with_profile(**kw, outcome_block="- t1 notes.list: NOTHING FOUND: it ran and found nothing")
     assert "GOAL CHECK" in other and "ONLY A PART" not in other
+
+
+def test_what_was_not_read_of_a_file_is_not_said_to_be_missing():
+    """ISS-0557: the errors were behind the part that was read, and the answer said there were none."""
+    kw = {"prior_results_block": '{"capability": "files.read", "status": "completed"}', "steps_block": "- files.read"}
+    out = _render_with_profile(**kw, outcome_block="- c2 files.read: ONLY A PART: the start of 3 of 3 files, 750 KB of 37 MB")
+    assert "never say\nthat something is not in the file" in out and "never give a count from it as the count" in out

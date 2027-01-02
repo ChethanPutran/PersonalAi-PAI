@@ -29,7 +29,7 @@ from pai.planning.script.loops import Loops
 from pai.planning.script.models import ScriptIssue
 from pai.planning.script.program import NameKind, Program, open_mode
 from pai.planning.script.reader import Reading, UsedCall, read_script
-from pai.planning.script.shell_names import CREATE_FILE, KEEP_FILE, READ_AT_MOST, READ_FILE, WRITE_FILE
+from pai.planning.script.shell_names import CREATE_FILE, KEEP_FILE, OPENS_IN_AN_APP, READ_AT_MOST, READ_FILE, WRITE_FILE
 from pai.planning.script.table import takes_file
 from pai.planning.script.when import AT, TIME_EXAMPLES, is_time, other_form
 from pai.planning.stage_first import only_reads
@@ -67,7 +67,15 @@ _MOVE = "files.move"
 _MAKE_FOLDER = "files.mkdir"
 _SEND = "transfer.send"
 _LIST = "files.list"
+_SEARCH = "files.grep"
+_GROUP = "files.grep_groups"
+#: Not in a folder PAI may use, these fail on the device. A search or a listing may also get a folder.
+_LOOKS_AT_PATH = frozenset({READ_FILE, _LIST, _SEARCH, _GROUP, "files.count", "files.stat", "files.hash"})
+#: They take a text apart.
+_TAKE_APART = frozenset({"split", "rsplit", "splitlines", "partition"})
+_FINDS = frozenset({"re.findall", "re.finditer", "re.search", "re.match", "re.split"})
 _DOCUMENTS = "document."
+_KEEPS = frozenset({KEEP_FILE, "document.create", "document.write"})
 _NAME = "name"  # of a listed file, without its folder
 _STOP, _START, _RESTART = "docker.stop", "docker.start", "docker.restart"
 _DEVICE_LIST = "device.list"
@@ -93,6 +101,12 @@ _MEANT_FILE = {_SEND: "path", _DELETE: "path", _COPY: "source", _MOVE: "source"}
 _MAKES_PATH = {WRITE_FILE: "path", CREATE_FILE: "path", _MAKE_FOLDER: "path", _COPY: "dest", _MOVE: "dest"}
 
 _NEW_FILE = "w"
+#: "count the errors by kind", "which types of errors": one number for all of them is no answer.
+_KIND_WORDS = re.compile(
+    r"\b(?:by|per|for each|of each|each) (?:kind|type|category|class|sort)\b|\b(?:kinds|types|categories|sorts) of\b"
+    r"|\bgroup(?:ed|s)?\b|\b(?:what|which|different|most common|most frequent) (?:\w+ )?(?:errors|warnings|problems)\b",
+    re.IGNORECASE,
+)
 _LOG_WORDS = re.compile(r"\blogs?\b", re.IGNORECASE)
 _ERROR_WORDS = re.compile(r"\b(errors?|warnings?|exceptions?|failures?|fail(?:ed|s)?|crash\w*|problems?)\b", re.IGNORECASE)
 _PATH_IN_TEXT = re.compile(r"(?<![\w.~])/[\w./-]+")
@@ -149,6 +163,8 @@ class _ToolChecker:
             if call.capability == _SUMMARIZE and "text" in call.arguments:
                 self._check_not_the_goal(call.node, call.arguments["text"], "this is the user's question and no text")
                 self._check_errors_of_a_log(call)
+            if call.capability in OPENS_IN_AN_APP:
+                self._check_opened_document(call)
             if call.capability.startswith(_DOCUMENTS):
                 self._check_document(call)
             if self._words.looked:
@@ -156,7 +172,7 @@ class _ToolChecker:
             if call.scheduled:
                 self._check_scheduled(call)
         self._check_targets()
-        self._check_folders_written_to()
+        self._check_folders_used()
         self._check_written_over()
         for node in ast.walk(self._program.tree):
             check = _NODE_CHECKS.get(type(node))
@@ -165,6 +181,7 @@ class _ToolChecker:
         self._check_unused_results()
         self._check_stop_then_start()
         self._check_whole_goal()
+        self._check_kinds_of_errors()
 
     # -------------------------------------------------------------- arguments
 
@@ -354,6 +371,16 @@ class _ToolChecker:
                 call.node,
                 f"{path} is a file on a device, and `{call.name}` only knows files that were uploaded to PAI",
                 f"{readers[0].name if len(readers) == 1 else '<device>'}.cat(path) reads it; split its lines yourself",
+            )
+
+    def _check_opened_document(self, call: UsedCall) -> None:
+        """``laptop.app.open(url=document.create(...).name)``: what is in PAI's Documents is not on the laptop."""
+        kept = {one.node for one in self._own if one.capability in _KEEPS}
+        if any(known.calls & kept for known in call.values.values()):
+            self.reading.issue(
+                call.node,
+                f"PAI keeps that file in Documents, so it is not on {call.device or 'the device'} and no app there opens it",
+                f'write it there instead: {call.device or "<device>"}.{OPEN}(path, "w").write(text), then open that path',
             )
 
     def _check_folder_of_other_device(self, call: UsedCall) -> None:
@@ -559,12 +586,24 @@ class _ToolChecker:
             first = self._kind(node.args[0]) if node.args else None
             if reference.name == "datetime.fromisoformat" and first is not None and first.type is KindType.DATETIME:
                 self.reading.issue(node, "this field is a datetime already", "use it as it is")
+            if reference.name == "re.findall" and len(node.args) > 1 and _LOG_WORDS.search(self._words.goal):
+                self._check_found_in_part(node, node.args[1])
         elif reference is not None and reference.name == ASK:
             self._check_not_the_goal(node, node.args[0], "the user asked this, so do not ask it back")
         elif isinstance(node.func, ast.Attribute) and node.func.attr == "count":
             kind = self._kind(node.func.value)
             if kind is not None and kind.first_part_of_file:
                 self._say_part_of_file(node, "count the lines with {}.grep_count(pattern, path)")
+
+    def _check_found_in_part(self, node: ast.Call, text: ast.expr) -> None:
+        """Every match in a log, looked for in the text ``cat`` gave. Also when the text went through a list."""
+        known = self.reading.values.get(text)
+        whole = {"head", "tail"}  # as much as the script asked for
+        reads = [one for one in self.reading.calls if known is not None and one.node in known.calls]
+        cut = {one.device for one in reads if one.capability == READ_FILE and not whole & one.arguments.keys()}
+        if cut:
+            instead = "find the lines with {0}.grep(pattern, path), or count them with {0}.grep_count(pattern, path)"
+            self._say_part_of_file(node, instead, cut)
 
     def _check_not_the_goal(
         self, node: ast.Call, text: ast.expr, problem: str, hint: str = 'answer it yourself: print("...")'
@@ -585,19 +624,117 @@ class _ToolChecker:
                     "write the text you have read above, word for word",
                 )
 
-    def _check_folders_written_to(self) -> None:
-        """A new file is in a folder PAI may use."""
+    def _check_folders_used(self) -> None:
+        """A file is in a folder PAI may use, unless the user named the place."""
         for call in self._own:
             path, device = call.text("path"), call.found.device
-            if call.capability != WRITE_FILE or path is None or device is None or self.reading.has_issue_at(call.node):
+            looks = call.capability in _LOOKS_AT_PATH
+            if not looks and call.capability != WRITE_FILE:
                 continue
-            is_named = any(path.startswith(known) for known in self._goal_paths)
-            if not is_named and not is_allowed(path, device):
+            if path is None or device is None or self.reading.has_issue_at(call.node):
+                continue
+            if not self._is_named(path) and not is_allowed(path, device):
                 self.reading.issue(
                     call.node,
                     f"PAI may not use files in {posixpath.dirname(path)} on {device.name}",
-                    f"its folders there are {', '.join(device.allowed)}",
+                    f"its folders there are {', '.join(device.allowed)}"
+                    + (". Find the file there first: ls(folder, recursive=True)" if looks else ""),
                 )
+
+    def _is_named(self, path: str) -> bool:
+        """Whether the user wrote this place."""
+        return any(path.startswith(known) for known in self._goal_paths)
+
+    def _check_kinds_of_errors(self) -> None:
+        """The goal asks which errors there are and how often. Code that looks for the kinds itself has to guess what a
+        line looks like, and ``cat`` gives it only the first part of a big log; ``grep_groups`` has counted all of them.
+
+        A script that only looks is told this one thing: it can be one line, and a list of mistakes hides that."""
+        goal = self._words.goal
+        if not all(words.search(goal) for words in (_LOG_WORDS, _ERROR_WORDS, _KIND_WORDS)):
+            return
+        places = {device.name for device in self._catalogue.places("grep_groups")}
+        problem = self._problem_with_kinds([call for call in self._own if call.device in places])
+        if problem is None:
+            return
+        if all(call.capability in _LOOKS_AT_PATH for call in self._own):
+            self.reading.issues.clear()
+        call, node, text = problem
+        self.reading.issue(
+            node,
+            text,
+            f"the whole script can be {self._search_of_all(call)}: it searches every file there, however big, and gives "
+            "each kind of line once with its exact number",
+        )
+
+    def _problem_with_kinds(self, calls: list[UsedCall]) -> tuple[UsedCall, ast.AST, str] | None:
+        """Why the script does not find the kinds of errors: the call, the place in the script and the words."""
+        for call in calls:
+            if name := self._guessed_log(call):
+                return call, call.node, f"nobody said that a file is called {name}"
+        grouped = [call for call in calls if call.capability == _GROUP]
+        if not grouped:
+            reads = [call for call in calls if call.capability in (READ_FILE, _SEARCH)]
+            text = "the goal asks for the kinds, and this does not tell them apart"
+            return (reads[0], reads[0].node, text) if reads else None
+        for call in grouped:
+            path, device = call.text("path"), call.found.device
+            if path is not None and device is not None and not is_allowed(path, device) and not self._is_named(path):
+                folder = posixpath.dirname(path)
+                return call, call.node, f"PAI may not use files in {folder} on {device.name}"
+        apart = self._groups_taken_apart({call.node for call in grouped})
+        text = "grep_groups has found and counted the kinds already, and taking its text apart loses the numbers"
+        return (grouped[0], apart, text) if apart is not None else None
+
+    def _search_of_all(self, call: UsedCall) -> str:
+        """The line that groups the errors of all logs where ``call`` looks."""
+        device = call.found.device
+        known = [path for path in self._goal_paths if device is not None and is_allowed(path, device)]
+        folder = f'"{known[0]}"' if known else "folder"
+        if not known and device is not None and device.allowed:
+            shown = next((name for name, path in device.folders.items() if path == device.allowed[0]), "")
+            folder = f"{device.name}.{shown}" if shown else f'"{device.allowed[0]}"'
+        return f'print({call.device}.grep_groups("error", {folder}, ignore_case=True))'
+
+    def _guessed_log(self, call: UsedCall) -> str:
+        """``PAI*.log`` of ``ls(folder, pattern="PAI*.log")`` for "the PAI logs": a word of the goal is no name of a
+        file, and when there is none the answer would be that there are no errors. Empty when somebody said it."""
+        pattern = call.text("pattern") or ""
+        name = re.match(r"[*?]*([A-Za-z][\w-]*)[*?]*\.", pattern)
+        if call.capability != _LIST or name is None:
+            return ""
+        said = re.search(rf"{re.escape(name[1])}[\w-]*[.*]", self._words.said, re.IGNORECASE)
+        return "" if said else pattern
+
+    def _groups_taken_apart(self, grouped: set[ast.Call]) -> ast.expr | None:
+        """The text of ``grep_groups`` where the script splits it, searches it or goes through it."""
+        for node in ast.walk(self._program.tree):
+            match node:
+                case ast.Call(func=ast.Attribute(value=value, attr=method)) if method in _TAKE_APART:
+                    text = value
+                case ast.Call(args=[_, value, *_]) if self._finds(node):
+                    text = value
+                case ast.For(iter=value) | ast.comprehension(iter=value):
+                    text = value
+                case _:
+                    continue
+            known = self.reading.values.get(text)
+            is_text = known is not None and known.kind is not None and known.kind.type is KindType.TEXT
+            if known is not None and is_text and known.calls & grouped:
+                return text
+        return None
+
+    def _finds(self, node: ast.Call) -> bool:
+        reference = self._program.references.get(node.func)
+        return reference is not None and reference.kind is NameKind.LIBRARY and reference.name in _FINDS
+
+    def _check_letters(self, node: ast.For | ast.comprehension) -> None:
+        """``for line in server.cat(path)`` goes through the letters of the text."""
+        known = self.reading.values.get(node.iter)
+        if known is not None and known.calls and known.kind is not None and known.kind.type is KindType.TEXT:
+            self.reading.issue(
+                node.iter, "this is one text, so the loop goes through its letters", "text.splitlines() gives its lines"
+            )
 
     def _check_written_over(self) -> None:
         """``for log in logs: open("report.txt", "w").write(...)`` keeps only what the last round wrote."""
@@ -632,8 +769,9 @@ class _ToolChecker:
                 f'{call.name}(found) if found else "no errors"',
             )
 
-    def _say_part_of_file(self, node: ast.AST, instead: str) -> None:
-        places = self._catalogue.places("grep")
+    def _say_part_of_file(self, node: ast.AST, instead: str, of: set[str] | None = None) -> None:
+        """``of``: the devices the text came from, when they are known."""
+        places = [device for device in self._catalogue.places("grep") if of is None or device.name in of]
         if places:
             self.reading.issue(
                 node,
@@ -804,4 +942,6 @@ _NODE_CHECKS: dict[type[ast.AST], Callable[..., None]] = {
     ast.ListComp: _ToolChecker._check_filter,
     ast.GeneratorExp: _ToolChecker._check_filter,
     ast.Subscript: _ToolChecker._check_word_of_text,
+    ast.For: _ToolChecker._check_letters,
+    ast.comprehension: _ToolChecker._check_letters,
 }

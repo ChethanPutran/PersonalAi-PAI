@@ -527,3 +527,63 @@ async def test_post_chat_reports_its_total_time(monkeypatch):
         idempotency_key=None,
     )
     assert out.elapsed_ms is not None and out.elapsed_ms >= 25
+
+
+async def test_a_loop_is_one_line_and_what_was_done_before_is_not_listed_again(monkeypatch):
+    """ISS-0559: three files read by a script that was written three times were thirteen lines."""
+    from pai.planning.dag_models import DagPlanStep, DagStartedEvent, DagTaskFinishedEvent, DagTaskStartedEvent
+
+    bus = FakeBus()
+    ctx = SimpleNamespace(
+        database=FakeDB(), orchestrator=SimpleNamespace(event_bus=bus, idempotency=IdempotencyRegistry())
+    )
+
+    async def fake_run_chat(request, user_id, orchestrator, db, *, request_id, reply_sink=None, uploads=None):
+        routing = {"request_id": request_id, "user_id": user_id, "session_id": "s1"}
+
+        async def emit(event_type, payload):
+            for h in bus.handlers(event_type):
+                await h(SimpleNamespace(event_type=event_type, data=payload.model_dump(mode="json")))
+
+        async def started(step):
+            await emit("dag.task_started", DagTaskStartedEvent(task_id=step, capability="files.read", **routing))
+
+        async def finished(step, status="completed", **more):
+            event = DagTaskFinishedEvent(task_id=step, capability="files.read", status=status, **more, **routing)
+            await emit("dag.task_finished", event)
+
+        def plan(*ids, goes_on=False):
+            steps = [DagPlanStep(task_id=i, capability="files.read", title=i) for i in ids]
+            return DagStartedEvent(
+                task_count=len(ids), max_concurrency=4, task_ids=[*ids], steps=steps, goes_on=goes_on, **routing
+            )
+
+        await emit("dag.started", plan("c1", "c2"))
+        for step in ("c2#0", "c2#1"):
+            await started(step)
+        for step in ("c2#0", "c2#1"):
+            await finished(step)
+        await finished("c2", summary="2 times")
+        await finished("c1", status="not_needed")
+        await emit("dag.started", plan("c3", "c4", "c5", "c6", goes_on=True))
+        await finished("c3", reused=True)
+        await finished("c4#0", reused=True)
+        await finished("c4", reused=True)
+        await finished("c5", status="not_needed")
+        await started("c6")
+        await finished("c6")
+        return chat_routes.ChatResponse(message="ok", status="completed", session_id="s1", tasks=[])
+
+    monkeypatch.setattr(chat_routes, "_run_chat", fake_run_chat)
+    http = SimpleNamespace(is_disconnected=lambda: asyncio.sleep(0, result=False))
+    body = chat_routes.ChatRequest(device_id="d", message="hi")
+    stream = await chat_routes.chat_stream(body, http, user_id="u", context=ctx, idempotency_key=None)
+    events = parse(await collect(stream))
+    assert [e for e, _ in events].count("plan") == 1
+    assert [(d["task_id"], d["state"]) for e, d in events if e == "step"] == [
+        ("c2", "running"),
+        ("c2", "completed"),
+        ("c1", "not_needed"),
+        ("c6", "running"),
+        ("c6", "completed"),
+    ]

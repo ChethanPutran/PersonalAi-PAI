@@ -88,6 +88,8 @@ class DagStartedEvent(DagEvent):
     # What will run, before anything runs (optional: older consumers read only the fields above).
     steps: list[DagPlanStep] = Field(default_factory=list)
     stage: int | None = None  # ExecutionContext.stage: a later stage or a replacement plan has its own number
+    # A script that was written again: its steps are also those of the script before, whose results it uses.
+    goes_on: bool = False
 
 
 class DagTaskStartedEvent(DagEvent):
@@ -105,6 +107,7 @@ class DagTaskFinishedEvent(DagEvent):
     title: str | None = None
     device_id: str | None = None  # the device that ran it (TaskResult.device_id), when known
     duration_ms: int | None = None  # wall time from its start event to its end; None when it never started here
+    reused: bool = False  # nothing ran: the same call of the script before had its result already
     summary: str | None = None  # what it produced, built in code from the output's shape (planning.step_summary)
     completed: int = 0
     failed: int = 0

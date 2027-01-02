@@ -39,8 +39,9 @@ from pai.orchestration.orchestrator import (
     TaskOrchestrator,
 )
 from pai.orchestration.streaming import ReplySink
-from pai.planning.dag_models import DagStartedEvent
+from pai.planning.dag_models import DagStartedEvent, NodeStatus
 from pai.planning.errors import CannotPlanError
+from pai.planning.foreach import CHILD_SEPARATOR
 from pai.planning.staging import CONTINUE_CAPABILITY_ID
 from pai.security.tokens.stream_ticket import authenticate_stream
 from pai.storage.models import ChatSessionModel
@@ -776,6 +777,9 @@ async def chat_stream(
             for s in dag.steps
             if not _is_internal_step(s.capability)
         ]
+        if dag.goes_on:  # most of them are steps the user has seen already: the others are listed as they start
+            return
+        listed.update(step.task_id for step in steps)
         if steps:
             hub.put(ChatStreamEvent.PLAN, StreamPlanFrame(steps=steps, stage=dag.stage).model_dump(mode="json"))
 
@@ -786,12 +790,21 @@ async def chat_stream(
         # Read field by field (not validated as a DagTask*Event): a frame missing a routing field still reaches the
         # page, as it always has.
         started = str(getattr(event, "event_type", "")).endswith("task_started")
+        # A step in a loop is one line, however many rounds it has: a round that starts means the step runs, and the
+        # step's own end says how they went.
+        task_id, _, is_round = str(d.get("task_id") or "").partition(CHILD_SEPARATOR)
+        if is_round and (not started or task_id in running):
+            return
+        if not started and task_id not in listed and (d.get("reused") or d.get("status") == NodeStatus.NOT_NEEDED):
+            return  # of a script that was written again: nothing ran
+        listed.add(task_id)
+        running.add(task_id)
         error, device_id, duration_ms = d.get("error"), d.get("device_id"), d.get("duration_ms")
         summary = d.get("summary")
         hub.put(
             ChatStreamEvent.STEP,
             StreamStepFrame(
-                task_id=str(d.get("task_id") or ""),
+                task_id=task_id,
                 capability=d.get("capability"),
                 state="running" if started else str(d.get("status") or "completed"),
                 error=str(error)[:_STEP_ERROR_MAX_CHARS] if error else None,
@@ -847,6 +860,8 @@ async def chat_stream(
             return
         hub.put(ChatStreamEvent.APPROVAL_GROUP, {"id": d.get("id"), "status": d.get("status"), "items": d.get("items")})
 
+    listed: set[str] = set()  # the steps the page shows
+    running: set[str] = set()  # those that started, or ended
     device_names = await _device_names(orchestrator, user_id)
     sub_id = await orchestrator.event_bus.subscribe("chat.status", _on_status)
     step_ids = [await orchestrator.event_bus.subscribe(EventType.DAG_STARTED.value, _on_plan)]

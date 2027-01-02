@@ -202,6 +202,11 @@ class ScriptCatalogue:
         """Whether ``name`` can be called."""
         return self.find(name) is not None
 
+    def opens_files(self, name: str) -> bool:
+        """Whether ``name`` works like Python's ``open``: ``laptop.open``, and not ``laptop.app.open``."""
+        found = self.find(name)
+        return found is not None and found.tool.name == OPEN
+
     def is_namespace(self, name: str) -> bool:
         """Whether ``name`` is a device or a tool family."""
         return self._main_name(name) in self._namespaces
@@ -235,6 +240,11 @@ class ScriptCatalogue:
             return f'{device.name}.{OPEN}(path, "w").{WRITE_METHOD}(text)'
         if not rest:
             return f"{device.name} is a device: {device.name}.ls(path)"
+        if rest == WRITE_FILE and self.opens_files(f"{device.name}.{OPEN}"):
+            return f'{device.name}.{OPEN}(path, "w").{WRITE_METHOD}(text) writes a file'
+        called = [tool for tool, places in self._where.items() if device in places and self.tools[tool].capability == rest]
+        if called:  # "files.read" is what PAI calls it, a script says "cat"
+            return f"it is {device.name}.{called[0]}({', '.join(self.parameters(f'{device.name}.{called[0]}'))})"
         here = [tool for tool, places in self._where.items() if device in places]
         same_end = [tool for tool in here if tool.endswith(f".{rest}")]  # phone.info for phone.device.info
         close = self._family(rest, here) or same_end or (self._close(rest, here) if rest not in KnownFolder else [])

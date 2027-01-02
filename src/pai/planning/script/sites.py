@@ -358,8 +358,10 @@ class _Walk:
     def _loop(self, node: ast.For, control: _Sources, around: frozenset[Around]) -> None:
         self._value(node.iter, control, around)
         inside = control | self._sources(node.iter)
-        if self._guarded or any(self._may_end_loop(statement) for statement in node.body):
+        if self._guarded:
             inside |= self._anywhere(node)  # how many rounds there are depends on what happens in them
+        elif any(self._may_end_loop(statement) for statement in node.body):  # or on what decides about the `break`
+            inside = inside.union(*(self._anywhere(part) for part in node.body if self._may_leave(part)))
         self._assign(node.target, node.iter, inside, around, each=True)
         self.block(node.body, inside, around | {Around.LOOP})
         self.block(node.orelse, inside, around | {Around.CONDITION})

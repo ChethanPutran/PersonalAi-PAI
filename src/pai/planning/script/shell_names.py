@@ -110,6 +110,8 @@ def _may(name: str, target: str = "", **more: Any) -> ShellParameter:  # Any: fi
 
 _FILE_KINDS = {"kind": ("file", "dir")}
 _CONTAINER = (_need("container"),)
+#: Opening a file, a link or an app on a screen; ``url`` is the file or the link.
+OPENS_IN_AN_APP = frozenset({"app.open", "app.launch"})
 #: What a script gets of a file it reads without saying how much. Below the longest text a script may hold
 #: (``security.script.max_value_chars``), and far below what the Files plugins refuse to read in one go.
 READ_AT_MOST = 250_000

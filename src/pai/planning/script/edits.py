@@ -6,8 +6,8 @@ import ast
 from collections.abc import Iterable
 
 
-def replaced(text: str, new: Iterable[tuple[ast.expr, str]]) -> str:
-    """The script with other words in the place of these expressions. One over several lines stays as it is."""
+def replaced(text: str, new: Iterable[tuple[ast.expr | ast.keyword, str]]) -> str:
+    """The script with other words in the place of these expressions or ``name=value``. One over several lines stays as it is."""
     return _changed(
         text,
         [

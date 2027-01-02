@@ -434,3 +434,20 @@ def test_the_answer_written_before_the_step_is_not_used_for_a_part():
     o = orchestrator({"task_1": {"ok": True, "data": {"bytes_written": 9, "truncated": True}}})
     run(o, plan_with_answer())
     assert o.said == [] and "ONLY A PART" in o.composed[0]["outcome_block"]
+
+
+def test_a_part_in_a_round_of_a_loop_is_told():
+    cut, whole = {"content": "x", "truncated": True}, {"content": "y", "truncated": False}
+    rounds = [{"index": n, "ok": True, "output": one} for n, one in enumerate((cut, whole, cut))]
+    failed = {"index": 3, "ok": False, "output": None}
+    output = {"count": 4, "ok": 3, "failed": 1, "results": [*rounds, failed]}
+    told = check_outcome([entry("files.read", output)], {"files.read": READ})
+    assert render_outcome_block(told) == "- t1 files.read: ONLY A PART: cut off in 2 of 3 results"
+    output["results"] = [rounds[1]]
+    assert render_outcome_block(check_outcome([entry("files.read", output)], {"files.read": READ})) == ""
+
+
+def test_what_a_script_knows_about_its_results_is_told():
+    read = {**entry("files.read", {"content": "x", "truncated": False}), "spec_id": "c2"}
+    told = check_outcome([read], {"files.read": READ}, parts={"c2": "the first 250 KB of 12.4 MB"})
+    assert render_outcome_block(told) == "- c2 files.read: ONLY A PART: the first 250 KB of 12.4 MB"

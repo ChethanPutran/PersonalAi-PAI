@@ -680,3 +680,4 @@ are byte for byte those of before.
 | 1.23 | 2027-01-02 | `grep_groups` and `wc`, `grep_count` over everything (PAI-ORCH-047, step 2); a file started again in every round is refused (ISS-0546) |
 | 1.22 | 2027-01-02 | `document.open`: a file without a place goes to PAI's Documents (PAI-ORCH-047, section 6) |
 | 1.25 | 2027-01-02 | Lists of PAI's own tools are read as Python means them (4.5, ISS-0549). The tool list leaves out `truncated` (ISS-0552) |
+| 1.26 | 2027-01-02 | Only `<device>.open`, `document.open` and `temp.open` are Python's `open` (ISS-0558). Read as meant: `app.open(path)`, `laptop.shell(...)`, `files.write(...)`, `ls(name=...)`. A `break` that no call of its loop decides is planned (ISS-0557) |
