@@ -682,3 +682,4 @@ are byte for byte those of before.
 | 1.25 | 2027-01-02 | Lists of PAI's own tools are read as Python means them (4.5, ISS-0549). The tool list leaves out `truncated` (ISS-0552) |
 | 1.26 | 2027-01-02 | Only `<device>.open`, `document.open` and `temp.open` are Python's `open` (ISS-0558). Read as meant: `app.open(path)`, `laptop.shell(...)`, `files.write(...)`, `ls(name=...)`. A `break` that no call of its loop decides is planned (ISS-0557) |
 | 1.27 | 2027-01-02 | A script that looks in files for the log of a container is told to read it with `docker.logs` (ISS-0553) |
+| 1.28 | 2027-01-02 | A call made beside a `break` does not decide where its loop ends, so "find it, act on it, stop" is planned (ISS-0562) |
