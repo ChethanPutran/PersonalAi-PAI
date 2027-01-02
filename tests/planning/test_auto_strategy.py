@@ -103,7 +103,7 @@ def test_a_script_may_always_look_first():
 
 def test_a_configured_strategy_is_never_changed_by_the_goal():
     o = _orchestrator()
-    o.strategies = build_registry(OrchestratorConfig())
+    o.strategies = build_registry(OrchestratorConfig(planning_strategy=SINGLE))
     strategy, _ = asyncio.run(choose_strategy(o, "u1", {}))
     assert settle_strategy(strategy, "Open the newest file") is strategy and REQUEST_STRATEGY.get() is None
 

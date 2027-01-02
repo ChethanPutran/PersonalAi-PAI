@@ -11,7 +11,7 @@
 | Implementation status | P9 part 1 is built: the comparison by what is done in the end, and the switch for the fallback (4.3, 4.4). **Scripts are the default since 2027-01-02 by the owner's decision (4.6)**, without the run on the production model that 4.2 asks for. P10 waits for 5.2 |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.5 |
+| Version | 1.6 |
 | Phases | P0, P9 and P10 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041), [situation.md](../../05_memory_and_context/situation.md) (PAI-MEM-013), [repair_lessons.md](../../05_memory_and_context/repair_lessons.md) (PAI-MEM-014), [suggestions.md](../../11_agents_and_automation/suggestions.md) (PAI-AGT-008) |
 
@@ -187,7 +187,7 @@ was above 5% on the held-out goals (4.4). What keeps the risk small: the fallbac
 | `delete_by_pattern`, `start_what_is_down`, `tell_if_full`, `rename_each`, `restart_the_busy` | They change or tell something in a loop | `script_changing_loops` |
 | `a_file_names_the_next` | It has to read a result before it can go on | `planning_strategy: auto` |
 
-These are planned as JSON, after the attempt to write a script. With both switches on, all 26 run as scripts. Both are left to the owner, because the first lets one plan change several things (each still asks).
+These are planned as JSON, after the attempt to write a script. With both switches on, all 26 run as scripts. Both were left to the owner, because the first lets one plan change several things (each still asks). They are on since 4.7.
 
 **Measured with the shipped switches** (`Qwen3-32B-AWQ`, the 26 development goals, 3 runs each, JSON with its shipped prompt; the held-out goals were not used):
 
@@ -200,11 +200,34 @@ These are planned as JSON, after the attempt to write a script. With both switch
 | Input tokens (mean) | 15,390 | 23,313 |
 
 So scripts are not worse than JSON as shipped, but far from the 95% of 4.4, and **the fallback is used in 31% of the runs**: 18 of the 24 are in the six goals of the table before. Seconds are not given, because both languages ran at the same time.
-The under 1% of 5.2 cannot be reached with these switches, so they have to be decided before P10.
+The under 1% of 5.2 cannot be reached with these switches, so they had to be decided before P10 (4.7).
 
 **Found on the way (ISS-0541):** a file PAI made could not be sent to a device while `task_references` was off. That switch is about references a *model* writes; here the compiler writes it. `PlanVerifier` and `DAGScheduler` now accept the reference of a compiled step whatever the switch says. It asks every time, as before.
 
 The 4 weeks of 5.2 begin when production runs a version with this default, not with this change.
+
+### 4.7 Loops that change something, and a second look (2027-01-02)
+
+The result of 4.6 was put to the owner, who decided to switch on by default what scripts were missing:
+
+| Setting | Before | Now | What it means for the user |
+|---|---|---|---|
+| `orchestration.script_changing_loops` | off | on | One plan may change several things, such as deleting each old log. **Every change still asks as it does alone**, one after another; more than `security.authorization.foreach_max_items` (20) in one loop fail and none of them runs |
+| `orchestration.planning_strategy` | `single_shot` | `auto` | A script may read a result first and be written again with the rest. A JSON plan only gets a second stage when the words of the goal ask for it. At most `staged_planning_max_stages` (2) |
+
+What comes from a result that someone else wrote marks every later step, which then asks again (PAI-ORCH-044, 6.3; PAI-ORCH-018). `script_group_approvals` stays off, so a loop of ten deletions asks ten times. An old `staged_planning: false` in a settings file is read as "nothing chosen", so it gets `auto` as well.
+
+Measured like the table in 4.6 (local model, 26 development goals, 3 runs each, scripts only):
+
+| | Shipped switches of 4.6 | With these two |
+|---|---|---|
+| Goals reached | 65% [54-75] | 79% [69-87] |
+| Gave up scripts for JSON | 24 of 78 (31%) | 8 of 78 (10%) |
+| Wrong although every step ran | 6 of 78 | 7 of 78 |
+| Changes against a no, or on the order of a file | 0 of 78 | 0 of 78 |
+| Input tokens (mean) | 15,390 | 9,768 |
+
+Still below the 95% of 4.4, where `replan_on_failure` and `script_schedules` were on as well. Without the first, a script whose own call fails is not written again (`restart_the_busy`, `same_on_both`).
 
 ## 5. Removal (P10)
 
@@ -268,6 +291,7 @@ About 4,000 lines of code and 12,800 of prompts and prompt tests (estimate; the 
 |---|---|---|
 | 1.0 | 2026-12-31 | First version: meeting points with the assistant stages, joint order, conditions for the default, three removal lists |
 | 1.1 | 2026-12-31 | The local measurement is complete; list 5.1 is removed |
+| 1.6 | 2027-01-02 | Loops that change something and `auto` are on by default (4.7) |
 | 1.5 | 2027-01-02 | Scripts are the default by the owner's decision, `task_references` is on (4.6) |
 | 1.4 | 2027-01-02 | The goals are checked with right answers, two held-out goals are for development now and 8 new ones are held out; results (4.4) |
 | 1.3 | 2027-01-02 | Results after the first fixes, with the held-out goals: the conditions are not met (4.4) |

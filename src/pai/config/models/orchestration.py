@@ -63,14 +63,14 @@ class OrchestratorConfig(BaseModel):
     model_config = ConfigDict(json_schema_extra=add_layout)
 
     # --- Planning strategy ---
-    # How a goal becomes a plan (PAI-ORCH-031, planning/strategies/): single_shot = one planner call (the default),
+    # How a goal becomes a plan (PAI-ORCH-031, planning/strategies/): single_shot = one planner call,
     # staged = plan.continue stages (the old staged_planning switch, still read by convert_staged_switch), hierarchical = an outline first, then ONE step expanded
     # and run at a time (planning/strategies/hierarchical.py; budgets below). `auto` = staged for a goal
     # whose later step depends on what an earlier one finds, else single_shot (planning/strategies/auto.py: by the goal's
     # words, no model call). Reloadable from the Settings page (group `planning`); a request already running keeps
     # the strategy it started with.
     planning_strategy: PlanningStrategyName = Field(
-        default=PlanningStrategyName.SINGLE_SHOT,
+        default=PlanningStrategyName.AUTO,
         description="single_shot: the whole plan at once. staged: run the first part, then plan the rest from its "
         "results. hierarchical: an outline first, then one step at a time. auto: staged when a later step depends on "
         "what an earlier one finds, else single_shot.",
@@ -94,7 +94,7 @@ class OrchestratorConfig(BaseModel):
         "approval at the same time. Commands, keyboard and mouse always ask alone.",
     )
     script_changing_loops: bool = Field(
-        default=False,
+        default=True,
         description="A script may change something in a loop, such as deleting each old log file. Every change still "
         "asks as it does alone; more than foreach_max_items in one loop fail and none of them runs.",
     )

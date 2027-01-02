@@ -156,6 +156,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2027-01-02 | Two more defaults for scripts, decided by the owner: `orchestration.script_changing_loops` is on (each change still asks) and `orchestration.planning_strategy` is `auto` (a script may read results first). On the local model 79% of the development goals are reached (65% before) and 10% fall back to JSON (31% before) (PAI-ORCH-046, 4.7) |
 | 2027-01-02 | **Plans are written as scripts by default** (`orchestration.plan_language: script`) and `orchestration.task_references` is on, both decided by the owner. The production model was not measured; JSON stays as the fallback, and `plan_language: json` goes back without a restart (PAI-ORCH-046, 4.6). Mended on the way: ISS-0541 |
 | 2027-01-02 | The comparison of the plan languages uses only goals that can be reached, and has new held-out ones: 88% reached as scripts, 46% as JSON on the local model; the fallback is still above its limit (PAI-ORCH-046, 4.4). Mended on the way: ISS-0537 to ISS-0540 |
 | 2027-01-02 | Eight faults found by comparing the plan languages are mended (ISS-0529 to ISS-0536), among them one everybody could meet: a saved note without tags was told as "nothing found". On goals nobody worked on, scripts do not meet the conditions for the default yet (PAI-ORCH-046, 4.4; ISS-0537) |

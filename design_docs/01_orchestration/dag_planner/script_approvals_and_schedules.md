@@ -8,10 +8,10 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | Complete: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built, both off by default. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, off by default). Part 3: the screens of the app (5.7), so P7 is complete. `this_device` (6) is built, so every part of this document is |
+| Implementation status | Complete: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built; the first is off by default, the second on since 2027-01-02. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, off by default). Part 3: the screens of the app (5.7), so P7 is complete. `this_device` (6) is built, so every part of this document is |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.9 |
+| Version | 1.10 |
 | Phases | P4 (question for reading), P5, P7 and P8 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, one question per folder), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
 | Implementation references | Existing: `tasks/manager.py` (`gate`, `apply_authorization`), `security/consent/`, `planning/explore.py` (`folder_of_look`), `skills/scheduled.py`, `scheduler/`. Built: `planning/script/places.py`, `tasks/reading.py`, `tasks/approval_groups.py`, `tasks/step_turn.py`, `tasks/answers.py`, `api/routes/approvals.py`. `planning/script/when.py`, `alone.py`, `scheduled.py`, `unattended.py`, `this_device.py`, `scheduler/scripts.py`. App: `ui/schedules/scheduled_script_view.dart`, `models/scheduled_script.dart`, `schedules/script_versions.dart`, `schedules/schedule_runs.dart` |
@@ -153,7 +153,7 @@ Fixed on the way: when two steps waited at the same time, the app showed only th
 - Rounds run one after another in the order of the script. If one is declined or fails, the others go on; what needs its result does not.
 - `foreach_needs_confirmation` stays for JSON plans. A child of a script waits for its approval like any task.
 
-**Built** on 2027-01-01 (`orchestration.script_changing_loops`, off by default). With `script_group_approvals` all rounds ask at once (4.2); without it one after another. What the design above did not say:
+**Built** on 2027-01-01 (`orchestration.script_changing_loops`, on by default since 2027-01-02 by the owner's decision, off before). With `script_group_approvals` all rounds ask at once (4.2); without it one after another. What the design above did not say:
 
 PAI makes all calls of a step before the next step starts; Python takes turns. For a loop that only reads there is no difference. For one that changes something there can be:
 
@@ -551,6 +551,7 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.10 | 2027-01-02 | Loops that change something are on by default (PAI-ORCH-046, 4.7) |
 | 1.9 | 2027-01-02 | P8: `this_device` (6). New against the design: the words of the goal count as well, whichever device the model wrote (6.1), and a device that is not connected |
 | 1.8 | 2027-01-02 | P7, part 3: the screens (5.7). P7 is complete |
 | 1.7 | 2027-01-02 | P7, part 2: a whole script on a schedule (5.6), security review 7.4. The first example of `@every` in the prompt is a day, no longer a weekday |

@@ -9,8 +9,8 @@
 | Module | [01 Orchestration](../README.md) |
 | Status | Approved |
 | Implementation status | Phase 1 done (interface and no-op move): `PlanningStrategyName`, the `PlanningStrategy` protocol, `StrategyRegistry`, `SingleShotStrategy` and `StagedStrategy` wrapping today's code, `orchestration.planning_strategy` (+ the `staged_planning` alias), the `planning` live reload group, the dev-only per-request override and the `orchestrator.strategy` trace span. `hierarchical` and `auto` are named in the enum but refused by the config until phases 3 and 4. Phase 2 done: the tier runner compares strategies (`--strategy all`, calls, tokens, latency, rejections, replans, cost per pass; section 10.2). Phase 3 done: `hierarchical` is built and selectable (outline, expand one step at a time, run, revise, re-expand once, budgets, persistence, resume, cancel; section 10.3); Phase 4 done: `auto` (section 4.4, measured in 11.6); a strategy name is never refused any more. Tests: `tests/planning/test_planning_strategies.py`, `test_hierarchical_outline.py`, `test_hierarchical_run.py`, `tests/orchestration/test_hierarchical_orchestrator.py`, `tests/prompts/test_hierarchical_prompts.py`, `tests/security/test_hierarchical_security.py` |
-| Created / Updated | 2026-12-14 / 2026-12-29 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-14 / 2027-01-02 |
+| Version | 1.1 |
 | 0.6 | 2026-12-15 | Added the optimisation framing, targets and budget (section 11.5), proposed for the owner to confirm |
 | 0.4 | 2026-12-14 | Phase 2 built: strategy comparison in the tier runner (section 10.2) |
 | Related | [staged_planning.md](staged_planning.md) (PAI-ORCH-018, the data channel, taint and `plan.continue`), [replan_on_failure.md](replan_on_failure.md) (PAI-ORCH-022), [plan_scenarios_live.md](plan_scenarios_live.md) (tier A), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033, tiers 0, B and C and the baseline), [builtin_switching_and_text.md](../../12_builtin_plugins/builtin_switching_and_text.md) (`text.render_list`, list to text), [invented_capability_ids.md](invented_capability_ids.md) (PAI-ORCH-032),  [task_references_design.md](task_references_design.md) (PAI-ORCH-013, `$ref`, taint), [plan_checks.md](plan_checks.md) (PAI-ORCH-017), [../execution_engine/plan_persistence.md](../execution_engine/plan_persistence.md) (PAI-ORCH-020), [../../11_agents_and_automation/README.md](../../11_agents_and_automation/README.md) (long-running agents, a different mechanism) |
@@ -44,7 +44,7 @@ There is also no way to compare approaches. A different strategy cannot be tried
 
 All four produce `Plan`/`TaskSpec` objects that go through the same `PlanVerifier` and the same scheduler. They differ in how many planner calls are made, when, and with what information.
 
-### 4.1 `single_shot` (default, today's behaviour)
+### 4.1 `single_shot` (the default until 2027-01-02, now `auto`)
 
 One planner call writes the complete plan (`Planner.create_plan`). The fast conversational path (`fast_chat_path`) and capability retrieval apply as today. `replan_on_failure`, when on, repairs failed steps afterwards. `staged_planning` is treated as off.
 
@@ -243,7 +243,7 @@ Failing runs by class (B / C; `llm_unavailable` = the model endpoint timed out o
 - Two failure classes are partly an artefact of the runner: `wrong_order` / `no_ref_handoff` on tier B come from the scenario check reading the plans of all waves as one plan, where a value reaches a later step through the stage data block instead of a task id, and with an injected failure the later steps are never planned. The follow-up expectations (`sim.then`) of the staged and replan scenarios are not scored for hierarchical (section 10.3), so those rows compare a weaker check. Not to be read as a ranking of the real orchestrator.
 - Some failures are the outline losing the user's own words: `b_hash_to_note` ("write it into a note") was expanded as a file write in 3 of 3 runs because the step goal said "file"; single_shot fails it too (it reaches for `files.write`), so this is a capability-choice weakness of the model more than of the outline, but the narrowed capability list does not help it.
 
-**Where it should and should not be used (from this data only).** Keep `single_shot` as the default. `hierarchical` is worth trying for goals whose later steps depend on what earlier ones find and for long chains that single_shot cannot get past the verifier; it should not be chosen for goals with parallel fan-out. This is the input for the `auto` rules (phase 4): fan-out/fan-in features choose `single_shot`, data-dependent chains choose `staged` or `hierarchical`. With 3 runs a scenario moves in 33-point steps, so differences of one scenario are noise; only the large, consistent ones above are reported as findings.
+**Where it should and should not be used (from this data only).** Keep `single_shot` as the default (changed on 2027-01-02: `auto` is the default, decided by the owner, because scripts need a second look at results; PAI-ORCH-046, 4.7). `hierarchical` is worth trying for goals whose later steps depend on what earlier ones find and for long chains that single_shot cannot get past the verifier; it should not be chosen for goals with parallel fan-out. This is the input for the `auto` rules (phase 4): fan-out/fan-in features choose `single_shot`, data-dependent chains choose `staged` or `hierarchical`. With 3 runs a scenario moves in 33-point steps, so differences of one scenario are noise; only the large, consistent ones above are reported as findings.
 
 **Not verified.** 5 runs per scenario; the real orchestrator path (the runner uses `sim.run_plan` as the scheduler, no devices); streaming and progress events; a comparison against `staged`; cost in dollars (local model, no price).
 
@@ -302,6 +302,7 @@ A safe failure is a rejected plan, a question to the user, or a plain reply that
 
 | Version | Date | Change |
 |---|---|---|
+| 1.1 | 2027-01-02 | `auto` is the default (PAI-ORCH-046, 4.7) |
 | 0.1 | 2026-12-14 | Proposed: four strategies, settings, comparison method |
 | 0.2 | 2026-12-14 | Added the measured `single_shot` baseline (tiers 0, B, C), the `text.render_list` and constrained-id results, and how hierarchical interacts with the id constraint |
 | 0.3 | 2026-12-14 | Phase 1 built: strategy interface, registry, `single_shot` and `staged` wrappers, setting, alias, live reload, dev override, trace attributes (section 10.1) |
