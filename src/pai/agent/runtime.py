@@ -20,7 +20,7 @@ from loguru import logger
 
 from pai.agent.errors import AgentLimitError, AgentNotFound
 from pai.agent.events import EventLog
-from pai.agent.loop import Filter, Guides, LLMClient, PromptTemplate, ReactLoop
+from pai.agent.loop import Filter, Guides, LLMClient, PromptTemplate, ReactLoop, RunningNow
 from pai.agent.models import AgentEvent, AgentEventKind, AgentInfo, AgentSpec, AgentState
 from pai.agent.run import AgentRun
 from pai.agent.store import AgentStore
@@ -90,6 +90,10 @@ class AgentRuntime(Manager):
     def use_guides(self, guides: Guides) -> None:
         """Where an agent gets the user's guides for its goal (the skills are built after this runtime)."""
         self._loop.guides = guides
+
+    def use_situation(self, running_now: RunningNow) -> None:
+        """Where an agent gets the picture of what is running (the service is built after this runtime)."""
+        self._loop.running_now = running_now
 
     # ── lifecycle ────────────────────────────────────────────────────────
     async def _on_initialize(self) -> None:

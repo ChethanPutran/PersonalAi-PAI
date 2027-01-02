@@ -781,6 +781,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     orchestrator.fast_router.looks_now = lambda: situation.enabled
     if (decomposer := getattr(orchestrator.planner, "goal_decomposer", None)) is not None:
         decomposer.situation = SituationBlock(situation)
+    agent_runtime.use_situation(partial(SituationBlock(situation).for_agent, timezone=timezone))
     task_manager.confirming_builtins.update(
         {c.id: c.confirmation_reason for c in builtin_registry.list_all() if c.requires_confirmation}
     )
