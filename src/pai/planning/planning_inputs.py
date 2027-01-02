@@ -42,6 +42,7 @@ class PlanningInputs(BaseModel):
     summary: str = Field(default="", description="A summary of the messages before those")
     memory: str = ""
     guides: str = Field(default="", description="The user's guides that fit the goal")
+    situation: str = Field(default="", description="What is running or waiting now, the parts this request needs")
 
     timezone: str = "UTC"
     is_retry: bool = Field(default=False, description='The message only says "try again"')

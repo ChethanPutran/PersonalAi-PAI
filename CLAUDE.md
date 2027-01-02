@@ -180,7 +180,7 @@ skills/                — Built-in skills, one folder each (`SKILL.md` + `steps
 
 prompts/
   chat/reply/       — versioned, current v1.8.0 (see its _meta.yaml)
-  planning/goal_decomposition/  — versioned, current v1.3.25
+  planning/goal_decomposition/  — versioned, current v1.3.26
   agent/react/      — versioned, current v1.3.0
   admin/assistant/  — versioned, current v1.2.0
 
@@ -660,7 +660,7 @@ Things that bit before, so they do not come back:
 
 ## Situation (what is going on right now)
 
-- `src/pai/situation/` (see its README; PAI-MEM-013, `situation.enabled`, default off, reloadable): `SituationService.snapshot` reads devices, waiting approvals, running work, watches, agents, transfers, schedules, to-dos and recent failures from the services that own them; the built-in `situation.get` returns it. Nothing is stored. A line holds only names, fixed words, numbers and times: never a log line, goal, parameter, output or error text. Its result is untrusted. A new kind of running work adds a source there. The planner block (phase S2) is not built.
+- `src/pai/situation/` (see its README; PAI-MEM-013, `situation.enabled`, default off, reloadable): `SituationService.snapshot` reads devices, waiting approvals, running work, watches, agents, transfers, schedules, to-dos and recent failures from the services that own them; the built-in `situation.get` returns it. Nothing is stored. A line holds only names, fixed words, numbers and times: never a log line, goal, parameter, output or error text. Its result is untrusted. A new kind of running work adds a source there. With `situation.in_planner` (default off, not yet measured) both planners get a RUNNING NOW block when the goal asks about now or a picked tool has a part (`situation/block.py`, `select.py`).
 - Tests: `.venv/bin/python -m pytest tests/situation -q`.
 
 ## Watchers (long-running jobs)

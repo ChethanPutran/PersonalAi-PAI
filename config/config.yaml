@@ -735,6 +735,8 @@ web_search:
 # ============================================================
 situation:
   enabled: false           # offers `situation.get` ("is anything wrong?"); reloadable
+  in_planner: false        # the planner is shown what a request needs ("stop it", "how is it going?")
+  max_chars: 1200          # size of that block, about 300 tokens
   max_lines: 12            # what needs attention first, then the newest
   timeout_ms: 500          # for all sources together; a late one is named as missing
   recent_minutes: 60       # how long an ended job or a failure counts
