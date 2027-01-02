@@ -10,8 +10,8 @@
 | Status | Draft |
 | Implementation status | Phase 0 done, phases 1 to 4 not started |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.3 |
+| Created / Updated | 2026-12-31 / 2027-01-02 |
+| Version | 1.4 |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040: this is its stage 1), [explore_then_act.md](../dag_planner/explore_then_act.md) (PAI-ORCH-038), [replan_on_failure.md](../dag_planner/replan_on_failure.md) (PAI-ORCH-022), [failure_classification.md](failure_classification.md) (PAI-ORCH-019), [staged_planning.md](../dag_planner/staged_planning.md) (PAI-ORCH-018), [planning_strategies.md](../dag_planner/planning_strategies.md) (PAI-ORCH-031) |
 | Implementation references | Existing: `planning/dag_scheduler.py`, `tasks/failure.py`, `tasks/manager.py`, `orchestration/{explore_flow,explore_repair,recovery_flow}.py`. New (proposed): `planning/step_repair.py`, `orchestration/step_repair.py`, `prompts/planning/step_repair` |
 
@@ -498,7 +498,41 @@ kept by stage 3 of [assistant_direction.md](../assistant_direction.md), not here
 - Repairs of a request with several wrong values take one after another and share one time budget.
 - A failure text that says nothing ("Could not read the file") leaves only looking around. Better plugin messages help every part.
 
-## 14. Change History
+## 14. Build design (checked against the code, 2027-01-02)
+
+Where this section and an earlier one differ, this section is the newer one. It changes no fixed decision.
+
+### Corrections to the draft
+
+| Draft says | The code today | What to build |
+|---|---|---|
+| The hook calls `self.task_manager.run` (5.4) | `run_one` calls `(runs or self.task_manager).run`: a schedule passes its own `runs`, and a script passes `calls` (`CallLog`) | Repair only when `runs is None`. Call it after the run returns and **before** `calls.keep`, and keep the repaired result under the ORIGINAL call, so a script written again finds it |
+| "A call inside `try` is not repaired" (PAI-ORCH-046, 2) | `script/sites.py` knows it (`SiteUse.in_try`), the compiled task does not | The compiler sets `metadata["in_try"]`; `may_repair` reads it. Loop rounds and `foreach` items are already marked (`SCRIPT_ROUND_KEY`, `FOREACH_CHILD_KEY`) |
+| E2 builds simulated devices | `tests/planning/live/execution/world.py` exists (built for comparing the plan languages) | Extend it with the plugins' real error codes. Add `scenarios.py`; no second world |
+| Repaired steps show their attempt | `dag.task` now carries `runtime_task_id` and `attempt` | `dag.step_repair` records the same pair for every corrected call |
+
+### What changed with #715
+
+`orchestration.replan_on_failure` is now on by default, and script plans are the default (#710). So the baseline E2 compares against is today's explore plus one replan, not a run without recovery, and step repair stays off unless it beats that. Its difference is timing: it corrects one step while the plan runs, so the dependent steps are not skipped and planned again.
+
+### Step repair with scripts
+
+The three rules of PAI-ORCH-046 section 2 apply. After a repair the script's printed text is not the reply: `chat.reply` writes it and names the replaced value.
+
+### Work items
+
+| Phase | Pull requests | Extra tests beyond 9 |
+|---|---|---|
+| E1 | (a) `LookRunner` moved out of `ExploreFlow`, its tests unchanged. (b) pure rules and models. (c) `StepRepairer`, prompt, route, hook, settings, trace, reply line | A script whose repaired call is replayed after `more()`; `in_try` is not repaired; a scheduled run is not repaired |
+| E2 | Scenarios and runner | Held-out split entry per scenario |
+| E3 | See PAI-ORCH-038, section "Build design". One owner for exploring by name: 10.3 here and phase 1 of PAI-ORCH-038 are the same work | |
+| E4 | Security review first (its own pull request), then the plugin | |
+
+### Open decisions
+
+The four of section 11 are decided as recommended (owner, 2027-01-02): no repair of a step that writes a new file, no replacing a name without the model, the model used for exploring repairs, and no repair for a schedule.
+
+## 15. Change History
 
 | Version | Date | Change |
 |---|---|---|
@@ -506,3 +540,4 @@ kept by stage 3 of [assistant_direction.md](../assistant_direction.md), not here
 | 1.1 | 2026-12-31 | Phase 0: the plugin error codes have a decided class (4.3, ISS-0518) |
 | 1.2 | 2026-12-31 | Phase 0 merged; placed as stage 1 of PAI-ORCH-040; fixed decisions; phases 1 to 4 with work items and conditions (10.1 to 10.4) |
 | 1.3 | 2027-01-02 | Look first is built for scripts (10.3) |
+| 1.4 | 2027-01-02 | Build design added after checking the draft against the code |

@@ -10,8 +10,8 @@
 | Status | Draft |
 | Implementation status | Not started |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-31 / 2027-01-02 |
+| Version | 1.1 |
 | Related | [assistant_direction.md](../01_orchestration/assistant_direction.md) (PAI-ORCH-040: this is its stage 2), [context_management.md](context_management.md) (PAI-MEM-002), [watchers.md](../11_agents_and_automation/watchers.md) (PAI-AGT-004), [suggestions.md](../11_agents_and_automation/suggestions.md) (PAI-AGT-008) |
 | Implementation references | Existing sources: `watch/service.py` `list`, `transfer/service.py` `list`, `agent/runtime.py` `list`, `tasks/store.py` `list`, `storage/repositories/{plan,schedule}.py`, `devices/resource_summary.py`. New (proposed): `pai/situation/` |
 
@@ -215,8 +215,42 @@ One pull request per phase. **Rollback:** the two switches. Nothing is stored.
 - The word rules are English, as in `AutoStrategy`.
 - "It" is matched by kind of work, not by meaning. A wrong match is visible, because acting steps still ask.
 
-## 12. Change History
+## 12. Build design (checked against the code, 2027-01-02)
+
+Where this section and an earlier one differ, this section is the newer one. It changes no fixed decision.
+
+### Sources as they are today
+
+| Part | Call | Note |
+|---|---|---|
+| Devices | `await DeviceManager.list_devices(user_id)`, then `summarize_resources(device_id, sharing, latest)` | The second is pure |
+| Waiting, work | `await TaskRepository.list(status=..., user_id=..., limit=...)` | One status per call |
+| Watches | `WatchService.list(user_id, active_only=...)` | Synchronous, returns dicts |
+| Transfers | `TransferService.list(user_id)` | Synchronous, returns dicts |
+| Agents | `AgentRuntime.list(user_id, state)` | Synchronous |
+| Schedules | `await ScheduleRepository.list_for_user(user_id)` | |
+| To-dos | `todo/store.py` `page`, only when the plugin is enabled | |
+| Failures | `await PlanRepository.list_recent(user_id, status="failed")` | |
+
+The synchronous sources cannot be timed out and need not be: they read memory. `timeout_ms` covers the others. Each source turns its dicts into `SituationLine` at this boundary; no dict leaves `sources.py`.
+
+### The block in both planners
+
+`situation` is one field of `PlanningInputs` (`GoalDecomposer.collect_inputs`), rendered after the tool block and before the goal by **both** `goal_decomposition` (current v1.3.25) and `planning.script` (current v1.7.0), with the same text (PAI-ORCH-046, 2). Each needs a new prompt version. In scripts, tool names in the three rules use the script names.
+
+### Work items
+
+| Phase | Pull requests |
+|---|---|
+| S1 | (a) models, sources, service, section 6 tests for each source. (b) `situation.get` built-in (`situation/plugin.py` + `handlers.py`, `output=`, a risk entry, an effect entry in `security/risk/effects.py`), settings, admin Overview |
+| S2 | (a) `select.py` and `FastRouter` rules. (b) prompt versions, live group `situation`, decision on `in_planner` |
+| S3 | Agent prompt |
+
+Nothing is stored, so chat deletion, backups and user deletion need no change.
+
+## 13. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First design |
+| 1.1 | 2027-01-02 | Build design added after checking the draft against the code |

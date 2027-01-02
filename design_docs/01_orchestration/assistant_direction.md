@@ -10,8 +10,8 @@
 | Status | Draft |
 | Implementation status | Not started, except phase 0 of stage 1 (PAI-ORCH-039) |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.2 |
+| Created / Updated | 2026-12-31 / 2027-01-02 |
+| Version | 1.3 |
 | Related | [intelligent_executor.md](execution_engine/intelligent_executor.md) (PAI-ORCH-039), [goal_checks.md](dag_planner/goal_checks.md) (PAI-ORCH-035), [explore_then_act.md](dag_planner/explore_then_act.md) (PAI-ORCH-038), [plan_lessons.md](../05_memory_and_context/plan_lessons.md) (PAI-MEM-009), [watchers.md](../11_agents_and_automation/watchers.md), [routines_handoff_integrations_plan.md](../11_agents_and_automation/routines_handoff_integrations_plan.md) (PAI-AGT-006, part D) |
 
 This document says where PAI is going and in which order. Each stage has its own detailed design (section 8), which is what gets built.
@@ -252,10 +252,44 @@ instead of a stage of their own:
 - Limits, budgets and thresholds in the stage designs are starting points. None is measured yet.
 - PAI only notices what a watch, a schedule or a device reports. It does not see what happens elsewhere.
 
-## 12. Change History
+## 12. Build design (checked against the code, 2027-01-02)
+
+Where this section and an earlier one differ, this section is the newer one. It changes no fixed decision.
+
+Each stage design has its own section with this title. This one holds what they share.
+
+### Shared pieces, and who builds them
+
+| Piece | Built in | Used later by |
+|---|---|---|
+| `LookRunner` (choose, check, fence, count looks) | E1 | E3 / PAI-ORCH-038, E4 |
+| `search_hidden` | T1 | T2, E1 (finding a looking tool) |
+| Simulated world with real error codes (`tests/planning/live/execution/`) | exists; E2 extends it | E3, R2, R4, S2 |
+| Fields of `PlanningInputs` after the tool block: situation, lessons, known names | S2, R2, R4 | both plan languages |
+| `taint_stage` with a reason | A2 | A4 |
+
+### Rule for both plan languages
+
+Every phase states what it does with `plan_language: script`, and tests it or says why nothing changes. Since #710 (2027-01-02) the default is `script`, with JSON only as the fallback and by setting. So every phase is designed and measured for scripts first, and JSON second.
+
+### Order
+
+Section 8 stands. Two refinements found while checking: T1 is three pull requests (JSON, scripts, measurement), and PAI-ORCH-038's remaining phases are E3 (one piece of work, not two) and may be dropped for JSON if the script planner already wins.
+
+### What cannot be done unattended
+
+| Phase | Needs the owner |
+|---|---|
+| E1 | Confirming the open decisions of PAI-ORCH-039, section 11 |
+| E4, A4 | Accepting a security review |
+| A2, A3 | A real device; two weeks of use |
+| Any measurement on a paid model | A yes to the cost. The local model is used otherwise |
+
+## 13. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First version: the loop, four stages and their order, with a detailed design for each stage and the rules for building |
 | 1.1 | 2026-12-31 | Tool search (PAI-ORCH-041) added to stage 1: T1 before E1, T2 after S2 |
 | 1.2 | 2026-12-31 | Pointer to the joint order with script plans (PAI-ORCH-046). No phase or decision changed |
+| 1.3 | 2027-01-02 | Build designs of all stages checked against the code; shared pieces named |

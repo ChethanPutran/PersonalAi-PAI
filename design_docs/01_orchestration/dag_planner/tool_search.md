@@ -10,8 +10,8 @@
 | Status | Draft |
 | Implementation status | Not started |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.0 |
+| Created / Updated | 2026-12-31 / 2027-01-02 |
+| Version | 1.1 |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040, stage 1), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [plan_checks.md](plan_checks.md), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, `find_tools`), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039) |
 | Implementation references | Existing: `planning/{capability_retrieval,capability_select,capability_index,tool_pick,false_refusal}.py`, `planning/goal_decomposer.py`, `planning/planner.py`. New (proposed): `planning/tool_search.py` |
 
@@ -227,8 +227,31 @@ One pull request per phase. T1 comes before step repair (E1): it is smaller, and
 - The check by code cannot find a tool that has no likeness to the goal at all. Only the planner's own words can.
 - Matching by meaning needs the embedding model. Without it, "easier on my eyes" may still find nothing.
 
-## 12. Change History
+## 12. Build design (checked against the code, 2027-01-02)
+
+Where this section and an earlier one differ, this section is the newer one. It changes no fixed decision.
+
+### Corrections to the draft
+
+| Draft says | The code today | What to build |
+|---|---|---|
+| A script refusal is seen by T1 "as it is" (PAI-ORCH-046, 2) | `refusal_feedback` runs only in `GoalDecomposer.decompose`, the JSON path. `ScriptAuthor._write` has no such check | T1 has two call sites. In `ScriptAuthor`, a program whose only effect is a printed refusal gets `search_hidden`, then `_widened` and one correction |
+| T2 adds `find_tools` to both languages | The script prompt already lists the families not described (`MORE TOOLS`) and answers `get("name")`, at most `MAX_LOOKUPS` = 2 | T2 is for JSON plans only, which since #710 are the fallback. Scripts, the default, have it. Recommendation: do not build T2 unless the `get()` counts show that asking helps and JSON is still used |
+
+### Work items
+
+| Phase | Work | Files |
+|---|---|---|
+| T1 (a) | `search_hidden`, the JSON check, trace, setting, unit tests | `planning/tool_search.py`, `planning/goal_decomposer.py`, `config/models/orchestration.py`, `config/models/orchestration_layout.py`, `config/reload.py` |
+| T1 (b) | The script check. The refusal pattern moves to one function used by both | `planning/false_refusal.py`, `planning/script/author.py` |
+| T1 (c) | `hidden_tool` scenarios, both languages; set the minimum score on dev scenarios; decide the default | `tests/planning/live/tiers/` |
+| T2 | As in section 8, JSON only | |
+
+**Done when** (T1): the decision rules of section 7 are met for each language separately; the setting may be on for one behaviour and the numbers must say so.
+
+## 13. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First design |
+| 1.1 | 2027-01-02 | Build design added after checking the draft against the code |
