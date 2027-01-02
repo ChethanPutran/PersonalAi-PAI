@@ -44,11 +44,13 @@ class OutcomeFlow:
         all_results: list[dict[str, Any]],
         context: ExecutionContext,
         parts: Mapping[str, str] | None = None,
+        unplanned: bool = False,
     ) -> OutcomeReport | None:
         """Run the outcome check on the request's results; record it on the plan and in the trace. Bookkeeping: a
         failure here is logged and the request goes on as if the check were off.
 
-        ``parts``: what the script of the plan knows about results that are not everything, by the id of the step."""
+        ``parts``: what the script of the plan knows about results that are not everything, by the id of the step.
+        ``unplanned``: a later stage could not be planned."""
         tracer = get_tracer()
         async with tracer.span("orchestrator.outcome_check", plan_id=self.host._get_id(plan)) as span:
             try:
@@ -58,7 +60,7 @@ class OutcomeFlow:
                 checklist = requirements_from_record(
                     (getattr(plan, "metadata", None) or {}).get(REQUIREMENTS_METADATA_KEY)
                 )
-                report = check_outcome(all_results, contracts, checklist, parts)
+                report = check_outcome(all_results, contracts, checklist, parts, unplanned)
             except Exception as exc:  # noqa: BLE001 - boundary: never fails the request
                 logger.warning("outcome check of plan {} failed: {}", self.host._get_id(plan), exc)
                 span.set_error(f"outcome_check_failed: {exc}")

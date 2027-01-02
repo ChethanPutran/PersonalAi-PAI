@@ -21,6 +21,8 @@ from pai.planning.stage_refs import stage_label
 from pai.planning.taint import TAINTED_INPUTS_KEY, output_untrusted
 
 CONTINUE_CAPABILITY_ID = "plan.continue"
+#: Set on the reply-only plan that stands in for a stage that could not be planned: the request is then unfinished.
+STAGE_NOT_PLANNED_KEY = "stage_not_planned"
 #: Planning-context key the orchestrator sets from the request's strategy: may the planner offer `plan.continue`?
 OFFER_CONTINUE_CONTEXT_KEY = "offer_plan_continue"
 #: Planning-context keys of the hierarchical strategy (PAI-ORCH-031): the goal of the ONE outline step being planned

@@ -336,6 +336,19 @@ def test_when_everything_is_met_the_reply_path_is_unchanged():
     assert result["goal_met"] == "true"
 
 
+def test_a_stage_that_could_not_be_planned_is_told_to_the_reply():
+    found = [entry("web.search", {"results": [{"title": "3.50.4"}]}), entry("files.read", {"content": "3.50.2"})]
+    report = check_outcome(found, {}, unplanned=True)
+    assert report.goal_met is GoalMet.NO and report.needs_report
+    assert render_outcome_block(report).splitlines()[0] == (
+        "THE REQUEST IS NOT FINISHED. Only these steps ran: web.search, files.read. Every other part of the request is "
+        "NOT DONE: the next steps could not be planned, so none of them ran. Do not say that anything else was done."
+    )
+    # also beside a checklist whose parts all have their steps, and never without it being said
+    assert check_outcome(found, {}, requirements=[], unplanned=True).goal_met is GoalMet.NO
+    assert render_outcome_block(check_outcome(found, {})) == ""
+
+
 def test_the_block_is_empty_for_unchecked_steps_so_the_reply_prompt_is_unchanged():
     o = orchestrator({"task_1": {"title": "x"}})
     plan = Plan(

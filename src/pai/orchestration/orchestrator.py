@@ -105,6 +105,7 @@ from pai.planning.script.runner import ScriptRunner
 from pai.planning.stage_refs import prior_outputs_for_next_stage, prior_task_map
 from pai.planning.staging import (
     OFFER_CONTINUE_CONTEXT_KEY,
+    STAGE_NOT_PLANNED_KEY,
     stage_digest,
     stage_untrusted,
     taint_stage,
@@ -1741,7 +1742,8 @@ class TaskOrchestrator(Manager):
         ):
             meant = [r for r in run.results if (r.get("spec_id") or r.get("task_id")) not in run.handled]  # the script had an answer to those
             parts = parts_of(run.script, run.tool_tasks, run.outcomes) if run.script is not None else None
-            run.outcome = await OutcomeFlow(self).check(plan, meant, context, parts)
+            unplanned = bool((getattr(plan, "metadata", None) or {}).get(STAGE_NOT_PLANNED_KEY))
+            run.outcome = await OutcomeFlow(self).check(plan, meant, context, parts, unplanned)
 
     async def _reply(self, run: StageRun, chat_task: TaskSpec, reply_sink: ReplySink | None) -> None:
         """Answer the user: ask the planner's question, say its own answer, or have the reply composed from the results."""
@@ -1934,6 +1936,7 @@ class TaskOrchestrator(Manager):
                 logger.warning("Staged planning: stage {} could not be planned: {}", stage, exc)
                 span.set_error(f"stage_plan_failed: {exc}")
                 plan = self.planner.chat_only_plan(goal, planning_context)
+                plan.metadata[STAGE_NOT_PLANNED_KEY] = True  # the reply must not say the rest was done
             if parent_plan_id and isinstance(plan, Plan):
                 plan.metadata["parent_plan_id"] = parent_plan_id  # kept on the plan's record (pai.plans)
             span.set_attribute("plan_id", plan.id)
