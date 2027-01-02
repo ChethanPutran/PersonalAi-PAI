@@ -91,7 +91,8 @@ one palette GIF (`assets/quiet_look.gif`). Goldens keep the app frames current w
 
 Implemented. Built and started on Linux (separate data folder `com.example.pai_mobile.dev` confirmed; the stamp is
 unchanged after a build). The GIF has all four parts; the web frames were captured from a demo account (`demo@pai.dev`)
-with headless Chrome; the admin frames are still the 2026-12-07 screenshots (see 10).
+with headless Chrome; the admin frames (overview, traces, usage and cost, events, devices) the same way on 2027-01-02.
+An admin sees the whole installation, so the admin frames show the owner's own traces and devices (owner decision).
 
 ## 9. Testing and Validation
 
@@ -102,8 +103,8 @@ with headless Chrome; the admin frames are still the 2026-12-07 screenshots (see
 
 ## 10. Known Limitations and Future Work
 
-- The admin screenshots date from 2026-12-07: the demo account cannot open the admin panel while the server requires
-  two-step verification for admins. Replace `admin_*.png` (1280x800, a demo account) and rebuild the GIF.
+- Screenshots are taken by hand (headless Chrome, a demo account with two-step verification for the admin panel); they
+  do not follow the code like the goldens do. Replace `web_*.png` / `admin_*.png` (1280x800) and rebuild the GIF.
 - A release build takes about a minute when sources changed; Linux only.
 
 ## 11. Change History
