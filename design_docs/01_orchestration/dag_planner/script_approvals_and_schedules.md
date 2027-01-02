@@ -188,7 +188,7 @@ Today `transfer.send`, `docker.start|stop|restart` and `process.kill` take no va
 
 The user approves the real value in the end, as when a second stage writes it. It still widens a security rule, so it is only built after its security review. Decided by the owner (section 8).
 
-**Built on 2027-01-01** (`script/bound.py`, security review 7.3). It needs no switch of its own: it works for scripts only, and those are off by default. JSON plans keep the old rule.
+**Built on 2027-01-01** (`script/bound.py`, security review 7.3). It needs no switch of its own: it works for scripts only (the default since 2027-01-02). JSON plans keep the old rule.
 
 | Question | How it is |
 |---|---|

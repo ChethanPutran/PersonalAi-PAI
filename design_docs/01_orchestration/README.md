@@ -47,11 +47,11 @@ Authorization lives in security; this module calls it.
 | [execution_engine/intelligent_executor.md](execution_engine/intelligent_executor.md) | The executor corrects a failed step while the plan runs; requests that depend on unknown facts look first (PAI-ORCH-039) | Draft | Phase 0 done |
 | [assistant_direction.md](assistant_direction.md) | Direction: one loop (notice, understand, decide, act, check, learn) in four stages (PAI-ORCH-040) | Draft | Not started |
 | [dag_planner/tool_search.md](dag_planner/tool_search.md) | The planner finds a tool it was not shown, before it says "I can't" (PAI-ORCH-041) | Draft | Not started |
-| [dag_planner/script_plans.md](dag_planner/script_plans.md) | The model writes a short Python script, PAI compiles it to the task DAG: overview, decisions, phases (PAI-ORCH-042) | Draft | In progress (P1 to P8 built, P9 begun, off by default) |
+| [dag_planner/script_plans.md](dag_planner/script_plans.md) | The model writes a short Python script, PAI compiles it to the task DAG: overview, decisions, phases (PAI-ORCH-042) | Draft | In progress (P1 to P9 built, the default since 2027-01-02; P10 open) |
 | [dag_planner/script_language.md](dag_planner/script_language.md) | Which Python a script may use, and the interpreter that works out its values (PAI-ORCH-043) | Draft | Implemented (P1) |
 | [dag_planner/script_compiler.md](dag_planner/script_compiler.md) | Tool catalogue, prompt, compiling to tasks, running, going on after a failure (PAI-ORCH-044) | Draft | Implemented (P2 to P6) |
 | [dag_planner/script_approvals_and_schedules.md](dag_planner/script_approvals_and_schedules.md) | One question for many steps, scripts on a schedule, `this_device` (PAI-ORCH-045) | Draft | Complete (P4, P5, P7, P8 built, switches off by default) |
-| [dag_planner/script_takeover.md](dag_planner/script_takeover.md) | How scripts and the assistant stages fit together, when scripts become the default, what is removed (PAI-ORCH-046) | Draft | In progress (P9 part 1) |
+| [dag_planner/script_takeover.md](dag_planner/script_takeover.md) | How scripts and the assistant stages fit together, when scripts become the default, what is removed (PAI-ORCH-046) | Draft | In progress (scripts are the default; P10 open) |
 | [dag_planner/plan_tiers_live.md](dag_planner/plan_tiers_live.md) | 64 graded live goals (tiers 0, B, C), fake executors, runner and the measured planner baseline | Approved | Implemented (live model) |
 | [dag_planner/replan_on_failure.md](dag_planner/replan_on_failure.md) | Replace the failed part of a plan, keep what worked (`replan_on_failure`) | Approved | Implemented, off by default |
 | [dag_planner/cancel_request.md](dag_planner/cancel_request.md) | Cancel a whole running request: pending never start, running stop, nothing further is planned | Approved | Implemented |
@@ -90,7 +90,7 @@ memory (recall for prompts), LLM router, observability (traces, `pai.causal` rea
 ## Known gaps (module level)
 
 - Task data flow work remaining: fan-out, per-attempt ids, output records, spilling, provenance (all Proposed; see above).
-- `task_references` and `capability_retrieval` are off by default, so the shipped behaviour is the plain static plan.
+- Plans are written as scripts by default, with JSON as the fallback, and `task_references` is on (both since 2027-01-02). `capability_retrieval` is off by default.
 - `orchestrator.py` is 1710 lines and `tasks/manager.py` 1497: large files, no design doc breaks them down yet (technical debt).
 - Deep audit (2026-12-11) findings: [deep_audit_findings.md](deep_audit_findings.md). Highest: built-ins that ask first run without approval through `execute_action` (F1); timeouts and cancellation do not stop device work (F10); idempotency join is not atomic (F8).
 - Still not audited: `status_bridge.py`, `state_snapshot.py` internals, built-in families under `orchestration/builtins/`, device-side behaviour (see the deep audit section 6).

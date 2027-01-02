@@ -8,10 +8,10 @@
 | Title | Script plans |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: P1 to P8 and the first part of P9 are built; scripts run with `orchestration.plan_language: script`, which is off by default. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
+| Implementation status | In progress: P1 to P9 are built; scripts are the default since 2027-01-02 (`orchestration.plan_language: script`; `json` goes back), by the owner's decision and without a run on the production model (PAI-ORCH-046, 4.6). P10 is open. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.21 |
+| Version | 1.22 |
 | Detailed designs | [script_language.md](script_language.md) (PAI-ORCH-043), [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [script_takeover.md](script_takeover.md) (PAI-ORCH-046) |
 | Replaces | [shell_script_planner_design.md](shell_script_planner_design.md) (PAI-ORCH-013, never built): same idea, with Python instead of a shell |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [task_references_design.md](task_references_design.md) (PAI-ORCH-011), [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [resource_locking.md](resource_locking.md) (PAI-ORCH-026), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
@@ -38,7 +38,7 @@ already in it. PAI turns the script into the tasks it runs today.
 - G2. Every tool and every device is known before anything runs, so the user can see the steps.
 - G3. A value can go from any step to any later step, however far away.
 - G4. Safe by construction: the script can do nothing except call the offered tools and compute with their results.
-- G5. Switchable, off by default. Whatever a script cannot do yet is planned as JSON, as today.
+- G5. Switchable, off by default until P9 (on since 2027-01-02). Whatever a script cannot do yet is planned as JSON, as today.
 
 ### Non-Goals
 
@@ -117,7 +117,7 @@ has. A finished call gives its result and is not sent again; what is not known s
 
 | Setting | Default | From phase |
 |---|---|---|
-| `orchestration.plan_language` (`json`, `script`) | `json` | P3 |
+| `orchestration.plan_language` (`json`, `script`) | `script` since 2027-01-02, `json` before | P3 |
 | `orchestration.script_group_approvals`, `script_changing_loops`, `script_schedules` | off | P4, P5, P7 |
 | `security.authorization.script_max_loops`, `script_max_calls`, `security.script.*` | 10, 100, PAI-ORCH-043 section 8 | P1, P4 |
 | `orchestration.plan_language_fallback` | on | P9 |
@@ -142,7 +142,7 @@ A security review is part of P1, P4 and P5.
 
 | Phase | What | Design | Switch | Status |
 |---|---|---|---|---|
-| P0 | Compare the frozen trial with today's JSON planner on the same goals | 046, 4.1 | | Local run done (046, 4.1); production model: only after the owner's yes |
+| P0 | Compare the frozen trial with today's JSON planner on the same goals | 046, 4.1 | | Local run done (046, 4.1); production model: left out by the owner |
 | P1 | Language, interpreter, limits | 043 | none, nothing uses it | Built 2027-01-01 |
 | P2 | Shared planner inputs (own pull request), catalogue, checks, prompt | 044, 4 and 9 | none, only live tests use it | Built 2027-01-01 |
 | P3 | Straight scripts run end to end; reply, records, fallback | 044, 5, 6 and 9 | `plan_language` | Built 2027-01-01 |
@@ -151,7 +151,7 @@ A security review is part of P1, P4 and P5.
 | P6 | Going on with a script: recovery, second stage, look first, skills | 044, 7 | | Complete |
 | P7 | `@at`, `@every` | 045, 5 | `script_schedules` | Complete: one fixed call (045, 5.5), whole scripts (045, 5.6), the screens of the app (045, 5.7) |
 | P8 | `this_device` | 045, 6 | | Complete |
-| P9 | Decide the default | 046, 4.2 | `plan_language_fallback` | In progress: the comparison and the switch are built (046, 4.3 to 4.5); the production model only after the owner's yes |
+| P9 | Decide the default | 046, 4.2 | `plan_language_fallback` | Scripts are the default since 2027-01-02, decided by the owner without the production comparison (046, 4.6) |
 | P10 | Remove what nothing uses any more | 046, 5 | | Pending |
 
 Order beside the assistant stages: PAI-ORCH-046, section 3. In the trial, 187 of 250 passing scripts were a straight line of steps or used no tool, 35 had a condition, 25 a schedule and 14 a loop, so P3 already covers most requests.
@@ -225,6 +225,7 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 
 | Version | Date | Change |
 |---|---|---|
+| 1.22 | 2027-01-02 | Scripts are the default (PAI-ORCH-046, 4.6) |
 | 1.0 | 2026-12-31 | First design, from the discussion and trial of 2026-12-31 |
 | 1.1 | 2026-12-31 | Every phase designed in four documents of its own; this one is the overview. The owner decided to build now (D11) and to remove unused code (D12). Changed: the language is a setting and not a strategy; values are worked out right before a call instead of in extra tasks; a `$ref` only for files a step made; new phase P6 (going on with a script), P9 (default) and P10 (removal) |
 | 1.2 | 2026-12-31 | The owner decided the open questions (section 11) |

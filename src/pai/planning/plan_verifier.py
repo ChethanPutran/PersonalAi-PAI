@@ -189,7 +189,8 @@ class PlanVerifier(Lifecycle):
             except RefError as exc:
                 issues.append(f"Task {task.id}: {exc}")
                 continue
-            if refs and not self.task_references:
+            # The switch is about references a model writes. Those of a script are written by PAI's compiler (ISS-0541).
+            if refs and not self.task_references and task.script is None:
                 issues.append(f"Task {task.id}: task references are not enabled")
                 continue
             for param, ref in refs.items():

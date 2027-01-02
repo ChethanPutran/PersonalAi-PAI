@@ -7,7 +7,7 @@
 | Document ID | PAI-ORCH-011 |
 | Module | [01 Orchestration](../../01_orchestration/README.md) |
 | Design status | Approved for phases 0 to 3 and the `*` projection (sections 1 to 26, 28); section 27 (`foreach`) step A approved (PAI-ORCH-034), steps B to D Proposed |
-| Implementation status | Implemented behind `orchestrator.task_references` (default off) for the approved phases; `foreach` step A built behind `orchestration.task_foreach` (section 33), steps B to D Not Started. Summary and audit: [task_output_transfer.md](task_output_transfer.md) |
+| Implementation status | Implemented behind `orchestration.task_references` (**on by default since 2027-01-02**, owner's decision; off before) for the approved phases; `foreach` step A built behind `orchestration.task_foreach` (section 33), steps B to D Not Started. Summary and audit: [task_output_transfer.md](task_output_transfer.md) |
 | Moved | 2026-12-11 from `docs/task-references-design.md` |
 
 ---
@@ -230,7 +230,7 @@ Code: `planning/references.py` (parse, rules, resolution), `GoalDecomposer._norm
 `DAGScheduler._resolve_task_references`, `observability/sensitive.referenced_parameters`, prompt `planning.goal_decomposition` v1.2.0.
 Tests: `tests/planning/test_task_references.py`, `tests/prompts/test_goal_decomposition_task_references.py`.
 
-- **Flag:** `orchestrator.task_references` (default off), not `planning.task_references.enabled`, next to the other orchestrator flags. Off: the planner rejects
+- **Flag:** `orchestration.task_references` (built as default off, on since 2027-01-02), not `planning.task_references.enabled`, next to the other orchestrator flags. Off: the planner rejects
   a plan with a reference, the verifier reports it, and the scheduler fails a task that holds one (`references_disabled`) instead of running it with a literal object.
 - **Open question 1 is answered:** `TaskManager.run` builds the runtime task from the spec it is given and runs the confirmation gate afterwards, so the
   scheduler resolves references into the spec just before `run`; authorization, the approval dialog (`confirmation_info(task)`) and the audit log see the real values.
