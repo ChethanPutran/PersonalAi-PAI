@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -155,6 +156,28 @@ async def test_why_a_script_was_given_up_is_noted(send: Send) -> None:
     outcome = await send("battery", "import os", "import os", "import os")  # and then no answer for the JSON planner
     assert outcome.fallbacks == ["not_written"]
     assert outcome.reported
+
+
+async def test_a_json_plan_whose_call_failed_is_planned_again(
+    send: Send, planner: Planner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(planner, "plan_language", PlanLanguage.JSON)
+    answers = [
+        json.dumps([{"id": "task_1", "capability": "files.read", "parameters": {"path": f"{LOGS}/{name}"}}])
+        for name in ("application.log", "app.log")
+    ]
+    outcome = await send("wrong_file_name", *answers, reply="There is no application.log; app.log says: disk quota exceeded.")
+    assert outcome.reached, outcome.said
+    assert len(outcome.plans) == 2, outcome.plans
+
+
+async def test_a_mistake_of_the_comparison_is_no_result(send: Send, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def broken(*_: Any) -> dict[str, Any]:
+        raise AttributeError("no such setting")
+
+    monkeypatch.setattr(runner.WrittenReplies, "request", broken)
+    with pytest.raises(AttributeError, match="no such setting"):
+        await send("battery")
 
 
 async def test_a_question_counts_only_where_it_is_as_good(send: Send) -> None:

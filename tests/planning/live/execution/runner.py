@@ -45,6 +45,9 @@ JSON_SETUP = {  # the best JSON setup of the earlier comparisons (PAI-ORCH-046, 
 }
 _reasons: ContextVar[list[str] | None] = ContextVar("fallback_reasons", default=None)
 
+#: Errors that say that this code or PAI's is broken, and nothing about the plan.
+HARNESS_MISTAKES = (AttributeError, NameError, TypeError)
+
 
 class Outcome(BaseModel):
     """What came of sending a goal once."""
@@ -136,6 +139,7 @@ class WrittenReplies(Chat):
         ):
             setattr(o, name, getattr(config, name))
         o.dag_scheduler.task_foreach = True
+        o.staged_max_stages = config.staged_planning_max_stages  # read when a JSON plan is mended
         o.strategies = build_registry(OrchestratorConfig(planning_strategy=PlanningStrategyName.AUTO))
         o._record_plan_started = self._started
         self.plans: list[str] = []
@@ -182,6 +186,8 @@ async def send(planner: Planner, goal: Goal, root: Path) -> Outcome:
         asking = asyncio.ensure_future(chat.request(goal.text))
         await asyncio.wait([asking])  # a goal that breaks must not end the comparison
         error = asking.exception()
+        if isinstance(error, HARNESS_MISTAKES):  # never a result: it would count against the language
+            raise error
         if error is None:
             result = asking.result()
         else:
