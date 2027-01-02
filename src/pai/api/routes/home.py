@@ -38,6 +38,7 @@ _PROMPT_TOOLS_JS = _PAGE.with_name("prompt-tools.js")
 _INTEGRATIONS_JS = _PAGE.with_name("integrations-settings.js")
 _TODO_JS = _PAGE.with_name("todo-settings.js")
 _SUGGESTIONS_JS = _PAGE.with_name("suggestions.js")
+_LEARNED_JS = _PAGE.with_name("learned.js")
 _SKILLS_JS = _PAGE.with_name("skills-settings.js")
 _SKILL_RUN_JS = _PAGE.with_name("skill-run.js")
 _MIC_WORKLET_JS = _PAGE.with_name("mic-worklet.js")
@@ -158,6 +159,12 @@ async def integrations_settings_script() -> Response:
 async def todo_settings_script() -> Response:
     """The To-do section of the web Settings page. Static, public."""
     return _script(_TODO_JS)
+
+
+@router.get("/learned.js", include_in_schema=False)
+async def learned_script() -> Response:
+    """What PAI has learned, for the Settings page."""
+    return _script(_LEARNED_JS)
 
 
 @router.get("/suggestions.js", include_in_schema=False)

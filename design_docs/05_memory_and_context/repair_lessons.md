@@ -8,10 +8,10 @@
 | Title | Remember what repaired a step, and what the user means by a name |
 | Module | [05 Memory and context](README.md) |
 | Status | Approved |
-| Implementation status | R1 measured 2027-01-02 ([plan_lessons.md](plan_lessons.md)); R2 built 2027-01-02 (off by default); R3, R4 not started |
+| Implementation status | R1 measured 2027-01-02 ([plan_lessons.md](plan_lessons.md)); R2 (off by default) and R3 built 2027-01-02; R4 not started |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Related | [assistant_direction.md](../01_orchestration/assistant_direction.md) (PAI-ORCH-040: this is its stage 3), [plan_lessons.md](plan_lessons.md) (PAI-MEM-009), [memory_provenance.md](memory_provenance.md) (PAI-MEM-012), [memory_safety_guard.md](memory_safety_guard.md) (PAI-MEM-003), [intelligent_executor.md](../01_orchestration/execution_engine/intelligent_executor.md) (PAI-ORCH-039) |
 | Implementation references | Existing: `planning/lessons.py`, `memory/procedural.py`, `memory/manager.py`, `memory/session_forget.py`. New (proposed): `memory/repair_lessons.py`, `memory/known_names.py`, `api/routes/learned.py` |
 
@@ -219,6 +219,12 @@ Where this section and an earlier one differ, this section is the newer one. It 
 - The planner block is `WHAT FAILED BEFORE` (`goal_decomposition` v1.3.28, `planning.script` v1.9.0), at most three lines, script names in a script.
 - Proven by `tests/memory/test_repair_lessons.py`. **Not measured:** whether the second run of the execution scenarios needs fewer repairs (section 7).
 
+### R3 as built (2027-01-02)
+
+- `GET /account/learned` returns one list (`lesson`, `pitfall`), each with a sentence written by code; `DELETE /account/learned/{kind}/{id}` and `DELETE /account/learned`. Owner only; available also while learning is off, so stored entries can always be removed. Forgetting a pitfall keeps the steps that worked.
+- Settings section "What PAI has learned" on the web and in the app, both looks. Admin counts are not built.
+- Proven by `tests/server/test_learned_api.py`, `tests/admin/js/web_learned.test.mjs`, `frontend/test/learned/learned_test.dart`.
+
 ## 13. Change History
 
 | Version | Date | Change |
@@ -226,3 +232,4 @@ Where this section and an earlier one differ, this section is the newer one. It 
 | 1.0 | 2026-12-31 | First design |
 | 1.1 | 2027-01-02 | Build design added after checking the draft against the code |
 | 1.2 | 2027-01-02 | R2 built |
+| 1.3 | 2027-01-02 | R3 built |

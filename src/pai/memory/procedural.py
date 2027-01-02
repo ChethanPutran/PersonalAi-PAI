@@ -174,6 +174,27 @@ class ProceduralMemory:
                     best, best_key = wf, key
         return best
 
+    async def pitfalls_of(self, user_id: str) -> list[tuple[str, list[Pitfall]]]:
+        """The user's kinds of request that an earlier plan got wrong."""
+        if not user_id:
+            raise ValueError("user_id is required")
+        return [(p, list(wf.pitfalls)) for p, wf in self.data.users.get(user_id, {}).items() if wf.pitfalls]
+
+    async def forget_pitfalls(self, user_id: str, goal_pattern: str) -> int:
+        """Forget what went wrong for one kind of request; the steps that worked are kept."""
+        if not user_id:
+            raise ValueError("user_id is required")
+        async with self._lock:
+            wf = self.data.users.get(user_id, {}).get(goal_pattern)
+            if wf is None or not wf.pitfalls:
+                return 0
+            wf.ensure_sources()
+            for source in wf.sources:
+                source.pitfalls = []
+            wf.pitfalls = []
+            await self._save()
+            return 1
+
     async def forget_user(self, user_id: str) -> int:
         """Delete every learned workflow of one user (account deletion). Returns workflows removed."""
         if not user_id:

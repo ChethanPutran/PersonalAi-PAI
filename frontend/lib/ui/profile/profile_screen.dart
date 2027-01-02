@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:pai_mobile/device/repositories/device_repository.dart';
 import 'package:pai_mobile/models/device.dart';
 
+import '../../learned/learned_api.dart';
 import '../../suggestions/suggestion_api.dart';
+import '../learned/learned_section.dart';
 import '../suggestions/suggestion_settings.dart';
 import '../../channels/log_streaming.dart';
 import '../../device/resource_sharing.dart';
@@ -541,6 +543,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
                   child: SuggestionSettings(api: SuggestionApi(widget.account!.api)),
+                ),
+              ],
+            ),
+          if (widget.account != null)
+            _CollapsibleSection(
+              title: 'What PAI has learned',
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: PaiSpacing.lg),
+                  child: LearnedSection(api: LearnedApi(widget.account!.api)),
                 ),
               ],
             ),
