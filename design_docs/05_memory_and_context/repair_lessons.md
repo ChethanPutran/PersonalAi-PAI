@@ -8,10 +8,10 @@
 | Title | Remember what repaired a step, and what the user means by a name |
 | Module | [05 Memory and context](README.md) |
 | Status | Approved |
-| Implementation status | R1 measured 2027-01-02 ([plan_lessons.md](plan_lessons.md)); R2 (off by default) and R3 built 2027-01-02; R4 not started |
+| Implementation status | R1 measured 2027-01-02 ([plan_lessons.md](plan_lessons.md)); R2, R3 and R4 built 2027-01-02 (learning off by default) |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.3 |
+| Version | 1.4 |
 | Related | [assistant_direction.md](../01_orchestration/assistant_direction.md) (PAI-ORCH-040: this is its stage 3), [plan_lessons.md](plan_lessons.md) (PAI-MEM-009), [memory_provenance.md](memory_provenance.md) (PAI-MEM-012), [memory_safety_guard.md](memory_safety_guard.md) (PAI-MEM-003), [intelligent_executor.md](../01_orchestration/execution_engine/intelligent_executor.md) (PAI-ORCH-039) |
 | Implementation references | Existing: `planning/lessons.py`, `memory/procedural.py`, `memory/manager.py`, `memory/session_forget.py`. New (proposed): `memory/repair_lessons.py`, `memory/known_names.py`, `api/routes/learned.py` |
 
@@ -225,6 +225,16 @@ Where this section and an earlier one differ, this section is the newer one. It 
 - Settings section "What PAI has learned" on the web and in the app, both looks. Admin counts are not built.
 - Proven by `tests/server/test_learned_api.py`, `tests/admin/js/web_learned.test.mjs`, `frontend/test/learned/learned_test.dart`.
 
+### R4 as built (2027-01-02)
+
+- `memory/known_names.py`, table `known_names` (proposed, confirmed, declined). Settings `memory.learning.known_names`.
+- The question is a card above the chat box (web and app), read from `GET /account/learned/proposals` after each reply, not part of the reply itself. `POST /account/learned/names/{id}` confirms, `DELETE /account/learned/proposals/{id}` declines; confirmed names are on the "learned" page.
+- Never proposed for bound, destructive, HIGH-risk or hard-to-undo tools, for a value the memory guard refuses **or changes** (it redacts a secret and still says allowed), or with quotes, backticks, angle brackets or a second line. The phrase must be in the user's own message.
+- Planner line `KNOWN NAME` (`goal_decomposition` v1.3.29, `planning.script` v1.10.0). A failed step that used the value makes the name stale.
+- Limits: a replan's replacement takes its value by reference, so proposals come from step repair; typing a name by hand on the page is not built; not measured on the execution scenarios.
+- Found while testing: `MemoryScanner` does not recognise an `sk-proj-...` key (hyphens); such a value would pass the guard.
+- Proven by `tests/memory/test_known_names.py`, `tests/server/test_learned_api.py`, `frontend/test/learned/learned_test.dart`.
+
 ## 13. Change History
 
 | Version | Date | Change |
@@ -233,3 +243,4 @@ Where this section and an earlier one differ, this section is the newer one. It 
 | 1.1 | 2027-01-02 | Build design added after checking the draft against the code |
 | 1.2 | 2027-01-02 | R2 built |
 | 1.3 | 2027-01-02 | R3 built |
+| 1.4 | 2027-01-02 | R4 built |

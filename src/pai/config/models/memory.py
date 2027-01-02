@@ -183,6 +183,10 @@ class LearningConfig(BaseModel):
         description="Remember which tool helped when a step failed on a wrong value, and hint it the next time. "
         "Only ids and codes are stored, never a value.",
     )
+    known_names: bool = Field(
+        default=False,
+        description="After a repair, ask whether your word means the value that worked; stored only when you say yes.",
+    )
     hint_after_repairs: int = Field(default=2, ge=1, le=10, description="Repairs before the planner is told.")
     drop_after_misses: int = Field(default=3, ge=1, le=10, description="Failures in a row that drop a hint.")
     max_per_user: int = Field(default=200, ge=1, le=2000)

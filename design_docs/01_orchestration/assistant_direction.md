@@ -197,7 +197,7 @@ Every phase of every stage, in the order to build them. A phase is one pull requ
 | 9 | R1 | Measure `plan_lessons` | PAI-MEM-014 | | Done: stays off, no script pitfalls |
 | 10 | R2 | Repair lessons | PAI-MEM-014 | E1 | Done (2027-01-02), off by default |
 | 11 | R3 | Page "What PAI has learned" | PAI-MEM-014 | R2 | Done (2027-01-02) |
-| 12 | R4 | Known names, after a yes | PAI-MEM-014 | R3 | Pending |
+| 12 | R4 | Known names, after a yes | PAI-MEM-014 | R3 | Done (2027-01-02), off by default |
 | 13 | A1 | Notices with levels and limits | PAI-AGT-008 | | Done (2027-01-02), off by default |
 | 14 | A2 | Offers with one tap | PAI-AGT-008 | A1, E1 | Built (2027-01-02), off by default; real-device watch test pending |
 | 15 | A3 | More kinds, keep what is used | PAI-AGT-008 | A2 and two weeks of use | Pending |

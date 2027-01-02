@@ -1219,6 +1219,25 @@ class RepairLessonModel(Base):
     last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
+class KnownNameModel(Base):
+    """A word the user uses for a value (PAI-MEM-014 R4): proposed, confirmed by a button, or declined."""
+
+    __tablename__ = "known_names"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    phrase: Mapped[str] = mapped_column(String(300), nullable=False)
+    value: Mapped[str] = mapped_column(String(200), nullable=False)
+    family: Mapped[str] = mapped_column(String(64), nullable=False)
+    parameter: Mapped[str] = mapped_column(String(40), nullable=False)
+    device_id: Mapped[str | None] = mapped_column(String(128))
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    stale: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    sources: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)  # chats that taught it
+    request_id: Mapped[str | None] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
 class AlertModel(Base):
     """One admin alert (pai.alerts, design PAI-OBS-010): a rule that fired for one subject (a device, a provider,
     a user, the database, a cloud server or the whole server). At most one OPEN alert (firing or acknowledged) per

@@ -210,6 +210,9 @@ class StepRepairer:
             failure_class=failure,
             looked_with=[str(r.get("capability")) for r in attempt.state.results],
             session_id=context.session_id,
+            goal=context.goal or "",
+            device_id=(attempt.result.device_id if attempt.result else None) or attempt.spec.preferred_device,
+            request_id=context.request_id,
         )
 
     async def _failure_of(self, result: TaskResult) -> FailureClass:

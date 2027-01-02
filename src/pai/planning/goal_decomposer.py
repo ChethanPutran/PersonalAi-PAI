@@ -38,6 +38,7 @@ from pai.llm.breakdown import CAPABILITIES, HISTORY, MEMORY, USER_PROMPT, estima
 from pai.llm.context_window import CONTEXT_FULL, ContextFull, PromptTooLarge
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.llm.router import LLMRouter
+from pai.memory.known_names import KnownName, device_names, render_names
 from pai.memory.manager import MemoryManager, _looks_like_retry
 from pai.memory.repair_lessons import RepairLesson, render_hints
 from pai.memory.summary import HISTORY_WINDOW, compose_history
@@ -117,6 +118,7 @@ from pai_prompts.shrink import cuts_summary
 from pai_trace.tracer import get_tracer, set_attribute_once
 
 if TYPE_CHECKING:
+    from pai.memory.known_names import KnownNames
     from pai.memory.repair_lessons import RepairLessons
     from pai.situation.block import SituationBlock
 
@@ -409,6 +411,7 @@ class StageFirstSuggested(PlanValidationError):
 GUIDES_CONTEXT_KEY = "guides_block"
 SITUATION_CONTEXT_KEY = "situation_block"
 LESSONS_CONTEXT_KEY = "lessons_block"
+NAMES_CONTEXT_KEY = "names_block"
 
 
 class GuideSource(Protocol):
@@ -608,6 +611,7 @@ class GoalDecomposer(Lifecycle):
     guides: GuideSource | None = None
     situation: SituationBlock | None = None  # what is running now (PAI-MEM-013); wired by app_context
     lessons: RepairLessons | None = None  # what repaired a step before (PAI-MEM-014); wired by app_context
+    names: KnownNames | None = None  # what the user calls things (PAI-MEM-014 R4); wired by app_context
     #: Set by the orchestrator (orchestration.task_foreach, with task_references): a step may run once per item of an
     #: earlier step's list (planning/foreach.py). Off: a plan with `foreach` is rejected. Caps set by the app context.
     task_foreach = False
@@ -954,6 +958,7 @@ class GoalDecomposer(Lifecycle):
             memory=memory_block,
             guides=guides,
             repair_hints=await self._repair_hints(user_id, shown),
+            known_names=await self._known_names(user_id, goal, shown),
             situation=await self.situation.block_for(
                 user_id, goal, chosen_tools, timezone=user_tz, request_id=context.get("request_id")
             )
@@ -972,6 +977,16 @@ class GoalDecomposer(Lifecycle):
             return await self.lessons.hints(user_id, shown)
         except Exception as exc:  # noqa: BLE001 - see the docstring
             logger.warning("repair lessons could not be read: {}", exc)
+            return []
+
+    async def _known_names(self, user_id: str | None, goal: str, shown: Mapping[str, Any]) -> list[KnownName]:
+        """The confirmed names this goal uses. A hint only, like the lessons."""
+        if self.names is None or not user_id:
+            return []
+        try:
+            return await self.names.hints(user_id, goal, shown)
+        except Exception as exc:  # noqa: BLE001 - see _repair_hints
+            logger.warning("known names could not be read: {}", exc)
             return []
 
     @staticmethod
@@ -994,6 +1009,8 @@ class GoalDecomposer(Lifecycle):
             context = {**context, GUIDES_CONTEXT_KEY: inputs.guides}
         if inputs.situation:
             context = {**context, SITUATION_CONTEXT_KEY: inputs.situation}
+        if inputs.known_names:
+            context = {**context, NAMES_CONTEXT_KEY: render_names(inputs.known_names, device_names(inputs.devices))}
         if inputs.repair_hints:
             context = {**context, LESSONS_CONTEXT_KEY: render_hints(inputs.repair_hints)}
 
@@ -1622,6 +1639,7 @@ class GoalDecomposer(Lifecycle):
             guides_block=str(context.get(GUIDES_CONTEXT_KEY) or "") if self.guides is not None else "",
             situation_block=str(context.get(SITUATION_CONTEXT_KEY) or ""),
             lessons_block=str(context.get(LESSONS_CONTEXT_KEY) or ""),
+            names_block=str(context.get(NAMES_CONTEXT_KEY) or ""),
         )
         return rendered, template
 

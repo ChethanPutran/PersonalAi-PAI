@@ -1,5 +1,5 @@
 id: planning.goal_decomposition
-current: v1.3.28
+current: v1.3.29
 description: >
   Decomposes a user goal into a JSON array of executable TaskSpecs.
   Expects a pre-fetched capability list, optional memory + history
@@ -37,6 +37,8 @@ variables:
   situation_block:    "What is running or waiting now, the parts this request needs, names cleaned (optional, omitted when empty)"
 
   lessons_block:      "What repaired a step before, one line each, written by code (optional, omitted when none)"
+
+  names_block:        "Words the user confirmed for a value, one line each (optional, omitted when none)"
 
 versions:
   v1.0.0:
@@ -360,3 +362,7 @@ versions:
     created_at: "2027-01-02"
     notes: >
       Lessons block (PAI-MEM-014 R2): what repaired a step before, written by code; without it the prompt is unchanged.
+  v1.3.29:
+    created_at: "2027-01-02"
+    notes: >
+      Names block (PAI-MEM-014 R4): words the user confirmed for a value; without one the prompt is unchanged.

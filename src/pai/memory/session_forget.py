@@ -194,6 +194,8 @@ async def forget_session(memory: MemoryManager, user_id: str, session_id: str) -
     ]
     if (lessons := memory.repair_lessons) is not None:
         steps.append(("repair_lessons", lambda: lessons.forget_session(user_id, session_id)))
+    if (names := memory.known_names) is not None:
+        steps.append(("known_names", lambda: names.forget_session(user_id, session_id)))
     result: dict[str, int] = {"logs": _logs(memory, user_id, session_id)}
     for name, step in steps:
         try:

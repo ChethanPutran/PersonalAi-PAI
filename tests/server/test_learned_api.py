@@ -10,9 +10,11 @@ from fastapi import FastAPI
 from pai.api.dependencies import get_current_user
 from pai.api.middleware.auth import _PUBLIC_PATHS
 from pai.api.routes import home, learned
-from pai.config.models.memory import LearningConfig
+from pai.config.models.memory import LearningConfig, MemorySafetyConfig
+from pai.memory.known_names import KnownNames
 from pai.memory.procedural import ProceduralMemory, ProcedureStep
 from pai.memory.repair_lessons import RepairLessons
+from pai.memory.safety.guard import MemoryGuard
 from pai.planning.lessons import Pitfall
 from pai.tasks.failure import FailureClass
 
@@ -57,3 +59,38 @@ async def test_the_owner_sees_and_forgets_and_nobody_else_can(session_factory, t
 def test_the_page_loads_its_script_before_any_token_is_sent() -> None:
     assert "/learned.js" in _PUBLIC_PATHS
     assert '<script src="/learned.js"></script>' in home._PAGE.with_name("settings.html").read_text()
+
+
+async def test_a_name_is_stored_only_through_the_owners_button(session_factory, tmp_path) -> None:
+    names = KnownNames(LearningConfig(known_names=True), session_factory, MemoryGuard(MemorySafetyConfig()))
+    await names.propose(
+        "u1",
+        goal="logs of the web container",
+        capability="docker.logs",
+        before={"container": "web"},
+        after={"container": "web-1"},
+        device_id="d1",
+        session_id="s1",
+        request_id="r1",
+    )
+    procedures = ProceduralMemory(path=str(tmp_path / "procedural.json"))
+    await procedures.initialize()
+    app = FastAPI()
+    app.include_router(learned.router)
+    memory = NS(repair_lessons=None, procedural=procedures, known_names=names)
+    app.state.context = NS(orchestrator=NS(memory_manager=memory))
+    who = ["someone else"]
+    app.dependency_overrides[get_current_user] = lambda: who[0]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get("/account/learned/proposals")).json() == {"proposals": []}
+        who[0] = "u1"
+        (proposal,) = (await client.get("/account/learned/proposals")).json()["proposals"]
+        assert proposal["text"] == "Remember that “the web container” is web-1?"
+        who[0] = "someone else"
+        assert (await client.post(f"/account/learned/names/{proposal['id']}")).status_code == 404
+        who[0] = "u1"
+        assert (await client.post(f"/account/learned/names/{proposal['id']}")).status_code == 200
+        (item,) = (await client.get("/account/learned")).json()["items"]
+        assert item["kind"] == "name"
+        assert (await client.delete(f"/account/learned/name/{item['id']}")).status_code == 200
+        assert (await client.get("/account/learned")).json() == {"items": []}
