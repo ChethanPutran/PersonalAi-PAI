@@ -25,6 +25,7 @@ from pai.api.routes import documents as documents_routes
 from pai.api.routes import home as home_routes
 from pai.api.routes import integrations as integrations_routes
 from pai.api.routes import integrations_sign_in as integrations_sign_in_routes
+from pai.api.routes import learned as learned_routes
 from pai.api.routes import notes as notes_routes
 from pai.api.routes import notifications as notifications_routes
 from pai.api.routes import observability as observability_routes
@@ -121,6 +122,7 @@ def create_app(config: Config, context: PAIAppContext) -> FastAPI:
     app.include_router(auth.router, prefix=config.api.prefix)
     app.include_router(appearance_routes.router, prefix=config.api.prefix)  # public: the look clients use
     app.include_router(account_routes.router, prefix=config.api.prefix)
+    app.include_router(learned_routes.router, prefix=config.api.prefix)
     app.include_router(two_factor_routes.router, prefix=config.api.prefix)  # PAI-SEC-014
     app.include_router(devices.router, prefix=config.api.prefix)
     app.include_router(plugins.router, prefix=config.api.prefix)

@@ -44,6 +44,7 @@ enum _QuietSection {
     PaiGlyphs.laptop,
   ),
   suggestions('Suggestions', 'What PAI may bring up by itself.', PaiGlyphs.info),
+  learned('What PAI has learned', 'Notes from requests that went wrong and then worked.', PaiGlyphs.note),
   usage('Usage', 'What your requests to the models cost this month. Starts again on the 1st.', PaiGlyphs.chart),
   appearance('Appearance', 'How this app looks, and what it does in the background.', PaiGlyphs.eye),
   password(
@@ -76,6 +77,7 @@ enum _QuietSection {
     cloud => PaiTileColors.cyan,
     devices => PaiTileColors.green,
     suggestions => PaiTileColors.amber,
+    learned => PaiTileColors.teal,
     usage => const Color(0xFFEA580C),
     appearance || password => const Color(0xFF52525B),
     twoFactor => PaiTileColors.teal,
@@ -93,7 +95,7 @@ extension _QuietProfile on _ProfileScreenState {
       if (widget.serverSection != null) _QuietSection.server,
       if (widget.cloudServer != null) _QuietSection.cloud,
       _QuietSection.devices,
-      if (widget.account != null) ...[_QuietSection.suggestions, _QuietSection.usage],
+      if (widget.account != null) ...[_QuietSection.suggestions, _QuietSection.learned, _QuietSection.usage],
     ],
     [
       _QuietSection.appearance,
@@ -383,6 +385,7 @@ extension _QuietProfile on _ProfileScreenState {
               ),
             open(_QuietSection.devices, trailing: '${_devices.length}'),
             if (widget.account != null) open(_QuietSection.suggestions),
+            if (widget.account != null) open(_QuietSection.learned),
             if (widget.account != null)
               UsageSummaryRow(service: widget.account!, onTap: () => _quietOpen(context, _QuietSection.usage)),
           ],
@@ -474,6 +477,8 @@ extension _QuietProfile on _ProfileScreenState {
         return [TwoFactorSection(service: TwoFactorService(widget.account!.api))];
       case _QuietSection.suggestions:
         return [SuggestionSettings(api: SuggestionApi(widget.account!.api))];
+      case _QuietSection.learned:
+        return [LearnedSection(api: LearnedApi(widget.account!.api))];
       case _QuietSection.usage:
         return [UsageSection(service: widget.account!)];
       case _QuietSection.appearance:

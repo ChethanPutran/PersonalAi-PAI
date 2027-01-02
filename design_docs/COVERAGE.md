@@ -151,6 +151,7 @@ row marked Covered means "a document discusses this path", not "the design is co
 | `frontend/lib/main.dart` | [PAI-FE-001](13_frontend/app_architecture.md) | [PAI-FE-007](13_frontend/client_security_review.md) | Covered |
 | `frontend/lib/models` | - | [PAI-FE-004](13_frontend/feature_screens.md), [PAI-FE-007](13_frontend/client_security_review.md) | Mentioned only |
 | `frontend/lib/notes` | - | [PAI-API-001](09_api_and_server/app_factory_and_lifespan.md), [PAI-API-002](09_api_and_server/api_routes_and_middleware.md), [PAI-API-004](09_api_and_server/storage_and_migrations.md), [PAI-API-005](09_api_and_server/user_accounts_and_settings.md), [PAI-API-006](09_api_and_server/authorization_review.md) | Name match only (verify) |
+| `frontend/lib/learned` | [PAI-MEM-014](05_memory_and_context/repair_lessons.md) | - | Covered |
 | `frontend/lib/notifications` | [PAI-COM-007](04_communication/notifications.md), [PAI-COM-011](04_communication/notification_feed.md) | [PAI-FE-007](13_frontend/client_security_review.md) | Covered |
 | `frontend/lib/overlay` | - | [PAI-FE-006](13_frontend/android_native_audit.md), [PAI-FE-007](13_frontend/client_security_review.md) | Mentioned only |
 | `frontend/lib/plugins` | [PAI-FE-003](13_frontend/device_plugin_runtime.md) | [PAI-FE-006](13_frontend/android_native_audit.md), [PAI-FE-007](13_frontend/client_security_review.md) | Covered |

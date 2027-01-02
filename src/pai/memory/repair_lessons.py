@@ -54,6 +54,15 @@ def render_hints(lessons: Sequence[RepairLesson], name_of: Callable[[str], str] 
     return "\n".join(lines)
 
 
+def describe(lesson: RepairLesson) -> str:
+    """The lesson in words, for the person it is about."""
+    return (
+        f"{lesson.capability}: “{lesson.parameter}” {_WHAT_HAPPENED[lesson.failure_class]}, "
+        f"so PAI looks with {' and '.join(lesson.looked_with)} first (worked {lesson.helped} "
+        f"{'time' if lesson.helped == 1 else 'times'})."
+    )
+
+
 class RepairLessons:
     """The lessons of every user. Each read and write takes the user id."""
 
@@ -203,6 +212,19 @@ class RepairLessons:
             await db.commit()
         return gone
 
+    async def forget(self, user_id: str, lesson: RepairLesson) -> int:
+        """The user forgets one lesson."""
+        _require(user_id)
+        async with self._sessions() as db:
+            row = await db.get(
+                RepairLessonModel, (user_id, lesson.capability, lesson.parameter, lesson.failure_class.value)
+            )
+            if row is None:
+                return 0
+            await db.delete(row)
+            await db.commit()
+        return 1
+
     async def forget_user(self, user_id: str) -> int:
         _require(user_id)
         async with self._sessions() as db:
@@ -243,4 +265,4 @@ def _lesson(row: RepairLessonModel) -> RepairLesson:
     )
 
 
-__all__ = ["MAX_HINTS", "RepairLesson", "RepairLessons", "render_hints"]
+__all__ = ["MAX_HINTS", "RepairLesson", "RepairLessons", "describe", "render_hints"]
