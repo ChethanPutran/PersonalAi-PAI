@@ -95,3 +95,15 @@ def test_without_a_picture_the_agent_prompt_says_what_it_said():
         for v in ("v1.3.0", "v1.4.0")
     )
     assert before == after
+
+
+def test_what_has_ended_or_failed_is_not_something_it_could_mean():
+    lines = [
+        line(),
+        line("old", state="finished", ref="w2"),
+        line("watch.create", part=SituationPart.FAILURES, state="failed", ref=None),
+    ]
+    text = render(Situation(taken_at=NOW, lines=lines), 1200, pointed=True)
+    assert text.endswith("could mean: 1")
+    ended_first = Situation(taken_at=NOW, lines=lines[::-1])
+    assert '"training"' in render(ended_first, 1200, pointed=True).splitlines()[1]

@@ -506,3 +506,12 @@ async def test_a_lost_device_is_a_span_of_the_watch_trace(traces):
     assert [e.attributes["event"] for e in lost] == ["lost"] and traces.get_summary(
         f"watch_{w['id']}"
     ).status == "running"
+
+
+def test_a_bare_number_given_as_the_command_is_a_process_id():
+    from pai.watch.handlers import _process_target
+
+    for given in ({"cmdline_contains": 4711}, {"name": "4711"}):
+        target = _process_target(given)
+        assert (target.pid, target.name, target.cmdline_contains) == (4711, None, None)
+    assert _process_target({"cmdline_contains": "sleep 3600"}).pid is None

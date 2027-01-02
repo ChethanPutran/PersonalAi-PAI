@@ -201,6 +201,24 @@ The rule of section 7 is met. Two changes came out of the first runs, both made 
 
 Read with care: the first held-out run was 15/25. Both failures were "cancel that one" on a transfer, which no development scenario had; three development scenarios were added for it and the fix made from those, so the held-out figures for that phrasing are no longer independent. Not measured: JSON plans, capability retrieval on, the production model. Existing tiers: none of their 79 goals matches the word rules, so their prompts are unchanged with retrieval off.
 
+### 7.2 First run on a real server (2027-01-02): `in_planner` is not ready
+
+A separate server (SQLite, every route on the local model) with one real `pai-device` and real watches. The 85/85 of 7.1 judged **plans only**, with simulated jobs and no execution; this run shows what that missed.
+
+| Request | State | Result |
+|---|---|---|
+| "stop it" | nothing running | Right: says nothing is running |
+| "stop it" | 3 watches | Asked which one before the fixes below; after them one run **stopped one without asking** |
+| "stop it" | 1 watch | **Failed**: asked which one (failures and ended jobs were counted: fixed), then claimed to stop an already stopped watch (ended jobs were listed first: fixed, not retried) |
+| "how is it going?" | 1 watch | Prints the raw lines; 7 to 59 s |
+| "is anything wrong?" | nothing running | 73 s and an unusable reply |
+
+Causes still open:
+
+- The script checker refuses `server.watch.stop(...)` (a device named in front of a tool that takes none; `server.watch` is `watch.create`), three times, then PAI falls back to the JSON planner, which picked a job by itself. The live group never reached this path.
+- `watch.stop` asks for no approval, so a wrong pick acts at once. Which job "it" means, when there is not exactly one, should be decided in code, not by the model.
+- A script that prints `situation.get` lines gives the user raw text; the result needs a readable `text`, and the live group has to judge replies and effects, not only plans.
+
 ## 8. Implementation Plan
 
 | Phase | Work | Done when |

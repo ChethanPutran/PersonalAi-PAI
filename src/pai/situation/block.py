@@ -19,6 +19,11 @@ STOPS = {
 _ENDED = frozenset({"finished", "error", "stopped", "expired", "completed", "failed", "cancelled", "done"})
 
 
+def _can_be_meant(line: SituationLine) -> bool:
+    """Whether "stop it" could mean this line: still running or waiting. A finished job or a failed request cannot."""
+    return line.part in POINTED_PARTS and line.part is not SituationPart.FAILURES and line.state not in _ENDED
+
+
 def _line(line: SituationLine, stops: Mapping[SituationPart, str]) -> str:
     facts = [line.state.replace("_", " ")]
     if line.detail:
@@ -48,19 +53,19 @@ def render(
     text = [f"as of {picture.taken_at.astimezone(zone):%H:%M}"]
     left_out = picture.dropped
     used = len(text[0])
-    for position, line in enumerate(picture.lines):
+    # For "stop it" what can be meant comes first: a job that just ended is newer, and a model takes the first line.
+    lines = sorted(picture.lines, key=lambda s: not _can_be_meant(s)) if pointed else picture.lines
+    for position, line in enumerate(lines):
         row = _line(line, stops)
         if used + len(row) + 1 > max_chars:
-            left_out += len(picture.lines) - position
+            left_out += len(lines) - position
             break
         text.append(row)
         used += len(row) + 1
     if not picture.lines and not picture.missing:
         text.append(NOTHING)
     if pointed and not picture.missing:  # counted in code: a model counts badly, and acts on all of them
-        text.append(
-            f'Lines the words "it" or "that one" could mean: {sum(s.part in POINTED_PARTS for s in picture.lines)}'
-        )
+        text.append(f'Lines the words "it" or "that one" could mean: {sum(_can_be_meant(s) for s in picture.lines)}')
     if left_out:
         text.append(f"{left_out} more not shown.")
     if picture.missing:
