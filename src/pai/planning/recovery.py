@@ -1,7 +1,7 @@
 """Replanning after a failure: when it is allowed, what the planner is shown, and how progress is checked.
 
 Pure functions (no I/O, no model). The orchestrator uses them to decide whether to ask the planner for a replacement of
-the part of a plan that failed, behind ``orchestrator.replan_on_failure`` (default off). The rules are deliberately
+the part of a plan that failed, behind ``orchestration.replan_on_failure`` (default on). The rules are deliberately
 narrow, because a failure must never become a way around a decision:
 
 * Only a failure of the CALL itself is replanned: the input was wrong (``invalid_input``), something it needs is not

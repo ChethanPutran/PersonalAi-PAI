@@ -11,7 +11,7 @@
 | Implementation status | In progress: P1 to P9 are built; scripts are the default since 2027-01-02 (`orchestration.plan_language: script`; `json` goes back), by the owner's decision and without a run on the production model (PAI-ORCH-046, 4.6). P10 is open. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.22 |
+| Version | 1.23 |
 | Detailed designs | [script_language.md](script_language.md) (PAI-ORCH-043), [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [script_takeover.md](script_takeover.md) (PAI-ORCH-046) |
 | Replaces | [shell_script_planner_design.md](shell_script_planner_design.md) (PAI-ORCH-013, never built): same idea, with Python instead of a shell |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [task_references_design.md](task_references_design.md) (PAI-ORCH-011), [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [resource_locking.md](resource_locking.md) (PAI-ORCH-026), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
@@ -119,7 +119,8 @@ has. A finished call gives its result and is not sent again; what is not known s
 |---|---|---|
 | `orchestration.plan_language` (`json`, `script`) | `script` since 2027-01-02, `json` before | P3 |
 | `orchestration.script_changing_loops` | on since 2027-01-02, off before | P5 |
-| `orchestration.script_group_approvals`, `script_schedules` | off | P4, P7 |
+| `orchestration.script_group_approvals` | off | P4 |
+| `orchestration.script_schedules` | on since 2027-01-02, off before | P7 |
 | `security.authorization.script_max_loops`, `script_max_calls`, `security.script.*` | 10, 100, PAI-ORCH-043 section 8 | P1, P4 |
 | `orchestration.plan_language_fallback` | on | P9 |
 
@@ -226,6 +227,7 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 
 | Version | Date | Change |
 |---|---|---|
+| 1.23 | 2027-01-02 | `replan_on_failure` and `script_schedules` are on by default (PAI-ORCH-046, 4.8) |
 | 1.22 | 2027-01-02 | Scripts are the default (PAI-ORCH-046, 4.6) |
 | 1.0 | 2026-12-31 | First design, from the discussion and trial of 2026-12-31 |
 | 1.1 | 2026-12-31 | Every phase designed in four documents of its own; this one is the overview. The owner decided to build now (D11) and to remove unused code (D12). Changed: the language is a setting and not a strategy; values are worked out right before a call instead of in extra tasks; a `$ref` only for files a step made; new phase P6 (going on with a script), P9 (default) and P10 (removal) |
