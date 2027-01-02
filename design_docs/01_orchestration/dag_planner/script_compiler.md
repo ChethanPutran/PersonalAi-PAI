@@ -144,6 +144,8 @@ After the language check, for every call: the tool exists, is shown, runs on tha
 | A file of one device is used on that device | `laptop.cat(server_file.path)` |
 | A folder of one device is used on that device; a copy to another one is `send` (ISS-0523) | `laptop.cp(path, phone.documents)` |
 | A file that is sent, copied, moved or deleted is not found by an exact name nobody said (ISS-0522) | `ls(phone.downloads, pattern="file.txt")` for "copy the file" |
+| The target of a copy or move is the whole path of the new file, not its folder (ISS-0531) | `server.cp(f.path, "/data/backup")` → `f"/data/backup/{f.name}"` |
+| A file on a device is not given to the tools for uploaded documents (ISS-0534) | `document.read("/data/report.csv")` → `cat` |
 
 The rules for files, folders, destructive targets and schedules exist for JSON plans. They are **called**, not written again: constant arguments go through `literal_parameter_problem` and `unnamed_targets` (`goal_decomposer.py`).
 
