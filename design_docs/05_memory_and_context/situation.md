@@ -8,12 +8,12 @@
 | Title | A short, live picture of one user's devices, running work and recent failures |
 | Module | [05 Memory and context](README.md) |
 | Status | Draft |
-| Implementation status | Not started |
+| Implementation status | Partly built: phase S1 (a) |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
 | Version | 1.1 |
 | Related | [assistant_direction.md](../01_orchestration/assistant_direction.md) (PAI-ORCH-040: this is its stage 2), [context_management.md](context_management.md) (PAI-MEM-002), [watchers.md](../11_agents_and_automation/watchers.md) (PAI-AGT-004), [suggestions.md](../11_agents_and_automation/suggestions.md) (PAI-AGT-008) |
-| Implementation references | Existing sources: `watch/service.py` `list`, `transfer/service.py` `list`, `agent/runtime.py` `list`, `tasks/store.py` `list`, `storage/repositories/{plan,schedule}.py`, `devices/resource_summary.py`. New (proposed): `pai/situation/` |
+| Implementation references | Existing sources: `watch/service.py` `list`, `transfer/service.py` `list`, `agent/runtime.py` `list`, `tasks/store.py` `list`, `storage/repositories/{plan,schedule}.py`, `devices/resource_summary.py`. `pai/situation/` |
 
 ## 2. Problem Statement
 
@@ -242,7 +242,7 @@ The synchronous sources cannot be timed out and need not be: they read memory. `
 
 | Phase | Pull requests |
 |---|---|
-| S1 | (a) models, sources, service, section 6 tests for each source. (b) `situation.get` built-in (`situation/plugin.py` + `handlers.py`, `output=`, a risk entry, an effect entry in `security/risk/effects.py`), settings, admin Overview |
+| S1 | (a) Done 2027-01-02, nothing calls it yet: `SituationService` is a plain class (it holds no state, so it needs no `Manager` lifecycle); a task waiting for approval is a `paused` task with a question attached. Models, sources, service, section 6 tests for each source. (b) `situation.get` built-in (`situation/plugin.py` + `handlers.py`, `output=`, a risk entry, an effect entry in `security/risk/effects.py`), settings, admin Overview |
 | S2 | (a) `select.py` and `FastRouter` rules. (b) prompt versions, live group `situation`, decision on `in_planner` |
 | S3 | Agent prompt |
 
