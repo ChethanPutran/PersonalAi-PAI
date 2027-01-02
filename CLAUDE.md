@@ -658,6 +658,11 @@ Things that bit before, so they do not come back:
 - **Counts** come from `skill_runs` (no stats table): `mostly_fails` for the owner, `GET /admin/skills` (Manage > Skills; people's own skills as totals only). Web: Settings > Skills (`api/user/skills-settings.js`; *Run* hands the message to the chat through `sessionStorage`, never the URL) and the chat's checklist (`api/user/skill-run.js`). Tests: `tests/admin/test_admin_skills.py`, `node --test tests/admin/js/web_skills.test.mjs`.
 - The chat stream carries `skill.run` / `skill.step` / `skill.waiting` (the live checklist: `frontend/lib/ui/skills/`, the app's Skills tab). Tests: `.venv/bin/python -m pytest tests/skills -q -n 4`; `flutter test test/skills`.
 
+## Situation (what is going on right now)
+
+- `src/pai/situation/` (see its README; PAI-MEM-013, `situation.enabled`, default off, reloadable): `SituationService.snapshot` reads devices, waiting approvals, running work, watches, agents, transfers, schedules, to-dos and recent failures from the services that own them; the built-in `situation.get` returns it. Nothing is stored. A line holds only names, fixed words, numbers and times: never a log line, goal, parameter, output or error text. Its result is untrusted. A new kind of running work adds a source there. The planner block (phase S2) is not built.
+- Tests: `.venv/bin/python -m pytest tests/situation -q`.
+
 ## Watchers (long-running jobs)
 
 - "Tell me when my training finishes or fails" is `watch.create` (builtin, `src/pai/watch/`, see its README): the DEVICE (`pai-device`, `device/src/pai_device/watch/`) checks a process and/or a log tail locally and sends `watch.report` events; the server (`WatchService`) keeps the latest sample (`watch.status` answers "how is it going?"), and pushes finished / failed / stuck / lost notifications. No LLM runs while nothing happens.

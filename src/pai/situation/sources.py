@@ -17,6 +17,7 @@ from pai.agent.protocol import escape_boundaries
 from pai.devices.models import DeviceStatus
 from pai.devices.resource_summary import ResourceState, summarize_resources
 from pai.situation.models import SituationLine, SituationPart
+from pai.storage.repositories.schedule import ScheduleRepository
 from pai.tasks.models import TaskStatus
 from pai.todo.models import DueFilter
 from pai.todo.plugin import TODO_PLUGIN_ID
@@ -58,6 +59,16 @@ class Asked:
     now: datetime
     recent: timedelta  # how long an ended job or a failure counts
     request_id: str | None = None  # the request that asks: its own tasks are not "other work"
+
+
+def schedule_reader(sessions: Callable[[], Any]) -> Callable[[str], Awaitable[list[Any]]]:
+    """A user's schedules, through a session of its own."""
+
+    async def read(user_id: str) -> list[Any]:
+        async with sessions() as session:
+            return await ScheduleRepository(session).list_for_user(user_id)
+
+    return read
 
 
 def clean_name(text: object) -> str:

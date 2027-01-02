@@ -8,7 +8,7 @@
 | Title | A short, live picture of one user's devices, running work and recent failures |
 | Module | [05 Memory and context](README.md) |
 | Status | Draft |
-| Implementation status | Partly built: phase S1 (a) |
+| Implementation status | Partly built: phase S1, off by default |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
 | Version | 1.1 |
@@ -242,7 +242,7 @@ The synchronous sources cannot be timed out and need not be: they read memory. `
 
 | Phase | Pull requests |
 |---|---|
-| S1 | (a) Done 2027-01-02, nothing calls it yet: `SituationService` is a plain class (it holds no state, so it needs no `Manager` lifecycle); a task waiting for approval is a `paused` task with a question attached. Models, sources, service, section 6 tests for each source. (b) `situation.get` built-in (`situation/plugin.py` + `handlers.py`, `output=`, a risk entry, an effect entry in `security/risk/effects.py`), settings, admin Overview |
+| S1 | (a) Done 2027-01-02, nothing calls it yet: `SituationService` is a plain class (it holds no state, so it needs no `Manager` lifecycle); a task waiting for approval is a `paused` task with a question attached. Models, sources, service, section 6 tests for each source. (b) Done 2027-01-02: `situation.get` built-in, settings (`enabled`, `max_lines`, `timeout_ms`, `recent_minutes`; `in_planner` and `max_chars` come with S2). Off = registered but not listed (`BuiltinCapabilityRegistry.set_offered`), so a reload switches it. The admin Traces Overview already shows a tool call with its output, so it needed nothing new. Not yet run against a running server |
 | S2 | (a) `select.py` and `FastRouter` rules. (b) prompt versions, live group `situation`, decision on `in_planner` |
 | S3 | Agent prompt |
 

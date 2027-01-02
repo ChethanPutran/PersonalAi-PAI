@@ -8,7 +8,7 @@ swapped safely and says plainly what cannot:
                           llm_cost.initial_credits_usd, currency, usd_exchange_rate                         -> CostTracker
                           admin.history_retention_days                                                      -> AdminHistory
                           web_search, maps, generation (providers, keys, auto order)                       -> their services
-                          tracing.*, context.summary, memory.curation, appearance, alerts, backups schedule   -> their owners (see LIVE_GROUPS)
+                          tracing.*, context.summary, memory.curation, appearance, alerts, backups schedule, situation -> their owners (see LIVE_GROUPS)
                           orchestration.planning_strategy (+ staged_planning_max_stages)      -> TaskOrchestrator.strategies
                           orchestration.plan_language, plan_language_fallback, script_changing_loops,
                           script_schedules                                                     -> Planner
@@ -30,6 +30,7 @@ from typing import Any
 from loguru import logger
 
 from pai.config import settings_admin as S
+from pai.situation.handlers import SITUATION_ID
 
 # path prefixes that can be applied to a running server, and the group that applies them
 LIVE_GROUPS: dict[str, tuple[str, ...]] = {
@@ -45,6 +46,7 @@ LIVE_GROUPS: dict[str, tuple[str, ...]] = {
     "memory_curation": ("memory.curation",),
     "appearance": ("appearance",),
     "alerts": ("alerts",),
+    "situation": ("situation",),
     "backups": ("backups.enabled", "backups.schedule", "backups.at", "backups.weekday", "backups.keep_last", "backups.include_files"),
     "skills": ("skills.enabled", "skills.max_per_user", "skills.max_body_chars", "skills.run_retention_days",
                "skills.max_offered", "skills.max_offered_chars"),
@@ -304,6 +306,18 @@ def _reload_alerts(context: Any, config: Any) -> str:
     return f"alerts: {'on' if config.alerts.enabled else 'off'}, {on} rule(s) on"
 
 
+def _reload_situation(context: Any, config: Any) -> str:
+    """Apply the limits and offer or hide `situation.get` (PAI-MEM-013); the capability lists are built again."""
+    service = getattr(context, "situation", None)
+    if service is None:
+        return "the situation picture is not running on this server"
+    service.apply_config(config.situation)
+    router = context.orchestrator.capability_router
+    router.builtin_registry.set_offered(SITUATION_ID, config.situation.enabled)
+    router.invalidate()
+    return f"situation: {'on' if config.situation.enabled else 'off'}"
+
+
 _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "llm": _reload_llm,
     "voice": _reload_voice,
@@ -319,6 +333,7 @@ _RELOADERS: dict[str, Callable[[Any, Any], str]] = {
     "tool_selection": _reload_tool_selection,
     "appearance": _reload_appearance,
     "alerts": _reload_alerts,
+    "situation": _reload_situation,
     "backups": _reload_backups,
     "skills": _reload_skills,
 }

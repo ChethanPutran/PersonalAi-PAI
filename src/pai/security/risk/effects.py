@@ -51,7 +51,7 @@ _READS = (
     # the user's documents, notes, to-dos
     *("document.list", "document.read", "document.search", "document.parse", "document.extract_tables"),
     *("document.query_table", "document.ask", "document.summarize", "document.ocr", "image.describe"),
-    *("notes.get", "notes.list", "notes.search", "notes.export", "todo.list"),
+    *("notes.get", "notes.list", "notes.search", "notes.export", "todo.list", "situation.get"),
     # PAI itself
     *("chat.reply", "chat.ask", "plan.continue", "request.diagnose", "memory.search", "usage.get", "account.activity"),
     *("task.get", "task.list", "schedule.list", "watch.list", "watch.status", "agent.list", "agent.status"),
