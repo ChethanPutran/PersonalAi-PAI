@@ -116,3 +116,8 @@ def test_a_value_the_user_wrote_is_only_replaced_by_one_that_was_seen() -> None:
     # a value a model chose may be chosen again
     assert invented_values(old, {"container": "api"}, goal="show my logs", evidence="") == []
     assert changed_parameters(old, {"container": "web"}) == ["lines"]
+    wrote = {"path": "/logs/billing.txt"}
+    listed = '{"path": "/logs", "entries": ["billing.log"]}'
+    right, other = {"path": "/logs/billing.log"}, {"path": "/etc/billing.log"}
+    assert invented_values(wrote, right, goal="read /logs/billing.txt", evidence=listed) == []
+    assert invented_values(wrote, other, goal="read /logs/billing.txt", evidence=listed) == ["path"]

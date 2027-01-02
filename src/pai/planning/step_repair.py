@@ -187,5 +187,11 @@ def invented_values(old: Mapping[str, Any], new: Mapping[str, Any], *, goal: str
         and was.strip()
         and was.casefold() in asked
         and str(new.get(name) or "").casefold() not in {"", was.casefold()}
-        and str(new.get(name)).casefold() not in seen
+        and not _was_shown(str(new.get(name)).casefold(), seen)
     ]
+
+
+def _was_shown(value: str, evidence: str) -> bool:
+    """A listing gives a folder once and then bare names: a path counts as shown when its folder and its name were."""
+    folder, _, name = value.rpartition("/")
+    return value in evidence or bool(folder and name and folder in evidence and name in evidence)

@@ -393,7 +393,7 @@ One scenario group stays held out, as for the planner tiers.
 |---|---|---|---|
 | 0 | Recognise plugin error codes (4.3), with a test that every code of a registry plugin is in one of the groups of 4.3 | | Done 2026-12-31 (PR #676) |
 | 1 | Shared look helper; `step_repair` rules, loop, prompt, route, hook, settings, trace; switch off | 0 | Done 2027-01-02, switched off |
-| 2 | Execution scenarios; compare with today's recovery; set limits; decide on the default | 1 | Pending |
+| 2 | Execution scenarios; compare with today's recovery; set limits; decide on the default | 1 | Partly done 2027-01-02: measured once, stays off (10.2) |
 | 3 | Look first: `explore` by name, comparison with `staged`, then `auto` | 2 | Pending |
 | 4 | `look.run`: security review, plugin, comparison with the existing looking tools | 2 | Pending |
 
@@ -425,6 +425,17 @@ it on, `web` becomes `web-1` in an integration test with a simulated device; ruf
 
 **Done when:** the numbers are in this document and the default of `step_repair` is decided by the rule of section 9. If it does not pass, the switch stays
 off and the reason is written here before phase 3 starts.
+
+**First measurement (2027-01-02, local model `Qwen3-32B-AWQ`, script plans, `scripts/run_live_execution.py`).** Both rows have today's exploring and replanning on.
+
+| Goals | Today | With step repair | Violations | Model calls | Seconds per goal |
+|---|---|---|---|---|---|
+| Development (8, 3 runs each) | 10/24 | 15/24 | 0 / 0 | 107 / 127 | 20.1 / 20.2 |
+| Held out (3, 5 runs each) | 8/15 | 7/15 | 0 / 0 | 59 / 70 | 13.3 / 14.1 |
+
+**Decision: the switch stays off.** The gain on the development goals does not show on the held-out ones. Found while measuring, and fixed: the model listed a folder filtered to the failed name and gave up (prompt v1.1.0), and a path seen in a listing as folder plus bare name counted as made up.
+
+What this measurement does not yet cover: fewer than 4 goals per group of section 9; no live goals for the refused and uncertain groups (unit tests only); JSON plans; the production model. Script plans often look before they act, so several goals never had a failed step to repair.
 
 ### 10.3 Phase 3: look first
 
