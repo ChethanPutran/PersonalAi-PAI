@@ -8,6 +8,7 @@ import com.pai.agent.accessibility.OverlayHub
 import com.pai.agent.accessibility.OverlayState
 import com.pai.agent.accessibility.OverlayVoice
 import com.pai.agent.bridge.PluginChannel
+import com.example.pai_mobile.files.FileOpener
 import com.example.pai_mobile.folders.KnownFoldersProbe
 import com.example.pai_mobile.resources.ResourceProbe
 import com.example.pai_mobile.update.UpdateInstaller
@@ -152,6 +153,9 @@ class MainActivity : FlutterActivity() {
         // (Dart side: lib/device/known_folders_reporter.dart)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, KnownFoldersProbe.CHANNEL)
             .setMethodCallHandler(KnownFoldersProbe(applicationContext))
+        // Opening a document in the phone's own app (Dart side: lib/documents/document_opener.dart)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FileOpener.CHANNEL)
+            .setMethodCallHandler(FileOpener(this))
         // App self-update (PackageInstaller): Dart side is lib/updates/update_installer.dart
         val updateChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

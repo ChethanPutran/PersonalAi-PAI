@@ -61,6 +61,18 @@
             android:label="@string/pai_accessibility_label"
             android:theme="@android:style/Theme.DeviceDefault.Light.Dialog" />
 
+        <!-- Opening a document in the phone's own app (Documents tab, PAI-FE-015): shares ONLY the copies under
+             cacheDir/pai_open (res/xml/pai_open_paths.xml), read-only, to the one app the user opens it with. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.pai_open"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/pai_open_paths" />
+        </provider>
+
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
