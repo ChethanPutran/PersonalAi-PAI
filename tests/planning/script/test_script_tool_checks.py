@@ -450,3 +450,24 @@ def test_a_script_that_only_looks_is_told_the_one_line_that_counts(inputs: Plann
 def test_looking_for_a_log_by_a_guessed_name_is_refused_too(inputs: PlanningInputs) -> None:
     script = "server.ls('/data/pai', pattern='pai.log', type='file')\nmore('count the errors by kind')"
     assert "nobody said that a file is called pai.log" in texts(check(script, inputs, _KINDS))
+
+
+_CONTAINER_GOAL = "summarize the last 100 lines of the nginx container's logs on my server"
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "print(server.cat('/var/log/nginx/access.log', tail=100))",
+        "for log in server.ls('/data/pai', pattern='*nginx*'):\n    print(summarize(server.cat(log.path, tail=100)))",
+    ],
+)
+def test_the_log_of_a_container_is_not_looked_for_in_files(script: str, inputs: PlanningInputs) -> None:
+    [issue] = check(script, inputs, _CONTAINER_GOAL)
+    assert "not a file" in issue.text and "server.docker.logs(" in issue.hint
+
+
+def test_the_log_of_a_container_and_a_file_that_is_named(inputs: PlanningInputs) -> None:
+    script = "print(server.cat('/data/pai/nginx.log', tail=100))"
+    assert check(script, inputs, "show the container errors in /data/pai/nginx.log") == []
+    assert check("print(server.docker.logs('nginx', tail=100))", inputs, _CONTAINER_GOAL) == []
