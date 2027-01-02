@@ -523,7 +523,7 @@ The three rules of PAI-ORCH-046 section 2 apply. After a repair the script's pri
 
 | Phase | Pull requests | Extra tests beyond 9 |
 |---|---|---|
-| E1 | (a) `LookRunner` moved out of `ExploreFlow`, its tests unchanged. (b) pure rules and models. (c) `StepRepairer`, prompt, route, hook, settings, trace, reply line | A script whose repaired call is replayed after `more()`; `in_try` is not repaired; a scheduled run is not repaired |
+| E1 | (a) Done: `LookRunner` moved out of `ExploreFlow` into `orchestration/looks.py`, its tests unchanged. The caller says how a look is run, because step repair runs inside a plan. (b) pure rules and models. (c) `StepRepairer`, prompt, route, hook, settings, trace, reply line | A script whose repaired call is replayed after `more()`; `in_try` is not repaired; a scheduled run is not repaired |
 | E2 | Scenarios and runner | Held-out split entry per scenario |
 | E3 | See PAI-ORCH-038, section "Build design". One owner for exploring by name: 10.3 here and phase 1 of PAI-ORCH-038 are the same work | |
 | E4 | Security review first (its own pull request), then the plugin | |
