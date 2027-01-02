@@ -52,6 +52,10 @@ _SCRIPT_NAME = re.compile(r"[\w./-]+\.(?:py|sh|js|ts|rb|pl|r|jl)", re.IGNORECASE
 def _process_target(process: dict[str, Any]) -> ProcessTarget:
     """The process to look for. A script is found by its command line: its program is the interpreter, so a watch on a
     program called ``train.py`` would never see ``python3 train.py`` (ISS-0517)."""
+    # "watch process 4711": a script writes the number where a command belongs. A bare number is a process id.
+    for key in ("cmdline_contains", "name"):
+        if process.get("pid") is None and str(process.get(key) or "").isdigit():
+            process = {**{k: v for k, v in process.items() if k != key}, "pid": int(process[key])}
     name = process.get("name")
     if isinstance(name, str) and _SCRIPT_NAME.fullmatch(name) and not process.get("cmdline_contains"):
         process = {**{k: v for k, v in process.items() if k != "name"}, "cmdline_contains": name}
@@ -115,7 +119,11 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
         rows = active or every[:_LATEST]
         if not rows:
             return {**counted(0, 0), "watches": [], "summary": "You are not watching anything."}
-        return {**counted(len(rows), len(active or every)), "watches": rows, "summary": " | ".join(r["summary"] for r in rows)}
+        return {
+            **counted(len(rows), len(active or every)),
+            "watches": rows,
+            "summary": " | ".join(r["summary"] for r in rows),
+        }
 
     async def _stop(params: dict[str, Any], *, user_id: str, **_: Any) -> dict[str, Any]:
         try:
@@ -234,7 +242,10 @@ def build_watch_capabilities(service: WatchService) -> list[BuiltinCapability]:
                 "watch_id it reports all active watches."
             ),
             parameters={"type": "object", "properties": watch_id},
-            output={**_view, "properties": {**_view["properties"], **COUNTED, "watches": {"type": "array", "items": _view}}},
+            output={
+                **_view,
+                "properties": {**_view["properties"], **COUNTED, "watches": {"type": "array", "items": _view}},
+            },
             handler=_status,
         ),
         BuiltinCapability(
