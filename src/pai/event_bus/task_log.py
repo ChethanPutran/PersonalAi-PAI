@@ -25,12 +25,12 @@ import contextlib
 import json
 import time
 from collections import OrderedDict, deque
-from typing import Any
+from typing import Any, ClassVar
 
 from loguru import logger
 from pydantic import BaseModel, Field
 
-from pai.config.models.task_events import JetStreamLogConfig, TaskEventsConfig
+from pai.config.models.task_events import JetStreamLogConfig, TaskEventsBackend, TaskEventsConfig
 
 _MAX_TRACKED_USERS = 10_000  # bound on per-user lock / last-seq maps
 
@@ -73,6 +73,10 @@ class LogSubscription(abc.ABC):
 
 class TaskEventLog(abc.ABC):
     """Append / replay / subscribe, scoped per user."""
+
+    backend: ClassVar[TaskEventsBackend]
+    #: True when a durable backend was configured and could not be reached, so this one stands in for it.
+    fell_back: bool = False
 
     async def start(self) -> None:  # connect (JetStream); no-op for memory
         return None
@@ -169,6 +173,8 @@ class _UserBuffer:
 
 class InMemoryTaskEventLog(TaskEventLog):
     """Bounded per-user ring buffers. Single process; the default."""
+
+    backend = TaskEventsBackend.MEMORY
 
     def __init__(
         self,
@@ -324,6 +330,8 @@ class JetStreamTaskEventLog(TaskEventLog):
 
     Appends for one user are serialized in-process so ``prev`` is exact for a single instance.
     """
+
+    backend = TaskEventsBackend.JETSTREAM
 
     def __init__(self, config: JetStreamLogConfig, servers: list[str]) -> None:
         self._cfg = config
@@ -528,7 +536,7 @@ async def build_task_event_log(config: TaskEventsConfig, nats_servers: list[str]
         ttl_seconds=config.ttl_seconds,
         subscriber_queue=config.subscriber_queue,
     )
-    if config.backend.value != "jetstream":
+    if config.backend is not TaskEventsBackend.JETSTREAM:
         return memory
     js = JetStreamTaskEventLog(config.jetstream, nats_servers)
     try:
@@ -543,4 +551,5 @@ async def build_task_event_log(config: TaskEventsConfig, nats_servers: list[str]
         )
         with contextlib.suppress(Exception):
             await js.close()
+        memory.fell_back = True
         return memory

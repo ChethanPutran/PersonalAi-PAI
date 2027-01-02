@@ -479,7 +479,7 @@ def _bounded(value: Any, limit: int = _WIRE_LIMIT) -> Any:
 
 
 @router.get("/system")
-async def system_stats(svc: AdminService = Depends(get_admin_service)) -> dict[str, Any]:
+async def system_stats(request: Request, svc: AdminService = Depends(get_admin_service)) -> dict[str, Any]:
     """Host CPU, memory and GPUs, plus the load of the local LLM server (vLLM `/metrics`) when the `local` provider is
     configured. Read-only; the only outbound call is to the provider's own base URL."""
     from pai.llm.provider import LocalProvider
@@ -503,7 +503,8 @@ async def system_stats(svc: AdminService = Depends(get_admin_service)) -> dict[s
     view = await sampler.sample(base_url, model, gpu_indexes_from_env(os.environ.get("PAI_LLM_GPU_INDEXES")))
     from pai.observability.component_health import collect_health
 
-    view["health"] = await collect_health(svc.orchestrator, svc.voice, view)
+    task_events = getattr(getattr(request.app.state, "context", None), "task_events", None)
+    view["health"] = await collect_health(svc.orchestrator, svc.voice, view, task_events)
     return view
 
 

@@ -60,6 +60,25 @@ services:
       driver: json-file
       options: { max-size: "50m", max-file: "3" }
 
+  # Durable task events (optional; docs/installation/durable-events.md): `docker compose --profile durable-events up -d`,
+  # then set event_bus.nats_enabled, event_bus.nats.url/servers and task_events.backend in Settings. Not published on the host.
+  pai-nats:
+    image: nats:2.10-alpine
+    container_name: pai-nats
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes:
+      - pai-nats-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8222/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+    profiles: [durable-events]
+
   pai-backend:
     build:
       context: .
@@ -78,6 +97,9 @@ services:
     depends_on:
       pai-database:
         condition: service_healthy
+      pai-nats:
+        condition: service_healthy
+        required: false   # only with the durable-events profile
     restart: unless-stopped
     logging:               # cap Docker's console log (json-file is unlimited by default)
       driver: json-file
@@ -118,6 +140,7 @@ services:
       options: { max-size: "20m", max-file: "3" }
 
 volumes:
+  pai-nats-data:
   pai-db-data:
   pai-neo4j-data:
   pai-https-data:
