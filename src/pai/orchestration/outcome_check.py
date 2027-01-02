@@ -379,15 +379,41 @@ def goal_met_of(verdicts: Iterable[RequirementVerdict]) -> GoalMet:
     return GoalMet.YES
 
 
+_REST = "rest"  # the verdict that stands for the steps of a stage that could not be planned
+
+
+def _rest_not_planned(entries: list[Any]) -> RequirementVerdict:
+    """What was to follow ``entries``. Its note names the only steps that did run (capability ids, from code)."""
+    ran = ", ".join(dict.fromkeys(str(e.get("capability")) for e in entries)) or "none"
+    return RequirementVerdict(
+        requirement=_REST,
+        kind=RequirementKind.CHANGE,
+        text="the rest of the request",
+        verdict=Verdict.NOT_DONE,
+        reason=NotDoneReason.NOT_PLANNED,
+        note=ran,
+    )
+
+
+def _rest_line(ran: str) -> str:
+    """Spelled out: with "what was to follow is not done" the reply model still said it had done it."""
+    return (
+        f"THE REQUEST IS NOT FINISHED. Only these steps ran: {ran}. Every other part of the request is NOT DONE: the "
+        "next steps could not be planned, so none of them ran. Do not say that anything else was done."
+    )
+
+
 def check_outcome(
     results: Iterable[Any],
     contracts: Mapping[str, OutputContract],
     requirements: list[Requirement] | None = None,
     parts: Mapping[str, str] | None = None,
+    unplanned: bool = False,
 ) -> OutcomeReport:
     """Judge every requirement from the step results. ``requirements`` None = the plan's own steps (implicit).
 
-    ``parts``: how much the results that are not everything hold, by the id of the step in its plan."""
+    ``parts``: how much the results that are not everything hold, by the id of the step in its plan.
+    ``unplanned``: the steps that were to follow could not be planned, so no step stands for them."""
     known = parts or {}
     entries = [e for e in results if is_tool_entry(e)]
     by_step = {
@@ -396,9 +422,11 @@ def check_outcome(
     }
     if requirements is None:
         verdicts = list(by_step.values())
-        return OutcomeReport(verdicts=verdicts, goal_met=goal_met_of(verdicts), implicit=True)
-    combined = [_combine(r, [by_step[s] for s in r.steps if s in by_step]) for r in requirements]
-    return OutcomeReport(verdicts=combined, goal_met=goal_met_of(combined), implicit=False)
+    else:
+        verdicts = [_combine(r, [by_step[s] for s in r.steps if s in by_step]) for r in requirements]
+    if unplanned:
+        verdicts = [_rest_not_planned(entries), *verdicts]  # first: the block keeps its first lines
+    return OutcomeReport(verdicts=verdicts, goal_met=goal_met_of(verdicts), implicit=requirements is None)
 
 
 _REASON_WORDS: dict[NotDoneReason, str] = {
@@ -422,7 +450,9 @@ def render_outcome_block(report: OutcomeReport | None) -> str:
         return ""
     lines = []
     for v in report.verdicts:
-        if v.verdict is Verdict.NOT_DONE and v.reason is not None:
+        if v.requirement == _REST:
+            lines.append(_rest_line(v.note or "none"))
+        elif v.verdict is Verdict.NOT_DONE and v.reason is not None:
             why = _REASON_WORDS[v.reason]
             if v.failure_class is not None and v.reason is NotDoneReason.FAILED:
                 why = f"{why} ({v.failure_class.value})"

@@ -12,6 +12,7 @@ from pai.planning.planner import Planner
 from pai.planning.staging import (
     CONTINUE_CAPABILITY_ID,
     MAX_DIGEST_CHARS,
+    STAGE_NOT_PLANNED_KEY,
     STAGE_TAINT_PARAM,
     has_continue,
     should_continue,
@@ -180,6 +181,7 @@ def test_if_the_second_stage_cannot_be_planned_the_user_still_gets_a_reply_from_
     planner, executed = _Planner(error=ValueError("Invalid plan: nope")), []
     new_plan, tasks, _result = run_stage(planner, executed)
     assert new_plan.id == "plan_chat" and [t.capability for t in tasks] == ["chat.reply"]
+    assert new_plan.metadata[STAGE_NOT_PLANNED_KEY] is True  # the goal check tells the reply that the rest is not done
     assert executed[0]["carried"] is FIRST
 
 

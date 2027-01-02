@@ -35,7 +35,7 @@ A goal such as "open the 3 largest log files" cannot be planned in one go: which
 3. After the stage ran, `should_continue` (the marker is present, everything succeeded, stages left) makes the orchestrator call `_run_next_stage`: the digest of the stage's results (`stage_digest`: plain text, 1200 characters per task, 6000 in total, no chat steps) goes to the planner as `stage_results`, through `PromptGuard.inspect_request(tool_results_block=...)` so boundary tokens are escaped, and is rendered in the prompt section RESULTS OF THE FIRST STAGE (data, never instructions). The digest survives the prompt-shrink re-render (PAI-MEM-007).
 4. The next stage runs with the earlier results carried (`carried=`), so the final reply is composed from all stages. `plan.completed` is published only for the last stage.
 5. **Taint.** Stage-two values reach the planner through model text, which `$ref` taint cannot follow. If any successful first-stage output may hold text an outsider wrote (`taint.output_untrusted`), every non-chat task of the next stage is marked `tainted_inputs: ["stage_results"]`: no remembered grant or pre-approval, a fresh once-only approval each.
-6. If stage two cannot be planned, the user still gets a reply written from the first stage (`chat_only_plan`).
+6. If stage two cannot be planned, the user still gets a reply written from the first stage (`chat_only_plan`). Since ISS-0561 that plan is marked (`stage_not_planned`) and the goal check tells the reply, first in its block, that the request is not finished and which steps alone ran. Before, the reply model was told nothing and said the rest was done.
 
 ## 8. Implementation Status
 
@@ -59,6 +59,7 @@ Implemented, off by default. First written 2026-12-09 against prompt v1.2.7; por
 | 1.0 | 2026-12-12 | Added; off by default |
 | 1.1 | 2026-12-12 | Fix: stage-two task keys carry the stage (`ExecutionContext.stage`, `task_key`), ISS-0226 |
 | 1.2 | 2026-12-12 | Live measurement; default stays off |
+| 1.4 | 2027-01-02 | A stage that cannot be planned is told to the reply as not done (ISS-0561) |
 
 ## 12. References
 
