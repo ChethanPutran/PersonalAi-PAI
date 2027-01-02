@@ -511,6 +511,10 @@ Where this section and an earlier one differ, this section is the newer one. It 
 | E2 builds simulated devices | `tests/planning/live/execution/world.py` exists (built for comparing the plan languages) | Extend it with the plugins' real error codes. Add `scenarios.py`; no second world |
 | Repaired steps show their attempt | `dag.task` now carries `runtime_task_id` and `attempt` | `dag.step_repair` records the same pair for every corrected call |
 
+### What changed with #715
+
+`orchestration.replan_on_failure` is now on by default, and script plans are the default (#710). So the baseline E2 compares against is today's explore plus one replan, not a run without recovery, and step repair stays off unless it beats that. Its difference is timing: it corrects one step while the plan runs, so the dependent steps are not skipped and planned again.
+
 ### Step repair with scripts
 
 The three rules of PAI-ORCH-046 section 2 apply. After a repair the script's printed text is not the reply: `chat.reply` writes it and names the replaced value.
@@ -526,7 +530,7 @@ The three rules of PAI-ORCH-046 section 2 apply. After a repair the script's pri
 
 ### Open decisions
 
-The four of section 11 stand. Recommendation for each is unchanged; the owner confirms them before E1 (c).
+The four of section 11 are decided as recommended (owner, 2027-01-02): no repair of a step that writes a new file, no replacing a name without the model, the model used for exploring repairs, and no repair for a schedule.
 
 ## 15. Change History
 
