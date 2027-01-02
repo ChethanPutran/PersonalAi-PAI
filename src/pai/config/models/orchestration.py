@@ -250,6 +250,19 @@ class OrchestratorConfig(BaseModel):
     explore_max_prompt_tokens: int = Field(
         default=60_000, ge=5_000, le=500_000, description="Estimated prompt tokens of one exploration, all calls together."
     )
+    # Step repair (planning/step_repair.py, PAI-ORCH-039): a step that failed on a wrong value of its own call is corrected
+    # while the plan runs, so the steps that depend on it go on. Off by default until measured. Reloadable (`planning`).
+    step_repair: bool = Field(
+        default=False,
+        description="When a step fails because of a wrong value, look it up with read-only tools and run the step again, "
+        "corrected, while the plan is still running. Steps that are risky or destructive are left alone.",
+    )
+    step_repair_max_tries: int = Field(default=3, ge=1, le=5, description="Most corrected calls of one step.")
+    step_repair_max_answers: int = Field(default=6, ge=1, le=12, description="Most model answers for one step.")
+    step_repair_max_seconds: float = Field(
+        default=60.0, ge=5.0, le=600.0, description="Working time per request; waiting for your approval is free."
+    )
+    step_repair_max_steps: int = Field(default=3, ge=1, le=10, description="Most steps repaired in one request.")
     # When a plan needed correcting and the corrected plan then worked, keep the kind of mistake (a code from a closed
     # set, never text) with the goal's procedure and warn the planner next time (planning/lessons.py). Off by default.
     plan_lessons: bool = Field(default=False)

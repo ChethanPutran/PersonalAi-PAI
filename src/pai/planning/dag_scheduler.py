@@ -100,6 +100,7 @@ from pai.planning.script.prepared import (
     StepOutcome,
     outcomes_of,
 )
+from pai.planning.step_repair import RepairsSteps
 from pai.planning.step_summary import DONE_BEFORE, summarize_output
 from pai.planning.taint import TAINTED_INPUTS_KEY, mark_inputs, output_tainted, output_untrusted, tainted_inputs
 from pai.security.risk.effects import CapabilityEffect, effect_of
@@ -305,6 +306,7 @@ class DAGScheduler(Lifecycle):
         approvals: PlanSteps | None = None,
         calls: KnowsCalls | None = None,
         runs: RunsSteps | None = None,
+        repair: RepairsSteps | None = None,
     ) -> DagResult:
         """Run the plan. ``prior_outputs`` maps a step id to what that step already produced
         (``{"output": ..., "task_id": <runtime task>, "device_id": ...}``): such a step is NOT run again, it counts as
@@ -560,6 +562,17 @@ class DAGScheduler(Lifecycle):
                                     context=context,
                                     wait=wait,
                                 )
+                            if repair is not None and runs is None and wait and isinstance(result, TaskResult) and not result.success:
+                                # Before the result is kept or reported: dependents wait, and see the corrected one.
+                                with hide_referenced(ref_params):
+                                    mended = await repair.repair(
+                                        task_spec,
+                                        result,
+                                        context,
+                                        depends={d: outputs.get(d) for d in task_spec.depends_on},
+                                        unfinished=[t for i, t in task_map.items() if i != task_id and i not in outputs],
+                                    )
+                                result = mended or result
                             if calls is not None and isinstance(result, TaskResult):
                                 calls.keep(task_spec, result)
                             task_span.set_attribute("duration_ms", round((time.perf_counter() - t0) * 1000, 1))

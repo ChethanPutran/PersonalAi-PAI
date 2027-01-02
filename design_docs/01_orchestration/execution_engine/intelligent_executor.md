@@ -392,7 +392,7 @@ One scenario group stays held out, as for the planner tiers.
 | Phase | Work | Depends on | Status |
 |---|---|---|---|
 | 0 | Recognise plugin error codes (4.3), with a test that every code of a registry plugin is in one of the groups of 4.3 | | Done 2026-12-31 (PR #676) |
-| 1 | Shared look helper; `step_repair` rules, loop, prompt, route, hook, settings, trace; switch off | 0 | Pending |
+| 1 | Shared look helper; `step_repair` rules, loop, prompt, route, hook, settings, trace; switch off | 0 | Done 2027-01-02, switched off |
 | 2 | Execution scenarios; compare with today's recovery; set limits; decide on the default | 1 | Pending |
 | 3 | Look first: `explore` by name, comparison with `staged`, then `auto` | 2 | Pending |
 | 4 | `look.run`: security review, plugin, comparison with the existing looking tools | 2 | Pending |
@@ -523,7 +523,7 @@ The three rules of PAI-ORCH-046 section 2 apply. After a repair the script's pri
 
 | Phase | Pull requests | Extra tests beyond 9 |
 |---|---|---|
-| E1 | (b) also refuses every call that `security/risk/effects.py` rates hard to undo (typing and clicking on a device, unknown capabilities), and counts a step as reading by the same table, so `docker.logs` is one. (a) Done: `LookRunner` moved out of `ExploreFlow` into `orchestration/looks.py`, its tests unchanged. The caller says how a look is run, because step repair runs inside a plan. (b) pure rules and models. (c) `StepRepairer`, prompt, route, hook, settings, trace, reply line | A script whose repaired call is replayed after `more()`; `in_try` is not repaired; a scheduled run is not repaired |
+| E1 | (c) Done, switched off: `orchestration/step_repair.py`, the scheduler hook, prompt `planning.step_repair` v1.0.0, route `planner_step_repair`, five settings. Differences from the draft: a step whose call raised (rather than returned a failure) is not repaired; the repairer is made per plan and handed to `DAGScheduler.execute`; `in_try` is read from the compiled call, so the compiler did not change. (b) also refuses every call that `security/risk/effects.py` rates hard to undo (typing and clicking on a device, unknown capabilities), and counts a step as reading by the same table, so `docker.logs` is one. (a) Done: `LookRunner` moved out of `ExploreFlow` into `orchestration/looks.py`, its tests unchanged. The caller says how a look is run, because step repair runs inside a plan. (b) pure rules and models. (c) `StepRepairer`, prompt, route, hook, settings, trace, reply line | A script whose repaired call is replayed after `more()`; `in_try` is not repaired; a scheduled run is not repaired |
 | E2 | Scenarios and runner | Held-out split entry per scenario |
 | E3 | See PAI-ORCH-038, section "Build design". One owner for exploring by name: 10.3 here and phase 1 of PAI-ORCH-038 are the same work | |
 | E4 | Security review first (its own pull request), then the plugin | |

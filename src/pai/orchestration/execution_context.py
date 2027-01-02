@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from pai.common.enums.permission import Origin
 from pai.common.manager import Manager
+from pai.planning.step_repair import RepairBudget
 
 
 def utcnow() -> datetime:
@@ -57,6 +58,8 @@ class ExecutionContext:
 
     # Looking around after a failure (PAI-ORCH-038) happens once per request, whatever stage it fails in.
     explored: bool = False
+    # What step repair (PAI-ORCH-039) has left for this request, shared by its stages.
+    repair_budget: RepairBudget | None = None
 
     conversation_history: list[dict[str, Any]] = field(default_factory=list)
     user_preferences: dict[str, Any] = field(default_factory=dict)

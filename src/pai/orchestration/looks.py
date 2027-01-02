@@ -64,6 +64,7 @@ class LookState:
     did_not_work: list[str] = dataclasses.field(default_factory=list)
     stop: ExploreStop | None = None
     looks: int = 0
+    id_prefix: str = "look"  # of the looks' step ids: one per request, or their runtime tasks would collide
     prompt_tokens: int = 0
     worked_seconds: float = 0.0
 
@@ -161,7 +162,7 @@ class LookRunner:
             return "this exact call was already made; look at something else or finish"
         state.calls.add(key)
         state.looks += 1
-        spec.id = f"look_{state.looks}"
+        spec.id = f"{state.id_prefix}_{state.looks}"
         device_id = spec.preferred_device or (next(iter(targets)) if len(targets) == 1 else None)
         folder = folder_of_look(look.tool, spec.parameters, state.folders) if device_id else None
         return CheckedLook(look=look, spec=spec, folder=folder, device_id=device_id)

@@ -79,6 +79,7 @@ from pai.orchestration.script_continuation import ScriptContinuation
 from pai.orchestration.script_reply import SaidAs, answer_of
 from pai.orchestration.session_runs import ActiveRun, Phase, SessionRuns
 from pai.orchestration.state_snapshot import capture_state_snapshot
+from pai.orchestration.step_repair import step_repairer_for
 from pai.orchestration.streaming import ReplySink
 from pai.planning.capability_index import CapabilityIndex
 from pai.planning.capability_retrieval import STEPS, CapabilityRetriever, Chooser
@@ -108,6 +109,7 @@ from pai.planning.staging import (
     stage_untrusted,
     taint_stage,
 )
+from pai.planning.step_repair import RepairLimits
 from pai.planning.strategies import (
     STRATEGY_OVERRIDE_KEY,
     PlanningStrategy,
@@ -222,6 +224,7 @@ class TaskOrchestrator(Manager):
     name = "TaskOrchestrator"
     skills: SkillService | None = None  # wired in app_context; None = /run is not offered
     explore_limits: ExploreLimits | None = None  # None = never look around after a failure
+    step_repair_limits: RepairLimits | None = None  # None = never correct a step while its plan runs
     script_group_approvals: bool = False  # set by apply_plan_language; off = every step asks by itself
 
     # Set by app_context once file transfers exist: a plan -> the question to ask instead (pai.transfer.preflight).
@@ -1488,6 +1491,16 @@ class TaskOrchestrator(Manager):
             if orchestrator_config.explore_on_failure
             else None
         )
+        self.step_repair_limits = (
+            RepairLimits(
+                max_tries=orchestrator_config.step_repair_max_tries,
+                max_answers=orchestrator_config.step_repair_max_answers,
+                max_seconds=orchestrator_config.step_repair_max_seconds,
+                max_steps=orchestrator_config.step_repair_max_steps,
+            )
+            if orchestrator_config.step_repair
+            else None
+        )
 
     async def _execute_plan_body(
         self,
@@ -1573,6 +1586,7 @@ class TaskOrchestrator(Manager):
             # Full step views are on the parent (`orchestrator.execute_plan.tasks`) and on `dag.execute.tasks`.
             task_ids=[t.id for t in run.tool_tasks],
         ) as tools_span:
+            repairer = step_repairer_for(self, run)
             try:
                 with self._approvals_of(run) as approvals:
                     dag_result = await self.dag_scheduler.execute(
@@ -1584,6 +1598,7 @@ class TaskOrchestrator(Manager):
                         script=run.script,
                         approvals=approvals,
                         calls=run.calls if run.script is not None else None,
+                        repair=repairer,
                     )
             except Exception as exc:  # noqa: BLE001 - boundary: logged, request continues
                 logger.exception("DAG execution failed: {}", exc)
@@ -1625,6 +1640,9 @@ class TaskOrchestrator(Manager):
             run.failed.extend(t for t in dag_result.failed + dag_result.skipped if t not in dag_result.handled)
             run.not_needed.extend(dag_result.not_needed)
             run.outcomes.update(dag_result.outcomes)
+            if repairer is not None and (corrected := repairer.note()) is not None:
+                run.results.append(corrected)
+                run.replanned = True  # a pre-written answer names the values that were replaced
             # The outcome of each step; the outputs are in the parent's `orchestrator.execute_plan.results`.
             tools_span.set_attribute(
                 "results",
