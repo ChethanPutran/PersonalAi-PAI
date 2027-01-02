@@ -8,7 +8,7 @@
 | Title | Search the hidden tools before saying "I can't" |
 | Module | Orchestration, planning |
 | Status | Draft |
-| Implementation status | Not started |
+| Implementation status | Measured 2027-01-02, not built (section 12.1) |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
 | Version | 1.1 |
@@ -248,6 +248,19 @@ Where this section and an earlier one differ, this section is the newer one. It 
 | T2 | As in section 8, JSON only | |
 
 **Done when** (T1): the decision rules of section 7 are met for each language separately; the setting may be on for one behaviour and the numbers must say so.
+
+### 12.1 Measured (2027-01-02): not built
+
+`scripts/measure_hidden_tools.py`: 50 requests worded unlike their tool, the test fleet's 163 tools, retrieval mode `tools` with the embedding model, scripts, Qwen3-32B on the local server, three runs.
+
+| Measure | Result |
+|---|---|
+| Needed tool not shown | 6 of 50 |
+| Of those, the tool was still used (`get()`) | 1 to 2 |
+| No tool used (refused or asked) | 2 to 3 of 50 |
+| Another tool used | 1 to 2 of 50 |
+
+A check before a refusal (T1) could reach only the "no tool" cases, and would search with the words that already missed. T2 is for JSON plans, which are the fallback. Neither is built. Measure again when the tool list grows a lot or real requests show refusals; search words for one tool (here `device.info`: "battery", "run flat") are the cheaper repair.
 
 ## 13. Change History
 
