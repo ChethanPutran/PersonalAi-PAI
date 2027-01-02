@@ -58,6 +58,12 @@ completed; `POST /chat/stream` passes it on finished `step` frames (re-capped; n
 OUTPUT FORMAT: `"name" is shown while the step runs: an -ing verb and its target ("Listing files in Downloads").` The
 eight example names follow that style. Wording only; the prompt stays inside the core-size budget test.
 
+### What the chat stream leaves out (ISS-0559)
+
+A step that runs once per item is one line (its rounds are not separate lines; its summary says "3 times"). A script that
+goes on after `more(...)` or a failure does not list its steps beforehand, and a call whose result it reuses is neither
+started again nor listed.
+
 ### Clients
 - Web `stepsBox`: `<details open>`; `plan` frames add pending lines (◦); a step line is its title · device and time;
   failures read "Failed: <title> — <error>"; "⎿ <summary>" under a finished step; "Plan ready" / "Running N tool
@@ -112,6 +118,7 @@ Implemented 2026-12-20 (branch `perf/fast-planning`). Not yet seen on a live sta
 | Date | Version | Change | Reason |
 |---|---|---|---|
 | 2026-12-20 | 1.0 | Initial design and implementation | Owner: "say what it is doing, like Claude Code" |
+| 2027-01-02 | 1.1 | A loop is one line; steps reused by a script that goes on are not listed (ISS-0559) | 13 lines for 3 files |
 
 ## 12. References
 

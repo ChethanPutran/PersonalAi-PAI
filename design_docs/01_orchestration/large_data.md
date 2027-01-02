@@ -252,6 +252,7 @@ Measured on the local model with 238,000 characters and eight facts spread over 
 | Version | Date | Change |
 |---|---|---|
 | 1.7 | 2027-01-02 | Step 4, part 2 built: new versions of six device plugins (8.1). All steps are complete |
+| 1.8 | 2027-01-02 | From real use (ISS-0557): the reply and a script that goes on are told how much of a file was read ("the first 250 KB of 12.4 MB"); a part in a round of a loop is told too; a goal that asks for the kinds of errors is answered by `grep_groups` and a script that takes them apart itself is refused |
 | 1.6 | 2027-01-02 | A list without a limit in a script is all of it (8.1) |
 | 1.5 | 2027-01-02 | Step 4, part 1 built: PAI's own tools and connected services say whether a list is everything, and the answer passes it on |
 | 1.4 | 2027-01-02 | Step 3 built: texts up to 256 KiB between steps, no half files, summaries in up to 8 parts |

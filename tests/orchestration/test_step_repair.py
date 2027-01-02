@@ -143,6 +143,7 @@ async def test_a_script_keeps_the_corrected_result_under_the_call_it_wrote(plann
     """A script written again asks for the ORIGINAL call, and must get what the corrected one returned."""
     kept: list[tuple[Any, TaskResult]] = []
     calls = SimpleNamespace(
+        goes_on=False,
         take=lambda spec: None,
         keep=lambda spec, result: kept.append((spec, result)),
         keep_error=lambda spec, error: None,
