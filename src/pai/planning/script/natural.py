@@ -1,11 +1,12 @@
 """Reads what a model writes naturally as it is meant, instead of refusing it (ISS-0549).
 
-Seven habits of Python cannot be taken word for word here, and each can mean only one thing:
+Eight habits of Python cannot be taken word for word here, and each can mean only one thing:
 
 * ``notes = notes.list()``: a variable with the name of the tools. It gets a name of its own.
 * ``for note in notes.list():``: the result is an object with the list in its field ``notes``. The field is written out.
 * ``laptop.notes.list()``: notes belong to the user and not to a device. The device is left out.
 * ``laptop.app.open(path)``: what is opened is a file or a link. It becomes ``url=``.
+* ``laptop.open(path)`` on a line of its own: nothing is read or written, so it is ``laptop.app.open(url=path)``.
 * ``laptop.shell(command)``: the only tool of its family, ``laptop.shell.exec(command)``.
 * ``laptop.ls(path, name="*.log")``: the parameter of ``find``. Here it is ``pattern``.
 * ``laptop.files.write(path, text)``: what PAI itself calls it. A script says ``laptop.open(path, "w").write(text)``.
@@ -40,6 +41,8 @@ _ABOUT_THE_LIST = frozenset(
 _GO_THROUGH = frozenset("all any enumerate filter len list map max min next reversed set sorted sum tuple zip".split())
 _METHODS_OF_A_LIST = frozenset({"append", "extend", "index", "reverse", "sort"})
 _OPENED = "url"
+_APP_OPEN = "app.open"  # the tool's name in a script, and its capability
+_PATH = "path"
 #: Other names of a parameter, by the capability and the name it has here.
 _ALSO_CALLED = {("files.list", "pattern"): frozenset({"name", "glob", "filter"})}
 #: The names the two values of ``files.write`` are given with.
@@ -54,7 +57,15 @@ _Change = tuple[ast.expr | ast.keyword, str]
 
 def with_own_names(text: str, catalogue: ScriptCatalogue) -> str:
     """The script with the names PAI has for its tools and their parameters, and with its own names for its variables."""
-    for habit in (_devices_left_out, _families_as_tools, _files_opened, _names_of_parameters, _opened_in_apps, _variables):
+    for habit in (
+        _devices_left_out,
+        _families_as_tools,
+        _files_opened,
+        _names_of_parameters,
+        _only_opened,
+        _opened_in_apps,
+        _variables,
+    ):
         tree = _tree(text)  # again each time: what was changed before moved the places
         if tree is None:
             return text  # the language check says what is wrong
@@ -160,6 +171,39 @@ def _opened_in_apps(tree: ast.Module, text: str, catalogue: ScriptCatalogue) -> 
         for call in _calls(tree)
         if _opens_file_or_link(call, catalogue)
     ]
+
+
+def _only_opened(tree: ast.Module, text: str, catalogue: ScriptCatalogue) -> list[_Change]:
+    """``laptop.app.open(url=path)`` for a line that is only ``laptop.open(path)`` (ISS-0563)."""
+    return [
+        (call, f"{app}({_OPENED}={ast.get_source_segment(text, path)})")
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Expr) and isinstance(call := node.value, ast.Call)
+        if (path := _only_path(call)) is not None and (app := _app_for(call, catalogue))
+    ]
+
+
+def _only_path(call: ast.Call) -> ast.expr | None:
+    """The path of a call that gets a path and nothing else: no mode, and not a word such as ``"calculator"``."""
+    values = [*call.args, *(keyword.value for keyword in call.keywords if keyword.arg == _PATH)]
+    if len(values) != 1 or len(call.args) + len(call.keywords) != 1 or isinstance(values[0], ast.Starred):
+        return None
+    value = values[0]
+    is_word = isinstance(value, ast.Constant) and not re.search(r"[/.]", str(value.value))
+    return None if is_word else value
+
+
+def _app_for(call: ast.Call, catalogue: ScriptCatalogue) -> str:
+    """``laptop.app.open`` for a call of ``laptop.open``, empty when that device cannot open things in apps."""
+    name = dotted_name(call.func) or ""
+    device, _, rest = name.partition(".")
+    if rest != OPEN or not catalogue.opens_files(name):
+        return ""
+    app = f"{device}.{_APP_OPEN}"
+    found = catalogue.find(app)
+    if found is None or found.tool.capability != _APP_OPEN:
+        return ""
+    return app if _OPENED in {part.name for part in found.tool.parameters} else ""
 
 
 def _variables(tree: ast.Module, _text: str, catalogue: ScriptCatalogue) -> list[_Change]:
