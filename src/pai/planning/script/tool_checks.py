@@ -107,6 +107,8 @@ _KIND_WORDS = re.compile(
     r"|\bgroup(?:ed|s)?\b|\b(?:what|which|different|most common|most frequent) (?:\w+ )?(?:errors|warnings|problems)\b",
     re.IGNORECASE,
 )
+_CONTAINER_WORDS = re.compile(r"\bcontainers?\b", re.IGNORECASE)
+_CONTAINER_LOGS = "docker.logs"
 _LOG_WORDS = re.compile(r"\blogs?\b", re.IGNORECASE)
 _ERROR_WORDS = re.compile(r"\b(errors?|warnings?|exceptions?|failures?|fail(?:ed|s)?|crash\w*|problems?)\b", re.IGNORECASE)
 _PATH_IN_TEXT = re.compile(r"(?<![\w.~])/[\w./-]+")
@@ -181,6 +183,7 @@ class _ToolChecker:
         self._check_unused_results()
         self._check_stop_then_start()
         self._check_whole_goal()
+        self._check_container_log()
         self._check_kinds_of_errors()
 
     # -------------------------------------------------------------- arguments
@@ -645,13 +648,38 @@ class _ToolChecker:
         """Whether the user wrote this place."""
         return any(path.startswith(known) for known in self._goal_paths)
 
+    def _wants_container_log(self) -> bool:
+        """Whether the goal asks about the log of a container and names no file."""
+        goal = self._words.goal
+        return not self._goal_paths and bool(_CONTAINER_WORDS.search(goal) and _LOG_WORDS.search(goal))
+
+    def _check_container_log(self) -> None:
+        """What a container wrote is not a file: a script that looks for one finds nothing, or another log (ISS-0553).
+
+        Like ``_check_kinds_of_errors``, it says this one thing to a script that only looks."""
+        places = {device.name for device in self._catalogue.places(_CONTAINER_LOGS)}
+        if not self._wants_container_log() or any(call.capability == _CONTAINER_LOGS for call in self._own):
+            return
+        looked = [call for call in self._own if call.capability in _LOOKS_AT_PATH and call.device in places]
+        if not looked:
+            return
+        if all(call.capability in _LOOKS_AT_PATH for call in self._own):
+            self.reading.issues.clear()
+        device = looked[0].device
+        self.reading.issue(
+            looked[0].node,
+            "the log of a container is not a file",
+            f'{device}.docker.logs("the name of the container", tail=100) returns it; {device}.docker.ps() gives the '
+            "names and images (a word of the user can be in either)",
+        )
+
     def _check_kinds_of_errors(self) -> None:
         """The goal asks which errors there are and how often. Code that looks for the kinds itself has to guess what a
         line looks like, and ``cat`` gives it only the first part of a big log; ``grep_groups`` has counted all of them.
 
         A script that only looks is told this one thing: it can be one line, and a list of mistakes hides that."""
         goal = self._words.goal
-        if not all(words.search(goal) for words in (_LOG_WORDS, _ERROR_WORDS, _KIND_WORDS)):
+        if self._wants_container_log() or not all(words.search(goal) for words in (_LOG_WORDS, _ERROR_WORDS, _KIND_WORDS)):
             return
         places = {device.name for device in self._catalogue.places("grep_groups")}
         problem = self._problem_with_kinds([call for call in self._own if call.device in places])

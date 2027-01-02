@@ -311,7 +311,7 @@ SHELL_TOOLS: tuple[ShellTool, ...] = (
         notes={"status": 'text like "Exited (1) 3 hours ago"'},
         states={"state": ("created", "running", "paused", "restarting", "exited", "dead")},
         free_text={"status": "state"},
-        hint="all=True includes stopped ones",
+        hint="all=True includes stopped ones; a word of the user can be in the name or in the image",
         doing="Listing containers",
     ),
     ShellTool(
