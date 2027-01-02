@@ -11,7 +11,7 @@
 | Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (the default since 2027-01-02). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.24 |
+| Version | 1.25 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -161,6 +161,14 @@ branch or a loop may have changed is "not known" afterwards, and nothing is refu
 - Text that the model made up as the content of a file or note is checked in P3, on the compiled tasks, by the rule JSON plans have.
 
 Errors come back all at once, at most 2 corrections (`MAX_REPLANS`). A tool used without its description is added to the list for the correction (`widen`).
+
+**What is changed and not refused** (`script/natural.py`, ISS-0549). A model has two corrections, and three habits of Python used them up for every list PAI itself returns. Each can mean only one thing, so PAI rewrites the text before the checks, as it does for `this_device` and for files without a place. Every later part, and who reads the trace, sees the plain form.
+
+| Written | Becomes | Left as it is |
+|---|---|---|
+| `notes = notes.list()` | `my_notes = notes.list()`, and every later use of the variable. `notes.delete(...)` stays a call of the tool | The name of a device, of a function of the script or its parameters, and a name of the language |
+| `for note in notes.list():`, also `len`, `sorted`, `[0]`, `[:5]`, `not`, `or`, `+` | `notes.list().notes` | A result with more than its list (`document.ask` has an answer and its sources): the model is told the field |
+| `laptop.notes.list()` | `notes.list()` | A tool of a device that this device lacks, and a tool that is told a device |
 
 ## 5. Compiling (P3 straight, P4 conditions and loops)
 
@@ -671,3 +679,4 @@ are byte for byte those of before.
 | 1.24 | 2027-01-02 | Texts up to 256 KiB for files and summaries; no half files (PAI-ORCH-047, step 3) |
 | 1.23 | 2027-01-02 | `grep_groups` and `wc`, `grep_count` over everything (PAI-ORCH-047, step 2); a file started again in every round is refused (ISS-0546) |
 | 1.22 | 2027-01-02 | `document.open`: a file without a place goes to PAI's Documents (PAI-ORCH-047, section 6) |
+| 1.25 | 2027-01-02 | Lists of PAI's own tools are read as Python means them (4.5, ISS-0549). The tool list leaves out `truncated` (ISS-0552) |

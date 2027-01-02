@@ -159,6 +159,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2027-01-02 | Scripts use lists of PAI's own tools the way Python is written (`notes = notes.list()`, `for note in notes:`), without a correction, and such a list is all of it (PAI-ORCH-044 4.5, PAI-ORCH-047 8.1). "Write the titles of all my notes to a file" works. Mended: ISS-0549, ISS-0552 |
 | 2027-01-02 | A list says whether it is everything, and the answer passes it on: "You have 134 notes" instead of 20 (PAI-ORCH-047, step 4, part 1; `chat.reply` 1.9.0). PAI's own tools and connected services; device plugins follow. Mended: ISS-0548 |
 | 2027-01-02 | Long texts are summarized in up to 8 parts instead of only their beginning, and a text up to 256 KiB can go from one step into a file (PAI-ORCH-047, step 3; PAI-ORCH-009, ISS-0001). A file is never written with half of another one |
 | 2027-01-02 | Servers search files of any size (PAI-ORCH-047, step 2, `files_server` 1.2.0): 1 GB takes seconds, errors that are alike are grouped and counted on the device, and a search that ran out of time says how far it came. A script that starts its report again for every file is sent back (ISS-0545, ISS-0546) |

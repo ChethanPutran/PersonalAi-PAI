@@ -35,7 +35,8 @@ def _home(root: Path, notes: int) -> Home:
     ("notes", "call", "said"),
     [
         (12, "notes.list()", SaidAs.REPLY),  # all of them
-        (30, "notes.list()", SaidAs.MATERIAL),  # 20 came, and nobody asked for 20
+        (30, "notes.list()", SaidAs.REPLY),  # the tool gives 20 by itself: without a limit PAI asks for all
+        (230, "notes.list()", SaidAs.MATERIAL),  # more than one call can give
         (30, "notes.list(limit=5)", SaidAs.REPLY),  # five were asked for
         (30, "notes.list(limit=200)", SaidAs.REPLY),  # all of them
         (230, "notes.list(limit=200)", SaidAs.MATERIAL),  # who asks for the most there is wants all

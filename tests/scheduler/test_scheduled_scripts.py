@@ -77,7 +77,7 @@ class Home(World):
             await self.hold.wait()
         return await super().run(task_spec, context, wait)
 
-    def notes_list(self, _device: None) -> dict[str, Any]:
+    def notes_list(self, _device: None, limit: int = 20) -> dict[str, Any]:
         """The notes of the user."""
         return {"notes": [{"title": title} for title, _ in self.notes], "count": len(self.notes)}
 

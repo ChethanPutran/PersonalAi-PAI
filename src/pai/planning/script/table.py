@@ -31,6 +31,7 @@ _MAKES_PATH = {**WRITTEN_PATH_PARAMETERS, "files.mkdir": frozenset({"path"})}
 _FILES = frozenset({READ_FILE, WRITE_FILE, CREATE_FILE, KEEP_FILE})
 #: How much of a file is read: one of these, never two.
 PARTS_OF_FILE = frozenset({"head", "tail"})
+_LIMIT = "limit"
 
 
 class TableDevice(BaseModel):
@@ -119,6 +120,9 @@ class ScriptTable(BaseModel):
             elif isinstance(value, dict) and "path" in value and takes_file(capability, parameter.target):
                 value = value["path"]  # `server.cat(file)`: a file of a listing stands for its path
             parameters[parameter.target] = value
+        view = self.tools[tool].view
+        if view.all_at_once and view.largest_limit:
+            parameters.setdefault(_LIMIT, view.largest_limit)
         return _bounded(parameters) if capability == READ_FILE else parameters
 
 
