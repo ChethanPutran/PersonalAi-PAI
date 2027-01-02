@@ -22,6 +22,8 @@ VERSION = max(
 DIR = REGISTRY / "files" / VERSION / "android"
 KOTLIN = DIR / "src" / "main" / "kotlin" / "com" / "pai" / "plugins" / "files"
 
+_SEARCH = {"ok", "path", "matches", "total_matches", "complete", "files_with_matches", "files_scanned", "files_skipped",
+           "truncated", "searched", "bytes_searched", "note", "text", "hint"}
 # capability id -> (Kotlin function in FileOps.kt, the success keys that function builds)
 CAPABILITIES = {
     "files.list": ("list", {"ok", "path", "count", "truncated", "entries", "details", "items"}),
@@ -31,6 +33,9 @@ CAPABILITIES = {
     "files.delete": ("delete", {"ok", "path"}),
     "files.copy": ("copy", {"ok", "source", "destination"}),
     "files.move": ("move", {"ok", "source", "destination"}),
+    "files.grep": ("grep", _SEARCH),
+    "files.grep_groups": ("grep", (_SEARCH - {"total_matches"}) | {"kinds"}),
+    "files.count": ("count", {"ok", "path", "lines", "size"}),
 }
 # Every failure is built by FilesPlugin.failure(...): declared on every result since 1.2.7 (PAI-ORCH-034 phase 5, the
 # same fields the desktop and server files plugins declare), so a plan can read /error on any of them.
@@ -74,6 +79,8 @@ def test_the_output_schema_is_valid_and_lists_the_keys_the_kotlin_function_retur
     body = _body(function)
     helpers = {"files.stat": ("entry",), "files.read": ("readPart",)}.get(cap, ())
     built = _keys(body).union(*(_keys(_body(h)) for h in helpers))
+    if function in ("grep", "count"):                              # the search and its result are built in FileSearch.kt
+        built |= _keys((KOTLIN / "FileSearch.kt").read_text())
     assert success <= built, (cap, success - built)
     assert FilesPluginDispatch.routes(cap) == function
 
@@ -113,6 +120,13 @@ def test_a_sample_success_result_of_each_function_fits_its_schema(manifest) -> N
         "files.delete": {"ok": True, "path": "/d/a"},
         "files.copy": {"ok": True, "source": "/d/a", "destination": "/d/b"},
         "files.move": {"ok": True, "source": "/d/a", "destination": "/d/b"},
+        "files.grep": {"ok": True, "path": "/d", "matches": 1, "total_matches": 1, "complete": True, "truncated": False,
+                       "files_with_matches": 1, "files_scanned": 1, "files_skipped": 0, "searched": "/d/a\n",
+                       "bytes_searched": 9, "text": "a:1: x\n"},
+        "files.grep_groups": {"ok": True, "path": "/d", "matches": 1, "complete": True, "truncated": False, "kinds": 1,
+                              "files_with_matches": 1, "files_scanned": 1, "files_skipped": 0, "searched": "/d/a\n",
+                              "bytes_searched": 9, "text": "a: 1 matching line, 1 kind\n"},
+        "files.count": {"ok": True, "path": "/d/a", "lines": 1, "size": 2},
     }
     assert sorted(samples) == sorted(CAPABILITIES)
     for cap, result in samples.items():

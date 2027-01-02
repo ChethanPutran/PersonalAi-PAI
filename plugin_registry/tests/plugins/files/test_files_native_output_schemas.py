@@ -24,6 +24,8 @@ ALL_CAPABILITIES = [
     "files.copy",
     "files.move",
     "files.grep",
+    "files.grep_groups",
+    "files.count",
     "files.mkdir",
     "files.hash",
     "files.diff",
@@ -82,6 +84,8 @@ def test_every_capability_runs_and_its_result_fits_its_output_schema(box, manife
     r = check(manifest, "files.move", box("files.move", source=root / "b.txt", destination=c))
     assert c.read_text() == a.read_text() and not (root / "b.txt").exists()
     assert check(manifest, "files.grep", box("files.grep", path=a, pattern="world"))["matches"] == 1
+    assert check(manifest, "files.grep_groups", box("files.grep_groups", path=a, pattern="hello"))["kinds"] == 1
+    assert check(manifest, "files.count", box("files.count", path=a))["lines"] == 3
     check(manifest, "files.mkdir", box("files.mkdir", path=sub))
     assert sub.is_dir()
     assert len(check(manifest, "files.hash", box("files.hash", path=a))["hash"]) == 64
@@ -105,6 +109,8 @@ def test_a_failure_is_ok_false_with_a_snake_case_error_and_a_message_for_every_c
         "files.copy": {"source": outside, "destination": box.root / "x"},
         "files.move": {"source": box.root / "missing", "destination": "/etc/x"},
         "files.grep": {"path": "/etc", "pattern": "root"},
+        "files.grep_groups": {"path": "/etc", "pattern": "root"},
+        "files.count": {"path": outside},
         "files.mkdir": {"path": "/etc/pai_dir"},
         "files.hash": {"path": outside},
         "files.diff": {"path": outside, "other": outside},

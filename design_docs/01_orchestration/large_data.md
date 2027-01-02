@@ -8,7 +8,7 @@
 | Title | Large files and results: on the device, between steps, to the model; where results go |
 | Module | [01 Orchestration](README.md) |
 | Status | Approved |
-| Implementation status | All four steps are built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, a loop that failed is written again, a file without a place goes to PAI's Documents, servers search files of any size and group lines that are alike, texts up to 256 KiB go from one step into a file, and a long text is summarized in parts. PAI's own tools, connected services and device plugins say whether a list is everything, and so does the answer |
+| Implementation status | All four steps are built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, a loop that failed is written again, a file without a place goes to PAI's Documents, servers, desktops and phones search files of any size and group lines that are alike, texts up to 256 KiB go from one step into a file, and a long text is summarized in parts. PAI's own tools, connected services and device plugins say whether a list is everything, and so does the answer |
 | Owner | Chethan |
 | Created / Updated | 2027-01-02 / 2027-01-02 |
 | Version | 1.7 |
@@ -172,7 +172,7 @@ Part 1, for everything PAI itself offers and for connected services, and part 2,
 
 ### 8.2 Step 2: search on the device
 
-Built 2027-01-02 in `files_server` 1.2.0. The plugin reads a file in blocks of 4 MB, so the memory it needs does not depend on the size of the file.
+Built 2027-01-02 in `files_server` 1.2.0, and on the desktop and the phone in `files` 1.2.9. The plugin reads a file in blocks of 4 MB, so the memory it needs does not depend on the size of the file.
 
 | Tool of a script | Capability | What it gives |
 |---|---|---|
@@ -232,7 +232,7 @@ Measured on the local model with 238,000 characters and eight facts spread over 
 
 ## 10. Known Limitations
 
-- The Files plugins of the Linux desktop (1.2.8) and of Android are as before: no grouping, no `wc`, and the desktop's `files.grep` has its own limits for the size of a file. It says when it left something out (`truncated`).
+- Grouping and `wc` on a desktop or a phone need `files` 1.2.9 on that device. There a regular expression that repeats a repeat is refused (`pattern_too_slow`), and only the first 2,000 characters of a line are looked at.
 - `files.grep` returns at most 28 KB of text. `total_matches` is the whole number.
 - Two errors that differ in a word (a user name without digits) are two kinds.
 - A summary of `grep` is still counted by the model. Only `grep_groups` and `grep_count` give exact numbers.
@@ -252,6 +252,7 @@ Measured on the local model with 238,000 characters and eight facts spread over 
 | Version | Date | Change |
 |---|---|---|
 | 1.7 | 2027-01-02 | Step 4, part 2 built: new versions of six device plugins (8.1). All steps are complete |
+| 1.9 | 2027-01-02 | Search, grouping and counting on the desktop and the phone (`files` 1.2.9), the same results as on a server |
 | 1.8 | 2027-01-02 | From real use (ISS-0557): the reply and a script that goes on are told how much of a file was read ("the first 250 KB of 12.4 MB"); a part in a round of a loop is told too; a goal that asks for the kinds of errors is answered by `grep_groups` and a script that takes them apart itself is refused |
 | 1.6 | 2027-01-02 | A list without a limit in a script is all of it (8.1) |
 | 1.5 | 2027-01-02 | Step 4, part 1 built: PAI's own tools and connected services say whether a list is everything, and the answer passes it on |
