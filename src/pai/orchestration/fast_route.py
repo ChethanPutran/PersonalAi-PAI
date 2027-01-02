@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from collections.abc import Callable
 from enum import StrEnum
 from typing import Any
 
@@ -27,6 +28,7 @@ from loguru import logger
 
 from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
+from pai.situation.select import asks_about_now
 
 
 class TurnRoute(StrEnum):
@@ -95,6 +97,8 @@ class FastRouter:
         self.enabled = enabled
         self._timeout = timeout_seconds
         self._route = route  # the fast model route (latency matters more than depth)
+        #: Whether PAI can look at what is going on (``situation.enabled``): then "stop it" is not small talk.
+        self.looks_now: Callable[[], bool] = lambda: False
 
     async def decide(self, goal: str) -> tuple[TurnRoute, str]:
         """(route, how): how is "disabled" | "rule" | "llm" | "llm_failed" for the trace."""
@@ -105,6 +109,8 @@ class FastRouter:
         orchestrator plans while ``classify`` runs instead of after it (speculative planning, PAI-ORCH-036)."""
         if not self.enabled or self._llm is None:
             return TurnRoute.ACT, "disabled"
+        if self.looks_now() and asks_about_now(goal):
+            return TurnRoute.ACT, "rule"
         by_rule = rule_route(goal)
         if by_rule is not None:
             return by_rule, "rule"

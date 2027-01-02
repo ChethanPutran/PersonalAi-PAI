@@ -775,6 +775,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         builtin_registry,
     )
     builtin_registry.set_offered(SITUATION_ID, situation.enabled)
+    orchestrator.fast_router.looks_now = lambda: situation.enabled
     task_manager.confirming_builtins.update(
         {c.id: c.confirmation_reason for c in builtin_registry.list_all() if c.requires_confirmation}
     )
