@@ -17,7 +17,7 @@ from pai.llm.text_budget import DEFAULT_TEXT_CHARS, MAX_TEXT_CHARS
 from pai.orchestration.script_reply import SaidAs, answer_of
 from pai.planning.planning_inputs import PlanningInputs
 from pai.planning.references import MAX_INLINE_BYTES
-from pai.planning.script.host import is_cut
+from pai.planning.script.host import is_cut, seen
 from pai.planning.script.models import Printed, ScriptLimits
 from pai.planning.script.runner import ScriptRunner
 from pai.planning.script.shell_names import FILE_TEXT, READ_AT_MOST, SHELL_TOOLS
@@ -116,6 +116,45 @@ server.open("{REPORT}", "w").write(report)
     report = home.text_of(fleet.SERVER, REPORT)
     assert report.count("2 errors") == len(SIZES)
     assert NOT_EVERYTHING not in report
+
+
+async def test_the_errors_of_a_log_by_kind(inputs: PlanningInputs, logs: Logs) -> None:
+    """The numbers are counted by the device, so a report can hold them as they are (ISS-0545)."""
+    home = logs({})
+    lines = [f"2027-01-02 10:{n // 60 % 60:02}:{n % 60:02} ERROR disk full for user {n}\n{LINE}" for n in range(3000)]
+    (home.root / "server" / LOGS.lstrip("/") / "app.log").write_text("".join(lines) + "ERROR card refused\n")
+    script = f"""
+path = "{LOGS}/app.log"
+print(server.grep_groups("error", path, ignore_case=True))
+print(server.grep_count("ERROR", path), server.wc(path).lines)
+"""
+    ran = await done(script, inputs, home)
+    assert isinstance(ran.printed, Printed)
+    _, disk, card, numbers = filter(None, ran.printed.text.splitlines())
+    assert disk.startswith("  3000 times, 2027-01-02 10:00:00 to ") and card.startswith("  once")
+    assert numbers == "3001 6001"
+
+
+@pytest.mark.parametrize(
+    ("output", "number", "cut"),
+    [
+        ({"matches": 1000, "truncated": True}, 1000, True),  # a plugin that counts only what it returns
+        ({"matches": 7, "truncated": False}, 7, False),
+        ({"matches": 1000, "truncated": True, "total_matches": 4321, "complete": True}, 4321, False),
+        ({"matches": 1000, "truncated": True, "total_matches": 4321, "complete": False}, 4321, True),
+        ({"matches": 0, "truncated": False, "total_matches": 0, "complete": True}, 0, False),
+    ],
+)
+def test_a_count_is_over_everything_when_the_plugin_says_so(output: dict[str, Any], number: int, cut: bool) -> None:
+    view = next(tool.view for tool in SHELL_TOOLS if tool.name == "grep_count")
+    assert seen(view, output) == number
+    assert is_cut(view, output) is cut
+
+
+def test_what_was_not_searched_is_part_of_the_text() -> None:
+    view = next(tool.view for tool in SHELL_TOOLS if tool.name == "grep_groups")
+    output = {"text": "app.log: 2 matching lines, 1 kind\n", "truncated": True, "note": "Not everything was searched."}
+    assert seen(view, output).endswith("\nNot everything was searched.") and is_cut(view, output)
 
 
 @pytest.mark.parametrize(

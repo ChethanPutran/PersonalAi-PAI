@@ -8,12 +8,12 @@
 | Title | Large files and results: on the device, between steps, to the model; where results go |
 | Module | [01 Orchestration](README.md) |
 | Status | Approved |
-| Implementation status | Step 1 is built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, a loop that failed is written again, and a file without a place goes to PAI's Documents. Steps 2 to 4 are open |
+| Implementation status | Steps 1 and 2 are built (section 8): big files are read as far as was promised, nothing is left out in silence, the limit for the model follows its speed, a loop that failed is written again, a file without a place goes to PAI's Documents, and servers search files of any size and group lines that are alike. Steps 3 and 4 are open |
 | Owner | Chethan |
 | Created / Updated | 2027-01-02 / 2027-01-02 |
-| Version | 1.2 |
+| Version | 1.3 |
 | Related | [script_compiler.md](dag_planner/script_compiler.md) (PAI-ORCH-044), [large_value_spilling.md](execution_engine/large_value_spilling.md) (PAI-ORCH-009, becomes step 3), [replan_on_failure.md](dag_planner/replan_on_failure.md) (PAI-ORCH-022), [token_budget_and_context_guard.md](../10_llm_and_voice/token_budget_and_context_guard.md) (PAI-LLM-009), [files_plugins.md](../02_plugin_system/files_plugins.md) (PAI-PLG-009) |
-| Implementation references | `llm/text_budget.py`, `llm/router.py` (`text_limit`), `text/handlers.py`, `planning/script/model_text.py`, `shell_names.py` (`READ_AT_MOST`, `ResultView`), `host.py` (`is_cut`), `table.py`, `file_places.py`, `tool_checks.py` (`_check_errors_of_a_log`, `_check_folders_written_to`), `documents/uploads.py` (`DocumentOrigin`), `orchestration/script_reply.py`, `tasks/manager.py` (`_handle_failure`) |
+| Implementation references | `llm/text_budget.py`, `llm/router.py` (`text_limit`), `text/handlers.py`, `planning/script/model_text.py`, `shell_names.py` (`READ_AT_MOST`, `ResultView`), `host.py` (`is_cut`), `table.py`, `file_places.py`, `tool_checks.py` (`_check_errors_of_a_log`, `_check_folders_written_to`), `documents/uploads.py` (`DocumentOrigin`), `orchestration/script_reply.py`, `tasks/manager.py` (`_handle_failure`), `plugin_registry/plugins/files_server/1.2.0` |
 
 ## 2. What Went Wrong
 
@@ -44,7 +44,7 @@ One limit for everything is either too small for a device or too large for a mod
 
 | Path | Example | What limits it | Limit |
 |---|---|---|---|
-| **On the device** | search, count, group, copy | Time | A time limit and no limit for the size of a file (step 2; today `files.grep` leaves out files over 50 MB) |
+| **On the device** | search, count, group, copy | Time | A time limit of 40 seconds and no limit for the size of a file (built for servers, section 8.2) |
 | **Between steps** | the text of a file into another file | A value is stored with the task, traced and sent to the app | 64 KiB as a value. Anything larger is kept in the scratchpad and handed on by its handle (step 3; today it stops the step) |
 | **To the model** | `summarize` | The context window, and how long reading takes | The smaller of the two (section 5) |
 
@@ -109,7 +109,7 @@ How it works (built 2027-01-02):
 | Flexible | Reliable |
 |---|---|
 | The limit for the model follows the model, nobody has to set it after a change | Limits are kept by code. A hint to the model is never the only thing that holds one |
-| A device tool says what it can handle, and PAI reads that instead of knowing it (step 2) | A test compares what the model is told with what the real plugin does |
+| A device offers what its installed plugin can do, and a script is shown only that | A test compares what the model is told with what the real plugin does |
 | Time budgets are settings | The class of a failure is kept, so a second try starts |
 | | The simulated devices have the sizes of real ones, also a file of 1 GB |
 
@@ -119,7 +119,7 @@ How it works (built 2027-01-02):
 |---|---|---|
 | 1, part 1 | The failed request works; the limit for the model; nothing cut in silence | **Built 2027-01-02** |
 | 1, part 2 | Results without a folder go to Documents (section 6); the model is told which folders it may write to (it chose `/home/pai`, which is not allowed) | **Built 2027-01-02** |
-| 2 | New version of the Files plugins: search line by line without a limit for the size, lines that are alike grouped with their number and first and last time, counting the lines of a file (`wc`), what was covered, a time limit for big files | Open |
+| 2 | New version of the Files plugins: search line by line without a limit for the size, lines that are alike grouped with their number and first and last time, counting the lines of a file (`wc`), what was covered, a time limit for big files (section 8.2) | **Built 2027-01-02** for servers |
 | 3 | Values over 64 KiB through the scratchpad (PAI-ORCH-009). With it a text that cannot be grouped is summarized in up to 8 parts, and the summary says how much was covered | Open |
 | 4 | Every tool that returns a list or a text says whether that is everything (section 8.1) | Open |
 
@@ -127,7 +127,7 @@ How it works (built 2027-01-02):
 
 - `cat(path)` and `open(path).read()` ask the device for the first 250,000 bytes (`READ_AT_MOST`, the parameter `length` of `files.read`, which the installed plugins know). With `head` or `tail` they ask for that. The result counts as cut when the file is longer.
 - The text for `summarize` and `extract` is cut to the most a model ever reads, where it used to stop the step. Any other value over 64 KiB still stops the step: a file is never written with half its content.
-- For the errors of a log, a script that summarizes `cat` of it is sent back with the right form, `grep`. Errors are all over a log, and `cat` has the oldest lines.
+- For the errors of a log, a script that summarizes `cat` of it is sent back with the right form, `grep` (since step 2 `grep_groups`). Errors are all over a log, and `cat` has the oldest lines.
 - `TaskResult.failure_class` says what the task manager found out about a failure.
 
 ### 8.1 Step 4: every tool says whether that is everything
@@ -153,18 +153,54 @@ What is built:
 
 Order: notes, to-dos, tasks, schedules; documents; connected services; web and maps; then the device plugins that are left, each with its next version.
 
+### 8.2 Step 2: search on the device
+
+Built 2027-01-02 in `files_server` 1.2.0. The plugin reads a file in blocks of 4 MB, so the memory it needs does not depend on the size of the file.
+
+| Tool of a script | Capability | What it gives |
+|---|---|---|
+| `grep` | `files.grep` | The matching lines, as before, now from files of any size. `total_matches` counts every matching line, also those not returned |
+| `grep_groups` | `files.grep_groups` (new) | Each kind of matching line once, the most frequent first: "40 times, 2027-01-02 00:51:26 to 2027-01-02 23:10:01, first in line 9021: ERROR disk quota exceeded for user 7" |
+| `grep_count` | `files.grep` | `total_matches`, and for an older plugin the number of lines it returned |
+| `wc` | `files.count` (new) | Number of lines and size of a file |
+
+- **Lines are of one kind** when they differ only in times, numbers and ids. This is done by rules and not by a model. At most 1,000 kinds per file are told apart; the rest are counted as "lines of more kinds".
+- **Time.** A search ends after 40 seconds and says how far it came: "Not everything was searched: 658 MB of 1.0 GB". That line (`note`) is part of the text a script gets from `grep_groups`, so it is in the report as well.
+- **A regular expression** runs in a process of its own and is stopped after 2.5 seconds for a block of 1 MB. Plain words, and words with `|` between them, do not need one.
+- **Why grouping is a capability and not a parameter of `files.grep`:** the desktop plugin offers `files.grep` too, and one capability id has one contract. A device is offered `grep_groups` only when its own plugin has it. On the others the hint for the errors of a log still says `grep`.
+
+Measured with 1 GB (13 million lines) on the development server:
+
+| Search | Time |
+|---|---|
+| One word | 2.4 s |
+| One word, upper and lower case | 2.9 s |
+| Four words, grouped | 4.6 s |
+| Regular expression | 9.3 s |
+| Count the lines | 1.0 s |
+| Every line matches, grouped | 40 s (limit), 658 MB searched, and it said so |
+
+**A report written in a loop.** Two of the first three live runs wrote `open("error_report.txt", "w")` once per log. Python starts the file again each time, so a report about three logs would have held one (in Documents: three files). Such a script is now sent back with the right form: collect the texts in a list and write once (ISS-0546). In the next 4 of 4 live runs the report had all three logs with the right number, 40 errors each, in about 18 s.
+
+**Left out:** a limit for the returned text that follows the model. The 28 KB stay, because a grouped result is rarely that long, and the model's own limit (section 5) cuts the rest and says so.
+
 ## 9. Tests
 
 `.venv/bin/python -m pytest tests/planning/script/test_script_large_files.py tests/llm/test_text_budget.py tests/planning/script/test_script_tool_checks.py tests/tasks/test_nonretryable_failures.py -q -n 8`
 
 `.venv/bin/python -m pytest tests/planning/script/test_script_file_places.py tests/documents/test_document_origin.py tests/server/test_chat_deletion.py -q -n 6`; `flutter test test/documents test/ui/quiet_documents_test.dart`
 
+`.venv/bin/python -m pytest plugin_registry/tests/plugins/files_server -q -n 4` (search in blocks, compared with a plain search of the whole text)
+
 `test_script_large_files.py` runs scripts with the real Files plugin over files of the sizes of section 2, and of 1 GB. The first test is the script that failed.
 
 ## 10. Known Limitations
 
-- `files.grep` leaves out files over 50 MB, and stops after 28 KB of matches or 15 seconds. It says so (`truncated`). A regular expression over a log of 17 MB can take longer than the plugin allows on a busy machine, so the model is shown a plain word. Step 2.
-- The number of errors in a summary is counted by the model and is often wrong (42, 36 and 48 for 40 in live runs). Step 2 counts on the device.
+- The Files plugins of the Linux desktop (1.2.8) and of Android are as before: no grouping, no `wc`, and the desktop's `files.grep` has its own limits for the size of a file. It says when it left something out (`truncated`).
+- `files.grep` returns at most 28 KB of text. `total_matches` is the whole number.
+- Two errors that differ in a word (a user name without digits) are two kinds.
+- A summary of `grep` is still counted by the model. Only `grep_groups` and `grep_count` give exact numbers.
+- A log that is packed (`.gz`) is left out as binary.
 - A JSON plan that hands a text over 64 KiB to `text.summarize` still fails with `reference_too_large`. Step 3.
 - A script that combines several texts before it summarizes them is told that something is missing, not which one.
 - Plans written as JSON still choose the place of a file themselves.
@@ -176,6 +212,7 @@ Order: notes, to-dos, tasks, schedules; documents; connected services; web and m
 
 | Version | Date | Change |
 |---|---|---|
+| 1.3 | 2027-01-02 | Step 2 built for servers: files of any size are searched, lines that are alike are grouped and counted on the device, `wc`; a report is not started again in every round |
 | 1.2 | 2027-01-02 | Step 4 added: every tool says whether a result is everything |
 | 1.1 | 2027-01-02 | Step 1, part 2 built: files without a place go to Documents |
 | 1.0 | 2027-01-02 | First version, with step 1, part 1 built |

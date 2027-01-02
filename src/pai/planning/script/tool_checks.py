@@ -24,10 +24,11 @@ from pai.planning.script.catalogue import ScriptCatalogue, ScriptParameter
 from pai.planning.script.file_places import is_allowed
 from pai.planning.script.kinds import Kind, KindType
 from pai.planning.script.language import ASK, OPEN, SCHEDULES
+from pai.planning.script.loops import Loops
 from pai.planning.script.models import ScriptIssue
-from pai.planning.script.program import NameKind, Program
+from pai.planning.script.program import NameKind, Program, open_mode
 from pai.planning.script.reader import Reading, UsedCall, read_script
-from pai.planning.script.shell_names import CREATE_FILE, READ_AT_MOST, READ_FILE, WRITE_FILE
+from pai.planning.script.shell_names import CREATE_FILE, KEEP_FILE, READ_AT_MOST, READ_FILE, WRITE_FILE
 from pai.planning.script.table import takes_file
 from pai.planning.script.when import AT, TIME_EXAMPLES, is_time, other_form
 from pai.planning.stage_first import only_reads
@@ -78,17 +79,19 @@ _KEPT_TEXT = {**CONTENT_PARAMETERS, "notifications.send": "message", _CLIPBOARD_
 _READS_PATH = {
     READ_FILE: ("path",),
     "files.hash": ("path",),
+    "files.count": ("path",),
     "files.diff": ("a", "b"),
     _COPY: ("source",),
     _MOVE: ("source",),
 }
 #: Where the bare name of a listed file is no use.
-_NEEDS_PATH = {**_READS_PATH, **dict.fromkeys((_SEND, _DELETE, "files.grep", "files.stat"), ("path",))}
+_NEEDS_PATH = {**_READS_PATH, **dict.fromkeys((_SEND, _DELETE, "files.grep", "files.grep_groups", "files.stat"), ("path",))}
 #: What is done to these must be a file somebody means, and no name the model thought of.
 _MEANT_FILE = {_SEND: "path", _DELETE: "path", _COPY: "source", _MOVE: "source"}
 #: A path here is made by the script.
 _MAKES_PATH = {WRITE_FILE: "path", CREATE_FILE: "path", _MAKE_FOLDER: "path", _COPY: "dest", _MOVE: "dest"}
 
+_NEW_FILE = "w"
 _LOG_WORDS = re.compile(r"\blogs?\b", re.IGNORECASE)
 _ERROR_WORDS = re.compile(r"\b(errors?|warnings?|exceptions?|failures?|fail(?:ed|s)?|crash\w*|problems?)\b", re.IGNORECASE)
 _PATH_IN_TEXT = re.compile(r"(?<![\w.~])/[\w./-]+")
@@ -153,6 +156,7 @@ class _ToolChecker:
                 self._check_scheduled(call)
         self._check_targets()
         self._check_folders_written_to()
+        self._check_written_over()
         for node in ast.walk(self._program.tree):
             check = _NODE_CHECKS.get(type(node))
             if check is not None:
@@ -594,6 +598,21 @@ class _ToolChecker:
                     f"its folders there are {', '.join(device.allowed)}",
                 )
 
+    def _check_written_over(self) -> None:
+        """``for log in logs: open("report.txt", "w").write(...)`` keeps only what the last round wrote."""
+        loops = Loops(self._program.tree)
+        for call in self._own:
+            path = call.text("path")
+            if call.capability not in (WRITE_FILE, KEEP_FILE) or path is None or open_mode(call.node) != _NEW_FILE:
+                continue
+            if loops.is_written_over(call.node, call.arguments["path"]):
+                self.reading.issue(
+                    call.node,
+                    f"every round of the loop writes {path} from the start again, so only the last one would be in it",
+                    'collect the texts in a list in the loop, parts.append(f"{name}: {text}"), and write the file once '
+                    'after it, with "\\n\\n".join(parts)',
+                )
+
     def _check_errors_of_a_log(self, call: UsedCall) -> None:
         """The errors of a log are all over it, and ``cat`` of a big one returns its oldest lines."""
         text, goal = self.reading.values.get(call.arguments["text"]), self._words.goal
@@ -602,12 +621,13 @@ class _ToolChecker:
         if not (_LOG_WORDS.search(goal) and _ERROR_WORDS.search(goal)):
             return
         read = {one.device for one in self.reading.calls if one.node in text.calls}
-        places = [device.name for device in self._catalogue.places("grep") if device.name in read]
+        search = "grep_groups" if self._catalogue.places("grep_groups") else "grep"
+        places = [device.name for device in self._catalogue.places(search) if device.name in read]
         if places:
             self.reading.issue(
                 call.node,
                 f"this reads only the first {READ_AT_MOST // 1000} KB of a big log, and its errors are anywhere in it",
-                f'found = {places[0]}.grep("error", path, ignore_case=True), then '
+                f'found = {places[0]}.{search}("error", path, ignore_case=True), then '
                 f'{call.name}(found) if found else "no errors"',
             )
 

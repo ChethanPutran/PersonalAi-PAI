@@ -11,7 +11,7 @@
 | Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (the default since 2027-01-02). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.22 |
+| Version | 1.23 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -139,6 +139,7 @@ After the language check, for every call: the tool exists, is shown, runs on tha
 | Nothing is moved or deleted that the goal does not ask for; a device it names is used | `mv` for "copy" |
 | Field against value: `state` is one of the listed words, `status` is free text, a datetime is not text | `c.status == "running"` |
 | No counting or filtering on `cat`, which stops at 250 KB, and no summary of it for the errors of a log (PAI-ORCH-047) | `text.count("ERROR")` → `grep_count` |
+| A file is not started again in every round of a loop, where only the last one would stay in it (ISS-0546) | `open("report.txt", "w")` in a `for` → `parts.append(...)`, written once |
 | `max` / `min` of a list that may be empty has a `default` or a test before it | |
 | A call that only reads and whose result is never used; copying a file onto itself | |
 | A file of one device is used on that device | `laptop.cat(server_file.path)` |
@@ -667,4 +668,5 @@ are byte for byte those of before.
 | 1.19 | 2027-01-02 | A stop followed by a start is corrected to a restart (ISS-0537); a container chosen by its statistics is looked up in `docker.ps` (ISS-0538); a listed file is used by its path (ISS-0540) |
 | 1.20 | 2027-01-02 | Scripts are the default. The reference to a file PAI made works without `task_references` (ISS-0541) |
 | 1.21 | 2027-01-02 | Files of any size (PAI-ORCH-047): `cat` and `open` ask for the first 250,000 bytes, a text for a model is cut and says so (ISS-0542 to ISS-0544) |
+| 1.23 | 2027-01-02 | `grep_groups` and `wc`, `grep_count` over everything (PAI-ORCH-047, step 2); a file started again in every round is refused (ISS-0546) |
 | 1.22 | 2027-01-02 | `document.open`: a file without a place goes to PAI's Documents (PAI-ORCH-047, section 6) |

@@ -304,7 +304,47 @@ _ERRORS = "find the 3 largest log files on my server and summarize the errors in
 def test_the_errors_of_a_log_are_searched_and_not_read(text: str, inputs: PlanningInputs) -> None:
     script = f"for log in server.ls('/data/pai', pattern='*.log', limit=3):\n    content = server.cat(log.path)\n    print({text})"
     found = texts(check(script, inputs, _ERRORS))
-    assert "its errors are anywhere in it" in found and "server.grep(" in found
+    assert "its errors are anywhere in it" in found and "server.grep_groups(" in found
+
+
+def test_an_older_files_plugin_searches_without_grouping(inputs: PlanningInputs) -> None:
+    older = {name: entry for name, entry in inputs.capabilities.items() if name != "files.grep_groups"}
+    shown = {name: entry for name, entry in inputs.shown.items() if name != "files.grep_groups"}
+    script = "print(summarize(server.cat('/data/pai/logs/app.log')))"
+    found = texts(check(script, inputs.model_copy(update={"capabilities": older, "shown": shown}), _ERRORS))
+    assert "server.grep(" in found and "grep_groups" not in found
+
+
+_LOGS = "for log in server.ls('/data/pai', pattern='*.log', limit=3):\n    "
+_TO_FILE = "write how big each log is to report.txt"
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        _LOGS + "document.open('report.txt', 'w').write(log.name)",
+        _LOGS + "with server.open('/data/pai/report.txt', 'w') as f:\n        f.write(log.name)",
+        "path = '/data/pai/report.txt'\n" + _LOGS + "if log.size > 5:\n        server.open(path, 'w').write(log.name)",
+    ],
+)
+def test_a_file_is_not_started_anew_in_every_round(script: str, inputs: PlanningInputs) -> None:
+    """Only what the last round wrote would be in it, and the answer would say that everything is."""
+    found = texts(check(script, inputs, _TO_FILE))
+    assert "only the last one would be in it" in found and "parts.append(" in found
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        _LOGS + "document.open(f'{log.name}.txt', 'w').write(log.name)",
+        _LOGS + "server.open('/data/pai/report.txt', 'a').write(log.name)",
+        "with server.open('/data/pai/report.txt', 'w') as f:\n    " + _LOGS.replace("\n    ", "\n        ") + "f.write(log.name)",
+        "parts = []\n" + _LOGS + "parts.append(log.name)\ndocument.open('report.txt', 'w').write('\\n'.join(parts))",
+        _LOGS + "if log.size > 5:\n        document.open('report.txt', 'w').write(log.name)\n        break",
+    ],
+)
+def test_other_ways_to_write_in_a_loop(script: str, inputs: PlanningInputs) -> None:
+    assert "only the last one" not in texts(check(script, inputs, _TO_FILE))
 
 
 @pytest.mark.parametrize(

@@ -37,6 +37,8 @@ PROBE_CAPABILITY_IDS = frozenset(
         "files.read_many",
         "files.grep",
         "files.hash",
+        "files.count",
+        "files.grep_groups",
         "files.diff",
         "files.du",
         # server health, repositories, containers (read-only ones)

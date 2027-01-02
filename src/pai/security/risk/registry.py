@@ -28,6 +28,8 @@ CAPABILITY_RISK_REGISTRY: dict[str, RiskLevel] = {
     "files.grep": RiskLevel.LOW,  # reads like files.read, but only returns matching lines
     "files.read_many": RiskLevel.LOW,
     "files.hash": RiskLevel.LOW,
+    "files.count": RiskLevel.LOW,
+    "files.grep_groups": RiskLevel.LOW,
     "files.diff": RiskLevel.LOW,
     "files.du": RiskLevel.LOW,
     "files.mkdir": RiskLevel.MEDIUM,

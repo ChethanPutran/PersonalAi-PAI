@@ -530,8 +530,118 @@ def test_grep_text_fits_a_later_step_and_keeps_every_file(box):
     assert len(lines) == out["matches"] and all("ERROR here" in line for line in lines)  # cut around the match
 
 
-def test_grep_in_many_files_still_stops_at_the_cap(box):
+def test_grep_in_many_files_shows_as_many_as_asked_for_and_counts_all(box):
     for n in range(MOD.GREP_SHARED_FILES + 5):
         (box.root / f"{n:02}.log").write_text("ERROR\n" * 3)
     out = box("files.grep", path=str(box.root), pattern="ERROR", max_matches=4)
-    assert out["matches"] == 4 and out["files_scanned"] == 2 and out["truncated"] is True
+    assert out["matches"] == 4 and out["truncated"] is True
+    assert out["files_scanned"] == MOD.GREP_SHARED_FILES + 5 and out["total_matches"] == 75 and out["complete"] is True
+
+
+# ------------------------------------------------------------------------------------------- files of any size
+
+
+def _line(n, text="INFO  request served"):
+    return f"2027-01-02 11:{n // 60 % 60:02}:{n % 60:02} {text} {n}\n"
+
+
+@pytest.fixture
+def small_blocks(monkeypatch):
+    """Lines fall on the edges of blocks."""
+    monkeypatch.setattr(MOD, "BLOCK_BYTES", 97)
+    monkeypatch.setattr(MOD, "REGEX_BLOCK_BYTES", 89)
+    monkeypatch.setattr(MOD, "LONGEST_LINE", 400)
+
+
+@pytest.mark.parametrize(
+    ("asked", "wanted"),
+    [
+        ({"pattern": "ERROR"}, lambda line: "ERROR" in line),
+        ({"pattern": "error", "ignore_case": True}, lambda line: "error" in line.lower()),
+        ({"pattern": "error|späť|7$", "ignore_case": True, "regex": True}, lambda line: MOD.re.search("error|späť|7$", line, 2)),
+        ({"pattern": "fatal|error", "regex": True}, lambda line: "fatal" in line or "error" in line),
+        ({"pattern": "ÄRGER", "ignore_case": True}, lambda line: "ärger" in line.lower()),
+        ({"pattern": "^$", "regex": True}, lambda line: not line),
+        ({"pattern": "a|b"}, lambda line: "a|b" in line),
+    ],
+)
+@pytest.mark.parametrize("end", ["\n", ""])
+def test_grep_finds_the_same_lines_as_a_search_line_by_line(box, small_blocks, asked, wanted, end):
+    import random
+
+    words = ["ERROR", "error", "fatal", "ärger", "Ärger", "späť", "x" * 60, "a|b", "", "7", "done\r"]
+    rnd = random.Random(7)
+    lines = [" ".join(rnd.choices(words, k=rnd.randrange(3))) for _ in range(300)] + ["last ERROR fatal a|b ärger error"]
+    (box.root / "a.log").write_bytes(("\n".join(lines) + end).encode())
+    out = box("files.grep", path=str(box.root / "a.log"), max_matches=1000, **asked)
+    expected = [f"a.log:{n}: {line.rstrip(chr(13))}" for n, line in enumerate(lines, 1) if wanted(line.rstrip("\r"))]
+    assert out["text"].split("\n")[:-1] == expected
+    assert out["matches"] == out["total_matches"] == len(expected) and out["complete"] and not out["truncated"]
+
+
+def test_grep_shows_the_lines_around_a_match_across_blocks(box, small_blocks):
+    (box.root / "a.log").write_text("".join(f"line {n}{' ERROR' if n in (1, 50, 52, 100) else ''}\n" for n in range(1, 101)))
+    out = box("files.grep", path=str(box.root / "a.log"), pattern="ERROR", context=2)
+    shown = [int(one.split(":")[1].split("-")[0]) for one in out["text"].splitlines() if one != "--"]
+    assert shown == [1, 2, 3, 48, 49, 50, 51, 52, 53, 54, 98, 99, 100]
+    assert "a.log:50: line 50 ERROR\n" in out["text"] and "a.log:51- line 51\n" in out["text"]
+
+
+def test_a_file_over_the_old_limit_is_searched_to_its_end(box):
+    """Files over 50 MB used to be left out."""
+    path = box.root / "big.log"
+    with path.open("wb") as f:
+        f.write(_line(1, "ERROR first").encode() * 2 + _line(2).encode() * 200)
+        f.seek(60 * 1024 * 1024)  # what lies between has no bytes on the disk
+        f.write(b"\n" + _line(3, "ERROR last").encode())
+    out = box("files.grep", path=str(path), pattern="error", ignore_case=True)
+    assert out["total_matches"] == 3 and out["complete"] and out["files_skipped"] == 0
+    assert out["bytes_searched"] == path.stat().st_size and "ERROR last" in out["text"]
+
+
+def test_group_counts_each_kind_of_line_exactly(box):
+    with (box.root / "a.log").open("w") as f:
+        for n in range(5000):
+            f.write(_line(n, "ERROR disk quota exceeded for user"))
+            if n % 100 == 0:
+                f.write(f"2027-01-02 12:00:00,{n:04} ERROR job 3f2a9c1e-77aa-4b1c-9a55-0123456789ab at 10.0.0.{n % 250} failed\n")
+            f.write(_line(n))
+    (box.root / "b.log").write_text("ERROR once\n")
+    (box.root / "c.log").write_text("fine\n")
+    out = box("files.grep_groups", path=str(box.root), pattern="ERROR")
+    a, first, second, b, only = out["text"].splitlines()
+    assert a.endswith("a.log: 5050 matching lines, 2 kinds")
+    assert first == (
+        "  5000 times, 2027-01-02 11:00:00 to 2027-01-02 11:23:19, first in line 1: ERROR disk quota exceeded for user 0"
+    )
+    assert second.startswith("  50 times, 2027-01-02 12:00:00,0000 to 2027-01-02 12:00:00,4900, first in line 2: ERROR job ")
+    assert b.endswith("b.log: 1 matching line, 1 kind") and only == "  once, first in line 1: ERROR once"
+    assert out["matches"] == out["total_matches"] == 5051 and out["kinds"] == 3
+    assert out["complete"] is True and out["truncated"] is False and "note" not in out
+
+
+def test_group_says_when_there_are_more_kinds(box, monkeypatch):
+    monkeypatch.setattr(MOD, "KINDS_MAX", 20)
+    words = [f"{a}{b}" for a in "abcdefghij" for b in "klmnopqrst"]
+    (box.root / "a.log").write_text("".join(f"ERROR {word}\n" for word in words))
+    out = box("files.grep_groups", path=str(box.root / "a.log"), pattern="ERROR")
+    assert out["total_matches"] == 100 and out["truncated"] is True
+    assert "more than 20 kinds" in out["text"] and out["text"].endswith("and lines of more kinds\n")
+
+
+def test_when_the_time_is_up_it_says_what_was_searched(box, monkeypatch):
+    for name in ("a.log", "b.log"):
+        (box.root / name).write_text(_line(1, "ERROR x") * 1000)
+    monkeypatch.setattr(MOD, "GREP_BUDGET_SECONDS", -1.0)
+    out = box("files.grep", path=str(box.root), pattern="ERROR")
+    assert out["ok"] and out["complete"] is False and out["truncated"] is True
+    assert out["note"].startswith("Not everything was searched: 0 bytes of ") and "0 of 2 files" in out["note"]
+
+
+def test_count_counts_the_lines_of_a_file(box, monkeypatch):
+    for text, lines in (("", 0), ("a", 1), ("a\n", 1), ("a\nb", 2), ("\n" * 300, 300)):
+        (box.root / "a.txt").write_text(text)
+        out = box("files.count", path=str(box.root / "a.txt"))
+        assert (out["ok"], out["lines"], out["size"]) == (True, lines, len(text))
+    assert box("files.count", path=str(box.root))["error"] == "file_not_found"
+    assert box("files.count", path="/etc/passwd")["error"] == "path_denied"

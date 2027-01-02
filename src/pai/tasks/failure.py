@@ -153,6 +153,7 @@ _PLUGIN_CODES = {
     "not_text": FailureClass.INVALID_INPUT,
     "pattern_too_slow": FailureClass.INVALID_INPUT,
     "text_too_long": FailureClass.INVALID_INPUT,
+    "too_slow": FailureClass.INVALID_INPUT,  # the file is too big for it; the same again takes as long
     "too_large": FailureClass.INVALID_INPUT,
     "unknown_capability": FailureClass.INVALID_INPUT,
     "gallery_unsupported": FailureClass.INVALID_INPUT,

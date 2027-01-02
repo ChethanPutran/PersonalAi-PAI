@@ -69,11 +69,13 @@ SYNONYMS: dict[str, str] = {
     # A goal says "output to /tmp/x", while the description says "write ... to a file":
     # the id-specific words put files.write in reach without making every "files.*" match "output".
     "files.write": "write output save store dump export produce",
+    "files.count": "count lines wc long many",
     "files.hash": "hash checksum digest sha sha1 sha256 sha512 md5",
     "files.read": "read open show view content contents inside say",
     "files.read_many": "read each several every",
     "files.list": "list folder directory newest latest recent",
     "files.grep": "grep search inside containing lines match errors warnings",
+    "files.grep_groups": "errors warnings summary summarize report frequent often kinds log",
     "files.copy": "copy duplicate backup clone",
     "files.move": "move rename",
     "files.delete": "delete remove erase clean",

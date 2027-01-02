@@ -33,6 +33,8 @@ _READS = (
         "files.read_many",
         "files.grep",
         "files.hash",
+        "files.count",
+        "files.grep_groups",
         "files.diff",
         "files.du",
     ),

@@ -26,6 +26,8 @@ ALL_CAPABILITIES = [
     "files.copy",
     "files.move",
     "files.grep",
+    "files.count",
+    "files.grep_groups",
     "files.mkdir",
     "files.hash",
     "files.diff",
@@ -78,6 +80,8 @@ def test_every_capability_runs_and_its_result_fits_its_output_schema(box) -> Non
     r = fits("files.move", box("files.move", source=str(b), destination=str(c)))
     assert (r["source"], r["destination"]) == (str(b), str(c)) and c.exists() and not b.exists()
     assert fits("files.grep", box("files.grep", path=str(a), pattern="beta"))["matches"] == 1
+    assert fits("files.grep_groups", box("files.grep_groups", path=str(a), pattern="beta"))["kinds"] == 1
+    assert fits("files.count", box("files.count", path=str(a)))["size"] == a.stat().st_size
     assert len(fits("files.hash", box("files.hash", path=str(a)))["hash"]) == 64
     assert fits("files.diff", box("files.diff", path=str(a), other=str(c)))["identical"]
     assert fits("files.du", box("files.du", path=str(root)))["files"] == 2
@@ -101,6 +105,8 @@ def test_a_failure_is_ok_false_with_a_code_and_a_message_for_every_capability(bo
         "files.copy": {"source": "/etc/passwd", "destination": str(root / "x")},
         "files.move": {"source": str(root / "missing"), "destination": str(root / "y")},
         "files.grep": {"path": "/etc", "pattern": "root"},
+        "files.count": {"path": "/etc/passwd"},
+        "files.grep_groups": {"path": "/etc", "pattern": "root"},
         "files.mkdir": {"path": "/etc/pai_dir"},
         "files.hash": {"path": "/etc/passwd"},
         "files.diff": {"path": "/etc/passwd", "other": "/etc/passwd"},

@@ -68,6 +68,8 @@ FILE_PARAMETERS: dict[str, frozenset[str]] = {
     "files.read": frozenset({"path"}),
     "files.grep": frozenset({"path"}),
     "files.hash": frozenset({"path"}),
+    "files.count": frozenset({"path"}),
+    "files.grep_groups": frozenset({"path"}),
     "files.stat": frozenset({"path"}),
     "files.copy": frozenset({"source"}),
     "files.move": frozenset({"source"}),

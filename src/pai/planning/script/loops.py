@@ -32,6 +32,17 @@ class Loops:
             return None
         return [loop for loop in around if loop in around_other]
 
+    def is_written_over(self, call: ast.Call, path: ast.expr) -> bool:
+        """Whether a file ``call`` starts anew at ``path`` is the same one in every round of a loop around it.
+
+        Not in a loop that is left with ``break``: that one looks for something and writes it once."""
+        return any(
+            isinstance(loop, ast.For)
+            and not self.differs([path], loop)
+            and not any(isinstance(part, ast.Break) for part in ast.walk(loop))
+            for loop in self._around(call) or ()
+        )
+
     def differs(self, values: Iterable[ast.expr], loop: _Loop) -> bool:
         """Whether each of ``values`` is made with something that is new in every round of ``loop``."""
         if loop not in self._of_round:

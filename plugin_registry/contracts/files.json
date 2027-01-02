@@ -157,6 +157,8 @@
         "sort": "string"
       },
       "outputs": {
+        "bytes_searched": "integer",
+        "complete": "boolean",
         "error": "string",
         "files_scanned": "integer",
         "files_skipped": "integer",
@@ -164,10 +166,12 @@
         "hint": "string",
         "matches": "integer",
         "message": "string",
+        "note": "string",
         "ok": "boolean",
         "path": "string",
         "searched": "string",
         "text": "string",
+        "total_matches": "integer",
         "truncated": "boolean"
       },
       "always": [
