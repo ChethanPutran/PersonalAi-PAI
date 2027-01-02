@@ -26,6 +26,26 @@ class LearnedApi {
 
   Future<void> forget(LearnedItem item) => _delete('/account/learned/${item.kind}/${Uri.encodeComponent(item.id)}');
 
+  /// The names PAI asks about, each with its question. Empty when none, off or not reachable.
+  Future<List<({String id, String text})>> proposals() async {
+    try {
+      final r = await api.get('/account/learned/proposals');
+      return [for (final j in (r as Map)['proposals'] as List) (id: '${(j as Map)['id']}', text: '${j['text']}')];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> remember(String id) async {
+    try {
+      await api.post('/account/learned/names/${Uri.encodeComponent(id)}', const {});
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow; // already answered
+    }
+  }
+
+  Future<void> decline(String id) => _delete('/account/learned/proposals/${Uri.encodeComponent(id)}');
+
   Future<void> forgetAll() => _delete('/account/learned');
 
   Future<void> _delete(String path) async {

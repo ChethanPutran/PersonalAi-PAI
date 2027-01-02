@@ -21,6 +21,7 @@ from pai.memory.curation import CuratedEntity, MemoryCurator, TurnDigest
 from pai.memory.episodic import create_episodic_memory
 from pai.memory.extraction import ExtractedFact, FactExtractor, FactKind
 from pai.memory.knowledge_graph import KnowledgeGraph, create_knowledge_graph
+from pai.memory.known_names import KnownNames
 from pai.memory.long_term import create_long_term_memory
 from pai.memory.procedural import ProceduralMemory, ProcedureStep
 from pai.memory.recall_log import FilteredCounts, RecallLog, RecallRecord
@@ -476,6 +477,7 @@ class MemoryManager(Manager):
         self.recall_log = RecallLog()  # what each recall returned; read only by the dev-only admin Memory tab
         self._writes_since_maintenance = 0
         self.repair_lessons: RepairLessons | None = None  # PAI-MEM-014; set by app_context (main database)
+        self.known_names: KnownNames | None = None  # PAI-MEM-014 R4
         self._deleted_sessions: set[str] = set()  # chats the user deleted: nothing is written for them any more
         self._fact_lock = asyncio.Lock()  # a fact is read, merged and written back; a deletion rewrites facts too
         self._initialized = False
@@ -1492,23 +1494,52 @@ class MemoryManager(Manager):
         failure_class: FailureClass,
         looked_with: Iterable[str],
         session_id: str | None,
-    ) -> bool:
-        """A corrected call worked. Learns only when exactly one parameter changed after a look. Never raises."""
+        goal: str = "",
+        device_id: str | None = None,
+        request_id: str | None = None,
+    ) -> None:
+        """A corrected call worked: keep the lesson and, when the user wrote the old value, ask about the name.
+
+        Only when exactly one parameter changed after a look. Never raises: learning must not fail a request."""
         changed = [name for name in {*before, *after} if before.get(name) != after.get(name)]
-        if self.repair_lessons is None or len(changed) != 1 or self.session_is_deleted(session_id):
-            return False
+        looks = list(looked_with)
+        if len(changed) != 1 or not looks or self.session_is_deleted(session_id):
+            return
         try:
-            return await self.repair_lessons.remember(
-                user_id,
-                capability=capability,
-                parameter=changed[0],
-                failure_class=failure_class,
-                looked_with=looked_with,
-                session_id=session_id,
-            )
-        except Exception as exc:  # noqa: BLE001 - learning must never fail a request
-            logger.warning("repair lesson not stored: {}", exc)
-            return False
+            if self.repair_lessons is not None:
+                await self.repair_lessons.remember(
+                    user_id,
+                    capability=capability,
+                    parameter=changed[0],
+                    failure_class=failure_class,
+                    looked_with=looks,
+                    session_id=session_id,
+                )
+            if self.known_names is not None:
+                await self.known_names.not_found(user_id, capability, before, failure_class)
+                await self.known_names.propose(
+                    user_id,
+                    goal=goal,
+                    capability=capability,
+                    before=before,
+                    after=after,
+                    device_id=device_id,
+                    session_id=session_id,
+                    request_id=request_id,
+                )
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            logger.warning("what repaired a step was not stored: {}", exc)
+
+    async def name_not_found(
+        self, user_id: str, capability: str, parameters: Mapping[str, Any], failure_class: FailureClass
+    ) -> None:
+        """A step failed on a value; a confirmed name with that value goes stale. Never raises."""
+        if self.known_names is None:
+            return
+        try:
+            await self.known_names.not_found(user_id, capability, parameters, failure_class)
+        except Exception as exc:  # noqa: BLE001 - see remember_repair
+            logger.warning("known names not updated: {}", exc)
 
     async def observe_repairs(
         self, user_id: str, *, failed: Iterable[tuple[str, FailureClass]], worked: Iterable[str]
@@ -1547,6 +1578,8 @@ class MemoryManager(Manager):
         ]
         if self.repair_lessons is not None:
             steps.append(("repair_lessons", self.repair_lessons.forget_user))
+        if self.known_names is not None:
+            steps.append(("known_names", self.known_names.forget_user))
         if self.vector_store is not None:
             vector = self.vector_store
             steps.append(("vector", lambda uid: vector.delete_by_metadata({"user_id": {"$eq": uid}})))

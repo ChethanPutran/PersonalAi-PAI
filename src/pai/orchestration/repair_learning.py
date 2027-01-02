@@ -42,6 +42,9 @@ async def remember_replacements(
                 failure_class=classes[old.id],
                 looked_with=[c for c in looks if c != old.capability],
                 session_id=context.session_id,
+                goal=context.goal or "",
+                device_id=old.preferred_device,
+                request_id=context.request_id,
             )
 
 
@@ -50,19 +53,25 @@ async def observe_run(
     user_id: str,
     results: Sequence[Mapping[str, Any]],
     corrected: Sequence[tuple[str, FailureClass]] = (),
+    specs: Sequence[TaskSpec] = (),
 ) -> None:
-    """Count how the steps went, for the lessons the planner was given."""
+    """Count how the steps went, for the lessons the planner was given, and age the names that were not found."""
     if memory is None:
         return
     failed = list(corrected)
     worked: list[str] = []
+    by_id = {t.id: t for t in specs}
     for result in results:
         capability = str(result.get("capability") or "")
         if result.get("success"):
             if capability not in {c for c, _ in corrected}:
                 worked.append(capability)
         elif result.get("error"):
-            failed.append((capability, failure_class_of(dict(result))))
+            failure = failure_class_of(dict(result))
+            failed.append((capability, failure))
+            spec = by_id.get(str(result.get("spec_id")))
+            if spec is not None:
+                await memory.name_not_found(user_id, capability, spec.parameters, failure)
     await memory.observe_repairs(user_id, failed=failed, worked=worked)
 
 

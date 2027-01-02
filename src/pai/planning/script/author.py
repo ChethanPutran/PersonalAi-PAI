@@ -16,6 +16,7 @@ from typing import Any
 
 from pai.common.enums.llm import LLMRouteName
 from pai.llm.models import LLMMessage, LLMRequest
+from pai.memory.known_names import device_names, render_names
 from pai.memory.repair_lessons import render_hints
 from pai.memory.summary import compose_history
 from pai.planning.attachment_names import ATTACHMENTS_CONTEXT_KEY, attachment_names_block
@@ -294,6 +295,7 @@ class ScriptAuthor:
             devices_block=catalogue.device_lines() or "- none is online",
             guides_block=inputs.guides,
             situation_block=inputs.situation,
+            names_block=render_names(inputs.known_names, device_names(inputs.devices)),
             lessons_block=render_hints(inputs.repair_hints, _names_of(catalogue)),
             memory_block=guarded.memory_block,
             history_block=guarded.history_block,

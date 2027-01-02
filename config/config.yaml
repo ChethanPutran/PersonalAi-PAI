@@ -154,6 +154,7 @@ memory:
   # What PAI learns from its own repairs (PAI-MEM-014). Ids and codes only, never a value. Off by default.
   learning:
     repair_lessons: false
+    known_names: false
 
   # People, places and facts per user (PAI-MEM-011), in the pai-neo4j container. The address and login come from .env
   # (NEO4J__URL, set by compose to bolt://pai-neo4j:7687; NEO4J__USERNAME / NEO4J__PASSWORD), not from here. Optional: when

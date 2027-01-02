@@ -382,6 +382,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
     <div class="scroll" id="scroll"><div class="thread" id="thread"></div></div>
     <div class="composer">
       <div class="offers" id="offers" hidden></div>
+      <div class="offers" id="names" hidden></div>
       <div class="banner" id="banner" hidden role="alert"></div>
       <div class="cmds" id="cmds" role="listbox" aria-label="Slash commands" hidden></div>
       <div class="live" id="live" aria-live="polite" hidden></div>
@@ -399,6 +400,7 @@ textarea{flex:1;border:0;outline:0;background:none;resize:none;max-height:200px;
 
 <script src="/web-device.js"></script>
 <script src="/suggestions.js"></script>
+<script src="/learned.js"></script>
 <script src="/voice-prefs.js"></script>
 <script src="/voice-captions.js"></script>
 <script src="/reply-recovery.js"></script>
@@ -935,6 +937,7 @@ function loadOffers(){
   if (!window.PAISuggestions) return;
   const h = (tag, attrs, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (k === "class") e.className = v; else e.setAttribute(k, v); } e.append(...kids); return e; };
   PAISuggestions.offers($("offers"), { h, api, fail: showBanner, accept: (text, id) => { if (busy) return false; send(text, null, id); return true; } });
+  if (window.PAILearned) PAILearned.offers($("names"), { h, api, fail: showBanner });
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && token) loadOffers(); });
 

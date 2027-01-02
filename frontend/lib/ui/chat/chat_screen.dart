@@ -18,7 +18,9 @@ import 'package:pai_mobile/plugins/permissions/permission_models.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../chat/chat_service.dart';
+import '../../learned/learned_api.dart';
 import '../../suggestions/suggestion_api.dart';
+import '../learned/name_questions.dart';
 import '../suggestions/suggestion_offers.dart';
 import '../../chat/chat_handoff.dart';
 import '../../chat/chat_attachments.dart';
@@ -68,7 +70,11 @@ class ChatScreen extends StatefulWidget {
     this.skillsAvailable,
     this.integrations,
     this.suggestions,
+    this.learned,
   });
+
+  /// Names PAI asks about after a repair, shown above the composer. Null hides them.
+  final LearnedApi? learned;
 
   /// What PAI noticed and offers to do, shown above the composer. Null hides it.
   final SuggestionApi? suggestions;
@@ -601,9 +607,15 @@ class _ChatScreenState extends State<ChatScreen> {
     return true;
   }
 
-  Widget _offers() => widget.suggestions == null
-      ? const SizedBox.shrink()
-      : SuggestionOffers(api: widget.suggestions!, onAccept: _takeOffer, reload: _offerReload);
+  Widget _offers() => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (widget.suggestions != null)
+        SuggestionOffers(api: widget.suggestions!, onAccept: _takeOffer, reload: _offerReload),
+      if (widget.learned != null) NameQuestions(api: widget.learned!, reload: _offerReload),
+    ],
+  );
 
   /// After an edit that failed: the messages were taken off the screen, so show what the server really holds. The new
   /// text goes back in the composer when it was not stored.

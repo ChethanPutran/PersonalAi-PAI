@@ -5,6 +5,7 @@ import 'package:pai_mobile/appearance/app_look.dart';
 import 'package:pai_mobile/core/api/api_client.dart';
 import 'package:pai_mobile/learned/learned_api.dart';
 import 'package:pai_mobile/ui/learned/learned_section.dart';
+import 'package:pai_mobile/ui/learned/name_questions.dart';
 
 import '../ui/golden_harness.dart';
 
@@ -13,6 +14,13 @@ class _Api extends LearnedApi {
 
   List<LearnedItem> items = const [LearnedItem(kind: 'lesson', id: 'a', text: 'docker.logs looks with docker.ps')];
   var forgotAll = false;
+  final answers = <String>[];
+
+  @override
+  Future<List<({String id, String text})>> proposals() async => const [(id: 'p', text: 'Remember that web is web-1?')];
+
+  @override
+  Future<void> remember(String id) async => answers.add('yes $id');
 
   @override
   Future<List<LearnedItem>> list() async => items;
@@ -28,6 +36,21 @@ class _Api extends LearnedApi {
 }
 
 void main() {
+  testWidgets('a name is stored only when Remember is pressed', (t) async {
+    final api = _Api();
+    await pumpHud(
+      t,
+      Scaffold(body: NameQuestions(api: api)),
+      look: AppLook.quiet,
+    );
+    await t.pump();
+    expect(api.answers, isEmpty);
+    await t.tap(find.text('Remember'));
+    await t.pump();
+    expect(api.answers, ['yes p']);
+    expect(find.byKey(const Key('name-p')), findsNothing);
+  });
+
   for (final look in [AppLook.quiet, AppLook.hud]) {
     testWidgets('an entry is forgotten; forgetting all asks first (${look.name})', (t) async {
       final api = _Api();

@@ -125,6 +125,7 @@ import 'ui/shell/tab_switcher.dart';
 import 'appearance/appearance_service.dart';
 import 'core/pai_links.dart';
 import 'notifications/notification_feed_api.dart';
+import 'learned/learned_api.dart';
 import 'suggestions/suggestion_api.dart';
 import 'ui/notifications/pai_notifications.dart';
 import 'ui/search/pai_search.dart';
@@ -1753,6 +1754,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         skillsAvailable: HttpSkillsApi(api).available,
         integrations: HttpIntegrationsApi(api),
         suggestions: SuggestionApi(api),
+        learned: LearnedApi(api),
       ),
       PaiTab.tasks: TasksScreen(
         service: _taskService!,

@@ -32,6 +32,7 @@ from pai.integrations.service import IntegrationService
 from pai.integrations.wiring import build_integrations, build_sign_in
 from pai.llm.cost import CostTracker
 from pai.llm.router import LLMRouter, config_route_models, config_router_inputs
+from pai.memory.known_names import KnownNames
 from pai.memory.manager import MemoryManager
 from pai.memory.repair_lessons import RepairLessons
 from pai.notifications.feed import NotificationFeed
@@ -414,6 +415,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     )
     # what repaired a step before (PAI-MEM-014); the planner reads it, memory writes it
     memory_manager.repair_lessons = RepairLessons(config.memory.learning, database.sessionmaker)
+    memory_manager.known_names = KnownNames(config.memory.learning, database.sessionmaker, memory_manager.guard)
     suggestions = SuggestionService(
         config.suggestions,
         SuggestionStore(database.sessionmaker),
@@ -799,6 +801,7 @@ def create_app_context(config: Config) -> PAIAppContext:
     if (decomposer := getattr(orchestrator.planner, "goal_decomposer", None)) is not None:
         decomposer.situation = SituationBlock(situation)
         decomposer.lessons = memory_manager.repair_lessons
+        decomposer.names = memory_manager.known_names
     agent_runtime.use_situation(partial(SituationBlock(situation).for_agent, timezone=timezone))
     suggestions.watches, suggestions.plans = watch_service, plan_repo
 

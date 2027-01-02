@@ -1662,6 +1662,7 @@ class TaskOrchestrator(Manager):
                 context.user_id,
                 run.results[-len(dag_result.results) :] if dag_result.results else [],
                 repairer.failures if repairer is not None else [],
+                run.tool_tasks,
             )
             run.completed.extend(dag_result.completed)
             run.handled.extend(dag_result.handled)

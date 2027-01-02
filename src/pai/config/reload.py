@@ -191,7 +191,10 @@ def _reload_memory_learning(context: Any, config: Any) -> str:
     if lessons is None:
         return "repair lessons are not set up"
     lessons.apply_config(config.memory.learning)
-    return "repair lessons on" if config.memory.learning.repair_lessons else "repair lessons off"
+    if (names := getattr(memory, "known_names", None)) is not None:
+        names.apply_config(config.memory.learning)
+    on = config.memory.learning
+    return f"repair lessons {'on' if on.repair_lessons else 'off'}, known names {'on' if on.known_names else 'off'}"
 
 
 def _reload_memory_curation(context: Any, config: Any) -> str:

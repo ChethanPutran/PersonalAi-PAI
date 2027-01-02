@@ -137,7 +137,7 @@ async def test_a_replan_teaches_only_from_the_users_own_request(origin, learned)
     new = TaskSpec(id="r1_b", capability="docker.logs", parameters={"container": {"$ref": {"task": "r1_a"}}})
     await remember_replacements(
         memory,
-        NS(origin=origin, user_id=USER, session_id="s1"),
+        NS(origin=origin, user_id=USER, session_id="s1", goal="web logs", request_id="r"),
         failed_specs=[old],
         failed=[{"spec_id": "t1", "failure_class": MISSING.value}],
         replacements=[look, new],
