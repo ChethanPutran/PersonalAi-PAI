@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../../tasks/answered_elsewhere.dart';
 import '../../../tasks/task.dart';
 import '../plugins/permissions/confirmation_dialog.dart';
 import '../../../tasks/task_event_stream.dart';
@@ -88,12 +89,15 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
   Future<void> _approveOrResume() async {
     final request = _task.confirmation;
     if (_task.awaitingConfirmation && request != null) {
+      final answered = AnsweredElsewhere(live: widget.live, service: widget.service, taskId: _task.id);
       await showConfirmationDialog(
         context,
         request: request,
         onConfirm: (d) => widget.service.confirm(_task.id, d),
         onDeny: () => widget.service.deny(_task.id),
+        answeredElsewhere: answered.future,
       );
+      answered.cancel();
       if (mounted) unawaited(_refresh());
       return;
     }

@@ -251,7 +251,7 @@ Measured like the table in 4.7 (local model, 26 development goals, 3 runs each, 
 With both, the settings as they ship reach what 4.4 reached with everything on. The step from 79% to 83% is within what chance explains; the one to 95% is not. Still weak: `delete_by_pattern` (33%), `send_newest` and `a_file_names_the_next` (67% each).
 **The fallback is used in 8% of the runs**, still far above the 1% of 5.2. The production model is not measured.
 
-`script_group_approvals`, `task_foreach` and `task_reference_file_staging` stay off. Both settings can be set back in Settings without a restart; while `script_schedules` is off, schedules that hold a script do not run.
+`task_foreach` and `task_reference_file_staging` stay off; `script_group_approvals` is on since 2027-01-02 (owner decision, PAI-ORCH-045). Both settings can be set back in Settings without a restart; while `script_schedules` is off, schedules that hold a script do not run.
 
 ## 5. Removal (P10)
 

@@ -8,7 +8,7 @@
 | Title | Grouped approvals, scheduled scripts and `this_device` |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | Complete: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built; the first is off by default, the second on since 2027-01-02. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, on by default since 2027-01-02). Part 3: the screens of the app (5.7), so P7 is complete. `this_device` (6) is built, so every part of this document is |
+| Implementation status | Complete: the question for reading (4.1, `orchestration.script_group_approvals`) and loops that change something (4.3, `orchestration.script_changing_loops`) are built; both are on since 2027-01-02. One question for several steps (4.2) is built as well: server, app (both looks) and web chat. Names from a result in bound actions (4.5) are built too, so P5 is complete. P7, part 1: a scheduled function with one fixed call becomes an ordinary schedule (5.5). Part 2: a whole script on a schedule (5.6, `orchestration.script_schedules`, on by default since 2027-01-02). Part 3: the screens of the app (5.7), so P7 is complete. `this_device` (6) is built, so every part of this document is |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
 | Version | 1.11 |
@@ -551,6 +551,7 @@ Each is its own pull request with its own switch: `orchestration.script_group_ap
 
 | Version | Date | Change |
 |---|---|---|
+| 1.12 | 2027-01-02 | One question for several steps and for reading is on by default (owner, from real use: two of three questions were only in Activity). The app's Activity dialogs close when a question is answered elsewhere |
 | 1.11 | 2027-01-02 | Scripts on a schedule are on by default (PAI-ORCH-046, 4.8) |
 | 1.10 | 2027-01-02 | Loops that change something are on by default (PAI-ORCH-046, 4.7) |
 | 1.9 | 2027-01-02 | P8: `this_device` (6). New against the design: the words of the goal count as well, whichever device the model wrote (6.1), and a device that is not connected |

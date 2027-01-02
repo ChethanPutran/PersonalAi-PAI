@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:pai_mobile/ui/tasks/task_detail_screen.dart';
 
 import '../../../core/pai_links.dart';
+import '../../../tasks/answered_elsewhere.dart';
 import '../../../tasks/task.dart';
 import '../plugins/permissions/confirmation_dialog.dart';
 import '../../../tasks/task_event_stream.dart';
@@ -255,12 +256,15 @@ class _TasksScreenState extends State<TasksScreen> {
   Future<void> _resumeTask(Task task) async {
     final request = task.confirmation;
     if (task.awaitingConfirmation && request != null) {
+      final answered = AnsweredElsewhere(live: widget.live, service: widget.service, taskId: task.id);
       await showConfirmationDialog(
         context,
         request: request,
         onConfirm: (d) => widget.service.confirm(task.id, d),
         onDeny: () => widget.service.deny(task.id),
+        answeredElsewhere: answered.future,
       );
+      answered.cancel();
       if (_needsManualRefresh && mounted) await load();
       return;
     }

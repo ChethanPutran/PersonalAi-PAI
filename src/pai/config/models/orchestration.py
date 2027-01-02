@@ -88,7 +88,7 @@ class OrchestratorConfig(BaseModel):
         "that it could not be planned, and nothing runs.",
     )
     script_group_approvals: bool = Field(
-        default=False,
+        default=True,
         description="Ask in one question instead of once per step: for everything a script reads (folders, logs of "
         "containers; you can allow some places and not others), and for several steps of any plan that wait for your "
         "approval at the same time. Commands, keyboard and mouse always ask alone.",
