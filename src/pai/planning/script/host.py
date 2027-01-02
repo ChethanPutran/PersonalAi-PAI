@@ -59,7 +59,8 @@ def seen(view: ResultView, output: Any) -> Any:  # Any: JSON in, plain data with
     Raises ``RefError`` or ``ValueError`` when it does not have the shape the view was written for."""
     if view.kind is ViewKind.NOTHING:
         return None
-    found = resolve_in_output(output, view.path)
+    total = _field(output, view.total_at)
+    found = resolve_in_output(output, view.path) if total is None else total
     if view.kind is ViewKind.VALUE:
         note = _field(output, view.note_at)
         return f"{found}\n{note}" if note else found
@@ -73,6 +74,8 @@ def seen(view: ResultView, output: Any) -> Any:  # Any: JSON in, plain data with
 
 def is_cut(view: ResultView, output: Any) -> bool:  # Any: what the capability returned
     """Whether the capability returned only a part, without having been told how much to return."""
+    if _field(output, view.total_at) is not None:
+        return _field(output, "complete") is False
     if _field(output, view.cut_at):
         return True
     if not view.at_most:

@@ -15,6 +15,8 @@ CAPABILITIES = [
     "files.copy",
     "files.move",
     "files.grep",
+    "files.count",
+    "files.grep_groups",
     "files.mkdir",
     "files.hash",
     "files.diff",
@@ -26,6 +28,8 @@ CAPABILITIES = [
 ASKS_FIRST = {
     "files.archive",
     "files.copy",
+    "files.count",
+    "files.grep_groups",
     "files.delete",
     "files.diff",
     "files.du",

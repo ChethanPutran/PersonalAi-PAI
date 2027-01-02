@@ -492,6 +492,9 @@ class Home(World):
         """A file kept in PAI's Documents."""
         if name in self.documents and if_exists == "refuse":
             raise ToolFailed(f"A document called '{name}' already exists.")
+        plain, number = Path(name), 2
+        while name in self.documents:
+            name, number = f"{plain.stem} ({number}){plain.suffix}", number + 1
         self.documents[name] = content or json.dumps(rows or [])
         self.done.append(f"document:+{name}")
         return {"id": f"d{len(self.documents)}", "name": name, "size": len(self.documents[name])}

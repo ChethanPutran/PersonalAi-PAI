@@ -213,6 +213,8 @@ _FOLDER_LOOKS: dict[str, tuple[str, ...]] = {
     "files.read_many": ("paths",),
     "files.grep": ("path",),
     "files.hash": ("path",),
+    "files.count": ("path",),
+    "files.grep_groups": ("path",),
     "files.du": ("path",),
     "files.diff": ("path", "other"),
 }

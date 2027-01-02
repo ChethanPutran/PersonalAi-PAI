@@ -25,7 +25,7 @@ _JUDGEMENT = re.compile(
 )
 #: A goal with a condition of its own: that nothing had to be done is then an answer.
 _CONDITION = re.compile(r"\b(?:if|when|whenever|unless|in case|only|any)\b", re.IGNORECASE)
-_SEARCHING_TOOLS = ("grep", "grep_count")
+_SEARCHING_TOOLS = ("grep", "grep_count", "grep_groups")
 _SEARCHING_METHODS = frozenset({"count", "find", "index"})
 _PATTERN_FIRST = "re."
 #: A name as files, containers and hosts have it, and no word of a sentence has.

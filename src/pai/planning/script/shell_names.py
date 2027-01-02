@@ -37,6 +37,11 @@ class ResultView(BaseModel):
     at_most: int = Field(
         default=0, description="Bytes one call asks for; `returned_bytes` and `size` of the result say if there was more"
     )
+    total_at: str = Field(
+        default="",
+        description="The same number over everything, of plugins that have it: used instead of `path`. It is a part only "
+        "when `complete` is false",
+    )
     note_at: str = Field(default="", description="The field with what a reader of the value has to know, put below it")
 
 
@@ -103,6 +108,12 @@ READ_AT_MOST = 250_000
 #: Matching lines one search may return. The plugin stops there (and at 28 KB of text) and says so.
 MAX_MATCHES = 1000
 
+_SEARCH = (
+    _need("pattern"),
+    _need("path"),
+    _may("ignore_case", default="False"),
+    _may("regex", default="False"),
+)
 _TEXT = ResultView(kind=ViewKind.VALUE, path="/text", cut_at="truncated")
 #: The text of a file, for ``cat`` and for ``open(...).read()``.
 FILE_TEXT = ResultView(kind=ViewKind.VALUE, path="/content", cut_at="truncated", at_most=READ_AT_MOST)
@@ -154,35 +165,43 @@ SHELL_TOOLS: tuple[ShellTool, ...] = (
         parameters=(_need("path"), _may("head"), _may("tail")),
         view=FILE_TEXT,
         hint=f"only the first {READ_AT_MOST // 1000} KB of a big file; tail=200 gives the last 200 lines, the newest of a "
-        "log; for the errors in a log use grep",
+        "log; to find something in it use grep",
         doing="Reading {path}",
     ),
     ShellTool(
         name="grep",
         capability="files.grep",
-        parameters=(
-            _need("pattern"),
-            _need("path"),
-            _may("ignore_case", default="False"),
-            _may("regex", default="False"),
-        ),
+        parameters=_SEARCH,
         view=_TEXT,
         hint='one "file:line: text" per match',
         doing="Searching {path} for {pattern}",
     ),
     ShellTool(
+        name="grep_groups",
+        capability="files.grep_groups",
+        parameters=_SEARCH,
+        view=ResultView(kind=ViewKind.VALUE, path="/text", cut_at="truncated", note_at="note"),
+        hint="text: each kind of matching line once, with its exact number, first and last time. Best for the errors of a "
+        "log",
+        doing="Grouping the lines with {pattern} in {path}",
+    ),
+    ShellTool(
         name="grep_count",
         capability="files.grep",
-        parameters=(
-            _need("pattern"),
-            _need("path"),
-            _may("ignore_case", default="False"),
-            _may("regex", default="False"),
-        ),
-        view=ResultView(kind=ViewKind.VALUE, path="/matches", cut_at="truncated"),
+        parameters=_SEARCH,
+        view=ResultView(kind=ViewKind.VALUE, path="/matches", cut_at="truncated", total_at="total_matches"),
         fixed={"max_matches": MAX_MATCHES},
         hint="how many lines match",
         doing="Counting {pattern} in {path}",
+    ),
+    ShellTool(
+        name="wc",
+        capability="files.count",
+        parameters=(_need("path"),),
+        view=ResultView(kind=ViewKind.RECORD, fields=("lines", "size")),
+        notes={"size": "bytes"},
+        hint="how long a file is",
+        doing="Counting the lines of {path}",
     ),
     ShellTool(
         name="cp",

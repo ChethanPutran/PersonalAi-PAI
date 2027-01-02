@@ -25,7 +25,7 @@ FILES_REASON = (
 #: Set by the server on a step chosen after looking around (PAI-ORCH-038): what files said may be in its search words.
 EXPLORED_KEY = "explored"
 #: Capabilities that return what is written in the user's files or repositories.
-FILE_CONTENTS = frozenset({"files.read", "files.read_many", "files.grep", "files.diff", "git.show", "git.diff", "git.log"})
+FILE_CONTENTS = frozenset({"files.read", "files.read_many", "files.grep", "files.grep_groups", "files.diff", "git.show", "git.diff", "git.log"})
 _NOT_RUN = frozenset({TaskStatus.CREATED, TaskStatus.INITIALIZED, TaskStatus.QUEUED})
 
 
