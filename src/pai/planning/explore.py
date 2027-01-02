@@ -142,19 +142,27 @@ class ExploreReplyError(ValueError):
     """The model's answer is not one of the shapes above. The text is shown to the model."""
 
 
-def parse_explore_reply(text: str) -> ExploreReply:
-    """The model's answer, checked. Raises ``ExploreReplyError`` in words the model can act on."""
+def first_json_object(text: str) -> Any:
+    """The first JSON object in a model's answer, without its thinking. ``ValueError`` says what is wrong with it."""
     cleaned = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I)
     start = cleaned.find("{")
     if start < 0:
-        raise ExploreReplyError("no JSON object in the answer")
+        raise ValueError("no JSON object in the answer")
     try:
         data, _ = json.JSONDecoder().raw_decode(cleaned[start:])
-        reply = ExploreReply.model_validate(data)
+    except ValueError as err:
+        raise ValueError(f"not valid JSON: {err}") from err
+    return data
+
+
+def parse_explore_reply(text: str) -> ExploreReply:
+    """The model's answer, checked. Raises ``ExploreReplyError`` in words the model can act on."""
+    try:
+        reply = ExploreReply.model_validate(first_json_object(text))
     except ValidationError as err:
         raise ExploreReplyError("; ".join(f"{e['loc']}: {e['msg']}" for e in err.errors()[:3])) from err
     except ValueError as err:
-        raise ExploreReplyError(f"not valid JSON: {err}") from err
+        raise ExploreReplyError(str(err)) from err
     if sum((bool(reply.looks), bool(reply.find_tools), reply.finish is not None)) != 1:
         raise ExploreReplyError('give exactly one of "looks", "find_tools" or "finish"')
     if len(reply.looks) > MAX_PARALLEL_LOOKS:
