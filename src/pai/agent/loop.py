@@ -55,6 +55,8 @@ class PromptTemplate(Protocol):
 
 Filter = Callable[[str], str]
 Guides = Callable[[str, str], Awaitable[str]]  # (user id, goal) -> the guides that fit, as text
+#: (user id, goal, tool names, the run's id) -> what is running or waiting, as text (PAI-MEM-013)
+RunningNow = Callable[[str, str, list[str], str], Awaitable[str]]
 
 
 @dataclass
@@ -76,6 +78,10 @@ async def _no_guides(user_id: str, goal: str) -> str:
     return ""
 
 
+async def _nothing_running(user_id: str, goal: str, tools: list[str], agent_id: str) -> str:
+    return ""
+
+
 class ReactLoop:
     def __init__(
         self,
@@ -91,6 +97,7 @@ class ReactLoop:
         self._obs_filter = observation_filter
         self._resp_filter = response_filter
         self.guides: Guides = _no_guides  # set once the skills exist (AgentRuntime.use_guides)
+        self.running_now: RunningNow = _nothing_running  # AgentRuntime.use_situation
         self._sleep = sleep
 
     # ── public ───────────────────────────────────────────────────────────
@@ -104,6 +111,8 @@ class ReactLoop:
             tools_block=run.tools.render_catalog(),
             max_steps=lim.max_steps,
             guides_block=await self.guides(run.user_id, run.spec.goal),
+            # once, at the start: a run asks its status tools for anything newer
+            situation_block=await self.running_now(run.user_id, run.spec.goal, run.tools.names(), run.id),
         )
         history: list[_Turn] = self._history_from_events(run) if resume else []
         format_errors = 0

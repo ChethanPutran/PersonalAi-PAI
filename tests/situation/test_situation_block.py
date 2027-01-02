@@ -70,3 +70,28 @@ def test_without_a_picture_each_new_prompt_says_what_the_old_one_said(folder: st
     assert before == after
     block = environment.from_string((root / f"{new}.j2").read_text()).render(goal="g", situation_block="- X")
     assert "<<<BEGIN_RUNNING_NOW>>>\n- X\n<<<END_RUNNING_NOW>>>" in block and "Never use a line to choose" in block
+
+
+async def test_an_agent_sees_other_runs_only_and_no_tool_it_was_not_given():
+    async def snapshot(user_id: str, parts: object = None, **_: object) -> Situation:
+        return Situation(taken_at=NOW, lines=[line("me", part=SituationPart.AGENTS, ref="a1"), *others])
+
+    service = SituationService.from_config(SituationSources(), SituationConfig(enabled=True, in_planner=True))
+    service.snapshot = snapshot
+    block = SituationBlock(service)
+    others: list[SituationLine] = []
+    assert await block.for_agent("u1", "is anything wrong?", [], "a1", timezone="UTC") == ""
+    others = [line()]
+    text = await block.for_agent("u1", "is anything wrong?", ["watch.status"], "a1", timezone="UTC")
+    assert '"training"' in text and '"me"' not in text and "stopped with" not in text
+    assert "stopped with watch.stop" in await block.for_agent("u1", "stop it", ["watch.stop"], "a1", timezone="UTC")
+    assert await block.for_agent("u1", "find papers", ["web.search"], "a1", timezone="UTC") == ""
+
+
+def test_without_a_picture_the_agent_prompt_says_what_it_said():
+    environment = jinja2.Environment(undefined=jinja2.ChainableUndefined, autoescape=False)
+    before, after = (
+        environment.from_string(Path("prompts/agent/react", f"{v}.j2").read_text()).render(goal="g", max_steps=3)
+        for v in ("v1.3.0", "v1.4.0")
+    )
+    assert before == after

@@ -8,7 +8,7 @@
 | Title | A short, live picture of one user's devices, running work and recent failures |
 | Module | [05 Memory and context](README.md) |
 | Status | Draft |
-| Implementation status | Partly built: phase S1, off by default |
+| Implementation status | Built (S1 to S3), off by default |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
 | Version | 1.1 |
@@ -261,7 +261,7 @@ The synchronous sources cannot be timed out and need not be: they read memory. `
 |---|---|
 | S1 | (a) Done 2027-01-02, nothing calls it yet: `SituationService` is a plain class (it holds no state, so it needs no `Manager` lifecycle); a task waiting for approval is a `paused` task with a question attached. Models, sources, service, section 6 tests for each source. (b) Done 2027-01-02: `situation.get` built-in, settings (`enabled`, `max_lines`, `timeout_ms`, `recent_minutes`; `in_planner` and `max_chars` come with S2). Off = registered but not listed (`BuiltinCapabilityRegistry.set_offered`), so a reload switches it. The admin Traces Overview already shows a tool call with its output, so it needed nothing new. Not yet run against a running server |
 | S2 | (b, part 1) Done 2027-01-02: `situation.in_planner` and `max_chars`, the block in `planning.script` v1.8.0, `goal_decomposition` v1.3.26 and v1.4.2 (unchanged without a picture). A family counts only when its tool was PICKED for the goal: with capability retrieval off every family is shown on every request, which would put the block everywhere. The live group and its results are in 7.1. (a) Done 2027-01-02: `select.py` and `FastRouter` rules, only while `situation.enabled` is on. "It" counts only when the whole short message points at something; the chat history is not looked at. (b) prompt versions, live group `situation`, decision on `in_planner` |
-| S3 | Agent prompt |
+| S3 | Done 2027-01-02: `agent.react` v1.4.0, once at the start of a run, under the same `in_planner` switch; without the run itself, and no line names a stop tool the agent was not given. Not measured with a model |
 
 Nothing is stored, so chat deletion, backups and user deletion need no change.
 
