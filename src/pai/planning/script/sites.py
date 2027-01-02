@@ -361,7 +361,7 @@ class _Walk:
         if self._guarded:
             inside |= self._anywhere(node)  # how many rounds there are depends on what happens in them
         elif any(self._may_end_loop(statement) for statement in node.body):  # or on what decides about the `break`
-            inside = inside.union(*(self._anywhere(part) for part in node.body if self._may_leave(part)))
+            inside = inside.union(*(self._decides_leaving(part) for part in node.body if self._may_leave(part)))
         self._assign(node.target, node.iter, inside, around, each=True)
         self.block(node.body, inside, around | {Around.LOOP})
         self.block(node.orelse, inside, around | {Around.CONDITION})
@@ -643,6 +643,16 @@ class _Walk:
         return (
             sources | inside | {_LEAVES + name for name in sources if isinstance(name, str) and name in self._functions}
         )
+
+    def _decides_leaving(self, node: ast.AST) -> _Sources:
+        """What decides whether a statement that may leave does so. For an ``if`` that is its condition: a call that is
+        only made on the way out (``if name == x: remove(x); break``) decides nothing about it."""
+        if isinstance(node, ast.Break | ast.Continue):
+            return _NOTHING
+        if not isinstance(node, ast.If):
+            return self._anywhere(node)
+        parts = (part for part in (*node.body, *node.orelse) if self._may_leave(part))
+        return self._anywhere(node.test).union(*(self._decides_leaving(part) for part in parts))
 
     def _may_leave(self, node: ast.AST, *, in_loop: bool = False) -> bool:
         """Whether a statement may end the block, the loop, the function or the script it is in."""

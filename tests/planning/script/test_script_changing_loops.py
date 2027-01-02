@@ -58,6 +58,13 @@ async def test_every_round_is_done_in_the_order_of_the_script(inputs: PlanningIn
     assert world.most == 1
 
 
+async def test_only_the_file_that_was_looked_for_is_deleted_before_the_break(inputs: PlanningInputs) -> None:
+    """ISS-0562: the call beside the break is made in that one round."""
+    script = f'for f in server.ls("{LOGS}"):\n    if f.name == "web.log":\n        server.rm(f.path)\n        break'
+    files = (await ran_with(script, inputs)).world.files[fleet.SERVER]
+    assert f"{LOGS}/web.log" not in files and f"{LOGS}/app.log" in files
+
+
 async def test_a_file_is_not_deleted_when_its_copy_failed(inputs: PlanningInputs) -> None:
     ran = await ran_with(MOVE_LOGS, inputs, World(fails={"c2#0"}))
     files = ran.world.files[fleet.SERVER]

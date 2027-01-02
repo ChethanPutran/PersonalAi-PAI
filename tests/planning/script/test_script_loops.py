@@ -261,6 +261,34 @@ for log in logs:
     assert "app.log <" in first and "web.log <" not in first
 
 
+@pytest.mark.parametrize(("name", "told"), [("web.log", "app.log <ERROR"), ("no.log", "not found\n")])
+async def test_a_call_made_beside_the_break_does_not_decide_it(inputs: PlanningInputs, name: str, told: str) -> None:
+    """ISS-0562: "find the file, open it, stop" was refused, as if reading the file decided where the loop ends."""
+    script = f"""
+for log in server.ls("{LOGS}", pattern="*.log"):
+    if log.name == "{name}":
+        print(log.name, summarize(server.cat(log.path)))
+        break
+else:
+    print("not found")
+"""
+    got = said(await run(compiled(script, inputs)))
+    assert got.startswith("web.log <" if name == "web.log" else told)
+    assert "app.log" not in got
+
+
+async def test_a_call_in_front_of_the_break_that_its_condition_reads_still_decides(inputs: PlanningInputs) -> None:
+    script = f"""
+for log in server.ls("{LOGS}"):
+    if log.size > 0:
+        text = server.cat(log.path)
+        if "ERROR" in text:
+            break
+"""
+    with pytest.raises(ScriptNotSupported, match="round before"):
+        compiled(script, inputs)
+
+
 async def test_a_continue_in_front_of_the_break_decides_too(inputs: PlanningInputs) -> None:
     script = f"""
 for log in server.ls("{LOGS}"):
