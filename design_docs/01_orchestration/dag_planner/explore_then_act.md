@@ -313,7 +313,7 @@ What is built: exploring after a failed reading step. What is left, and the orde
 | 2 | Compare `staged` with `explore`, 3 runs, held-out totals once | 0, 1 | Section 9's table decides |
 | 5 | `AutoStrategy.pick` returns `explore` for the kinds of goals it wins | 2 | `auto` numbers written here; moving production from `staged` to `auto` is a separate, written decision |
 
-**Scripts.** With `orchestration.plan_language: script` a first script already looks and ends with `more(...)` (PAI-ORCH-044, 7). The `explore` strategy is for JSON plans only: in script mode it behaves as `staged`. Phases 0 and 2 therefore also run the script planner on the same scenarios; if it already wins, phases 1 and 5 are dropped and the reason is written here.
+**Scripts.** With `orchestration.plan_language: script` a first script already looks and ends with `more(...)` (PAI-ORCH-044, 7). The `explore` strategy is for JSON plans only: in script mode it behaves as `staged`. Phases 0 and 2 therefore also run the script planner on the same scenarios; if it already wins, phases 1 and 5 are dropped and the reason is written here. Scripts are the default since #710, so phases 1 and 5 now serve only the JSON fallback.
 
 ## 12. Change History
 

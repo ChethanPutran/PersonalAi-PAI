@@ -270,7 +270,7 @@ Each stage design has its own section with this title. This one holds what they 
 
 ### Rule for both plan languages
 
-Every phase states what it does with `plan_language: script`, and tests it or says why nothing changes. The default is still `json`, and the script planner runs the same goals in every comparison.
+Every phase states what it does with `plan_language: script`, and tests it or says why nothing changes. Since #710 (2027-01-02) the default is `script`, with JSON only as the fallback and by setting. So every phase is designed and measured for scripts first, and JSON second.
 
 ### Order
 

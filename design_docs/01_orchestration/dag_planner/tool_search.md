@@ -236,7 +236,7 @@ Where this section and an earlier one differ, this section is the newer one. It 
 | Draft says | The code today | What to build |
 |---|---|---|
 | A script refusal is seen by T1 "as it is" (PAI-ORCH-046, 2) | `refusal_feedback` runs only in `GoalDecomposer.decompose`, the JSON path. `ScriptAuthor._write` has no such check | T1 has two call sites. In `ScriptAuthor`, a program whose only effect is a printed refusal gets `search_hidden`, then `_widened` and one correction |
-| T2 adds `find_tools` to both languages | The script prompt already lists the families not described (`MORE TOOLS`) and answers `get("name")`, at most `MAX_LOOKUPS` = 2 | T2 is for JSON plans only. Scripts have it; the live comparison counts how often `get()` was used and helped |
+| T2 adds `find_tools` to both languages | The script prompt already lists the families not described (`MORE TOOLS`) and answers `get("name")`, at most `MAX_LOOKUPS` = 2 | T2 is for JSON plans only, which since #710 are the fallback. Scripts, the default, have it. Recommendation: do not build T2 unless the `get()` counts show that asking helps and JSON is still used |
 
 ### Work items
 

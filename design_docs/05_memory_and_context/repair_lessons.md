@@ -196,7 +196,7 @@ Where this section and an earlier one differ, this section is the newer one. It 
 | Topic | What to build |
 |---|---|
 | New tables | `repair_lessons` (R2), name proposals and known names (R4). Lessons with `sources` join `storage/session_purge.py` or a step of `chat_deletion/steps.py`; every table joins user deletion (`tests/storage/test_user_deletion.py`). Backups take all tables by themselves |
-| Script plans | `plan_lessons` codes come from the JSON checker. Script mistakes have their own codes (`ScriptErrorCode`) and teach nothing today. R1 measures JSON; in the same run it counts script corrections by code, and script pitfalls are built only if they repeat |
+| Script plans | `plan_lessons` codes come from the JSON checker. Script mistakes have their own codes (`ScriptErrorCode`) and teach nothing today. Scripts are the default since #710, so measuring `plan_lessons` as it is covers only the fallback. R1 first counts script corrections by code; script pitfalls are built if they repeat, and then measured |
 | Hints in scripts | Written with script names (`server.docker.ps`) by the catalogue's table; the lesson stores capability ids |
 | Where the block goes | A field of `PlanningInputs`, beside `situation`, in both prompts |
 | A write from a replan | `RecoveryFlow.replan` knows the failed and the replacing call; `remember_repair` is called there and by `StepRepairer`, never from a script written again (it may change more than one value) |
