@@ -58,6 +58,7 @@ from pai.security.guards.plugin_guard import PluginGuard
 from pai.security.manager import SecurityManager
 from pai.security.password_reset import PasswordResets
 from pai.session.manager import SessionManager
+from pai.situation.block import SituationBlock
 from pai.situation.handlers import SITUATION_ID
 from pai.situation.service import SituationService
 from pai.situation.sources import SituationSources, schedule_reader
@@ -776,6 +777,8 @@ def create_app_context(config: Config) -> PAIAppContext:
     )
     builtin_registry.set_offered(SITUATION_ID, situation.enabled)
     orchestrator.fast_router.looks_now = lambda: situation.enabled
+    if (decomposer := getattr(orchestrator.planner, "goal_decomposer", None)) is not None:
+        decomposer.situation = SituationBlock(situation)
     task_manager.confirming_builtins.update(
         {c.id: c.confirmation_reason for c in builtin_registry.list_all() if c.requires_confirmation}
     )

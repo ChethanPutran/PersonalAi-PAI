@@ -1,5 +1,5 @@
 id: planning.script
-current: v1.7.0
+current: v1.8.0
 description: >
   Turns a user goal into one short Python script that PAI reads, checks and compiles into a plan (script plans,
   PAI-ORCH-042 to 046). Output is the script only. Everything before "## CONTEXT" becomes the system message and is the
@@ -25,6 +25,7 @@ variables:
   scheduled_scripts:  "True when a schedule may run a whole script, not only one call (orchestration.script_schedules)"
   may_continue:       "True when the script may end with more(...): the planning strategy allows another stage"
   reason:             "Why the script is written again: failed, asked_for_more or chose_nothing (only with script_so_far)"
+  situation_block:    "What is running or waiting now, the parts this request needs, names cleaned (optional, omitted when empty)"
 
 versions:
   v1.0.0:
@@ -67,3 +68,7 @@ versions:
     created_at: "2027-01-02"
     notes: >
       this_device (PAI-ORCH-045, section 6): two lines say when to write it. The rest is the text of v1.6.0.
+  v1.8.0:
+    created_at: "2027-01-02"
+    notes: >
+      RUNNING NOW block with three rules (PAI-MEM-013 5.5); without it the prompt is unchanged.

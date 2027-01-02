@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, 
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -113,6 +113,9 @@ from pai.utils.structured import parse_structured
 from pai_prompts.registry import PromptRegistry, PromptTemplate
 from pai_prompts.shrink import cuts_summary
 from pai_trace.tracer import get_tracer, set_attribute_once
+
+if TYPE_CHECKING:
+    from pai.situation.block import SituationBlock
 
 # Sentinels used end-to-end. They never get a DB row; the orchestrator handles them.
 #   chat.reply: tell the user something. Needs no answer; the plan is simply finished.
@@ -410,6 +413,7 @@ class StageFirstSuggested(PlanValidationError):
 
 
 GUIDES_CONTEXT_KEY = "guides_block"
+SITUATION_CONTEXT_KEY = "situation_block"
 
 
 class GuideSource(Protocol):
@@ -607,6 +611,7 @@ class GoalDecomposer(Lifecycle):
 
     #: The user's guides that fit a goal (pai.skills.guides); wired by app_context. None = none are shown.
     guides: GuideSource | None = None
+    situation: SituationBlock | None = None  # what is running now (PAI-MEM-013); wired by app_context
     #: Set by the orchestrator (orchestration.task_foreach, with task_references): a step may run once per item of an
     #: earlier step's list (planning/foreach.py). Off: a plan with `foreach` is rejected. Caps set by the app context.
     task_foreach = False
@@ -952,6 +957,11 @@ class GoalDecomposer(Lifecycle):
             summary=summary_text,
             memory=memory_block,
             guides=guides,
+            situation=await self.situation.block_for(
+                user_id, goal, chosen_tools, timezone=user_tz, request_id=context.get("request_id")
+            )
+            if self.situation is not None
+            else "",
             timezone=user_tz,
             is_retry=is_retry,
             offer_continue=offer_continue,
@@ -975,6 +985,8 @@ class GoalDecomposer(Lifecycle):
         folders_text = render_folders_block(list(folder_map.values())) if folder_map else ""
         if self.guides is not None:
             context = {**context, GUIDES_CONTEXT_KEY: inputs.guides}
+        if inputs.situation:
+            context = {**context, SITUATION_CONTEXT_KEY: inputs.situation}
 
         inspection = self.prompt_guard.inspect_request(
             user_text=goal,
@@ -1599,6 +1611,7 @@ class GoalDecomposer(Lifecycle):
             attachments_block=attachment_names_block(context.get(ATTACHMENTS_CONTEXT_KEY)),
             # skills without steps that fit this goal (PAI-ORCH-023; boundary tokens escaped by their source)
             guides_block=str(context.get(GUIDES_CONTEXT_KEY) or "") if self.guides is not None else "",
+            situation_block=str(context.get(SITUATION_CONTEXT_KEY) or ""),
         )
         return rendered, template
 

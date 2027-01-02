@@ -125,5 +125,5 @@ def test_the_planner_prompt_shows_the_local_date(monkeypatch):
     decomposer.foreach_limits = SimpleNamespace(max_items=20)
     caps = {"schedule.create": {"description": "remind", "parameters": {"type": "object", "properties": {}}}}
     prompt, template = decomposer._render_prompt(goal=GOAL, context={}, capabilities=caps, user_tz=INDIA)
-    assert template.version == "v1.3.25"
+    assert template.version == "v1.3.26"
     assert "THE USER'S LOCAL TIME: Wednesday 2026-12-30 00:25 (UTC+05:30), tomorrow is Thursday" in prompt
