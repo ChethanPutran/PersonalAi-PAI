@@ -166,7 +166,9 @@ async def test_a_json_plan_whose_call_failed_is_planned_again(
         json.dumps([{"id": "task_1", "capability": "files.read", "parameters": {"path": f"{LOGS}/{name}"}}])
         for name in ("application.log", "app.log")
     ]
-    outcome = await send("wrong_file_name", *answers, reply="There is no application.log; app.log says: disk quota exceeded.")
+    outcome = await send(
+        "wrong_file_name", *answers, reply="There is no application.log; app.log says: disk quota exceeded."
+    )
     assert outcome.reached, outcome.said
     assert len(outcome.plans) == 2, outcome.plans
 
