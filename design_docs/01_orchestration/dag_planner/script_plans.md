@@ -8,10 +8,10 @@
 | Title | Script plans |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | In progress: P1 to P8 are built; scripts run with `orchestration.plan_language: script`, which is off by default. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
+| Implementation status | In progress: P1 to P8 and the first part of P9 are built; scripts run with `orchestration.plan_language: script`, which is off by default. All phases are designed; the owner decided on 2026-12-31 to build. A trial checker exists outside the repository |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.19 |
+| Version | 1.20 |
 | Detailed designs | [script_language.md](script_language.md) (PAI-ORCH-043), [script_compiler.md](script_compiler.md) (PAI-ORCH-044), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [script_takeover.md](script_takeover.md) (PAI-ORCH-046) |
 | Replaces | [shell_script_planner_design.md](shell_script_planner_design.md) (PAI-ORCH-013, never built): same idea, with Python instead of a shell |
 | Related | [planning_strategies.md](planning_strategies.md) (PAI-ORCH-031), [task_references_design.md](task_references_design.md) (PAI-ORCH-011), [foreach_fan_out.md](foreach_fan_out.md) (PAI-ORCH-006), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [resource_locking.md](resource_locking.md) (PAI-ORCH-026), [plan_tiers_live.md](plan_tiers_live.md) (PAI-ORCH-033), [scheduled_actions.md](../task_scheduler/scheduled_actions.md) (PAI-ORCH-010) |
@@ -151,7 +151,7 @@ A security review is part of P1, P4 and P5.
 | P6 | Going on with a script: recovery, second stage, look first, skills | 044, 7 | | Complete |
 | P7 | `@at`, `@every` | 045, 5 | `script_schedules` | Complete: one fixed call (045, 5.5), whole scripts (045, 5.6), the screens of the app (045, 5.7) |
 | P8 | `this_device` | 045, 6 | | Complete |
-| P9 | Decide the default | 046, 4.2 | `plan_language_fallback` | Pending |
+| P9 | Decide the default | 046, 4.2 | `plan_language_fallback` | In progress: the comparison and the switch are built (046, 4.3 to 4.5); the production model only after the owner's yes |
 | P10 | Remove what nothing uses any more | 046, 5 | | Pending |
 
 Order beside the assistant stages: PAI-ORCH-046, section 3. In the trial, 187 of 250 passing scripts were a straight line of steps or used no tool, 35 had a condition, 25 a schedule and 14 a loop, so P3 already covers most requests.
@@ -233,6 +233,7 @@ P0 and the conditions for the default are in PAI-ORCH-046, section 4. The tests 
 | 1.5 | 2027-01-01 | P3 built; what changed against its design is in PAI-ORCH-044, sections 5, 6 and 8 |
 | 1.6 | 2027-01-01 | P4: conditions, `try`, loops that read (PAI-ORCH-044) and one question for reading (PAI-ORCH-045, 4.1) built |
 | 1.7 | 2027-01-01 | P4 complete: "for each" and "only if" in the titles of the steps |
+| 1.20 | 2027-01-02 | P9, part 1: both languages compared by what is done in the end, and the switch for the fallback (PAI-ORCH-046, 4.3 to 4.5) |
 | 1.19 | 2027-01-02 | P8: `this_device` (PAI-ORCH-045, 6) |
 | 1.18 | 2027-01-02 | P7, part 3: the screens for scheduled scripts (PAI-ORCH-045, 5.7). P7 is complete |
 | 1.17 | 2027-01-02 | P7, part 2: a whole script on a schedule (PAI-ORCH-045, 5.6) |

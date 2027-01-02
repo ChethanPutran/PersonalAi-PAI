@@ -11,7 +11,7 @@
 | Implementation status | P2 and P3 are built: straight scripts run end to end with `orchestration.plan_language: script` (default `json`). P4 is built too: conditions, `try`, loops that read. Of P6, going on after a failed step and `more(...)` and looking first and the worded steps of skills are built (section 7), so P6 is complete |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.16 |
+| Version | 1.17 |
 | Phases | P2, P3, P4 and P6 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [script_language.md](script_language.md) (PAI-ORCH-043), [script_approvals_and_schedules.md](script_approvals_and_schedules.md) (PAI-ORCH-045), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041) |
 | Implementation references | New: `planning/script/{catalogue,shell_names,sites,compile,table,host,record,prepared,runner,author,planner}.py`, `orchestration/script_reply.py`, `prompts/planning/script/`. Changed: `planning/{planner,dag_scheduler,models}.py`, `plans/record.py`, `orchestration/reply_composer.py` |
@@ -553,6 +553,8 @@ Not changed: the JSON path of a skill does not mark steps planned from earlier r
 - Going on from earlier steps (stage two, skills, a corrected plan) is JSON from the start, until the rest of P6. Recovery of a script is a script (section 7).
 - The steps a script did not come to are shown muted as "not needed" in the app, the web chat and the admin graph, and count neither as done nor as failed. The script beside the steps in the admin Overview is still to do.
 
+With `orchestration.plan_language_fallback` off (default on) there is no JSON: the user is told that no plan could be made, and nothing runs (`planning/errors.py`, PAI-ORCH-046, 4.5).
+
 The fallback happens only before the first step ran. The span `planner.script` has `outcome`, `corrections`, `fallback_reason` (a `StrEnum`), number of calls, computed parameters and loops. The admin
 Overview shows the script beside the steps, each step with its line.
 
@@ -655,3 +657,4 @@ are byte for byte those of before.
 | 1.14 | 2027-01-02 | P6, part 4: worded steps of skills as scripts, with the results of earlier steps by name; "Save as skill" keeps a computing request in the user's words (section 7). P6 is complete |
 | 1.15 | 2027-01-02 | Scheduled functions with one fixed call are compiled; the design is PAI-ORCH-045, 5.5 |
 | 1.16 | 2027-01-02 | A script of its own for a schedule (PAI-ORCH-045, 5.6): `CompiledScript.sources` says which steps a parameter comes from, `ScriptClock.later()` is a clock whose time is not known yet. `/` between texts is refused with the right form |
+| 1.17 | 2027-01-02 | The fallback to JSON can be switched off (section 8) |

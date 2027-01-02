@@ -26,6 +26,7 @@ from pai.orchestration.retry_flow import RetryFlow
 from pai.orchestration.retry_request import RetryChoice, RetryDecision, RetryReason
 from pai.orchestration.script_reply import without_links
 from pai.planning.dag_scheduler import DAGScheduler
+from pai.planning.errors import CannotPlanError
 from pai.planning.models import Plan, TaskSpec
 from pai.planning.planner import Planner
 from pai.planning.script.record import SCRIPT_KEY
@@ -293,6 +294,19 @@ async def test_what_scripts_cannot_do_yet_is_planned_as_json(ask: Ask) -> None:
     chat, plan, _ = await ask(f"list {LOGS} on the server and notify my phone about each file", loop, JSON_PLAN)
     assert plan.metadata["planner"] == "default"
     assert chat.said == ["from json"]
+
+
+async def test_without_json_plans_the_user_is_told(ask: Ask, planner: Planner) -> None:
+    """``plan_language_fallback: false``: no model call more, and a message in plain words."""
+    loop = f'for file in server.ls("{LOGS}"):\n    phone.notify("Log", file.name)'
+    planner.plan_language_fallback = False
+    try:
+        with pytest.raises(CannotPlanError, match="nothing was done") as told:
+            await ask(f"list {LOGS} on the server and notify my phone about each file", loop, JSON_PLAN)
+    finally:
+        planner.plan_language_fallback = True
+    assert told.value.code == "no_script"
+    assert planner.goal_decomposer.llm.answers == [JSON_PLAN]
 
 
 async def test_made_up_text_goes_back_to_the_model(ask: Ask, planner: Planner) -> None:

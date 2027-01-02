@@ -42,6 +42,7 @@ GROUPS: tuple[SettingsGroup, ...] = (
         fields=(
             "planning_strategy",
             "plan_language",
+            "plan_language_fallback",
             "security.authorization.script_max_loops",
             "security.authorization.script_max_calls",
             "script_group_approvals",
@@ -198,6 +199,7 @@ SHOWN_WHEN: dict[str, tuple[str, tuple[Any, ...]]] = {
     "security.authorization.foreach_max_per_plan": ("task_foreach", (True,)),
     "security.authorization.script_max_loops": ("plan_language", ("script",)),
     "security.authorization.script_max_calls": ("plan_language", ("script",)),
+    "plan_language_fallback": ("plan_language", ("script",)),
     "script_changing_loops": ("plan_language", ("script",)),
     "script_schedules": ("plan_language", ("script",)),
     "llm_reasoning.chat_router": ("fast_chat_path", (True,)),

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import fnmatch
+import inspect
 import posixpath
 import random
 import uuid
@@ -26,6 +27,7 @@ from pai.planning.script.models import Printed, ScriptFailure
 from pai.planning.script.runner import ScriptRunner
 from pai.security.consent.models import ConfirmationInfo
 from pai.tasks.approval_groups import ApprovalGroup, ApprovalGroups, ApprovalGroupStatus
+from pai.tasks.failure import classify_failure, plugin_error_code
 from pai.tasks.models import Task, TaskResult
 from tests.planning.live import fleet
 
@@ -34,7 +36,11 @@ assert ALL_BUILTIN_PLUGINS, "importing them registers which results are trusted"
 
 
 class ToolFailed(Exception):
-    """A tool that reports an error."""
+    """A tool that reports an error. ``answer``: what a device said, as it said it."""
+
+    def __init__(self, text: str, answer: dict[str, Any] | None = None) -> None:
+        super().__init__(text)
+        self.answer = answer
 
 
 @dataclass
@@ -76,13 +82,21 @@ class World:
         try:
             if self.fails & {task_spec.id, task_spec.id.partition("#")[0], task_spec.capability}:
                 raise ToolFailed("it did not work")
-            tool: Callable[..., Any] = getattr(self, str(task_spec.capability).replace(".", "_"))
-            output = tool(device, **task_spec.parameters)
+            output = self.tool(str(task_spec.capability))(device, **task_spec.parameters)
+            if inspect.isawaitable(output):
+                output = await output
         except ToolFailed as failed:
-            return TaskResult(task_id=str(uuid.uuid4()), success=False, error=str(failed))
+            result = TaskResult(task_id=str(uuid.uuid4()), success=False, error=str(failed), output=failed.answer)
+            why = classify_failure(str(failed), code=plugin_error_code(result))
+            return result.model_copy(update={"failure_class": why.failure_class.value})  # as the task manager notes it
         # A device answers in an envelope, a tool of PAI itself does not.
         answer = {"ok": True, "data": output} if device else output
         return TaskResult(task_id=str(uuid.uuid4()), success=True, output=answer, device_id=device)
+
+    def tool(self, capability: str) -> Callable[..., Any]:
+        """What plays ``capability``."""
+        played: Callable[..., Any] = getattr(self, capability.replace(".", "_"))
+        return played
 
     async def publish(self, event_type: Any, data: Any = None, **_: Any) -> None:
         self.events.append((getattr(event_type, "value", event_type), data or {}))

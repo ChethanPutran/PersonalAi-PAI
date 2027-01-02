@@ -1,14 +1,14 @@
 """Counts the planner's model calls at the LLM router boundary while a tier scenario runs (PAI-ORCH-031 section 8).
 
-``attach(router)`` wraps the two entry points the planner stack calls (``generate_request`` and ``generate``) on ONE
-router instance, so production code is untouched. A run opens a ``CallLog`` in a ``ContextVar``: scenarios run
+``attach(router)`` wraps the entry points the planner stack and the reply call (``generate_request``, ``generate``,
+``stream_request``) on ONE router instance, so production code is untouched. A run opens a ``CallLog`` in a ``ContextVar``: scenarios run
 concurrently as asyncio tasks, and each task sees only its own log. Calls made outside a run are not recorded.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
@@ -75,6 +75,23 @@ def _record(route: str | None, started: float, response: Any, *, failed: bool) -
     )
 
 
+def _metered_stream(stream: Any) -> Any:
+    """``stream_request`` counted as one call: the piece that carries the usage says what it cost."""
+
+    async def metered(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
+        started, costed = time.monotonic(), None
+        try:
+            async for chunk in stream(*args, **kwargs):
+                costed = chunk if getattr(chunk, "usage", None) is not None else costed
+                yield chunk
+        except Exception:
+            _record(kwargs.get("route"), started, None, failed=True)
+            raise
+        _record(kwargs.get("route"), started, costed, failed=False)
+
+    return metered
+
+
 def attach(router: Any) -> Any:
     """Meter ``router`` (an ``LLMRouter``) in place; returns it. Attaching twice would count each call twice, so it is
     a no-op the second time."""
@@ -97,5 +114,7 @@ def attach(router: Any) -> Any:
             return metered
 
         setattr(router, name, make(original))
+    if hasattr(router, "stream_request"):
+        router.stream_request = _metered_stream(router.stream_request)
     router._tier_metered = True
     return router

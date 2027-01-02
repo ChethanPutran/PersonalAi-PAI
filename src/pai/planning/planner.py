@@ -29,6 +29,7 @@ from pai.planning.coverage import (
     unmet_requests,
 )
 from pai.planning.device_hint import KINDS
+from pai.planning.errors import NoScriptError
 from pai.planning.goal_decomposer import (
     CHAT_ASK_CAPABILITY_ID,
     CHAT_CAPABILITY_ID,
@@ -105,6 +106,7 @@ class Planner(Lifecycle):
     requirement_checklist: bool = False
     plan_check_llm: bool = False
     plan_language: PlanLanguage = PlanLanguage.JSON
+    plan_language_fallback: bool = True
     script_changing_loops: bool = False
     script_schedules: bool = False
 
@@ -530,9 +532,14 @@ class Planner(Lifecycle):
         logger.info("Created verified plan {} with {} tasks", plan.id, len(plan.tasks))
 
     async def _plan_as_script(self, goal: str, context: dict[str, Any], span: Any) -> Plan | None:
-        """The plan as a script (PAI-ORCH-042), or the question to ask instead. ``None``: plan as JSON."""
+        """The plan as a script (PAI-ORCH-042), or the question to ask instead. ``None``: plan as JSON.
+
+        Raises ``NoScriptError`` when there is none and ``plan_language_fallback`` is off."""
         plan = await self._scripted(goal, context, span)
         if plan is None:
+            if not self.plan_language_fallback:
+                span.set_error("no_script")
+                raise NoScriptError
             span.set_attribute("plan_language", "json after script")
             await self._status(context, "Planning another way...")
         return plan

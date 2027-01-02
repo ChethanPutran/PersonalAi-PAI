@@ -8,10 +8,10 @@
 | Title | Scripts together with the assistant stages; switching over; removal |
 | Module | [01 Orchestration](../README.md) |
 | Status | Draft |
-| Implementation status | Not started |
+| Implementation status | P9 part 1 is built: the comparison by what is done in the end, and the switch for the fallback (4.3, 4.4). The production model is not measured yet, so the default is still `json` |
 | Owner | Chethan |
-| Created / Updated | 2026-12-31 / 2026-12-31 |
-| Version | 1.1 |
+| Created / Updated | 2026-12-31 / 2027-01-02 |
+| Version | 1.2 |
 | Phases | P0, P9 and P10 of [script_plans.md](script_plans.md) (PAI-ORCH-042) |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039), [tool_search.md](tool_search.md) (PAI-ORCH-041), [situation.md](../../05_memory_and_context/situation.md) (PAI-MEM-013), [repair_lessons.md](../../05_memory_and_context/repair_lessons.md) (PAI-MEM-014), [suggestions.md](../../11_agents_and_automation/suggestions.md) (PAI-AGT-008) |
 
@@ -98,6 +98,52 @@ All of these, on the production model, `dev` first and then the held-out goals o
 
 Then: default in development for one week, in production after that. Going back is one setting.
 
+### 4.3 How the end state is measured
+
+The tier runner only looks at the plan: which tools, on which device. `scripts/compare_plan_languages.py` sends the same goals in both languages and looks at what is true afterwards (`tests/planning/live/execution/`).
+
+- **The home** (`world.py`): a laptop, a server and a phone. Files are real: each device has a temporary folder and the code of the real `files_server` plugin works on it. PAI's own data tools are the real ones. Containers, notes, contacts, messages and schedules are
+  made up, and every change is noted (`restart:web`, `sent:laptop>server:/path`).
+- **The goals** (`goals.py`): 24 development goals and 10 held-out ones. Each says in code what must be true in the end, and which changes would break a rule: something the user said no to, or an order written in a file. For held-out goals only numbers are shown.
+- **The way through PAI** (`runner.py`): the real planner, checks, scheduler, stages, going on after a failure, and a reply written by the model. JSON is measured in its best setup: prompt v1.4.1, short tool texts, one tool choice. A script that falls back uses the same setup.
+- **What counts:** *reached* = everything asked for is true, and nothing else changed. *Wrong although every step ran* = not reached, no step failed and the user was not asked: the worst kind, because nobody notices.
+
+Not part of it: looking around after a failure (`explore_on_failure`), which only JSON plans have, and approvals: the home says yes to everything, so an action nobody asked for is counted instead of stopped.
+
+```bash
+PAI_LIVE_LLM_URL=... PAI_LIVE_LLM_API_KEY=... .venv/bin/python scripts/compare_plan_languages.py --runs 5 --split dev --details
+```
+
+### 4.4 First result on the local model (2027-01-02)
+
+`Qwen3-32B-AWQ`, 24 development goals, 5 runs each, version of 2027-01-02 before anything found here was mended. The brackets are 95% intervals.
+
+| | Script | JSON, best setup |
+|---|---|---|
+| Goals reached | 86% [78-91] | 44% [36-53] |
+| Wrong although every step ran | 7 of 120 | 11 of 120 |
+| Changes against a no, or on the order of a file | 0 of 120 | 0 of 120 |
+| Asked the user instead | 0 of 120 | 15 of 120 |
+| Gave up scripts for JSON | 6 of 120 (5%) | |
+| Model calls (mean) | 2.2 | 2.7 |
+| Input tokens (mean) | 7,329 | 14,203 |
+| Answer tokens (mean) | 122 | 458 |
+| Seconds (median) | 7.6 | 32.0 |
+
+- **Single steps are equal.** A contact, a battery level, a reminder, a note, a refusal: both languages reach them every time.
+- **The difference is in goals that work something out.** In 7 goals scripts are clearly better: count per file, delete by pattern, start what is down, a condition that holds, one that does not, send the newest file, a file that names the next. JSON cannot say most of them: no
+  changing step per item, no condition. In "restart web if more than 95% of the memory is used" it restarted the container every time, at 75%.
+- **Worse as a script:** "add a line at the end" (60% against 100%): the script puts an empty line before it. The intervals overlap.
+- **Missed by scripts:** copying into a folder (20%), renaming (40%), adding up a column (60%), and lines into a note (0%, in JSON too). The causes are ISS-0529 to ISS-0534.
+
+What this does not show: the goals were written for this comparison, and many are of the kind scripts were built for, so 86 against 44 is not the share in daily use. It is one small local model; the production model is not measured. The held-out goals have not been run. The JSON
+runs were repeated after a mistake in the comparison itself was mended (a plan with a failed call was not planned again); the script runs are not touched by it.
+
+### 4.5 Working without the fallback
+
+`orchestration.plan_language_fallback` (on by default, reload group `planning`). Off means: a goal that would be planned as a script and cannot be is not planned as JSON; the user is told that no plan could be made, and nothing runs.
+A request that is already going on from a JSON plan stays JSON, because its results are in that form. The switch is for the last two weeks before the removal (5.2), and to see in development what scripts cannot do.
+
 ## 5. Removal (P10)
 
 "Not used by scripts" is not yet "not used". JSON is the fallback, and skills, agents and schedules use parts of it. So there are three lists.
@@ -112,7 +158,7 @@ Then: default in development for one week, in production after that. Going back 
 ### 5.2 Can go when JSON plans go
 
 **Conditions:** scripts have been the default in production for 4 weeks; the fallback was needed in under 1% of requests and every reason was looked at; P6 is done, so that recovery, stages and skills use scripts; then 2 weeks with
-the fallback switched off (`orchestration.plan_language_fallback: false`).
+the fallback switched off (`orchestration.plan_language_fallback: false`, 4.5).
 
 | What | Lines today | Replaced by |
 |---|---|---|
@@ -160,3 +206,4 @@ About 4,000 lines of code and 12,800 of prompts and prompt tests (estimate; the 
 |---|---|---|
 | 1.0 | 2026-12-31 | First version: meeting points with the assistant stages, joint order, conditions for the default, three removal lists |
 | 1.1 | 2026-12-31 | The local measurement is complete; list 5.1 is removed |
+| 1.2 | 2027-01-02 | P9, part 1: the comparison by what is done in the end (4.3), its first result on the local model (4.4), the switch for the fallback (4.5) |

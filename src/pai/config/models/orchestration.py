@@ -81,6 +81,11 @@ class OrchestratorConfig(BaseModel):
         description="json: a list of steps. script: a short script that can also compute and choose from results; "
         "a goal scripts cannot do yet is still planned as json.",
     )
+    plan_language_fallback: bool = Field(
+        default=True,
+        description="When the model writes no usable script, plan the goal as json instead. Turned off, the user is told "
+        "that it could not be planned, and nothing runs.",
+    )
     script_group_approvals: bool = Field(
         default=False,
         description="Ask in one question instead of once per step: for everything a script reads (folders, logs of "
