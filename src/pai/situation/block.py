@@ -5,11 +5,18 @@ from __future__ import annotations
 from collections.abc import Iterable
 from zoneinfo import ZoneInfo
 
-from pai.situation.models import Situation, SituationLine
-from pai.situation.select import wanted_parts
+from pai.situation.models import Situation, SituationLine, SituationPart
+from pai.situation.select import POINTED_PARTS, points_at_something, wanted_parts
 from pai.situation.service import SituationService
 
 NOTHING = "Nothing of that kind is running, waiting or due."
+#: The tool that ends one line of a part. Without it "cancel that one" goes to whichever tool is called cancel.
+STOPS = {
+    SituationPart.WATCHES: "watch.stop",
+    SituationPart.AGENTS: "agent.cancel",
+    SituationPart.TRANSFERS: "transfer.cancel",
+}
+_ENDED = frozenset({"finished", "error", "stopped", "expired", "completed", "failed", "cancelled", "done"})
 
 
 def _line(line: SituationLine) -> str:
@@ -20,10 +27,12 @@ def _line(line: SituationLine) -> str:
         facts.append(f"on {line.device}")
     if line.ref:
         facts.append(f"id {line.ref}")
+        if line.part in STOPS and line.state not in _ENDED:
+            facts.append(f"stopped with {STOPS[line.part]}")
     return f'- {line.part.value}: "{line.name}": {", ".join(facts)}'
 
 
-def render(picture: Situation, max_chars: int, timezone: str = "UTC") -> str:
+def render(picture: Situation, max_chars: int, timezone: str = "UTC", *, pointed: bool = False) -> str:
     """The picture as text, cut at whole lines. It says what it could not read or had to leave out."""
     try:
         zone = ZoneInfo(timezone)
@@ -41,6 +50,8 @@ def render(picture: Situation, max_chars: int, timezone: str = "UTC") -> str:
         used += len(row) + 1
     if not picture.lines and not picture.missing:
         text.append(NOTHING)
+    if pointed and not picture.missing:  # counted in code: a model counts badly, and acts on all of them
+        text.append(f'Lines the words "it" or "that one" could mean: {sum(s.part in POINTED_PARTS for s in picture.lines)}')
     if left_out:
         text.append(f"{left_out} more not shown.")
     if picture.missing:
@@ -67,4 +78,4 @@ class SituationBlock:
         if not parts:
             return ""
         picture = await self.service.snapshot(user_id, parts, request_id=request_id)
-        return render(picture, self.service.max_chars, timezone)
+        return render(picture, self.service.max_chars, timezone, pointed=points_at_something(goal))

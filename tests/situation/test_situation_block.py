@@ -25,7 +25,7 @@ def test_a_line_shows_the_id_and_the_users_own_time():
     picture = Situation(taken_at=NOW, lines=[line(detail="percent 62", device="laptop")])
     assert (
         render(picture, 1200, "Asia/Kolkata")
-        == 'as of 17:30\n- watches: "training": active, percent 62, on laptop, id w1'
+        == 'as of 17:30\n- watches: "training": active, percent 62, on laptop, id w1, stopped with watch.stop'
     )
 
 
@@ -58,9 +58,9 @@ async def test_the_block_appears_only_when_switched_on_and_needed(
 @pytest.mark.parametrize(
     ("folder", "old", "new"),
     [
-        ("script", "v1.7.0", "v1.8.0"),
-        ("goal_decomposition", "v1.3.25", "v1.3.26"),
-        ("goal_decomposition", "v1.4.1", "v1.4.2"),
+        ("script", "v1.7.0", "v1.8.1"),
+        ("goal_decomposition", "v1.3.25", "v1.3.27"),
+        ("goal_decomposition", "v1.4.1", "v1.4.3"),
     ],
 )
 def test_without_a_picture_each_new_prompt_says_what_the_old_one_said(folder: str, old: str, new: str):
