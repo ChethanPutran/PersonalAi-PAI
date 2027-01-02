@@ -159,6 +159,7 @@ Also many CLAUDE.md statements are stale (see ISS rows typed `mismatch`/`doc`).
 ## Change history
 | Date | Change |
 |---|---|
+| 2027-01-02 | Tool search (PAI-ORCH-041): a search of the tools the planner was not shown, before an "I can't" and on the planner's request. Built, both switches off: no measured gain |
 | 2027-01-02 | Device plugins say when a list or a text is not everything (PAI-ORCH-047, step 4, part 2): `browser_linux` 1.0.11, `files_server` 1.2.1, `desktop` 1.2.6, `computer_control` 1.0.7 (Linux, Android), `phone` 1.0.5, `contacts` 1.0.4. PAI-ORCH-047 is complete |
 | 2027-01-02 | Scripts use lists of PAI's own tools the way Python is written (`notes = notes.list()`, `for note in notes:`), without a correction, and such a list is all of it (PAI-ORCH-044 4.5, PAI-ORCH-047 8.1). "Write the titles of all my notes to a file" works. Mended: ISS-0549, ISS-0552 |
 | 2027-01-02 | A list says whether it is everything, and the answer passes it on: "You have 134 notes" instead of 20 (PAI-ORCH-047, step 4, part 1; `chat.reply` 1.9.0). PAI's own tools and connected services; device plugins follow. Mended: ISS-0548 |

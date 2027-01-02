@@ -63,3 +63,8 @@ test('the trace total comes from trace.end and is null when nothing repeated', (
   assert.equal(repeatSummary([{ kind: 'trace.end', attributes: { status: 'completed' } }]), null);
   assert.equal(repeatSummary([]), null);
 });
+
+test('a search of the hidden tools says who asked and what it found', () => {
+  const rows = retrievalRows({ tool_search_by: 'code', tool_search_found: ['device.info'], tool_search_of: 12 });
+  assert.deepEqual(rows, [['Found by search', 'device.info (asked by code, 12 hidden)']]);
+});

@@ -26,6 +26,7 @@ from pai.planning.script.calls import CallLog
 from pai.planning.script.history import ScriptSoFar
 from pai.planning.script.scheduled import SCRIPT_RUN
 from pai.planning.staging import OFFER_CONTINUE_CONTEXT_KEY
+from pai.planning.tool_search import ToolSearchSettings
 from pai_prompts.config import PromptRegistryConfig
 from pai_prompts.registry import PromptRegistry
 from tests.planning.live import fleet, harness
@@ -290,3 +291,24 @@ def test_the_script_in_an_answer(answer: str, script: str) -> None:
 )
 def test_what_stands_behind_more_is_left_out(text: str, left: str) -> None:
     assert up_to_more(text) == left
+
+
+REFUSES = '```python\nprint("I can\'t do that.")\n```'
+
+
+@pytest.mark.asyncio(loop_scope="module")
+@pytest.mark.parametrize(("found", "answers", "asked"), [(["maps.geocode"], 2, 2), ([], 1, 1)])
+async def test_a_script_that_only_refuses_is_asked_again_when_a_hidden_tool_may_fit(
+    planner: Planner, monkeypatch: pytest.MonkeyPatch, found: list[str], answers: int, asked: int
+) -> None:
+    async def search(*args: Any) -> list[str]:
+        return found
+
+    decomposer = planner.goal_decomposer
+    monkeypatch.setattr(decomposer, "tool_search", ToolSearchSettings(on_refusal=True))
+    monkeypatch.setattr(decomposer, "search_tools", search)
+    model = Model(REFUSES, REFUSES)
+    written = await _write(planner, model, NO_DEVICE)
+    assert (len(model.asked), written.corrections) == (asked, answers - 1)
+    if found:
+        assert "only says that this cannot be done" in model.asked[1][-1].content

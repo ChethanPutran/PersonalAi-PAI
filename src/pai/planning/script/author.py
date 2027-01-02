@@ -20,6 +20,7 @@ from pai.memory.known_names import device_names, render_names
 from pai.memory.repair_lessons import render_hints
 from pai.memory.summary import compose_history
 from pai.planning.attachment_names import ATTACHMENTS_CONTEXT_KEY, attachment_names_block
+from pai.planning.false_refusal import opens_with_refusal
 from pai.planning.goal_decomposer import CONTEXT_HEADING, GoalDecomposer
 from pai.planning.planning_inputs import PlanningInputs
 from pai.planning.schedule_checks import local_time_text
@@ -46,6 +47,7 @@ from pai.planning.script.program import Program
 from pai.planning.script.this_device import DeviceUnclear, ThisDevice
 from pai.planning.script.tool_checks import GoalWords, check_tools
 from pai.planning.staging import EXPAND_CONTEXT_KEY, continue_offered
+from pai.planning.tool_search import SearchAskedBy
 from pai.security.guards.llm_guard import BOUNDARY_ESCAPE_RE, BOUNDARY_REPLACEMENT
 from pai_trace.tracer import get_tracer
 
@@ -73,6 +75,10 @@ DECIDE = (
     "{!r} is no judgement"
 )
 NOTHING_TO_SEE = "more(...) shows what the calls before it returned, and there is none"
+LOOK_AGAIN = (
+    "Your script only says that this cannot be done. More tools that may fit are described above now. If one of them does "
+    "what the user asks, or a useful part of it, write the script with it; if none does, answer again and say what is missing."
+)
 NOTHING_WRITTEN = "Write the whole script for this goal now, every step of it, in one ```python block."
 
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
@@ -205,7 +211,9 @@ class ScriptAuthor:
         this_device = ThisDevice(words.goal, words.conversation)
         talk: list[LLMMessage] = []
         corrections = lookups = 0
-        hinted = False
+        hinted = searched = False
+        # Only a first script of a goal of its own: a correction or a later step that says "I can't" is believed.
+        may_search = self._decomposer.tool_search.on_refusal and so_far is None and not given.entries and not step
         usable: WrittenScript | None = None  # had nothing wrong but the hint to read; taken when nothing better comes
         while True:
             messages = [*self._prompt(goal, inputs, catalogue, attachments, span, seen), *talk]
@@ -244,6 +252,18 @@ class ScriptAuthor:
                     hinted = True
                     usable = None if issues else written
                     issues = [*issues, hint]
+            if may_search and not searched and corrections < MAX_CORRECTIONS and written is not None and not issues:
+                if _only_refuses(written.program, text):
+                    searched = True
+                    found = await self._decomposer.search_tools(
+                        goal, inputs.capabilities, catalogue.shown_capabilities(), SearchAskedBy.CODE, span
+                    )
+                    if found:  # the refusal stays usable: it is the answer when nothing better comes
+                        usable = written
+                        corrections += 1
+                        inputs, catalogue = self._widened(inputs, requester, found)
+                        talk += [_said("assistant", answer), _said("user", LOOK_AGAIN)]
+                        continue
             if used:  # the model does not see the line above its script
                 issues = [_one_line_up(issue) for issue in issues]
             if written is not None and not issues:
@@ -326,6 +346,21 @@ class ScriptAuthor:
         return self._decomposer.prompt_guard.sanitize_response(
             raw_text=text, span=span, request_id=context.get("request_id"), is_script=True
         ).clean_text
+
+
+def _only_refuses(program: Program, text: str) -> bool:
+    """Does the script call nothing and print that it cannot be done?"""
+    if program.calls:
+        return False
+    said = [
+        node.value
+        for call in ast.walk(ast.parse(text))
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "print"
+        for argument in call.args
+        for node in ast.walk(argument)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+    return opens_with_refusal(" ".join(said))
 
 
 def script_in(answer: str) -> str:

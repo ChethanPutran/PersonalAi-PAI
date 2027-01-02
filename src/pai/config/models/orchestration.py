@@ -146,6 +146,15 @@ class OrchestratorConfig(BaseModel):
     capability_selector_route: LLMRouteName | None = Field(default=None)
     # For the model's whole choice (up to two rounds of calls), not per call.
     capability_selector_timeout_seconds: float = Field(default=4.0, gt=0.2)
+    # Search the tools that were not shown (PAI-ORCH-041). Both do nothing while capability_retrieval is off.
+    tool_search_on_refusal: bool = Field(
+        default=False, description='Before an "I can\'t" is believed, search the tools the planner was not shown'
+    )
+    tool_search_by_planner: bool = Field(
+        default=False, description="A JSON plan may ask for tools that were not shown; scripts always can"
+    )
+    tool_search_limit: int = Field(default=5, ge=1, le=20, description="Tools added per search")
+    tool_search_max_asks: int = Field(default=2, ge=1, le=5, description="Searches by the planner per plan")
 
     # --- Plan output and checks ---
     # Constrained decoding for the planner: its JSON answer may only name a capability id it was shown

@@ -37,6 +37,9 @@ CLOSE_ENOUGH = 0.5  # for one part: a tool has to score this share of the part's
 _WORDS_WEIGHT = 3.0  # the best word match of a request scores this much ...
 _MEANING_WEIGHT = 0.5  # ... and one standard deviation of similarity this much
 _MIN_PART_TOKENS = 1
+#: A search of the hidden tools (tool_search.py) takes a tool only when it is clearly meant: this close in meaning, or a
+#: word of the request is in its name or search words. The word scores alone are relative: something is always best.
+FOUND_SIMILARITY = 0.4
 
 # How much a word counts by where it stands in a tool.
 _NAME, _OWN, _DESCRIPTION, _FAMILY, _PARAMETER = 3.0, 2.5, 1.0, 1.0, 0.3
@@ -246,3 +249,32 @@ def pick_tools(
         return Selection(everything, False, "nothing_to_cut")
     best = {c: round(max(s.get(c, 0.0) for s in by_part), 2) for c in chosen if any(c in s for s in by_part)}
     return Selection(sorted(chosen), True, "tools" if rows else "tools_words_only", best)
+
+
+def found_by_search(
+    parts: Sequence[str], hidden: Mapping[str, Entry], *, similarities: Sequence[Scores] | None = None
+) -> list[str]:
+    """The tools of ``hidden`` that clearly fit ``parts``, best first. Empty = nothing does.
+
+    A connected service takes part only when the request points at it, as in ``pick_tools``."""
+    rows = list(similarities or [])
+    services = {c for c, e in hidden.items() if is_service(e)}
+    ordinary = {c: e for c, e in hidden.items() if c not in services}
+    meant = services_meant(parts[0], {family_of(c) for c in services}, ordinary)
+    pool = {c: e for c, e in hidden.items() if c in ordinary or family_of(c) in meant}
+    words = {**SYNONYMS, **family_keywords()}
+    bags = {c: _bag(c, e, words) for c, e in pool.items()}
+    seen_in = Counter(w for bag in bags.values() for w in bag)
+    scores: dict[str, float] = {}
+    for number, part in enumerate(parts):
+        wanted = set(tokens(part))
+        row = rows[number] if number < len(rows) else {}
+        by_words = _word_scores(part, bags, seen_in)
+        by_meaning = _meaning_scores(row, pool)
+        for capability, bag in bags.items():
+            named = any(bag.get(word, 0.0) >= _OWN for word in wanted)
+            if not named and row.get(capability, 0.0) < FOUND_SIMILARITY:
+                continue
+            score = by_words.get(capability, 0.0) + by_meaning.get(capability, 0.0)
+            scores[capability] = max(score, scores.get(capability, score))
+    return sorted(scores, key=lambda c: (-scores[c], c))

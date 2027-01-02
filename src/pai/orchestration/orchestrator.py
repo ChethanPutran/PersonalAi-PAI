@@ -124,6 +124,7 @@ from pai.planning.strategies.hierarchical import (
     HierarchicalRun,
     HierarchicalStrategy,
 )
+from pai.planning.tool_search import ToolSearchSettings
 from pai.plans.resume import ResumeJob
 from pai.plugins.manager import PluginManager
 from pai.plugins.store import PluginArtifactStore
@@ -570,6 +571,12 @@ class TaskOrchestrator(Manager):
         decomposer.capability_retriever = retriever
         decomposer.capability_retrieval = orchestrator_config.capability_retrieval
         decomposer.compact_tool_text = orchestrator_config.compact_tool_text
+        decomposer.tool_search = ToolSearchSettings(
+            on_refusal=orchestrator_config.tool_search_on_refusal,
+            by_planner=orchestrator_config.tool_search_by_planner,
+            limit=orchestrator_config.tool_search_limit,
+            max_asks=orchestrator_config.tool_search_max_asks,
+        )
         if getattr(self, "_initialized", False):  # a reload; the first time, `initialize` does it
             self._warm_tool_index()
 

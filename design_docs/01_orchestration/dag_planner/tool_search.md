@@ -7,13 +7,13 @@
 | Document ID | PAI-ORCH-041 |
 | Title | Search the hidden tools before saying "I can't" |
 | Module | Orchestration, planning |
-| Status | Draft |
-| Implementation status | Measured 2027-01-02, not built (section 12.1) |
+| Status | Implemented |
+| Implementation status | Built 2027-01-02, both switches off by default (section 12.2) |
 | Owner | Chethan |
 | Created / Updated | 2026-12-31 / 2027-01-02 |
-| Version | 1.1 |
+| Version | 1.2 |
 | Related | [assistant_direction.md](../assistant_direction.md) (PAI-ORCH-040, stage 1), [data_dependent_plans.md](data_dependent_plans.md) (PAI-ORCH-034), [plan_checks.md](plan_checks.md), [explore_then_act.md](explore_then_act.md) (PAI-ORCH-038, `find_tools`), [intelligent_executor.md](../execution_engine/intelligent_executor.md) (PAI-ORCH-039) |
-| Implementation references | Existing: `planning/{capability_retrieval,capability_select,capability_index,tool_pick,false_refusal}.py`, `planning/goal_decomposer.py`, `planning/planner.py`. New (proposed): `planning/tool_search.py` |
+| Implementation references | Existing: `planning/{capability_retrieval,capability_select,capability_index,tool_pick,false_refusal}.py`, `planning/goal_decomposer.py`, `planning/planner.py`. `planning/tool_search.py` |
 
 ## 2. Problem Statement
 
@@ -262,9 +262,37 @@ Where this section and an earlier one differ, this section is the newer one. It 
 
 A check before a refusal (T1) could reach only the "no tool" cases, and would search with the words that already missed. T2 is for JSON plans, which are the fallback. Neither is built. Measure again when the tool list grows a lot or real requests show refusals; search words for one tool (here `device.info`: "battery", "run flat") are the cheaper repair.
 
+### 12.2 Built (2027-01-02)
+
+The owner asked for both phases although 12.1 recommended against building them. Both switches are off by default.
+
+| Part | What is in the code | Difference from the design |
+|---|---|---|
+| Search | `planning/tool_search.py`, `tool_pick.found_by_search` | Word scores are relative (the best tool always scores the same), so the minimum is absolute: a word of the request is in the tool's name or search words, or a similarity of 0.40 (`FOUND_SIMILARITY`) |
+| T1, JSON | `GoalDecomposer`: one correction that names the shown and the found tools | |
+| T1, scripts | `ScriptAuthor`: a first script that calls nothing and prints a refusal gets one more call; the refusal stays the answer when nothing better comes | |
+| T2 | `goal_decomposition` v1.3.30 and v1.4.4, `plan_schema` alternative; without the switch the prompt is byte-identical | JSON plans only, as 12 says |
+| Settings | `orchestration.tool_search_*`, reload group `tool_selection` | |
+| Trace | `tool_search_by|found|of|ms`, "Found by search" in the admin trace pane | No `whether the plan used it` attribute; no badge beside each tool |
+| `ExploreFlow`, step repair | Unchanged: they keep their own search | 5.5 not done |
+
+**Measured** (Qwen3-32B on the local server, the goals of 12.1, three runs each):
+
+| | Tool used although hidden (of 6) |
+|---|---|
+| Switch off | 4, 3, 2 |
+| `tool_search_on_refusal` on | 3, 2, 3 |
+
+No gain. The check fired for "am I about to run flat?" and found nothing: neither the words nor the meaning of `device.info` match it. With `tool_search_by_planner`, the
+model asked for a tool in none of the 6 goals planned as JSON. On the similarity of the same goals, wanted tools (about 0.0 to 0.6) and the best tool for a request nothing can do
+(0.2 to 0.43, 10 requests) overlap, so no threshold separates them; at 0.40, 2 of the 10 would cost one extra call.
+
+**Decision:** neither switch becomes the default (section 7). The `hidden_tool` live scenario group was not written. The threshold was set on the goals of 12.1, not on the dev scenarios.
+
 ## 13. Change History
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-12-31 | First design |
 | 1.1 | 2027-01-02 | Build design added after checking the draft against the code |
+| 1.2 | 2027-01-02 | Both phases built, switched off; measured (12.2) |
