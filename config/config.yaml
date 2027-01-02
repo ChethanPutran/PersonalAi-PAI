@@ -203,6 +203,7 @@ llm_routes:
   planner_next_stage:        {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # staged planning: the next stage
   planner_recovery:          {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # replan the failed steps
   planner_explore:           {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # look around after a reading step failed
+  planner_step_repair:       {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # correct a step that failed on a wrong value
   planner_outline:           {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # hierarchical planning: the outline
   planner_expand:            {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # hierarchical planning: one outline step in detail
   planner_script:            {provider: airouter, model: deepseek/deepseek-v4-flash-0731} # a plan written as a Python script (PAI-ORCH-042)
@@ -233,6 +234,7 @@ llm_reasoning:
   planner_next_stage: none
   planner_recovery: none
   planner_explore: none
+  planner_step_repair: none
   planner_outline: none
   planner_expand: none
   planner_script: none

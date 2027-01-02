@@ -53,6 +53,9 @@ class LLMReasoningConfig(BaseModel):
     planner_explore: ReasoningEffort | None = Field(
         default=None, description="Looking around after a reading step failed. " + _EFFORT_HELP
     )
+    planner_step_repair: ReasoningEffort | None = Field(
+        default=None, description="Correcting a step that failed on a wrong value. " + _EFFORT_HELP
+    )
     planner_outline: ReasoningEffort | None = Field(
         default=None, description="Hierarchical planning: the outline. " + _EFFORT_HELP
     )

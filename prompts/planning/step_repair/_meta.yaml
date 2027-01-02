@@ -1,0 +1,17 @@
+id: planning.step_repair
+current: v1.0.0
+description: >
+  One step of a running plan failed on a wrong value (PAI-ORCH-039): the model looks the value up with read-only tools
+  and gives the corrected parameters of the same capability, or gives up.
+
+variables:
+  capability_block: "The failed step's capability: id, what it does, its parameter schema"
+  tools_block:      "The read-only tools: id, what it does, arguments"
+  devices_block:    "The user's online devices, one per line"
+  goal:             "User's goal as plain text (boundary tokens escaped)"
+  failure_block:    "The failed call, why it failed and what the steps before it returned, fenced as data"
+
+versions:
+  v1.0.0:
+    created_at: "2027-01-02"
+    notes: "Initial version (PAI-ORCH-039)."

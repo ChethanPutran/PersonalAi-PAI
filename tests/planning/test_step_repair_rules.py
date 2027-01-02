@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from pai.common.enums.permission import Origin
-from pai.planning.models import TaskSpec
-from pai.planning.script.prepared import IN_TRY_KEY, SCRIPT_ROUND_KEY
+from pai.planning.models import ScriptCall, TaskSpec
+from pai.planning.script.prepared import SCRIPT_ROUND_KEY
 from pai.planning.step_repair import (
     RepairBudget,
     RepairLimits,
@@ -82,7 +82,8 @@ def test_who_and_where_the_step_is_matter() -> None:
     assert repair_refusal(spec, missing, origin=Origin.VOICE, stage=101) is RepairRefusal.REPLACEMENT
     assert repair_refusal(spec, missing, origin=Origin.VOICE, stage=2) is None
     assert refusal(metadata={SCRIPT_ROUND_KEY: {"index": 0}}) is RepairRefusal.ONE_OF_MANY
-    assert refusal(metadata={IN_TRY_KEY: True}) is RepairRefusal.HANDLED
+    assert refusal(script=ScriptCall(line=1, in_try=True)) is RepairRefusal.HANDLED
+    assert refusal(script=ScriptCall(line=1)) is None
 
 
 def test_the_budget_of_a_request_ends() -> None:

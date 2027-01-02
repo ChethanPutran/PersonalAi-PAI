@@ -75,6 +75,13 @@ ROUTE_SPECS: dict[LLMRouteName, RouteSpec] = {
             tools=True,
         ),
         _spec(
+            R.PLANNER_STEP_REPAIR,
+            G.PLANNING,
+            "Step repair",
+            "A step failed on a wrong value: looking it up and correcting it (orchestration.step_repair).",
+            tools=True,
+        ),
+        _spec(
             R.PLANNER_OUTLINE,
             G.PLANNING,
             "Outline",

@@ -5,9 +5,9 @@ Every rule here is checked by code; the model has no say in them. Pure functions
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -17,16 +17,36 @@ from pai.planning.foreach import FOREACH_CHILD_KEY
 from pai.planning.goal_decomposer import DESTRUCTIVE_PARAMETERS
 from pai.planning.models import TaskSpec
 from pai.planning.recovery import REPLAN_STAGE_BASE
-from pai.planning.script.prepared import IN_TRY_KEY, SCRIPT_ROUND_KEY
+from pai.planning.script.prepared import SCRIPT_ROUND_KEY
 from pai.security.consent.binding import BOUND_PARAMETERS
 from pai.security.risk.effects import CapabilityEffect, effect_of
 from pai.security.risk.registry import classify_risk
 from pai.tasks.failure import FailureClass
 
+if TYPE_CHECKING:
+    from pai.orchestration.execution_context import ExecutionContext
+    from pai.tasks.models import TaskResult
+
 #: Failures where the call was refused before it did anything.
 _BEFORE_THE_ACTION = frozenset({FailureClass.INVALID_INPUT, FailureClass.MISSING_DEPENDENCY})
 _TOO_RISKY = frozenset({RiskLevel.HIGH, RiskLevel.CRITICAL})
 MAX_NOTE_CHARS = 300
+
+
+class RepairsSteps(Protocol):
+    """What the scheduler asks when a step of a plan failed. ``orchestration/step_repair.py`` implements it."""
+
+    async def repair(
+        self,
+        spec: TaskSpec,
+        result: TaskResult,
+        context: ExecutionContext,
+        *,
+        depends: Mapping[str, Any],
+        unfinished: Sequence[TaskSpec],
+    ) -> TaskResult | None:
+        """The result of the corrected call, or None to keep ``result``. Never raises for a model or a tool that
+        fails."""
 
 
 class RepairRefusal(StrEnum):
@@ -134,7 +154,7 @@ def repair_refusal(
     marks = spec.metadata or {}
     if spec.foreach is not None or FOREACH_CHILD_KEY in marks or SCRIPT_ROUND_KEY in marks:
         return RepairRefusal.ONE_OF_MANY
-    if marks.get(IN_TRY_KEY):
+    if spec.script is not None and spec.script.in_try:
         return RepairRefusal.HANDLED
     if capability in DESTRUCTIVE_PARAMETERS:
         return RepairRefusal.DESTRUCTIVE
