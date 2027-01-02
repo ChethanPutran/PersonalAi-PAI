@@ -54,15 +54,14 @@ PAI backend ── plan ──► [desktop.app.open] → [screen.capture] → [i
 
 ## Screenshots
 
-Admin panel (`/api/v1/system/admin`):
+A tour of PAI in its default look, `quiet` (`appearance.look`; the other look is `hud`): the desktop app, the mobile
+app, the web app and the admin panel.
 
-| Overview | Traces |
-|----------|--------|
-| ![Admin overview](assets/admin_screen.png) | ![Admin traces](assets/admin_traces.png) |
-| **Usage & Cost** | **Events** |
-| ![Admin usage and cost](assets/admin_usage.png) | ![Admin events](assets/admin_events.png) |
+![PAI: desktop app, mobile app, web app and admin panel](assets/quiet_look.gif)
 
-No screenshots of the Flutter client are committed. To see it, follow [Quick start](#quick-start).
+The desktop and mobile frames are the app's golden test images (`frontend/test/goldens/quiet_*`), so they show the current
+screens; the web and admin frames are screenshots in `assets/screens/` (`web_*.png`, `admin_*.png`). After regenerating the
+goldens or replacing a screenshot, rebuild the GIF with `.venv/bin/python scripts/make_quiet_look_gif.py`.
 
 ## Features and status
 
@@ -192,6 +191,13 @@ flutter run -d linux --dart-define=API_BASE_URL=http://<backend-host>:8000    # 
 
 The app reads `API_BASE_URL` at build time, falling back to an address saved in the app, then a platform default. On an
 Android emulator the host machine is `10.0.2.2`.
+
+**PAI Dev (desktop app from your checkout).** The installed desktop app follows releases (`pai-desktop-update`). To run
+the code in this checkout next to it, add "PAI Dev" to the app menu once with `scripts/pai_dev_desktop.sh install`; each
+start rebuilds the app (release build) only if something under `frontend/` changed since the last build, then opens it.
+It runs under its own app id (`com.example.pai_mobile.dev`, window title "PAI (dev)"), so it has its own window, sign-in
+and device id and never takes over the released app. Backend address: `PAI_DEV_API_BASE_URL` (default in the script), or
+the server picked in the app. `scripts/pai_dev_desktop.sh build` forces a rebuild, `uninstall` removes it.
 
 **Docker (optional).** `docker compose up -d --build` runs the backend image defined in `compose.yaml` (reads `.env`,
 port 8000, health check on `/api/v1/system/health`). `compose.dev.yaml` mounts the source and reloads on save;

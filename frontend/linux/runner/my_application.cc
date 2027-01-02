@@ -16,6 +16,20 @@ struct _MyApplication {
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// The GTK application id: APPLICATION_ID, or PAI_APPLICATION_ID when the launcher sets one (the dev copy of the app,
+// scripts/pai_dev_desktop.sh). The id decides the single instance, the window class and where the app keeps its data
+// (device id, login), so a copy with its own id runs beside the released app instead of focusing it or sharing its
+// device id (ISS-0506).
+static const gchar* application_id() {
+  const gchar* id = g_getenv("PAI_APPLICATION_ID");
+  return (id != nullptr && g_application_id_is_valid(id)) ? id : APPLICATION_ID;
+}
+
+// "PAI", or "PAI (dev)" for a copy running under its own id, so the two windows can be told apart.
+static const gchar* window_title() {
+  return g_strcmp0(application_id(), APPLICATION_ID) == 0 ? "PAI" : "PAI (dev)";
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
@@ -83,7 +97,7 @@ static void my_application_activate(GApplication* application) {
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "PAI");
+    gtk_header_bar_set_title(header_bar, window_title());
     if (icon_path != nullptr) {
       // GNOME header bars do not draw the window icon, so show it as a widget.
       g_autoptr(GdkPixbuf) pixbuf =
@@ -97,7 +111,7 @@ static void my_application_activate(GApplication* application) {
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
   } else {
-    gtk_window_set_title(window, "PAI");
+    gtk_window_set_title(window, window_title());
   }
 
   gtk_window_set_default_size(window, 1280, 720);
@@ -199,11 +213,11 @@ MyApplication* my_application_new() {
   // like GTK and desktop environments map this running application to its
   // corresponding .desktop file. This ensures better integration by allowing
   // the application to be recognized beyond its binary name.
-  g_set_prgname(APPLICATION_ID);
+  g_set_prgname(application_id());
 
   // No flags, so one instance per desktop session: a second start only activates the first (over the session bus; without
   // a bus it runs on its own). Two copies share one device id and would close each other's connection (ISS-0506).
   return MY_APPLICATION(g_object_new(my_application_get_type(),
-                                     "application-id", APPLICATION_ID, "flags",
+                                     "application-id", application_id(), "flags",
                                      static_cast<GApplicationFlags>(0), nullptr));
 }
