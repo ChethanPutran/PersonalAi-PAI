@@ -27,6 +27,7 @@ from pai.planning.script.models import Printed, ScriptFailure
 from pai.planning.script.runner import ScriptRunner
 from pai.security.consent.models import ConfirmationInfo
 from pai.tasks.approval_groups import ApprovalGroup, ApprovalGroups, ApprovalGroupStatus
+from pai.tasks.failure import classify_failure, plugin_error_code
 from pai.tasks.models import Task, TaskResult
 from tests.planning.live import fleet
 
@@ -85,7 +86,9 @@ class World:
             if inspect.isawaitable(output):
                 output = await output
         except ToolFailed as failed:
-            return TaskResult(task_id=str(uuid.uuid4()), success=False, error=str(failed), output=failed.answer)
+            result = TaskResult(task_id=str(uuid.uuid4()), success=False, error=str(failed), output=failed.answer)
+            why = classify_failure(str(failed), code=plugin_error_code(result))
+            return result.model_copy(update={"failure_class": why.failure_class.value})  # as the task manager notes it
         # A device answers in an envelope, a tool of PAI itself does not.
         answer = {"ok": True, "data": output} if device else output
         return TaskResult(task_id=str(uuid.uuid4()), success=True, output=answer, device_id=device)
