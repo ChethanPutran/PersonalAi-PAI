@@ -2,7 +2,10 @@
 
 import asyncio
 
+import pytest
+
 import pai.orchestration.builtin_plugin_list  # noqa: F401
+from pai.notes.handlers import OUTPUTS as NOTE_OUTPUTS
 from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.orchestrator import TaskOrchestrator
 from pai.orchestration.outcome_check import (
@@ -129,6 +132,19 @@ def test_an_empty_diagnostic_list_does_not_make_a_filled_text_result_empty():
     assert judge_step(entry("text.render_list", out), render).verdict is Verdict.UNCHECKED
     empty = {"text": "", "count": 0, "missing_fields": []}
     assert judge_step(entry("text.render_list", empty), render).verdict is Verdict.DONE_EMPTY
+
+
+@pytest.mark.parametrize("capability", ["notes.create", "notes.update"])
+def test_a_note_that_was_written_without_tags_is_done(capability):
+    """ISS-0535: the note comes back with empty lists of tags and links, which is not "nothing found"."""
+    note = {"id": "n1", "title": "Milk", "body": "two litres", "tags": [], "links": []}
+    assert judge_step(entry(capability, note), OutputContract(output=NOTE_OUTPUTS[capability])).verdict is Verdict.DONE
+
+
+@pytest.mark.parametrize(("body", "expected"), [("two litres", Verdict.UNCHECKED), ("", Verdict.DONE_EMPTY)])
+def test_a_note_is_empty_when_it_has_no_text(body, expected):
+    note = {"id": "n1", "title": "Milk", "body": body, "tags": [], "links": []}
+    assert judge_step(entry("notes.get", note), OutputContract(output=NOTE_OUTPUTS["notes.get"])).verdict is expected
 
 
 def test_data_select_with_skipped_or_truncated_is_done_with_the_note_kept():

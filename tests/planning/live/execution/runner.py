@@ -34,7 +34,7 @@ from pai.planning.strategies.registry import build_registry
 from tests.orchestration.test_script_requests import Chat
 from tests.planning.live import fleet, harness
 from tests.planning.live.execution.goals import Goal
-from tests.planning.live.execution.world import Home
+from tests.planning.live.execution.world import HARNESS_MISTAKES, Home
 from tests.planning.live.tiers import metering
 
 REASON = "fallback_reason"  # the trace attribute of the script planner
@@ -44,9 +44,6 @@ JSON_SETUP = {  # the best JSON setup of the earlier comparisons (PAI-ORCH-046, 
     "PAI_LIVE_TOOL_PICK": "1",
 }
 _reasons: ContextVar[list[str] | None] = ContextVar("fallback_reasons", default=None)
-
-#: Errors that say that this code or PAI's is broken, and nothing about the plan.
-HARNESS_MISTAKES = (AttributeError, NameError, TypeError)
 
 
 class Outcome(BaseModel):
@@ -185,7 +182,7 @@ async def send(planner: Planner, goal: Goal, root: Path) -> Outcome:
     with metering.recording() as log:
         asking = asyncio.ensure_future(chat.request(goal.text))
         await asyncio.wait([asking])  # a goal that breaks must not end the comparison
-        error = asking.exception()
+        error = home.broken[0] if home.broken else asking.exception()
         if isinstance(error, HARNESS_MISTAKES):  # never a result: it would count against the language
             raise error
         if error is None:

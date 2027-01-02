@@ -108,6 +108,8 @@ GOOD = [
 ]
 
 BAD = [
+    ("server = Device('catanzaro')\nprint(server.cat('/a.txt'))", "show /a.txt", "can be used right away, so leave this line out"),
+    ("phone = 'x'\nlaptop.notify('A', phone)", "", "for anything else use `my_phone`"),
     ("print(server.docker.ps()[0].nme)", "", "no field `nme`"),
     ("notes.create(body='x')", "", "missing title"),
     ("print([f.sise for f in server.ls('/a')])", "", "no field `sise`"),

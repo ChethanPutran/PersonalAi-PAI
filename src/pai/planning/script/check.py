@@ -392,7 +392,10 @@ class _Checker:
                 or self._names.is_tool(name)
                 or (self._names.is_namespace(name) and not self._may_be_variable(name))
             ):
-                self._issue(node, f"`{name}` already means something else and cannot be a variable", f"use `my_{name}`")
+                use = f"use `my_{name}`"
+                if self._names.is_namespace(name) and self._names.constant(name) is not None:
+                    use = f"`{name}` is the device itself and can be used right away, so leave this line out; for anything else {use}"
+                self._issue(node, f"`{name}` already means something else and cannot be a variable", use)
 
     def _may_be_variable(self, name: str) -> bool:
         """``location = phone.location.get()`` is fine, ``location = location.get()`` is not: Python would look for the
