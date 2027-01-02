@@ -2090,6 +2090,7 @@ class TaskManager(Manager):
             if not task.terminal:
                 TaskLifecycle.fail(task, error, result)
             task.failure_class = analysis.failure_class.value
+            result.failure_class = task.failure_class  # the scheduler has only the result to judge a round by
             if analysis.may_have_run:
                 task.metadata["may_have_run"] = True  # a late `result` from the device may still correct this
             try:

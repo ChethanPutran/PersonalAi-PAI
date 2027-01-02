@@ -61,7 +61,8 @@ def seen(view: ResultView, output: Any) -> Any:  # Any: JSON in, plain data with
         return None
     found = resolve_in_output(output, view.path)
     if view.kind is ViewKind.VALUE:
-        return found
+        note = _field(output, view.note_at)
+        return f"{found}\n{note}" if note else found
     if view.kind is ViewKind.RECORD:
         return _record(view, found, None) if view.fields or view.times else found
     if not isinstance(found, list):
@@ -71,13 +72,23 @@ def seen(view: ResultView, output: Any) -> Any:  # Any: JSON in, plain data with
 
 
 def is_cut(view: ResultView, output: Any) -> bool:  # Any: what the capability returned
-    """Whether the capability says that it returned only a part."""
-    if not view.cut_at:
+    """Whether the capability returned only a part, without having been told how much to return."""
+    if _field(output, view.cut_at):
+        return True
+    if not view.at_most:
         return False
+    returned, whole = _field(output, "returned_bytes"), _field(output, "size")
+    return isinstance(returned, int) and isinstance(whole, int) and view.at_most <= returned < whole
+
+
+def _field(output: Any, name: str) -> Any:  # Any: JSON of a capability
+    """A field of a result, ``None`` when it has none of that name."""
+    if not name:
+        return None
     try:
-        return bool(resolve_in_output(output, f"/{view.cut_at}"))
+        return resolve_in_output(output, f"/{name}")
     except RefError:
-        return False
+        return None
 
 
 def _record(view: ResultView, row: Any, folder: Any) -> dict[str, Any]:  # Any: JSON of a capability

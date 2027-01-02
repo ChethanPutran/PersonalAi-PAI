@@ -34,6 +34,10 @@ class ResultView(BaseModel):
     times: tuple[str, ...] = Field(default=(), description="Fields that become datetimes")
     full_path: bool = Field(default=False, description='Adds `path`: the folder of the call + "/" + `name`')
     cut_at: str = Field(default="", description="The field that says the result was cut")
+    at_most: int = Field(
+        default=0, description="Bytes one call asks for; `returned_bytes` and `size` of the result say if there was more"
+    )
+    note_at: str = Field(default="", description="The field with what a reader of the value has to know, put below it")
 
 
 class Work(StrEnum):
@@ -91,11 +95,17 @@ def _may(name: str, target: str = "", **more: Any) -> ShellParameter:  # Any: fi
     return ShellParameter(name=name, capability_parameter=target, required=False, **more)
 
 
-_TEXT = ResultView(kind=ViewKind.VALUE, path="/text", cut_at="truncated")
 _FILE_KINDS = {"kind": ("file", "dir")}
 _CONTAINER = (_need("container"),)
+#: What a script gets of a file it reads without saying how much. Below the longest text a script may hold
+#: (``security.script.max_value_chars``), and far below what the Files plugins refuse to read in one go.
+READ_AT_MOST = 250_000
 #: Matching lines one search may return. The plugin stops there (and at 28 KB of text) and says so.
 MAX_MATCHES = 1000
+
+_TEXT = ResultView(kind=ViewKind.VALUE, path="/text", cut_at="truncated")
+#: The text of a file, for ``cat`` and for ``open(...).read()``.
+FILE_TEXT = ResultView(kind=ViewKind.VALUE, path="/content", cut_at="truncated", at_most=READ_AT_MOST)
 
 SHELL_TOOLS: tuple[ShellTool, ...] = (
     ShellTool(
@@ -142,8 +152,9 @@ SHELL_TOOLS: tuple[ShellTool, ...] = (
         name="cat",
         capability="files.read",
         parameters=(_need("path"), _may("head"), _may("tail")),
-        view=ResultView(kind=ViewKind.VALUE, path="/content", cut_at="truncated"),
-        hint="only the first 1 MB of a big file; tail=20 gives the last 20 lines",
+        view=FILE_TEXT,
+        hint=f"only the first {READ_AT_MOST // 1000} KB of a big file; tail=200 gives the last 200 lines, the newest of a "
+        "log; for the errors in a log use grep",
         doing="Reading {path}",
     ),
     ShellTool(
@@ -414,7 +425,7 @@ SHELL_TOOLS: tuple[ShellTool, ...] = (
         name="summarize",
         capability="text.summarize",
         parameters=(_need("text"), _may("instruction")),
-        view=ResultView(kind=ViewKind.VALUE, path="/text"),
+        view=ResultView(kind=ViewKind.VALUE, path="/text", cut_at="truncated", note_at="note"),
         work=Work.ANYWHERE,
         hint="summarize or rewrite a text with the AI",
         doing="Summarizing",
@@ -426,7 +437,7 @@ SHELL_TOOLS: tuple[ShellTool, ...] = (
             _need("text"),
             _need("what", "instruction", wording="Answer with this and nothing else, found in the text: {}"),
         ),
-        view=ResultView(kind=ViewKind.VALUE, path="/text"),
+        view=_TEXT,
         work=Work.ANYWHERE,
         hint='only the fact asked for, found in a text by the AI, e.g. extract(page, "the version number")',
         doing="Looking for {what}",

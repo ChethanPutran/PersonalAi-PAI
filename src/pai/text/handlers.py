@@ -12,9 +12,9 @@ from typing import Any
 
 from pai.common.enums.llm import LLMRouteName
 from pai.llm.guarded_call import ask_about_untrusted
+from pai.llm.text_budget import text_limit_of
 from pai.orchestration.builtin_capabilities import BuiltinCapability
 
-MAX_TEXT_CHARS = 30_000  # what is sent to the model; a longer text is cut and the result says so
 MAX_INSTRUCTION = 500
 DEFAULT_INSTRUCTION = "Summarize the text concisely."
 SYSTEM = (
@@ -27,17 +27,24 @@ OUTPUT = {
     "type": "object",
     "properties": {
         "text": {"type": "string", "description": "the summary (or rewritten text)"},
-        "truncated": {"type": "boolean", "description": "true when the input was longer than the limit and was cut"},
+        "truncated": {"type": "boolean", "description": "true when the model read only a part of the text"},
         "input_chars": {"type": "integer"},
+        "read_chars": {"type": "integer", "description": "how many characters the model read"},
+        "note": {"type": "string", "description": "only when not everything was read: how much was"},
     },
 }
 
 
-async def summarize_text(llm: Any, guard: Any, raw: object, instruction: str = "") -> dict[str, Any]:
-    """The summarizing step shared by ``text.summarize`` and ``document.summarize`` (same boundary, same guard)."""
+async def summarize_text(
+    llm: Any, guard: Any, raw: object, instruction: str = "", *, is_part: bool = False
+) -> dict[str, Any]:
+    """The summarizing step shared by ``text.summarize`` and ``document.summarize`` (same boundary, same guard).
+
+    How much is read follows the model (``pai.llm.text_budget``). ``is_part``: ``raw`` was cut before it came here."""
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("There is no text to summarize: the earlier step returned nothing.")
     instruction = (str(instruction or "").strip() or DEFAULT_INSTRUCTION)[:MAX_INSTRUCTION]
+    limit = text_limit_of(llm, LLMRouteName.TOOL_TEXT)
     answer = await ask_about_untrusted(
         llm,
         guard,
@@ -46,12 +53,16 @@ async def summarize_text(llm: Any, guard: Any, raw: object, instruction: str = "
         instruction=instruction,
         tag="TEXT",
         data=raw,
-        limit=MAX_TEXT_CHARS,
+        limit=limit,
         route=LLMRouteName.TOOL_TEXT,
     )
     if not answer.text:
         raise ValueError("The model returned no summary.")
-    return {"text": answer.text, "truncated": answer.truncated, "input_chars": len(raw)}
+    read = min(len(raw), limit)
+    result = {"text": answer.text, "truncated": answer.truncated or is_part, "input_chars": len(raw), "read_chars": read}
+    if result["truncated"]:
+        result["note"] = f"(Not everything was read: this is based on the first {read:,} characters.)"
+    return result
 
 
 def build_text_capabilities(llm: Any, *, guard: Any = None) -> list[BuiltinCapability]:
@@ -60,7 +71,13 @@ def build_text_capabilities(llm: Any, *, guard: Any = None) -> list[BuiltinCapab
         return []
 
     async def _summarize(params: dict[str, Any], **_: Any) -> dict[str, Any]:
-        return await summarize_text(llm, guard, params.get("text"), params.get("instruction") or "")
+        return await summarize_text(
+            llm,
+            guard,
+            params.get("text"),
+            params.get("instruction") or "",
+            is_part=params.get("is_part") is True,
+        )
 
     return [
         BuiltinCapability(
@@ -81,6 +98,10 @@ def build_text_capabilities(llm: Any, *, guard: Any = None) -> list[BuiltinCapab
                     "instruction": {
                         "type": "string",
                         "description": "What to do with it (default: summarize concisely). Example: 'summarize in 5 bullet points'.",
+                    },
+                    "is_part": {
+                        "type": "boolean",
+                        "description": "Leave it out: PAI sets it when `text` is only the beginning of a longer text.",
                     },
                 },
                 "required": ["text"],

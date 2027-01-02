@@ -30,9 +30,10 @@ from pai.planning.script.bound import LIST_CONTAINERS, BoundValue, bound_value, 
 from pai.planning.script.check import parse_script
 from pai.planning.script.errors import ScriptErrorCode
 from pai.planning.script.history import with_notes
-from pai.planning.script.host import RunHost, seen
+from pai.planning.script.host import RunHost, is_cut, seen
 from pai.planning.script.interpreter import arguments_of, printed
 from pai.planning.script.language import LANGUAGE_VERSION
+from pai.planning.script.model_text import READ_BY_MODEL, readable
 from pai.planning.script.models import MissingReason, PreparedCall, Printed, ScriptFailure, ScriptLimits
 from pai.planning.script.prepared import (
     Blocked,
@@ -47,7 +48,7 @@ from pai.planning.script.prepared import (
 )
 from pai.planning.script.program import Program
 from pai.planning.script.record import SCRIPT_KEY, ScriptRecord, digest
-from pai.planning.script.shell_names import ResultView
+from pai.planning.script.shell_names import ResultView, ViewKind
 from pai.planning.script.table import makes_path, takes_file
 from pai.planning.script.trace_view import script_view
 from pai.planning.taint import CONDITION, TAINTED_INPUTS_KEY
@@ -268,8 +269,10 @@ class ScriptRunner:
             if why := refused_in_script(capability, name):
                 raise ScriptStepError("value_not_allowed", call.line, why)
         values = self._fitted(task, call, values)
+        if capability in READ_BY_MODEL:
+            values = readable(capability, values, from_part=self._reads_a_part(call, run, outcomes))
         metadata: dict[str, Any] = {}
-        records = [self._record_of(name, value, call) for name, value in values.items()]
+        records = [self._record_of(capability, name, value, call) for name, value in values.items()]
         bound = [name for name in values if bound_value(capability, name) is not None]
         for name, value in values.items():
             if name in bound:
@@ -292,11 +295,22 @@ class ScriptRunner:
         except ValueError as err:
             raise ScriptStepError("value_does_not_fit", call.line, str(err)) from err
 
+    def _reads_a_part(self, call: ScriptCall, run: PreparedCall, outcomes: Mapping[str, StepOutcome]) -> bool:
+        """Whether a text this call was made from was cut by the tool that returned it."""
+        for step in call.reads:
+            outcome, view = outcomes.get(step), self.view_of(step)
+            if outcome is None or view.kind is not ViewKind.VALUE:  # a listing with `limit` is as long as was asked for
+                continue
+            same = outcome.round(run.key.round)  # of the same round, when both are in the same loop
+            if any(is_cut(view, output) for output in ([same.output] if same is not None else outcome.outputs())):
+                return True
+        return False
+
     @staticmethod
-    def _record_of(name: str, value: JsonValue, call: ScriptCall) -> dict[str, Any]:
+    def _record_of(capability: str, name: str, value: JsonValue, call: ScriptCall) -> dict[str, Any]:
         """For the trace: where a value came from and what it is, never the value."""
         kind = describe_output(value)
-        if kind.size_bytes > MAX_INLINE_BYTES:
+        if kind.size_bytes > MAX_INLINE_BYTES and name != READ_BY_MODEL.get(capability):  # that one is cut by now
             raise ScriptStepError("value_too_large", call.line, f"`{name}` is longer than {MAX_INLINE_BYTES} bytes")
         return {"param": name, "from_steps": list(call.reads), "kind": kind.kind.value, "size_bytes": kind.size_bytes}
 

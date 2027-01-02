@@ -1,0 +1,179 @@
+"""Scripts over files that are too big to read: the real Files plugin, real sizes, and nothing left out in silence.
+
+The request that failed on 2027-01-02 is among them (PAI-ORCH-047, ISS-0542).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from pai.llm.models import LLMRequest
+from pai.llm.text_budget import DEFAULT_TEXT_CHARS, MAX_TEXT_CHARS
+from pai.orchestration.script_reply import SaidAs, answer_of
+from pai.planning.planning_inputs import PlanningInputs
+from pai.planning.references import MAX_INLINE_BYTES
+from pai.planning.script.host import is_cut
+from pai.planning.script.models import Printed, ScriptLimits
+from pai.planning.script.runner import ScriptRunner
+from pai.planning.script.shell_names import FILE_TEXT, READ_AT_MOST, SHELL_TOOLS
+from tests.planning.live import fleet
+from tests.planning.live.execution.world import Home, folders_in
+from tests.planning.script.fleet_kit import fleet_inputs
+from tests.planning.script.test_script_compile import compiled
+from tests.planning.script.world import LOGS, Ran, run
+
+REPORT = "/data/pai/error_report.txt"
+#: The sizes of the day, and one that no device may ever load whole.
+SIZES = {"app.log": 17_282_477, "http_access.log": 12_200_000, "debug.log": 6_900_000}
+ONE_GB = 1024**3
+NOT_EVERYTHING = "Not everything was read"
+LINE = "2027-01-02 11:43:00 INFO  request served in 12 ms by worker 3\n"
+
+Logs = Callable[[dict[str, int]], Home]
+
+
+class Reader:
+    """A model that says how much it was given."""
+
+    def __init__(self) -> None:
+        self.given: list[int] = []
+
+    async def generate_request(self, request: LLMRequest, *, route: str) -> SimpleNamespace:
+        text = request.messages[-1].content.split("<<<BEGIN_TEXT>>>\n")[1].split("\n<<<END_TEXT>>>")[0]
+        self.given.append(len(text))
+        return SimpleNamespace(content=f"{text.count('ERROR')} errors [{route}]")
+
+
+@pytest.fixture
+async def inputs(tmp_path: Path) -> PlanningInputs:
+    """What the planner knows in the simulated fleet."""
+    return await fleet_inputs(tmp_path)
+
+
+@pytest.fixture
+def logs(tmp_path: Path) -> Iterator[Logs]:
+    """A home whose server has logs of the given sizes, each with an error in its first and in its last line."""
+
+    def made(sizes: dict[str, int]) -> Home:
+        home = Home(root=root, llm=Reader())
+        folder = root / "server" / LOGS.lstrip("/")
+        for old in folder.iterdir():
+            old.unlink()
+        for name, size in sizes.items():
+            error = f"ERROR {name}\n"
+            with (folder / name).open("wb") as file:
+                file.write((error + LINE * min(20_000, size // len(LINE))).encode()[: size - len(error)])
+                file.seek(size - len(error))  # what lies between has no bytes on the disk
+                file.write(error.encode())
+        return home
+
+    root = tmp_path / "home"
+    root.mkdir()
+    with folders_in(root):
+        yield made
+
+
+async def done(script: str, inputs: PlanningInputs, home: Home) -> Ran:
+    """Run a script that has to work."""
+    ran = await run(compiled(script, inputs), home)
+    assert not home.broken, home.broken
+    assert ran.result.status == "completed", ran.result
+    return ran
+
+
+async def test_the_request_that_failed_now_says_what_it_did_not_read(inputs: PlanningInputs, logs: Logs) -> None:
+    home = logs(SIZES)
+    script = f"""
+largest_logs = server.ls("/data/pai", pattern="*.log", recursive=True, sort="size", limit=3)
+summary = ""
+for log in largest_logs:
+    content = server.cat(log.path)
+    summary += f"File: {{log.name}}\\nSummary: {{summarize(content, instruction='List all errors and issues')}}\\n\\n"
+server.open("{REPORT}", "w").write(summary)
+"""
+    await done(script, inputs, home)
+    report = home.text_of(fleet.SERVER, REPORT)
+    assert report.count("File: ") == report.count(NOT_EVERYTHING) == len(SIZES)
+    assert f"the first {DEFAULT_TEXT_CHARS:,} characters" in report
+    assert home.llm.given == [DEFAULT_TEXT_CHARS] * len(SIZES)
+
+
+async def test_searching_finds_the_errors_wherever_they_are(inputs: PlanningInputs, logs: Logs) -> None:
+    home = logs({name: READ_AT_MOST * 4 for name in SIZES})
+    script = f"""
+report = ""
+for log in server.ls("{LOGS}", sort="size", limit=3):
+    found = server.grep("error|exception|critical|fatal", log.path, ignore_case=True, regex=True)
+    report += f"{{log.name}}: {{summarize(found) if found else 'no errors'}}\\n"
+server.open("{REPORT}", "w").write(report)
+"""
+    await done(script, inputs, home)
+    report = home.text_of(fleet.SERVER, REPORT)
+    assert report.count("2 errors") == len(SIZES)
+    assert NOT_EVERYTHING not in report
+
+
+@pytest.mark.parametrize(
+    ("size", "characters", "cut"),
+    [(2_000, 2_000, False), (READ_AT_MOST, READ_AT_MOST, False), (ONE_GB, READ_AT_MOST, True)],
+)
+@pytest.mark.parametrize("read", ["server.cat(path)", "server.open(path).read()"])
+async def test_a_file_of_any_size_is_read_as_far_as_was_promised(
+    read: str, size: int, characters: int, cut: bool, inputs: PlanningInputs, logs: Logs
+) -> None:
+    home = logs({"app.log": size})
+    script = compiled(f'path = "{LOGS}/app.log"\nprint(len({read}))', inputs)
+    ran = await run(script, home)
+    assert isinstance(ran.printed, Printed) and ran.printed.text == f"{characters}\n"
+    (output,) = ran.result.outcomes["c1"].outputs()
+    assert is_cut(FILE_TEXT, output) is cut
+    said = SimpleNamespace(tool_tasks=script.tasks, failed=[], handled=[], outcomes=ran.result.outcomes)
+    answer = await answer_of(ScriptRunner.from_record(script.record), said, not_done=False)
+    assert answer.said_as is (SaidAs.MATERIAL if cut else SaidAs.REPLY)  # a length of a part is no answer
+
+
+def test_what_a_script_reads_fits_what_it_may_hold() -> None:
+    assert MAX_INLINE_BYTES < READ_AT_MOST < ScriptLimits().max_value_chars
+    hint = next(tool.hint for tool in SHELL_TOOLS if tool.name == "cat")
+    assert f"first {READ_AT_MOST // 1000} KB" in hint
+
+
+async def test_the_last_lines_of_a_huge_log(inputs: PlanningInputs, logs: Logs) -> None:
+    home = logs({"app.log": SIZES["app.log"], "web.log": 500})
+    path = f"{LOGS}/web.log"
+    ran = await done(f'print(summarize(server.cat("{path}", tail=2)))', inputs, home)
+    assert isinstance(ran.printed, Printed)
+    assert ran.printed.text.startswith("1 errors") and NOT_EVERYTHING not in ran.printed.text  # it asked for 2 lines
+
+
+async def test_letters_of_more_than_one_byte_are_counted_as_letters(inputs: PlanningInputs, logs: Logs) -> None:
+    home = logs({})
+    (home.root / "server" / LOGS.lstrip("/") / "hindi.log").write_text("त्रुटि " * 12_000, encoding="utf-8")
+    ran = await done(f'print(summarize(server.cat("{LOGS}/hindi.log")))', inputs, home)
+    assert isinstance(ran.printed, Printed) and NOT_EVERYTHING in ran.printed.text
+    assert MAX_TEXT_CHARS < 12_000 * len("त्रुटि ")
+
+
+async def test_a_text_that_is_kept_is_never_cut_in_silence(inputs: PlanningInputs, logs: Logs) -> None:
+    home = logs({"app.log": SIZES["app.log"]})
+    script = f'server.open("/data/pai/copy.txt", "w").write(server.cat("{LOGS}/app.log") + "end")'
+    ran = await run(compiled(script, inputs), home)
+    assert ran.result.status != "completed"
+    assert home.text_of(fleet.SERVER, "/data/pai/copy.txt") == ""
+    assert "longer than" in str(ran.result)
+
+
+async def test_only_the_summary_gets_the_remark(inputs: PlanningInputs, logs: Logs) -> None:
+    """``extract`` is used as a value, so the reply has to say it instead."""
+    home = logs({"app.log": SIZES["app.log"]})
+    script = compiled(f'print(extract(server.cat("{LOGS}/app.log"), "the number of errors"))', inputs)
+    ran = await run(script, home)
+    assert isinstance(ran.printed, Printed) and NOT_EVERYTHING not in ran.printed.text
+    said: Any = SimpleNamespace(tool_tasks=script.tasks, failed=[], handled=[], outcomes=ran.result.outcomes)
+    answer = await answer_of(ScriptRunner.from_record(script.record), said, not_done=False)
+    assert answer.said_as is SaidAs.MATERIAL

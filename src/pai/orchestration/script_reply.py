@@ -23,7 +23,7 @@ from pai_trace.tracer import get_tracer
 #: A longer text is raw material for the reply.
 MAX_SAID_CHARS = 4_000
 #: With one of these a step returns a part because the script asked for one.
-_ASKED_FOR_A_PART = frozenset({"limit", "tail", "top"})
+_ASKED_FOR_A_PART = frozenset({"limit", "head", "tail", "top"})
 
 _LINK = re.compile(r"\](?=[(\[])")  # [text](address) and [text][name], also of a picture
 _LINK_TARGET = re.compile(r"^([ \t>]*\[[^\]\n]*\]):", re.MULTILINE)  # [name]: address

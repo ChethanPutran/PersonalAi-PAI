@@ -26,7 +26,7 @@ from pai.planning.script.language import ASK, SCHEDULES
 from pai.planning.script.models import ScriptIssue
 from pai.planning.script.program import NameKind, Program
 from pai.planning.script.reader import Reading, UsedCall, read_script
-from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, WRITE_FILE
+from pai.planning.script.shell_names import CREATE_FILE, READ_AT_MOST, READ_FILE, WRITE_FILE
 from pai.planning.script.table import takes_file
 from pai.planning.script.when import AT, TIME_EXAMPLES, is_time, other_form
 from pai.planning.stage_first import only_reads
@@ -88,6 +88,8 @@ _MEANT_FILE = {_SEND: "path", _DELETE: "path", _COPY: "source", _MOVE: "source"}
 #: A path here is made by the script.
 _MAKES_PATH = {WRITE_FILE: "path", CREATE_FILE: "path", _MAKE_FOLDER: "path", _COPY: "dest", _MOVE: "dest"}
 
+_LOG_WORDS = re.compile(r"\blogs?\b", re.IGNORECASE)
+_ERROR_WORDS = re.compile(r"\b(errors?|warnings?|exceptions?|failures?|fail(?:ed|s)?|crash\w*|problems?)\b", re.IGNORECASE)
 _PATH_IN_TEXT = re.compile(r"(?<![\w.~])/[\w./-]+")
 _DEVICE_PATH = re.compile(r"(?:~|/[\w.-]+)/\S")
 _NOT_A_GLOB = re.compile(r"[\^$\\|(]")
@@ -141,6 +143,7 @@ class _ToolChecker:
             self._check_devices(call)
             if call.capability == _SUMMARIZE and "text" in call.arguments:
                 self._check_not_the_goal(call.node, call.arguments["text"], "this is the user's question and no text")
+                self._check_errors_of_a_log(call)
             if call.capability.startswith(_DOCUMENTS):
                 self._check_document(call)
             if self._words.looked:
@@ -573,12 +576,29 @@ class _ToolChecker:
                     "write the text you have read above, word for word",
                 )
 
+    def _check_errors_of_a_log(self, call: UsedCall) -> None:
+        """The errors of a log are all over it, and ``cat`` of a big one returns its oldest lines."""
+        text, goal = self.reading.values.get(call.arguments["text"]), self._words.goal
+        if text is None or text.kind is None or not text.kind.first_part_of_file:
+            return
+        if not (_LOG_WORDS.search(goal) and _ERROR_WORDS.search(goal)):
+            return
+        read = {one.device for one in self.reading.calls if one.node in text.calls}
+        places = [device.name for device in self._catalogue.places("grep") if device.name in read]
+        if places:
+            self.reading.issue(
+                call.node,
+                f"this reads only the first {READ_AT_MOST // 1000} KB of a big log, and its errors are anywhere in it",
+                f'found = {places[0]}.grep("error", path, ignore_case=True), then '
+                f'{call.name}(found) if found else "no errors"',
+            )
+
     def _say_part_of_file(self, node: ast.AST, instead: str) -> None:
         places = self._catalogue.places("grep")
         if places:
             self.reading.issue(
                 node,
-                "cat gives only the first 1 MB of a big file",
+                f"cat gives only the first {READ_AT_MOST // 1000} KB of a big file",
                 instead.format(places[0].name if len(places) == 1 else "<device>"),
             )
 

@@ -13,7 +13,7 @@ from typing import Any
 from loguru import logger
 
 from pai.common.enums.llm import LLMModel, LLMProviderName, LLMRouteName, ReasoningEffort
-from pai.config.models.llm import LLMProviderConfig, ModelPrice
+from pai.config.models.llm import LLMContextConfig, LLMProviderConfig, ModelPrice
 from pai_trace.tracer import current_span_id, current_trace_id, get_tracer
 
 from .breakdown import current_breakdown, role_breakdown
@@ -27,6 +27,7 @@ from .models import (
 )
 from .provider import LLMConfigurationError, LLMProvider, LLMProviderError, create_provider
 from .route_health import RouteHealth
+from .text_budget import ReadingPace, chars_within
 
 # The route catalogue (design PAI-LLM-011). A catalogue route the router was not given (a router built in a test, or the
 # old single-provider constructor) uses the default route; any other unknown name is an error.
@@ -175,6 +176,8 @@ class LLMRouter:
         self.context = ContextGuard()
         # Outcome of each route's recent calls, for the llm_route_failing admin alert (pai.llm.route_health).
         self.route_health = RouteHealth()
+        self._pace = ReadingPace()
+        self._text_seconds = LLMContextConfig().text_seconds
         self._providers: dict[str, LLMProvider]
         self._kinds: dict[str, str]
         self._routes: dict[str, ModelRoute]
@@ -236,6 +239,21 @@ class LLMRouter:
 
     def set_context(self, cfg: Any, registry_windows: dict[str, int] | None = None) -> None:
         self.context.configure(cfg, registry_windows)
+        self._text_seconds = float(getattr(cfg, "text_seconds", self._text_seconds))
+
+    def _record_pace(self, provider: str, request: LLMRequest, seconds: float) -> None:
+        """Note how fast the model got through a prompt. A router built without a pace (a test double) notes nothing."""
+        pace: ReadingPace | None = getattr(self, "_pace", None)
+        if pace is not None:
+            pace.record(provider, self._model_name(request), sum(len(m.content or "") for m in request.messages), seconds)
+
+    def text_limit(self, route: LLMRouteName) -> int:
+        """How many characters of a text one call on ``route`` may read: what fits the model and the time for it."""
+        target = self.resolve_route(route)
+        model = str(getattr(target.model, "value", target.model) or "")
+        return chars_within(
+            self._text_seconds, window=self.context.window_for(model), pace=self._pace.of(target.provider, model)
+        )
 
     def _model_name(self, request: LLMRequest) -> str:
         return str(getattr(request.model, "value", request.model) or "")
@@ -696,6 +714,7 @@ class LLMRouter:
                 span.set_attribute("response_length", len(response.content))
                 _usage_attrs(span, response)
                 self._record_outcome(route, selected_route.provider, str(request.model), None)
+                self._record_pace(selected_route.provider, request, time.perf_counter() - t0)
                 return response
             except Exception as exc:
                 span.set_error(f"{type(exc).__name__}: {exc}")

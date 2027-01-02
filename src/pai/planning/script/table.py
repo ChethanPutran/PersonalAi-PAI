@@ -15,13 +15,13 @@ from pai.planning.plan_links import OUTPUT_PATH_PARAMETERS, WRITTEN_PATH_PARAMET
 from pai.planning.script.catalogue import NamedTool, ScriptCatalogue
 from pai.planning.script.devices import ScriptDevice
 from pai.planning.script.program import NameKind, Program
-from pai.planning.script.shell_names import CREATE_FILE, READ_FILE, WRITE_FILE, ResultView, ViewKind
+from pai.planning.script.shell_names import CREATE_FILE, FILE_TEXT, READ_AT_MOST, READ_FILE, WRITE_FILE, ResultView
 from pai.planning.script.sites import CONTENT
 
-#: What ``open`` gives when it reads; the other modes give nothing.
-_FILE_TEXT = ResultView(kind=ViewKind.VALUE, path="/content", cut_at="truncated")
 _MAKES_PATH = {**WRITTEN_PATH_PARAMETERS, "files.mkdir": frozenset({"path"})}
 _FILES = frozenset({READ_FILE, WRITE_FILE, CREATE_FILE})
+#: How much of a file is read: one of these, never two.
+PARTS_OF_FILE = frozenset({"head", "tail"})
 
 
 class TableDevice(BaseModel):
@@ -110,7 +110,7 @@ class ScriptTable(BaseModel):
             elif isinstance(value, dict) and "path" in value and takes_file(capability, parameter.target):
                 value = value["path"]  # `server.cat(file)`: a file of a listing stands for its path
             parameters[parameter.target] = value
-        return parameters
+        return _bounded(parameters) if capability == READ_FILE else parameters
 
 
 def takes_file(capability: str, parameter: str) -> bool:
@@ -127,9 +127,16 @@ def _file_parameters(capability: str, given: Mapping[str, JsonValue]) -> dict[st
     """``open`` is one call that reads, or one that writes everything at once."""
     path = {} if given.get("path") is None else {"name" if capability == CREATE_FILE else "path": given["path"]}
     if capability == READ_FILE:
-        return path
+        return _bounded(path)
     content = {"content": given[CONTENT]} if CONTENT in given else {}
     return {**path, **content, **({"append": True} if given.get("mode") == "a" else {})}
+
+
+def _bounded(parameters: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A read that says how much it wants. Without that a device refuses a file it cannot return whole."""
+    if PARTS_OF_FILE & parameters.keys():
+        return parameters
+    return {**parameters, "length": READ_AT_MOST}
 
 
 def table_of(program: Program, catalogue: ScriptCatalogue) -> ScriptTable:
@@ -176,5 +183,5 @@ def _tool(found: NamedTool, *, is_open: bool) -> TableTool:
             )
             for part in found.tool.parameters
         ),
-        view=_FILE_TEXT if is_open else found.tool.view,
+        view=FILE_TEXT if is_open else found.tool.view,
     )

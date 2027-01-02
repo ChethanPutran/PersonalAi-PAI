@@ -16,6 +16,7 @@ from pai.planning.script.check import parse_script
 from pai.planning.script.compile import CompiledScript, ScriptNotSupported, compile_script
 from pai.planning.script.models import ScriptClock, ScriptLimits
 from pai.planning.script.program import Program
+from pai.planning.script.shell_names import READ_AT_MOST
 from tests.planning.live import fleet
 from tests.planning.script.fleet_kit import fleet_inputs
 
@@ -55,8 +56,9 @@ def steps(script: str, inputs: PlanningInputs) -> dict[str, TaskSpec]:
     ("script", "capability", "parameters"),
     [
         ("server.cat('/a', tail=20)", "files.read", {"path": "/a", "tail": 20}),
-        ("server.open('/a').read()", "files.read", {"path": "/a"}),
-        ("with server.open('/a') as f:\n    x = f.read()", "files.read", {"path": "/a"}),
+        ("server.cat('/a')", "files.read", {"path": "/a", "length": READ_AT_MOST}),
+        ("server.open('/a').read()", "files.read", {"path": "/a", "length": READ_AT_MOST}),
+        ("with server.open('/a') as f:\n    x = f.read()", "files.read", {"path": "/a", "length": READ_AT_MOST}),
         ("server.open('/a', 'w').write('hi')", "files.write", {"path": "/a", "content": "hi"}),
         ("server.open('/a', 'a').write('hi')", "files.write", {"path": "/a", "content": "hi", "append": True}),
         (

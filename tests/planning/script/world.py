@@ -35,6 +35,10 @@ LOGS = "/data/pai/logs"
 assert ALL_BUILTIN_PLUGINS, "importing them registers which results are trusted"
 
 
+#: Bytes of a file the Files plugins return when they are not told how much is wanted.
+REFUSED_FROM = 1024 * 1024
+
+
 class ToolFailed(Exception):
     """A tool that reports an error. ``answer``: what a device said, as it said it."""
 
@@ -119,9 +123,15 @@ class World:
         found = found[: options.get("limit")]
         return {"path": path, "entries": [row["name"] for row in found], "items": found, "truncated": False}
 
-    def files_read(self, device: str, path: str, tail: int | None = None) -> dict[str, Any]:
+    def files_read(
+        self, device: str, path: str, tail: int | None = None, length: int | None = None
+    ) -> dict[str, Any]:
+        """Like the Files plugin: it refuses a file it cannot return whole, and says how much of it a part is."""
         text = self._read(device, path)
-        return {"content": "\n".join(text.splitlines()[-tail:]) if tail else text, "truncated": False}
+        if tail is None and length is None and len(text) > REFUSED_FROM:
+            raise ToolFailed("file_too_large")
+        part = "\n".join(text.splitlines()[-tail:]) if tail else text[:length]
+        return {"content": part, "size": len(text), "returned_bytes": len(part), "truncated": False}
 
     def files_grep(self, device: str, pattern: str, path: str, max_matches: int = 0) -> dict[str, Any]:
         lines = [line for line in self._read(device, path).splitlines() if pattern in line]
@@ -170,7 +180,9 @@ class World:
         self.notes.append((title, body))
         return {"id": "n1", "title": title, "body": body}
 
-    def text_summarize(self, _device: None, text: str, instruction: str = "") -> dict[str, Any]:
+    def text_summarize(
+        self, _device: None, text: str, instruction: str = "", is_part: bool = False
+    ) -> dict[str, Any]:
         return {"text": f"<{text}>"}
 
     def image_describe(self, _device: None, image: str) -> dict[str, Any]:
