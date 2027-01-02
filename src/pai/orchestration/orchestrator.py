@@ -56,6 +56,7 @@ from pai.orchestration.idempotency import IdempotencyPolicy, IdempotencyRegistry
 from pai.orchestration.outcome_check import (
     OutcomeReport,
     render_outcome_block,
+    unfinished_report,
 )
 from pai.orchestration.outcome_flow import OutcomeFlow
 from pai.orchestration.outcome_judge import OutcomeJudge
@@ -1106,7 +1107,9 @@ class TaskOrchestrator(Manager):
             elif turn.direct is not None:
                 turn.route, turn.route_how = TurnRoute.ACT, "situation"
             else:
-                quick = self.fast_router.quick(turn.planning_goal)
+                history = turn.context.conversation_history
+                last_reply = str(history[-1].get("assistant") or "") if history else ""
+                quick = self.fast_router.quick(turn.planning_goal, last_reply)
                 if quick is not None:
                     turn.route, turn.route_how = quick
                 elif (
@@ -1756,15 +1759,15 @@ class TaskOrchestrator(Manager):
             "completed": run.completed,
             "failed": run.failed,
         }
-        if (
-            getattr(self, "outcome_check_enabled", False)
-            and not asks_user
-            and not self._request_strategy().wants_next_stage(task_specs, provisional, stage=run.stage)
-        ):
+        if asks_user or self._request_strategy().wants_next_stage(task_specs, provisional, stage=run.stage):
+            return
+        unplanned = bool((getattr(plan, "metadata", None) or {}).get(STAGE_NOT_PLANNED_KEY))
+        if getattr(self, "outcome_check_enabled", False):
             meant = [r for r in run.results if (r.get("spec_id") or r.get("task_id")) not in run.handled]  # the script had an answer to those
             parts = parts_of(run.script, run.tool_tasks, run.outcomes) if run.script is not None else None
-            unplanned = bool((getattr(plan, "metadata", None) or {}).get(STAGE_NOT_PLANNED_KEY))
             run.outcome = await OutcomeFlow(self).check(plan, meant, context, parts, unplanned)
+        elif unplanned:
+            run.outcome = unfinished_report(run.results)
 
     async def _reply(self, run: StageRun, chat_task: TaskSpec, reply_sink: ReplySink | None) -> None:
         """Answer the user: ask the planner's question, say its own answer, or have the reply composed from the results."""

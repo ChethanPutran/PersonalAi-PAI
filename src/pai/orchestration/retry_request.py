@@ -20,7 +20,8 @@ reading (plan records) and the running (the resume machinery of PAI-ORCH-020).
   any ``timeout`` of a step that is not safe to repeat          ``ask_first``: explain, rerun only after "yes"
   (not retryable, irreversible, or a built-in that asks first)
   all transient / network / rate_limit / external_service /     ``rerun`` the same plan
-  executor_unavailable / device_lost / resource_exhausted,
+  executor_unavailable / device_lost / resource_exhausted /
+  device_setting (something switched off on the device),
   or a timeout of a step that is safe to repeat
   ============================================================  =============================================
 
@@ -80,6 +81,7 @@ RERUNNABLE_CLASSES = frozenset(
         FailureClass.EXECUTOR_UNAVAILABLE,
         FailureClass.DEVICE_LOST,
         FailureClass.RESOURCE_EXHAUSTED,
+        FailureClass.DEVICE_SETTING,  # the user may have switched it on since: "try again" says so
     }
 )
 REPLAN_CLASSES = REPLANNABLE | {FailureClass.UNKNOWN}

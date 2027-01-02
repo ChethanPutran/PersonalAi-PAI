@@ -39,7 +39,7 @@ from pai.planning.step_repair import (
 )
 from pai.planning.taint import TAINTED_INPUTS_KEY
 from pai.skills.run import SkillStrategy
-from pai.tasks.failure import FailureClass
+from pai.tasks.failure import NEEDS_THE_USER, FailureClass
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import TASK_CANCELLED, TaskResult
 from pai_trace.tracer import get_tracer
@@ -406,7 +406,7 @@ class StepRepairer:
             attempt.end, attempt.result, attempt.values = RepairEnd.REPAIRED, result, values
             return None
         failure = await self._failure_of(result)
-        if failure is FailureClass.PERMISSION or result.error == TASK_CANCELLED:
+        if failure in NEEDS_THE_USER or result.error == TASK_CANCELLED:
             attempt.end, attempt.result = RepairEnd.DENIED, result  # the no is the step's result: never worked around
             return None
         if failure not in REPLANNABLE:

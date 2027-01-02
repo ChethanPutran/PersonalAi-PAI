@@ -155,7 +155,8 @@ def build_web_search_capabilities(service: Any) -> list[BuiltinCapability]:
         ),
         cap(
             "web.search_places",
-            "Find businesses and places by name or kind (address, rating, coordinates when the provider gives them).",
+            "Find businesses and places by name or kind (address, rating, coordinates when the provider gives them). It "
+            "does not know where the user is, so 'near me' finds nothing: use location.get and maps.search_nearby.",
             _q(),
             kind_handler("places"),
             OUTPUT,

@@ -35,6 +35,7 @@ class FailureClass(StrEnum):
     INVALID_INPUT = "invalid_input"  # the same call can never work
     MISSING_DEPENDENCY = "missing_dependency"  # a file, module or earlier result that is not there
     PERMISSION = "permission"  # denied by policy or the user
+    DEVICE_SETTING = "device_setting"  # something is switched off on the device: only a person can switch it on
     RESOURCE_EXHAUSTED = "resource_exhausted"  # out of memory / disk on that machine
     VERIFICATION_FAILED = "verification_failed"  # the action ran, the result is not what was promised
     PLAN_ERROR = "plan_error"  # the plan itself is wrong
@@ -68,6 +69,9 @@ class FailureAnalysis:
             "may_have_run": self.may_have_run,
         }
 
+
+#: Only a person can settle these: a correction, another way or a further look would be working around them.
+NEEDS_THE_USER = frozenset({FailureClass.PERMISSION, FailureClass.DEVICE_SETTING})
 
 _P = re.compile
 # (pattern, class) pairs tried in order against the lower-cased message. Specific before general.
@@ -172,7 +176,7 @@ _PLUGIN_CODES = {
     "command_not_whitelisted": FailureClass.PERMISSION,
     "option_not_allowed": FailureClass.PERMISSION,
     "cannot_delete_root": FailureClass.PERMISSION,
-    "location_off": FailureClass.PERMISSION,
+    "location_off": FailureClass.DEVICE_SETTING,
     "path_not_allowed": FailureClass.PERMISSION,
     "read_only": FailureClass.PERMISSION,
     "refused": FailureClass.PERMISSION,
@@ -195,6 +199,7 @@ _TABLE = {
     FailureClass.INVALID_INPUT: (RecoveryAction.REPAIR_INPUT, False, False, 1.0),
     FailureClass.MISSING_DEPENDENCY: (RecoveryAction.REPLAN, False, False, 1.0),
     FailureClass.PERMISSION: (RecoveryAction.ASK_USER, False, False, 1.0),
+    FailureClass.DEVICE_SETTING: (RecoveryAction.ASK_USER, False, False, 1.0),
     FailureClass.RESOURCE_EXHAUSTED: (RecoveryAction.RESELECT_DEVICE, False, False, 1.0),
     FailureClass.VERIFICATION_FAILED: (RecoveryAction.REPLAN, False, False, 1.0),
     FailureClass.PLAN_ERROR: (RecoveryAction.REPLAN, False, False, 1.0),

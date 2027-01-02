@@ -40,6 +40,7 @@ Precedence: (1) an executor that said `retryable=False` is never retried; (2) `t
 | invalid_input | repair_input | no | no | |
 | missing_dependency | replan | no | no | |
 | permission | ask_user | no | no | |
+| device_setting | ask_user | no | no | switched off on the device; "try again" reruns it |
 | resource_exhausted | reselect_device | no | no | |
 | verification_failed, plan_error | replan | no | no | |
 | unknown | abandon | no (yes when the plugin's answer says `retryable: true`) | no | |
@@ -85,6 +86,7 @@ Implemented (2026-12-12): module, retry integration, `Task.failure_class`, jitte
 | 1.2 | 2026-12-30 | An unknown error is not retried; a step whose one-time approval is used up is not retried (4b); a bare "busy" is `executor_unavailable` (ISS-0492) |
 | 1.3 | 2026-12-31 | Every error code of the registry plugins has a class or a written reason to have none ([intelligent_executor.md](intelligent_executor.md) 4.3, ISS-0518) |
 | 1.4 | 2027-01-01 | What may not be sent twice after an unknown outcome comes from a table in code (`security/risk/effects.py`), not only from `sideEffects`, which no plugin declares (ISS-0520) |
+| 1.5 | 2027-01-02 | `device_setting`: something switched off on the device (`location_off`). Still never worked around (`NEEDS_THE_USER`), but no longer read as a refusal: "try again" runs it again (ISS-0566) |
 
 ## 12. References
 

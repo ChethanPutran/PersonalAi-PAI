@@ -111,7 +111,6 @@ def test_a_wrong_value_may_be_planned_again_but_is_not_sent_again(code: str) -> 
         "path_not_allowed",
         "read_only",
         "refused",
-        "location_off",
         "url_not_allowed",
         "unsafe_archive",
         "unsafe_repository",
@@ -120,6 +119,12 @@ def test_a_wrong_value_may_be_planned_again_but_is_not_sent_again(code: str) -> 
 def test_a_refusal_is_never_worked_around(code: str) -> None:
     analysis = classify_failure("No such file, invalid parameter.", code=code)
     assert analysis.failure_class is FailureClass.PERMISSION and analysis.action is RecoveryAction.ASK_USER
+
+
+def test_a_switched_off_setting_is_not_a_refusal_but_is_not_worked_around() -> None:
+    analysis = classify_failure("Location is turned off on this phone.", code="location_off")
+    assert analysis.failure_class is FailureClass.DEVICE_SETTING and analysis.action is RecoveryAction.ASK_USER
+    assert not analysis.retryable and analysis.failure_class not in REPLANNABLE
 
 
 @pytest.mark.parametrize("code", sorted(USERS_CHOICE))

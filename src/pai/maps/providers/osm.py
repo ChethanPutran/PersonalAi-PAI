@@ -59,6 +59,37 @@ CATEGORIES: dict[str, str] = {
     "gym": "leisure=fitness_centre",
     "bus_stop": "highway=bus_stop",
     "train_station": "railway=station",
+    "clothes": "shop=clothes",
+    "shoes": "shop=shoes",
+    "electronics": "shop=electronics",
+    "books": "shop=books",
+    "jewelry": "shop=jewelry",
+    "furniture": "shop=furniture",
+    "cinema": "amenity=cinema",
+    "theatre": "amenity=theatre",
+    "place_of_worship": "amenity=place_of_worship",
+    "marketplace": "amenity=marketplace",
+    "fire_station": "amenity=fire_station",
+    "car_wash": "amenity=car_wash",
+}
+#: Other words for a category above: a model writes "clothing store" and "shopping mall".
+_ALIASES = {
+    "clothing": "clothes",
+    "clothes_shop": "clothes",
+    "shoe": "shoes",
+    "shopping_mall": "mall",
+    "shopping_centre": "mall",
+    "shopping_center": "mall",
+    "railway_station": "train_station",
+    "metro_station": "train_station",
+    "movie_theater": "cinema",
+    "movie_theatre": "cinema",
+    "electronics_store": "electronics",
+    "book": "books",
+    "jewellery": "jewelry",
+    "gas_station": "fuel",
+    "petrol_pump": "fuel",
+    "grocery_store": "grocery",
 }
 _SAFE = re.compile(r"^[a-z0-9_]{1,40}$")
 _OSM_ID = re.compile(r"(node|way|relation)/(\d{1,15})")
@@ -77,8 +108,19 @@ _OSRM_INPUT_CODES = frozenset(
 )
 
 
-def category_tag(category: str) -> str:
+def _category_word(category: str) -> str:
+    """The word a category is looked up by: "Clothing stores" and "clothing_shop" are both ``clothes``."""
     c = re.sub(r"[\s-]+", "_", (category or "").strip().lower())
+    for word in (c, re.sub(r"_(?:stores?|shops?)$", "", c)):
+        for form in (word, word.removesuffix("s")):
+            found = _ALIASES.get(form, form)
+            if found in CATEGORIES:
+                return found
+    return c
+
+
+def category_tag(category: str) -> str:
+    c = _category_word(category)
     if c in CATEGORIES:
         return CATEGORIES[c]
     if _SAFE.match(c):
@@ -203,6 +245,13 @@ class OSM(MapsProvider):
                 )
             )
         out.sort(key=lambda p: p.distance_m or 0)
+        if not out and _category_word(category) not in CATEGORIES:
+            # Guessed as an amenity and nothing came: "none nearby" would be a claim PAI cannot make.
+            raise MapsError(
+                f"OpenStreetMap has no category {category.strip()[:40]!r} that PAI knows, so nothing can be said about "
+                f"what is nearby. Use maps.search_places, or one of: {', '.join(sorted(CATEGORIES))}.",
+                failure=ProviderFailure.BAD_REQUEST,
+            )
         return out[:limit]
 
     async def _details(self, place_id: str) -> Place | None:

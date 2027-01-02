@@ -31,7 +31,7 @@ from pai.planning.goal_decomposer import GoalDecomposer
 from pai.planning.models import TaskSpec
 from pai.planning.recovery import REPLANNABLE, failure_class_of, fingerprint
 from pai.planning.taint import TAINTED_INPUTS_KEY
-from pai.tasks.failure import FailureClass
+from pai.tasks.failure import NEEDS_THE_USER, FailureClass
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import TASK_CANCELLED
 from pai.tasks.private_data import EXPLORED_KEY
@@ -221,7 +221,7 @@ class LookRunner:
             body = out if isinstance(out, str) else json.dumps(out, ensure_ascii=False, default=str)
             cut = "\n[cut: ask for a smaller part]" if len(body) > _RESULT_CHARS else ""
             return f"{c.look.tool} returned:\n{self.data(body[:_RESULT_CHARS])}{cut}"
-        if failure is FailureClass.PERMISSION or entry.get("error") == TASK_CANCELLED:
+        if failure in NEEDS_THE_USER or entry.get("error") == TASK_CANCELLED:
             state.stop = ExploreStop.DENIED
         elif failure is FailureClass.DEVICE_LOST:
             state.stop = ExploreStop.DEVICE_LOST

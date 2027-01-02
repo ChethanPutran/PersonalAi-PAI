@@ -429,6 +429,13 @@ def check_outcome(
     return OutcomeReport(verdicts=verdicts, goal_met=goal_met_of(verdicts), implicit=requirements is None)
 
 
+def unfinished_report(results: Iterable[Any]) -> OutcomeReport:
+    """The one finding that does not depend on ``orchestration.outcome_check``: a later stage could not be planned.
+    Without it the reply is told nothing and says the rest was done (ISS-0561)."""
+    verdicts = [_rest_not_planned([e for e in results if is_tool_entry(e)])]
+    return OutcomeReport(verdicts=verdicts, goal_met=goal_met_of(verdicts), implicit=True)
+
+
 _REASON_WORDS: dict[NotDoneReason, str] = {
     NotDoneReason.FAILED: "it failed",
     NotDoneReason.DENIED: "it was not allowed (declined, or blocked by a rule or a setting)",

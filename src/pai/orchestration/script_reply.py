@@ -23,6 +23,10 @@ from pai_trace.tracer import get_tracer
 
 #: A longer text is raw material for the reply.
 MAX_SAID_CHARS = 4_000
+#: Tools whose results are text about the world (pages, places): lines printed from them are notes, not an answer.
+_PROSE_TOOLS = ("web.", "research.", "maps.")
+#: The whole text is one address of a file on a device ("/data/data/.../photo.jpg").
+_BARE_PATH = re.compile(r"(?:[A-Za-z]:)?[/\\]\S*[/\\]\S+")
 
 _DOCUMENTS = re.compile(r"\bdocuments\b", re.IGNORECASE)
 _SAYS_A_PLACE = re.compile(r"/\w|\b(?:server|laptop|desktop|phone|tablet|computer|device|folder|directory)\b", re.IGNORECASE)
@@ -93,9 +97,17 @@ def _judged(script: ScriptRunner, run: RunOfScript, said: Printed | ScriptFailur
     if place and not _DOCUMENTS.search(text):
         unsaid = unsaid or _SAYS_A_PLACE.search(text) is not None  # where the script thought it puts the file
         text = f"{text}\n\n{place}"
-    if unsaid or said.has_data or len(text) > MAX_SAID_CHARS:
+    if unsaid or said.has_data or len(text) > MAX_SAID_CHARS or _reads_as_notes(text, run.outcomes):
         return ScriptAnswer(SaidAs.MATERIAL, text)
     return ScriptAnswer(SaidAs.REPLY, text)
+
+
+def _reads_as_notes(text: str, outcomes: Mapping[str, StepOutcome]) -> bool:
+    """Whether printed text is no reply: a bare file path, or several lines out of search or map results. A short single
+    value, and the lines of a device listing (which must stay whole), are said as they are."""
+    if _BARE_PATH.fullmatch(text):
+        return True
+    return "\n" in text and any(o.capability.startswith(_PROSE_TOOLS) for o in outcomes.values())
 
 
 def _place_of_documents(outcomes: Mapping[str, StepOutcome]) -> str:
