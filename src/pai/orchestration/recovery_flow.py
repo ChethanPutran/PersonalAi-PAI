@@ -14,6 +14,7 @@ from loguru import logger
 from pai.event_bus.events import EventType
 from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.failure_report import explain_failures
+from pai.orchestration.repair_learning import remember_replacements
 from pai.planning.dag_models import DagResult, DagStatus
 from pai.planning.dag_scheduler import DAGScheduler
 from pai.planning.lessons import MAX_PITFALLS, from_failure_classes
@@ -207,6 +208,15 @@ class RecoveryFlow:
             all_completed.extend(dag_result.completed)
             all_failed.extend(dag_result.failed + dag_result.skipped)
             ok = not dag_result.failed and not dag_result.skipped and not extra
+            await remember_replacements(
+                getattr(self.host, "memory_manager", None),
+                context,
+                failed_specs=failed_specs,
+                failed=failed,
+                replacements=tool_new,
+                results=dag_result.results,
+                explored=all_results if explored else [],
+            )
             # What had to be repaired, as closed-set codes: kept with the goal's procedure only if the whole run then
             # succeeds (memory stores pitfalls only for a successful run) and only when plan_lessons is on.
             learned = [p.value for p in from_failure_classes(failure_class_of(f).value for f in failed)]

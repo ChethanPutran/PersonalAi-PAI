@@ -61,6 +61,7 @@ from pai.orchestration.outcome_flow import OutcomeFlow
 from pai.orchestration.outcome_judge import OutcomeJudge
 from pai.orchestration.pending_question import PendingQuestions, resume_goal
 from pai.orchestration.recovery_flow import RecoveryFlow
+from pai.orchestration.repair_learning import observe_run
 from pai.orchestration.reply_composer import BEFORE_KEY, ReplyComposer
 from pai.orchestration.request_strategy import (
     REQUEST_STRATEGY,
@@ -1656,6 +1657,12 @@ class TaskOrchestrator(Manager):
             # `s<stage>_<id>` (planning/stage_refs.py), because every plan numbers its steps task_1.. again
             run.results.extend({**r.model_dump(mode="json"), "stage": stage} for r in dag_result.results)
             explain_failures(run.results)
+            await observe_run(
+                getattr(self, "memory_manager", None),
+                context.user_id,
+                run.results[-len(dag_result.results) :] if dag_result.results else [],
+                repairer.failures if repairer is not None else [],
+            )
             run.completed.extend(dag_result.completed)
             run.handled.extend(dag_result.handled)
             run.failed.extend(t for t in dag_result.failed + dag_result.skipped if t not in dag_result.handled)

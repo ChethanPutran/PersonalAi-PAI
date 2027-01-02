@@ -11,6 +11,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from pai.files import DeviceFolders
+from pai.memory.repair_lessons import RepairLesson
 
 
 class PlanningInputs(BaseModel):
@@ -43,6 +44,7 @@ class PlanningInputs(BaseModel):
     memory: str = ""
     guides: str = Field(default="", description="The user's guides that fit the goal")
     situation: str = Field(default="", description="What is running or waiting now, the parts this request needs")
+    repair_hints: list[RepairLesson] = Field(default_factory=list, description="What repaired a shown tool before")
 
     timezone: str = "UTC"
     is_retry: bool = Field(default=False, description='The message only says "try again"')

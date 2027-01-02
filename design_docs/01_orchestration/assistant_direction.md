@@ -195,7 +195,7 @@ Every phase of every stage, in the order to build them. A phase is one pull requ
 | 7 | T2 | The planner can ask for a tool | PAI-ORCH-041 | T1 | Not built (T1 numbers; scripts have `get()`) |
 | 8 | E3 | Look first | PAI-ORCH-039 10.3 | E2 | Covered for scripts (`more(...)`, PR #710); not built for the JSON fallback |
 | 9 | R1 | Measure `plan_lessons` | PAI-MEM-014 | | Done: stays off, no script pitfalls |
-| 10 | R2 | Repair lessons | PAI-MEM-014 | E1 | Pending |
+| 10 | R2 | Repair lessons | PAI-MEM-014 | E1 | Done (2027-01-02), off by default |
 | 11 | R3 | Page "What PAI has learned" | PAI-MEM-014 | R2 | Pending |
 | 12 | R4 | Known names, after a yes | PAI-MEM-014 | R3 | Pending |
 | 13 | A1 | Notices with levels and limits | PAI-AGT-008 | | Done (2027-01-02), off by default |

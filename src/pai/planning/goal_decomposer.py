@@ -39,6 +39,7 @@ from pai.llm.context_window import CONTEXT_FULL, ContextFull, PromptTooLarge
 from pai.llm.models import LLMMessage, LLMRequest
 from pai.llm.router import LLMRouter
 from pai.memory.manager import MemoryManager, _looks_like_retry
+from pai.memory.repair_lessons import RepairLesson, render_hints
 from pai.memory.summary import HISTORY_WINDOW, compose_history
 from pai.orchestration.capability_router import CapabilityRouter
 from pai.planning.artifacts import (
@@ -116,6 +117,7 @@ from pai_prompts.shrink import cuts_summary
 from pai_trace.tracer import get_tracer, set_attribute_once
 
 if TYPE_CHECKING:
+    from pai.memory.repair_lessons import RepairLessons
     from pai.situation.block import SituationBlock
 
 # Sentinels used end-to-end. They never get a DB row; the orchestrator handles them.
@@ -406,6 +408,7 @@ class StageFirstSuggested(PlanValidationError):
 
 GUIDES_CONTEXT_KEY = "guides_block"
 SITUATION_CONTEXT_KEY = "situation_block"
+LESSONS_CONTEXT_KEY = "lessons_block"
 
 
 class GuideSource(Protocol):
@@ -604,6 +607,7 @@ class GoalDecomposer(Lifecycle):
     #: The user's guides that fit a goal (pai.skills.guides); wired by app_context. None = none are shown.
     guides: GuideSource | None = None
     situation: SituationBlock | None = None  # what is running now (PAI-MEM-013); wired by app_context
+    lessons: RepairLessons | None = None  # what repaired a step before (PAI-MEM-014); wired by app_context
     #: Set by the orchestrator (orchestration.task_foreach, with task_references): a step may run once per item of an
     #: earlier step's list (planning/foreach.py). Off: a plan with `foreach` is rejected. Caps set by the app context.
     task_foreach = False
@@ -949,6 +953,7 @@ class GoalDecomposer(Lifecycle):
             summary=summary_text,
             memory=memory_block,
             guides=guides,
+            repair_hints=await self._repair_hints(user_id, shown),
             situation=await self.situation.block_for(
                 user_id, goal, chosen_tools, timezone=user_tz, request_id=context.get("request_id")
             )
@@ -958,6 +963,16 @@ class GoalDecomposer(Lifecycle):
             is_retry=is_retry,
             offer_continue=offer_continue,
         )
+
+    async def _repair_hints(self, user_id: str | None, shown: Mapping[str, Any]) -> list[RepairLesson]:
+        """What repaired a step of these tools before. A hint only: a failure to read it never stops a plan."""
+        if self.lessons is None or not user_id:
+            return []
+        try:
+            return await self.lessons.hints(user_id, shown)
+        except Exception as exc:  # noqa: BLE001 - see the docstring
+            logger.warning("repair lessons could not be read: {}", exc)
+            return []
 
     @staticmethod
     def _shown_key(goal: str, context: Mapping[str, Any]) -> tuple[Any, Any, str]:
@@ -979,6 +994,8 @@ class GoalDecomposer(Lifecycle):
             context = {**context, GUIDES_CONTEXT_KEY: inputs.guides}
         if inputs.situation:
             context = {**context, SITUATION_CONTEXT_KEY: inputs.situation}
+        if inputs.repair_hints:
+            context = {**context, LESSONS_CONTEXT_KEY: render_hints(inputs.repair_hints)}
 
         inspection = self.prompt_guard.inspect_request(
             user_text=goal,
@@ -1604,6 +1621,7 @@ class GoalDecomposer(Lifecycle):
             # skills without steps that fit this goal (PAI-ORCH-023; boundary tokens escaped by their source)
             guides_block=str(context.get(GUIDES_CONTEXT_KEY) or "") if self.guides is not None else "",
             situation_block=str(context.get(SITUATION_CONTEXT_KEY) or ""),
+            lessons_block=str(context.get(LESSONS_CONTEXT_KEY) or ""),
         )
         return rendered, template
 

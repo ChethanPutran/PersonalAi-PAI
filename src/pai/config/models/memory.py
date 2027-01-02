@@ -175,6 +175,20 @@ class MemoryCurationConfig(BaseModel):
     )
 
 
+class LearningConfig(BaseModel):
+    """What PAI learns from its own repairs (PAI-MEM-014). Off by default."""
+
+    repair_lessons: bool = Field(
+        default=False,
+        description="Remember which tool helped when a step failed on a wrong value, and hint it the next time. "
+        "Only ids and codes are stored, never a value.",
+    )
+    hint_after_repairs: int = Field(default=2, ge=1, le=10, description="Repairs before the planner is told.")
+    drop_after_misses: int = Field(default=3, ge=1, le=10, description="Failures in a row that drop a hint.")
+    max_per_user: int = Field(default=200, ge=1, le=2000)
+    unused_days: int = Field(default=90, ge=1, le=730, description="A lesson not used this long is forgotten.")
+
+
 class MemoryConfig(BaseModel):
     """Memory system configuration."""
 
@@ -186,3 +200,4 @@ class MemoryConfig(BaseModel):
     knowledge_graph: KnowledgeGraphConfig = KnowledgeGraphConfig()
     safety: MemorySafetyConfig = MemorySafetyConfig()
     curation: MemoryCurationConfig = MemoryCurationConfig()
+    learning: LearningConfig = LearningConfig()

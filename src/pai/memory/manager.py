@@ -8,7 +8,7 @@ import hashlib
 import re
 import time
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -30,6 +30,7 @@ from pai.memory.recall_models import (
     RecalledProcedure,
     RecallResult,
 )
+from pai.memory.repair_lessons import RepairLessons
 from pai.memory.safety import (
     Finding,
     MemoryGuard,
@@ -58,6 +59,7 @@ from pai.memory.sources import (
 from pai.memory.vector_store import VectorStore, create_vector_store
 from pai.planning.lessons import Pitfall
 from pai.planning.lessons import hints as lesson_hints
+from pai.tasks.failure import FailureClass
 from pai_bus import EventBus
 from pai_trace.tracer import current_trace_id, get_tracer
 
@@ -473,6 +475,7 @@ class MemoryManager(Manager):
         self.quarantine_log: deque[QuarantineRecord] = deque(maxlen=500)
         self.recall_log = RecallLog()  # what each recall returned; read only by the dev-only admin Memory tab
         self._writes_since_maintenance = 0
+        self.repair_lessons: RepairLessons | None = None  # PAI-MEM-014; set by app_context (main database)
         self._deleted_sessions: set[str] = set()  # chats the user deleted: nothing is written for them any more
         self._fact_lock = asyncio.Lock()  # a fact is read, merged and written back; a deletion rewrites facts too
         self._initialized = False
@@ -1478,6 +1481,46 @@ class MemoryManager(Manager):
         async with self._fact_lock:
             return await forget_session(self, user_id, session_id)
 
+    # ------------------------------------------------------------------ repair lessons (PAI-MEM-014)
+    async def remember_repair(
+        self,
+        user_id: str,
+        *,
+        capability: str,
+        before: Mapping[str, Any],
+        after: Mapping[str, Any],
+        failure_class: FailureClass,
+        looked_with: Iterable[str],
+        session_id: str | None,
+    ) -> bool:
+        """A corrected call worked. Learns only when exactly one parameter changed after a look. Never raises."""
+        changed = [name for name in {*before, *after} if before.get(name) != after.get(name)]
+        if self.repair_lessons is None or len(changed) != 1 or self.session_is_deleted(session_id):
+            return False
+        try:
+            return await self.repair_lessons.remember(
+                user_id,
+                capability=capability,
+                parameter=changed[0],
+                failure_class=failure_class,
+                looked_with=looked_with,
+                session_id=session_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - learning must never fail a request
+            logger.warning("repair lesson not stored: {}", exc)
+            return False
+
+    async def observe_repairs(
+        self, user_id: str, *, failed: Iterable[tuple[str, FailureClass]], worked: Iterable[str]
+    ) -> None:
+        """How the steps of a plan went, for the lessons that were given. Never raises."""
+        if self.repair_lessons is None:
+            return
+        try:
+            await self.repair_lessons.observe(user_id, failed=failed, worked=worked)
+        except Exception as exc:  # noqa: BLE001 - see remember_repair
+            logger.warning("repair lessons not updated: {}", exc)
+
     async def forget_requests(self, user_id: str, session_id: str, request_ids: set[str]) -> dict[str, int]:
         """Drop the turns of some requests of a chat that goes on (its message was edited, ISS-0507;
         ``pai.memory.session_forget``). A layer that failed is ``-1``."""
@@ -1502,6 +1545,8 @@ class MemoryManager(Manager):
             ("long_term", self.long_term.forget_user),
             ("procedural", self.procedural.forget_user),
         ]
+        if self.repair_lessons is not None:
+            steps.append(("repair_lessons", self.repair_lessons.forget_user))
         if self.vector_store is not None:
             vector = self.vector_store
             steps.append(("vector", lambda uid: vector.delete_by_metadata({"user_id": {"$eq": uid}})))
