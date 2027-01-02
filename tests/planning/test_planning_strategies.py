@@ -21,6 +21,7 @@ from pai.planning.strategies import STRATEGY_OVERRIDE_KEY, SingleShotStrategy, S
 
 DONE = {"status": "completed", "failed": [], "results": []}
 SINGLE, STAGED = PlanningStrategyName.SINGLE_SHOT, PlanningStrategyName.STAGED
+DEFAULT = PlanningStrategyName.AUTO  # what runs when nothing is configured
 HIER = PlanningStrategyName.HIERARCHICAL
 
 
@@ -44,9 +45,13 @@ class RecordingPlanner:
 # ---------------------------------------------------------------- the strategies
 
 
-def test_the_default_is_single_shot_and_never_asks_for_a_second_stage():
-    reg = registry()
-    strategy, choice = reg.choose()
+def test_the_default_is_auto():
+    strategy, choice = registry().choose()
+    assert (strategy.name, choice.strategy, choice.chosen_by) == (DEFAULT, DEFAULT, StrategyChosenBy.CONFIG)
+
+
+def test_single_shot_never_asks_for_a_second_stage():
+    strategy, choice = registry(planning_strategy=SINGLE).choose()
     assert strategy.name is SINGLE and not strategy.offers_continue
     assert (choice.strategy, choice.chosen_by) == (SINGLE, StrategyChosenBy.CONFIG)
     tasks = [spec("a", "files.list"), spec("b", CONTINUE_CAPABILITY_ID, depends_on=["a"])]
@@ -83,8 +88,8 @@ def test_the_first_plan_is_one_unchanged_planner_call(strategy):
         ({"staged_planning": True}, STAGED),
         ({"staged_planning": True, "planning_strategy": "single_shot"}, STAGED),  # what it meant before (ISS-0471)
         ({"staged_planning": True, "planning_strategy": "auto"}, PlanningStrategyName.AUTO),
-        ({"staged_planning": False}, SINGLE),
-        ({}, SINGLE),
+        ({"staged_planning": False}, DEFAULT),
+        ({}, DEFAULT),
     ],
 )
 def test_the_old_staged_switch_is_read_as_the_one_strategy_setting(saved, runs):
@@ -148,10 +153,10 @@ def test_the_shipped_config_files_accept_the_key():
 @pytest.mark.parametrize(
     ("override", "allowed", "expected", "chosen_by"),
     [
-        (None, True, SINGLE, StrategyChosenBy.CONFIG),
+        (None, True, DEFAULT, StrategyChosenBy.CONFIG),
         ("staged", True, STAGED, StrategyChosenBy.OVERRIDE),
-        ("staged", False, SINGLE, StrategyChosenBy.CONFIG),  # not allowed: ignored
-        ("nonsense", True, SINGLE, StrategyChosenBy.CONFIG),  # not a name: ignored
+        ("staged", False, DEFAULT, StrategyChosenBy.CONFIG),  # not allowed: ignored
+        ("nonsense", True, DEFAULT, StrategyChosenBy.CONFIG),  # not a name: ignored
         ("hierarchical", True, HIER, StrategyChosenBy.OVERRIDE),  # built in phase 3
         ("auto", True, PlanningStrategyName.AUTO, StrategyChosenBy.OVERRIDE),  # picks once the goal is known
     ],
@@ -177,8 +182,8 @@ def make_orchestrator(*, dev_tools, admin, config=None):
     ("dev_tools", "user", "expected"),
     [
         (True, "root", STAGED),  # dev tools + development + admin: honoured
-        (False, "root", SINGLE),  # dev tools off or not a development server
-        (True, "someone", SINGLE),  # not an admin
+        (False, "root", DEFAULT),  # dev tools off or not a development server
+        (True, "someone", DEFAULT),  # not an admin
     ],
 )
 def test_the_orchestrator_gates_the_override_on_dev_tools_and_an_admin_caller(dev_tools, user, expected):
@@ -191,7 +196,7 @@ def test_without_the_admin_hook_nobody_can_override():
     o = make_orchestrator(dev_tools=True, admin=True)
     o.is_admin_user = None
     strategy, choice = asyncio.run(orch_module.choose_strategy(o, "root", {STRATEGY_OVERRIDE_KEY: "staged"}))
-    assert strategy.name is SINGLE and choice.chosen_by is StrategyChosenBy.CONFIG
+    assert strategy.name is DEFAULT and choice.chosen_by is StrategyChosenBy.CONFIG
 
 
 def test_the_chat_route_cannot_carry_an_override():
@@ -244,7 +249,7 @@ def test_a_reload_swaps_the_registry_in_one_step_and_a_running_request_keeps_its
 
     detail = asyncio.run(main())
     assert detail == "planning strategy: staged"
-    assert (seen["start"], seen["end"]) == (SINGLE, SINGLE)  # the request that was running did not change
+    assert (seen["start"], seen["end"]) == (DEFAULT, DEFAULT)  # the request that was running did not change
     assert o.strategies is not before and o._request_strategy().name is STAGED  # the next request does
     assert o._request_strategy().max_stages == 3
     assert o.planner.goal_decomposer.staged_planning is True and o.staged_planning is True

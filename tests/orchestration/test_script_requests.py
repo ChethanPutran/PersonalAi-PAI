@@ -15,7 +15,7 @@ import pytest
 import pytest_asyncio
 
 from pai.common.enums.permission import Origin
-from pai.common.enums.planning import PlanLanguage
+from pai.common.enums.planning import PlanLanguage, PlanningStrategyName
 from pai.config.models.orchestration import OrchestratorConfig
 from pai.orchestration.execution_context import ExecutionContext
 from pai.orchestration.orchestrator import TaskOrchestrator
@@ -59,7 +59,7 @@ class Chat:
         scheduler = DAGScheduler(event_bus=world, task_manager=world)
         scheduler.task_references = planner.verifier.task_references
         o.planner, o.dag_scheduler, o.plan_repo, o.task_manager = planner, scheduler, None, None
-        o.strategies = build_registry(OrchestratorConfig())
+        o.strategies = build_registry(OrchestratorConfig(planning_strategy=PlanningStrategyName.SINGLE_SHOT))
         o.replan_on_failure, o.replan_max_attempts, o.explore_limits = True, 1, None
         o.outcome_check_enabled = True
         o.pending_questions = PendingQuestions()
@@ -365,10 +365,17 @@ def as_shipped(planner: Planner, monkeypatch: pytest.MonkeyPatch) -> Planner:
     return planner
 
 
-@pytest.mark.parametrize("script", [COUNT, EACH])
+TELL_EACH = f"""
+for file in server.ls("{LOGS}", pattern="*.log"):
+    phone.notify("Log", file.name)
+"""
+
+
+@pytest.mark.parametrize("script", [COUNT, EACH, TELL_EACH])
 async def test_scripts_run_with_the_settings_as_they_ship(script: str, as_shipped: Planner, ask: Ask) -> None:
     """What one step returns reaches the next one, in one model call."""
-    _, plan, result = await ask(f"how many logs are in {LOGS} on the server", script)
+    goal = f"list the logs in {LOGS} on the server" + (" and notify my phone about each" if "phone" in script else "")
+    _, plan, result = await ask(goal, script)
     assert plan.metadata["planner"] == "script"
     assert result["status"] == "completed"
     assert len(as_shipped.goal_decomposer.llm.asked) == 1
