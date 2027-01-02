@@ -555,6 +555,20 @@ def test_a_fan_out_where_every_item_failed_fails():
     assert failure_class_of(_result(res, "heads").to_dict()) is FailureClass.MISSING_DEPENDENCY  # what every item had
 
 
+def test_a_fan_out_that_failed_for_different_causes_has_no_cause_of_its_own():
+    """A refusal among the failures must not look like a mistake that a new plan may mend."""
+
+    class Refusing(TM):
+        async def run(self, spec, context, wait=True):
+            result = await super().run(spec, context, wait)
+            if spec.parameters.get("path") == "/data/pai/logs/b.log":
+                return result.model_copy(update={"failure_class": FailureClass.PERMISSION.value})
+            return result
+
+    res = go(_plan_specs(), Refusing(fail={f"/data/pai/logs/{n}.log" for n in "abc"}))
+    assert _result(res, "heads").to_dict().get("failure_class") is None
+
+
 def test_concurrency_never_exceeds_the_cap():
     tm = TM(delay=0.02)
     go(_plan_specs(), tm, limits=ForeachLimits(max_concurrency=2))

@@ -230,6 +230,11 @@ BAD = [
         "takes the file a call returned, not a path",
     ),
     ("laptop.cp(laptop.documents + '/a.pdf', laptop.downloads)", "copy a.pdf to my Downloads", "names a folder"),
+    (
+        "laptop.cp(laptop.documents + '/a.pdf', laptop.downloads)",
+        "copy a.pdf from my Documents, save it as /home/amy/Downloads",
+        "names a folder",
+    ),
     ("server.cp('/data/a.yaml', '/data/backup/')", "copy /data/a.yaml into the folder /data/backup", "would be called backup"),
     (
         "f = server.ls('/data', sort='size', limit=1)[0]\nserver.cp(f.path, '/data/backup')",

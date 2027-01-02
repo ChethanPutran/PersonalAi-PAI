@@ -76,6 +76,7 @@ from pai.prompts.registry import PromptRegistry
         ("save /data/a.txt as a note", True),
         ("make a note of it and save the page to a file", False),
         ("read my notes and write them to /tmp/notes.txt", False),
+        ("put the totals into a note and write the lines to a file", False),
     ],
 )
 def test_what_goes_into_a_note_needs_no_file(goal: str, covered: bool):
