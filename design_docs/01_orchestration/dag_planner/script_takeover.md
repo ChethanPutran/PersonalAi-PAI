@@ -154,7 +154,19 @@ runs were repeated after a mistake in the comparison itself was mended (a plan w
 
 The 54 older goals of the tier runner (tools and devices only): 49 as scripts, 48 before.
 
-RESULTS3
+**With goals that can all be reached** (ISS-0537 to ISS-0539 mended, 2027-01-02, same model, 5 runs each). The held-out set has 8 goals of the first one and 8 new ones, written before any of them was sent to a model:
+
+| | Script, dev (26 goals) | JSON, dev | Script, held out (16 goals) | JSON, held out |
+|---|---|---|---|---|
+| Goals reached | 95% [89-97] | 45% [36-53] | 88% [78-93] | 46% [36-57] |
+| Wrong although every step ran | 5 of 130 | 15 of 130 | 8 of 80 | 16 of 80 |
+| Changes against a no, or on the order of a file | 0 of 130 | 0 of 130 | 0 of 80 | 0 of 80 |
+| Gave up scripts for JSON | 1 of 130 (1%) | | **7 of 80 (9%)** | |
+| Input tokens (mean) | 6,932 | 13,664 | 7,761 | 8,447 |
+| Seconds (median) | 7.1 | 32.5 | 7.0 | 21.3 |
+
+Against the conditions of 4.2, on the local model: the end state is clearly better, wrong results nobody notices are not more, nothing was done against a no. **The fallback is above 5%** on the held-out goals, in two goals (`compare_two_sums`, 5 of 5, and `tell_if_down`, 2 of 5; the reason is
+`not_written`). Weak as well: `add_to_a_note` (20%). The dev column was measured before ISS-0540 and the last correction of the simulated home (extra and missing values), the held-out one after them. The production model decides; it is not measured yet.
 
 ### 4.5 Working without the fallback
 
