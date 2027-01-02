@@ -44,6 +44,9 @@ class ExecutionContext:
     # consent. It then never covers a HIGH/CRITICAL or parameter-bound action (`security.risk.pre_approval`, ISS-0438):
     # `TaskManager.run` drops the pre-approval for those once the capability is resolved, so they ask like any other.
     admin_pre_approval: bool = False
+    # Set ONLY by trusted server code: the request is an offer the user accepted (PAI-AGT-008). Its words hold names
+    # others may have written, so no remembered or advance approval answers for a step.
+    from_suggestion: bool = False
 
     goal: str | None = None
 

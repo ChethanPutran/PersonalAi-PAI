@@ -98,6 +98,8 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
             )
             await recorder.start()
             app.state.notification_recorder = recorder
+            if context.suggestions is not None:
+                await context.suggestions.start(context.orchestrator._event_bus)
         logger.info("EventBus started")
 
         # ── 6. Orchestrator final flag ──
@@ -239,6 +241,9 @@ def create_lifespan(config: Config, context: PAIAppContext) -> Callable[[FastAPI
         publisher = getattr(app.state, "task_event_publisher", None)
         if publisher is not None:
             await run_step(report, "task_event_publisher", publisher.stop, timeout=2.0)
+        suggestions = getattr(context, "suggestions", None)
+        if suggestions is not None:
+            await run_step(report, "suggestions", suggestions.stop, timeout=2.0)
         running_recorder = getattr(app.state, "notification_recorder", None)
         if running_recorder is not None:
             await run_step(report, "notification_recorder", running_recorder.stop, timeout=2.0)

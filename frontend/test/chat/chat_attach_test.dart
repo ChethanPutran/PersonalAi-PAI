@@ -49,6 +49,7 @@ class _Chat extends FakeChatService {
     List<String> attachments = const [],
     String? messageId,
     String? editMessageId,
+    String? suggestionId,
     dynamic client,
   }) {
     sentAttachments = attachments;
@@ -72,6 +73,7 @@ class _HeldChat extends FakeChatService {
     List<String> attachments = const [],
     String? messageId,
     String? editMessageId,
+    String? suggestionId,
     dynamic client,
   }) => stream.stream;
 }

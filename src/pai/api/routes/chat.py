@@ -82,6 +82,12 @@ class ChatRequest(BaseModel):
         description="The user's earlier message of this chat that this one replaces: it and everything after it are "
         "deleted, and the chat goes on from here",
     )
+    suggestion_id: str | None = Field(
+        None,
+        max_length=64,
+        description="Accept this offer (GET /suggestions): its stored text is what runs, whatever `message` says, and "
+        "every acting step asks",
+    )
 
 
 class ChatTaskResult(BaseModel):
@@ -352,6 +358,17 @@ async def _run_chat_turn(
         if device is None or getattr(device, "user_id", None) != user_id:
             raise HTTPException(status_code=404, detail="Device not found")
 
+    # 0a'. An accepted offer (PAI-AGT-008): the text comes from the server, and one offer runs once.
+    if request.suggestion_id:
+        suggestions = getattr(orchestrator, "suggestions", None)
+        text = None
+        if suggestions is not None and suggestions.enabled:
+            text = await suggestions.accept(user_id, request.suggestion_id, request_id or "")
+        if text is None:
+            raise HTTPException(status_code=409, detail="This offer is no longer open")
+        request = request.model_copy(update={"message": text, "edit_message_id": None, "attachments": []})
+        attachments = []
+
     # 0b. An edited message: it and everything after it go, in the transaction that stores the new text (ISS-0507).
     resent = await _is_stored(repo, request, session_id, user_id)
     removed = None
@@ -411,6 +428,7 @@ async def _run_chat_turn(
                 context={
                     "mode": request.mode,
                     "device_id": request.device_id,
+                    **({"suggestion_id": request.suggestion_id} if request.suggestion_id else {}),
                     **(
                         {
                             "attachments": [

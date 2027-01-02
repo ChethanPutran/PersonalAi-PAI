@@ -69,11 +69,14 @@ from pai.storage.repositories.chat import ChatRepository
 from pai.storage.repositories.plan import PlanRepository
 from pai.storage.repositories.task import TaskRepository
 from pai.storage.repositories.task_attempt import TaskAttemptRepository
+from pai.suggestions.service import SuggestionService
+from pai.suggestions.store import SuggestionStore
 from pai.tasks.manager import TaskManager
 from pai.tasks.models import TaskRetryPolicy
 from pai.todo.store import TodoStore
 from pai.voice.runner import OrchestratorTurnRunner
 from pai.voice.service import VoiceService
+from pai.watch.notifier import PushNotifier
 from pai_bus import EventBus
 from pai_prompts.registry import PromptRegistry
 
@@ -111,6 +114,7 @@ class PAIAppContext:
     session_summarizer: Any | None = (
         None  # SessionSummarizer: rolling per-chat summary of older turns (pai.memory.summary)
     )
+    suggestions: Any | None = None  # pai.suggestions.service.SuggestionService
     notification_feed: Any | None = None  # NotificationFeed: the app's bell, GET /notifications (pai.notifications)
     alerts: Any | None = None  # AlertService: admin alerts, /admin/alerts (pai.alerts); started by the lifespan
     integrations: IntegrationService | None = None  # connected services (pai.integrations); None = switched off
@@ -407,6 +411,14 @@ def create_app_context(config: Config) -> PAIAppContext:
     notification_feed = NotificationFeed(
         session_factory=database.sessionmaker, config=config.notification_feed, devices=device_manager
     )
+    suggestions = SuggestionService(
+        config.suggestions,
+        SuggestionStore(database.sessionmaker),
+        feed=notification_feed,
+        devices=device_manager,
+        pusher=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager),
+        default_timezone=str(getattr(config.app.timezone, "value", config.app.timezone)),
+    )
     integrations = build_integrations(
         config.integrations,
         config.secrets,
@@ -500,7 +512,6 @@ def create_app_context(config: Config) -> PAIAppContext:
     # Fold status ("Compacting earlier messages...") goes to the chat owner's connected devices (PAI-MEM-008 UI status).
     from pai.memory.compaction import CompactionBusPublisher, CompactionFanout, CompactionPusher
     from pai.notifications.recorder import RecordingNotifier
-    from pai.watch.notifier import PushNotifier
 
     session_summarizer.notifier = CompactionFanout(CompactionPusher(device_manager), CompactionBusPublisher(event_bus))
 
@@ -508,6 +519,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         return RecordingNotifier(
             inner=PushNotifier(push_service=push_service, session_factory=database.sessionmaker, devices=device_manager),
             feed=notification_feed,
+            watch_offers=suggestions.watch_event,
         )
 
     scheduler_service.notifier = _notifier()  # a scheduled skill or script ended
@@ -784,6 +796,14 @@ def create_app_context(config: Config) -> PAIAppContext:
     if (decomposer := getattr(orchestrator.planner, "goal_decomposer", None)) is not None:
         decomposer.situation = SituationBlock(situation)
     agent_runtime.use_situation(partial(SituationBlock(situation).for_agent, timezone=timezone))
+    suggestions.watches, suggestions.plans = watch_service, plan_repo
+
+    async def _timezone_of(user_id: str) -> str | None:
+        profiles = orchestrator.user_profiles
+        return (await profiles.get(user_id)).timezone if profiles is not None else None
+
+    suggestions.use_timezones(_timezone_of)
+    orchestrator.suggestions = suggestions
     task_manager.confirming_builtins.update(
         {c.id: c.confirmation_reason for c in builtin_registry.list_all() if c.requires_confirmation}
     )
@@ -855,6 +875,7 @@ def create_app_context(config: Config) -> PAIAppContext:
         session_summarizer=session_summarizer,
         watches=watch_service,
         notification_feed=notification_feed,
+        suggestions=suggestions,
         backups=_build_backups(config, database),
         device_resources=device_resources,
         notes=note_store,

@@ -72,3 +72,15 @@ async def test_remembering_it_for_any_file_is_refused_but_the_exact_file_and_des
     assert other_file.status == TaskStatus.PAUSED  # a different file asks again
     other_dev = await builtin_kit.run("transfer.send", {**PARAMS, "to_device": "laptop"})
     assert other_dev.status == TaskStatus.PAUSED
+
+
+async def test_an_accepted_offer_asks_even_with_a_grant_or_a_pre_approval(builtin_kit):
+    """PAI-AGT-008 A3: the words of an offer hold names others wrote."""
+    first = await builtin_kit.run("transfer.send", PARAMS)
+    await builtin_kit.confirm(first, "session", mode="keys", keys=["path", "to_device"])
+    assert (await builtin_kit.run("transfer.send", PARAMS)).status != TaskStatus.PAUSED
+    offered = await builtin_kit.run("transfer.send", PARAMS, from_suggestion=True)
+    assert offered.status == TaskStatus.PAUSED
+    assert (await builtin_kit.run("transfer.send", PARAMS, pre_approved=True, from_suggestion=True)).status == (
+        TaskStatus.PAUSED
+    )

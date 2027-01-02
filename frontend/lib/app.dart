@@ -125,6 +125,7 @@ import 'ui/shell/tab_switcher.dart';
 import 'appearance/appearance_service.dart';
 import 'core/pai_links.dart';
 import 'notifications/notification_feed_api.dart';
+import 'suggestions/suggestion_api.dart';
 import 'ui/notifications/pai_notifications.dart';
 import 'ui/search/pai_search.dart';
 import 'ui/theme/theme.dart';
@@ -1751,6 +1752,7 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         devices: () => homeOverview.devices,
         skillsAvailable: HttpSkillsApi(api).available,
         integrations: HttpIntegrationsApi(api),
+        suggestions: SuggestionApi(api),
       ),
       PaiTab.tasks: TasksScreen(
         service: _taskService!,
@@ -2024,6 +2026,8 @@ class _PaiAppState extends State<PaiApp> with WidgetsBindingObserver {
         tab = PaiTab.reminders;
       case PaiNotificationKind.plugin:
         tab = PaiTab.plugins;
+      case PaiNotificationKind.suggestion:
+        tab = PaiTab.chat;
     }
     setState(() => page = tab.index);
   }

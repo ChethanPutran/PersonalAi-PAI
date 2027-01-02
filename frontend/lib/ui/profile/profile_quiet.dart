@@ -43,6 +43,7 @@ enum _QuietSection {
     'What your other devices may do on this one, and every device on your account.',
     PaiGlyphs.laptop,
   ),
+  suggestions('Suggestions', 'What PAI may bring up by itself.', PaiGlyphs.info),
   usage('Usage', 'What your requests to the models cost this month. Starts again on the 1st.', PaiGlyphs.chart),
   appearance('Appearance', 'How this app looks, and what it does in the background.', PaiGlyphs.eye),
   password(
@@ -74,6 +75,7 @@ enum _QuietSection {
     server => PaiTileColors.blue,
     cloud => PaiTileColors.cyan,
     devices => PaiTileColors.green,
+    suggestions => PaiTileColors.amber,
     usage => const Color(0xFFEA580C),
     appearance || password => const Color(0xFF52525B),
     twoFactor => PaiTileColors.teal,
@@ -91,7 +93,7 @@ extension _QuietProfile on _ProfileScreenState {
       if (widget.serverSection != null) _QuietSection.server,
       if (widget.cloudServer != null) _QuietSection.cloud,
       _QuietSection.devices,
-      if (widget.account != null) _QuietSection.usage,
+      if (widget.account != null) ...[_QuietSection.suggestions, _QuietSection.usage],
     ],
     [
       _QuietSection.appearance,
@@ -380,6 +382,7 @@ extension _QuietProfile on _ProfileScreenState {
                 trailing: cloud == null ? 'Not set up' : cloud.status[0].toUpperCase() + cloud.status.substring(1),
               ),
             open(_QuietSection.devices, trailing: '${_devices.length}'),
+            if (widget.account != null) open(_QuietSection.suggestions),
             if (widget.account != null)
               UsageSummaryRow(service: widget.account!, onTap: () => _quietOpen(context, _QuietSection.usage)),
           ],
@@ -469,6 +472,8 @@ extension _QuietProfile on _ProfileScreenState {
         return [PasswordSection(service: widget.account!)];
       case _QuietSection.twoFactor:
         return [TwoFactorSection(service: TwoFactorService(widget.account!.api))];
+      case _QuietSection.suggestions:
+        return [SuggestionSettings(api: SuggestionApi(widget.account!.api))];
       case _QuietSection.usage:
         return [UsageSection(service: widget.account!)];
       case _QuietSection.appearance:

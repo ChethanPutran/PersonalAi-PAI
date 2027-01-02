@@ -11,7 +11,7 @@ from collections.abc import Iterable, Iterator
 from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlalchemy import ColumnElement, Table, delete, or_, select
+from sqlalchemy import ColumnElement, Table, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pai.storage.models import (
@@ -22,6 +22,7 @@ from pai.storage.models import (
     NotificationModel,
     PlanModel,
     SkillRunModel,
+    SuggestionModel,
     TaskAttemptModel,
     TaskModel,
 )
@@ -113,6 +114,12 @@ async def purge_session_rows(db: AsyncSession, user_id: str, session_id: str, id
     for chunk in _chunks(ids.requests):
         await drop(TaskAttemptModel, TaskAttemptModel.request_id.in_(chunk), TaskAttemptModel.user_id == user_id)
         await drop(NotificationModel, NotificationModel.request_id.in_(chunk), NotificationModel.user_id == user_id)
+        # an offer keeps a job or device name, never chat text: only its link to the request goes
+        await db.execute(
+            update(SuggestionModel)
+            .where(SuggestionModel.request_id.in_(chunk), SuggestionModel.user_id == user_id)
+            .values(request_id=None)
+        )
     for chunk in _chunks(ids.tasks | ids.agents):
         await drop(TaskModel, TaskModel.id.in_(chunk), TaskModel.user_id == user_id)
         await drop(TaskAttemptModel, TaskAttemptModel.task_id.in_(chunk), TaskAttemptModel.user_id == user_id)

@@ -56,6 +56,7 @@ class _Server extends FakeChatService {
     List<String> attachments = const [],
     String? messageId,
     String? editMessageId,
+    String? suggestionId,
     dynamic client,
   }) {
     edits.add(editMessageId);
@@ -79,6 +80,7 @@ class _Server extends FakeChatService {
     List<String> attachments = const [],
     String? messageId,
     String? editMessageId,
+    String? suggestionId,
   }) async => throw refuse!;
 }
 

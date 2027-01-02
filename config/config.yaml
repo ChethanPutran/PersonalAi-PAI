@@ -733,6 +733,15 @@ web_search:
 # ============================================================
 # Situation: what is going on right now (PAI-MEM-013)
 # ============================================================
+suggestions:
+  enabled: false           # PAI tells about, and offers help with, what happened (PAI-AGT-008); reloadable
+  max_per_day: 5
+  repeat_hours: 24
+  expire_hours: 24
+  dismissals_to_quiet: 3
+  disk_pct: 90
+  keep_days: 30
+
 situation:
   enabled: false           # offers `situation.get` ("is anything wrong?"); reloadable
   in_planner: false        # the planner is shown what a request needs ("stop it", "how is it going?")

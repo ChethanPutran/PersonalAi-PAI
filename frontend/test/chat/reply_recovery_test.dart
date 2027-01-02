@@ -48,6 +48,7 @@ class _Chat extends FakeChatService {
     List<String> attachments = const [],
     String? messageId,
     String? editMessageId,
+    String? suggestionId,
   }) async {
     posts++;
     return ChatResponse(message: 'sent again', status: 'completed', sessionId: 's1', tasks: const []);

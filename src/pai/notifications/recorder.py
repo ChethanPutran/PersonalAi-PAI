@@ -387,8 +387,15 @@ class RecordingNotifier:
 
     Titles and bodies here are written by those services (fixed phrases with names), never by a model."""
 
-    def __init__(self, *, inner: Notifier | None, feed: NotificationFeed) -> None:
-        self._inner, self._feed = inner, feed
+    def __init__(
+        self,
+        *,
+        inner: Notifier | None,
+        feed: NotificationFeed,
+        watch_offers: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
+    ) -> None:
+        """``watch_offers``: told about a watch's notification, to offer help with it (pai.suggestions)."""
+        self._inner, self._feed, self._watch_offers = inner, feed, watch_offers
 
     async def notify(self, user_id: str, title: str, body: str, data: dict[str, Any]) -> None:
         kinds = _NOTIFY_KINDS.get(str(data.get("type")))
@@ -416,5 +423,7 @@ class RecordingNotifier:
                 )
             except Exception as exc:  # noqa: BLE001 - the feed is best effort; the push still goes out
                 logger.warning("notification feed: recording a {} notification failed: {}", kind.value, exc)
+        if self._watch_offers is not None and data.get("type") == "watch":
+            await self._watch_offers(user_id, data)
         if self._inner is not None:
             await self._inner.notify(user_id, title, body, data)
